@@ -159,7 +159,9 @@ public sealed class DowntimeNumberTests(HospitalServer server)
         var mrd = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var block = await mrd.PostAsync<DowntimeNumberBlockDetail>(Blocks, new IssueDowntimeNumbersRequest(DowntimeNumberKind.Visit, "OPD registration, long outage", 2));
-        await BackdateAsync(block.Block.Id, TimeSpan.FromDays(6));
+        // Issued five days back, just before the paper was written on it, so both fall in one year of the series: a block issued
+        // a day earlier would, on 6 January, be last year's and the paper this year's.
+        await BackdateAsync(block.Block.Id, TimeSpan.FromDays(5));
         var patient = await RegisterAsync(frontOffice);
         var writtenAt = DateTimeOffset.UtcNow.AddDays(-5);
 
@@ -206,7 +208,7 @@ public sealed class DowntimeNumberTests(HospitalServer server)
 
         // The approval covered one record: the next one is refused again.
         var next = await RegisterAsync(frontOffice);
-        await RefusedAsync(frontOffice, Visit(next.Id, new PaperNumber(block.Numbers[1].Number, writtenAt.AddMinutes(10))), HttpStatusCode.UnprocessableEntity,
+        await RefusedAsync(frontOffice, Visit(next.Id, new PaperNumber(block.Numbers[1].Number, writtenAt.AddMinutes(1))), HttpStatusCode.UnprocessableEntity,
             "beyond its back-entry window");
         var grants = await frontOffice.GetAsync<List<LateBackEntryGrantDto>>(Late);
         grants.ShouldContain(g => g.MaxRecords == 1 && g.Used == 1 && !g.Usable && g.ApprovedByName != null);
@@ -224,12 +226,18 @@ public sealed class DowntimeNumberTests(HospitalServer server)
         windows.Single(w => w.Record == BackEntryRecord.Registration).DefaultHours.ShouldBe(90 * 24);
     }
 
+    /// <summary>
+    /// As if the block had been issued <paramref name="by"/> earlier: then, and so in the period its series counted in then,
+    /// which in the first days of a year is not today's. Paper dated then belongs to that period.
+    /// </summary>
     private async Task BackdateAsync(Guid blockId, TimeSpan by)
     {
         await using var scope = server.Services.CreateAsyncScope();
-        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<DowntimeNumberBlock>()
-            .Where(b => b.Id == blockId)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.CreatedAt, b => b.CreatedAt - by), Ct)).ShouldBe(1);
+        var blocks = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<DowntimeNumberBlock>().Where(b => b.Id == blockId);
+        var issued = await blocks.Select(b => new { b.CreatedAt, b.ResetPolicy, b.Period }).SingleAsync(Ct);
+        var createdAt = issued.CreatedAt - by;
+        var period = issued.Period is null ? null : Platform.Numbering.NumberFormat.PeriodFor(issued.ResetPolicy, Platform.Numbering.NumberFormat.ToHospitalTime(createdAt));
+        (await blocks.ExecuteUpdateAsync(s => s.SetProperty(b => b.CreatedAt, createdAt).SetProperty(b => b.Period, period), Ct)).ShouldBe(1);
     }
 
     private static async Task<JsonElement> RefusedAsync(ApiClient client, CreateVisitRequest visit, HttpStatusCode status, string reason) =>

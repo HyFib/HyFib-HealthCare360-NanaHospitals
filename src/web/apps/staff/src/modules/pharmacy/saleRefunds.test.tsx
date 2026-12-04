@@ -1,4 +1,5 @@
 import type * as Core from '@hc360/core';
+import { todayIso } from '@hc360/core';
 import { expectNoAxeViolations } from '@hc360/ui/testing';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -64,7 +65,8 @@ const sale = (more: Partial<PharmacySaleDetail> = {}): PharmacySaleDetail => ({
       hsnCode: '300410',
       schedule: 'H',
       batchNumber: 'AMX2508',
-      expiryDate: '2028-03-31',
+      // In date whatever today is: a return puts no expired batch back in stock.
+      expiryDate: todayIso(365),
       quantity: 10,
       unitMrp: 100,
       gstRate: 12,

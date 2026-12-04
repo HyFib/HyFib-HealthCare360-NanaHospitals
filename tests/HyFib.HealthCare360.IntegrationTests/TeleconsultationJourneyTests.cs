@@ -186,15 +186,16 @@ public sealed class TeleconsultationJourneyTests(HospitalServer server)
             ConfirmedNotDuplicate: false));
 
     /// <summary>
-    /// The doctor's first free video slot in the coming week that starts late enough to book. Any day will do: unlike a
-    /// clinic visit, which is checked in on its day, a video consultation can be started at any time.
+    /// The doctor's first free video slot in the coming week that starts more than <paramref name="leadMinutes"/> from now:
+    /// by default late enough for the desk to book, while the portal, which closes 30 minutes before, needs more. Any day
+    /// will do: unlike a clinic visit, which is checked in on its day, a video consultation can be started at any time.
     /// </summary>
-    internal static async Task<SlotDto> FreeVideoSlotAsync(ApiClient frontOffice, Guid practitionerId)
+    internal static async Task<SlotDto> FreeVideoSlotAsync(ApiClient frontOffice, Guid practitionerId, int leadMinutes = 2)
     {
         var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(IndiaOffset).DateTime);
         var availability = await frontOffice.GetAsync<List<PractitionerAvailability>>(
             $"/api/v1/scheduling/slots?practitionerId={practitionerId}&from={today:O}&to={today.AddDays(6):O}&mode=Telehealth&includeFull=false");
-        var earliest = DateTimeOffset.UtcNow.AddMinutes(2);
+        var earliest = DateTimeOffset.UtcNow.AddMinutes(leadMinutes);
         return availability.SelectMany(a => a.Slots).Where(s => s.Available > 0 && s.StartsAt > earliest).MinBy(s => s.StartsAt)
                ?? throw new InvalidOperationException("The doctor has no free video slot in the coming week.");
     }

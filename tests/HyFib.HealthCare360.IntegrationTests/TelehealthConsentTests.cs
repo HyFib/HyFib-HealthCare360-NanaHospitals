@@ -97,7 +97,8 @@ public sealed class TelehealthConsentTests(HospitalServer server)
         var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
         var phone = (await frontOffice.GetAsync<PatientDetail>($"/api/v1/patients/{patient.Id}")).Phone.ShouldNotBeNull();
         var portal = await server.SignInToPortalAsync(phone);
-        var slot = await TeleconsultationJourneyTests.FreeVideoSlotAsync(frontOffice, practitionerId);
+        // Online booking closes 30 minutes before the slot.
+        var slot = await TeleconsultationJourneyTests.FreeVideoSlotAsync(frontOffice, practitionerId, leadMinutes: 35);
 
         // Without the patient's agreement the video consultation is not booked.
         var request = new PortalBookAppointmentRequest(
