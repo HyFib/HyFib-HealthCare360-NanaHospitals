@@ -100,5 +100,99 @@ export function passwordProblem(next, current, username) {
   if (lower.includes(name) || (first.length >= 3 && lower.includes(first))) {
     return 'Do not use your user name or your name in the password.';
   }
+  if (isCommonPassword(next)) return COMMON_PASSWORD;
   return null;
+}
+
+const COMMON_PASSWORD =
+  'This password is one that people often choose, so it is easy to guess. Use a few words that only you would put together.';
+
+/**
+ * The letters of the passwords tried first when guessing at many accounts: in English, and the hospital's and this
+ * portal's own names. A password whose letters (digits, spaces and symbols left out) are one of these, or that has no
+ * letters at all, is easy to guess whatever its length: "Password@2026", "Nana#Hospital1", "1234567890".
+ */
+export const COMMON_WORDS = new Set([
+  'abc',
+  'abcd',
+  'abcde',
+  'abcdef',
+  'abcdefg',
+  'abcdefgh',
+  'abcdefghij',
+  'admin',
+  'administrator',
+  'asdf',
+  'asdfgh',
+  'asdfghjkl',
+  'changeme',
+  'doctor',
+  'hcthreesixty',
+  'hc',
+  'health',
+  'healthcare',
+  'hello',
+  'hospital',
+  'hyfib',
+  'iloveyou',
+  'india',
+  'letmein',
+  'login',
+  'nana',
+  'nanahospital',
+  'nanahospitals',
+  'newpassword',
+  'nurse',
+  'p',
+  'pass',
+  'passw',
+  'passwd',
+  'password',
+  'passwordpassword',
+  'pw',
+  'pwd',
+  'qwe',
+  'qwer',
+  'qwert',
+  'qwerty',
+  'qwertyuiop',
+  'secret',
+  'staff',
+  'temp',
+  'test',
+  'train',
+  'training',
+  'welcome',
+  'zxcvbnm',
+]);
+
+/** Whether a new password is one of those guessed first (COMMON_WORDS), or only digits and symbols. */
+export function isCommonPassword(password) {
+  const letters = String(password)
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\p{N}\p{P}\p{S}\s]/gu, '');
+  if (!letters) return true;
+  // "pa55word", "p@ssw0rd" and "passwordpassword" are guessed as soon as "password" is.
+  const plain = String(password)
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/^[\p{N}\p{P}\p{S}\s]+|[\p{N}\p{P}\p{S}\s]+$/gu, '')
+    .replace(/[@4]/g, 'a')
+    .replace(/[0]/g, 'o')
+    .replace(/[1!|]/g, 'i')
+    .replace(/[3]/g, 'e')
+    .replace(/[5$]/g, 's')
+    .replace(/[\p{N}\p{P}\p{S}\s]/gu, '');
+  return [letters, plain].some((word) => COMMON_WORDS.has(word) || /^(.)\1*$/u.test(word) || repeats(word));
+}
+
+/** "welcomewelcome": one of COMMON_WORDS said again and again. */
+function repeats(word) {
+  for (const common of COMMON_WORDS) {
+    if (common.length > 1 && word.length % common.length === 0 && common.repeat(word.length / common.length) === word) {
+      return true;
+    }
+  }
+  return false;
 }

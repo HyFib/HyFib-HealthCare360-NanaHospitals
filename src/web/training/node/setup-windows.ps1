@@ -26,16 +26,32 @@
     5. The videos: the new package, if any, put in place of the one unzipped before, in <DataDir>\videos; every
        module's video looked for; and <DataDir>\Videos by department made again: a folder per department with its
        videos in the order to watch them, as links to those videos, so it takes no more disk space.
-    6. The database, <DataDir>\training.sqlite: its migrations, and the accounts of step 3.
-    7. Starting with Windows, as SYSTEM, whether or not anyone signs in: the scheduled tasks "HC360 training portal"
-       and "HC360 training tunnel" (Task Scheduler, folder HyFib\Training), each starting its program again 10 seconds
-       after it stops; "HC360 training backup", a copy of the database every night at 02:30, the newest 30 kept; and
+    6. The database, <DataDir>\database\training.sqlite: its migrations, and the accounts of step 3.
+    7. Starting with Windows, whether or not anyone signs in, from scheduled tasks (Task Scheduler, folder
+       HyFib\Training): "HC360 training portal", the portal, which answers the internet through the tunnel, as LOCAL
+       SERVICE, and "HC360 training tunnel" as SYSTEM, each starting its program again 10 seconds after it stops;
+       "HC360 training backup", a copy of the database every night at 02:30 as NETWORK SERVICE, the newest 30 kept; and
        no sleep or hibernation on mains power.
     8. The checks: the portal on 127.0.0.1, then through the tunnel at https://<Hostname>/training.
 
     <DataDir> and <AccountsDir> are made private to SYSTEM, the Administrators and you: the database holds each
     person's progress, credentials.csv their temporary passwords, and the tunnel's credentials let whoever has them
-    serve hc360.hyfib.com/training.
+    serve hc360.hyfib.com/training. The portal's task, and the backup's, each run with an identity of their own (the task
+    SID, "NT TASK\HyFib-Training-<task>") and only the right to pass through folders, and may read or change only
+    what they need: the portal reads the portal's copy and the videos, and changes the database and its own logs; the
+    backup reads the portal's copy, and changes the database and the backups. Neither can read the tunnel's
+    credentials or the accounts' files, or change what SYSTEM runs. This makes a fault in the portal that let someone
+    run code there much less useful to them than SYSTEM was, but it is not a wall: their token is still LOCAL SERVICE's,
+    in the groups Users and Authenticated Users (so it reads what those may read), and such a process can get the
+    account's usual privileges back by registering a task of its own ("FullPowers"), then SYSTEM with a known
+    "potato" attack. A dedicated standard user account would close that; it is not done here.
+
+    A run of this script changes the rules of a folder the portal's or the backup's account may change only when that
+    account has none there yet, and stops, changing nothing, if it finds a link (a junction, a symbolic or hard link) in
+    one: before anything else touches those folders, every process of those accounts that names <DataDir> is stopped.
+
+    Node.js and cloudflared must be installed for all users in Program Files, not reached through a link (as nvm's
+    C:\Program Files\nodejs is): the tasks run them, so only an administrator may be able to change them.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File src\web\training\node\setup-windows.ps1 -ZipFolder C:\hc360-zips -Roster C:\hc360-accounts\staff.csv -InstallPrerequisites
@@ -66,7 +82,7 @@ param(
     # Where credentials.csv (user names and temporary passwords) and users.sql are written. Keep it safe.
     [string] $AccountsDir = 'C:\hc360-accounts',
     # Where the nightly copies of the database go (default <DataDir>\backups): better another disk, or a share the
-    # computer itself (SYSTEM) may write to.
+    # computer's own account (DOMAIN\COMPUTER$, as which NETWORK SERVICE reaches a share) may write to.
     [string] $BackupDir,
     # The tunnel's address. The demo's Worker on hc360.hyfib.com sends /training there: training-origin.hyfib.com unless
     # the GitHub repository variable TRAINING_ORIGIN says https://<another Hostname>.
@@ -74,7 +90,8 @@ param(
     [string] $TunnelName = 'hc360-training',
     # The port on 127.0.0.1 the portal answers on. Only the tunnel reaches it.
     [ValidateRange(1024, 65535)] [int] $Port = 8790,
-    # Installs Node.js LTS and cloudflared with winget when they are missing, and Node.js when it is too old.
+    # Installs Node.js LTS and cloudflared with winget (into Program Files) when they are missing there, and Node.js when
+    # it is too old.
     [switch] $InstallPrerequisites,
     # Sets up the portal without the tunnel (and without cloudflared): to try it on this computer first. A tunnel set up
     # before is left as it is.
@@ -97,6 +114,11 @@ $TaskPath = '\HyFib\Training\'
 $PortalTask = 'HC360 training portal'
 $TunnelTask = 'HC360 training tunnel'
 $BackupTask = 'HC360 training backup'
+# The accounts the tasks run as: the portal, which answers the internet, as LOCAL SERVICE; the backup as NETWORK SERVICE,
+# which reaches a share as the computer itself; the tunnel (cloudflared, as its own Windows service runs) as SYSTEM.
+$LocalService = 'S-1-5-19'
+$NetworkService = 'S-1-5-20'
+$System = 'S-1-5-18'
 # node:sqlite's StatementSync.columns(), which node/bindings.mjs uses, came in Node.js 22.16 and 23.11.
 $MinimumNode = [version] '22.16.0'
 $MinimumNode23 = [version] '23.11.0'
@@ -148,6 +170,54 @@ function Set-PrivateAcl([string] $Path) {
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, $none, 'Allow')))
     }
     Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# The SID Task Scheduler puts in a task's processes, "NT TASK\<task path, with - for \>": S-1-5-87 and the SHA-1 of that
+# name in capitals (UTF-16), as five numbers, as "schtasks /showsid" shows it. Worked out, not looked up, so that
+# folders are opened to a task before it is registered (as Get-ServiceSid in deploy\windows\Enable-HC360Replication.ps1).
+function Get-TaskSid([string] $TaskPath, [string] $TaskName) {
+    $name = ($TaskPath + $TaskName).Trim('\').Replace('\', '-')
+    $sha = [System.Security.Cryptography.SHA1]::Create()
+    try { $hash = $sha.ComputeHash([System.Text.Encoding]::Unicode.GetBytes($name.ToUpperInvariant())) } finally { $sha.Dispose() }
+    $parts = for ($i = 0; $i -lt 20; $i += 4) { [BitConverter]::ToUInt32($hash, $i) }
+    return 'S-1-5-87-' + ($parts -join '-')
+}
+
+# Lets a task's own SID read (ReadAndExecute) or change (Modify) a folder and what it holds, or one file (-File). The
+# folder's other rules stay; one set before for the same SID is replaced. Set again on each run: it also passes the
+# rule on to what was moved in since (a moved file keeps the rules of the folder it came from).
+function Grant-TaskAccess([string] $Path, [string] $Sid, [string] $Rights, [switch] $File) {
+    # The rules only: the owner is left as it is.
+    $type = if ($File) { 'System.Security.AccessControl.FileSecurity' } else { 'System.Security.AccessControl.DirectorySecurity' }
+    $acl = New-Object $type -ArgumentList $Path, ([System.Security.AccessControl.AccessControlSections]::Access)
+    $identity = New-Object System.Security.Principal.SecurityIdentifier $Sid
+    $acl.PurgeAccessRules($identity)
+    $inherit = if ($File) { [System.Security.AccessControl.InheritanceFlags]::None } else { [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit' }
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($identity, $Rights, $inherit, [System.Security.AccessControl.PropagationFlags]::None, 'Allow')))
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# A folder the portal's or the backup's account may change holds no link, nor is one: this script (as an administrator)
+# opens the database there and sets the folders' rules, and a link put there by those accounts could send what it
+# writes, or the rules it sets, to another file or folder (C:\Windows, say).
+function Assert-NoLink([string] $Folder) {
+    if (-not (Test-Path -LiteralPath $Folder)) { return }
+    $top = Get-Item -LiteralPath $Folder -Force
+    $items = @($top)
+    if (-not ($top.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $items += @(Get-ChildItem -LiteralPath $Folder -Force -Recurse -ErrorAction SilentlyContinue) }
+    foreach ($item in $items) {
+        $linked = ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or ($item -is [System.IO.FileInfo] -and $item.LinkType -eq 'HardLink')
+        if ($linked) { throw "$($item.FullName) is a link, which this setup never makes: something has changed a folder the portal's or the backup's account may change. Nothing was changed. Look at it, and remove the link, before running this again." }
+    }
+}
+
+# Lets a task's SID change a folder (Assert-NoLink first): only when that SID has no rule of its own there yet, that is
+# when this script made the folder or has not opened it to that task before. A folder the task could already change is
+# left as it is: its rules are never set again, so a link the task put there could not carry them elsewhere.
+function Initialize-TaskFolder([string] $Path, [string] $Sid) {
+    Assert-NoLink $Path
+    $own = @((Get-Acl -LiteralPath $Path).GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $Sid })
+    if (-not $own.Count) { Grant-TaskAccess $Path $Sid 'Modify' }
 }
 
 function New-Folder([string] $Path) {
@@ -218,27 +288,55 @@ function Test-NodeVersion($Version) {
     return $Version -ge $MinimumNode
 }
 
-# The first Node.js that is new enough, on the Path or where its installer puts it; else the first found, or $null.
+# The Program Files folders (64-bit and 32-bit), as this PowerShell, 64- or 32-bit, names them.
+function Get-ProgramFilesFolder {
+    return @($env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)} | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') } | Select-Object -Unique)
+}
+
+# Whether a program the scheduled tasks may run is one only an administrator can change: in Program Files, and reached
+# through no link on the way (nvm for Windows makes C:\Program Files\nodejs a link to a folder in the user's AppData).
+# One in a person's own folders (nvm, fnm, scoop, a winget link), or elsewhere on the disk, could be replaced by them,
+# and would then run as the task.
+function Test-AdminOnlyProgram([string] $Path) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    $root = Get-ProgramFilesFolder | Where-Object { $full.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+    if (-not $root) { return $false }
+    $item = Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
+    while ($item) {
+        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
+        if ($item.FullName.TrimEnd('\') -ieq $root) { return $true }
+        $item = if ($item -is [System.IO.FileInfo]) { $item.Directory } else { $item.Parent }
+    }
+    return $false
+}
+
+# The first Node.js in Program Files (Test-AdminOnlyProgram) that is new enough, on the Path or where its installer puts
+# it; else the first one found, or $null. AdminOnly says whether it may be used; the version is read only when it may.
 function Find-Node {
     $paths = @(Get-Command 'node.exe' -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
-    $paths += Join-Path $env:ProgramFiles 'nodejs\node.exe'
+    foreach ($folder in (Get-ProgramFilesFolder)) { $paths += Join-Path $folder 'nodejs\node.exe' }
     $first = $null
     foreach ($path in ($paths | Select-Object -Unique)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-        $found = [pscustomobject]@{ Path = $path; Version = (Get-NodeVersion $path) }
-        if (Test-NodeVersion $found.Version) { return $found }
-        if (-not $first) { $first = $found }
+        $adminOnly = Test-AdminOnlyProgram $path
+        $found = [pscustomobject]@{ Path = $path; AdminOnly = $adminOnly; Version = $(if ($adminOnly) { Get-NodeVersion $path }) }
+        if ($adminOnly -and (Test-NodeVersion $found.Version)) { return $found }
+        if (-not $first -or (-not $first.AdminOnly -and $adminOnly)) { $first = $found }
     }
     return $first
 }
 
+# cloudflared in Program Files (Test-AdminOnlyProgram), on the Path or where its installer puts it: its path, or $null.
+# $script:cloudflaredElsewhere names one found anywhere else, for the message.
 function Find-Cloudflared {
-    $command = Get-Command 'cloudflared.exe' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($command) { return $command.Path }
-    $places = @((Join-Path $env:ProgramFiles 'cloudflared\cloudflared.exe'))
-    if (${env:ProgramFiles(x86)}) { $places += Join-Path ${env:ProgramFiles(x86)} 'cloudflared\cloudflared.exe' }
-    if ($env:LOCALAPPDATA) { $places += Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\cloudflared.exe' }
-    foreach ($place in $places) { if (Test-Path -LiteralPath $place -PathType Leaf) { return $place } }
+    $paths = @(Get-Command 'cloudflared.exe' -CommandType Application -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
+    foreach ($folder in (Get-ProgramFilesFolder)) { $paths += Join-Path $folder 'cloudflared\cloudflared.exe' }
+    $script:cloudflaredElsewhere = $null
+    foreach ($path in ($paths | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        if (Test-AdminOnlyProgram $path) { return $path }
+        if (-not $script:cloudflaredElsewhere) { $script:cloudflaredElsewhere = $path }
+    }
     return $null
 }
 
@@ -264,6 +362,13 @@ function Stop-Training([switch] $Tunnel) {
             $line = $_.CommandLine
             $line -and @($marks | Where-Object { $line.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0
         })
+    # And anything else the portal's or the backup's account runs that names <DataDir>: those accounts may change folders
+    # this script then works in, and nothing of theirs may be changing them meanwhile.
+    $ours += @(Get-CimInstance -ClassName Win32_Process | Where-Object {
+            $_.CommandLine -and $_.CommandLine.IndexOf($DataDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
+            @($ours | Where-Object ProcessId -EQ $_.ProcessId).Count -eq 0 -and
+            @('S-1-5-19', 'S-1-5-20') -contains (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid
+        })
     foreach ($process in $ours) {
         Write-Done "Stopping $($process.Name) (process $($process.ProcessId))"
         Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
@@ -282,10 +387,17 @@ function Get-SetUpTunnel([string] $Record, [string] $Credentials, [string] $Name
     return $id
 }
 
+# A task, as $Account (a SID): SYSTEM, or LOCAL SERVICE or NETWORK SERVICE with a SID of its own (Get-TaskSid) and no
+# privilege but the one to pass through folders (Task Scheduler takes away the others, SeImpersonatePrivilege included).
+# It starts in $WorkingDirectory, which the account must be able to open.
 function Register-TrainingTask([string] $Name, [string] $Execute, [string] $Argument, [object[]] $Triggers,
-    [timespan] $TimeLimit, [int] $RestartCount, [string] $Description) {
-    $action = New-ScheduledTaskAction -Execute $Execute -Argument $Argument -WorkingDirectory $DataDir
-    $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    [timespan] $TimeLimit, [int] $RestartCount, [string] $Description, [string] $Account, [string] $WorkingDirectory) {
+    $action = New-ScheduledTaskAction -Execute $Execute -Argument $Argument -WorkingDirectory $WorkingDirectory
+    if ($Account -eq $System) { $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest }
+    else {
+        $principal = New-ScheduledTaskPrincipal -UserId $Account -LogonType ServiceAccount -RunLevel Limited -ProcessTokenSidType Unrestricted `
+            -RequiredPrivilege 'SeChangeNotifyPrivilege'
+    }
     # Priority 4 is a normal program's. Task Scheduler's own, 7, would run the program, and what it starts, below normal.
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DontStopOnIdleEnd `
         -MultipleInstances IgnoreNew -ExecutionTimeLimit $TimeLimit -RestartCount $RestartCount -RestartInterval (New-TimeSpan -Minutes 1) -Priority 4
@@ -348,7 +460,15 @@ $package = Join-Path $videos 'HC360-Training-Videos'
 # A new package is unzipped here first, while the portal runs (the same disk, so it is then moved into place at once).
 $incoming = Join-Path $DataDir 'videos-incoming'
 $logs = Join-Path $DataDir 'logs'
-$database = Join-Path $DataDir 'training.sqlite'
+$portalLogs = Join-Path $logs 'portal'
+$backupLogs = Join-Path $logs 'backup'
+# The database has a folder of its own, the one place in <DataDir> the portal's account may change. Before it, it was
+# <DataDir>\training.sqlite, moved here by the first run that finds it there.
+$databaseDir = Join-Path $DataDir 'database'
+$database = Join-Path $databaseDir 'training.sqlite'
+$oldDatabase = Join-Path $DataDir 'training.sqlite'
+$portalSid = Get-TaskSid $TaskPath $PortalTask
+$backupSid = Get-TaskSid $TaskPath $BackupTask
 $tunnelDir = Join-Path $DataDir 'cloudflared'
 $tunnelConfig = Join-Path $tunnelDir 'config.yml'
 $tunnelCredentials = Join-Path $tunnelDir 'tunnel.json'
@@ -379,22 +499,24 @@ if ($Roster) {
     if (-not (Test-Path -LiteralPath $Roster -PathType Leaf)) { throw "-Roster is not a file: $Roster" }
 }
 # Decided before anything opens the database (opening it creates it).
-$freshDatabase = -not (Test-Path -LiteralPath $database)
+$freshDatabase = -not (Test-Path -LiteralPath $database) -and -not (Test-Path -LiteralPath $oldDatabase)
 $problems = New-Object System.Collections.Generic.List[string]
 
 # ------------------------------------------------------------------------------------------------- 1. programs
 
 Write-Step 'Node.js and cloudflared'
 $found = Find-Node
-if (-not $found -or -not (Test-NodeVersion $found.Version)) {
-    $have = if ($found) { "Node.js $($found.Version) ($($found.Path))" } else { 'no Node.js' }
+if (-not $found -or -not $found.AdminOnly -or -not (Test-NodeVersion $found.Version)) {
+    $have = if (-not $found) { 'no Node.js' }
+    elseif (-not $found.AdminOnly) { "Node.js only at $($found.Path), outside Program Files or reached through a link (nvm, a person's own copy), where others than an administrator may change it" }
+    else { "Node.js $($found.Version) ($($found.Path))" }
     if (-not $InstallPrerequisites) {
-        throw "The portal needs Node.js $MinimumNode or newer, and this computer has $have. Run this again with -InstallPrerequisites, or install the LTS from https://nodejs.org."
+        throw "The portal needs Node.js $MinimumNode or newer installed for all users in Program Files (the start-up tasks run it), and this computer has $have. Run this again with -InstallPrerequisites, or install the LTS from https://nodejs.org."
     }
     Install-WithWinget 'OpenJS.NodeJS.LTS'
     $found = Find-Node
-    if (-not $found -or -not (Test-NodeVersion $found.Version)) {
-        throw "Node.js $MinimumNode or newer is still not found (before: $have). Install the LTS from https://nodejs.org, then run this again."
+    if (-not $found -or -not $found.AdminOnly -or -not (Test-NodeVersion $found.Version)) {
+        throw "Node.js $MinimumNode or newer is still not found in Program Files (before: $have). Install the LTS from https://nodejs.org, then run this again."
     }
 }
 $node = $found.Path
@@ -405,10 +527,11 @@ $cloudflared = $null
 if (-not $SkipTunnel) {
     $cloudflared = Find-Cloudflared
     if (-not $cloudflared) {
-        if (-not $InstallPrerequisites) { throw 'cloudflared is not on this computer. Run this again with -InstallPrerequisites, or install it (README.md in this folder, What you need).' }
+        $where = if ($script:cloudflaredElsewhere) { "cloudflared is only at $script:cloudflaredElsewhere, outside Program Files or reached through a link, where others than an administrator may change it, and the tunnel's task runs it as SYSTEM." } else { 'cloudflared is not on this computer.' }
+        if (-not $InstallPrerequisites) { throw "$where Run this again with -InstallPrerequisites, or install it for all users (README.md in this folder, What you need)." }
         Install-WithWinget 'Cloudflare.cloudflared'
         $cloudflared = Find-Cloudflared
-        if (-not $cloudflared) { throw 'cloudflared is still not found. Install it by hand (README.md in this folder, What you need), then run this again.' }
+        if (-not $cloudflared) { throw "cloudflared is still not found in Program Files ($where) Install it by hand (README.md in this folder, What you need), then run this again." }
     }
     if ($cloudflared -match '[%!^&|<>"]') { throw "cloudflared is in a folder the start-up script cannot name ($cloudflared): install it in its usual place." }
     Write-Done "$((Get-ProgramOutput $cloudflared @('--version')).Text): $cloudflared"
@@ -417,12 +540,14 @@ if (-not $SkipTunnel) {
 # ------------------------------------------------------------------------------------------------- the folders
 
 Write-Step 'The folders'
-foreach ($folder in @($DataDir, $AccountsDir)) {
-    New-Folder $folder | Out-Null
-    Set-PrivateAcl $folder
-    Write-Done "$folder (SYSTEM, the Administrators and $([Environment]::UserName) only)"
-}
-foreach ($folder in @($logs, $videos, $tunnelDir)) { New-Folder $folder | Out-Null }
+# <DataDir>'s rules are set when it is made, and not again: set again, they would pass on into the folders the portal's
+# and the backup's accounts may change, and through any link there. <AccountsDir> is theirs to nobody but those three.
+if (New-Folder $DataDir) { Set-PrivateAcl $DataDir }
+elseif (-not (Get-Acl -LiteralPath $DataDir).AreAccessRulesProtected) { Write-Warning "$DataDir is not private (its rules were changed): make it private to SYSTEM, the Administrators and you." }
+New-Folder $AccountsDir | Out-Null
+Set-PrivateAcl $AccountsDir
+foreach ($folder in @($DataDir, $AccountsDir)) { Write-Done "$folder (SYSTEM, the Administrators and $([Environment]::UserName) only)" }
+foreach ($folder in @($logs, $portalLogs, $backupLogs, $videos, $tunnelDir, $databaseDir)) { New-Folder $folder | Out-Null }
 if ((New-Folder $BackupDir) -and -not $BackupDir.StartsWith('\\')) { Set-PrivateAcl $BackupDir }
 Write-Done "Backups: $BackupDir"
 
@@ -569,7 +694,29 @@ if ($listener) {
     throw "Port $Port is taken by $what. Stop it (a portal started by hand?) or choose another -Port, then run this again."
 }
 
-$env:HC360_TRAINING_DATA = $DataDir
+# The folders the portal's and the backup's accounts may change, checked now that nothing of theirs runs, and again
+# before each step that works in them.
+$taskFolders = @($databaseDir, $portalLogs, $backupLogs)
+if (-not $BackupDir.StartsWith('\\')) { $taskFolders += $BackupDir }
+foreach ($folder in $taskFolders) { Assert-NoLink $folder }
+# A database from before its folder of its own: copied there (new files, with the folder's rules), with its write-ahead
+# log, now that the portal is stopped; then the old one is removed.
+if ((Test-Path -LiteralPath $oldDatabase) -and -not (Test-Path -LiteralPath $database)) {
+    # Copied under names of their own first, then renamed: the database and its log arrive together or not at all, and
+    # the old ones are removed only when all are in place.
+    $parts = @('', '-wal', '-shm' | Where-Object { Test-Path -LiteralPath "$oldDatabase$_" })
+    try {
+        foreach ($suffix in $parts) { Copy-Item -LiteralPath "$oldDatabase$suffix" -Destination "$database$suffix.moving" }
+        foreach ($suffix in $parts) { Rename-Item -LiteralPath "$database$suffix.moving" -NewName (Split-Path -Leaf "$database$suffix") }
+    }
+    catch {
+        foreach ($suffix in $parts) { Remove-Item -LiteralPath "$database$suffix.moving", "$database$suffix" -Force -ErrorAction SilentlyContinue }
+        throw "The database could not be moved into $databaseDir, so it was left where it was: $($_.Exception.Message) Run this again."
+    }
+    foreach ($suffix in $parts) { Remove-Item -LiteralPath "$oldDatabase$suffix" -Force }
+    Write-Done "The database moved to $databaseDir, the folder the portal's own account may change."
+}
+$env:HC360_TRAINING_DATA = $databaseDir
 $env:HC360_TRAINING_PORT = "$Port"
 if (-not $freshDatabase -and (Test-Path -LiteralPath $appServer)) {
     # With the version that made it, before the new one changes it.
@@ -632,6 +779,7 @@ if ($absent.Count -lt $moduleIds.Count) {
 # ------------------------------------------------------------------------------------------------- 6. the database
 
 Write-Step "The database: $database"
+foreach ($folder in $taskFolders) { Assert-NoLink $folder }
 Invoke-Node @($appServer, '--migrate') 'The database could not be brought up to date'
 if (Test-Path -LiteralPath $usersSql) {
     if ($freshDatabase -or -not (Test-Path -LiteralPath $loaded)) {
@@ -650,12 +798,27 @@ elseif ($freshDatabase) {
 # ------------------------------------------------------------------------------------------------- 7. start-up
 
 Write-Step 'Starting with Windows'
-$portalLog = Join-Path $logs 'portal.log'
-Write-TextFile (Join-Path $DataDir 'start-portal.cmd') @"
+# What the portal's task (LOCAL SERVICE, with its own SID) and the backup's (NETWORK SERVICE, the same) may use; nothing
+# else in <DataDir> or <AccountsDir> is open to them. The videos have a second folder of links to them, and each file's
+# rules are the last folder's to pass them on: both folders give the portal the same.
+foreach ($folder in @($appDir, $videos, $byDepartment)) {
+    if (Test-Path -LiteralPath $folder) { Grant-TaskAccess $folder $portalSid 'ReadAndExecute' }
+}
+Grant-TaskAccess $appDir $backupSid 'ReadAndExecute'
+Initialize-TaskFolder $databaseDir $portalSid
+Initialize-TaskFolder $portalLogs $portalSid
+Initialize-TaskFolder $databaseDir $backupSid
+Initialize-TaskFolder $backupLogs $backupSid
+if (-not $BackupDir.StartsWith('\\')) { Initialize-TaskFolder $BackupDir $backupSid }
+Write-Done "The portal runs as LOCAL SERVICE ($portalSid), the backup as NETWORK SERVICE ($backupSid): each reads and changes only its own folders."
+
+$portalLog = Join-Path $portalLogs 'portal.log'
+$portalScript = Join-Path $DataDir 'start-portal.cmd'
+Write-TextFile $portalScript @"
 @echo off
-rem The HC360 training portal. The scheduled task "$PortalTask" runs this as SYSTEM from Windows' start-up.
+rem The HC360 training portal. The scheduled task "$PortalTask" runs this as LOCAL SERVICE from Windows' start-up.
 rem Written by setup-windows.ps1, which writes it again on each run. The portal starts again 10 seconds after it stops.
-set "HC360_TRAINING_DATA=$DataDir"
+set "HC360_TRAINING_DATA=$databaseDir"
 set "HC360_TRAINING_VIDEOS=$videoRoot"
 set "HC360_TRAINING_PORT=$Port"
 set "LOG=$portalLog"
@@ -667,8 +830,9 @@ if exist "%LOG%" for %%F in ("%LOG%") do if %%~zF GEQ 10485760 move /y "%LOG%" "
 ping -n 11 127.0.0.1 >nul
 goto run
 "@
-Register-TrainingTask $PortalTask 'cmd.exe' "/d /c `"$(Join-Path $DataDir 'start-portal.cmd')`"" (New-KeepRunningTriggers) ([TimeSpan]::Zero) 999 `
-    "The HC360 staff training portal on http://127.0.0.1:$Port/training (setup-windows.ps1). Logs: $logs"
+Grant-TaskAccess $portalScript $portalSid 'ReadAndExecute' -File
+Register-TrainingTask $PortalTask 'cmd.exe' "/d /c `"$portalScript`"" (New-KeepRunningTriggers) ([TimeSpan]::Zero) 999 `
+    "The HC360 staff training portal on http://127.0.0.1:$Port/training, as LOCAL SERVICE (setup-windows.ps1). Logs: $portalLogs" $LocalService $appDir
 Write-Done "The task '$PortalTask'"
 
 if (-not $SkipTunnel) {
@@ -688,13 +852,13 @@ ping -n 11 127.0.0.1 >nul
 goto run
 "@
     Register-TrainingTask $TunnelTask 'cmd.exe' "/d /c `"$(Join-Path $DataDir 'start-tunnel.cmd')`"" (New-KeepRunningTriggers) ([TimeSpan]::Zero) 999 `
-        "The Cloudflare Tunnel that brings https://$Hostname/training to the HC360 training portal (setup-windows.ps1). Logs: $logs"
+        "The Cloudflare Tunnel that brings https://$Hostname/training to the HC360 training portal (setup-windows.ps1). Logs: $logs" $System $DataDir
     Write-Done "The task '$TunnelTask'"
 }
 
 $backupScript = Join-Path $DataDir 'backup.ps1'
 $backupText = @'
-# The nightly copy of the HC360 training portal's database. The scheduled task "@TASK@" runs this as SYSTEM.
+# The nightly copy of the HC360 training portal's database. The scheduled task "@TASK@" runs this as NETWORK SERVICE.
 # Written by setup-windows.ps1, which writes it again on each run. The newest 30 copies are kept.
 $ErrorActionPreference = 'Stop'
 $env:HC360_TRAINING_DATA = @DATA@
@@ -712,12 +876,14 @@ if ($code -ne 0) { exit $code }
 Get-ChildItem -LiteralPath $backups -Filter 'training-*.sqlite' -File | Sort-Object Name -Descending | Select-Object -Skip 30 | Remove-Item -Force
 exit 0
 '@
-$backupText = $backupText.Replace('@TASK@', $BackupTask).Replace('@DATA@', (ConvertTo-PsLiteral $DataDir)).Replace('@BACKUPS@', (ConvertTo-PsLiteral $BackupDir))
-$backupText = $backupText.Replace('@LOG@', (ConvertTo-PsLiteral (Join-Path $logs 'backup.log'))).Replace('@NODE@', (ConvertTo-PsLiteral $node)).Replace('@SERVER@', (ConvertTo-PsLiteral $appServer))
+$backupText = $backupText.Replace('@TASK@', $BackupTask).Replace('@DATA@', (ConvertTo-PsLiteral $databaseDir)).Replace('@BACKUPS@', (ConvertTo-PsLiteral $BackupDir))
+$backupText = $backupText.Replace('@LOG@', (ConvertTo-PsLiteral (Join-Path $backupLogs 'backup.log'))).Replace('@NODE@', (ConvertTo-PsLiteral $node)).Replace('@SERVER@', (ConvertTo-PsLiteral $appServer))
 Write-TextFile $backupScript $backupText -Bom
+Grant-TaskAccess $backupScript $backupSid 'ReadAndExecute' -File
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 Register-TrainingTask $BackupTask $powershell "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$backupScript`"" `
-    @(New-ScheduledTaskTrigger -Daily -At '02:30') (New-TimeSpan -Hours 1) 2 "A copy of the HC360 training portal's database every night, the newest 30 kept in $BackupDir (setup-windows.ps1)."
+    @(New-ScheduledTaskTrigger -Daily -At '02:30') (New-TimeSpan -Hours 1) 2 "A copy of the HC360 training portal's database every night, the newest 30 kept in $BackupDir, as NETWORK SERVICE (setup-windows.ps1)." `
+    $NetworkService $appDir
 Write-Done "The task '$BackupTask' (every night at 02:30, into $BackupDir)"
 
 # Awake on mains power: asleep, the portal and the tunnel are offline. On battery, Windows' own settings stay.
@@ -753,7 +919,7 @@ Write-Done "The portal: $local/training on this computer$(if (-not $SkipTunnel) 
 if (Test-Path -LiteralPath $credentials) { Write-Done "User names and temporary passwords: $credentials. Give them to HR, and keep the file safe." }
 if (Test-Path -LiteralPath $byDepartment) { Write-Done "Videos by department: $byDepartment (copy a department's folder to share it)." }
 Write-Done "Logs: $logs. Backups: $BackupDir (every night at 02:30; copy them off this computer too)."
-Write-Done "Task Scheduler, folder HyFib\Training: the portal$(if (-not $SkipTunnel) { ', the tunnel' }) and the backup, as SYSTEM."
+Write-Done "Task Scheduler, folder HyFib\Training: the portal (LOCAL SERVICE)$(if (-not $SkipTunnel) { ', the tunnel (SYSTEM)' }) and the backup (NETWORK SERVICE)."
 Write-Done 'After a git pull, run this script again (without -ZipFolder and -Roster): it updates the portal and restarts it.'
 if (-not $SkipTunnel) {
     Write-Host ''

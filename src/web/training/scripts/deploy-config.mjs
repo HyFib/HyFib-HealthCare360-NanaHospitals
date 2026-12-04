@@ -88,6 +88,11 @@ export function proxyConfig(base, baseFile, outFile, origin) {
     throw new Error(
       `"${origin}" is not an https:// address without a path (the tunnel's, e.g. https://training-origin.hyfib.com)`,
     );
+  // In the zone of hc360.hyfib.com, Cloudflare passes on the sign-in's own address (CF-Connecting-IP) through the proxy,
+  // which the portal's limits on wrong passwords count by; to another zone it would pass the proxy's own, and every
+  // person would count as one address.
+  if (!/(^|\.)hyfib\.com$/.test(url.hostname) || url.port)
+    throw new Error(`"${origin}" is not in the hyfib.com zone: the tunnel's address must be, as hc360.hyfib.com is`);
   const config = portalConfig(base, baseFile, outFile, '00000000-0000-4000-8000-000000000000');
   delete config.d1_databases;
   delete config.r2_buckets;

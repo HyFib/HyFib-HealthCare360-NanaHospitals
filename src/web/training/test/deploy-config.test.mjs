@@ -69,6 +69,8 @@ test('the demo with /training sent to a tunnel: the proxy run first, no D1 or R2
   assert.deepEqual(config.vars, { TRAINING_ORIGIN: 'https://training-origin.hyfib.com' });
   for (const bad of ['http://training-origin.hyfib.com', 'https://x.hyfib.com/training', 'not a url', 'https://x/?a=1'])
     assert.throws(() => proxyConfig(base, BASE, '/tmp/x.json', bad), /not an https:\/\/ address/, bad);
+  for (const elsewhere of ['https://training.example.org', 'https://hyfib.com.example.org', 'https://evilhyfib.com'])
+    assert.throws(() => proxyConfig(base, BASE, '/tmp/x.json', elsewhere), /not in the hyfib\.com zone/, elsewhere);
 });
 
 test('the proxy: /training to the tunnel as it came, the rest to the static files, an offline page when it is down', async () => {

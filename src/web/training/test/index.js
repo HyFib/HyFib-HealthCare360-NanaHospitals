@@ -6,6 +6,7 @@ import './crypto.test.mjs';
 import './department-folders.test.mjs';
 import './deploy-config.test.mjs';
 import './http.test.mjs';
+import './limits.test.mjs';
 import './node.test.mjs';
 import './progress.test.mjs';
 import './quiz.test.mjs';

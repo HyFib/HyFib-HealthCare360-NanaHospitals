@@ -99,7 +99,7 @@ describe('the accounts', () => {
     const sql = usersSql(accounts, 'roster.csv');
     assert.match(
       sql,
-      /VALUES \('marydsouza\.op', 'Mary D''Souza', 'OP', '\["Nurse"\]', 0, 0, 0, 'pbkdf2\$100000\$[^']+', 1, 0, NULL, 1, 1800000000000\);/,
+      /VALUES \('marydsouza\.op', 'Mary D''Souza', 'OP', '\["Nurse"\]', 0, 0, 0, 'pbkdf2\$100000\$[^']+', 1, 1800604800000, 0, NULL, 1, 1800000000000\);/,
     );
     assert.equal(sql.match(/^INSERT INTO users /gm).length, 2);
     const csv = credentialsCsv(accounts, options.modules);
@@ -108,7 +108,22 @@ describe('the accounts', () => {
     assert.ok(
       first.startsWith(`Mary D'Souza,OP,marydsouza.op,${accounts[0].password},Nurse,"Getting started with HC360; `),
     );
-    assert.match(sql, /VALUES \('training\.admin', 'Training administrator', 'ADMIN', '\[\]', 1, 1, 1, /);
+    assert.match(
+      sql,
+      /VALUES \('training\.admin', 'Training administrator', 'ADMIN', '\[\]', 1, 1, 1, '[^']+', 1, NULL, /,
+    );
+  });
+
+  test('a temporary password works for 7 days, but the administrator’s and HR’s do not expire', async () => {
+    const accounts = await makeAccounts(readRoster('name,department\nKavya,OP\nK. Arulmozhi,HR\n'), options);
+    assert.deepEqual(
+      accounts.map((a) => [a.username, a.password_expires_at]),
+      [
+        ['kavya.op', 1800000000000 + 7 * 24 * 3600 * 1000],
+        ['arulmozhi.hr', null],
+        ['training.admin', null],
+      ],
+    );
   });
 
   test('credentials.csv says what each account may do besides learn', async () => {
