@@ -234,7 +234,10 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         rows.ShouldBeGreaterThan(0);
     }
 
-    /// <summary>The order's first dose on the round, still due, with its version and the batch it was issued from.</summary>
+    /// <summary>
+    /// The order's first dose on the round, still due, brought to its round now so the test does not depend on the hour, with its
+    /// version and the batch it was issued from.
+    /// </summary>
     private async Task<(Guid Id, uint Version, string? Batch)> FirstDueAsync(Guid orderId)
     {
         await using var scope = server.Services.CreateAsyncScope();
@@ -243,7 +246,7 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
             .OrderBy(d => d.ScheduledAt)
             .Select(d => new { d.Id, d.Version, d.BatchNumber })
             .FirstAsync(Ct);
-        return (dose.Id, dose.Version, dose.BatchNumber);
+        return (dose.Id, await MarDoses.DueNowAsync(server, dose.Id), dose.BatchNumber);
     }
 
     /// <summary>A medicine of Schedule H (neither controlled nor high-alert), of the test's own, counted by <paramref name="unit"/>.</summary>
