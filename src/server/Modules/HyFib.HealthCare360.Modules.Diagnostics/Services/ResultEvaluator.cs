@@ -22,7 +22,6 @@ internal sealed class ResultEvaluator(HospitalDbContext db, DiagnosticsLookups l
 
     public const decimal DefaultDeltaPercent = 50m;
     public const int DefaultDeltaWindowDays = 30;
-    private const int MaxHistoryRows = 1000;
 
     public async Task<ResultEvaluationContext> LoadAsync(IReadOnlyCollection<LabResult> results, CancellationToken ct)
     {
@@ -51,12 +50,13 @@ internal sealed class ResultEvaluator(HospitalDbContext db, DiagnosticsLookups l
         // the delta check on a patient whose only earlier values were under the duplicate's UHID.
         var ownerOf = await OwnersWithMergedAsync(patientIds, ct);
         var historyIds = ownerOf.Keys.ToList();
+        // The latest per record and test, picked in the database: a cap on the rows of the whole batch, as there was, dropped the
+        // previous value of a result whose patient's history was older than the other patients' (diagnostics-05).
         var history = await db.Set<LabResult>().AsNoTracking()
             .Where(r => historyIds.Contains(r.PatientId) && testIds.Contains(r.LabTestId) && r.Status == LabResultStatus.Verified
                         && r.NumericValue != null && r.VerifiedAt >= since && !orderIds.Contains(r.LabOrderId))
-            .OrderByDescending(r => r.VerifiedAt)
-            .Take(MaxHistoryRows)
-            .Select(r => new { r.PatientId, r.LabTestId, r.NumericValue, r.VerifiedAt })
+            .GroupBy(r => new { r.PatientId, r.LabTestId })
+            .Select(g => g.OrderByDescending(r => r.VerifiedAt).Select(r => new { r.PatientId, r.LabTestId, r.NumericValue, r.VerifiedAt }).First())
             .ToListAsync(ct);
         var previous = history
             .OrderByDescending(h => h.VerifiedAt)

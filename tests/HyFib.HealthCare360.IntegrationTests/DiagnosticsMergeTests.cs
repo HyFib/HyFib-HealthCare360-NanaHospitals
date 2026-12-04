@@ -155,6 +155,43 @@ public sealed class DiagnosticsMergeTests(HospitalServer server)
         entered.DeltaPercent.ShouldNotBeNull().ShouldBeGreaterThan(50m);
     }
 
+    [Fact]
+    public async Task A_results_previous_value_is_found_however_much_newer_history_another_patient_in_the_batch_has()
+    {
+        // The history of a batch was capped at 1000 rows before it was grouped, so a patient whose earlier value was older than
+        // another patient's thousand lost it, and passed the delta check (diagnostics-05, review of 4 December 2026).
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var (first, _) = await RegisterAsync();
+        var (busy, _) = await RegisterAsync();
+        var earlier = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", first.Id);
+        await ReleaseAsync((await LabVerificationTests.EnterAsync(lab, earlier, new Dictionary<string, string> { ["LAB-CRP"] = "3.2" })).ShouldHaveSingleItem());
+        var theirs = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", busy.Id);
+        var busyLine = (await LabVerificationTests.EnterAsync(lab, theirs, new Dictionary<string, string> { ["LAB-CRP"] = "3.0" })).ShouldHaveSingleItem();
+        await ReleaseAsync(busyLine);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            // A thousand more of the other patient's, all newer than the first patient's.
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Database.ExecuteSqlAsync($"""
+                CREATE TEMP TABLE busy_history AS SELECT r.* FROM diagnostics.lab_results r CROSS JOIN generate_series(1, 1000) WHERE r.id = {busyLine.ResultId};
+                UPDATE busy_history SET id = gen_random_uuid(), verified_at = now();
+                INSERT INTO diagnostics.lab_results SELECT * FROM busy_history;
+                DROP TABLE busy_history;
+                """, TestContext.Current.CancellationToken);
+        }
+
+        // Both patients' next tubes are entered in one batch.
+        var mine = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", first.Id);
+        var next = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", busy.Id);
+        var mineId = (await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{mine.Id}/results")).Lines.ShouldHaveSingleItem().ResultId;
+        var nextId = (await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{next.Id}/results")).Lines.ShouldHaveSingleItem().ResultId;
+        var entered = await lab.PostAsync<List<ResultSheetLine>>("/api/v1/lab/results", new EnterResultsRequest(
+            [new ResultEntry(mineId, "96", null, null, null, null), new ResultEntry(nextId, "3.1", null, null, null, null)]));
+
+        entered.Single(l => l.ResultId == mineId).DeltaExceeded.ShouldBeTrue();
+        entered.Single(l => l.ResultId == nextId).DeltaExceeded.ShouldBeFalse();
+    }
+
     private async Task ReleaseAsync(ResultSheetLine line)
     {
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
