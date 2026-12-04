@@ -1,11 +1,12 @@
 // Runs a journey's files (journeys/<journey>/*.e2e.mjs), each on a fresh instance from an empty database, and the
 // whole journey again: a scenario that passes only once, or only after another, shows as such (README.md).
 //
-//   node e2e/run.mjs <journey> <slot> [--runs 2] [--files a.e2e.mjs,b.e2e.mjs] [--keep]
+//   node e2e/run.mjs <journey> <slot> [--runs 2] [--start 1] [--files a.e2e.mjs,b.e2e.mjs] [--keep]
 //
 // Results go to E2E_RESULTS (E2E_ROOT/results) /<journey>/run-<n>/<file>/: Playwright's results.json and HTML report,
-// the screens of failed tests, and server-errors.txt, the errors the server logged while the file ran (an error the
-// screen did not show is still an error). summary.json beside them has each file's outcome in each run.
+// the screens of failed tests, server-errors.txt, the errors the server logged while the file ran (an error the screen
+// did not show is still an error), and outcome.json. summary.json beside them has each file's outcome in each run,
+// from every invocation: `--files a.e2e.mjs --runs 1 --start 2` adds a second run of one file to the first.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -21,11 +22,14 @@ const option = (name, fallback) => {
   return i >= 0 ? args[i + 1] : fallback;
 };
 if (!journey || !/^\d+$/.test(slotText ?? '')) {
-  console.error('Usage: node e2e/run.mjs <journey> <slot> [--runs 2] [--files a.e2e.mjs,b.e2e.mjs] [--keep]');
+  console.error(
+    'Usage: node e2e/run.mjs <journey> <slot> [--runs 2] [--start 1] [--files a.e2e.mjs,b.e2e.mjs] [--keep]',
+  );
   process.exit(2);
 }
 const slot = Number(slotText);
 const runs = Number(option('runs', '2'));
+const start = Number(option('start', '1'));
 const dir = join(HERE, 'journeys', journey);
 const files = (
   option('files', null)?.split(',') ??
@@ -138,11 +142,29 @@ function outcome(out) {
   };
 }
 
-const summary = { journey, slot, runs: [] };
+/** Every file's outcome in every run so far, from each run's outcome.json files (this invocation's and earlier ones). */
+function readSummary() {
+  const runDirs = existsSync(RESULTS)
+    ? readdirSync(RESULTS)
+        .filter((d) => /^run-\d+$/.test(d))
+        .sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)))
+    : [];
+  return {
+    journey,
+    slot,
+    runs: runDirs.map((d) => ({
+      run: Number(d.slice(4)),
+      files: readdirSync(join(RESULTS, d))
+        .filter((f) => existsSync(join(RESULTS, d, f, 'outcome.json')))
+        .sort()
+        .map((f) => JSON.parse(readFileSync(join(RESULTS, d, f, 'outcome.json'), 'utf8'))),
+    })),
+  };
+}
+
 let first = !existsSync(join(ROOT, journey, 'instance.json'));
-for (let run = 1; run <= runs; run++) {
-  const record = { run, files: [] };
-  summary.runs.push(record);
+let failedNow = false;
+for (let run = start; run < start + runs; run++) {
   for (const file of files) {
     const name = basename(file, '.e2e.mjs');
     const out = join(RESULTS, `run-${run}`, name);
@@ -157,13 +179,16 @@ for (let run = 1; run <= runs; run++) {
     const code = await playwright(file, out);
     const errors = serverErrors(log, offset);
     writeFileSync(join(out, 'server-errors.txt'), errors.join('\n\n'));
-    record.files.push({ file: name, exit: code, serverErrors: errors.length, ...outcome(out) });
-    writeFileSync(join(RESULTS, 'summary.json'), JSON.stringify(summary, null, 2));
+    const result = { file: name, exit: code, serverErrors: errors.length, ...outcome(out) };
+    writeFileSync(join(out, 'outcome.json'), JSON.stringify(result, null, 2));
+    failedNow ||= result.failed > 0 || result.exit !== 0;
+    writeFileSync(join(RESULTS, 'summary.json'), JSON.stringify(readSummary(), null, 2));
   }
 }
+const summary = readSummary();
 if (!args.includes('--keep')) await down(journey);
 
-console.log(`\n${journey}: ${runs} run(s), results in ${RESULTS}`);
+console.log(`\n${journey}: every run so far, results in ${RESULTS}`);
 for (const record of summary.runs) {
   for (const f of record.files) {
     console.log(
@@ -183,4 +208,5 @@ const flaky = names.filter((n) => {
   return new Set(statuses).size > 1;
 });
 if (flaky.length) console.log(`  Different between runs:\n    ${flaky.join('\n    ')}`);
-process.exit(summary.runs.some((r) => r.files.some((f) => f.failed > 0 || f.exit !== 0)) ? 1 : 0);
+// The exit code is this invocation's: 1 if a file it ran failed.
+process.exit(failedNow ? 1 : 0);

@@ -73,6 +73,7 @@ From `src/web`:
 ```bash
 node e2e/run.mjs <journey> <slot>               # each file of journeys/<journey>, on a fresh instance, twice
 node e2e/run.mjs smoke 0 --runs 1 --files smoke.e2e.mjs --keep   # one file, once; the instance stays up
+node e2e/run.mjs smoke 0 --runs 1 --start 2 --files smoke.e2e.mjs  # that file's second run, added to the first
 ```
 
 `run.mjs` starts each file on an instance fresh from an empty database, then runs the whole journey again. A scenario
@@ -83,7 +84,8 @@ that passes only once, or only after another, shows up. It writes the following 
 - `run-<n>/<file>/artifacts/`: the screens of failed tests.
 - `run-<n>/<file>/server-errors.txt`: what the server logged as an error while the file ran. An error the screen did not
   show is still an error.
-- `summary.json`: each file's outcome in each run.
+- `run-<n>/<file>/outcome.json`: that file's outcome in that run.
+- `summary.json`: each file's outcome in each run so far, from every invocation.
 
 At most two servers start at once on a machine (`E2E_STARTUPS`). Starting is the one heavy step.
 
