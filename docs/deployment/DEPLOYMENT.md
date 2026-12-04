@@ -53,10 +53,20 @@ PostgreSQL installer and Microsoft's WebView2 Runtime installer in `prerequisite
 own (each was kept only once Windows found it validly signed by its maker); `HC360-Setup-<version>-win-x64.exe`;
 `START-HERE.txt`; and `bundle.json`, which says where each file came from. The workflow run keeps it for 14 days: Actions > Release > the run > Artifacts. The
 run's summary gives the zip's SHA-256 and every file's SHA-256, for HyFib to send to the hospital another way.
-- Check the zip against that SHA-256 before anything else, then unblock and extract it.
-- Double-click `HC360-Setup-<version>-win-x64.exe` in the bundle's folder, and let it make changes. It checks the
-  server zip against `SHA256SUMS.txt`, extracts it inside the bundle's folder, and starts the guided installer: for the
-  live server from a signed release, for a test server from an unsigned build. Run from PowerShell as Administrator,
+- Check the zip against that SHA-256 before anything else, then unblock and extract it, in Windows PowerShell as
+  Administrator, with the commands of `START-HERE.txt` (step 1): into a new folder, named after the bundle and the time,
+  in `C:\HC360-Release`, which they make with administrators' rights in one step, or which must belong to Administrators
+  already. What the bundle holds runs as Administrator, every signed-in user may change a new folder in `C:\`, and a
+  folder someone else made first could hold a file of theirs that HC360-Setup.exe would load: nothing there before is
+  used. When the commands refuse, rename the folder they name aside, restart the computer or sign the other users out,
+  and start again.
+- Double-click `HC360-Setup-<version>-win-x64.exe` in the bundle's folder, and let it make changes. It installs nothing
+  from a folder anyone but administrators may change, or own, from one reached through a link, a substituted or network
+  drive or a mount point, nor from one holding a file the bundle does not list, and says so (the guided installer checks
+  the same when it is run by hand). It checks the server zip against
+  `SHA256SUMS.txt`, extracts it inside the bundle's folder, or, extracted there before, checks that the copy still holds
+  just what the zip does (beside the guided installer's record and workstation kit), and starts the guided installer:
+  for the live server from a signed release, for a test server from an unsigned build. Run from PowerShell as Administrator,
   it passes its arguments on to the guided installer (`-Plan`, `-ConcurrentUsers 60`). It is not code-signed: when the
   zip was not unblocked, Windows says it protected the PC, and *More info*, *Run anyway* goes on. `START-HERE.txt`
   also has the commands to do the same by hand.
@@ -69,6 +79,32 @@ trial workstation only. The guided installer refuses to install a live server fr
 it never updates itself (section 5). The *Install test* workflow installs a bundle on a new Windows machine
 (`tests/deploy/Test-BundleInstall.ps1`): PostgreSQL from the bundle, the guided installer for a test server, HC360
 Desktop, and the test server's removal.
+
+**The release signing environment.** Only a tag's push signs HC360 Desktop, in a job of its own (`sign` in
+`.github/workflows/release.yml`) that runs in the `release-signing` environment. The key, `HC360_RELEASE_SIGNING_KEY`,
+is a secret of that environment, never of the repository: a repository secret is read by any workflow run on any
+branch, a pull request's included, whatever its copy of the workflow says. Environments are repository settings, which
+an administrator of the repository sets up once, before the key is made and **before any tag `v*` is pushed**: a workflow
+run that names an environment which is not there makes it, with no rules at all. `Sign-HC360Release.ps1 -NewKey` stores the
+key only in an environment set up as below, and stops otherwise:
+1. Settings › Environments › *New environment*: `release-signing`.
+2. *Required reviewers*: the people who approve a release (one is enough; tick *Prevent self-review*), so a tag waits for
+   one of them before anything is signed. A reviewer approves only once they have checked that the run's commit is the
+   main commit meant for the release, and that CI passed on it.
+3. *Deployment branches and tags*: *Selected branches and tags*, with one rule of type *Tag*: `v*.*.*`. No branch.
+4. *Allow administrators to bypass configured protection rules*: off.
+5. The secret: run `tools\release\Sign-HC360Release.ps1 -NewKey` (docs/security/SECURITY.md, "Release signing key"),
+   which stores the key as the environment's secret. A key already stored as a repository secret: store it in the
+   environment, then delete the repository secret (Settings › Secrets and variables › Actions). A key made to replace it
+   (`HC360_RELEASE_SIGNING_KEY_NEXT`, docs/security/SECURITY.md, "Rotating it") goes in the environment too
+   (`-NewKey -SecretName HC360_RELEASE_SIGNING_KEY_NEXT`).
+6. Settings › Rules › Rulesets › *New tag ruleset*: target `v*.*.*`, restricting creation, update and deletion to the
+   release managers, so that only they can push the tag that starts a release.
+7. Check that the organisation has no secret named `HC360_RELEASE_SIGNING_KEY` (the organisation's Settings › Secrets and
+   variables › Actions): one there would be given to every job of the repository, and the environment's would not keep the
+   key from them.
+The CI check, the build and the bundle run with no secret; the job that attaches the packages to the GitHub release is
+the only one that may write to the repository.
 
 **Read the machine first.** On the machine meant to be the server, from the release's `deploy` folder, in the PowerShell
 window of step 4, as Administrator:
@@ -950,6 +986,23 @@ to your own software distribution, install with `-NoAutoUpdate` (`"autoUpdate": 
 response. On a support computer IT can allow them with `"allowDevTools": true` in `policy.json`, which only an
 administrator can write; a user's own settings cannot turn them on, and `"disableDevTools": true` (kiosks) always wins.
 
+**The machine policy is IT's only when administrators own it.** Any Windows user may make a file in `%ProgramData%`, so
+HC360 Desktop and its updater take `%ProgramData%\HyFib\HC360Desktop\policy.json` only when Administrators, SYSTEM or
+TrustedInstaller own it and nobody else may change it; otherwise they ignore all of it and log why. The installer makes
+`%ProgramData%\HyFib` and the folder for administrators to change and users to read, and gives `policy.json` those
+rights when it writes it, or when an administrator wrote it by hand: run the installer again after editing the policy by
+hand, or give it the same rights yourself. The installer takes over nothing someone else made: a `HC360Desktop` folder
+another account owns is renamed `HC360Desktop.not-from-an-administrator-<time>` (its printers too, which are then set
+again) and made anew, and a `policy.json` another account owns is renamed `policy.not-from-an-administrator-<time>.json`.
+The lab agent's installer does the same for `%ProgramData%\HyFib` and puts aside a configuration folder holding
+anything another account owns or may change (the PC is then enrolled again). The server's installer stops instead,
+naming what it found, for `%ProgramData%\HyFib` and its data and program folders: on a first installation, delete the
+folder it names or move it aside, never take it over; where HC360 runs already, ask HyFib, as the data folder holds the
+hospital's keys. A junction or a link at any of these folders, or in one, is never gone through. What a local
+administrator's own account owns (User Account Control off, or the built-in Administrator) in a folder an HC360 installer
+protected is taken as an earlier installation's, with a warning, and Administrators own it from then on; the installers
+make Administrators the owner of what they write themselves.
+
 **Tablets and browsers**:
 1. Download `https://HC360-SRV:7360/api/v1/system/ca-certificate`.
 2. Install it as a trusted root certificate on the device (MDM or device settings).
@@ -993,8 +1046,8 @@ enrolled as kiosks or display boards never use it, and HC360 Desktop in kiosk mo
   through their Windows driver.
 - The printers are kept for the computer in `%ProgramData%\HyFib\HC360Desktop\Workstation\printers.json`, which the
   installer lets every Windows user change. To fix them so that users and scripts on the computer cannot, add a
-  `printers` entry to the HC360 Desktop policy, `%ProgramData%\HyFib\HC360Desktop\policy.json` (make the file
-  read-only to users). HC360 then shows them and refuses changes:
+  `printers` entry to the HC360 Desktop policy, `%ProgramData%\HyFib\HC360Desktop\policy.json` (owned by
+  Administrators and read-only to users, as above, or HC360 ignores it). HC360 then shows them and refuses changes:
 
   ```json
   {
@@ -1070,6 +1123,9 @@ request, the agent says so in the Application event log (source *HyFib HC360 Lab
    the service. The CA fingerprint is required: the agent refuses a server whose CA does not match it, and from then
    on trusts only that CA. The device secret is protected for this PC (machine DPAPI) in
    `%ProgramData%\HyFib\HC360LabAgent\agent.json`, which only SYSTEM, Administrators and the service account can read.
+   The service account may change what is in that folder, so that the agent saves the hospital CA's rollover there
+   (CA-ROLLOVER.md). An agent installed by an earlier installer cannot until `Install-HC360LabAgent.ps1` runs again on
+   its PC: do that before `certificates switch-ca`.
 3. In **Lab setup › Analysers › Connection**, choose "Serial cable to a lab PC", this agent, the COM port and the line
    settings from the analyser's interface manual (most use 9600 baud, 8 data bits, no parity, one stop bit, no flow
    control). Windows names the port in Device Manager › Ports (COM & LPT); a USB-to-serial adapter keeps its COM number
@@ -1143,8 +1199,10 @@ findscu -v -W -aet TESTSCU -aec HC360MWL HC360-SRV 11112 ^
 ```
 
 Each answer is one patient. Wildcards work, for example `-k PatientName=SHARMA*`. Administration › Integrations ›
-Logs shows each query (patient keys masked), and `GET /api/v1/radiology/worklist/mwl?date=…` returns the same list as
-JSON for a radiographer or radiologist. For a test PACS, Orthanc with its DICOMweb plugin works:
+Logs shows each query (patient keys masked), and `GET /api/v1/radiology/worklist/mwl?date=…` returns the same studies
+as JSON for a radiographer or radiologist. The JSON is not quite the scanners' list: it masks the name of a VIP patient
+for a user who may not open that patient's chart, while the scanners get the full name from the DICOM worklist server,
+as they need it to label the images. For a test PACS, Orthanc with its DICOMweb plugin works:
 `deploy/docker/compose.dev.yml --profile pacs` starts one at `http://localhost:58042/dicom-web`. Upload a DICOM file
 whose Accession Number and Patient ID are a study's accession number and the patient's UHID, then link the study.
 
@@ -2297,6 +2355,15 @@ written it to its own disk too, so a failover loses no save that staff saw saved
 It refuses while the standby does not stream, as saving would pause at once. It records in the hospital database that
 replication should be strict, so that HC360 can tell a pause, a suspension and a server never made strict apart.
 
+**Strict replication needs PostgreSQL itself, not PgBouncer in transaction pooling.** HC360's connection
+(`ConnectionStrings:Hospital`) must reach PostgreSQL directly, or through PgBouncer in session pooling mode. Section 10
+asks the same of `ConnectionStrings:Signals`, a connection string of its own, for another reason (its notifications); with
+strict replication, the main connection string must follow the rule too. HC360 lets some of its own bookkeeping, such as the record of a
+sign-in, commit without waiting for the standby, so that signing in goes on while saving is paused, and it does so with a
+setting of its database session (`synchronous_commit = local`). PgBouncer in transaction pooling would hand that
+session on to other saves, patient data included, which then would not wait for the standby either: a failover could
+lose them.
+
 **What it costs: saving pauses while the standby cannot confirm saves.** That is while the standby is off or restarting,
 its PostgreSQL service is stopped, the network between the two servers is down, or the standby is still catching up
 after being away. Nothing takes its place: the hospital chose no second receiver. Every server checks every 2 seconds,
@@ -2655,7 +2722,8 @@ the **job lease**, so exactly one runs them at a time and another takes over if 
   the server signs in to the database"). If the nodes reach it through PgBouncer in transaction pooling, also set
   `ConnectionStrings:Signals` to PostgreSQL itself: PgBouncer in that mode does not pass on the notifications that keep
   the nodes' caches in step, and a node that cannot hear them reads everything from the database (it says so in its
-  log).
+  log). With strict replication, `ConnectionStrings:Hospital` must not go through PgBouncer in transaction pooling
+  either ("Strict replication needs PostgreSQL itself", section 9).
 - A **file share** for the keys and documents, on a server that is backed up and kept as secure as the Server Node.
   Give each node's computer account (`HOSPITAL\HC360-API1$`, …) *Modify* on it, and nobody else but Administrators: the
   service account, `NT SERVICE\HC360Server`, reaches the network as its computer.

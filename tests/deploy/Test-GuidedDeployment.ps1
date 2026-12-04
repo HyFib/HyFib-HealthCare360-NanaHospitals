@@ -49,7 +49,7 @@ $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', '
     'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Test-DesktopSignedManifest', 'Get-DesktopSignatureProblem',
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady', 'Get-ComputerNameChangeProblem',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
-    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText')
+    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem', 'Get-FinalPath', 'Initialize-NativeCalls', 'Get-LongPath', 'Test-UnsplitAdministrator', 'Get-GivenFolderProblem')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
 . ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
 
@@ -326,6 +326,63 @@ try {
     Set-TestServerSettings $settingsPath
     $settings = Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json
     Assert ($settings.HealthCare360.SeedDemoData -eq $true -and $settings.HealthCare360.Security.EnforceMfa -eq $false) 'the sections are made where the file has none'
+
+    # Review DK-1: the kit, and the CA fingerprint it names, is installed as Administrator on every workstation.
+    # Review: START-HERE.txt's way by hand runs the guided installer without HC360-Setup.exe, so it checks the release's
+    # folder itself before anything runs.
+    Write-Host 'The guided installer runs nothing from a folder others may change'
+    $userFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-release-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $userFolder | Out-Null
+    try {
+        Set-Content -LiteralPath (Join-Path $userFolder 'SHA256SUMS.txt') -Value ''
+        $problem = Get-ReleaseFolderProblem $userFolder
+        Assert ($problem -match 'can be changed by someone other than administrators' -and $problem -match 'START-HERE\.txt') "a folder in the user's profile, which the user may change, is refused for that (found: $problem)"
+        Assert ((Get-FinalPath $userFolder) -eq (Get-LongPath $userFolder)) 'a temporary folder, short names and all, is reached by its own path'
+        Assert ((Get-LongPath 'C:\PROGRA~1') -eq 'C:\Program Files' -or -not (Test-Path 'C:\PROGRA~1')) 'short (8.3) names are written out before the paths are compared'
+        Assert ($null -ne (Get-FinalPath $userFolder)) 'Windows tells where it finds the folder'
+        $link = "$userFolder-link"
+        cmd.exe /c mklink /J "$link" "$userFolder" | Out-Null
+        try {
+            $problem = Get-ReleaseFolderProblem $link
+            Assert ($problem -match 'junction or a link') "a folder reached through a junction is refused (found: $problem)"
+        }
+        finally { if (Test-Path -LiteralPath $link) { [System.IO.Directory]::Delete($link) } }
+        Assert ((Get-ReleaseFolderProblem '\\localhost\C$\HC360-Release') -match 'not on a fixed disk') 'and one on a share'
+        # Review (PR #445): a record or kit folder of one's own inside the bundle would be taken for something added to it on
+        # the run after the restart, so it is refused at once; outside the bundle, and the defaults, are not.
+        $release = 'C:\HC360-Release\HC360-Hospital-1.0.0-win-x64-20261204-100000\HC360-Hospital-1.0.0-win-x64'
+        $deployFolder = "$release\HC360-Server-1.0.0-win-x64\deploy"
+        $inside = Get-GivenFolderProblem "$release\my-record" "$deployFolder\..\deployment-record" $release '-RecordDir'
+        Assert ($inside -match '-RecordDir .* is inside the release''s folder' -and $inside -match 'Leave -RecordDir out') "a -RecordDir inside the bundle is refused at the start (found: $inside)"
+        Assert ($null -ne (Get-GivenFolderProblem "$release\HC360-Server-1.0.0-win-x64\kit" "$deployFolder\..\workstation-kit" $release '-KitDir')) 'and so is a -KitDir inside the package'
+        Assert ($null -eq (Get-GivenFolderProblem 'D:\HC360-Records\live' "$deployFolder\..\deployment-record" $release '-RecordDir')) 'a -RecordDir outside the bundle is used, on every run'
+        Assert ($null -eq (Get-GivenFolderProblem "$release\HC360-Server-1.0.0-win-x64\deployment-record" "$deployFolder\..\deployment-record" $release '-RecordDir')) 'and the default, given by name, is too'
+        $guided = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Invoke-HC360Deployment.ps1') -Raw
+        $givenAt = $guided.IndexOf('Get-GivenFolderProblem $RecordDir')
+        Assert ($givenAt -gt 0 -and $givenAt -lt $guided.IndexOf('New-Item -ItemType Directory -Force -Path $RecordDir, $EvidenceDir')) 'the guided installer checks them before it writes anything'
+    }
+    finally { Remove-Item -LiteralPath $userFolder -Recurse -Force }
+    $guidedText = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Invoke-HC360Deployment.ps1') -Raw
+    $checkAt = $guidedText.IndexOf('$folderProblem = Get-ReleaseFolderProblem $releaseFolder')
+    Assert ($checkAt -gt 0 -and $checkAt -lt $guidedText.IndexOf('New-Item -ItemType Directory -Force -Path $RecordDir, $EvidenceDir')) 'it checks before it writes or runs anything'
+
+    Write-Host 'Only administrators may change the workstation kit'
+    $kitAcl = New-KitAcl
+    $kitRules = @($kitAcl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))
+    $kitWrites = [System.Security.AccessControl.FileSystemRights]'Write, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership'
+    $kitTrusted = @('S-1-5-32-544', 'S-1-5-18')
+    Assert $kitAcl.AreAccessRulesProtected 'nothing is inherited from the folder above'
+    Assert ($kitAcl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544') 'Administrators own it'
+    Assert (@($kitRules | Where-Object { $kitTrusted -notcontains $_.IdentityReference.Value -and ($_.FileSystemRights -band $kitWrites) }).Count -eq 0) 'nobody else may change it'
+    Assert (@($kitRules | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' }).Count -eq 1) 'users may read it, to copy it'
+    $kitStep = Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-KitStep'
+    $protectAt = $kitStep.IndexOf('[System.IO.Directory]::CreateDirectory($KitDir, (New-KitAcl))')
+    Assert ($protectAt -ge 0 -and $protectAt -lt $kitStep.IndexOf('Copy-Item')) 'the kit step makes the kit folder with those rights before it copies anything into it'
+    # Review: a kit folder there already, someone else's at a -KitDir of theirs, is never adopted: it is renamed aside.
+    Assert ($kitStep -match 'Rename-Item -LiteralPath \$KitDir' -and $kitStep -notmatch '/setowner' -and $kitStep -notmatch '/reset') 'a kit folder there already is renamed aside, not taken over'
+    Assert ($kitStep -match 'ReparsePoint') 'and a link there is refused'
+    $madeAt = $kitStep.IndexOf('$kitMine -notcontains $kitOwner')
+    Assert ($madeAt -gt $protectAt -and $madeAt -lt $kitStep.IndexOf('Copy-Item')) 'and the folder it made is checked to be its own (making one there already does nothing) before anything goes in'
 
     Write-Host 'The workstation kit''s commands parse, and use only the installers'' own parameters'
     $fingerprint = 'AB12CD34' * 8

@@ -20,8 +20,10 @@
     -NewKey makes HyFib's key pair, once, without writing the private key to any disk, so the computer needs no disk
     encryption. The key is made in memory and shown once in the window, for a copy kept offline (on paper in the safe, or
     in the company password manager); the copy is typed or pasted back and compared line by line before anything is
-    stored. Then GitHub CLI (gh) stores the key as the release workflow's secret, reading it on standard input, and the
-    window is cleared. The script never puts the key on a command line, the clipboard, a file or PowerShell's output,
+    stored. Then GitHub CLI (gh) stores the key as the secret of the release workflow's release-signing environment
+    (never a repository secret, which any workflow run on a branch could read), reading it on standard input, and the
+    window is cleared. The environment must be there first (docs/deployment/DEPLOYMENT.md, "The release signing
+    environment"). The script never puts the key on a command line, the clipboard, a file or PowerShell's output,
     and does not start while PowerShell transcription or module logging is on by policy. The public key is printed,
     with its id, for src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs.
 
@@ -47,10 +49,11 @@ param(
     # release of HC360 Desktop works with every server of its minor version.
     [Parameter(ParameterSetName = 'Sign')] [string] $MinimumServerVersion,
     [Parameter(ParameterSetName = 'NewKey', Mandatory)] [switch] $NewKey,
-    # The repository whose release workflow signs with the key, and its secret that holds the key. A key made to replace
-    # the current one goes to a secret of its own until the release that trusts it is out (docs/security/SECURITY.md,
-    # "Rotating it").
+    # The repository whose release workflow signs with the key, the environment its signing job runs in, and the
+    # environment's secret that holds the key. A key made to replace the current one goes to a secret of its own until the
+    # release that trusts it is out (docs/security/SECURITY.md, "Rotating it").
     [Parameter(ParameterSetName = 'NewKey')] [ValidatePattern('^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$')] [string] $Repository = 'HyFib/HyFib-HealthCare360-NanaHospitals',
+    [Parameter(ParameterSetName = 'NewKey')] [ValidatePattern('^[A-Za-z0-9._-]+$')] [string] $Environment = 'release-signing',
     [Parameter(ParameterSetName = 'NewKey')] [ValidatePattern('^[A-Z][A-Z0-9_]*$')] [string] $SecretName = 'HC360_RELEASE_SIGNING_KEY'
 )
 
@@ -213,6 +216,32 @@ function Get-CopyDifferences([string[]] $Key, [string[]] $Copy) {
         })
 }
 
+# Why the environment the key goes to does not keep it to releases, or $null: GitHub's answers about it ($EnvironmentJson,
+# from repos/<repository>/environments/<name>) and its deployment rules ($PoliciesJson, from .../deployment-branch-policies).
+# It must wait for a required reviewer, admit only tags v*.*.* (no branch), and not let administrators pass its rules by.
+# A tag pushed before the environment had these rules would have made it without them, open to every run.
+function Get-EnvironmentProblem([string] $Name, [string] $EnvironmentJson, [string] $PoliciesJson) {
+    try {
+        $environment = $EnvironmentJson | ConvertFrom-Json
+        $policies = $PoliciesJson | ConvertFrom-Json
+    }
+    catch { return "GitHub's answer about the $Name environment could not be read." }
+    $problems = @()
+    $rules = @(if ($environment.PSObject.Properties.Name -contains 'protection_rules') { $environment.protection_rules })
+    $reviewers = @($rules | Where-Object { $_.type -eq 'required_reviewers' -and @($_.reviewers).Count -gt 0 })
+    if ($reviewers.Count -eq 0) { $problems += 'it has no required reviewers' }
+    elseif (@($reviewers | Where-Object { $_.PSObject.Properties.Name -contains 'prevent_self_review' -and $_.prevent_self_review -eq $true }).Count -eq 0) { $problems += 'its reviewers may approve a release they started (Prevent self-review is off)' }
+    $branchPolicy = if ($environment.PSObject.Properties.Name -contains 'deployment_branch_policy') { $environment.deployment_branch_policy } else { $null }
+    if (-not $branchPolicy -or $branchPolicy.custom_branch_policies -ne $true -or $branchPolicy.protected_branches -eq $true) { $problems += 'it does not admit selected tags alone' }
+    $admitted = @(if ($policies.PSObject.Properties.Name -contains 'branch_policies') { $policies.branch_policies })
+    if ($admitted.Count -ne 1 -or $admitted[0].name -ne 'v*.*.*' -or $admitted[0].type -ne 'tag') {
+        $problems += "it admits $(@($admitted | ForEach-Object { "$($_.type) $($_.name)" }) -join ', ') instead of the tag v*.*.* alone"
+    }
+    if (-not ($environment.PSObject.Properties.Name -contains 'can_admins_bypass') -or $environment.can_admins_bypass -ne $false) { $problems += 'administrators may pass its rules by' }
+    if ($problems.Count -eq 0) { return $null }
+    return "The $Name environment does not keep the key to releases: $($problems -join '; '). Set it up as docs/deployment/DEPLOYMENT.md (""The release signing environment"") says, then run this again. Nothing was made or stored."
+}
+
 if ($NewKey) {
     if ($Host.Name -ne 'ConsoleHost') { throw 'Run -NewKey in a PowerShell window (Windows PowerShell or PowerShell 7), not in an editor.' }
     $logging = Get-LoggingPolicyProblem
@@ -220,8 +249,13 @@ if ($NewKey) {
     $gh = @(Get-Command gh -CommandType Application -ErrorAction SilentlyContinue)
     if ($gh.Count -eq 0) { throw 'GitHub CLI is not installed: run "winget install --id GitHub.cli", open a new PowerShell window, run "gh auth login", then this again.' }
     $ghPath = $gh[0].Source
-    $access = Invoke-Gh $ghPath @('secret', 'list', '--repo', $Repository)
-    if ($access.ExitCode -ne 0) { throw "GitHub CLI cannot manage the secrets of $Repository ($("$($access.Error)".Trim())). Run ""gh auth login"" as an administrator of the repository, then this again." }
+    $access = Invoke-Gh $ghPath @('secret', 'list', '--env', $Environment, '--repo', $Repository)
+    if ($access.ExitCode -ne 0) { throw "GitHub CLI cannot manage the secrets of the $Environment environment of $Repository ($("$($access.Error)".Trim())). Make the environment first, as docs/deployment/DEPLOYMENT.md (""The release signing environment"") says, and run ""gh auth login"" as an administrator of the repository, then this again." }
+    $environmentInfo = Invoke-Gh $ghPath @('api', "repos/$Repository/environments/$Environment")
+    $policyInfo = Invoke-Gh $ghPath @('api', "repos/$Repository/environments/$Environment/deployment-branch-policies")
+    if ($environmentInfo.ExitCode -ne 0 -or $policyInfo.ExitCode -ne 0) { throw "GitHub CLI cannot read the $Environment environment of $Repository ($("$($environmentInfo.Error) $($policyInfo.Error)".Trim())). Make it as docs/deployment/DEPLOYMENT.md (""The release signing environment"") says, then run this again." }
+    $environmentProblem = Get-EnvironmentProblem $Environment $environmentInfo.Output $policyInfo.Output
+    if ($environmentProblem) { throw $environmentProblem }
 
     $parameters = New-Object System.Security.Cryptography.CngKeyCreationParameters
     $parameters.ExportPolicy = [System.Security.Cryptography.CngExportPolicies]::AllowPlaintextExport
@@ -282,12 +316,12 @@ if ($NewKey) {
     }
     catch { Write-Host "The public key could not be saved in $publicFile ($($_.Exception.Message)): copy it from this window." -ForegroundColor Yellow }
 
-    Write-Host "Storing the private key as the $SecretName secret of $Repository ..."
-    $stored = Invoke-Gh $ghPath @('secret', 'set', $SecretName, '--repo', $Repository) $pem
+    Write-Host "Storing the private key as the $SecretName secret of the $Environment environment of $Repository ..."
+    $stored = Invoke-Gh $ghPath @('secret', 'set', $SecretName, '--env', $Environment, '--repo', $Repository) $pem
     if ($stored.ExitCode -ne 0) {
-        throw "The private key is NOT stored: GitHub CLI says: $("$($stored.Error)".Trim()) Your paper copy matches the key, so nothing is lost: type it in as the secret $SecretName on GitHub (the repository's Settings › Secrets and variables › Actions), and the public key above holds. Or put right what GitHub CLI says and run this again, which makes a new key: then destroy this paper copy and the file."
+        throw "The private key is NOT stored: GitHub CLI says: $("$($stored.Error)".Trim()) Your paper copy matches the key, so nothing is lost: type it in as the secret $SecretName of the $Environment environment on GitHub (the repository's Settings › Environments › $Environment), and the public key above holds. Or put right what GitHub CLI says and run this again, which makes a new key: then destroy this paper copy and the file."
     }
-    Write-Host "Release signing key $keyId is stored as the $SecretName secret of $Repository." -ForegroundColor Green
+    Write-Host "Release signing key $keyId is stored as the $SecretName secret of the $Environment environment of $Repository." -ForegroundColor Green
     Write-Host 'Keep your paper copy offline, in the safe: with the secret, which nobody can read back, it is the key''s only copy.'
     Write-Host 'Send the public key above, and its id, to whoever adds it to ReleaseKeys.cs. Never the private key.'
     exit 0

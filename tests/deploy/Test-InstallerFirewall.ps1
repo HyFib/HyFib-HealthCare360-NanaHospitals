@@ -154,6 +154,23 @@ $parameters = @{}
 foreach ($parameter in $ast.ParamBlock.Parameters) { $parameters[$parameter.Name.VariablePath.UserPath] = $parameter }
 Assert ("$($parameters['HttpsPort'].DefaultValue)" -eq '7360' -and "$($parameters['PortalHttpsPort'].DefaultValue)" -eq '7361') 'its ports are 7360 and 7361 unless it is given others'
 
+Write-Host 'Uninstall-HC360Server.ps1 removes every firewall group the installer makes rules in'
+$uninstaller = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../deploy/windows/Uninstall-HC360Server.ps1')).Path
+$uninstall = [System.Management.Automation.Language.Parser]::ParseFile($uninstaller, [ref] $null, [ref] $null)
+# The groups as Set-HC360Firewall names them, in -Group arguments and in the analysers' rule's table.
+$installed = @($definitions[0].FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.Value -like 'HyFib HealthCare360*' }, $true) |
+        ForEach-Object { $_.Value } | Sort-Object -Unique)
+$removed = @($uninstall.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.Value -like 'HyFib HealthCare360*' }, $true) |
+        ForEach-Object { $_.Value } | Sort-Object -Unique)
+Assert ($installed.Count -ge 2) "the installer makes rules in HC360's group and the lab analysers' (found: $(Join-Text $installed))"
+foreach ($group in $installed) {
+    Assert ($removed -contains $group) "the uninstaller removes the rules of '$group' (it names: $(Join-Text $removed))"
+}
+$removals = @($uninstall.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Get-NetFirewallRule' }, $true))
+Assert ($removals.Count -eq 1 -and $removals[0].Extent.Text.Contains('-Group $group')) 'it removes each group''s rules by group'
+$synopsis = ([regex]::Match($uninstall.Extent.Text, '(?s)\.SYNOPSIS(?<text>.*?)\.EXAMPLE').Groups['text'].Value -replace '\s+', ' ').Trim()
+Assert ($synopsis -match 'DELETE HOSPITAL DATA' -and $synopsis -notmatch 'facility code') "its help names what -RemoveData has typed to confirm (synopsis: $synopsis)"
+
 if ($script:failures -gt 0) {
     Write-Host "$($script:failures) check(s) failed." -ForegroundColor Red
     exit 1

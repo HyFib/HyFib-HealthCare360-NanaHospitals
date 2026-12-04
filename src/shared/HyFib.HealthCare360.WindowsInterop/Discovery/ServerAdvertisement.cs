@@ -51,8 +51,8 @@ public static class ServerAdvertisement
 
     /// <summary>
     /// What a server's TXT record says, from its strings (<c>key=value</c>), as HC360 Desktop reads it: keys in any case,
-    /// the first of a repeated key, a host name only when there is one, and the fingerprint only when it has a
-    /// fingerprint's length, in upper case.
+    /// the first of a repeated key, a host name only when it is one (<see cref="IsHostName"/>), and the fingerprint only
+    /// when it has a fingerprint's length, in upper case.
     /// </summary>
     public static AdvertisedProperties Read(IEnumerable<string> strings)
     {
@@ -66,8 +66,19 @@ public static class ServerAdvertisement
             txt.GetValueOrDefault(VersionKey),
             txt.GetValueOrDefault(FacilityKey),
             txt.TryGetValue(FingerprintKey, out var fingerprint) && fingerprint.Length == FingerprintLength ? fingerprint.ToUpperInvariant() : null,
-            txt.TryGetValue(HostKey, out var host) && !string.IsNullOrWhiteSpace(host) ? host : null);
+            txt.TryGetValue(HostKey, out var host) && IsHostName(host) ? host : null);
     }
+
+    /// <summary>
+    /// Whether <paramref name="host"/> is a machine name or IPv4 address a workstation may put in an address: anyone on
+    /// the network may announce anything, and an announced "host" with a port, a path or a space in it would make no
+    /// address at all.
+    /// </summary>
+    public static bool IsHostName(string? host) =>
+        !string.IsNullOrEmpty(host)
+        && host.Length <= 253
+        && Uri.CheckHostName(host) is UriHostNameType.Dns or UriHostNameType.IPv4
+        && host.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.');
 }
 
 /// <summary>What a Server Node's TXT record says (<see cref="ServerAdvertisement.Read"/>).</summary>

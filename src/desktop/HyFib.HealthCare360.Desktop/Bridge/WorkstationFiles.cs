@@ -2,6 +2,7 @@ using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
+using HyFib.HealthCare360.WindowsInterop.Updates;
 using Serilog;
 
 namespace HyFib.HealthCare360.Desktop.Bridge;
@@ -38,9 +39,10 @@ internal static class WorkstationFiles
 
     /// <summary>
     /// The machine policy's <paramref name="entry"/> (<c>printers</c>, <c>scanner</c>) when IT set one; null when there
-    /// is no policy, it has no such entry, or it cannot be read.
+    /// is no policy, it has no such entry, it cannot be read, or <paramref name="readItsPolicy"/> gives nothing, as it is not
+    /// IT's (<see cref="MachinePolicy"/>): any user may make a file in ProgramData.
     /// </summary>
-    public static T? ReadPolicy<T>(string? policyPath, string entry, JsonSerializerOptions json)
+    public static T? ReadPolicy<T>(string? policyPath, string entry, JsonSerializerOptions json, Func<string, byte[]?> readItsPolicy)
         where T : class
     {
         if (policyPath is null || !File.Exists(policyPath))
@@ -48,9 +50,15 @@ internal static class WorkstationFiles
             return null;
         }
 
+        if (readItsPolicy(policyPath) is not { } read)
+        {
+            Log.Warning("The machine policy {Path} is not IT's: its {Entry} entry is ignored", policyPath, entry);
+            return null;
+        }
+
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(policyPath));
+            using var document = JsonDocument.Parse(MachinePolicy.Text(read));
             return document.RootElement.ValueKind == JsonValueKind.Object
                    && document.RootElement.TryGetProperty(entry, out var value)
                    && value.ValueKind == JsonValueKind.Object

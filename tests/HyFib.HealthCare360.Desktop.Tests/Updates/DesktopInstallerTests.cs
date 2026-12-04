@@ -215,17 +215,17 @@ public sealed class DesktopInstallerTests : IDisposable
     public void The_policy_turns_self_update_off_only_when_it_says_so()
     {
         var policy = _folder.Combine("policy.json");
-        DesktopUpdateLayout.AutoUpdateAllowed(policy).ShouldBeTrue("no policy");
+        DesktopUpdateLayout.AutoUpdateAllowed(policy, File.ReadAllBytes).ShouldBeTrue("no policy");
         File.WriteAllText(policy, """{ "serverUrl": "https://hc360-srv:7360/", "kiosk": true }""");
-        DesktopUpdateLayout.AutoUpdateAllowed(policy).ShouldBeTrue();
+        DesktopUpdateLayout.AutoUpdateAllowed(policy, File.ReadAllBytes).ShouldBeTrue();
         File.WriteAllText(policy, """{ "autoUpdate": true }""");
-        DesktopUpdateLayout.AutoUpdateAllowed(policy).ShouldBeTrue();
+        DesktopUpdateLayout.AutoUpdateAllowed(policy, File.ReadAllBytes).ShouldBeTrue();
         File.WriteAllText(policy, """{ "kiosk": true, "AutoUpdate": false }""");
-        DesktopUpdateLayout.AutoUpdateAllowed(policy).ShouldBeFalse();
+        DesktopUpdateLayout.AutoUpdateAllowed(policy, File.ReadAllBytes).ShouldBeFalse();
         File.WriteAllText(policy, """{ "autoUpdate": false }""", new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        DesktopUpdateLayout.AutoUpdateAllowed(policy).ShouldBeFalse("as Install-HC360Desktop.ps1 -NoAutoUpdate writes it, with a byte order mark");
+        DesktopUpdateLayout.AutoUpdateAllowed(policy, File.ReadAllBytes).ShouldBeFalse("as Install-HC360Desktop.ps1 -NoAutoUpdate writes it, with a byte order mark");
         File.WriteAllText(policy, "not json");
-        DesktopUpdateLayout.AutoUpdateAllowed(policy).ShouldBeTrue("an unreadable policy changes nothing, as for the rest of it");
+        DesktopUpdateLayout.AutoUpdateAllowed(policy, File.ReadAllBytes).ShouldBeTrue("an unreadable policy changes nothing, as for the rest of it");
     }
 
     [Fact]

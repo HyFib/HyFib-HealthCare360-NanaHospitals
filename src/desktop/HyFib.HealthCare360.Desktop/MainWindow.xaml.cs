@@ -391,16 +391,26 @@ public partial class MainWindow : Window
         Log.Warning("Refused a download of {File} from {Uri}", Path.GetFileName(e.ResultFilePath), e.DownloadOperation.Uri);
     }
 
-    private static void TryOpenExternally(Uri target)
+    /// <summary>
+    /// Another site the page went to: the system browser, once the person at the screen says yes, and never on a kiosk
+    /// (<see cref="ExternalLinks"/>). Asked after the navigation event, not in it.
+    /// </summary>
+    private void TryOpenExternally(Uri target)
     {
-        try
+        Dispatcher.BeginInvoke(() =>
         {
-            BridgeHost.OpenExternal(target.AbsoluteUri);
-        }
-        catch (BridgeException)
-        {
-            Log.Warning("Blocked navigation to {Uri}", target);
-        }
+            try
+            {
+                if (!BridgeHost.OpenExternal(target.AbsoluteUri, _settings.Kiosk))
+                {
+                    Log.Information("The user chose not to open {Uri}", target);
+                }
+            }
+            catch (BridgeException)
+            {
+                Log.Warning("Blocked navigation to {Uri}", target);
+            }
+        });
     }
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)

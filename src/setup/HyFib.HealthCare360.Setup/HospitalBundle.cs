@@ -37,8 +37,8 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         if (!File.Exists(path))
         {
             throw new InvalidOperationException(
-                $"There is no bundle.json beside HC360-Setup.exe (in {folder}). Extract the whole hospital bundle zip first " +
-                "(right-click it, Extract All), then run HC360-Setup.exe from the folder that makes.");
+                $"There is no bundle.json beside HC360-Setup.exe (in {folder}). Extract the whole hospital bundle zip first, as " +
+                "START-HERE.txt says in step 1, into a folder made for administrators alone, then run HC360-Setup.exe from the folder that makes.");
         }
 
         using var document = JsonDocument.Parse(File.ReadAllBytes(path));
@@ -72,6 +72,73 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         return null;
     }
 
+    /// <summary>The files of the bundle's own making, beside those bundle.json lists.</summary>
+    private static readonly string[] BundleOwnFiles = ["bundle.json", "SHA256SUMS.txt", "START-HERE.txt", Path.Combine("prerequisites", "SHA256SUMS.txt")];
+
+    /// <summary>
+    /// Checks that the bundle's folder holds only what bundle.json lists, with the checksum files and START-HERE.txt beside
+    /// them: an installer someone added to prerequisites\ would run as Administrator. The folders extracted from the
+    /// bundle's zips (the server package, which <see cref="CheckExtracted"/> checks file for file, and HC360 Desktop's for a
+    /// trial workstation, which HC360-Setup.exe runs nothing from) are expected too.
+    /// </summary>
+    public void CheckOnlyListed()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Folder, "bundle.json")));
+        if (!document.RootElement.TryGetProperty("Files", out var files) || files.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException("bundle.json lists no files: the bundle is not whole. Extract its zip again, as START-HERE.txt says in step 1.");
+        }
+
+        var listed = new HashSet<string>(BundleOwnFiles, StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files.EnumerateArray())
+        {
+            if (file.ValueKind == JsonValueKind.Object && file.TryGetProperty("File", out var name) && name.GetString() is { Length: > 0 } text)
+            {
+                listed.Add(text.Replace('/', Path.DirectorySeparatorChar));
+            }
+        }
+
+        var extracted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ServerPackage, ServerPackage + ".extracting" };
+        foreach (var zip in listed.Where(f => !f.Contains(Path.DirectorySeparatorChar) && f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+        {
+            extracted.Add(Path.GetFileNameWithoutExtension(zip));
+        }
+
+        foreach (var entry in Directory.EnumerateFileSystemEntries(Folder))
+        {
+            var name = Path.GetFileName(entry);
+            if (Directory.Exists(entry))
+            {
+                if (extracted.Contains(name))
+                {
+                    continue;
+                }
+
+                if (!string.Equals(name, "prerequisites", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw NotListed(name);
+                }
+
+                foreach (var inside in Directory.EnumerateFileSystemEntries(entry))
+                {
+                    var relative = Path.Combine("prerequisites", Path.GetFileName(inside));
+                    if (Directory.Exists(inside) || !listed.Contains(relative))
+                    {
+                        throw NotListed(relative);
+                    }
+                }
+            }
+            else if (!listed.Contains(name))
+            {
+                throw NotListed(name);
+            }
+        }
+    }
+
+    private InvalidOperationException NotListed(string name) => new(
+        $"{Path.Combine(Folder, name)} is not a file of the bundle (bundle.json does not list it), so nothing is run from this folder: " +
+        "someone may have put it there. Extract the bundle's zip again, into a new folder, as START-HERE.txt says in step 1.");
+
     /// <summary>
     /// Checks the server package against the release's SHA256SUMS.txt, before anything runs from it. The guided installer
     /// checks every file of the release again, and has the operator compare the values with the ones HyFib sent.
@@ -100,14 +167,19 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         }
     }
 
+    /// <summary>The folders the guided installer writes in the package's folder: its record and the workstation kit.</summary>
+    private static readonly string[] WrittenBesideThePackage = ["deployment-record", "workstation-kit"];
+
     /// <summary>
     /// Extracts the server package to <see cref="ServerFolder"/> unless it is there already, and says whether it did. It
-    /// goes to a folder of its own first, so an extraction that stops half way leaves nothing that looks whole.
+    /// goes to a folder of its own first, so an extraction that stops half way leaves nothing that looks whole. A copy
+    /// extracted before is used only while it holds just what the package does (<see cref="CheckExtracted"/>).
     /// </summary>
     public bool ExtractServerPackage()
     {
         if (File.Exists(GuidedInstaller))
         {
+            CheckExtracted();
             return false;
         }
 
@@ -146,6 +218,58 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         Directory.Move(extracting, ServerFolder);
         return true;
     }
+
+    /// <summary>
+    /// Checks that <see cref="ServerFolder"/>, extracted before, holds what the package checked against SHA256SUMS.txt
+    /// holds, file for file, and nothing else but the guided installer's record and workstation kit: what is run from it as
+    /// Administrator is then what HyFib released.
+    /// </summary>
+    public void CheckExtracted()
+    {
+        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var root = Path.GetFullPath(ServerFolder) + Path.DirectorySeparatorChar;
+        using (var zip = ZipFile.OpenRead(ServerZip))
+        {
+            foreach (var entry in zip.Entries.Where(e => !e.FullName.EndsWith('/')))
+            {
+                var path = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw Changed(entry.FullName);
+                }
+
+                var relative = Path.GetRelativePath(root, path);
+                expected.Add(relative);
+                if (!File.Exists(path) || new FileInfo(path).Length != entry.Length || !SameContent(entry, path))
+                {
+                    throw Changed(relative);
+                }
+            }
+        }
+
+        foreach (var path in Directory.EnumerateFiles(ServerFolder, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(ServerFolder, path);
+            var top = relative.Split(Path.DirectorySeparatorChar)[0];
+            if (!expected.Contains(relative) && !WrittenBesideThePackage.Contains(top, StringComparer.OrdinalIgnoreCase)
+                && !top.StartsWith("workstation-kit.previous-", StringComparison.OrdinalIgnoreCase))
+            {
+                throw Changed(relative);
+            }
+        }
+    }
+
+    private static bool SameContent(ZipArchiveEntry entry, string path)
+    {
+        using var packed = entry.Open();
+        using var extracted = File.OpenRead(path);
+        return SHA256.HashData(packed).AsSpan().SequenceEqual(SHA256.HashData(extracted));
+    }
+
+    private InvalidOperationException Changed(string file) => new(
+        $"{ServerFolder} does not hold what {Path.GetFileName(ServerZip)} does ({file} was changed or added since it was extracted), " +
+        "so nothing is run from it. Move its deployment-record folder aside, delete the folder, and run HC360-Setup.exe again: it " +
+        "extracts the package afresh.");
 
     /// <summary>
     /// The guided installer's arguments: those HC360-Setup.exe was given, after <c>-Mode TestServer</c> for an unsigned

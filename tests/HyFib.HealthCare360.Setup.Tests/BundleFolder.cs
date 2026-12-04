@@ -24,6 +24,12 @@ internal sealed class BundleFolder : IDisposable
             Version = version,
             Runtime = runtime,
             Signed = signed,
+            Files = new[]
+            {
+                new { File = $"HC360-Server-{version}-{runtime}.zip" },
+                new { File = $"HC360-Desktop-{version}-{runtime}.zip" },
+                new { File = "prerequisites/postgresql-17.6-1-windows-x64.exe" },
+            },
         }));
     }
 
