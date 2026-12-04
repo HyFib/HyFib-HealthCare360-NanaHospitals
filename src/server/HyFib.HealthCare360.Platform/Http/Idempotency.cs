@@ -718,7 +718,7 @@ internal sealed class IdempotencyCleanupService(IServiceScopeFactory scopeFactor
         db.Set<IdempotencyRecord>()
             .Where(r => !r.RequestHash.StartsWith(IdempotencyMiddleware.KeyedHashPrefix)
                         && (r.Path.Contains("/auth/sessions/")
-                            || r.Path.EndsWith("/admin/sessions/end-all")
+                            || r.Path.EndsWith("/api/v1/admin/sessions/end-all")
                             || r.Path.EndsWith("/recovery-key")
                             || (r.Path.Contains("/keys/data/") && r.Path.EndsWith("/retire"))))
             .ExecuteDeleteAsync(ct);
