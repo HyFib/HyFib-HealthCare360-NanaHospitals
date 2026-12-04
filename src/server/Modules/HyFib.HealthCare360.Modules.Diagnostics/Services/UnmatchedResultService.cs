@@ -42,6 +42,9 @@ internal sealed class UnmatchedResultService(
     /// chart the user may not open is shown as the bed board shows them (<see cref="WorkListPrivacy"/>). A patient mismatch's
     /// detail names the sample's patient: for a restricted one, their name and UHID are taken out of it, and what the
     /// analyser sent, whom it named among it, stays for the lab to judge the mismatch (<see cref="WithoutSamplePatient"/>).
+    /// A restricted patient's reading goes too, as the critical call register leaves out its finding: the value, its unit and
+    /// the analyser's flags read "Restricted record", and the barcode, test and channel stay so the result is still matched.
+    /// The analyser's comment, free text the bench does not need, goes for either kind of record (Codex review of #431).
     /// </summary>
     public async Task<PagedResult<UnmatchedResultDto>> ListAsync(PageRequest page, UnmatchedResultStatus status, CancellationToken ct)
     {
@@ -65,14 +68,16 @@ internal sealed class UnmatchedResultService(
         return paged.Map(u =>
         {
             var patient = u.PatientId is { } patientId ? patients.GetValueOrDefault(patientId) : null;
+            var restricted = withheld.IsRestricted(u.PatientId);
             return new UnmatchedResultDto(
                 u.Id, u.InstrumentCode, u.SampleBarcode, u.SampleId, u.PatientId, patient?.Uhid, withheld.Name(u.PatientId, patient?.FullName),
-                u.LabResultId, u.LabResultId is { } resultId ? tests.GetValueOrDefault(resultId) : null, u.ChannelCode, u.Value, u.InstrumentUnit,
-                u.InstrumentFlags, u.InstrumentStatus, u.InstrumentComment, u.ResultedAt, u.ReceivedAt, u.Reason,
-                withheld.IsRestricted(u.PatientId) ? WithoutSamplePatient(u) : u.Detail, u.Status, u.AssignedResultId, u.DiscardReason,
+                u.LabResultId, u.LabResultId is { } resultId ? tests.GetValueOrDefault(resultId) : null, u.ChannelCode,
+                restricted ? WorkListPrivacy.RestrictedText : u.Value, restricted ? null : u.InstrumentUnit, restricted ? null : u.InstrumentFlags,
+                u.InstrumentStatus, withheld.Text(u.PatientId, u.InstrumentComment), u.ResultedAt, u.ReceivedAt, u.Reason,
+                restricted ? WithoutSamplePatient(u) : u.Detail, u.Status, u.AssignedResultId, u.DiscardReason,
                 u.ResolvedBy is { } by ? users.GetValueOrDefault(by) : null, u.ResolvedAt)
             {
-                IsRestricted = withheld.IsRestricted(u.PatientId),
+                IsRestricted = restricted,
                 IsConfidential = withheld.IsConfidential(u.PatientId),
             };
         });

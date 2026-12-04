@@ -1,11 +1,15 @@
+using HyFib.HealthCare360.Integrations.Laboratory;
+using HyFib.HealthCare360.Integrations.Laboratory.Astm;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Cardiology;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Imaging;
+using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.Cardiology;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabOrders;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabSamples;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.Radiology;
+using HyFib.HealthCare360.Modules.Diagnostics.Features.UnmatchedResults;
 using HyFib.HealthCare360.Modules.Diagnostics.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
@@ -131,6 +135,57 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
         // Whoever may open the record reads the call as before.
         var opened = await CallAsync(admin, call, day);
         (opened.Finding, opened.Notes, opened.IsConfidential).ShouldBe(("CD4 count 45 cells/µL (CriticalLow)", "Told the ART centre's doctor.", false));
+    }
+
+    /// <summary>
+    /// The unmatched analyser results showed a restricted patient's reading and the analyser's comment to the whole bench
+    /// (Codex review of #431): the list hid only the name. Now the reading reads "Restricted record", as the critical call
+    /// register's finding does, and the comment goes; the barcode, UHID and channel stay, so the result is still matched.
+    /// </summary>
+    [Fact]
+    public async Task An_unmatched_result_of_a_restricted_patient_shows_no_reading_or_comment_to_those_who_may_not_open_the_record()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var (vip, name) = await RegisterAsync(admin, vip: true);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS", vip.Id);
+
+        // The analyser names another patient for the VIP's tube: its glucose, flagged high and commented on, is kept aside.
+        await AnalyserNamesAnotherPatientAsync(tube.Barcode);
+
+        var kept = (await UnmatchedAsync(lab, tube.Barcode)).ShouldHaveSingleItem();
+        (kept.PatientName, kept.IsRestricted, kept.Uhid, kept.SampleBarcode, kept.ChannelCode).ShouldBe((RestrictedName, true, vip.Uhid, tube.Barcode, "GLU"));
+        (kept.Value, kept.InstrumentUnit, kept.InstrumentFlags, kept.InstrumentComment)
+            .ShouldBe((WorkListPrivacy.RestrictedText, (string?)null, (string?)null, (string?)null));
+        kept.Detail.ShouldNotContain(name);
+
+        // Whoever may open restricted records reads it all, as before.
+        var seen = (await UnmatchedAsync(admin, tube.Barcode)).ShouldHaveSingleItem();
+        (seen.Value, seen.InstrumentUnit, seen.InstrumentFlags, seen.IsRestricted).ShouldBe(("250", "mg/dL", "H", false));
+        seen.InstrumentComment.ShouldBe("Repeat on a fresh sample");
+    }
+
+    /// <summary>
+    /// For a patient in a sensitive category the lab technician does not hold, the unmatched result keeps the name and the
+    /// reading, as the patient's result sheet shows them to the lab, and loses the analyser's comment, free text the bench
+    /// does not need (Codex review of #431).
+    /// </summary>
+    [Fact]
+    public async Task An_unmatched_result_of_a_patient_in_a_sensitive_category_keeps_the_reading_and_loses_the_comment()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var (patient, name) = await RegisterAsync(admin, vip: false);
+        await PutInCategoryAsync(patient.Id, SensitiveCategory.Hiv);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS", patient.Id);
+        await AnalyserNamesAnotherPatientAsync(tube.Barcode);
+
+        var kept = (await UnmatchedAsync(lab, tube.Barcode)).ShouldHaveSingleItem();
+        kept.PatientName.ShouldNotBeNull().ShouldContain(name);
+        (kept.IsRestricted, kept.IsConfidential, kept.Value, kept.InstrumentUnit, kept.InstrumentFlags, kept.InstrumentComment)
+            .ShouldBe((false, true, "250", "mg/dL", "H", (string?)null));
+
+        (await UnmatchedAsync(admin, tube.Barcode)).ShouldHaveSingleItem().InstrumentComment.ShouldBe("Repeat on a fresh sample");
     }
 
     /// <summary>
@@ -339,6 +394,27 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
             ConfirmedNotDuplicate: true, NotDuplicateReason: TestPatients.NotDuplicateReason));
         return (created, last);
     }
+
+    /// <summary>
+    /// The EM 360 sends a glucose of 250 mg/dL, flagged high and commented on, for the tube, naming another patient for it:
+    /// a patient mismatch, so the result is kept aside among the unmatched results.
+    /// </summary>
+    private async Task AnalyserNamesAnotherPatientAsync(string barcode)
+    {
+        var other = await LabVerificationTests.RegisterPatientAsync(server);
+        var raw = string.Join("\r",
+            @"H|\^&|||EM360|||||||P|1", $"P|1|{other.Uhid}", $"O|1|{barcode}||^^^GLU|R", "R|1|^^^GLU|250|mg/dL||H||F",
+            "C|1|I|Repeat on a fresh sample|G", "L|1|N");
+        var india = TimeZoneInfo.CreateCustomTimeZone("IST", TimeSpan.FromHours(5.5), "IST", "IST");
+        var results = AstmMessageMapper.MapResults(AstmRecords.Parse(raw), "EM360", raw, DateTimeOffset.UtcNow, india);
+        var instrument = new LabInstrumentSettings { Code = "EM360", Name = "EM360", Protocol = LabProtocol.Astm };
+        (await server.Services.GetRequiredService<ILabMessageProcessor>().SubmitResultsAsync(instrument, results, raw, Ct)).Accepted.ShouldBeTrue();
+    }
+
+    /// <summary>The facility's analyser results kept aside and still open, found by sample barcode.</summary>
+    private static async Task<IReadOnlyList<UnmatchedResultDto>> UnmatchedAsync(ApiClient api, string barcode) =>
+        (await api.GetAsync<PagedResult<UnmatchedResultDto>>(
+            $"/api/v1/lab/unmatched-results?search={Uri.EscapeDataString(barcode)}&status={UnmatchedResultStatus.Open}&pageSize=50")).Items;
 
     private static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 

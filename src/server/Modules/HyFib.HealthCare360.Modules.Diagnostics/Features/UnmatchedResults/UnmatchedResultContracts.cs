@@ -33,12 +33,16 @@ public sealed record UnmatchedResultDto(
     DateTimeOffset? ResolvedAt)
 {
     /// <summary>
-    /// The sample's patient is a restricted (VIP) record the user may not open: the name reads "Restricted patient", and their
-    /// name and UHID are taken out of a patient mismatch's detail, what the analyser sent staying (<c>WorkListPrivacy</c>).
+    /// The sample's patient is a restricted (VIP) record the user may not open: the name reads "Restricted patient", their
+    /// name and UHID are taken out of a patient mismatch's detail, what the analyser sent staying, and the reading (value,
+    /// unit and flags) reads "Restricted record" and the analyser's comment is left out (<c>WorkListPrivacy</c>).
     /// </summary>
     public bool IsRestricted { get; init; }
 
-    /// <summary>The sample's patient is in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    /// <summary>
+    /// The sample's patient is in a sensitive category the user does not hold: the name and the reading stay, as the patient's
+    /// result sheet shows them to the lab; the analyser's comment, free text the bench does not need, is left out.
+    /// </summary>
     public bool IsConfidential { get; init; }
 }
 
