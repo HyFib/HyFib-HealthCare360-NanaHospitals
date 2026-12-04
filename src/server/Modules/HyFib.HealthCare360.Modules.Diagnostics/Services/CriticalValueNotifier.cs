@@ -127,34 +127,41 @@ internal sealed class CriticalValueNotifier(
     /// (<see cref="AnalyserFlags"/>) is put to whoever can assign it, through the outbox in the transaction that keeps it:
     /// told only if it is kept, and once, as a message sent again keeps nothing more.
     /// </summary>
-    public void AlertUnmatchedAfterCommit(LabInstrument instrument, IEnumerable<UnmatchedLabResult> kept)
+    public async Task AlertUnmatchedAfterCommitAsync(LabInstrument instrument, IReadOnlyCollection<UnmatchedLabResult> kept, CancellationToken ct)
     {
-        foreach (var alert in kept.Select(row => UnmatchedAlert(instrument, row)).OfType<DeferredStaffAlert>())
+        var critical = kept.Where(row => UnmatchedAlert(instrument, row) is not null).ToList();
+        var patients = await lookups.PatientsAsync([.. critical.Select(row => row.PatientId).OfType<Guid>()], ct);
+        foreach (var row in critical)
         {
-            realtime.AlertStaffAfterCommit(alert);
+            var restricted = row.PatientId is { } patientId && patients.GetValueOrDefault(patientId)?.IsRestricted == true;
+            realtime.AlertStaffAfterCommit(UnmatchedAlert(instrument, row, restricted)!);
         }
     }
 
     /// <summary>
     /// The alert for an analyser result kept aside that the analyser flagged critical, to whoever assigns unmatched results
     /// (<see cref="DiagnosticsPermissions.LabResultsEnter"/>), with the analyser, the sample id and the test; null for any
-    /// other, and for the analyser's withdrawal of a result, which is no value.
+    /// other, and for the analyser's withdrawal of a result, which is no value. For a sample of a <paramref name="restricted"/>
+    /// (VIP) patient it carries neither the value nor the sample patient's name and UHID, as the unmatched list shows it to a
+    /// user who may not open the record (diagnostics-01, review of 4 December 2026): everyone who assigns results gets it.
     /// </summary>
-    internal static DeferredStaffAlert? UnmatchedAlert(LabInstrument instrument, UnmatchedLabResult kept)
+    internal static DeferredStaffAlert? UnmatchedAlert(LabInstrument instrument, UnmatchedLabResult kept, bool restricted = false)
     {
         if (kept.Reason == UnmatchedResultReason.Withdrawn || !AnalyserFlags.IsCritical(kept.InstrumentFlags))
         {
             return null;
         }
 
-        var value = kept.InstrumentUnit is { } unit ? $"{kept.Value} {unit}" : kept.Value;
+        var value = restricted ? $"a value ({WorkListPrivacy.RestrictedText})" : kept.InstrumentUnit is { } unit ? $"{kept.Value} {unit}" : kept.Value;
+        var flagged = restricted ? "critical" : kept.InstrumentFlags;
+        var detail = restricted ? UnmatchedResultService.WithoutSamplePatient(kept) : kept.Detail;
         var sample = kept.SampleBarcode is { } barcode ? $"for sample {barcode}" : "without a sample id";
         return new DeferredStaffAlert(
             DiagnosticsPermissions.LabResultsEnter,
             kept.FacilityId,
             $"Critical analyser result to match: {kept.ChannelCode} from {instrument.Code}",
-            $"{instrument.Name} ({instrument.Code}) sent {kept.ChannelCode} {value}, flagged {kept.InstrumentFlags}, {sample}. It went on no test, "
-            + $"so no pathologist has been alerted: {kept.Detail} Match it to the right sample's test now.",
+            $"{instrument.Name} ({instrument.Code}) sent {kept.ChannelCode} {value}, flagged {flagged}, {sample}. It went on no test, "
+            + $"so no pathologist has been alerted: {detail} Match it to the right sample's test now.",
             $"/lab/unmatched?search={Uri.EscapeDataString(kept.SampleBarcode ?? kept.ChannelCode)}",
             "critical");
     }

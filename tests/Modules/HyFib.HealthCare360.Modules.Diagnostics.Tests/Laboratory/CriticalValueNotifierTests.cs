@@ -51,6 +51,23 @@ public sealed class CriticalValueNotifierTests
     }
 
     [Fact]
+    public void For_a_restricted_patients_sample_the_alert_carries_neither_the_value_nor_the_sample_patient()
+    {
+        // Everyone who assigns unmatched results was told a VIP's value, and a mismatch named the sample's patient (diagnostics-01).
+        var mismatch = Kept("HH", reason: UnmatchedResultReason.PatientMismatch);
+        mismatch.Detail = "EM360 sent the UHID NH26000042 (Ravi Kumar), not the sample's patient Anil Mehta (NH26000007).";
+
+        var alert = CriticalValueNotifier.UnmatchedAlert(Em360, mismatch, restricted: true).ShouldNotBeNull();
+
+        alert.Body.ShouldNotContain("7.1");
+        alert.Body.ShouldNotContain("Anil Mehta");
+        alert.Body.ShouldNotContain("NH26000007");
+        alert.Body.ShouldContain("not the sample's patient, whose record is restricted.");
+        alert.Body.ShouldContain("for sample 000000999");
+        CriticalValueNotifier.UnmatchedAlert(Em360, mismatch).ShouldNotBeNull().Body.ShouldContain("Anil Mehta (NH26000007)");
+    }
+
+    [Fact]
     public void Without_a_sample_id_the_alert_says_so_and_finds_the_result_by_its_channel()
     {
         var alert = CriticalValueNotifier.UnmatchedAlert(Em360, Kept("LL", barcode: null)).ShouldNotBeNull();
