@@ -20,9 +20,11 @@ public static class BedsideCheck
 
     /// <summary>
     /// Since when a transfusion consent counts for a unit: the patient's stay, when the blood was asked for during an
-    /// admission; otherwise the day before it was asked for. A consent to transfusion is for one stay or procedure.
+    /// admission; otherwise the day before it was asked for, also when the request was made before the stay (in casualty, at
+    /// the OPD) and joined it at admission. A consent to transfusion is for one stay or procedure.
     /// </summary>
-    public static DateTimeOffset ConsentSince(DateTimeOffset requestedAt, DateTimeOffset? admittedAt) => admittedAt ?? requestedAt - ConsentLookBack;
+    public static DateTimeOffset ConsentSince(DateTimeOffset requestedAt, DateTimeOffset? admittedAt) =>
+        admittedAt is { } admitted && admitted <= requestedAt ? admitted : requestedAt - ConsentLookBack;
 
     /// <summary>The wristband and the bag are the patient and the unit the blood bank issued.</summary>
     public static Result Identity(string patientUhid, string wristbandUhid, string unitNumber, string bagUnitNumber)

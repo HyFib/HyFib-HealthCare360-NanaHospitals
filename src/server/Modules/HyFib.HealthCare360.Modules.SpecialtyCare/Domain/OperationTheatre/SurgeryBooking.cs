@@ -238,7 +238,9 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
 
         if (Status == SurgeryStatus.Scheduled && (TheatreId != theatreId || ScheduledStart != start))
         {
+            // The WHO checklist done for the old slot (a Sign-in, which holds the stay's discharge) is done again for the new one.
             EndConsentWaiver();
+            ResetChecklist();
         }
 
         TheatreId = theatreId;
@@ -699,6 +701,14 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
         PostponeReason = reason.Trim();
         PostponeCount++;
         ReceivedInPreOpAt = null;
+        ResetChecklist();
+        EndConsentWaiver();
+        return Result.Success();
+    }
+
+    /// <summary>The patient is out of the theatre and the WHO checklist starts again (a postponement, or a move to another slot).</summary>
+    private void ResetChecklist()
+    {
         InRoomAt = null;
         SafetyChecks = SurgicalSafetyChecklist.NewEntries();
         SignInCompletedAt = TimeOutCompletedAt = SignOutCompletedAt = null;
@@ -706,8 +716,6 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
         CountsWaivedByUserId = null;
         CountsWaivedAt = null;
         AnaesthesiaConsentRequiredAtSignIn = false;
-        EndConsentWaiver();
-        return Result.Success();
     }
 
     /// <summary>
@@ -748,7 +756,7 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
 
     public SurgerySlot? ToSlot() =>
         TheatreId is { } theatre && SurgeonId is { } surgeon && ScheduledStart is { } start && ScheduledEnd is { } end
-            ? new SurgerySlot(Id, theatre, surgeon, PatientId, AnaesthetistId, start, end)
+            ? new SurgerySlot(Id, theatre, surgeon, PatientId, AnaesthetistId, start, end, [.. AssistantIds], NurseId)
             : null;
 
     private static ProcedureSide Side(Laterality laterality) => laterality switch

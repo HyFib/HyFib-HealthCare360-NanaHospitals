@@ -146,6 +146,12 @@ public sealed class BedsideTransfusionService(
 
             admittedAt = stay?.AdmittedAt;
         }
+        else if (await SpecialtyLookups.ActiveAdmissionAsync(db, issue.PatientId, ct) is { } current)
+        {
+            // Blood of no stay given to a patient in a bed holds the stay's discharge too (TransfusionDischargeHolds): the start
+            // takes that stay's lock as well, so a discharge saved at the same moment either commits first or finds this unit running.
+            await EncounterLocks.LockAsync(db, [current.Id], ct);
+        }
 
         if (issue.IsReturned)
         {

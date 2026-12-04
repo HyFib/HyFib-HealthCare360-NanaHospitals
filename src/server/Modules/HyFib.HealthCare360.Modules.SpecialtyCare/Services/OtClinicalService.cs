@@ -24,6 +24,7 @@ public sealed class OtClinicalService(
     HospitalDbContext db,
     SpecialtyChargeService charges,
     StockService stock,
+    SurgeryMaterialReturns returns,
     IRealtimePublisher realtime,
     ICurrentUser currentUser,
     IPermissionService permissions,
@@ -48,7 +49,7 @@ public sealed class OtClinicalService(
         var canMarkSite = currentUser.UserId is { } user && await permissions.HasPermissionAsync(user, SpecialtyCarePermissions.OtSurgery, ct);
 
         // The "consent" item is confirmed only over the patient's consents as the front office recorded them (SurgicalConsent).
-        return await UnderConsentLockAsync(bookingId, request.Version,
+        return await UnderConsentLockAsync(bookingId, request.Version, underStayLock: false,
             (booking, consents) => booking.RecordPreOp(request.Items, currentUser.Stamp(time.GetUtcNow()), consents, canMarkSite), ct);
     }
 
@@ -61,7 +62,10 @@ public sealed class OtClinicalService(
         // The Sign-out's counts are "not applicable" only for a procedure the hospital has marked as needing no counts; for any
         // other the operating surgeon may go ahead with a clinical reason, audited at Critical (SurgicalCounts.CanConfirm).
         var plan = phase == SafetyPhase.SignOut ? await CountsPlanAsync(bookingId, ct) : null;
-        return await UnderConsentLockAsync(bookingId, null, (booking, consents) =>
+
+        // The Sign-in takes the patient into the theatre, which holds the stay's discharge (TheatreDischargeHolds): it is saved
+        // under the stay's lock, as receiving the patient in pre-op and the incision are.
+        return await UnderConsentLockAsync(bookingId, null, underStayLock: phase == SafetyPhase.SignIn, (booking, consents) =>
         {
             if (plan is not null && (booking.ProcedureServiceItemId != plan.ProcedureId || booking.SurgeonId != plan.SurgeonId))
             {
@@ -115,10 +119,13 @@ public sealed class OtClinicalService(
     /// A checklist change that reads the patient's consents, made under the patient's surgical consent lock, held to the commit
     /// (<see cref="SurgicalConsentLocks"/>): a refusal or a withdrawal recorded at the same moment is either read by it, which
     /// then refuses, or recorded after it. The booking is read under the lock, so the version the client expects
-    /// (<paramref name="expectedVersion"/>) is compared with the row as it stands.
+    /// (<paramref name="expectedVersion"/>) is compared with the row as it stands. <paramref name="underStayLock"/>: the change
+    /// holds the stay's discharge, so the case's stay is locked first (<see cref="EncounterLocks"/>), as the incision locks it
+    /// before the consents.
     /// </summary>
     private async Task<Result> UnderConsentLockAsync(
-        Guid bookingId, uint? expectedVersion, Func<SurgeryBooking, IReadOnlyCollection<ConsentOnRecord>, Result> change, CancellationToken ct)
+        Guid bookingId, uint? expectedVersion, bool underStayLock, Func<SurgeryBooking, IReadOnlyCollection<ConsentOnRecord>, Result> change,
+        CancellationToken ct)
     {
         var patientId = await db.Set<SurgeryBooking>().AsNoTracking().Where(b => b.Id == bookingId).Select(b => (Guid?)b.PatientId).FirstOrDefaultAsync(ct);
         if (patientId is null)
@@ -127,6 +134,19 @@ public sealed class OtClinicalService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (underStayLock)
+        {
+            // Read again under the lock until the stay read is the one locked: it may have ended, or the case been brought into
+            // a stay, while the lock was awaited.
+            Guid? locked = null;
+            while (await db.Set<SurgeryBooking>().AsNoTracking().Where(b => b.Id == bookingId).Select(b => b.AdmissionId).FirstOrDefaultAsync(ct) is { } stay
+                   && stay != locked)
+            {
+                await EncounterLocks.LockAsync(db, [stay], ct);
+                locked = stay;
+            }
+        }
+
         await SurgicalConsentLocks.LockAsync(db, patientId.Value, ct);
         var booking = await db.Set<SurgeryBooking>().FirstOrDefaultAsync(b => b.Id == bookingId, ct);
         if (booking is null)
@@ -315,6 +335,17 @@ public sealed class OtClinicalService(
         };
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // The line is saved over the booking as it stands now, and the booking's row is written with it: a postponement or a
+        // cancellation saved at the same moment (which gives back every line it reads) either commits first, and the case is
+        // then found closed here, or finds its booking changed and is refused (409), so no line outlives the operation it was for.
+        var current = await db.Set<SurgeryBooking>().FirstAsync(b => b.Id == bookingId, ct);
+        if (current.Status is not (SurgeryStatus.InPreOp or SurgeryStatus.InProgress or SurgeryStatus.Completed))
+        {
+            return Error.Rule("surgery.materials_closed", "Implants and consumables are recorded from pre-op until the surgery is completed.");
+        }
+
+        db.GuardVersion(current, current.Version);
         db.Add(material);
 
         // Consignment or patient-supplied items have no SupplyItemId and are not issued from the OT store.
@@ -364,26 +395,13 @@ public sealed class OtClinicalService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (material.ChargeStatus == ChargeStatus.Posted)
+        var returned = await returns.ReturnAsync(material, "Entry removed from the surgery record", ct);
+        if (returned.IsFailure)
         {
-            var cancelled = await charges.CancelAsync(ChargeSources.Ot, MaterialReference(material), "Entry removed from the surgery record", ct);
-            if (cancelled.Status == ChargeStatus.Failed)
-            {
-                return Error.Rule("surgery.charge_cancel_failed", $"The charge could not be withdrawn: {cancelled.Error}");
-            }
+            return returned;
         }
 
-        if (material.SupplyItemId is not null)
-        {
-            var returned = await stock.ReverseConsumptionAsync(new StockReference(StockSource, material.Id, null, "Entry removed from the surgery record"), ct);
-            if (returned.IsFailure)
-            {
-                return returned.Error!;
-            }
-        }
-
-        db.Remove(material);
-        var saved = await stock.SaveAsync(ct);
+        var saved = await returns.SaveAsync(ct);
         if (saved.IsFailure)
         {
             return saved.Error!;
@@ -862,7 +880,7 @@ public sealed class OtClinicalService(
 
     private string SignerName() => currentUser.DisplayName ?? currentUser.UserName ?? "Unknown user";
 
-    private static string MaterialReference(SurgeryMaterial material) => $"{material.SurgeryBookingId}:material:{material.Id}";
+    private static string MaterialReference(SurgeryMaterial material) => SurgeryMaterialReturns.ChargeReference(material);
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

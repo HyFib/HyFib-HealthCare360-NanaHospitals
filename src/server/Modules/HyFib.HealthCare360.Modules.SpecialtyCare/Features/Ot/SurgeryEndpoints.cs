@@ -61,6 +61,10 @@ internal static class SurgeryEndpoints
             .RequirePermission(SpecialtyCarePermissions.OtRead);
     }
 
+    /// <summary>
+    /// The OT list. As on the bed board, a patient whose chart the user may not open is not named when restricted (VIP), and the
+    /// operation of either is left out (<see cref="WorkListPrivacy"/>); the UHID, the theatre and the times stay.
+    /// </summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query,
         DateOnly? from,
@@ -70,6 +74,7 @@ internal static class SurgeryEndpoints
         Guid? surgeonId,
         HospitalDbContext db,
         IFieldProtector protector,
+        PatientAccessGuard guard,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -142,10 +147,16 @@ internal static class SurgeryEndpoints
 
         var today = time.Today();
         var names = await SpecialtyLookups.PractitionerNamesAsync(db, result.Items.Select(i => i.SurgeonId), ct);
-        return TypedResults.Ok(result.Map(r => new SurgeryListItem(
-            r.Id, r.BookingNumber, r.PatientId, r.Uhid, r.FullName, r.Gender, r.DateOfBirth is { } dob ? Age.Format(dob, today) : null, r.ProcedureName,
-            r.Laterality, r.Priority, r.Status, r.TheatreId, r.TheatreCode, r.ScheduledStart, r.ScheduledEnd, r.PreferredDate, r.SurgeonId,
-            r.SurgeonId is { } s ? names.GetValueOrDefault(s) : null, r.AnaesthesiaType, r.SignIn, r.TimeOut, r.SignOut, r.ChargeStatus, r.InRecovery)));
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(i => i.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(r =>
+        {
+            var why = WorkListPrivacy.Of(withheld, r.PatientId);
+            return new SurgeryListItem(
+                r.Id, r.BookingNumber, r.PatientId, r.Uhid, WorkListPrivacy.Name(r.FullName, why), r.Gender, r.DateOfBirth is { } dob ? Age.Format(dob, today) : null,
+                why is { } closed ? WorkListPrivacy.Text(closed) : r.ProcedureName, r.Laterality, r.Priority, r.Status, r.TheatreId, r.TheatreCode, r.ScheduledStart,
+                r.ScheduledEnd, r.PreferredDate, r.SurgeonId, r.SurgeonId is { } s ? names.GetValueOrDefault(s) : null, r.AnaesthesiaType, r.SignIn, r.TimeOut, r.SignOut,
+                r.ChargeStatus, r.InRecovery);
+        }));
     }
 
     private static async Task<IResult> Get(

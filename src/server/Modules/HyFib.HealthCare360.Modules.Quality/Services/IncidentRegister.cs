@@ -7,7 +7,9 @@ namespace HyFib.HealthCare360.Modules.Quality.Services;
 /// <summary>
 /// The incident register as other modules raise into it (<see cref="IIncidentRegister"/>): a never event the department
 /// found itself, such as a retained swab, named to the member of staff who raised it, sentinel whatever its harm, so its
-/// root-cause analysis is due and the quality team is alerted at once. Added in the caller's unit of work and transaction.
+/// root-cause analysis is due and the quality team is alerted at once. Added in the caller's unit of work and transaction; a
+/// caller with no transaction gets one here, so the incident number is never taken by a save that then fails (no gap in the
+/// register).
 /// </summary>
 internal sealed class IncidentRegister(HospitalDbContext db, INumberSeries numbers, ICurrentUser currentUser, IncidentService incidents, TimeProvider time)
     : IIncidentRegister
@@ -36,10 +38,7 @@ internal sealed class IncidentRegister(HospitalDbContext db, INumberSeries numbe
             Status = IncidentStatus.Reported,
         };
         row.Classify(IncidentType.Clinical, Harm(incident.Harm), Kind(incident.Kind), flaggedSentinel: true);
-        row.IncidentNumber = await numbers.NextAsync(QualityNumberSeries.Incident, incident.FacilityId, cancellationToken);
-        row.MarkReported();
-        db.Add(row);
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveNumberedAsync(row, incident.FacilityId, cancellationToken);
         await incidents.EscalateAsync(new IncidentReceipt(row.Id, row.IncidentNumber, row.IsSentinel, row.Severity, row.Type), row.FacilityId, row.Location,
             cancellationToken);
         return new RaisedIncident(row.Id, row.IncidentNumber);
@@ -76,13 +75,24 @@ internal sealed class IncidentRegister(HospitalDbContext db, INumberSeries numbe
             SourceReference = Fit(safetyEvent.SourceReference, 120),
         };
         row.Classify(TypeOf(safetyEvent.Kind), Harm(safetyEvent.Harm), sentinelKind: null, flaggedSentinel: false);
-        row.IncidentNumber = await numbers.NextAsync(QualityNumberSeries.Incident, safetyEvent.FacilityId, cancellationToken);
-        row.MarkReported();
-        db.Add(row);
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveNumberedAsync(row, safetyEvent.FacilityId, cancellationToken);
         await incidents.EscalateAsync(new IncidentReceipt(row.Id, row.IncidentNumber, row.IsSentinel, row.Severity, row.Type), row.FacilityId, row.Location,
             cancellationToken);
         return new RaisedIncident(row.Id, row.IncidentNumber);
+    }
+
+    /// <summary>Numbers the incident and saves it, with the caller's other changes, in one transaction: the caller's, or its own.</summary>
+    private async Task SaveNumberedAsync(Incident row, Guid facilityId, CancellationToken cancellationToken)
+    {
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        row.IncidentNumber = await numbers.NextAsync(QualityNumberSeries.Incident, facilityId, cancellationToken);
+        row.MarkReported();
+        db.Add(row);
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 
     /// <summary>The incident type each reported event is registered under.</summary>

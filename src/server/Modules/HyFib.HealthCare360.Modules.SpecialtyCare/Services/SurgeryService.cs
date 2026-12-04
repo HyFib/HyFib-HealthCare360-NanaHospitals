@@ -18,6 +18,7 @@ public sealed class SurgeryService(
     HospitalDbContext db,
     INumberSeries numbers,
     SpecialtyChargeService charges,
+    SurgeryMaterialReturns returns,
     IRealtimePublisher realtime,
     ICurrentUser currentUser,
     IAuditLogger audit,
@@ -44,6 +45,11 @@ public sealed class SurgeryService(
         if (checks.IsFailure)
         {
             return checks.Error!;
+        }
+
+        if (await SpecialtyLookups.EnsureEncounterAsync(db, request.PatientId, request.AdmissionId, request.VisitId, ct) is { IsFailure: true } encounter)
+        {
+            return encounter.Error!;
         }
 
         var (admissionId, visitId) = await SpecialtyLookups.SurgeryEncounterAsync(db, request.PatientId, request.AdmissionId, request.VisitId, ct);
@@ -223,9 +229,9 @@ public sealed class SurgeryService(
     public Task<Result> ReceiveInPreOpAsync(Guid id, CancellationToken ct) =>
         TakeIntoTheatreAsync(id, b => Task.FromResult(b.ReceiveInPreOp(time.GetUtcNow())), ct);
 
-    public Task<Result> PostponeAsync(Guid id, string reason, CancellationToken ct) => ChangeAsync(id, b => b.Postpone(reason), ct);
+    public Task<Result> PostponeAsync(Guid id, string reason, CancellationToken ct) => WithMaterialsGivenBackAsync(id, b => b.Postpone(reason), "Surgery postponed", ct);
 
-    public Task<Result> CancelAsync(Guid id, string reason, CancellationToken ct) => ChangeAsync(id, b => b.Cancel(reason), ct);
+    public Task<Result> CancelAsync(Guid id, string reason, CancellationToken ct) => WithMaterialsGivenBackAsync(id, b => b.Cancel(reason), "Surgery cancelled", ct);
 
     /// <summary>
     /// Knife to skin: after the WHO Sign-in and Time-out, and only with the patient's consent to the operation on record, read
@@ -399,8 +405,16 @@ public sealed class SurgeryService(
         return Result.Success();
     }
 
-    private async Task<Result> ChangeAsync(Guid id, Func<SurgeryBooking, Result> change, CancellationToken ct)
+    /// <summary>
+    /// Postpones or cancels an operation that has not started, and gives back in the same transaction the implants and
+    /// consumables recorded for it in pre-op (<see cref="SurgeryMaterialReturns"/>): their charges are withdrawn and the OT
+    /// store takes them back, so the patient is not billed for, and the store does not lose, an implant never used. They are
+    /// recorded again when the patient is next received in pre-op. If a charge cannot be withdrawn (its bill is finalised),
+    /// nothing changes and the refusal says which.
+    /// </summary>
+    private async Task<Result> WithMaterialsGivenBackAsync(Guid id, Func<SurgeryBooking, Result> change, string reason, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var booking = await db.Set<SurgeryBooking>().FirstOrDefaultAsync(b => b.Id == id, ct);
         if (booking is null)
         {
@@ -413,7 +427,19 @@ public sealed class SurgeryService(
             return result;
         }
 
-        await db.SaveChangesAsync(ct);
+        var returned = await returns.ReturnAllAsync(booking, $"{reason}: {booking.BookingNumber}", ct);
+        if (returned.IsFailure)
+        {
+            return returned.Error!;
+        }
+
+        var saved = await returns.SaveAsync(ct);
+        if (saved.IsFailure)
+        {
+            return saved;
+        }
+
+        await transaction.CommitAsync(ct);
         await realtime.OtChangedAsync(booking.FacilityId, booking.Id, ct);
         return Result.Success();
     }
@@ -448,14 +474,17 @@ public sealed class SurgeryService(
             return Result.Success();
         }
 
-        await SchedulingLocks.AcquireAsync(db, [slot.TheatreId, slot.SurgeonId, slot.PatientId, slot.AnaesthetistId ?? Guid.Empty], ct);
+        // The whole team is locked, whatever their part: a surgeon booked here and as an assistant elsewhere at the same moment
+        // waits on the same key.
+        await SchedulingLocks.AcquireAsync(db, [slot.TheatreId, slot.PatientId, .. slot.Team], ct);
         var conflicts = await FindConflictsAsync(slot, ct);
         return conflicts.Count == 0 ? Result.Success() : Error.Conflict("surgery.slot_conflict", SurgeryScheduling.Describe(conflicts), conflicts);
     }
 
     /// <summary>
-    /// Candidate clashes across all facilities (a surgeon or patient cannot be in two branches at once); the pure
-    /// rule in <see cref="SurgeryScheduling"/> decides which of them really conflict.
+    /// The bookings that hold a theatre at an overlapping time, across all facilities (a surgeon or patient cannot be in two
+    /// branches at once); the pure rule in <see cref="SurgeryScheduling"/> decides which of them clash with the slot, by its
+    /// theatre, its patient or anyone of its team in any part.
     /// </summary>
     private async Task<IReadOnlyList<SchedulingConflict>> FindConflictsAsync(SurgerySlot slot, CancellationToken ct)
     {
@@ -463,14 +492,13 @@ public sealed class SurgeryService(
         var rows = await db.Set<SurgeryBooking>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(b => b.Id != slot.BookingId && blocking.Contains(b.Status)
                         && b.TheatreId != null && b.SurgeonId != null && b.ScheduledStart != null && b.ScheduledEnd != null
-                        && b.ScheduledStart < slot.End && b.ScheduledEnd > slot.Start
-                        && (b.TheatreId == slot.TheatreId || b.SurgeonId == slot.SurgeonId || b.PatientId == slot.PatientId
-                            || (slot.AnaesthetistId != null && b.AnaesthetistId == slot.AnaesthetistId)))
-            .Select(b => new { b.Id, b.TheatreId, b.SurgeonId, b.PatientId, b.AnaesthetistId, b.ScheduledStart, b.ScheduledEnd })
+                        && b.ScheduledStart < slot.End && b.ScheduledEnd > slot.Start)
+            .Select(b => new { b.Id, b.TheatreId, b.SurgeonId, b.PatientId, b.AnaesthetistId, b.ScheduledStart, b.ScheduledEnd, b.AssistantIds, b.NurseId })
             .ToListAsync(ct);
 
         return SurgeryScheduling.FindConflicts(slot, rows.Select(r =>
-            new SurgerySlot(r.Id, r.TheatreId!.Value, r.SurgeonId!.Value, r.PatientId, r.AnaesthetistId, r.ScheduledStart!.Value, r.ScheduledEnd!.Value)));
+            new SurgerySlot(r.Id, r.TheatreId!.Value, r.SurgeonId!.Value, r.PatientId, r.AnaesthetistId, r.ScheduledStart!.Value, r.ScheduledEnd!.Value,
+                r.AssistantIds, r.NurseId)));
     }
 
     private async Task<Result> ValidateReferencesAsync(

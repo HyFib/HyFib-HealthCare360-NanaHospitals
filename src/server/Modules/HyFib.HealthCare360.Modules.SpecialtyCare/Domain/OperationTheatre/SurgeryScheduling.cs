@@ -1,6 +1,6 @@
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 
-/// <summary>A booked (or proposed) theatre slot and the people it ties up.</summary>
+/// <summary>A booked (or proposed) theatre slot and the people it ties up: the patient and the whole operating team.</summary>
 public sealed record SurgerySlot(
     Guid BookingId,
     Guid TheatreId,
@@ -8,7 +8,31 @@ public sealed record SurgerySlot(
     Guid PatientId,
     Guid? AnaesthetistId,
     DateTimeOffset Start,
-    DateTimeOffset End);
+    DateTimeOffset End,
+    IReadOnlyList<Guid>? AssistantIds = null,
+    Guid? NurseId = null)
+{
+    /// <summary>Everyone the slot ties up in the theatre, whatever their part in it: surgeon, anaesthetist, assistants and nurse.</summary>
+    public IReadOnlySet<Guid> Team
+    {
+        get
+        {
+            var team = new HashSet<Guid> { SurgeonId };
+            if (AnaesthetistId is { } anaesthetist)
+            {
+                team.Add(anaesthetist);
+            }
+
+            team.UnionWith(AssistantIds ?? []);
+            if (NurseId is { } nurse)
+            {
+                team.Add(nurse);
+            }
+
+            return team;
+        }
+    }
+}
 
 public enum ConflictKind
 {
@@ -16,6 +40,12 @@ public enum ConflictKind
     Surgeon,
     Anaesthetist,
     Patient,
+
+    /// <summary>An assisting surgeon of the slot is already in another operation (in whatever part).</summary>
+    Assistant,
+
+    /// <summary>The slot's assisting nurse or OT technician is already in another operation (in whatever part).</summary>
+    Nurse,
 }
 
 public sealed record SchedulingConflict(Guid BookingId, ConflictKind Kind, DateTimeOffset Start, DateTimeOffset End);
@@ -55,8 +85,10 @@ public static class SurgeryScheduling
     }
 
     /// <summary>
-    /// Every way <paramref name="candidate"/> collides with <paramref name="existing"/> slots: the same theatre, surgeon,
-    /// anaesthetist or patient at an overlapping time. The candidate's own booking is ignored (rescheduling).
+    /// Every way <paramref name="candidate"/> collides with <paramref name="existing"/> slots at an overlapping time: the same
+    /// theatre or patient, or someone of its team (surgeon, anaesthetist, assistant, nurse) already in the other operation in
+    /// any part, so a surgeon booked to assist elsewhere, or an anaesthetist booked as an assistant, is caught too. The
+    /// conflict is named by the candidate's part of the person. The candidate's own booking is ignored (rescheduling).
     /// </summary>
     public static IReadOnlyList<SchedulingConflict> FindConflicts(SurgerySlot candidate, IEnumerable<SurgerySlot> existing)
     {
@@ -68,24 +100,37 @@ public static class SurgeryScheduling
                 continue;
             }
 
+            void Add(ConflictKind kind) => conflicts.Add(new SchedulingConflict(other.BookingId, kind, other.Start, other.End));
+
             if (other.TheatreId == candidate.TheatreId)
             {
-                conflicts.Add(new SchedulingConflict(other.BookingId, ConflictKind.Theatre, other.Start, other.End));
+                Add(ConflictKind.Theatre);
             }
 
-            if (other.SurgeonId == candidate.SurgeonId)
+            var busy = other.Team;
+            if (busy.Contains(candidate.SurgeonId))
             {
-                conflicts.Add(new SchedulingConflict(other.BookingId, ConflictKind.Surgeon, other.Start, other.End));
+                Add(ConflictKind.Surgeon);
             }
 
-            if (candidate.AnaesthetistId is { } anaesthetist && other.AnaesthetistId == anaesthetist)
+            if (candidate.AnaesthetistId is { } anaesthetist && busy.Contains(anaesthetist))
             {
-                conflicts.Add(new SchedulingConflict(other.BookingId, ConflictKind.Anaesthetist, other.Start, other.End));
+                Add(ConflictKind.Anaesthetist);
+            }
+
+            if ((candidate.AssistantIds ?? []).Any(busy.Contains))
+            {
+                Add(ConflictKind.Assistant);
+            }
+
+            if (candidate.NurseId is { } nurse && busy.Contains(nurse))
+            {
+                Add(ConflictKind.Nurse);
             }
 
             if (other.PatientId == candidate.PatientId)
             {
-                conflicts.Add(new SchedulingConflict(other.BookingId, ConflictKind.Patient, other.Start, other.End));
+                Add(ConflictKind.Patient);
             }
         }
 
@@ -100,6 +145,8 @@ public static class SurgeryScheduling
             ConflictKind.Theatre => "the theatre is already booked",
             ConflictKind.Surgeon => "the surgeon is already operating",
             ConflictKind.Anaesthetist => "the anaesthetist is already allocated",
+            ConflictKind.Assistant => "an assisting surgeon is already in another operation",
+            ConflictKind.Nurse => "the assisting nurse is already in another operation",
             _ => "the patient already has a surgery",
         });
         return $"This slot clashes with another booking: {string.Join("; ", kinds)}.";
