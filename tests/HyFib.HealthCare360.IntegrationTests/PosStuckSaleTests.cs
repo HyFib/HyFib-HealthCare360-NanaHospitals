@@ -4,6 +4,9 @@ using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Gateway;
 using HyFib.HealthCare360.Modules.Billing.Services;
+using HyFib.HealthCare360.Modules.SupportServices.Domain.Canteen;
+using HyFib.HealthCare360.Modules.SupportServices.Features.Canteen;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +91,14 @@ public sealed class PosStuckSaleTests(HospitalServer server)
         (await billing.PostAsync<PosSaleDto>($"/api/v1/billing/pos/sales/{started.Id}/record-from-slip",
             new RecordPosSaleFromSlipRequest("612345678901", null, null))).ReceiptId.ShouldBe(recorded.ReceiptId);
 
+        // Nor is it cleared or cancelled any more: the cashier said the customer paid.
+        using (var cancel = await billing.SendRawAsync(HttpMethod.Post, $"/api/v1/billing/pos/sales/{started.Id}/cancel", new CancelPosSaleRequest("Screen shows no sale")))
+        {
+            var text = await cancel.Content.ReadAsStringAsync(Ct);
+            cancel.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, text);
+            text.ShouldContain("pos.sale_recorded");
+        }
+
         // The terminal can be asked again, and reports the sale approved: it is the sale's receipt already, not a second one.
         await SetProviderAsync(started.Id, "simulator");
         await AgeAsync(started.Id, TimeSpan.FromMinutes(2), started.TransactionId);
@@ -155,6 +166,53 @@ public sealed class PosStuckSaleTests(HospitalServer server)
         (exception.ReceiptId, exception.RecordedAmount, exception.GatewayAmount).ShouldBe((recorded.ReceiptId, (decimal?)bill.DueAmount, (decimal?)0m));
         exception.Summary.ShouldContain("recorded from the slip");
     }
+
+    /// <summary>
+    /// The canteen's sale on the terminal cannot be followed, so the cashier takes the customer's money as the slip shows it,
+    /// typing its reference on the bill. Once the terminal approves the sale, with that same RRN, it is that bill's money: it
+    /// is not offered for, nor put on, another bill of the same amount.
+    /// </summary>
+    [Fact]
+    public async Task A_counter_sale_typed_from_the_slip_is_not_put_on_another_bill_once_the_terminal_approves_it()
+    {
+        await using var terminal = await TrainingTerminal.UseAsync(server, approveAfterSeconds: 300);
+        var canteen = await server.SignInAsync(HospitalServer.Users.CanteenManager);
+        var item = await canteen.PostAsync<MenuItemDto>("/api/v1/canteen/menu", new SaveMenuItemRequest(
+            $"IT{Digits(8)}", $"Masala tea {Digits(4)}", MenuCategory.Beverages, 70m, 5m, null, true, true, true, false, 0, null, null));
+        var started = await canteen.PostAsync<CounterTerminalSale>("/api/v1/canteen/terminal-sales",
+            new StartTerminalSaleRequest(70m, "CN" + Digits(8), CounterPaymentMode.Upi, null));
+        await SetProviderAsync(started.Id, "retired-acquirer");
+
+        // The slip shows the payment: the cashier types its reference on the visitor's bill.
+        var typed = await canteen.PostAsync<CanteenSaleDto>("/api/v1/canteen/sales", new CreateSaleRequest(
+            CanteenCustomerType.Visitor, null, null, null, null, CanteenPaymentMode.Upi, "UPI" + Digits(9), [new SaleLineInput(item.Id, 1)]));
+
+        // The terminal can be asked again and approves the sale. The slip printed the RRN the terminal reports (the training
+        // terminal makes its RRN up at approval, so the typed reference is made the same here).
+        await SetProviderAsync(started.Id, "simulator");
+        await AgeAsync(started.Id, TimeSpan.FromMinutes(6), started.TransactionId);
+        await RecheckAsync();
+        var approved = await SaleAsync(started.Id);
+        approved.Status.ShouldBe(PosTransactionStatus.Approved);
+        var rrn = approved.Rrn.ShouldNotBeNull();
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<CanteenSale>().IgnoreQueryFilters()
+                .Where(b => b.Id == typed.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.PaymentReference, rrn), Ct);
+        }
+
+        // Put on another bill of the same amount, it is refused: it is the typed bill's money.
+        using var refused = await canteen.SendRawAsync(HttpMethod.Post, "/api/v1/canteen/sales", new CreateSaleRequest(
+            CanteenCustomerType.Visitor, null, null, null, null, CanteenPaymentMode.Upi, null, [new SaleLineInput(item.Id, 1)], started.Id));
+        var text = await refused.Content.ReadAsStringAsync(Ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, text);
+        text.ShouldContain("pos.sale_recorded_by_slip");
+        text.ShouldContain(typed.BillNumber);
+        (await SaleAsync(started.Id)).OwnerPaymentId.ShouldBeNull();
+    }
+
+    private static string Digits(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => Random.Shared.Next(10)));
 
     private async Task SetProviderAsync(Guid saleId, string provider)
     {

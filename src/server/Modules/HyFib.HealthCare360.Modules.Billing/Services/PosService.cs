@@ -513,6 +513,13 @@ public sealed class PosService(
             return Error.NotFound(nameof(PosTransaction), id);
         }
 
+        if (sale.ReceiptId is not null && sale.Status != PosTransactionStatus.Approved)
+        {
+            // Recorded from the slip (RecordFromSlipAsync): the cashier said the customer paid, so it is neither cleared as
+            // not on the terminal nor cancelled there; the accountants settle a slip that was wrong.
+            return Error.Rule("pos.sale_recorded", "This sale was recorded from the slip, so it cannot be cleared or cancelled. If the slip was wrong, the accountants correct the receipt.");
+        }
+
         if (sale.IsAwaitingProvider && time.GetUtcNow() - sale.CreatedAt >= PosUnconfirmed.PendingStale)
         {
             sale.MarkUnconfirmed(PosUnconfirmed.UnconfirmedMessage("HC360 stopped before the terminal's answer was saved."));
@@ -724,6 +731,25 @@ public sealed class PosService(
             .ToListAsync(ct);
     }
 
+    /// <summary>
+    /// The counter's own card or UPI payment (not refunded, not cancelled, other than <paramref name="paymentId"/>) that already
+    /// carries this sale's RRN or approval code, typed from the slip while the terminal could not be followed: the sale is
+    /// that payment's money. Read through the counter's <see cref="ICounterSalesSource"/>, from shortly before the sale.
+    /// </summary>
+    private async Task<CounterCardPayment?> TypedFromTheSlipAsync(PosTransaction sale, string owner, Guid paymentId, CancellationToken ct)
+    {
+        var references = new[] { sale.Rrn, sale.ApprovalCode }.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r!.Trim()).ToList();
+        if (references.Count == 0 || services.GetServices<ICounterSalesSource>().FirstOrDefault(c => c.Counter == owner) is not { } counter)
+        {
+            return null;
+        }
+
+        var payments = await counter.GetCardPaymentsAsync(sale.FacilityId, sale.CreatedAt - TimeSpan.FromMinutes(10), time.GetUtcNow() + TimeSpan.FromMinutes(1), ct);
+        return payments.FirstOrDefault(p => !p.IsRefund && !p.Cancelled && p.PaymentId != paymentId
+            && (references.Any(r => string.Equals(p.Reference?.Trim(), r, StringComparison.OrdinalIgnoreCase))
+                || (sale.ApprovalCode is { } approval && string.Equals(p.ApprovalCode?.Trim(), approval.Trim(), StringComparison.OrdinalIgnoreCase))));
+    }
+
     /// <summary>More approved sales than this left off invoices within two days is a counter to look at, not a list to scroll.</summary>
     internal const int MaxUnused = 200;
 
@@ -769,6 +795,14 @@ public sealed class PosService(
             return used == paymentId
                 ? sale
                 : Error.Conflict("pos.sale_used", $"This terminal payment is already recorded on {sale.OwnerDocument}. Take a new payment for this one.");
+        }
+
+        if (await TypedFromTheSlipAsync(sale, owner, paymentId, ct) is { } typed)
+        {
+            // The terminal could not be followed, so the cashier typed the slip on a payment of the counter's own; the
+            // terminal's later approval is that payment, not another one.
+            return Error.Rule("pos.sale_recorded_by_slip",
+                $"This terminal payment (reference {typed.Reference}) is already on {typed.Document}, typed from the slip. Take a new payment for this one.");
         }
 
         if (sale.Mode != mode)
