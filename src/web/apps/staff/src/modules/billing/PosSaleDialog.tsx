@@ -213,7 +213,7 @@ export function PosSaleDialog({
                 lostContact={!!sale.error}
                 footer={<ActionError error={cancel.error} />}
               >
-                {isTerminalSaleUnconfirmed(current.status) && (
+                {isTerminalSaleUnconfirmed(current.status) && !current.receiptId && (
                   <ClearUnconfirmedSale onClear={(note) => cancel.mutate(note)} pending={cancel.isPending} />
                 )}
                 {stuck && (

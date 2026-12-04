@@ -417,7 +417,13 @@ approval leaves the receipt as it is; a later decline, cancel or time-out means 
 came, so an `AmountMismatch` exception is raised for the accountants with the receipt (recorded ₹X, the terminal ₹0), and
 holders of `billing.gateway.reconcile` are alerted once the change has committed. A sale whose answer was lost, recorded
 from the slip, clears its `UnrecordedPayment` exception and lapses at the end of its window without raising one; a sale the
-terminal never finishes does the same at the end of the re-check's window (`PosStuckSaleTests`). The Billing counter's
+terminal never finishes does the same at the end of the re-check's window (`PosStuckSaleTests`). A sale recorded from the
+slip is neither cleared as not on the terminal nor cancelled there (422 `pos.sale_recorded`): the cashier said the customer
+paid, and a wrong slip is the accountants' to correct. The pharmacy and the canteen have no such action: their cashier
+types the slip's reference on the counter's own payment, which is not linked to the sale. So a sale the terminal approves
+later is refused for any other invoice (422 `pos.sale_recorded_by_slip`, naming the document) when a payment of the
+counter's, not refunded or cancelled, already carries its RRN or approval code (read through the counter's
+`ICounterSalesSource`): one card payment is never counted on two invoices. The Billing counter's
 dialog offers "Record from the slip" (the slip reference, and the approval code when the slip shows one) for such a sale.
 
 Only the terminal's own answer declines, cancels or times out a sale that reached it. A status poll or a cancel that gets

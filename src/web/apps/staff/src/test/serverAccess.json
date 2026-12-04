@@ -1976,6 +1976,7 @@
     "POST /api/v1/billing/payment-links/{id:guid}/refresh billing.payments.collect|billing.deposits",
     "POST /api/v1/billing/pos/sales billing.payments.collect|billing.deposits",
     "POST /api/v1/billing/pos/sales/{id:guid}/cancel billing.payments.collect|billing.deposits",
+    "POST /api/v1/billing/pos/sales/{id:guid}/record-from-slip billing.payments.collect|billing.deposits",
     "POST /api/v1/billing/pos/settlements/imports billing.gateway.reconcile",
     "POST /api/v1/billing/pos/settlements/imports/{id:guid}/withdraw billing.gateway.reconcile",
     "POST /api/v1/billing/pos/settlements/lines/{id:guid}/review billing.gateway.reconcile",
