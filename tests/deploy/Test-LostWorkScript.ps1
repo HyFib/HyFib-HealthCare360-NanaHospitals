@@ -151,6 +151,11 @@ $present = New-AuditPresentSql @([pscustomobject] @{ id = '3'; occurred_utc = '2
 Assert ($present -like "*VALUES (3, '2026-12-01 01:10:29.690699+00'::timestamptz)*" -and $present -like '*e.id = v.id AND e.occurred_at = v.occurred_at*') 'an audit event is on the new primary only with the same id and time: an id is reused there'
 Assert (Test-Throws { New-AuditPresentSql @([pscustomobject] @{ id = '3); DROP TABLE x; --'; occurred_utc = '2026-12-01' }) } '') 'an id that is not a number is refused'
 Assert ((New-LostWorkSql ([long[]] @(733)) ([long[]] @())) -like "*e.id = ANY ('{}'::bigint``[``])*") 'no saves to list: an empty list, with its columns'
+Assert ((New-AuditCandidatesSql ([long[]] @(733))) -like '*SELECT e.id, *, e.action FROM audit.audit_events e WHERE e.xmin IN (SELECT x FROM lost)*') 'the audit events those transactions wrote, each with its action'
+$saves = @('patient.registered', 'document.uploaded', 'record.copy_issued', 'abdm.consent_decided', 'auth.password_changed', 'user.mfa_reset')
+Assert (@($saves | Where-Object { -not (Test-SaveToEnterAgain $_) }).Count -eq 0) 'saves are saves to enter again: a record''s copy issued and an ABDM consent too, though filed as record access (phi)'
+$reads = @('patient.accessed', 'auth.login', 'auth.login_failed', 'auth.login_locked', 'auth.logout', 'ward.handovers.viewed', 'patient.searched', 'analytics.report.exported')
+Assert (@($reads | Where-Object { Test-SaveToEnterAgain $_ }).Count -eq 0) 'a sign-in, or a record viewed, searched or exported, is not: lost-work.csv leaves it out (code review DL-10)'
 Assert ((New-DocumentsPresentSql @('0193A000-0000-7000-8000-0000000000D2')) -like "*'{0193a000-0000-7000-8000-0000000000d2}'::uuid``[``]*") 'documents by id'
 Assert (Test-Throws { New-DocumentsSql @("x'); DROP TABLE x; --") } '') 'an id that is not one is refused'
 $transactions = New-TransactionsSql @($commits[3]) @{ '736' = 'audit.audit_events 3' }

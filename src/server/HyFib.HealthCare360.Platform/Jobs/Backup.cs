@@ -265,6 +265,11 @@ internal sealed class BackupService(
     private async Task<BackupRunDto> RunHeldAsync(BackupKind kind, Guid? triggeredBy, bool lowPriority, CancellationToken cancellationToken)
     {
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        // The backup history and its audit entries are bookkeeping: they commit here at once, and go on while saving is
+        // paused for the standby (StandbyMode), which is when a backup matters most. Refused, the backup would not start,
+        // and nobody would be told.
+        using var bookkeeping = db.CommitLocally();
         var run = new BackupRun { StartedAt = time.GetUtcNow(), Kind = kind, Status = BackupStatus.Running, TriggeredBy = triggeredBy };
         db.Add(run);
         await db.SaveChangesAsync(cancellationToken);

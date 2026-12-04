@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using HyFib.HealthCare360.Platform.Files;
+using HyFib.HealthCare360.Platform.Files.OneDrive;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Settings;
@@ -478,8 +479,17 @@ internal sealed class FieldKeyMover(
                 var encrypted = protector.ProtectBytes(protector.UnprotectBytes(stored, FilesPurpose), FilesPurpose);
                 await DurableFile.ReplaceAsync(path, encrypted, temp, cancellationToken);
                 keyId = ring.KeyIdOf(encrypted);
+                stored = encrypted;
+            }
 
-                // Its copy in OneDrive holds the bytes as they were: it is copied again (DocumentCopyJob).
+            // Its copy in OneDrive, and the standby's filled from it, hold the bytes as they were copied: when those are not
+            // the bytes here now, it is copied again (DocumentCopyJob). Told by the copy's hash, not by whether this pass
+            // rewrote the file: a pass whose rows did not commit (a crash, a stop, saving paused, a copy recorded meanwhile)
+            // rewrote it already, and the pass after it finds it on the current key. Its copy would otherwise stay on the
+            // earlier key, marked as current, and be unreadable once that key is retired.
+            // One never copied has nothing to copy again, and its failed tries stay counted.
+            if (file.CopyHash is not null && !string.Equals(file.CopyHash, QuickXorHash.Of(stored), StringComparison.Ordinal))
+            {
                 file.CopiedAt = null;
                 file.CopyHash = null;
                 file.CopyAttempts = 0;

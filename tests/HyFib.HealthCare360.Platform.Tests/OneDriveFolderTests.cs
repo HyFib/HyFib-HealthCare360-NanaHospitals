@@ -116,16 +116,18 @@ public sealed class OneDriveFolderTests
 
         var first = await folder.ChangesAsync(null, Ct);
 
-        first.Files.Select(f => (f.Path, f.Size)).ShouldBe([("files/2026/11/a.bin", 1L), ("files/2026/12/b.bin", 2L), ("files/2026/12/c.bin", 3L)], "the folder's alone, over two pages");
+        // The root, HC360, files, 2026, 11, 12, Other and the four files: eleven items, two a page.
+        first.Files.Select(f => (f.Path, f.Size)).ShouldBe([("files/2026/11/a.bin", 1L), ("files/2026/12/b.bin", 2L), ("files/2026/12/c.bin", 3L)], "the folder's alone, over six pages");
         first.Files.ShouldAllBe(f => f.QuickXorHash != null);
-        graph.Requests.Count(r => r.Uri.AbsolutePath.EndsWith("/root/delta", StringComparison.Ordinal)).ShouldBe(2);
+        first.Unplaced.ShouldBe(0);
+        graph.Requests.Count(r => r.Uri.AbsolutePath.EndsWith("/root/delta", StringComparison.Ordinal)).ShouldBe(6);
 
         graph.Put("HC360/files/2026/12/d.bin", [4]);
         await folder.DeleteAsync("files/2026/12/b.bin", Ct);
-        var next = await folder.ChangesAsync(first.DeltaLink, Ct);
+        var next = await folder.ChangesAsync(first.Next, Ct);
         next.Files.Select(f => f.Path).ShouldBe(["files/2026/12/d.bin"], "a deleted file is no file to fetch");
 
-        (await Should.ThrowAsync<OneDriveException>(() => folder.ChangesAsync("https://attacker.example/v1.0/delta?token=1", Ct)))
+        (await Should.ThrowAsync<OneDriveException>(() => folder.ChangesAsync(next.Next with { Link = "https://attacker.example/v1.0/delta?token=1" }, Ct)))
             .Message.ShouldContain("not followed", customMessage: "a link elsewhere would take HC360's token there");
     }
 
