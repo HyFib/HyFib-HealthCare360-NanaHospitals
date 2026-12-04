@@ -108,9 +108,12 @@ public sealed class AbdmAutoLinkingTests(HospitalServer server)
             var first = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
             var second = await AbdmExportTests.ConsultAsync(doctor, patient.Id, sign: true);
 
-            // One token is asked for; the other record's job waits for it, queued again for later.
+            // One token is asked for; the other record's job waits for it, queued again for later. That is the job queued
+            // again (Waits above 0): until the outbox commits what became of them, the jobs as first queued read as Pending
+            // too, and are due already.
             var tokenCall = await WaitForAsync(() => TokenCallsFor(address).SingleOrDefault());
-            var waiting = await WaitForAsync(async () => (await JobsAsync(first, second)).FirstOrDefault(m => m.Status == OutboxStatus.Pending));
+            var waiting = await WaitForAsync(async () => (await JobsAsync(first, second))
+                .FirstOrDefault(m => m.Status == OutboxStatus.Pending && m.Read<AbdmAutoLinkJob>().Waits > 0));
             waiting.NextAttemptAt.ShouldBeGreaterThan(DateTimeOffset.UtcNow + TimeSpan.FromSeconds(10));
 
             // The token comes: the first record goes with it, and the waiting one, run now, goes with the same token.
