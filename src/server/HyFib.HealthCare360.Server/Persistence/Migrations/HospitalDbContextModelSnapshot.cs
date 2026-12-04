@@ -29547,7 +29547,9 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasFilter("aadhaar_index IS NOT NULL AND is_deleted = false");
 
                     b.HasIndex("AbhaNumberIndex")
-                        .HasDatabaseName("ix_patients_abha_number_index");
+                        .IsUnique()
+                        .HasDatabaseName("ux_patients_abha_number_index")
+                        .HasFilter("abha_number_index IS NOT NULL AND is_deleted = false");
 
                     b.HasIndex("AlternatePhone")
                         .HasDatabaseName("ix_patients_alternate_phone");

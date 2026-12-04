@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -120,6 +123,52 @@ public sealed class PatientDuplicateTests(HospitalServer server)
         }
 
         (await RegisteredWithAsync(frontOffice, other.Phone!)).ShouldBeEmpty("Nobody was registered under the number.");
+    }
+
+    /// <summary>
+    /// An edit looked for the ABHA number and saved without the registration's locks, and nothing in the database refused a
+    /// second record with the number (platform-integrity-3, review of 4 December 2026). Now an edit takes the number's lock and
+    /// looks again under it: one linking the number at the moment another record takes it waits, and is refused.
+    /// </summary>
+    [Fact]
+    public async Task An_edit_linking_an_abha_number_another_record_is_taking_waits_for_it_and_is_refused()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var abha = "91" + Digits(12);
+        var taking = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewFirstName(), NewDateOfBirth(), NewMobile()));
+        var editing = await frontOffice.PostAsync<PatientCreated>("/api/v1/patients", Registration(NewFirstName(), NewDateOfBirth(), NewMobile()));
+        string index, cipher;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var protector = scope.ServiceProvider.GetRequiredService<IFieldProtector>();
+            (index, cipher) = (protector.BlindIndex(Abha.Digits(abha)), protector.Protect(Abha.Digits(abha)));
+        }
+
+        var key = FrontDeskLocks.KeyOf(FrontDeskLocks.Registration(null, null, null, index, null).ShouldHaveSingleItem());
+        var full = await frontOffice.GetAsync<PatientDetail>($"/api/v1/patients/{editing.Id}");
+        var edit = new UpdatePatientRequest(
+            full.Title, full.FirstName, full.MiddleName, full.LastName, full.Gender, full.DateOfBirth, null, null, full.Phone, full.AlternatePhone,
+            full.Email, full.Address, full.BloodGroup, full.MaritalStatus, full.GuardianName, full.GuardianRelation, full.EmergencyContactName,
+            full.EmergencyContactPhone, full.EmergencyContactRelation, full.Occupation, full.Religion, full.Nationality, full.PreferredLanguage,
+            full.Category, abha, full.AbhaAddress, null, full.PhotoFileId, full.IsVip, full.IsDeceased, full.DeceasedAt,
+            "ABHA card shown at the desk", full.IsActive, full.Version);
+
+        // Another desk is linking the number to the other record: its transaction holds the number's lock, not yet committed.
+        Task<HttpResponseMessage> saving;
+        var other = await HeldTransaction.HoldAsync(server, $"SELECT pg_advisory_xact_lock({key})");
+        await using (other)
+        {
+            await other.ExecuteAsync(
+                $"UPDATE patients.patients SET abha_number_cipher = {cipher}, abha_number_index = {index}, abha_number_masked = {Abha.Mask(abha)} WHERE id = {taking.Id}");
+            saving = frontOffice.SendRawAsync(HttpMethod.Put, $"/api/v1/patients/{editing.Id}", edit);
+            await HeldTransaction.WaitUntilWaitedForAsync(server, key, 1, "the ABHA number's registration lock");
+            await other.CommitAsync();
+        }
+
+        using var refused = await saving;
+        var problem = await ProblemAsync(refused, HttpStatusCode.Conflict);
+        (problem.Code, problem.Detail).ShouldBe(("patient.abha_in_use", $"This ABHA number is already linked to UHID {taking.Uhid}."));
+        (await frontOffice.GetAsync<PatientDetail>($"/api/v1/patients/{editing.Id}")).AbhaNumberMasked.ShouldBeNull();
     }
 
     [Fact]

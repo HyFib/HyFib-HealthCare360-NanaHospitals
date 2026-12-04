@@ -221,10 +221,10 @@ public sealed class PatientRegistrationService(
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (PatientConfiguration.AadhaarNumberTaken(ex))
+        catch (DbUpdateException ex) when (PatientConfiguration.AadhaarNumberTaken(ex) || PatientConfiguration.AbhaNumberTaken(ex))
         {
             await transaction.RollbackAsync(ct);
-            return await AadhaarNumberTakenAsync(input, null, ct);
+            return await IdentifierTakenAsync(input, null, PatientConfiguration.AbhaNumberTaken(ex), ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -320,14 +320,25 @@ public sealed class PatientRegistrationService(
 
         var reason = request.ChangeReason?.Trim() ?? string.Empty;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // The ABHA and Aadhaar numbers take the registration's locks and are checked again under them, so an edit and a
+        // registration (or two edits) linking one number at the same moment take turns: the second is refused with the record
+        // that has it, not saved beside it (platform-integrity-3, review of 4 December 2026).
+        await FrontDeskLocks.AcquireAsync(db, IdentifierLocks(input), ct);
+        if (await CheckIdentifierConflictsAsync(input, id, ct) is { } raced)
+        {
+            await transaction.RollbackAsync(ct);
+            return raced;
+        }
+
         try
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (PatientConfiguration.AadhaarNumberTaken(ex))
+        catch (DbUpdateException ex) when (PatientConfiguration.AadhaarNumberTaken(ex) || PatientConfiguration.AbhaNumberTaken(ex))
         {
             await transaction.RollbackAsync(ct);
-            return await AadhaarNumberTakenAsync(input, id, ct);
+            return await IdentifierTakenAsync(input, id, PatientConfiguration.AbhaNumberTaken(ex), ct);
         }
 
         ApprovalRequestDto? first = null;
@@ -738,6 +749,14 @@ public sealed class PatientRegistrationService(
         string.IsNullOrWhiteSpace(input.AbhaNumber) ? null : protector.BlindIndex(Masking.Normalize(input.AbhaNumber)),
         string.IsNullOrWhiteSpace(input.AadhaarNumber) ? null : protector.FixedBlindIndex(Masking.Normalize(input.AadhaarNumber)));
 
+    /// <summary>The registration's locks of the ABHA and Aadhaar numbers alone (<see cref="RegistrationLocks"/>), for an edit that may link them.</summary>
+    private IReadOnlyList<string> IdentifierLocks(PatientInput input) => FrontDeskLocks.Registration(
+        null,
+        null,
+        null,
+        string.IsNullOrWhiteSpace(input.AbhaNumber) ? null : protector.BlindIndex(Masking.Normalize(input.AbhaNumber)),
+        string.IsNullOrWhiteSpace(input.AadhaarNumber) ? null : protector.FixedBlindIndex(Masking.Normalize(input.AadhaarNumber)));
+
     /// <summary>
     /// The desk registered <paramref name="patient"/> over strong matches it confirmed are somebody else: a warning in the
     /// audit trail, with the reason and the records named by UHID (a restricted record's name is never copied here).
@@ -784,14 +803,17 @@ public sealed class PatientRegistrationService(
     }
 
     /// <summary>
-    /// The answer when the save found the Aadhaar number on another record: another desk linked it after this request
-    /// looked (<see cref="PatientConfiguration.OneRecordPerAadhaarNumber"/>). It names that record, as the first look does.
+    /// The answer when the save found the Aadhaar or ABHA number on another record: another desk linked it after this request
+    /// looked (<see cref="PatientConfiguration.OneRecordPerAadhaarNumber"/>, <see cref="PatientConfiguration.OneRecordPerAbhaNumber"/>).
+    /// It names that record, as the first look does.
     /// </summary>
-    private async Task<Error> AadhaarNumberTakenAsync(PatientInput input, Guid? excludeId, CancellationToken ct)
+    private async Task<Error> IdentifierTakenAsync(PatientInput input, Guid? excludeId, bool abha, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
         return await CheckIdentifierConflictsAsync(input, excludeId, ct)
-            ?? Error.Conflict("patient.aadhaar_in_use", "This Aadhaar number is already linked to another patient.");
+               ?? (abha
+                   ? Error.Conflict("patient.abha_in_use", "This ABHA number is already linked to another patient.")
+                   : Error.Conflict("patient.aadhaar_in_use", "This Aadhaar number is already linked to another patient."));
     }
 
     /// <summary>
