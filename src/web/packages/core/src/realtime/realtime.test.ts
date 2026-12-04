@@ -87,6 +87,20 @@ describe('RealtimeClient', () => {
     expect(refreshed).not.toHaveBeenCalled();
   });
 
+  it('stays stopped when stopped while a start waits for an earlier stop', async () => {
+    await client.start();
+
+    // The facility changed (stop, then start), and the screen locked before the start went on: the lock's stop wins.
+    const switching = client.stop();
+    const restarting = client.start();
+    const locking = client.stop();
+    await Promise.all([switching, restarting, locking]);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(connection.start).toHaveBeenCalledTimes(1);
+    expect(connection.state).toBe('Disconnected');
+  });
+
   it('does not refresh on the first connection', async () => {
     await client.start();
 

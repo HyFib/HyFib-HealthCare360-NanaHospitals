@@ -32,6 +32,8 @@ export class RealtimeClient {
   /** A stop under way: a start waits for it, so the connection it closes is not taken for one dropped. */
   private stopping: Promise<void> | null = null;
   private stopped = false;
+  // Each stop() moves it on, so a start still waiting for an earlier stop gives way to a later one.
+  private generation = 0;
   /** Events may have been missed: the connection closed, or a start failed, since it was last connected. */
   private missedEvents = false;
   private resyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -71,7 +73,13 @@ export class RealtimeClient {
 
   start(): Promise<void> {
     this.startPromise ??= (async () => {
+      const generation = this.generation;
       await this.stopping;
+      if (generation !== this.generation) {
+        // Stopped again while this start waited (the screen locked during a facility switch): stay stopped.
+        this.startPromise = null;
+        return;
+      }
       this.stopped = false;
       try {
         useConnection.getState().setRealtime('connecting');
@@ -99,6 +107,7 @@ export class RealtimeClient {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.generation++;
     if (this.resyncTimer !== null) {
       clearTimeout(this.resyncTimer);
       this.resyncTimer = null;
