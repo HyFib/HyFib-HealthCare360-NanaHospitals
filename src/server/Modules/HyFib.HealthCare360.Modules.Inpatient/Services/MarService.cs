@@ -610,8 +610,8 @@ public sealed class MarService(
                 return prn;
             }
 
-            // Nor is a dose given from a batch that had expired by the day it was given (PH-3).
-            if (await ExpiredBatchAsync(entry.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
+            // Nor is a dose given from a batch on recall or hold, or one that had expired by the day it was given (PH-3).
+            if (await UnusableBatchAsync(entry.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
                     request.AdministeredAt ?? now, ct) is { } expired)
             {
                 return expired;
@@ -694,14 +694,16 @@ public sealed class MarService(
 
     /// <summary>
     /// Why a dose of an order of the drug-master item <paramref name="orderedItemId"/> may not be charted as given from
-    /// <paramref name="batch"/> (PH-3, MAR half): every stock row of that batch number in the facility, of the ordered item or
-    /// another brand of the same generic medicine (the IP pharmacy may issue one in its place), had expired before the day, in
-    /// IST, the dose was given (<paramref name="at"/>). The number is matched whatever its case or the spaces around it, and
-    /// one batch number may come from several suppliers. Another product's batch of the same number is not looked at. Null
-    /// when the dose may be charted: no item (a medicine typed in), no batch recorded, a batch the stores do not have (the
-    /// patient's own medicine), or one row of the number in date or with no expiry recorded.
+    /// <paramref name="batch"/>, looking at the stock rows of that batch number in the facility, of the ordered item or another
+    /// brand of the same generic medicine (the IP pharmacy may issue one in its place). The number is matched whatever its case
+    /// or the spaces around it, and one batch number may come from several suppliers; another product's batch of the same
+    /// number is not looked at. Refused, in this order, when a row of it is on a recall, or on a quality or cold-chain hold
+    /// (medication-safety-5, review of 4 December 2026: these were enforced only at store issue, so a pack already on the ward
+    /// was still given), or when every row had expired before the day, in IST, the dose was given (<paramref name="at"/>, PH-3).
+    /// Null when the dose may be charted: no item (a medicine typed in), no batch recorded, a batch the stores do not have (the
+    /// patient's own medicine), or one row of the number in date or with no expiry recorded and none held.
     /// </summary>
-    private async Task<Error?> ExpiredBatchAsync(Guid facilityId, Guid? orderedItemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
+    private async Task<Error?> UnusableBatchAsync(Guid facilityId, Guid? orderedItemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
     {
         if (orderedItemId is not { } ordered || string.IsNullOrWhiteSpace(batch))
         {
@@ -718,10 +720,24 @@ public sealed class MarService(
 
         var number = batch.Trim();
         var upper = number.ToUpperInvariant();
-        var expiries = await db.Set<StockBatch>().AsNoTracking()
+        var rows = await db.Set<StockBatch>().AsNoTracking()
             .Where(b => b.FacilityId == facilityId && items.Contains(b.ItemId) && b.BatchNumber.Trim().ToUpper() == upper)
-            .Select(b => b.ExpiryDate)
+            .Select(b => new { b.ExpiryDate, b.IsBlocked, b.IsRecalled, b.BlockReason, b.ColdChainHoldReason })
             .ToListAsync(ct);
+        if (rows.FirstOrDefault(r => r.IsRecalled) is { } recalled)
+        {
+            return Error.Rule("medication.batch_recalled",
+                $"Batch {number} of {drug} is recalled ({recalled.BlockReason}). Do not give it: return the pack to the pharmacy, give the dose from another batch and record its number.");
+        }
+
+        if (rows.FirstOrDefault(r => r.IsBlocked || r.ColdChainHoldReason is not null) is { } held)
+        {
+            var why = string.Join("; ", new[] { held.BlockReason, held.ColdChainHoldReason }.Where(r => !string.IsNullOrWhiteSpace(r)));
+            return Error.Rule("medication.batch_held",
+                $"Batch {number} of {drug} is on hold{(why.Length == 0 ? string.Empty : $" ({why})")}. Give the dose from another batch and record its number, and ask the pharmacy about this pack.");
+        }
+
+        var expiries = rows.Select(r => r.ExpiryDate).ToList();
         var day = IndiaClock.LocalDate(at);
         if (expiries.Count == 0 || expiries.Any(e => e is null || e >= day))
         {
@@ -832,8 +848,8 @@ public sealed class MarService(
 
         if (request.GivenNow)
         {
-            // No dose is given from a batch that had expired by the day it was given (PH-3).
-            if (await ExpiredBatchAsync(admission.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
+            // No dose is given from a batch on recall or hold, or one that had expired by the day it was given (PH-3).
+            if (await UnusableBatchAsync(admission.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
                     entry.ScheduledAt, ct) is { } expired)
             {
                 return expired;
