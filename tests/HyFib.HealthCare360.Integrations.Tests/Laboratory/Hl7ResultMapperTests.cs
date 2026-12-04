@@ -151,9 +151,10 @@ public sealed class Hl7ResultMapperTests
             "OBX|1|CE|BLDGRP^Blood group||B+^B Positive^L||||||F",
             "OBX|2|SN|WIDAL^Widal titre||^1^:^160||||||F",
             "OBX|3|SN|HCV^HCV viral load||>^1000000|IU/mL|||||F",
-            "OBX|4|ST|COMMENT||Line one~Line two||||||F");
+            "OBX|4|ST|COMMENT||Line one~Line two||||||F",
+            "OBX|5|SN|UPRO^Urine protein||^2^+||||||F");
 
-        Map(text).Messages[0].Results.Select(r => r.Value).ShouldBe(["B Positive", "1:160", ">1000000", "Line one; Line two"]);
+        Map(text).Messages[0].Results.Select(r => r.Value).ShouldBe(["B Positive", "1:160", ">1000000", "Line one; Line two", "2+"]);
     }
 
     [Fact]

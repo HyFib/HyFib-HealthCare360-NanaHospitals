@@ -109,7 +109,10 @@ internal static class Hl7ResultMapper
         return text.Length == 0 ? null : text;
     }
 
-    /// <summary>NM/ST/TX as text; coded values as their text (or code); SN as comparator + numbers ("&lt;10", "10-20").</summary>
+    /// <summary>
+    /// NM/ST/TX as text; coded values as their text (or code); SN as comparator + numbers ("&lt;10", "10-20", "1:160"), and
+    /// "+" with no second number as a suffix ("^2^+" is 2+, a dipstick grade, not 2: diagnostics-06, review of 4 December 2026).
+    /// </summary>
     private static string Value(Hl7Segment obx, string valueType)
     {
         switch (valueType.ToUpperInvariant())
@@ -123,7 +126,9 @@ internal static class Hl7ResultMapper
                 var first = obx.Component(5, 2);
                 var separator = obx.Component(5, 3);
                 var second = obx.Component(5, 4);
-                return string.Concat(comparator, first, second.Length > 0 ? (separator.Length > 0 ? separator : "-") + second : string.Empty);
+                return string.Concat(comparator, first, second.Length > 0
+                    ? (separator.Length > 0 ? separator : "-") + second
+                    : separator == "+" ? separator : string.Empty);
             default:
                 var repetitions = obx.Repetitions(5).Select(r => obx.Encoding.Decode(r.Replace(obx.Encoding.Component, ' '))).Where(r => r.Trim().Length > 0);
                 return string.Join("; ", repetitions);
