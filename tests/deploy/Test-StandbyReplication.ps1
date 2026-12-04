@@ -49,8 +49,17 @@ $functions = 'Get-PgCtlDataDirectory', 'Get-PostgresSetting', 'Read-TextLines', 
 foreach ($function in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
     if ($functions -contains $function.Name) { . ([scriptblock]::Create($function.Extent.Text)) }
 }
+# What PostgreSQL wrote while the test ran, in the event log and a data folder's newest log file, read as
+# Export-HC360LostWork.ps1 reads it: the standby's folder goes when the test ends, and its log with it.
+$lostWork = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Export-HC360LostWork.ps1')).Path
+$lostWorkAst = [System.Management.Automation.Language.Parser]::ParseFile($lostWork, [ref] $null, [ref] $null)
+foreach ($function in $lostWorkAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
+    if ($function.Name -eq 'Get-StartFailureLog') { . ([scriptblock]::Create($function.Extent.Text)) }
+}
 
+$testStarted = Get-Date
 $script:failures = 0
+$script:stopped = $false
 function Assert([bool] $Condition, [string] $Message) {
     if ($Condition) { Write-Host "  ok    $Message" }
     else { Write-Host "  FAIL  $Message" -ForegroundColor Red; $script:failures++ }
@@ -85,17 +94,63 @@ $identBefore = if (Test-Path -LiteralPath $primary.IdentFile) { [System.IO.File]
 $runner = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 Write-Host "Primary: PostgreSQL service $($primary.Name) ($($primaryService.StartName)), data folder $($primary.DataDirectory)"
 
+# What PostgreSQL on $Port wrote while the test ran: its newest entries in the event log, and the end of its newest log
+# file. It never throws: it is called before the clean-up.
+function Get-ServerLog([int] $Port) {
+    try {
+        $data = if ($Port -eq $standbyPort) { $standbyData } else { $primary.DataDirectory }
+        $lines = @(foreach ($line in (Get-StartFailureLog $data $testStarted)) { $line })
+        if ($lines.Count -eq 0) { $lines = @("    (nothing in the event log since the test began, nor in $(Join-Path $data 'log'))") }
+        $lines
+    }
+    catch { "    (its log could not be read: $($_.Exception.Message))" }
+}
+
+# psql with $Arguments: its exit code, what it printed, and what it said on stderr, shown as psql shows it. Once in CI
+# (run 46769059894), a connection to the standby, which had answered a moment before, hung for 60 seconds, as long as
+# PostgreSQL's authentication_timeout gives a connection to sign in, and the server then closed it without a word: psql
+# said "connection to server at ... failed: server closed the connection unexpectedly". The server's log would say which
+# side stalled, but it went with the standby's folder. That alone is tried again, three tries in all, each said with how
+# long it took and the server's log. A connection lost during a statement, one refused, and an error in the SQL are
+# answers, and are not tried again.
+function Invoke-Psql([int] $Port, [string[]] $Arguments) {
+    # Windows PowerShell stops at a native command's stderr when it is redirected with ErrorActionPreference Stop.
+    $ErrorActionPreference = 'Continue'
+    for ($try = 1; ; $try++) {
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $items = @(& (Join-Path $bin 'psql.exe') @Arguments 2>&1)
+        $code = $LASTEXITCODE
+        $clock.Stop()
+        $output = @($items | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+        $errors = @($items | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+        $dropped = $code -eq 2 -and ($errors -join "`n") -match 'connection to server at .+ failed: server closed the connection unexpectedly'
+        if (-not $dropped -or $try -ge 3) {
+            $errors | ForEach-Object { Write-Host $_ }
+            return [pscustomobject]@{ ExitCode = $code; Output = $output; Errors = $errors; Dropped = $dropped }
+        }
+        Write-Host ("  note  PostgreSQL on port {0} closed the connection before answering, {1:0.0} s into the call (try {2} of 3): {3}" -f $Port, $clock.Elapsed.TotalSeconds, $try, $errors[0]) -ForegroundColor Yellow
+        Get-ServerLog $Port | ForEach-Object { Write-Host $_ }
+        Start-Sleep -Seconds 1
+    }
+}
+
 function Invoke-Sql([int] $Port, [string] $Sql) {
     $env:PGPASSWORD = $superPassword
-    $out = & (Join-Path $bin 'psql.exe') -X -h localhost -p $Port -U $superuser -d postgres -v ON_ERROR_STOP=1 -q -A -t -c $Sql
-    if ($LASTEXITCODE -ne 0) { throw "psql failed on port ${Port}: $Sql" }
-    return $out
+    $psql = Invoke-Psql $Port @('-X', '-h', 'localhost', '-p', "$Port", '-U', $superuser, '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-q', '-A', '-t', '-c', $Sql)
+    if ($psql.ExitCode -ne 0) { throw "psql failed on port ${Port}: $Sql" }
+    return $psql.Output
 }
 
 # The exit code of psql with $ConnInfo running $Sql, its errors shown; the password from $Password, for this call only.
+# A refusal is the server's answer: a connection closed before the server answered, three times over, is neither.
 function Test-SignIn([string] $ConnInfo, [string] $Sql, [string] $Password) {
     $env:PGPASSWORD = $Password
-    try { & (Join-Path $bin 'psql.exe') -X -d $ConnInfo -A -t -c $Sql | Out-Null; return $LASTEXITCODE }
+    $signInPort = if ($ConnInfo -match '\bport=(\d+)') { [int] $Matches[1] } else { 5432 }
+    try {
+        $psql = Invoke-Psql $signInPort @('-X', '-d', $ConnInfo, '-A', '-t', '-c', $Sql)
+        if ($psql.Dropped) { throw "PostgreSQL on port $signInPort closed the connection before answering, three times: neither a sign-in nor a refusal ($ConnInfo)" }
+        return $psql.ExitCode
+    }
     finally { $env:PGPASSWORD = $superPassword }
 }
 
@@ -244,8 +299,10 @@ try {
     $null = Invoke-Sql 5432 "CREATE TABLE hc360_standby_ci (id int PRIMARY KEY, note text); INSERT INTO hc360_standby_ci VALUES (1, 'written on the primary')"
     Assert (Wait-Until { try { (Invoke-Sql $standbyPort 'SELECT note FROM hc360_standby_ci WHERE id = 1') -eq 'written on the primary' } catch { $false } } 30) 'a row written on the primary is read on the standby'
     $env:PGPASSWORD = $superPassword
-    & (Join-Path $bin 'psql.exe') -X -h localhost -p $standbyPort -U $superuser -d postgres -q -c "INSERT INTO hc360_standby_ci VALUES (2, 'written on the standby')" 2>$null
-    Assert ($LASTEXITCODE -ne 0) 'the standby takes no write'
+    # Refused as a standby refuses a write: SQLSTATE 25006, read_only_sql_transaction.
+    $write = Invoke-Psql $standbyPort @('-X', '-h', 'localhost', '-p', "$standbyPort", '-U', $superuser, '-d', 'postgres', '-q', '-v', 'VERBOSITY=verbose',
+        '-c', "INSERT INTO hc360_standby_ci VALUES (2, 'written on the standby')")
+    Assert ($write.ExitCode -ne 0 -and ($write.Errors -join ' ') -match '\b25006\b') 'the standby takes no write'
     $replication = "host=127.0.0.1 port=5432 user=hc360_replicator dbname=replication replication=true"
     Assert ((Test-SignIn "$replication sslmode=require" 'IDENTIFY_SYSTEM' $replicationPassword) -eq 0) 'the replication account streams over TLS'
     Assert ((Test-SignIn "$replication sslmode=disable" 'IDENTIFY_SYSTEM' $replicationPassword) -ne 0) 'not without TLS'
@@ -428,7 +485,18 @@ try {
     Assert ($folderAcl.AreAccessRulesProtected -and -not @($folderReaders | Where-Object { $_ -notin @('S-1-5-18', 'S-1-5-32-544', $serviceSid, $runnerSid) })) "the archive folder opens to SYSTEM, Administrators, PostgreSQL's account and HC360's alone (found: $($folderReaders -join ', '))"
     Assert ((Invoke-DeployScript 'Enable-HC360Replication.ps1' $noArchive $superuserSecret) -eq 0 -and (Invoke-Sql 5432 'SHOW archive_mode') -eq 'off') '-NoWalArchive turns it off again'
 }
+catch {
+    $script:stopped = $true
+    throw
+}
 finally {
+    # The clean-up removes the standby's folder, and its log with it: when a check failed, what both wrote is shown first.
+    if ($script:failures -or $script:stopped) {
+        foreach ($logPort in 5432, $standbyPort) {
+            Write-Host "What PostgreSQL on port $logPort wrote while the test ran:"
+            Get-ServerLog $logPort | ForEach-Object { Write-Host $_ }
+        }
+    }
     # Whatever failed, the runner's PostgreSQL is left as it was, and the standby removed.
     if (Get-Service -Name $standbyName -ErrorAction SilentlyContinue) {
         Stop-Service -Name $standbyName -Force -ErrorAction SilentlyContinue
