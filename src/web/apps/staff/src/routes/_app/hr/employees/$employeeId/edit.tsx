@@ -10,6 +10,7 @@ import { hrApi, hrKeys, hrQueries, type EmployeeDetail } from '@/modules/hr/api'
 import { EmployeeForm } from '@/modules/hr/EmployeeForm';
 import { employeeToForm, formToRequest, type EmployeeFormValues } from '@/modules/hr/employeeModel';
 import { HR_PERMISSIONS as P } from '@/modules/hr/labels';
+import { alreadyWaiting, ATTENDANCE_EXEMPTION_KIND, payRefusal } from '@/modules/hr/makerChecker';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 
 export const Route = createFileRoute('/_app/hr/employees/$employeeId/edit')({
@@ -52,7 +53,13 @@ function EditForm({ employee }: { employee: EmployeeDetail }) {
         photoFileId: employee.photoFileId,
       }),
     onSuccess: (asked) => {
-      if (asked) {
+      if (asked?.kind === ATTENDANCE_EXEMPTION_KIND) {
+        // An exemption from attendance changes pay, so it waits for someone else who approves payroll (maker-checker slice 11).
+        notify.success(
+          'Employee saved; attendance exemption asked for approval',
+          `${asked.summary}. Attendance decides the pay until it is approved.`,
+        );
+      } else if (asked) {
         // A different payment mode waits for someone else who approves payroll (maker-checker slice 11).
         notify.success(
           'Employee saved; payment mode asked for approval',
@@ -64,12 +71,12 @@ function EditForm({ employee }: { employee: EmployeeDetail }) {
       void queryClient.invalidateQueries({ queryKey: hrKeys.employees });
       back();
     },
-    onError: (error) => {
-      if (isApiError(error) && error.code === 'approval.already_requested') {
-        notify.warning(
-          'Nothing was saved',
-          'A change to the payment details is already waiting for approval. Keep the payment mode as it is, or withdraw that request from Approvals first.',
-        );
+    onError: (error, values) => {
+      const refusal = isApiError(error) && error.code === 'hr.employee_own' ? payRefusal(error.code) : null;
+      if (refusal) {
+        notify.warning('Nothing was saved', refusal);
+      } else if (isApiError(error) && error.code === 'approval.already_requested') {
+        notify.warning('Nothing was saved', alreadyWaiting(values.isAttendanceExempt && !employee.isAttendanceExempt));
       } else if (isApiError(error) && error.code === 'concurrency') {
         notify.error(error, 'Someone else changed this employee');
         void queryClient.invalidateQueries({ queryKey: hrKeys.employees });

@@ -8,6 +8,7 @@ import {
   formatDays,
   needsAttention,
   parseAttendanceFlags,
+  skippedMonthsNote,
 } from './attendance';
 import { credentialExpiry } from './labels';
 
@@ -108,5 +109,20 @@ describe('attendance totals', () => {
       lateDays: 1,
       missing: 1,
     });
+  });
+});
+
+// Days of a month whose payroll is approved are not computed again (review of the HR fixes, 2 December 2026): the screen says
+// which months were left as they were, and why.
+describe('skippedMonthsNote', () => {
+  it('says nothing when no month was left as it was', () => {
+    expect(skippedMonthsNote([])).toBeNull();
+    expect(skippedMonthsNote(undefined)).toBeNull();
+  });
+
+  it('names the months whose payroll is approved', () => {
+    expect(skippedMonthsNote(['October 2026', 'November 2026'])).toBe(
+      'Not computed again: October 2026, November 2026, whose payroll is approved. Settle any difference with arrears.',
+    );
   });
 });

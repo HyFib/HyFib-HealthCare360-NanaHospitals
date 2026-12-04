@@ -5,7 +5,7 @@ import { KpiCard, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { hrApi, hrKeys, hrQueries } from './api';
-import { attendanceTotals, formatDays } from './attendance';
+import { attendanceTotals, formatDays, skippedMonthsNote } from './attendance';
 import { AttendanceTable } from './AttendanceTable';
 import type { PickedEmployee } from './EmployeePicker';
 import { RegularisationDialog } from './RegularisationDialog';
@@ -34,7 +34,13 @@ export function EmployeeAttendance({ employee }: { employee: PickedEmployee }) {
   const compute = useMutation({
     mutationFn: () => hrApi.computeAttendance(from, to, employee.id),
     onSuccess: (result) => {
-      notify.success('Attendance recomputed', `${result.employeeDays} day(s) for ${employee.name}`);
+      const detail = `${result.employeeDays} day(s) for ${employee.name}.`;
+      const skipped = skippedMonthsNote(result.skippedMonths);
+      if (skipped) {
+        notify.warning('Attendance recomputed', `${detail} ${skipped}`);
+      } else {
+        notify.success('Attendance recomputed', detail);
+      }
       void queryClient.invalidateQueries({ queryKey: hrKeys.attendance });
     },
     onError: (error) => notify.error(error, 'Could not compute attendance'),

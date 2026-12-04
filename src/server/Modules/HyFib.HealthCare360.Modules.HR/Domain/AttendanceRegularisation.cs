@@ -24,7 +24,10 @@ public sealed class AttendanceRegularisation : AuditableEntity, IFacilityScoped
     /// <summary>Local (IST) in-time on <see cref="Date"/>.</summary>
     public TimeOnly? RequestedIn { get; set; }
 
-    /// <summary>Local (IST) out-time; an out-time at or before the in-time is on the following day.</summary>
+    /// <summary>
+    /// Local (IST) out-time; an out-time at or before the in-time is on the following day. Without an in-time, the shift of the
+    /// day decides: an out-time at or before its start is on the following day (a night shift's morning out-punch).
+    /// </summary>
     public TimeOnly? RequestedOut { get; set; }
 
     public string Reason { get; set; } = string.Empty;
@@ -37,8 +40,13 @@ public sealed class AttendanceRegularisation : AuditableEntity, IFacilityScoped
     public DateTimeOffset? DecidedAt { get; set; }
     public string? DecisionNote { get; set; }
 
-    /// <summary>The corrected punch times, in local time, as used by the attendance calculator.</summary>
-    public IReadOnlyList<DateTime> RequestedPunches()
+    /// <summary>
+    /// The corrected punch times, in local time, as used by the attendance calculator. <paramref name="shift"/> is the shift
+    /// planned on <see cref="Date"/> (null when none): with no in-time, an out-time at or before its start is the next morning's,
+    /// as a night shift's 07:00 out-punch is; on the day itself it would fall before the shift's punch window and be lost,
+    /// leaving the night absent.
+    /// </summary>
+    public IReadOnlyList<DateTime> RequestedPunches(ShiftTimes? shift = null)
     {
         if (Status != ApprovalStatus.Approved || Kind != RegularisationKind.MissedPunch)
         {
@@ -53,8 +61,10 @@ public sealed class AttendanceRegularisation : AuditableEntity, IFacilityScoped
 
         if (RequestedOut is { } outTime)
         {
-            var outDate = RequestedIn is { } start && outTime <= start ? Date.AddDays(1) : Date;
-            punches.Add(outDate.ToDateTime(outTime));
+            var nextDay = RequestedIn is { } start
+                ? outTime <= start
+                : shift is { } planned && Date.ToDateTime(outTime) <= planned.StartOn(Date);
+            punches.Add((nextDay ? Date.AddDays(1) : Date).ToDateTime(outTime));
         }
 
         return punches;

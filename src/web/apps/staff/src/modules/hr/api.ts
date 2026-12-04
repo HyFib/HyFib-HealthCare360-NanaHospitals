@@ -185,6 +185,17 @@ export interface SeparateEmployeeRequest {
   version: number;
 }
 
+/** A separation made, and what a payroll already approved paid for days after the last working day, to recover in the settlement. */
+export interface SeparationOutcome {
+  warnings: string[];
+}
+
+/** Attendance computed: the employee-days written, and the months left as they were because their payroll is approved. */
+export interface ComputeAttendanceResult {
+  employeeDays: number;
+  skippedMonths: string[];
+}
+
 export interface EmployeeCreated {
   id: string;
   employeeCode: string;
@@ -1347,7 +1358,7 @@ export const hrApi = {
   updateBankDetails: (id: string, request: UpdateBankDetailsRequest) =>
     api.put<ApprovalRequestDto>(`/api/v1/hr/employees/${id}/bank-details`, request),
   separate: (id: string, request: SeparateEmployeeRequest) =>
-    api.post<void>(`/api/v1/hr/employees/${id}/separate`, request),
+    api.post<SeparationOutcome>(`/api/v1/hr/employees/${id}/separate`, request),
   saveDesignation: (id: string | null, request: SaveDesignationRequest) =>
     id
       ? api.put<void>(`/api/v1/hr/designations/${id}`, request)
@@ -1378,7 +1389,7 @@ export const hrApi = {
     api.post<void>(`/api/v1/hr/biometric-devices/${id}/training-punch`, { pin }),
 
   computeAttendance: (from: string, to: string, employeeId?: string | null) =>
-    api.post<{ employeeDays: number }>('/api/v1/hr/attendance/compute', { from, to, employeeId: employeeId ?? null }),
+    api.post<ComputeAttendanceResult>('/api/v1/hr/attendance/compute', { from, to, employeeId: employeeId ?? null }),
   decideRegularisation: (id: string, approve: boolean, note: string | null) =>
     api.post<void>(`/api/v1/hr/attendance/regularisations/${id}/${approve ? 'approve' : 'reject'}`, { note }),
   requestRegularisation: (employeeId: string, request: RequestRegularisationRequest) =>

@@ -19,6 +19,12 @@ public sealed class PayrollTaxContext
 {
     public const string HouseRentCode = "HRA";
 
+    /// <summary>
+    /// The warning on a payslip whose TDS was worked out without a PAN, at least 20 % of the income (s.206AA). Approval reads it on
+    /// the payslip processed to tell a PAN added or taken off since then.
+    /// </summary>
+    public const string WithoutPanWarning = "No PAN on record: TDS is at least 20% of the income (s.206AA).";
+
     private PayrollTaxContext(int financialYear, IReadOnlyDictionary<Guid, YearToDate> yearToDate, IReadOnlyDictionary<Guid, TaxDeclaration> declarations,
         IReadOnlySet<Guid> esiCovered)
     {
@@ -40,7 +46,7 @@ public sealed class PayrollTaxContext
     {
         var fy = IncomeTaxRates.FinancialYearOf(run.Year, run.Month);
         var currentKey = (run.Year * 100) + run.Month;
-        var yearToDate = await YearToDateAsync(db, employeeIds, (fy * 100) + 4, currentKey, ct);
+        var yearToDate = await YearToDateAsync(db, employeeIds, (fy * 100) + 4, currentKey, anyFacility: false, ct);
 
         var declarations = await db.Set<TaxDeclaration>().AsNoTracking()
             .Where(d => employeeIds.Contains(d.EmployeeId) && d.FinancialYear == fy)
@@ -57,18 +63,22 @@ public sealed class PayrollTaxContext
         return new PayrollTaxContext(fy, yearToDate, declarations, covered.ToHashSet());
     }
 
-    /// <summary>Totals of the payslips from <paramref name="fromKey"/> (yyyymm) up to, not including, <paramref name="beforeKey"/>.</summary>
+    /// <summary>
+    /// Totals of the payslips from <paramref name="fromKey"/> (yyyymm) up to, not including, <paramref name="beforeKey"/>: of the
+    /// facility signed in at, or of every facility (<paramref name="anyFacility"/>, an employee's own computation).
+    /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, YearToDate>> YearToDateAsync(HospitalDbContext db, IReadOnlyCollection<Guid> employeeIds, int fromKey, int beforeKey,
-        CancellationToken ct)
+        bool anyFacility, CancellationToken ct)
     {
-        var totals = await db.Set<Payslip>().AsNoTracking()
+        var payslips = anyFacility ? db.Set<Payslip>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) : db.Set<Payslip>();
+        var totals = await payslips.AsNoTracking()
             .Where(p => employeeIds.Contains(p.EmployeeId) && (p.Year * 100) + p.Month >= fromKey && (p.Year * 100) + p.Month < beforeKey)
             .GroupBy(p => p.EmployeeId)
             .Select(g => new { g.Key, Gross = g.Sum(p => p.GrossEarnings), Pf = g.Sum(p => p.EmployeePf), Pt = g.Sum(p => p.ProfessionalTax), Tds = g.Sum(p => p.Tds) })
             .ToListAsync(ct);
         var lines = await (
                 from l in db.Set<PayslipLine>().AsNoTracking()
-                join p in db.Set<Payslip>() on l.PayslipId equals p.Id
+                join p in payslips on l.PayslipId equals p.Id
                 where employeeIds.Contains(p.EmployeeId) && (p.Year * 100) + p.Month >= fromKey && (p.Year * 100) + p.Month < beforeKey
                       && l.Kind == SalaryComponentKind.Earning && (l.Code == SalaryComponent.BasicCode || l.Code == HouseRentCode)
                 group l by new { p.EmployeeId, l.Code } into g
@@ -109,7 +119,7 @@ public sealed class PayrollTaxContext
             employee.PanCipher is not null);
         if (projection.WithoutPan)
         {
-            warnings.Add("No PAN on record: TDS is at least 20% of the income (s.206AA).");
+            warnings.Add(WithoutPanWarning);
         }
 
         return projection.ThisMonth;

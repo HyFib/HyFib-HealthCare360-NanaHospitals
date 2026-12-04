@@ -28,13 +28,13 @@ internal static class StatutoryEndpoints
             .RequirePermission(HRPermissions.PayrollApprove);
 
         group.MapGet("/employees/{employeeId:guid}/tax-declarations/{financialYear:int}", async (Guid employeeId, int financialYear, StatutoryService s, CancellationToken ct) =>
-            TypedResults.Ok(await s.DeclarationAsync(employeeId, financialYear, ct))).RequireAnyPermission(viewers);
+            TypedResults.Ok(await s.DeclarationAsync(employeeId, financialYear, anyFacility: false, ct))).RequireAnyPermission(viewers);
         group.MapPut("/employees/{employeeId:guid}/tax-declarations/{financialYear:int}",
                 async (Guid employeeId, int financialYear, SaveTaxDeclarationRequest r, StatutoryService s, CancellationToken ct) =>
-                    (await s.SaveDeclarationAsync(employeeId, financialYear, r, ct)).ToNoContent())
+                    (await s.SaveDeclarationAsync(employeeId, financialYear, r, anyFacility: false, ct)).ToNoContent())
             .RequirePermission(HRPermissions.PayrollProcess).WithValidation<SaveTaxDeclarationRequest>().FirstSaveCreates();
         group.MapGet("/employees/{employeeId:guid}/tax-computation/{financialYear:int}", async (Guid employeeId, int financialYear, StatutoryService s, CancellationToken ct) =>
-            (await s.ComputationAsync(employeeId, financialYear, ct)).ToOk()).RequireAnyPermission(viewers);
+            (await s.ComputationAsync(employeeId, financialYear, anyFacility: false, ct)).ToOk()).RequireAnyPermission(viewers);
         group.MapGet("/employees/{employeeId:guid}/form16/{financialYear:int}", async (Guid employeeId, int financialYear, StatutoryService s, CancellationToken ct) =>
             Ok(await s.Form16Async(employeeId, financialYear, ct), d => d.ToDto())).RequirePermission(HRPermissions.PayrollApprove);
         group.MapGet("/employees/{employeeId:guid}/form16/{financialYear:int}/pdf",
@@ -89,18 +89,18 @@ internal static class StatutoryEndpoints
         me.MapGet("/tax-declarations/{financialYear:int}", async (int financialYear, CurrentEmployee current, StatutoryService s, CancellationToken ct) =>
         {
             var id = await current.IdAsync(ct);
-            return id.IsFailure ? id.Error!.ToProblem() : TypedResults.Ok(await s.DeclarationAsync(id.Value, financialYear, ct));
+            return id.IsFailure ? id.Error!.ToProblem() : TypedResults.Ok(await s.DeclarationAsync(id.Value, financialYear, anyFacility: true, ct));
         });
         me.MapPut("/tax-declarations/{financialYear:int}", async (int financialYear, SaveTaxDeclarationRequest r, CurrentEmployee current, StatutoryService s, CancellationToken ct) =>
             {
                 var id = await current.IdAsync(ct);
-                return id.IsFailure ? id.Error!.ToProblem() : (await s.SaveDeclarationAsync(id.Value, financialYear, r, ct)).ToNoContent();
+                return id.IsFailure ? id.Error!.ToProblem() : (await s.SaveDeclarationAsync(id.Value, financialYear, r, anyFacility: true, ct)).ToNoContent();
             })
             .WithValidation<SaveTaxDeclarationRequest>().FirstSaveCreates();
         me.MapGet("/tax-computation/{financialYear:int}", async (int financialYear, CurrentEmployee current, StatutoryService s, CancellationToken ct) =>
         {
             var id = await current.IdAsync(ct);
-            return id.IsFailure ? id.Error!.ToProblem() : (await s.ComputationAsync(id.Value, financialYear, ct)).ToOk();
+            return id.IsFailure ? id.Error!.ToProblem() : (await s.ComputationAsync(id.Value, financialYear, anyFacility: true, ct)).ToOk();
         });
     }
 

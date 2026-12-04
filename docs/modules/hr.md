@@ -20,8 +20,14 @@ PF/ESI/PT/TDS, payslips, credential expiry) and **INT-BIO** (ZKTeco-style attend
 
 Reporting managers approve their direct reportees' leave and regularisations through `/me/team/...` with `hr.self`.
 The service re-checks the reporting line. HR (`hr.leave.approve` / `hr.attendance.manage`) can decide requests only
-for employees of the facility they are working in. Nobody can approve their own request. Payroll follows
-maker-checker: the approver must be a different user from the processor.
+for employees of the facility they are working in, and apply for leave, ask for a correction or cancel leave on an
+employee's behalf only for those employees too (403 `hr.not_approver`). Nobody can approve their own request, nor decide
+a correction of their own attendance asked for by a colleague (403 `hr.attendance_own`), nor (as HR) cancel their own
+leave (403 `hr.leave_own`: it is withdrawn under My HR). Payroll follows maker-checker: nobody who made the month approves
+it (403 `payroll.maker_checker`): whoever processed it at any time (`payroll_runs.processed_by_user_ids`), entered or took
+off one of its inputs (soft-deleted ones included), or asked for a change to it that was approved (an earning, an
+override, an import, a deduction taken off, a leave encashment). What an approval made is saved by its approver, who
+checked it; it was made by whoever asked for it, so the approver of an input may still approve the month.
 
 **Maker-checker (slice 11, MAKER-CHECKER.md).** These wait in the approvals inbox (`platform.approval_requests`) for a
 second person, never the one who asked (`approval.self`) and never the employee whose pay or leave it is; until approved,
@@ -36,9 +42,14 @@ what is in force stays in force, and the approval is audited with both names:
 | `hr.payroll_input_remove` | `hr.payroll.process` | `hr.payroll.approve` | A deduction another module posted (canteen credit), or another person entered, taken off. One's own entry, and an earning or override, are removed at once |
 | `hr.minimum_wage` | `hr.payroll.approve` | `hr.payroll.approve` | A state's minimum wage lowered or cleared, or changed for a month whose payroll is not yet approved. A raise for a month still to come is made at once |
 | `hr.leave_adjust` | `hr.leave.approve` | `hr.leave.approve`, not the employee (`hr.leave_own`) | A manual leave credit. A debit is made at once; the yearly credit (by rule) stays automatic |
+| `hr.attendance_exempt` | `hr.employees.manage` | `hr.payroll.approve`, not the employee (`hr.pay_own`) | An existing employee exempted from attendance (loss of pay only for unpaid leave), asked for by saving the record with `isAttendanceExempt` on; until approved, attendance decides the pay. A new employee's exemption is made with the record, as their payment mode is, and shown ("Attendance") to whoever approves their salary structure, through which alone it reaches pay; taking an exemption away is made at once. Approved, a payroll already processed with the employee goes back to draft. Audited `employee.attendance_exempted` with both names |
 
 Nobody makes a change to their own pay or salary structure, nor approves one (403 `hr.pay_own`), nor adjusts their own
-leave balance or decides their own leave request (403 `hr.leave_own`). `GET /api/v1/hr/payroll/pending-changes?runId&employeeId`
+leave balance or decides their own leave request (403 `hr.leave_own`). Nobody edits or separates their own employee record,
+nor links their own sign-in to an employee record (403 `hr.employee_own`): the link is how their own pay and leave are kept
+from them. A sign-in is linked to one current record at most; a separated record keeps its link, so its full and final
+settlement is still kept from its employee, and a rejoiner's new record takes the same sign-in (the unique index counts
+records not separated). `GET /api/v1/hr/payroll/pending-changes?runId&employeeId`
 and `GET /api/v1/hr/leave/balances/pending?employeeId` list what waits; `EmployeeDetail.pendingPaymentDetails` the
 payment details asked for.
 
@@ -52,9 +63,9 @@ All list endpoints accept `page, pageSize, search, sort, desc` and return `{ ite
 | GET | `/api/v1/hr/employees` | employees.read | filters `departmentId, designationId, status, employmentType, includeSeparated`; sort `code,name,joiningDate,department` → `EmployeeListItem` (phone masked) |
 | GET | `/api/v1/hr/employees/{id}` | employees.read | → `EmployeeDetail` (bank account, IFSC and PAN masked only) |
 | POST | `/api/v1/hr/employees` | employees.manage | `SaveEmployeeRequest` (optional `bank`) → 201 `EmployeeCreated {id, employeeCode, bankApprovalId}`: the payment mode is saved, a bank account given waits (`hr.bank_details`) |
-| PUT | `/api/v1/hr/employees/{id}` | employees.manage | `SaveEmployeeRequest` (`version` required; `pan`: null = keep, "" = remove) → 204; a payment mode other than the one in force is asked for in the same save → 202 the approval request (`hr.bank_details`), the rest saved |
+| PUT | `/api/v1/hr/employees/{id}` | employees.manage | `SaveEmployeeRequest` (`version` required; `pan`: null = keep, "" = remove) → 204; a payment mode other than the one in force, or `isAttendanceExempt` turned on, is asked for in the same save → 202 the approval request (`hr.bank_details` or `hr.attendance_exempt`, one at a time: 400 on `isAttendanceExempt` for both), the rest saved; one's own record → 403 `hr.employee_own` |
 | PUT | `/api/v1/hr/employees/{id}/bank-details` | employees.manage | `UpdateBankDetailsRequest {paymentMode, bankName, accountNumber, ifsc, confirmSharedAccount, reason, version}` (no account keeps the one on record) → 202 the approval request (`hr.bank_details`); 409 `employee.bank_account_shared` when another current employee is paid into the same account, `approval.already_requested` while a change waits |
-| POST | `/api/v1/hr/employees/{id}/separate` | employees.manage | `SeparateEmployeeRequest {lastWorkingDay, reason, note, version}` → 204 |
+| POST | `/api/v1/hr/employees/{id}/separate` | employees.manage | `SeparateEmployeeRequest {lastWorkingDay, reason, note, version}` → 200 `SeparationOutcome {warnings}`; one's own record → 403 `hr.employee_own`. A separation is recorded as it happened, whatever was paid already. Roster entries after the last working day are removed; pending leave is cancelled, approved leave starting after it is cancelled and leave running past it ends with it, all the days after it given back to the balance (the full and final settlement pays out encashable leave), so the balance agrees with the leave register. Days of paid leave in a month whose payroll is approved, paid or locked were paid with that month: they go back too, and their pay is recovered in the full and final settlement with the other days after the last working day (audited `leave.separation_paid_days`). A processed payroll of the last working day's month or after goes back to draft. The warnings name what a payroll already approved paid for days after the last working day, to recover in the full and final settlement: those leave days, and the full salary of an approved month with days after the last working day (the month it falls in, unless it is that month's last day, and any after it). The practitioner link is let go (a clinician who rejoins is linked by the new record, whose registrations are the ones read for prescribing); a lapse that lifts is audited `employee.practitioner_link_lapse_lifted`, and a separated doctor's lapse stops blocking prescribing from then, until their sign-in is disabled (user administrators are told to). The sign-in link stays |
 | GET/POST/PUT | `/api/v1/hr/designations[/{id}]` | read: employees.read or .manage; write: employees.manage | `SaveDesignationRequest {code, name, category, grade, isActive, version}` |
 | GET | `/api/v1/hr/credentials` | credentials.manage or employees.read | `expiringWithinDays, type, departmentId` → `CredentialDto` (with `stage`, `daysToExpiry`), soonest expiry first |
 | GET/POST | `/api/v1/hr/employees/{employeeId}/credentials` | GET: credentials.manage or employees.read; POST: credentials.manage | `SaveCredentialRequest {type, name, number, issuingAuthority, issuedOn, expiresOn, fileId, notes}` |
@@ -178,12 +189,31 @@ logged, as soon as the terminal calls or is read again.
 |---|---|---|---|
 | GET | `/api/v1/hr/attendance?from&to&employeeId&departmentId&status` | attendance.manage | → `AttendanceDayDto` (status, first in/last out, worked/late/early/OT minutes, day fractions, flags) |
 | GET | `/api/v1/hr/attendance/summary?year&month&departmentId` | attendance.manage | → `AttendanceSummaryRow[]` (the pre-payroll check sheet) |
-| POST | `/api/v1/hr/attendance/compute` | attendance.manage | `ComputeAttendanceRequest {from, to (≤ today, ≤ 62 days), employeeId?}` → `{employeeDays}` |
+| POST | `/api/v1/hr/attendance/compute` | attendance.manage | `ComputeAttendanceRequest {from, to (≤ today, ≤ 62 days), employeeId?}` → `{employeeDays, skippedMonths}`: the months of the range whose payroll is approved, paid or locked ("November 2026"), whose days are left as they are; the screens say so |
 | GET | `/api/v1/hr/attendance/punches?employeeId&from&to` | attendance.manage | ≤ 31 days → `PunchDto[]` |
 | GET | `/api/v1/hr/attendance/unmatched-pins` | attendance.manage | PINs seen on terminals without an employee |
 | GET | `/api/v1/hr/attendance/regularisations?status` | attendance.manage | → `RegularisationDto` |
-| POST | `/api/v1/hr/attendance/regularisations/{id}/approve` · `/reject` | attendance.manage (or the reporting manager via `/me/team`) | `DecisionRequest {note}` (note required to reject); approval recomputes the day |
-| POST | `/api/v1/hr/employees/{employeeId}/regularisations` | attendance.manage | `RequestRegularisationRequest {date, kind: MissedPunch|OnDuty, requestedIn, requestedOut, reason}` |
+| POST | `/api/v1/hr/attendance/regularisations/{id}/approve` · `/reject` | attendance.manage (or the reporting manager via `/me/team`) | `DecisionRequest {note}` (note required to reject); approval recomputes the day; one's own attendance → 403 `hr.attendance_own` |
+| POST | `/api/v1/hr/employees/{employeeId}/regularisations` | attendance.manage | `RequestRegularisationRequest {date, kind: MissedPunch|OnDuty, requestedIn, requestedOut, reason}` (HR of the employee's facility, or the reporting manager) |
+
+A correction is not asked for, nor approved, for a day of a month whose payroll is approved, paid or locked (422
+`attendance.payroll_closed`; a locked day, 422 `attendance.locked`): that month's pay no longer changes, so the day is
+settled with arrears in a later payroll instead. A missed punch corrected with an out-time and no in-time is placed by the
+day's shift: an out-time at or before the shift's start is the next morning's (a night shift's 07:00 out-punch), so it falls
+in the night's punch window; with an in-time, an out-time at or before it is the next day's.
+
+Attendance recomputed after the month's payroll was processed (a correction approved, leave decided, punches that came late,
+the nightly run) sends that payroll back to draft when a day's loss of pay changes, so it is processed again before it can be
+approved. Days of a month whose payroll is approved, paid or locked are not computed again at all (late punches, the nightly
+catch-up, a recompute by hand): that month's pay is settled. A recompute by hand names those months (`skippedMonths`), and late
+punches for them are kept, named in the integration log (`punches.closed_month`) and told to the attendance managers
+(`hr.attendance.manage`), as a terminal gone quiet is; any difference is settled with arrears.
+Leave and corrections take the month's payroll lock before they look at its status, so one approved at the same moment is
+seen. Punches dated before today (a terminal off line sends its backlog late) recompute their days, and the day before each (a
+night shift's out-punch), as they arrive; the punches are acknowledged whatever happens, and a recompute that fails is logged
+(`punches.recompute_failed` on the integrations dashboard, with the days to compute by hand). For a terminal HC360 reads,
+whose punches are saved in the read's transaction, the recompute runs in a savepoint, so its failure is rolled back alone and
+the punches stay.
 
 Daily rules (`AttendanceCalculator`, unit-tested): first punch is in and last punch is out. Worked time is the span
 minus the shift break. A single punch is a missed punch (absent until regularised). Worked time ≥ full-day minutes
@@ -215,9 +245,16 @@ shift.
 
 Rules: days exclude holidays and week offs (fixed or rostered) unless the type counts calendar days (maternity).
 Starting in the second half or ending in the first half removes half a day. Pending requests reserve balance.
-Overlapping requests are refused. The balance is re-checked at approval. Documents are required above
-`documentRequiredAfterDays`. Leave cannot cross the new year. Decisions on past dates recompute attendance
-immediately.
+Overlapping requests are refused; an employee's applications take turns (a transaction-scoped advisory lock per
+employee), so two sent at once cannot both pass the overlap and balance checks. The balance is re-checked at approval.
+Documents are required above `documentRequiredAfterDays`. Leave cannot cross the new year. Decisions on past dates
+recompute attendance immediately, and a payroll already processed for those days goes back to draft (for someone exempt
+from attendance, a decision on unpaid leave does it directly). Leave is not applied for, approved or cancelled on days of
+a month whose payroll is approved, paid or locked (422 `leave.payroll_closed`): it would change the balance and not the
+pay already settled; HR settle such days with a balance adjustment and arrears instead. A change to a year's balance
+(leave approved or cancelled, an adjustment, an encashment, the full and final settlement) is carried into the next year
+already opened: its opening balance is the capped carry-forward of what is left now, not of what was left when the year
+was credited.
 
 **Leave encashment (HR-05).** A leave type that is encashable is paid out on leaving, in the full and final settlement;
 it is paid out while in service only when the type names `inServiceEncashmentDaysPerYear` (the yearly cap; none
@@ -249,21 +286,50 @@ leave is settled in the full and final settlement, which debits what it pays out
 | GET | `/api/v1/hr/payroll/runs?year` | process or approve | → `PayrollRunDto` (incl. `payslipsWithErrors`) |
 | GET | `/api/v1/hr/payroll/runs/{id}` | process or approve | → `PayrollRunDto` |
 | POST | `/api/v1/hr/payroll/runs` | payroll.process | `CreatePayrollRunRequest {year, month, notes}` (one per facility and month, not in the future) |
-| DELETE | `/api/v1/hr/payroll/runs/{id}` | payroll.process | Draft/Processed only |
+| DELETE | `/api/v1/hr/payroll/runs/{id}` | payroll.process | Draft/Processed only, and not while it holds an input another module posted (the canteen's staff credit, a leave encashment), which is not posted again: 422 `payroll.has_posted_inputs` (process it again instead) |
 | POST | `/api/v1/hr/payroll/runs/{id}/process` | payroll.process | → `PayrollProcessResult {payslips, skipped, payslipsWithErrors, messages}` (re-runnable until approved) |
-| POST | `/api/v1/hr/payroll/runs/{id}/approve` | payroll.approve | maker-checker; refused while any payslip has errors |
+| POST | `/api/v1/hr/payroll/runs/{id}/approve` | payroll.approve | maker-checker: never by anyone who made the month (403 `payroll.maker_checker`); refused while the run is in draft (422 `payroll.not_processed`), when its payslips worked out again differ from the ones processed (422 `payroll.stale`, and the run goes back to draft), while any payslip has errors (a payslip paid by bank transfer with no account in force and something to pay is one: the bank file would leave it out), or when a payee paid by bank transfer has no account in force at approval (422 `payroll.no_bank_account`) |
 | POST | `/api/v1/hr/payroll/runs/{id}/reopen` | payroll.approve | `ReopenPayrollRequest {reason}` (Approved → Processed) |
 | POST | `/api/v1/hr/payroll/runs/{id}/mark-paid` | payroll.approve | `MarkPayrollPaidRequest {paidOn, reference}`; notifies employees |
 | POST | `/api/v1/hr/payroll/runs/{id}/lock` | payroll.approve | Paid → Locked; also locks the month's attendance |
 | GET | `/api/v1/hr/payroll/runs/{id}/bank-transfer.csv` | payroll.approve | Approved/Paid/Locked only; CSV `EmployeeCode,BeneficiaryName,AccountNumber,IFSC,Amount,Narration` with decrypted accounts; never stored, every export audited, CSV-injection safe. The accounts are the ones in force when the run was approved, fixed on its payslips then (`payslips.bank_account_cipher`, `payroll_runs.bank_details_fixed_at`); a run approved before that has none (422 `payroll.bank_details_not_fixed`: reopen and approve again) |
 | GET/POST | `/api/v1/hr/payroll/runs/{id}/inputs` | GET: process/approve; POST: payroll.process | `SavePayrollInputRequest {employeeId, kind: Earning|Deduction|LopDaysOverride|TdsOverride, componentCode, description, amount}`: a deduction → 201 its id; anything else → 202 (`hr.payroll_input`) |
 | POST | `/api/v1/hr/payroll/runs/{id}/inputs/import` | payroll.process | `ImportPayrollInputsRequest {csv}`: `employeeCode,componentCode,amount[,description]`; all-or-nothing, 400 with line-numbered errors; with an earning in it → 202 `{imported: 0, approval}` (`hr.payroll_import`) |
-| DELETE | `/api/v1/hr/payroll/inputs/{inputId}` | payroll.process | before approval only; a deduction another module posted or another person entered → 202 (`hr.payroll_input_remove`) |
+| DELETE | `/api/v1/hr/payroll/inputs/{inputId}` | payroll.process | before approval only; a deduction another module posted or another person entered → 202 (`hr.payroll_input_remove`); an earning another module posted (a leave encashment, whose days are debited) → 422 `payroll.posted_earning` (recover it with a deduction and credit the days back) |
 | GET | `/api/v1/hr/payroll/pending-changes?runId&employeeId` | process or approve | → `PendingPayChange[]`: a run's inputs, or an employee's salary structures, waiting for approval |
 | GET | `/api/v1/hr/payroll/runs/{id}/payslips?errorsOnly&search` | process or approve | → `PayslipListItem` |
 | GET | `/api/v1/hr/payroll/payslips/{id}` | process or approve | → `PayslipDto` (payslip JSON: earnings, deductions, employer PF/ESI, masked PAN/account, warnings) |
 
 Run states: `Draft → Processed ⇄ (re-process) → Approved → Paid → Locked`, with `Approved → Processed` via reopen.
+A processed run goes back to `Draft` when something its payslips were worked out with changes before it is approved: an
+input added or taken off (by hand, by an import, by an approval, or posted by another module: the canteen's staff credit,
+a leave encashment), attendance or leave that changes loss of pay, a salary structure, a minimum wage, the statutory rates,
+or an employee's designation, employment type, attendance exemption, disability, joining date or separation. It is
+processed again before it can be approved. Processing, approval, deletion and every input change take the month's lock (a
+transaction-scoped advisory lock per run), so an input saved while the payslips are worked out waits for them and then
+sends the month back. Not every change sends a month back (a professional-tax slab, a pay head), and one saved while the
+month is being processed can miss it, so approval does not rely on it: under the month's lock it works the payslips out
+again from what is in force then, and when any employee's gross, deductions, TDS, net, employer's PF or ESI, loss-of-pay
+days or minimum-wage comparison (the minimum, the shortfall, whether there is one to compare with) differ from the ones
+processed, or what the TDS of the month and the next ones reads from the payslip (the standard gross, basic and HRA, and
+whether TDS was worked out without a PAN), or someone is paid now and was not then (or the other way), the month goes back to
+draft and the approval is refused (422 `payroll.stale`, naming the payslips that changed): it is processed again, then
+approved. The minimum-wage hold itself, and the payment details, are checked as they stand at approval, not compared.
+
+One difference does not refuse approval: TDS alone. A payslip whose TDS differs, with everything else as processed (gross,
+the deductions other than TDS, net plus TDS, the employer's PF and ESI, the loss of pay, the minimum-wage comparison, and what
+the TDS projection reads from the month's pay: the standard gross, basic and HRA, the employee's PF and the professional
+tax), is approved as processed. TDS is the year's tax spread over its months (s.192): a tax declaration saved since
+(employees save theirs under My HR at any time, most in January to March), or an earlier month worked out again, changes
+this month's projection, and the months left in the year take the difference up. Not in March, the year's last month, nor
+in the month an employee leaves in: no month is left to take it up, so there a TDS difference refuses approval like any
+other. Nor when pay moved between basic and HRA with the same gross (a salary revision that raced the processing): only TDS
+changes, through the HRA exemption, but the payslip would pay the old split. Nor when a PAN was added or taken off since:
+without one, TDS is at least 20 % of the income (s.206AA), a rule of its own rather than a projection the months left
+correct.
+
+Employees are told "salary credited" when the run is marked paid only for payslips that paid something (net pay above zero,
+and for a bank transfer an account fixed at approval).
 
 Calculators (pure, unit-tested):
 * **LOP** (`LopCalculator`): calendar-day basis. LOP = absent days + unpaid leave within the employment period. Days
@@ -297,7 +363,10 @@ Calculators (pure, unit-tested):
   change). Payroll months before November 2025, the month the Code came into force, keep PF on earned basic, as it was
   paid and filed then, when processed late or reopened.
 * **ESI** (`EmployeeStateInsurance`): 0.75 % of earned gross (employer 3.25 %) when *contracted* gross is within the
-  ceiling in force (₹21,000; ₹25,000 for an employee with `hasDisability`), rounded up to the next rupee. The disability
+  ceiling in force (₹21,000; ₹25,000 for an employee with `hasDisability`), rounded up to the next rupee. The ESI wage
+  leaves out leave encashment (`LEAVE_ENC`) and pay on leaving (`PaidOnLeaving` heads: gratuity, retrenchment
+  compensation; ESI Act s.2(22)(d), Code on Social Security s.2(88)(j), (k)): ₹15,000 basic and ₹5,000 encashed pay ESI on
+  ₹15,000, ₹113 and ₹488. The disability
   flag is on the employee (`SaveEmployeeRequest.hasDisability`) and needs the certificate number (UDID or medical board number)
   as its evidence; the issuer (`disabilityIssuedBy`), the date it is valid until (`disabilityValidUntil`, for a temporary
   certificate) and the scanned certificate (`disabilityCertificateFileId`, a file in the encrypted store, as a credential keeps
@@ -334,7 +403,13 @@ Calculators (pure, unit-tested):
   month or the last working day); a minimum wage typed for either overrides.
 * **Professional tax** (`ProfessionalTaxCalculator`): state slab table. Monthly states apply to the month's gross,
   with an optional February amount. Half-yearly states (Tamil Nadu) apply in the deduction months to the half-year's
-  gross from earlier payslips, projected ×6 when there is no history.
+  gross from earlier payslips, judged on the employee's own time on the rolls in the half-year (`HalfYearService`):
+  * with no earlier payslip of the half-year, the month's gross is projected over the months of the half-year they were
+    on the rolls in, not six (a joiner of 1 August first paid in September on ₹15,000: ₹30,000, ₹180, not ₹90,000);
+  * fewer than 60 days on the rolls in the half-year pay none for it (the half-yearly profession tax is levied on those
+    who hold their appointment for at least sixty days in the half-year; verify with the local body, as the slabs);
+  * a leaver pays in the month of their last working day, on the half-year's income to then, when no deduction month of
+    the half-year has come yet (they are not paid in the one to come).
 * **TDS** (`PayrollTaxContext`, `TdsProjector`, `IncomeTaxCalculator`): computed every month under s.192, not typed:
   the year's tax under the employee's regime and declaration (new regime if none), on the salary paid so far this
   financial year, this month's and the structure's full month for each month left to March (or the last working day),
@@ -343,7 +418,11 @@ Calculators (pure, unit-tested):
   `TdsOverride` still wins; a year without rates falls back to the structure's `monthlyTds` with a warning. See
   [statutory-returns.md](statutory-returns.md).
 * **Payslip** (`PayrollCalculator`): earnings are pro-rated by payable ÷ calendar days, and %-of-basic heads follow
-  basic. One-off inputs are not pro-rated. Negative net pay is an error that blocks approval.
+  basic. One-off inputs are not pro-rated. Negative net pay is an error that blocks approval. A salary structure revised
+  during the month pays each structure for its own days (`StructurePart`): the earlier one from the month's start to the
+  day before the revision, the new one from it, each less the loss of pay of its own days (a loss-of-pay override is
+  shared by the days each covers). A revision from 16 April of ₹20,000 basic to ₹30,000 pays ₹10,000 + ₹15,000 = ₹25,000.
+  The statutory settings, deductions and contracted gross are the structure's in force at the month's end.
 
 ### Statutory returns, TDS and separation dues (`/api/v1/hr/statutory`)
 
@@ -351,7 +430,9 @@ The ECR, ESIC file, Form 24Q (FVU input), Form 16 Part B, bank upload files for 
 and computation (both regimes), gratuity, the bonus register and the full and final statement, with the employer's TAN,
 EPFO and ESIC codes and the TDS challans. Endpoints, rules and file layouts (with sources and dates) are in
 [statutory-returns.md](statutory-returns.md). Employees see and change their own declaration and computation at
-`GET/PUT /api/v1/hr/me/tax-declarations/{fy}` and `GET /api/v1/hr/me/tax-computation/{fy}`.
+`GET/PUT /api/v1/hr/me/tax-declarations/{fy}` and `GET /api/v1/hr/me/tax-computation/{fy}`, whichever facility they are
+signed in at: their record, declaration, salary structure and payslips are read from every facility, and a new declaration
+is kept with their record's facility.
 
 ### Self-service (`/api/v1/hr/me`, permission `hr.self`)
 `GET profile` · `GET roster?from&to` · `GET attendance?from&to` · `GET credentials` · `GET leave/balances?year` ·
@@ -365,7 +446,7 @@ EPFO and ESIC codes and the TDS challans. Endpoints, rules and file layouts (wit
 | Event | Raised when | Notes |
 |---|---|---|
 | `EmployeeJoined(EmployeeId, EmployeeCode, FacilityId, UserId)` | employee created | for canteen credit accounts and user provisioning |
-| `EmployeeSeparated(EmployeeId, EmployeeCode, FacilityId, UserId, LastWorkingDay, Reason)` | separation | pending leave is cancelled, future roster is removed, user administrators are asked to disable the sign-in |
+| `EmployeeSeparated(EmployeeId, EmployeeCode, FacilityId, UserId, LastWorkingDay, Reason)` | separation | pending leave is cancelled and approved leave ended at the last working day, future roster is removed, the practitioner link is let go, user administrators are asked to disable the sign-in |
 
 No integration events are handled.
 
@@ -403,7 +484,12 @@ Canteen staff credit (SupportServices, CAN-03) uses both services; SupportServic
 sourceReference)`** records a payroll deduction, for example canteen staff credit (CAN-03):
 * It creates the month's draft run if needed.
 * It is idempotent on `sourceReference`.
+* A month already processed goes back to draft, so it is not approved on payslips without the deduction (the canteen marks
+  the credit recovered as soon as it is posted). It runs in the caller's transaction when there is one (the canteen's
+  settlement) and takes the month's lock there.
 * Once the month is approved, it returns 422 `payroll.closed`.
+* The month it posted to is not deleted while it holds the deduction (`payroll.has_posted_inputs`): the canteen does not
+  post it again.
 
 **`IRegistrationStanding`** (Platform contract, `Platform/Contracts/RegistrationContracts.cs`) answers, for the modules
 that may not reference HR, whether a practitioner's council registration has lapsed on a day. HR registers
@@ -421,7 +507,10 @@ so finds none lapsed while HR is not loaded).
   `docs/modules/pharmacy.md`, *Refill rules*).
 
 ## Background jobs (only when `PlatformOptions.RunsJobs`; cluster-safe through PostgreSQL advisory locks)
-* `AttendanceComputationJob`: after 01:30 IST, recomputes the previous two days for every facility.
+* `AttendanceComputationJob`: after 01:30 IST, recomputes the previous two days for every facility, and after nights it
+  did not run (the server was off, the run failed) catches up from the first day on which someone whose attendance is
+  computed (on the rolls, not exempt) has none, at most 62 days back, so a day computed by hand after an outage does not
+  hide the days before it. Days of months whose payroll is approved are neither looked at nor computed.
 * `CredentialExpiryAlertJob`: after 08:00 IST. Each credential alerts once at 30 days, once at 7 days and once on
   expiry. The employee receives a personal notice and `hr.credentials.manage` holders receive one summary per
   facility.
@@ -431,8 +520,9 @@ so finds none lapsed while HR is not loaded).
 ## Notifications
 In-app only (`NotifyUsersAsync` / `NotifyPermissionHoldersAsync`): leave and regularisation requests (to the manager,
 or HR when there is no manager), decisions (to the employee), salary bank account changed (to the employee, as a
-fraud alert), salary credited, credential expiry, separated employee (to `admin.users.manage` holders), and an
-attendance terminal not heard from (to `hr.attendance.manage` holders, once per outage). No SMS templates.
+fraud alert), salary credited, credential expiry, separated employee (to `admin.users.manage` holders), an attendance
+terminal not heard from (to `hr.attendance.manage` holders, once per outage), and punches a terminal sent late for a month
+whose payroll is approved (to `hr.attendance.manage` holders). No SMS templates.
 
 ## Number series
 `hr.employee`: `{FAC}EMP{SEQ:5}`, per facility, never resets (e.g. `NHEMP00042`).

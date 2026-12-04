@@ -135,15 +135,19 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
 
     // ---- Declarations and computation ---------------------------------------------------------------------------------
 
-    public async Task<TaxDeclarationDto?> DeclarationAsync(Guid employeeId, int financialYear, CancellationToken ct)
+    // The employee's own declaration and computation (self-service, anyFacility) are theirs whichever facility they are signed in
+    // at today, as their payslips are: their employee record, declaration, salary structure and payslips are read from every
+    // facility. HR reads its own facility's.
+
+    public async Task<TaxDeclarationDto?> DeclarationAsync(Guid employeeId, int financialYear, bool anyFacility, CancellationToken ct)
     {
-        var d = await db.Set<TaxDeclaration>().AsNoTracking().FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.FinancialYear == financialYear, ct);
+        var d = await Scoped<TaxDeclaration>(anyFacility).AsNoTracking().FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.FinancialYear == financialYear, ct);
         return d is null ? null : ToDto(d);
     }
 
-    public async Task<Result> SaveDeclarationAsync(Guid employeeId, int financialYear, SaveTaxDeclarationRequest r, CancellationToken ct)
+    public async Task<Result> SaveDeclarationAsync(Guid employeeId, int financialYear, SaveTaxDeclarationRequest r, bool anyFacility, CancellationToken ct)
     {
-        var employee = await db.Set<Employee>().AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId, ct);
+        var employee = await Scoped<Employee>(anyFacility).AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId, ct);
         if (employee is null)
         {
             return Error.NotFound(nameof(Employee), employeeId);
@@ -155,7 +159,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         }
 
         // A month already approved keeps the TDS it paid; the change applies from the next payroll.
-        var d = await db.Set<TaxDeclaration>().FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.FinancialYear == financialYear, ct);
+        var d = await Scoped<TaxDeclaration>(anyFacility).FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.FinancialYear == financialYear, ct);
         if (d is null)
         {
             d = new TaxDeclaration { FacilityId = employee.FacilityId, EmployeeId = employeeId, FinancialYear = financialYear };
@@ -187,9 +191,9 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// The year's tax under both regimes: salary on this year's payslips, and the salary structure in force for each month
     /// still to come (to March, or the last working day).
     /// </summary>
-    public async Task<Result<TaxComputationDto>> ComputationAsync(Guid employeeId, int financialYear, CancellationToken ct)
+    public async Task<Result<TaxComputationDto>> ComputationAsync(Guid employeeId, int financialYear, bool anyFacility, CancellationToken ct)
     {
-        var employee = await db.Set<Employee>().AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId, ct);
+        var employee = await Scoped<Employee>(anyFacility).AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId, ct);
         if (employee is null)
         {
             return Error.NotFound(nameof(Employee), employeeId);
@@ -200,8 +204,8 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             return Error.Rule("tax.year_unknown", $"Income-tax rates for {financialYear}-{(financialYear + 1) % 100:00} are not set up.");
         }
 
-        var annual = await AnnualSalaryAsync(employee, financialYear, ct);
-        var declaration = await db.Set<TaxDeclaration>().AsNoTracking().FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.FinancialYear == financialYear, ct);
+        var annual = await AnnualSalaryAsync(employee, financialYear, anyFacility, ct);
+        var declaration = await Scoped<TaxDeclaration>(anyFacility).AsNoTracking().FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.FinancialYear == financialYear, ct);
         var regime = declaration?.Regime ?? TaxRegime.New;
         var amounts = declaration?.ToAmounts() ?? TaxDeclarationAmounts.None;
         var salary = new AnnualSalary(annual.Salary.Gross, annual.Salary.Basic, annual.Salary.HouseRentAllowance, annual.Salary.EmployeePf, annual.Salary.ProfessionalTax);
@@ -212,10 +216,11 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
 
     private sealed record AnnualFigures(MonthSalary Salary, int MonthsPaid, int MonthsProjected, decimal TdsDeducted);
 
-    private async Task<AnnualFigures> AnnualSalaryAsync(Employee employee, int fy, CancellationToken ct)
+    private async Task<AnnualFigures> AnnualSalaryAsync(Employee employee, int fy, bool anyFacility, CancellationToken ct)
     {
-        var ytd = (await PayrollTaxContext.YearToDateAsync(db, [employee.Id], (fy * 100) + 4, ((fy + 1) * 100) + 4, ct)).GetValueOrDefault(employee.Id) ?? YearToDate.None;
-        var paidKeys = await db.Set<Payslip>().AsNoTracking()
+        var ytd = (await PayrollTaxContext.YearToDateAsync(db, [employee.Id], (fy * 100) + 4, ((fy + 1) * 100) + 4, anyFacility, ct)).GetValueOrDefault(employee.Id)
+                  ?? YearToDate.None;
+        var paidKeys = await Scoped<Payslip>(anyFacility).AsNoTracking()
             .Where(p => p.EmployeeId == employee.Id && (p.Year * 100) + p.Month >= (fy * 100) + 4 && (p.Year * 100) + p.Month <= ((fy + 1) * 100) + 3)
             .Select(p => (p.Year * 100) + p.Month)
             .ToListAsync(ct);
@@ -228,7 +233,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         }
 
         var salary = ytd.ToSalary();
-        var structure = await CurrentStructureAsync(employee.Id, ct);
+        var structure = await CurrentStructureAsync(employee.Id, anyFacility, ct);
         if (structure is not null && projected > 0)
         {
             var full = await StructureMonthAsync(structure, ct);
@@ -385,7 +390,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             return Error.Rule("form16.no_salary", "No approved salary for this employee in the year.");
         }
 
-        var ytd = (await PayrollTaxContext.YearToDateAsync(db, [employeeId], (fy * 100) + 4, ((fy + 1) * 100) + 4, ct)).GetValueOrDefault(employeeId) ?? YearToDate.None;
+        var ytd = (await PayrollTaxContext.YearToDateAsync(db, [employeeId], (fy * 100) + 4, ((fy + 1) * 100) + 4, anyFacility: false, ct)).GetValueOrDefault(employeeId) ?? YearToDate.None;
         var declaration = await db.Set<TaxDeclaration>().AsNoTracking().FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.FinancialYear == fy, ct);
         var computation = IncomeTaxCalculator.Compute(rates, declaration?.Regime ?? TaxRegime.New,
             new AnnualSalary(ytd.Gross, ytd.Basic, ytd.HouseRent, ytd.EmployeePf, ytd.ProfessionalTax), declaration?.ToAmounts() ?? TaxDeclarationAmounts.None,
@@ -424,7 +429,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         }
 
         var date = asOf ?? employee.LeavingDate ?? time.LocalToday();
-        var structure = await CurrentStructureAsync(employeeId, ct);
+        var structure = await CurrentStructureAsync(employeeId, anyFacility: false, ct);
         var wages = structure is null ? 0 : GratuityWages(await StructureMonthAsync(structure, ct), date);
         return new GratuityDto(employeeId, employee.JoiningDate, date,
             Gratuity.Compute(employee.JoiningDate, date, wages, employee.SeparationReason, employee.EmploymentType == EmploymentType.Contract));
@@ -510,7 +515,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             return Error.Field("lastWorkingDay", "The last working day cannot be before the joining date.");
         }
 
-        var structure = await CurrentStructureAsync(employeeId, ct);
+        var structure = await CurrentStructureAsync(employeeId, anyFacility: false, ct);
         if (structure is null)
         {
             return Error.Rule("settlement.no_structure", "The employee has no salary structure, so the settlement cannot be worked out.");
@@ -601,6 +606,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
 
             var days = Math.Min(remaining, balance.Closing);
             balance.Encashed += days;
+            await LeaveService.CarryForwardAsync(db, balance, type.CarryForwardCap, ct);
             remaining -= days;
             db.Add(new LeaveEncashmentRecord
             {
@@ -693,7 +699,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// </summary>
     internal async Task<decimal?> EncashmentWagesAsync(Guid employeeId, DateOnly asOf, CancellationToken ct)
     {
-        var structure = await CurrentStructureAsync(employeeId, ct);
+        var structure = await CurrentStructureAsync(employeeId, anyFacility: false, ct);
         return structure is null ? null : GratuityWages(await StructureMonthAsync(structure, ct), asOf);
     }
 
@@ -701,11 +707,16 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
 
     private sealed record StructureMonth(decimal Gross, decimal Basic, decimal HouseRent, decimal PfWages);
 
-    private async Task<EmployeeSalaryStructure?> CurrentStructureAsync(Guid employeeId, CancellationToken ct) =>
-        await db.Set<EmployeeSalaryStructure>().AsNoTracking().Include(s => s.Lines)
+    private async Task<EmployeeSalaryStructure?> CurrentStructureAsync(Guid employeeId, bool anyFacility, CancellationToken ct) =>
+        await Scoped<EmployeeSalaryStructure>(anyFacility).AsNoTracking().Include(s => s.Lines)
             .Where(s => s.EmployeeId == employeeId)
             .OrderByDescending(s => s.EffectiveFrom)
             .FirstOrDefaultAsync(ct);
+
+    /// <summary>The records of the facility signed in at, or, for an employee's own (<paramref name="anyFacility"/>), of every facility.</summary>
+    private IQueryable<T> Scoped<T>(bool anyFacility)
+        where T : class =>
+        anyFacility ? db.Set<T>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) : db.Set<T>();
 
     /// <summary>A full month of the structure: gross, basic, house rent and the wages PF (and gratuity under the Code) are on.</summary>
     private async Task<StructureMonth> StructureMonthAsync(EmployeeSalaryStructure structure, CancellationToken ct)

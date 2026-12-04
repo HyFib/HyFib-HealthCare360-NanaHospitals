@@ -5,7 +5,7 @@
     "roles": 32,
     "permissions": 290,
     "guardedEndpoints": 1781,
-    "approvalKinds": 91
+    "approvalKinds": 92
   },
   "security": {
     "enforceMfa": true,
@@ -4859,6 +4859,11 @@
       "kind": "engagement.campaign_schedule",
       "title": "Bulk campaign scheduled",
       "approvePermission": "crm.campaigns.approve"
+    },
+    {
+      "kind": "hr.attendance_exempt",
+      "title": "Attendance exemption",
+      "approvePermission": "hr.payroll.approve"
     },
     {
       "kind": "hr.bank_details",

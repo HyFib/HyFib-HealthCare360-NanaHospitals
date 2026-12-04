@@ -8,8 +8,10 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 
 /// <summary>
 /// Computes the previous two days' attendance for every facility once a night (after 01:30 IST, so late night-shift
-/// out-punches and terminals that reconnect after a WiFi drop are included). Runs only on job-running nodes and
-/// under a cluster-wide lock; recomputation is idempotent, so a missed or repeated run is harmless.
+/// out-punches and terminals that reconnect after a WiFi drop are included), and catches up on the days of nights it did not
+/// run (<see cref="WindowStart"/>). Runs only on job-running nodes and under a cluster-wide lock; recomputation is idempotent,
+/// so a repeated run is harmless. Punches a terminal sends days late recompute their own days as they arrive
+/// (<see cref="BiometricIngestionService"/>).
 /// </summary>
 internal sealed class AttendanceComputationJob(
     IServiceScopeFactory scopeFactory,
@@ -76,10 +78,31 @@ internal sealed class AttendanceComputationJob(
         var total = 0;
         foreach (var facilityId in facilities)
         {
-            total += await attendance.ComputeAsync(facilityId, today.AddDays(-2), today.AddDays(-1), null, ct);
+            // The first day someone has no attendance on, not the last day anyone has: a day computed by hand (one employee, a late
+            // punch) after nights the run missed does not hide the days before it.
+            var uncomputed = await attendance.FirstUncomputedAsync(facilityId, today.AddDays(-AttendanceService.MaxRangeDays), today.AddDays(-3), ct);
+            total += await attendance.ComputeAsync(facilityId, WindowStart(today, uncomputed), today.AddDays(-1), null, ct);
         }
 
         await transaction.CommitAsync(ct);
         logger.LogInformation("Computed {Count} employee-days of attendance for {Facilities} facilities", total, facilities.Count);
+    }
+
+    /// <summary>
+    /// The first day a night's run computes: the day before yesterday, or, after nights it did not run (the server was off, the
+    /// run failed), the first day someone has no attendance on (<see cref="AttendanceService.FirstUncomputedAsync"/>), so those
+    /// days are not left uncomputed (payroll would count each as a day's loss of pay); never more than the
+    /// <see cref="AttendanceService.MaxRangeDays"/> days one computation covers.
+    /// </summary>
+    internal static DateOnly WindowStart(DateOnly today, DateOnly? firstUncomputed)
+    {
+        var from = today.AddDays(-2);
+        if (firstUncomputed is { } first && first < from)
+        {
+            from = first;
+        }
+
+        var earliest = today.AddDays(-AttendanceService.MaxRangeDays);
+        return from < earliest ? earliest : from;
     }
 }

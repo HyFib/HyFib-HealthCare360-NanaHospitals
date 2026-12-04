@@ -21329,7 +21329,7 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("UserId")
                         .IsUnique()
                         .HasDatabaseName("ix_employees_user_id")
-                        .HasFilter("user_id IS NOT NULL AND is_deleted = false");
+                        .HasFilter("user_id IS NOT NULL AND status <> 'Separated' AND is_deleted = false");
 
                     b.HasIndex("FacilityId", "BiometricPin")
                         .IsUnique()
@@ -22205,6 +22205,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("ProcessedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("processed_by_user_id");
+
+                    b.PrimitiveCollection<List<Guid>>("ProcessedByUserIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("processed_by_user_ids");
 
                     b.Property<string>("ReopenReason")
                         .HasMaxLength(500)

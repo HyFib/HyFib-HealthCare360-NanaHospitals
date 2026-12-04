@@ -31,7 +31,17 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
     public int Month { get; set; }
     public PayrollRunStatus Status { get; set; }
     public DateTimeOffset? ProcessedAt { get; set; }
+
+    /// <summary>Who processed the payroll last.</summary>
     public Guid? ProcessedByUserId { get; set; }
+
+    /// <summary>
+    /// Everyone who has processed the payroll, each once: a month processed by one person, sent back and processed again by
+    /// another was made by both, and neither approves it (<see cref="Approve"/>). Empty for a month last processed before
+    /// they were kept (<see cref="ProcessedByUserId"/> still holds who processed it).
+    /// </summary>
+    public List<Guid> ProcessedByUserIds { get; set; } = [];
+
     public DateTimeOffset? ApprovedAt { get; set; }
     public Guid? ApprovedByUserId { get; set; }
     public DateOnly? PaidOn { get; set; }
@@ -83,6 +93,11 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
 
         Status = PayrollRunStatus.Processed;
         ProcessedByUserId = userId;
+        if (userId is { } processor && !ProcessedByUserIds.Contains(processor))
+        {
+            ProcessedByUserIds = [.. ProcessedByUserIds, processor];
+        }
+
         ProcessedAt = now;
         EmployeeCount = employeeCount;
         TotalGross = gross;
@@ -92,9 +107,11 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>
-    /// A change its payslips were worked out against (a minimum wage, the PF and ESI rates, an employee's designation, its staff
-    /// category or their employment type for the minimum wage, or their disability for the ESI ceiling) is saved after the month
-    /// was processed, or the month was processed before HC360 checked minimum wages: the month goes back to draft, to be processed again before it can be approved. A month not processed, or already approved, is left.
+    /// A change its payslips were worked out against (an input added or taken off, attendance or leave that changes loss of pay,
+    /// a salary structure, a minimum wage, the PF and ESI rates, an employee's designation, its staff category or their
+    /// employment type for the minimum wage, their attendance exemption, or their disability for the ESI ceiling) is saved after
+    /// the month was processed, or the month was processed before HC360 checked minimum wages: the month goes back to draft, to
+    /// be processed again before it can be approved. A month not processed, or already approved, is left.
     /// </summary>
     public bool NeedsReprocessing()
     {
@@ -114,7 +131,7 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
             return Error.Rule("payroll.not_processed", "Only a processed payroll can be approved.");
         }
 
-        if (ProcessedByUserId == approverUserId)
+        if (ProcessedByUserId == approverUserId || ProcessedByUserIds.Contains(approverUserId))
         {
             return Error.Forbidden("payroll.maker_checker", "The person who processed the payroll cannot approve it.");
         }

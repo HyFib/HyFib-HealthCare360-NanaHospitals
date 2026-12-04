@@ -63,6 +63,17 @@ export function attendanceFlagTone(flag: AttendanceFlag): StatusTone {
   }
 }
 
+/**
+ * Why a computation left some days as they were, or null when it left none: their month's payroll is approved, so its pay is
+ * settled and its attendance is not computed again.
+ */
+export function skippedMonthsNote(months: readonly string[] | undefined): string | null {
+  if (!months || months.length === 0) {
+    return null;
+  }
+  return `Not computed again: ${months.join(', ')}, whose payroll is approved. Settle any difference with arrears.`;
+}
+
 /** Days that need HR attention before payroll: a missed punch or an absence without leave. */
 export function needsAttention(row: { missingPunchDays: number; absentDays: number }): boolean {
   return row.missingPunchDays > 0 || row.absentDays > 0;

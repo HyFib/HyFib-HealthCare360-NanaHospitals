@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Platform.Approvals;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace HyFib.HealthCare360.Modules.HR.Services;
 
@@ -11,10 +12,15 @@ public sealed record PayrollInputAdded(Guid? Id, ApprovalRequestDto? Approval);
 /// Variable pay items for a payroll month: entered by payroll staff, imported in bulk (CSV), or posted by other
 /// modules — for example the canteen's staff credit (CAN-03) — through <see cref="PostDeductionAsync"/>, which is
 /// idempotent on the caller's reference so a retried post never deducts twice. What raises pay waits for a second person,
-/// and nobody changes their own pay (<see cref="PayApprovals"/>, maker-checker slice 11).
+/// and nobody changes their own pay (<see cref="PayApprovals"/>, maker-checker slice 11). Every change takes the month's lock
+/// and sends a processed month back to draft (<see cref="PayrollRunLocks.OpenForInputsAsync"/>): it is processed again with
+/// the change before it can be approved.
 /// </summary>
 public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser currentUser, PayApprovals pay)
 {
+    /// <summary>Refused: an earning another module posted (a leave encashment) taken off a payroll by itself.</summary>
+    public const string PostedEarningCode = "payroll.posted_earning";
+
     public async Task<Result<PayrollInputAdded>> AddAsync(Guid runId, SavePayrollInputRequest request, CancellationToken ct)
     {
         var run = await EditableRunAsync(runId, ct);
@@ -52,6 +58,13 @@ public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser curre
             return asked.IsSuccess ? Result<PayrollInputAdded>.Ok(new PayrollInputAdded(null, asked.Value)) : asked.Error!;
         }
 
+        await using var transaction = await BeginAsync(ct);
+        var open = await PayrollRunLocks.OpenForInputsAsync(db, runId, NotEditable, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
+        }
+
         var input = new PayrollInput
         {
             FacilityId = run.Value.FacilityId,
@@ -65,6 +78,7 @@ public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser curre
         };
         db.Add(input);
         await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
         return new PayrollInputAdded(input.Id, null);
     }
 
@@ -88,14 +102,30 @@ public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser curre
             return own;
         }
 
+        // An earning another module posted (a leave encashment) pays for something already given up: the encashed days are
+        // debited from the leave balance. Taken off alone, the employee would lose both the days and the pay.
+        if (input.Source == PayrollInputSource.Integration && input.Kind == PayrollInputKind.Earning)
+        {
+            return Error.Rule(PostedEarningCode,
+                $"This earning was posted by another module ({input.SourceReference}): it pays for leave days already debited from the balance, so it is not taken off here. To undo it, recover it with a deduction in this payroll and credit the days back with a leave balance adjustment, each approved as usual.");
+        }
+
         if (PayChangeRule.RemovalWaits(input.Kind, input.Source, input.CreatedBy, currentUser.UserId))
         {
             var asked = await pay.AskRemovalAsync(run.Value, input, ct);
             return asked.IsSuccess ? Result<ApprovalRequestDto?>.Ok(asked.Value) : asked.Error!;
         }
 
+        await using var transaction = await BeginAsync(ct);
+        var open = await PayrollRunLocks.OpenForInputsAsync(db, input.PayrollRunId, NotEditable, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
+        }
+
         db.Remove(input);
         await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
         return (ApprovalRequestDto?)null;
     }
 
@@ -169,8 +199,16 @@ public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser curre
             return asked.IsSuccess ? Result<PayrollImportResult>.Ok(new PayrollImportResult(0, asked.Value)) : asked.Error!;
         }
 
+        await using var transaction = await BeginAsync(ct);
+        var open = await PayrollRunLocks.OpenForInputsAsync(db, runId, NotEditable, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
+        }
+
         db.AddRange(inputs);
         await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
         return new PayrollImportResult(inputs.Count);
     }
 
@@ -208,26 +246,46 @@ public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser curre
             return problem;
         }
 
-        var run = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+        Error Closed(PayrollRun closed) => Error.Rule("payroll.closed", $"Payroll for {closed.Month:00}/{closed.Year} is already approved; post the deduction to the next month.");
+        var found = await db.Set<PayrollRun>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .FirstOrDefaultAsync(r => r.FacilityId == employee.FacilityId && r.Year == year && r.Month == month, ct);
-        if (run is null)
+        if (found is { IsEditable: false })
+        {
+            return Closed(found);
+        }
+
+        // Checked before the month's lock is taken, so a second post of the same item at the same moment fails on the unique
+        // reference rather than waiting for the first and being told it was posted.
+        var reference = sourceReference.Trim();
+        var existing = found is null
+            ? null
+            : await db.Set<PayrollInput>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(i => i.PayrollRunId == found.Id && i.Source == PayrollInputSource.Integration && i.SourceReference == reference)
+                .Select(i => (Guid?)i.Id)
+                .FirstOrDefaultAsync(ct);
+        if (existing is { } existingId)
+        {
+            return existingId;
+        }
+
+        // A month already processed goes back to draft, so it is not approved on payslips without this deduction: the canteen
+        // marks it recovered as soon as it is posted.
+        await using var transaction = await BeginAsync(ct);
+        PayrollRun run;
+        if (found is null)
         {
             run = new PayrollRun { FacilityId = employee.FacilityId, Year = year, Month = month, Status = PayrollRunStatus.Draft };
             db.Add(run);
         }
-        else if (!run.IsEditable)
+        else
         {
-            return Error.Rule("payroll.closed", $"Payroll for {month:00}/{year} is already approved; post the deduction to the next month.");
-        }
+            var open = await PayrollRunLocks.OpenForInputsAsync(db, found.Id, Closed, ct);
+            if (open.IsFailure)
+            {
+                return open.Error!;
+            }
 
-        var reference = sourceReference.Trim();
-        var existing = await db.Set<PayrollInput>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .Where(i => i.PayrollRunId == run.Id && i.Source == PayrollInputSource.Integration && i.SourceReference == reference)
-            .Select(i => (Guid?)i.Id)
-            .FirstOrDefaultAsync(ct);
-        if (existing is { } existingId)
-        {
-            return existingId;
+            run = open.Value;
         }
 
         var input = new PayrollInput
@@ -244,6 +302,7 @@ public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser curre
         };
         db.Add(input);
         await db.SaveChangesAsync(ct);
+        await CommitAsync(transaction, ct);
         return input.Id;
     }
 
@@ -267,6 +326,20 @@ public sealed class PayrollInputService(HospitalDbContext db, ICurrentUser curre
             return Error.NotFound(nameof(PayrollRun), runId);
         }
 
-        return run.IsEditable ? run : Error.Rule("payroll.not_editable", "Inputs can be changed only before the payroll is approved.");
+        return run.IsEditable ? run : NotEditable(run);
+    }
+
+    private static Error NotEditable(PayrollRun run) => Error.Rule("payroll.not_editable", "Inputs can be changed only before the payroll is approved.");
+
+    /// <summary>A transaction of this call's own, unless the caller's is open (the canteen's settlement): then null, and the caller commits.</summary>
+    private async Task<IDbContextTransaction?> BeginAsync(CancellationToken ct) =>
+        db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+
+    private static async Task CommitAsync(IDbContextTransaction? transaction, CancellationToken ct)
+    {
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
     }
 }

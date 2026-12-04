@@ -115,7 +115,10 @@ public sealed record AttendanceSummaryRow(
 
 public sealed record ComputeAttendanceRequest(DateOnly From, DateOnly To, Guid? EmployeeId);
 
-public sealed record ComputeAttendanceResult(int EmployeeDays);
+/// <param name="EmployeeDays">The employee-days written.</param>
+/// <param name="SkippedMonths">The months of the range whose payroll is approved, paid or locked ("November 2026"): their days are
+/// left as they are, since that month's pay is settled.</param>
+public sealed record ComputeAttendanceResult(int EmployeeDays, IReadOnlyList<string> SkippedMonths);
 
 public sealed record RegularisationDto(
     Guid Id,
