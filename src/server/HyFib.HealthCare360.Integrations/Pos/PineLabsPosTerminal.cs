@@ -165,7 +165,9 @@ internal sealed class PineLabsPosTerminal(HttpClient http, IntegrationTrace trac
             // terminal, address), which asking again will not change: the sale stays as it was and the counter is told.
             if (operation != Upload)
             {
+                // A timeout (408) or a rate limit (429) passes: those are asked again, as a server error is.
                 return (null, response.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError
+                                 and not HttpStatusCode.RequestTimeout and not HttpStatusCode.TooManyRequests
                     ? PosTerminalRouter.Unusable(reference ?? string.Empty, error)
                     : PosTerminalRouter.StillWaiting(reference ?? string.Empty, error));
             }

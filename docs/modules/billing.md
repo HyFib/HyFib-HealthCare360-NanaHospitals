@@ -397,10 +397,10 @@ before any terminal is called (`IPosTerminal.ConfiguredProviderAsync`), and when
 and its cancel answer 422 `billing.pos_provider_changed` ("check the terminal's screen and the slip") and the re-check
 does not ask; the sale lapses into the exceptions at the end of the window as above. The same holds for a sale on the
 same provider whose terminal cannot be asked as configured now (taken out of the settings, an address that cannot be
-used, the service refusing the status or cancel call with a client error: `PosTransactionResult.TerminalUnusable`): the
-poll and the cancel answer 422 `pos.terminal_unavailable` with why, the sale stays as it was (nothing is known of the
-payment), and the re-check keeps it open until the end of its window. A server error or a lost connection is still asked
-about again. The counter dialogs (Billing's and the pharmacy's and canteen's) are never held by a sale whose poll or
+used, the service refusing the status or cancel call with a client error other than 408 or 429:
+`PosTransactionResult.TerminalUnusable`): the poll and the cancel answer 422 `pos.terminal_unavailable` with why, the
+sale stays as it was (nothing is known of the payment), and the re-check keeps it open until the end of its window. A
+timeout (408), a rate limit (429), a server error or a lost connection is still asked about again. The counter dialogs (Billing's and the pharmacy's and canteen's) are never held by a sale whose poll or
 cancel answers with an error: they offer "Close and check the slip", to record the payment from the slip if the customer
 paid (`PosStuckSaleTests`, `PosTerminalUnusableTests`).
 

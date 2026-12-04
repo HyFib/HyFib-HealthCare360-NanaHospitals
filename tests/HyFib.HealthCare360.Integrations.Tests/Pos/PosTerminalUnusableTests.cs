@@ -38,6 +38,8 @@ public sealed class PosTerminalUnusableTests
     [InlineData(HttpStatusCode.BadRequest, true)]
     [InlineData(HttpStatusCode.Unauthorized, true)]
     [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.RequestTimeout, false)]
+    [InlineData(HttpStatusCode.TooManyRequests, false)]
     [InlineData(HttpStatusCode.InternalServerError, false)]
     [InlineData(HttpStatusCode.ServiceUnavailable, false)]
     public async Task A_client_error_says_the_terminal_cannot_be_asked_and_a_server_error_does_not(HttpStatusCode status, bool unusable)
