@@ -135,6 +135,26 @@ public sealed class DiagnosticsMergeTests(HospitalServer server)
         new(patientId, null, [testId], OrderPriority.Routine, LabOrderSource.WalkIn, null, null, null);
 
     /// <summary>The pathologist verifies the result as the result sheet showed it (its version), and releases it.</summary>
+    [Fact]
+    public async Task A_value_far_from_one_kept_under_the_merged_duplicate_fails_the_delta_check()
+    {
+        // The delta check read only the record's own history, so a wrong-patient tube passed it when the patient's earlier
+        // values were all under the merged duplicate's UHID (diagnostics-04, review of 4 December 2026).
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var mrd = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
+        var (kept, _) = await RegisterAsync();
+        var (duplicate, _) = await RegisterAsync();
+        var earlier = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", duplicate.Id);
+        await ReleaseAsync((await LabVerificationTests.EnterAsync(lab, earlier, new Dictionary<string, string> { ["LAB-CRP"] = "3.2" })).ShouldHaveSingleItem());
+        await MakerChecker.MergeAsync(mrd, await server.SignInAsync(HospitalServer.Users.MrdVerifier), duplicate.Id, kept.Id, "Registered twice at the desk");
+
+        var now = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", kept.Id);
+        var entered = (await LabVerificationTests.EnterAsync(lab, now, new Dictionary<string, string> { ["LAB-CRP"] = "96" })).ShouldHaveSingleItem();
+
+        entered.DeltaExceeded.ShouldBeTrue();
+        entered.DeltaPercent.ShouldNotBeNull().ShouldBeGreaterThan(50m);
+    }
+
     private async Task ReleaseAsync(ResultSheetLine line)
     {
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);

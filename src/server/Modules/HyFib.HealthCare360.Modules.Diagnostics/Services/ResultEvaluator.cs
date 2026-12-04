@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
@@ -45,18 +46,49 @@ internal sealed class ResultEvaluator(HospitalDbContext db, DiagnosticsLookups l
         var windowDays = await settings.GetAsync<int?>(DeltaWindowSetting, facilityId, ct) ?? DefaultDeltaWindowDays;
         var since = time.GetUtcNow().AddDays(-Math.Clamp(windowDays, 1, 3650));
 
+        // A patient's history includes the results kept under the records merged into theirs (diagnostics-04, review of
+        // 4 December 2026): a merge leaves a duplicate's results where they are, and without them a wrong-patient tube passed
+        // the delta check on a patient whose only earlier values were under the duplicate's UHID.
+        var ownerOf = await OwnersWithMergedAsync(patientIds, ct);
+        var historyIds = ownerOf.Keys.ToList();
         var history = await db.Set<LabResult>().AsNoTracking()
-            .Where(r => patientIds.Contains(r.PatientId) && testIds.Contains(r.LabTestId) && r.Status == LabResultStatus.Verified
+            .Where(r => historyIds.Contains(r.PatientId) && testIds.Contains(r.LabTestId) && r.Status == LabResultStatus.Verified
                         && r.NumericValue != null && r.VerifiedAt >= since && !orderIds.Contains(r.LabOrderId))
             .OrderByDescending(r => r.VerifiedAt)
             .Take(MaxHistoryRows)
             .Select(r => new { r.PatientId, r.LabTestId, r.NumericValue, r.VerifiedAt })
             .ToListAsync(ct);
         var previous = history
-            .GroupBy(h => (h.PatientId, h.LabTestId))
+            .OrderByDescending(h => h.VerifiedAt)
+            .GroupBy(h => (PatientId: ownerOf[h.PatientId], h.LabTestId))
             .ToDictionary(g => g.Key, g => new PreviousResult(g.First().NumericValue!.Value, g.First().VerifiedAt!.Value));
 
         return new ResultEvaluationContext(tests, samples, items, patients, previous, deltaPercent, DiagnosticsTime.Today(time));
+    }
+
+    /// <summary>
+    /// Each of <paramref name="patientIds"/>, and every record merged into one of them, directly or through another merged
+    /// record, mapped to the patient among <paramref name="patientIds"/> whose history it is.
+    /// </summary>
+    private async Task<Dictionary<Guid, Guid>> OwnersWithMergedAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken ct)
+    {
+        var ownerOf = patientIds.ToDictionary(id => id, id => id);
+        var frontier = patientIds.ToList();
+        for (var depth = 0; depth < 10 && frontier.Count > 0; depth++)
+        {
+            var merged = await db.Set<Patient>().AsNoTracking()
+                .Where(p => p.MergedIntoPatientId != null && frontier.Contains(p.MergedIntoPatientId!.Value))
+                .Select(p => new { p.Id, Into = p.MergedIntoPatientId!.Value })
+                .ToListAsync(ct);
+            frontier = [];
+            foreach (var m in merged.Where(m => !ownerOf.ContainsKey(m.Id)))
+            {
+                ownerOf[m.Id] = ownerOf[m.Into];
+                frontier.Add(m.Id);
+            }
+        }
+
+        return ownerOf;
     }
 }
 
