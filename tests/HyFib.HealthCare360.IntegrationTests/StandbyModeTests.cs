@@ -104,7 +104,8 @@ public sealed class StandbyModeTests
             // A save already waiting when the standby went: PostgreSQL commits it here when its wait is given up, and says so.
             // A row lock takes a transaction id, so its commit waits for the standby; it is a query, so it is not refused.
             // Only this save's wait is watched and given up. The server's own work can be waiting for the standby too (and is
-            // given up when its command times out): each such save is committed here alone as well, and counted, as it should.
+            // given up when its command times out, even between the two reads of the count): each such save is committed here
+            // alone as well, and counted, as it should. So the count rises by this save at least.
             int savedHereOnly;
             await using (var scope = hospital.Services.CreateAsyncScope())
             {
@@ -120,7 +121,7 @@ public sealed class StandbyModeTests
                 await commit;
             }
 
-            mode.SavedHereOnly.Count.ShouldBe(savedHereOnly + 1, "the save PostgreSQL committed on this server alone is counted");
+            mode.SavedHereOnly.Count.ShouldBeGreaterThanOrEqualTo(savedHereOnly + 1, "the save PostgreSQL committed on this server alone is counted");
             (await admin.GetAsync<SystemHealthReport>(Health)).Warnings.ShouldContain(w => w.Code == "replication.saved_here_only" && w.Severity == "critical");
 
             // Strict replication suspended (Enable-HC360Replication.ps1 -Asynchronous): saves go on, and System health warns.
