@@ -12,6 +12,7 @@ import {
   makeStyles,
   MessageBar,
   MessageBarBody,
+  MessageBarTitle,
   Radio,
   RadioGroup,
   Spinner,
@@ -152,6 +153,9 @@ export function TerminalSaleDialog({
     mutationFn: (note?: string) => api.cancel(saleId!, note),
     onSuccess: (cancelled) => queryClient.setQueryData(saleKey(cancelled.id), cancelled),
   });
+  // The server cannot follow the sale (its answer carries an error, e.g. the terminal integration changed): the counter
+  // must not be held by it. The cashier closes it and records the payment from the slip if the customer paid.
+  const stuck = pending && (!!sale.error || !!cancel.error);
 
   const finish = () => {
     if (current?.status === 'Approved') {
@@ -172,7 +176,7 @@ export function TerminalSaleDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(_, data) => !data.open && !pending && !start.isPending && finish()}
+      onOpenChange={(_, data) => !data.open && (!pending || stuck) && !start.isPending && finish()}
       modalType="alert"
     >
       <DialogSurface style={{ maxWidth: 480 }}>
@@ -274,6 +278,15 @@ export function TerminalSaleDialog({
                 {isTerminalSaleUnconfirmed(current.status) && (
                   <ClearUnconfirmedSale onClear={(note) => cancel.mutate(note)} pending={cancel.isPending} />
                 )}
+                {stuck && (
+                  <MessageBar intent="warning">
+                    <MessageBarBody>
+                      <MessageBarTitle>HC360 cannot follow this sale</MessageBarTitle>
+                      Check the terminal's screen and the slip. If the customer paid, close this and type the slip or
+                      transaction reference instead; if not, close this and take the payment again.
+                    </MessageBarBody>
+                  </MessageBar>
+                )}
               </TerminalSaleStatus>
             )}
           </DialogContent>
@@ -297,6 +310,11 @@ export function TerminalSaleDialog({
             {current && pending && (
               <Button onClick={() => cancel.mutate(undefined)} disabled={cancel.isPending}>
                 Cancel on the terminal
+              </Button>
+            )}
+            {stuck && (
+              <Button appearance="primary" onClick={onClose}>
+                Close and check the slip
               </Button>
             )}
             {current && !pending && current.status !== 'Approved' && (
