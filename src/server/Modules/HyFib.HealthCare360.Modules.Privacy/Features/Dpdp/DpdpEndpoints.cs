@@ -74,9 +74,19 @@ internal static class DpdpEndpoints
                 await access.EnsureCanOpenAsync(patientId, ct) is { IsFailure: true } denied ? denied.Error!.ToProblem() : TypedResults.Ok(await cm.ForPatientAsync(patientId, ct)))
             .WithTags("Privacy").RequireAnyPermission(PrivacyPermissions.RequestsRead, PrivacyPermissions.RequestsLog);
 
-        // At the desk, on the patient's word (s.6(4)): withdrawn here, then sent to the consent manager.
-        app.MapPost("/api/v1/privacy/consent-artefacts/{id:guid}/withdraw", async (Guid id, ConsentManagerService cm, CancellationToken ct) =>
-                (await cm.WithdrawAsync(id, ConsentWithdrawalSource.Staff, null, ct)).ToOk())
+        // At the desk, on the patient's word (s.6(4)): withdrawn here, then sent to the consent manager. A restricted record's
+        // only by those who may open it, as its list of artefacts above (authz-privacy-02, review of 4 December 2026).
+        app.MapPost("/api/v1/privacy/consent-artefacts/{id:guid}/withdraw",
+                async (Guid id, HospitalDbContext db, PatientAccessGuard access, ConsentManagerService cm, CancellationToken ct) =>
+                {
+                    var patientId = await db.Set<ConsentArtefact>().AsNoTracking().Where(a => a.Id == id).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct);
+                    if (patientId is { } patient && await access.EnsureCanOpenAsync(patient, ct) is { IsFailure: true } denied)
+                    {
+                        return denied.Error!.ToProblem();
+                    }
+
+                    return (await cm.WithdrawAsync(id, ConsentWithdrawalSource.Staff, null, ct)).ToOk();
+                })
             .WithTags("Privacy").RequirePermission(PrivacyPermissions.RequestsLog);
 
         // The consent managers' own calls: anonymous, and trusted only once their signature verifies.
