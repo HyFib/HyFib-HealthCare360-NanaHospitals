@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Features.Emr;
+using HyFib.HealthCare360.Modules.Clinical.Features.Flags;
 using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
@@ -13,6 +15,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Features.Items;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
+using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -180,6 +183,76 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         // Released, the pack is given.
         await HoldAsync(paracetamol.Id, recalled, b => b.Unblock());
         (await nurse.PostAsync<MarEntryDto>(mar, Extra(order.Id, recalled))).Status.ShouldBe(MarStatus.Given);
+    }
+
+    [Fact]
+    public async Task Medication_safety_5_a_dose_from_a_batch_recalled_after_it_reached_the_ward_is_not_charted_as_given()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (_, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var paracetamol = (await doctor.GetAsync<List<PrescribableDrug>>("/api/v1/emr/drugs?search=Paracetamol")).Single(d => d.Code == "DRG-PCM500");
+        var order = await doctor.PostAsync<MedicationOrderDto>($"/api/v1/nursing/admissions/{stay.Id}/medication-orders", new AddMedicationOrderRequest(
+            DrugItemId: paracetamol.Id, DrugName: paracetamol.Name, GenericName: paracetamol.GenericName, Strength: paracetamol.Strength, Dose: "1 tab",
+            Route: "Oral", Frequency: "TDS", DurationDays: 3, StartAt: null, Instructions: null, IsControlledDrug: false, OrderedByPractitionerId: null));
+
+        // The batch is in date, and is then put on a recall hold after it has reached the ward.
+        var batch = await BatchAsync(stay.Id, paracetamol.Id, server.Today.AddYears(1));
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            foreach (var row in await db.Set<StockBatch>().IgnoreQueryFilters().Where(b => b.ItemId == paracetamol.Id && b.BatchNumber == batch).ToListAsync(Ct))
+            {
+                row.Block("Manufacturer recall", recall: true).IsSuccess.ShouldBeTrue();
+            }
+
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var due = await FirstDueAsync(order.Id);
+        using var response = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/nursing/mar/{due.Id}/record", Given(batch, due.Version));
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, "a recalled batch is not given: " + await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Medication_safety_3_a_second_extra_dose_of_a_weekly_order_within_minutes_is_refused()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (_, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var paracetamol = (await doctor.GetAsync<List<PrescribableDrug>>("/api/v1/emr/drugs?search=Paracetamol")).Single(d => d.Code == "DRG-PCM500");
+        var weekly = await doctor.PostAsync<MedicationOrderDto>($"/api/v1/nursing/admissions/{stay.Id}/medication-orders", new AddMedicationOrderRequest(
+            DrugItemId: paracetamol.Id, DrugName: paracetamol.Name, GenericName: paracetamol.GenericName, Strength: paracetamol.Strength, Dose: "1 tab",
+            Route: "Oral", Frequency: "Weekly", DurationDays: 28, StartAt: null, Instructions: null, IsControlledDrug: false, OrderedByPractitionerId: null));
+
+        (await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/admissions/{stay.Id}/mar", Extra(weekly.Id, null))).Status.ShouldBe(MarStatus.Given);
+
+        using var again = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/nursing/admissions/{stay.Id}/mar", Extra(weekly.Id, null));
+        again.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, "a weekly dose charted twice in minutes is refused: " + await again.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Medication_safety_4_a_typed_extra_dose_of_a_penicillin_for_a_patient_with_a_penicillin_allergy_is_not_charted_without_a_safety_check()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (patient, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        await doctor.PostAsync<AllergyDto>($"/api/v1/emr/patients/{patient.Id}/allergies",
+            new RecordAllergyRequest("Penicillin", AllergyType.Drug, "Anaphylaxis", AllergySeverity.Anaphylaxis, null, null));
+
+        await server.SignInAsync(Users.SecondNurse);
+        // A dose with no order is witnessed: a second nurse confirms at the screen.
+        var witness = await nurse.PostAsync<WitnessConfirmed>("/api/v1/auth/witness",
+            new { userName = Users.SecondNurse, password = server.Password, code = (string?)null, purpose = "mar.dose", patientId = (Guid?)patient.Id });
+        using var response = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/nursing/admissions/{stay.Id}/mar", new AddAdHocDoseRequest(
+            null, "Amoxicillin 500 mg Capsule", "500 mg", "Oral", null, GivenNow: true, Reason: "Chest infection", BatchNumber: null,
+            WitnessConfirmationId: witness.ConfirmationId, Notes: null));
+
+        // Whatever the refusal (the safety block, or an override reason asked for), the dose is not charted as given with no check.
+        response.IsSuccessStatusCode.ShouldBeFalse("an amoxicillin dose was charted as given for a patient with anaphylaxis to penicillin: " + await response.Content.ReadAsStringAsync(Ct));
     }
 
     // ------------------------------------------------------------------ steps

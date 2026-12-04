@@ -157,4 +157,12 @@ public sealed class PrnLimitsTests
     [InlineData(0.5, 48)]
     public void The_most_doses_in_24_hours_an_interval_allows(double hours, int doses) =>
         PrnLimits.MostIn24Hours(ExactDecimal.From(hours)).ShouldBe(doses);
+
+    [Fact]
+    public void Medication_safety_3_a_second_dose_of_a_weekly_order_a_day_later_is_refused()
+    {
+        var weekly = new MedicationOrder { DrugName = "Methotrexate 2.5 mg Tablet", Dose = "15 mg", Frequency = "Weekly" };
+
+        PrnLimits.Refusal(weekly, [Morning], Morning.AddDays(1)).ShouldNotBeNull();
+    }
 }

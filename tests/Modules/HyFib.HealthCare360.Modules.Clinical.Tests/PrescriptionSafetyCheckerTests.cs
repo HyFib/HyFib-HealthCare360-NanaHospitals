@@ -352,4 +352,21 @@ public sealed class PrescriptionSafetyCheckerTests
     [InlineData("", DosageFormKind.Unknown)]
     public void The_dosage_forms_of_the_drug_master_are_read_as_they_are_given(string form, DosageFormKind kind) =>
         DosageForms.Classify(form).ShouldBe(kind);
+
+    [Fact]
+    public void Medication_safety_1_a_grouped_dose_over_the_maximum_is_not_passed_without_an_alert() =>
+        Check([Drug("Tab. Paracetamol 500 mg", "Paracetamol", "500 mg", "1,500 mg", DoseFrequency.QID)])
+            .Alerts.ShouldContain(a => a.Kind == SafetyAlertKind.MaxDose || a.Kind == SafetyAlertKind.DoseUnverified);
+
+    [Fact]
+    public void Medication_safety_2_a_sos_line_with_only_a_minimum_interval_is_checked_against_the_maximum_daily_dose()
+    {
+        var item = new PrescriptionItem
+        {
+            DrugName = "Tab. Paracetamol 500 mg", GenericName = "Paracetamol", Strength = "500 mg", Route = "Oral",
+            Dose = "1000 mg", Frequency = DoseFrequency.SOS, MinIntervalHours = 2, DosesPerDay = null,
+        };
+
+        Check([PrescriptionSafetyService.ToSafetyDrug(item)]).Alerts.ShouldContain(a => a.Kind == SafetyAlertKind.MaxDose && a.IsBlocking);
+    }
 }

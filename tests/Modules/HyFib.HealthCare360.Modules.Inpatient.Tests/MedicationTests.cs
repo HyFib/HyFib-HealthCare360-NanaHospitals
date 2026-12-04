@@ -365,4 +365,12 @@ public sealed class MedicationTests
         new() { DrugName = "Inj. Ceftriaxone", Dose = "1 g", Route = "IV", ScheduledAt = scheduledAt, Status = MarStatus.Due };
 
     private static MarOutcome Given() => new(MarStatus.Given, null, null, "B12345", null, null);
+
+    [Fact]
+    public void Medication_safety_6_an_evening_dose_is_not_charted_as_given_at_five_past_eight_in_the_morning()
+    {
+        var dose = Due(At(25, 20));
+
+        dose.Record(Given(), Guid.NewGuid(), "Sr. Anitha", requiresWitness: false, At(25, 8, 5)).IsFailure.ShouldBeTrue();
+    }
 }
