@@ -53,11 +53,17 @@ PostgreSQL installer and Microsoft's WebView2 Runtime installer in `prerequisite
 own (each was kept only once Windows found it validly signed by its maker); `HC360-Setup-<version>-win-x64.exe`;
 `START-HERE.txt`; and `bundle.json`, which says where each file came from. The workflow run keeps it for 14 days: Actions > Release > the run > Artifacts. The
 run's summary gives the zip's SHA-256 and every file's SHA-256, for HyFib to send to the hospital another way.
-- Check the zip against that SHA-256 before anything else, then unblock and extract it, in PowerShell as Administrator,
-  into a folder only administrators may change, made as `START-HERE.txt` says (`C:\HC360-Release`, with `icacls`):
-  what the bundle holds runs as Administrator, and every signed-in user may change a new folder in `C:\`.
+- Check the zip against that SHA-256 before anything else, then unblock and extract it, in Windows PowerShell as
+  Administrator, with the commands of `START-HERE.txt` (step 1): into a new folder, named after the bundle and the time,
+  in `C:\HC360-Release`, which they make with administrators' rights in one step, or which must belong to Administrators
+  already. What the bundle holds runs as Administrator, every signed-in user may change a new folder in `C:\`, and a
+  folder someone else made first could hold a file of theirs that HC360-Setup.exe would load: nothing there before is
+  used. When the commands refuse, rename the folder they name aside, restart the computer or sign the other users out,
+  and start again.
 - Double-click `HC360-Setup-<version>-win-x64.exe` in the bundle's folder, and let it make changes. It installs nothing
-  from a folder anyone but administrators may change, or own, and says so. It checks the server zip against
+  from a folder anyone but administrators may change, or own, from one reached through a link, a substituted or network
+  drive or a mount point, nor from one holding a file the bundle does not list, and says so (the guided installer checks
+  the same when it is run by hand). It checks the server zip against
   `SHA256SUMS.txt`, extracts it inside the bundle's folder, or, extracted there before, checks that the copy still holds
   just what the zip does (beside the guided installer's record and workstation kit), and starts the guided installer:
   for the live server from a signed release, for a test server from an unsigned build. Run from PowerShell as Administrator,
@@ -988,9 +994,14 @@ rights when it writes it, or when an administrator wrote it by hand: run the ins
 hand, or give it the same rights yourself. The installer takes over nothing someone else made: a `HC360Desktop` folder
 another account owns is renamed `HC360Desktop.not-from-an-administrator-<time>` (its printers too, which are then set
 again) and made anew, and a `policy.json` another account owns is renamed `policy.not-from-an-administrator-<time>.json`.
-The server and lab agent installers do the same for `%ProgramData%\HyFib`; the lab agent's installer puts aside a
-configuration folder anyone else owns or may change (the PC is then enrolled again), and the server's installer stops,
-naming what it found, rather than take over or move its data folder, which holds the hospital's keys.
+The lab agent's installer does the same for `%ProgramData%\HyFib` and puts aside a configuration folder holding
+anything another account owns or may change (the PC is then enrolled again). The server's installer stops instead,
+naming what it found, for `%ProgramData%\HyFib` and its data and program folders: on a first installation, delete the
+folder it names or move it aside, never take it over; where HC360 runs already, ask HyFib, as the data folder holds the
+hospital's keys. A junction or a link at any of these folders, or in one, is never gone through. What a local
+administrator's own account owns (User Account Control off, or the built-in Administrator) in a folder an HC360 installer
+protected is taken as an earlier installation's, with a warning, and Administrators own it from then on; the installers
+make Administrators the owner of what they write themselves.
 
 **Tablets and browsers**:
 1. Download `https://HC360-SRV:7360/api/v1/system/ca-certificate`.

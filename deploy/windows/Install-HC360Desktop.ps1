@@ -155,16 +155,38 @@ function New-MachineFolderAcl {
     return , $acl
 }
 
-# Gives $Path the rights of New-MachineFolderAcl. A folder someone else made before the installer ran is not taken over:
-# it is renamed <name>.not-from-an-administrator-<time>, nothing in it is used, and a new one is made.
+# Gives $Path the rights of New-MachineFolderAcl, made now with them when it is not there. One someone else made before
+# the installer ran, or a junction or a link, is not taken over: it is renamed <name>.not-from-an-administrator-<time>,
+# nothing in it is used, and a new one is made. One a local administrator's own account owns, with an HC360 installer's
+# rights (nothing inherited), is an earlier installation's, and Administrators own it from now on.
 function Set-MachineFolderAcl([string] $Path) {
-    if (-not (Test-PolicyOwner $Path)) {
-        $aside = (Split-Path -Leaf $Path) + ".not-from-an-administrator-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-        Write-Warning "$Path was made by someone else before the installer ran: it is renamed $aside, nothing in it is used, and a new one is made."
-        Rename-Item -LiteralPath $Path -NewName $aside
-        New-Item -ItemType Directory -Path $Path | Out-Null
+    if (Test-Path -LiteralPath $Path) {
+        $keep = $false
+        if (-not (Test-ReparsePoint $Path)) {
+            $acl = Get-Acl -LiteralPath $Path
+            $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])
+            $keep = (Test-TrustedOwner $owner) -or ($acl.AreAccessRulesProtected -and (Get-AdministratorSids) -contains $owner.Value)
+        }
+        if (-not $keep) {
+            $aside = (Split-Path -Leaf $Path) + ".not-from-an-administrator-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+            Write-Warning "$Path was made by someone else before the installer ran, or is a junction: it is renamed $aside, nothing in it is used, and a new one is made."
+            Rename-Item -LiteralPath $Path -NewName $aside
+        }
+    }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        New-ProtectedDirectory $Path (New-MachineFolderAcl)
+        if (-not (Test-MadeHere $Path)) { throw "$Path was made by someone else while the installer made it: run the installer again." }
     }
     Set-Acl -LiteralPath $Path -AclObject (New-MachineFolderAcl)
+}
+
+# Removes $Path when it is a junction or a link, which Get-Acl and Set-Acl would go through to another folder: the link
+# alone, never what it points at. The installer then makes the folder itself.
+function Remove-ReparsePoint([string] $Path) {
+    if ((Test-Path -LiteralPath $Path) -and (Test-ReparsePoint $Path)) {
+        Write-Warning "$Path is a junction or a link: it is removed, and the folder made in its place."
+        [System.IO.Directory]::Delete($Path)
+    }
 }
 
 # The machine policy's rights: everyone may read it, only administrators may change it, and Administrators own it, as
@@ -179,19 +201,94 @@ function New-PolicyAcl {
     return , $acl
 }
 
+# Whether $Path is a junction or a link (a reparse point). Get-Acl, Set-Acl, New-Item and Get-ChildItem go through one to
+# what it points at, so a folder that is one would have the installer protect, and trust, a folder someone else chose.
+function Test-ReparsePoint([string] $Path) {
+    return ([int] [System.IO.File]::GetAttributes($Path) -band [int] [System.IO.FileAttributes]::ReparsePoint) -ne 0
+}
+
+# The members of the local Administrators group (their SIDs), and the account running this, when it is an administrator:
+# an item one of them owns was made by an administrator, as files are when User Account Control is off or with the
+# built-in Administrator account.
+function Get-AdministratorSids {
+    if (-not (Test-Path -LiteralPath variable:script:AdministratorSids)) {
+        $sids = New-Object System.Collections.Generic.List[string]
+        try {
+            $name = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')).Translate([System.Security.Principal.NTAccount]).Value.Split('\')[-1]
+            $group = [ADSI]"WinNT://$env:COMPUTERNAME/$name,group"
+            foreach ($member in @($group.Invoke('Members'))) {
+                $bytes = $member.GetType().InvokeMember('objectSid', 'GetProperty', $null, $member, $null)
+                $sids.Add((New-Object System.Security.Principal.SecurityIdentifier($bytes, 0)).Value)
+            }
+        }
+        catch { Write-Verbose "The members of Administrators could not be read: $($_.Exception.Message)" }
+        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+        if ((New-Object System.Security.Principal.WindowsPrincipal $me).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) { $sids.Add($me.User.Value) }
+        $script:AdministratorSids = $sids.ToArray()
+    }
+    return $script:AdministratorSids
+}
+
+# Makes the folder $Path with $Acl in one step, so that nothing can be put in it, nor its rights changed, before it has
+# them. Its parent must be there.
+function New-ProtectedDirectory([string] $Path, $Acl) {
+    if ($PSVersionTable.PSEdition -eq 'Core') { $null = [System.IO.FileSystemAclExtensions]::Create((New-Object System.IO.DirectoryInfo $Path), $Acl) }
+    else { $null = [System.IO.Directory]::CreateDirectory($Path, $Acl) }
+}
+
+# Whether $Path, made by New-ProtectedDirectory just now, is the folder made: not a junction someone else put there in
+# the meantime, and owned by Administrators or the administrator running this.
+function Test-MadeHere([string] $Path) {
+    if (Test-ReparsePoint $Path) { return $false }
+    return (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -in @('S-1-5-32-544', [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+}
+
+# Administrators and SYSTEM alone, nothing inherited, owned by Administrators: a folder of HC360's while it is made.
+function New-AdministratorsAcl {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)')
+    return , $acl
+}
+
 # %ProgramData%\HyFib, which holds HC360's folders: anyone may make a folder in ProgramData, and whoever owned this one
-# could put a folder of their own in place of HC360's. Made, or taken over, owned by Administrators: administrators and
-# SYSTEM may change it, users may read this folder alone (what is in it has rights of its own).
+# could put a folder of their own in place of HC360's. Owned by Administrators: administrators and SYSTEM may change it,
+# users may read this folder alone (what is in it has rights of its own).
 function New-HyFibFolderAcl {
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetSecurityDescriptorSddlForm('O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;;0x1200a9;;;BU)')
     return , $acl
 }
-function Set-HyFibFolderAcl([string] $Path = (Join-Path $env:ProgramData 'HyFib')) {
-    New-Item -ItemType Directory -Force -Path $Path | Out-Null
+
+# Gives %ProgramData%\HyFib the rights of New-HyFibFolderAcl, made now with them when it is not there. One that is a
+# junction or a link, or that an account other than Administrators, SYSTEM, TrustedInstaller or a local administrator owns,
+# is never taken over: with -PutAside it is renamed HyFib.not-from-an-administrator-<time> and made anew; without, the
+# installer stops (the server's, whose data may be in it). One a local administrator's own account owns is an earlier
+# installation's, and Administrators own it from now on.
+function Set-HyFibFolderAcl([string] $Path = (Join-Path $env:ProgramData 'HyFib'), [switch] $PutAside) {
+    if (Test-Path -LiteralPath $Path) {
+        $problem = $null
+        if (Test-ReparsePoint $Path) { $problem = 'is a junction or a link' }
+        else {
+            $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier])
+            if (Test-TrustedOwner $owner) { }
+            elseif ((Get-AdministratorSids) -contains $owner.Value) { Write-Warning "$Path belongs to $($owner.Value), a local administrator's own account: taken as an earlier installation's, and Administrators own it from now on." }
+            else { $problem = "belongs to $($owner.Value), not to administrators" }
+        }
+        if ($problem) {
+            if (-not $PutAside) {
+                throw "$Path $problem, so the installer protects nothing through it and takes nothing in it over. On a first installation, delete it (a junction with rmdir) or move it aside; never take it over. On a computer where HC360 runs already, ask HyFib first: HC360's data is in it. Then run the installer again."
+            }
+            $aside = (Split-Path -Leaf $Path) + ".not-from-an-administrator-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+            Write-Warning "$Path $($problem): it is renamed $aside, nothing in it is used, and a new one is made."
+            Rename-Item -LiteralPath $Path -NewName $aside
+        }
+    }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        New-ProtectedDirectory $Path (New-HyFibFolderAcl)
+        if (-not (Test-MadeHere $Path)) { throw "$Path was made by someone else while the installer made it: run the installer again." }
+    }
     Set-Acl -LiteralPath $Path -AclObject (New-HyFibFolderAcl)
 }
-
 # The folder of the HC360 Desktop package to install: -PackagePath when it is given; otherwise the folder this script is
 # in, as the release's HC360-Desktop-<version>-win-x64.zip extracts it (the script beside HC360Desktop.exe, in a folder
 # of any name), else a "desktop" folder beside that folder. The full path, or $null when that folder holds no
@@ -252,13 +349,21 @@ $policyPath = Join-Path $env:ProgramData 'HyFib\HC360Desktop\policy.json'
 # else wrote told apart, as they can no longer put one there: it is not IT's, HC360 Desktop would not take it, and it is
 # put aside, not kept.
 $machineDir = Split-Path -Parent $policyPath
-Set-HyFibFolderAcl (Split-Path -Parent $machineDir)
-New-Item -ItemType Directory -Force -Path $machineDir | Out-Null
+Set-HyFibFolderAcl (Split-Path -Parent $machineDir) -PutAside
 Set-MachineFolderAcl $machineDir
-if ((Test-Path -LiteralPath $policyPath) -and -not (Test-PolicyOwner $policyPath)) {
-    $aside = "policy.not-from-an-administrator-$(Get-Date -Format 'yyyyMMdd-HHmmss').json"
-    Write-Warning "$policyPath was not written by an administrator, so it is not IT's machine policy: it is renamed $aside, and not used."
-    Rename-Item -LiteralPath $policyPath -NewName $aside
+if (Test-Path -LiteralPath $policyPath) {
+    $policyOwner = $null
+    if (-not (Test-ReparsePoint $policyPath)) { $policyOwner = (Get-Acl -LiteralPath $policyPath).GetOwner([System.Security.Principal.SecurityIdentifier]) }
+    if ($null -ne $policyOwner -and -not (Test-TrustedOwner $policyOwner) -and (Get-AdministratorSids) -contains $policyOwner.Value) {
+        # Written by hand by an administrator's own account (User Account Control off): IT's, and Administrators own it.
+        Write-Warning "$policyPath belongs to $($policyOwner.Value), a local administrator's own account: taken as IT's, and Administrators own it from now on."
+        Set-Acl -LiteralPath $policyPath -AclObject (New-PolicyAcl)
+    }
+    elseif (-not (Test-PolicyOwner $policyPath) -or (Test-ReparsePoint $policyPath)) {
+        $aside = "policy.not-from-an-administrator-$(Get-Date -Format 'yyyyMMdd-HHmmss').json"
+        Write-Warning "$policyPath was not written by an administrator, or is a link, so it is not IT's machine policy: it is renamed $aside, and not used."
+        Rename-Item -LiteralPath $policyPath -NewName $aside
+    }
 }
 $policy = Read-MachinePolicy $policyPath
 
@@ -350,6 +455,7 @@ if ($wrotePolicy -or ((Test-Path -LiteralPath $policyPath) -and (Test-PolicyOwne
 # up printers. To fix the printers instead, add a "printers" entry to policy.json (see docs/deployment/DEPLOYMENT.md).
 Write-Step 'Preparing the folder for this computer''s printers'
 $printersDir = Join-Path $env:ProgramData 'HyFib\HC360Desktop\Workstation'
+Remove-ReparsePoint $printersDir
 New-Item -ItemType Directory -Force -Path $printersDir | Out-Null
 $printersAcl = Get-Acl -Path $printersDir
 $usersSid = New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
@@ -370,6 +476,7 @@ if (Test-Path -LiteralPath $updaterSource) {
     Remove-Item -LiteralPath (Join-Path $updaterDir "$UpdaterExe.old") -ErrorAction SilentlyContinue
 
     $stagingDir = Join-Path $env:ProgramData 'HyFib\HC360Desktop\Updates'
+    Remove-ReparsePoint $stagingDir
     New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
     $stagingAcl = Get-Acl -Path $stagingDir
     $stagingAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($usersSid, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
