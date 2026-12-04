@@ -609,7 +609,7 @@ public sealed class MarService(
             }
 
             // Nor is a dose given from a batch that had expired by the day it was given (PH-3).
-            if (await ExpiredBatchAsync(entry.FacilityId, order?.DrugItemId, request.BatchNumber ?? entry.BatchNumber, entry.DrugName,
+            if (await ExpiredBatchAsync(entry.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
                     request.AdministeredAt ?? now, ct) is { } expired)
             {
                 return expired;
@@ -682,6 +682,13 @@ public sealed class MarService(
             .ToListAsync(ct);
         return PrnLimits.Refusal(order, given, at);
     }
+
+    /// <summary>
+    /// The batch a dose is charted as given from, as <see cref="MedicationAdministration.Record"/> keeps it: the one the nurse
+    /// records, or the one the pharmacy issued the dose from (<paramref name="issued"/>) when the nurse records none. A blank or
+    /// all-spaces number names none, so it cannot pass the expiry check while the issued batch, expired, is kept on the dose.
+    /// </summary>
+    private static string? BatchGiven(string? recorded, string? issued) => Clean(recorded) ?? issued;
 
     /// <summary>
     /// Why a dose of an order of the drug-master item <paramref name="orderedItemId"/> may not be charted as given from
@@ -795,7 +802,7 @@ public sealed class MarService(
         if (request.GivenNow)
         {
             // No dose is given from a batch that had expired by the day it was given (PH-3).
-            if (await ExpiredBatchAsync(admission.FacilityId, order?.DrugItemId, request.BatchNumber ?? entry.BatchNumber, entry.DrugName,
+            if (await ExpiredBatchAsync(admission.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
                     entry.ScheduledAt, ct) is { } expired)
             {
                 return expired;
