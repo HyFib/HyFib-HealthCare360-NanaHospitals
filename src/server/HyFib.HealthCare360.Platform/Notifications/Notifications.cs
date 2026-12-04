@@ -82,6 +82,15 @@ public sealed class UserNotification : Entity
     public string Severity { get; set; } = "info";
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
+
+    /// <summary>
+    /// The outbox message whose handler made it, when one did, and which of its handler's alerts it is
+    /// (<see cref="SourceSequence"/>): unique per user, so that a message delivered again alerts no one twice
+    /// (platform-integrity-4, review of 4 December 2026).
+    /// </summary>
+    public Guid? SourceMessageId { get; set; }
+
+    public int? SourceSequence { get; set; }
 }
 
 /// <summary>Delivery record for outbound patient/staff messages (recipient stored masked).</summary>
@@ -166,7 +175,13 @@ internal sealed class UserNotificationConfiguration : IEntityTypeConfiguration<U
         b.Property(x => x.Category).HasMaxLength(32);
         b.Property(x => x.Severity).HasMaxLength(16);
         b.HasIndex(x => new { x.UserId, x.ReadAt, x.CreatedAt });
+        b.HasIndex(x => new { x.UserId, x.SourceMessageId, x.SourceSequence })
+            .IsUnique()
+            .HasFilter("source_message_id IS NOT NULL")
+            .HasDatabaseName(UserNotificationConfiguration.OncePerMessage);
     }
+
+    internal const string OncePerMessage = "ux_user_notifications_source_message";
 }
 
 internal sealed class NotificationLogConfiguration : IEntityTypeConfiguration<NotificationLog>
@@ -318,7 +333,11 @@ internal sealed class NotificationService(
     public async Task NotifyUsersAsync(IEnumerable<Guid> userIds, string title, string? body, string? link, string category, string severity = "info", CancellationToken cancellationToken = default)
     {
         var now = time.GetUtcNow();
-        var notifications = userIds.Distinct().Select(id => new UserNotification
+        // Made by an outbox handler: committed at once, not with the message, so a run of the message again would alert
+        // everyone a second time. It alerts only those its earlier run did not.
+        var source = OutboxDeliveryContext.Next();
+        var users = userIds.Distinct().ToList();
+        var notifications = users.Select(id => new UserNotification
         {
             UserId = id,
             Title = Truncate(title, 200)!,
@@ -327,6 +346,8 @@ internal sealed class NotificationService(
             Category = category,
             Severity = severity,
             CreatedAt = now,
+            SourceMessageId = source?.MessageId,
+            SourceSequence = source?.Sequence,
         }).ToList();
 
         if (notifications.Count == 0)
@@ -339,6 +360,20 @@ internal sealed class NotificationService(
             // Telling people in the app is bookkeeping: it goes on while saving is paused (StandbyMode), and an alert of it
             // among the messages.
             using var bookkeeping = context.CommitLocally();
+            if (source is { } from)
+            {
+                // The message is locked to this run while its handler runs, so no other run adds them meanwhile.
+                var alerted = await context.Set<UserNotification>().AsNoTracking()
+                    .Where(n => users.Contains(n.UserId) && n.SourceMessageId == from.MessageId && n.SourceSequence == from.Sequence)
+                    .Select(n => n.UserId)
+                    .ToListAsync(cancellationToken);
+                notifications.RemoveAll(n => alerted.Contains(n.UserId));
+                if (notifications.Count == 0)
+                {
+                    return;
+                }
+            }
+
             context.AddRange(notifications);
             await context.SaveChangesAsync(cancellationToken);
         }

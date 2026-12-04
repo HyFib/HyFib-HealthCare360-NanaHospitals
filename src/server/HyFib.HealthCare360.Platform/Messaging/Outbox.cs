@@ -585,6 +585,8 @@ public sealed class OutboxDispatcher : BackgroundService
 
         // The send carries the id of the request that queued it, in the log and to the provider (OBS-04).
         using var correlation = CorrelationContext.Begin(message.CorrelationId);
+        // What it writes outside the message's transaction (an in-app alert) is made once, however often it is delivered.
+        using var delivery = OutboxDeliveryContext.Begin(message.Id);
         using var logScope = message.CorrelationId is null
             ? null
             : _logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = message.CorrelationId });

@@ -52663,6 +52663,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("severity");
 
+                    b.Property<Guid?>("SourceMessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_message_id");
+
+                    b.Property<int?>("SourceSequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_sequence");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -52678,6 +52686,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("UserId", "ReadAt", "CreatedAt")
                         .HasDatabaseName("ix_user_notifications_user_id_read_at_created_at");
+
+                    b.HasIndex("UserId", "SourceMessageId", "SourceSequence")
+                        .IsUnique()
+                        .HasDatabaseName("ux_user_notifications_source_message")
+                        .HasFilter("source_message_id IS NOT NULL");
 
                     b.ToTable("user_notifications", "platform");
                 });
