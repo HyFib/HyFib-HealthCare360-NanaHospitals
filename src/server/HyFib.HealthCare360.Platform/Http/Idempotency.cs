@@ -717,9 +717,9 @@ internal sealed class IdempotencyCleanupService(IServiceScopeFactory scopeFactor
     internal static Task<int> RemovePasswordHashesAsync(HospitalDbContext db, CancellationToken ct) =>
         db.Set<IdempotencyRecord>()
             .Where(r => !r.RequestHash.StartsWith(IdempotencyMiddleware.KeyedHashPrefix)
-                        && (r.Path.Contains("/auth/sessions/")
-                            || r.Path.EndsWith("/api/v1/admin/sessions/end-all")
-                            || r.Path.EndsWith("/recovery-key")
-                            || (r.Path.Contains("/keys/data/") && r.Path.EndsWith("/retire"))))
+                        && (r.Path.StartsWith("/api/v1/auth/sessions/")
+                            || r.Path == "/api/v1/admin/sessions/end-all"
+                            || r.Path == "/api/v1/admin/backups/recovery-key"
+                            || (r.Path.StartsWith("/api/v1/admin/system/keys/data/") && r.Path.EndsWith("/retire"))))
             .ExecuteDeleteAsync(ct);
 }
