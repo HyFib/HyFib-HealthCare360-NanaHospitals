@@ -147,15 +147,41 @@ internal static class LabResultEndpoints
         return TypedResults.Ok(sheet.Value);
     }
 
-    private static async Task<IResult> Enter(EnterResultsRequest request, LabResultService results, CancellationToken ct) =>
-        (await results.EnterAsync(request, ct)).ToOk();
+    // Entering, verifying or reopening a result, or recording its call, works on the patient's record and answers with it: a
+    // user who may not open the record (restricted, sensitive) is refused as the sheet refuses them (diagnostics-03, review
+    // of 4 December 2026).
+    private static async Task<IResult> Enter(EnterResultsRequest request, LabResultService results, PatientAccessGuard guard, CancellationToken ct) =>
+        await RefusedAsync(results, guard, request.Entries.Select(e => e.ResultId), ct) is { } refused
+            ? refused
+            : (await results.EnterAsync(request, ct)).ToOk();
 
-    private static async Task<IResult> Verify(VerifyResultsRequest request, LabResultService results, CancellationToken ct) =>
-        (await results.VerifyAsync(request, ct)).ToOk();
+    private static async Task<IResult> Verify(VerifyResultsRequest request, LabResultService results, PatientAccessGuard guard, CancellationToken ct) =>
+        await RefusedAsync(results, guard, request.Results.Select(r => r.ResultId), ct) is { } refused
+            ? refused
+            : (await results.VerifyAsync(request, ct)).ToOk();
 
-    private static async Task<IResult> Reopen(Guid id, ReopenResultRequest request, LabResultService results, CancellationToken ct) =>
-        (await results.ReopenAsync(id, request.Reason, ct)).ToNoContent();
+    private static async Task<IResult> Reopen(Guid id, ReopenResultRequest request, LabResultService results, PatientAccessGuard guard, CancellationToken ct) =>
+        await RefusedAsync(results, guard, [id], ct) is { } refused
+            ? refused
+            : (await results.ReopenAsync(id, request.Reason, ct)).ToNoContent();
 
-    private static async Task<IResult> RecordCall(Guid id, CriticalCallDetails request, LabResultService results, CancellationToken ct) =>
-        (await results.RecordCriticalCallAsync(id, request, ct)).ToCreated(callId => $"/api/v1/lab/critical-calls/{callId}");
+    private static async Task<IResult> RecordCall(Guid id, CriticalCallDetails request, LabResultService results, PatientAccessGuard guard, CancellationToken ct) =>
+        await RefusedAsync(results, guard, [id], ct) is { } refused
+            ? refused
+            : (await results.RecordCriticalCallAsync(id, request, ct)).ToCreated(callId => $"/api/v1/lab/critical-calls/{callId}");
+
+    /// <summary>The refusal for results of a patient whose record the user may not open; null when they may open every one.</summary>
+    private static async Task<IResult?> RefusedAsync(LabResultService results, PatientAccessGuard guard, IEnumerable<Guid> resultIds, CancellationToken ct)
+    {
+        foreach (var patientId in await results.PatientsOfAsync(resultIds, ct))
+        {
+            var access = await guard.EnsureCanOpenAsync(patientId, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+        }
+
+        return null;
+    }
 }
