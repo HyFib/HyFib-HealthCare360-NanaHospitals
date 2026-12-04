@@ -204,7 +204,8 @@ public sealed class CreditReturnsRequestValidator : AbstractValidator<CreditRetu
 public sealed record BillPackageSummary(Guid PackageId, string Code, string Name, decimal Price, decimal Actuals, decimal Covered, decimal BeyondPackage);
 
 /// <summary>Bills an OP draft at a package, or no longer (<c>null</c>).</summary>
-public sealed record SetBillPackageRequest(Guid? PackageId, uint Version);
+/// <remarks><c>Reason</c> goes with the approval request a package choice raises; the approver reads it.</remarks>
+public sealed record SetBillPackageRequest(Guid? PackageId, uint Version, string? Reason = null);
 
 public sealed class SetBillPackageRequestValidator : AbstractValidator<SetBillPackageRequest>
 {
@@ -212,6 +213,7 @@ public sealed class SetBillPackageRequestValidator : AbstractValidator<SetBillPa
     {
         RuleFor(x => x.PackageId).OptionalId();
         RuleFor(x => x.Version).SeenVersion();
+        RuleFor(x => x.Reason).SafeText(300);
     }
 }
 

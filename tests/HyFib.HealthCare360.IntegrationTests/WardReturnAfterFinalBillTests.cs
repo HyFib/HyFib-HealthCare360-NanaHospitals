@@ -346,13 +346,26 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
         var (interim, paid) = await InterimBillPaidAsync(billing, account);
         var value = interim.Lines.Single(l => l.Description == injection).NetAmount;
 
-        // A package that absorbs consumables up to ₹10,000 is assigned afterwards.
+        // A package that absorbs consumables up to ₹10,000 is assigned afterwards. The desk can no longer ask for one once an
+        // interim bill is finalized (billing.interim_billed); a stay given its package before that rule still bills this way.
         var item = await server.CreateServiceAsync(admin, new SaveServiceItemRequest(
             $"SV-{Letters(8)}", "Pneumonia care", null, ServiceCategory.Package, null, 9000m, 0m, null, true, false, null, true, null));
         var package = await server.SavePackageAsync(admin, new SavePackageRequest(
             $"PKG-{Letters(8)}", "Pneumonia care", item.Id, 9000m, 3, null, PackageUse.InPatient, null, true,
             [new PackageInclusionInput(null, ServiceCategory.Consumable, null, 10_000m, "Consumables")], null));
-        account = await server.AssignStayPackageAsync(billing, account.Id, package.Id);
+        using (var refused = await billing.SendRawAsync(HttpMethod.Put, $"/api/v1/billing/ip-accounts/{account.Id}/package", new AssignPackageRequest(package.Id, account.Version)))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldContain("billing.interim_billed");
+        }
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<IpAccount>().IgnoreQueryFilters()
+                .Where(a => a.Id == account.Id).ExecuteUpdateAsync(u => u.SetProperty(a => a.PackageId, package.Id), TestContext.Current.CancellationToken);
+        }
+
+        account = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}");
 
         await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString(), returnOfIssueLine: issue);
         var final = await billing.PostAsync<BillDetail>($"/api/v1/billing/ip-accounts/{account.Id}/final-bill");

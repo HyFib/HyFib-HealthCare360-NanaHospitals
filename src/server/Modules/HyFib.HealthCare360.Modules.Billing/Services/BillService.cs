@@ -196,7 +196,13 @@ public sealed class BillService(
                 return Error.ConcurrencyConflict;
             }
 
-            var asked = await packageChoices.AskForBillAsync(bill, chosen, null, ct);
+            // A package is a concession: the approver reads why it is asked for.
+            if (request.Reason?.Trim() is not { Length: >= 5 })
+            {
+                return Error.Rule("billing.package_reason", "Say why the package is asked for, in a few words (at least 5 characters): the approver reads it.");
+            }
+
+            var asked = await packageChoices.AskForBillAsync(bill, chosen, request.Reason?.Trim(), ct);
             return asked.IsSuccess ? asked.Value : asked.Error!;
         }
 
@@ -440,10 +446,14 @@ public sealed class BillService(
             return Error.Rule("billing.package_pending", "A package for this bill is waiting for approval. Wait for its decision, or withdraw it, before finalizing the bill.");
         }
 
-        if (bill.IsFinalBill && bill.IpAccountId is { } packageAccount
+        // An interim bill too: the package, once approved, bills on the final bill the services it covers, those this interim
+        // bill would have billed already among them.
+        if (bill.Type == BillType.InPatient && bill.IpAccountId is { } packageAccount
             && await packageChoices.WaitingAsync(PackageChoiceApprovals.StayKind, nameof(IpAccount), packageAccount, ct))
         {
-            return Error.Rule("billing.package_pending", "A package for this stay is waiting for approval. Wait for its decision, or withdraw it, before finalizing the final bill.");
+            return Error.Rule("billing.package_pending", bill.IsFinalBill
+                ? "A package for this stay is waiting for approval. Wait for its decision, or withdraw it, before finalizing the final bill."
+                : "A package for this stay is waiting for approval: a package stay is billed on its final bill. Wait for its decision, or withdraw it, before finalizing an interim bill.");
         }
 
         var totals = bill.Recalculate();
@@ -459,14 +469,24 @@ public sealed class BillService(
             return Error.Rule("billing.final_bill_stale", "New services were charged after this final bill was prepared. Refresh the final bill first.");
         }
 
-        // A final bill is split for the payer the stay had when it was prepared. Moved onto another payer since, the draft
-        // would bill (and a claim would follow) the payer the stay left, with that payer's policy and approval.
+        // A final bill is split for the payer terms the stay had when it was prepared. Moved onto another payer since, or onto
+        // another policy of it, or approved otherwise since, the draft would bill (and a claim would follow) terms the stay no
+        // longer has: another payer's, or a policy and approval that are not the ones that apply now.
         if (bill.IsFinalBill && bill.IpAccountId is { } accountId
-            && await db.Set<IpAccount>().Where(a => a.Id == accountId).Select(a => new { a.PayerType, a.PayerId }).FirstOrDefaultAsync(ct) is { } stayPayer
-            && (stayPayer.PayerType, stayPayer.PayerId) != (bill.PayerType, bill.PayerId))
+            && await db.Set<IpAccount>().AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId, ct) is { } stayOfBill)
         {
-            return Error.Rule("billing.final_bill_payer_changed",
-                "The stay's payer changed after this final bill was prepared. Prepare the final bill again, so it is split for the payer the stay has now.");
+            if ((stayOfBill.PayerType, stayOfBill.PayerId) != (bill.PayerType, bill.PayerId))
+            {
+                return Error.Rule("billing.final_bill_payer_changed",
+                    "The stay's payer changed after this final bill was prepared. Prepare the final bill again, so it is split for the payer the stay has now.");
+            }
+
+            var stayTerms = await coverage.ForAccountAsync(stayOfBill, ct);
+            if ((stayTerms.PolicyId, stayTerms.PreAuthorizationId) != (bill.PolicyId, bill.PreAuthorizationId))
+            {
+                return Error.Rule("billing.final_bill_payer_changed",
+                    "The stay's policy or its approval changed after this final bill was prepared. Prepare the final bill again, so it is split as they stand now.");
+            }
         }
 
         // A return is billed where the charge it returns stands when it is billed (ReturnCredits.Place): an interim bill that
@@ -650,7 +670,7 @@ public sealed class BillService(
         var toRefund = bill.RefundableAmount - await refunds.OutstandingForBillAsync(bill.Id, ct);
         if (toRefund > 0)
         {
-            await refunds.StageRequestAsync(bill.FacilityId, RefundPurpose.Bill, bill.PatientId, bill.Id, null, toRefund, $"Bill {bill.BillNumber} cancelled: {reason}", ct);
+            await refunds.StageRequestAsync(bill.FacilityId, RefundPurpose.Bill, bill.PatientId, bill.Id, bill.IpAccountId, toRefund, $"Bill {bill.BillNumber} cancelled: {reason}", ct);
         }
 
         audit.Add(new AuditEntry(AuditCategories.Data, "billing.bill.cancelled", $"Cancelled bill {bill.BillNumber}: {reason}")

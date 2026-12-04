@@ -81,7 +81,8 @@ public sealed record UpdateIpAccountRequest(
     uint Version,
     string? Reason = null);
 
-public sealed record AssignPackageRequest(Guid? PackageId, uint Version);
+/// <remarks><c>Reason</c> goes with the approval request a package choice raises; the approver reads it.</remarks>
+public sealed record AssignPackageRequest(Guid? PackageId, uint Version, string? Reason = null);
 
 public sealed class AssignPackageRequestValidator : AbstractValidator<AssignPackageRequest>
 {
@@ -89,6 +90,7 @@ public sealed class AssignPackageRequestValidator : AbstractValidator<AssignPack
     {
         RuleFor(x => x.PackageId).OptionalId();
         RuleFor(x => x.Version).SeenVersion();
+        RuleFor(x => x.Reason).SafeText(300);
     }
 }
 
@@ -127,7 +129,8 @@ public sealed record PackageStatus(
     decimal Variance,
     IReadOnlyList<PackageLineStatus> Lines);
 
-public sealed record InsuranceEstimate(Guid? PayerId, string? PayerName, decimal? CoverageLimit, decimal CoPayPercent, decimal PayerShare, decimal PatientShare);
+/// <param name="Note">What the desk should know of the approval: one under another policy of the patient with the payer than the stay's.</param>
+public sealed record InsuranceEstimate(Guid? PayerId, string? PayerName, decimal? CoverageLimit, decimal CoPayPercent, decimal PayerShare, decimal PatientShare, string? Note = null);
 
 /// <summary>The IP running bill (IPB-02): every service so far by category and by day, with deposits and estimates.</summary>
 public sealed record RunningBill(

@@ -258,11 +258,19 @@ export function IpPackagePanel({ account }: { account: IpAccountDetail }) {
   const status = useQuery(ipQueries.packageStatus(account.id));
   const packages = useQuery({ ...mastersQueries.packages(), enabled: canManage });
   const [choice, setChoice] = useState<string | null | undefined>(undefined);
+  // Why the package is asked for: the approver reads it.
+  const [reason, setReason] = useState('');
+  const [reasonShort, setReasonShort] = useState(false);
 
   const assign = useMutation({
-    mutationFn: (packageId: string | null) => ipApi.assignPackage(account.id, packageId, account.version),
+    mutationFn: (packageId: string | null) =>
+      packageId
+        ? ipApi.assignPackage(account.id, packageId, account.version, reason.trim())
+        : ipApi.assignPackage(account.id, null, account.version),
     onSuccess: (result, packageId) => {
       setChoice(undefined);
+      setReason('');
+      setReasonShort(false);
       void queryClient.invalidateQueries({ queryKey: ipKeys.account(account.id) });
       if (packageId) {
         const asked = askedForApproval(result);
@@ -381,15 +389,35 @@ export function IpPackagePanel({ account }: { account: IpAccountDetail }) {
         confirmLabel={choice ? 'Ask for approval' : 'Remove package'}
         destructive={choice === null}
         busy={assign.isPending}
-        onConfirm={() => assign.mutate(choice ?? null)}
+        onConfirm={() => {
+          if (choice && reason.trim().length < 5) {
+            setReasonShort(true);
+            return;
+          }
+          assign.mutate(choice ?? null);
+        }}
         onCancel={() => {
           setChoice(undefined);
+          setReason('');
+          setReasonShort(false);
           assign.reset();
         }}
       >
         {choice
           ? "The stay would be billed at the package price, and services beyond its inclusions separately. A package is a concession: someone who may approve discounts decides it, and the stay's services are billed at their own prices until then."
           : 'Every service of the stay is billed item by item again.'}
+        {choice && (
+          <Field
+            label="Reason"
+            required
+            hint="At least 5 characters. The approver reads it before deciding."
+            validationMessage={
+              reasonShort && reason.trim().length < 5 ? 'Describe the reason in a few words.' : undefined
+            }
+          >
+            <Textarea value={reason} onChange={(_, d) => setReason(d.value)} maxLength={300} rows={2} />
+          </Field>
+        )}
         <ActionError error={assign.error} />
       </ConfirmDialog>
     </div>

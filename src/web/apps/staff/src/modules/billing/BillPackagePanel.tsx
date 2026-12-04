@@ -1,4 +1,13 @@
-import { Button, makeStyles, Select, Text, tokens, useRestoreFocusTarget } from '@fluentui/react-components';
+import {
+  Button,
+  Field,
+  makeStyles,
+  Select,
+  Text,
+  Textarea,
+  tokens,
+  useRestoreFocusTarget,
+} from '@fluentui/react-components';
 import { BoxRegular } from '@fluentui/react-icons';
 import { formatInr } from '@hc360/core';
 import { ConfirmDialog, Section, useNotify } from '@hc360/ui';
@@ -37,15 +46,23 @@ export function BillPackagePanel({ bill, onChanged }: { bill: BillDetail; onChan
   const packages = useQuery({ ...mastersQueries.packages(), enabled: editable });
   // undefined: no dialog; null: removing the package; a string: the package chosen.
   const [choice, setChoice] = useState<string | null | undefined>(undefined);
+  // Why the package is asked for: the approver reads it.
+  const [reason, setReason] = useState('');
+  const [reasonShort, setReasonShort] = useState(false);
 
   const eligible = editable ? packagesForOpBill(packages.data ?? [], bill) : [];
   const chosen = eligible.find((p) => p.id === choice);
   const current = bill.package;
 
   const apply = useMutation({
-    mutationFn: (packageId: string | null) => billingApi.setPackage(bill.id, packageId, bill.version),
+    mutationFn: (packageId: string | null) =>
+      packageId
+        ? billingApi.setPackage(bill.id, packageId, bill.version, reason.trim())
+        : billingApi.setPackage(bill.id, null, bill.version),
     onSuccess: (result) => {
       setChoice(undefined);
+      setReason('');
+      setReasonShort(false);
       const asked = askedForApproval(result);
       if (asked) {
         notify.success(
@@ -131,9 +148,17 @@ export function BillPackagePanel({ bill, onChanged }: { bill: BillDetail; onChan
         confirmLabel={choice ? 'Ask for approval' : 'Remove package'}
         destructive={choice === null}
         busy={apply.isPending}
-        onConfirm={() => apply.mutate(choice ?? null)}
+        onConfirm={() => {
+          if (choice && reason.trim().length < 5) {
+            setReasonShort(true);
+            return;
+          }
+          apply.mutate(choice ?? null);
+        }}
         onCancel={() => {
           setChoice(undefined);
+          setReason('');
+          setReasonShort(false);
           apply.reset();
         }}
       >
@@ -142,6 +167,18 @@ export function BillPackagePanel({ bill, onChanged }: { bill: BillDetail; onChan
             ? `${formatInr(chosen?.price ?? 0)} would be billed for the package, and the services it includes not charged again; services beyond it are billed as usual. A package is a concession: someone who may approve discounts decides it, and the bill is charged in full until then.`
             : 'Every service on the bill is charged in full again.'}
         </Text>
+        {choice && (
+          <Field
+            label="Reason"
+            required
+            hint="At least 5 characters. The approver reads it before deciding."
+            validationMessage={
+              reasonShort && reason.trim().length < 5 ? 'Describe the reason in a few words.' : undefined
+            }
+          >
+            <Textarea value={reason} onChange={(_, d) => setReason(d.value)} maxLength={300} rows={2} />
+          </Field>
+        )}
         <ActionError error={apply.error} />
       </ConfirmDialog>
     </>

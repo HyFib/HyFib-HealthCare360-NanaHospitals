@@ -7,10 +7,19 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// Works out the payer terms of a bill (IPB-06, INS): tariff plan, the patient's valid policy, co-pay, the approved
 /// pre-authorisation that caps the payer share, and which services the payer never pays for. The policy and the
 /// pre-authorisation are the bill's payer's own: a stay or visit that moved to another payer keeps the earlier payer's
-/// approval on record, but it neither caps nor names the new payer's share, and a claim never carries it.
+/// approval on record, but it neither caps nor names the new payer's share, and a claim never carries it. Among the
+/// payer's approvals the one under the stay's own policy comes first; one under another policy of the patient with the
+/// same payer (a renewal, a second policy) still applies, under its own policy, as an insurer pays nothing without one.
 /// </summary>
 public sealed class PayerCoverageService(HospitalDbContext db, TariffService tariffs, TimeProvider time)
 {
+    /// <summary>
+    /// The policy of the approval that applies to the stay when it is not the stay's own (the stay names another policy of
+    /// the same payer that has no approval): the running bill says so, so the desk can link the stay to it. Null otherwise.
+    /// </summary>
+    public static Guid? OtherPolicyPreAuth(Guid? stayPolicyId, BillPayerTerms terms) =>
+        terms.PreAuthorizationId is not null && stayPolicyId is { } own && terms.PolicyId is { } applied && applied != own ? applied : null;
+
     public Task<BillPayerTerms> ForVisitAsync(Visit visit, CancellationToken ct) =>
         BuildAsync(visit.PayerType, visit.PayerId, null, null, visit.PatientId, null, visit.Id, visit.FacilityId, ct);
 
@@ -45,27 +54,41 @@ public sealed class PayerCoverageService(HospitalDbContext db, TariffService tar
         var today = BillingTime.Today(time);
         var defaultCoPay = await db.Set<Payer>().Where(p => p.Id == payerId).Select(p => (decimal?)p.DefaultCoPayPercent).FirstOrDefaultAsync(ct);
 
-        // The stay's own policy when it is the patient's with this payer; otherwise (none chosen, or one of a payer the stay
-        // has since left) the patient's policy with the payer valid today.
-        var policy = (policyId is { } id
-                ? await db.Set<PatientPolicy>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.PatientId == patientId && p.PayerId == payerId, ct)
+        // This payer's approvals for the stay or visit, newest first: an approval the stay's earlier insurer gave stays on
+        // record, but it is not this payer's, so it neither caps its share nor goes on its bill or claim.
+        var preAuths = admissionId is null && visitId is null
+            ? new List<PreAuthorization>()
+            : await db.Set<PreAuthorization>().AsNoTracking().Include(p => p.Enhancements)
+                .Where(p => (admissionId != null && p.AdmissionId == admissionId) || (visitId != null && p.VisitId == visitId))
+                .Where(p => p.PayerId == payerId)
+                .Where(p => p.Status == PreAuthStatus.Approved || p.Status == PreAuthStatus.PartiallyApproved)
+                .OrderByDescending(p => p.ApprovedAt)
+                .ToListAsync(ct);
+
+        // The stay's own policy when it is the patient's with this payer; else (none named, or one of a payer the stay has
+        // since left) the policy of this payer's newest approval for the stay; else the patient's policy with the payer
+        // valid today.
+        var stayPolicy = policyId is { } id
+            ? await db.Set<PatientPolicy>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.PatientId == patientId && p.PayerId == payerId, ct)
+            : null;
+        var approvedPolicyId = stayPolicy is null ? preAuths.FirstOrDefault()?.PolicyId : null;
+        var policy = stayPolicy
+            ?? (approvedPolicyId is { } approvedUnder
+                ? await db.Set<PatientPolicy>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == approvedUnder && p.PatientId == patientId, ct)
                 : null)
             ?? await db.Set<PatientPolicy>().AsNoTracking()
                 .Where(p => p.PatientId == patientId && p.PayerId == payerId && p.IsActive && p.ValidFrom <= today && p.ValidTo >= today)
                 .OrderByDescending(p => p.ValidTo)
                 .FirstOrDefaultAsync(ct);
 
-        // Only this payer's approval caps its share, and only the one under the bill's policy when it has one: an approval
-        // the stay's earlier insurer gave stays on record, but it is not this payer's.
-        var policyOfBill = policy?.Id;
-        var preAuth = admissionId is null && visitId is null
-            ? null
-            : await db.Set<PreAuthorization>().AsNoTracking().Include(p => p.Enhancements)
-                .Where(p => (admissionId != null && p.AdmissionId == admissionId) || (visitId != null && p.VisitId == visitId))
-                .Where(p => p.PayerId == payerId && (policyOfBill == null || p.PolicyId == policyOfBill))
-                .Where(p => p.Status == PreAuthStatus.Approved || p.Status == PreAuthStatus.PartiallyApproved)
-                .OrderByDescending(p => p.ApprovedAt)
-                .FirstOrDefaultAsync(ct);
+        // The approval under the bill's policy; failing one, this payer's newest under another policy of the patient (two
+        // policies with one insurer, or a policy renewed during the stay): it is applied, under its own policy, which the bill
+        // and a claim then name, and the running bill says so (OtherPolicyPreAuth).
+        var preAuth = preAuths.FirstOrDefault(p => p.PolicyId == policy?.Id) ?? preAuths.FirstOrDefault();
+        if (preAuth is not null && policy?.Id != preAuth.PolicyId)
+        {
+            policy = await db.Set<PatientPolicy>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == preAuth.PolicyId && p.PatientId == patientId, ct) ?? policy;
+        }
 
         return terms with
         {

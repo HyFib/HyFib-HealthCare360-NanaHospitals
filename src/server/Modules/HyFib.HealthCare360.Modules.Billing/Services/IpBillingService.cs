@@ -299,7 +299,8 @@ public sealed class IpBillingService(
             EstimatedAmount: account.EstimatedAmount,
             Package: package?.Status,
             Insurance: terms.HasPayer
-                ? new InsuranceEstimate(terms.PayerId, payerName, terms.CoverageLimit, terms.CoPayPercent, estimate.PayerAmount, estimate.PatientAmount)
+                ? new InsuranceEstimate(terms.PayerId, payerName, terms.CoverageLimit, terms.CoPayPercent, estimate.PayerAmount, estimate.PatientAmount,
+                    await OtherPolicyNoteAsync(account, terms, ct))
                 : null,
             ReturnsNet: all.Where(c => c.IsCredit).Sum(c => c.NetAmount),
             FreeTreatmentReason: free);
@@ -339,6 +340,35 @@ public sealed class IpBillingService(
             position.PatientDue, position.DepositBalance, position.ApprovalCoversDues, position.BilledOnInterimBills,
             position.ReturnsToCreditCount, position.ReturnsToCreditAmount, finalBillId, position.DischargeApprovedDues);
     }
+
+    /// <summary>
+    /// When the approval that caps the payer's share is under another policy of the patient with the payer than the stay's
+    /// own (a renewal, a second policy), what the running bill says of it; null otherwise.
+    /// </summary>
+    private async Task<string?> OtherPolicyNoteAsync(IpAccount account, BillPayerTerms terms, CancellationToken ct)
+    {
+        if (PayerCoverageService.OtherPolicyPreAuth(account.PolicyId, terms) is not { } applied)
+        {
+            return null;
+        }
+
+        var numbers = await db.Set<PatientPolicy>().AsNoTracking().Where(p => p.Id == applied || p.Id == account.PolicyId)
+            .ToDictionaryAsync(p => p.Id, p => p.PolicyNumberMasked, ct);
+        return $"The payer's approval is under policy {numbers.GetValueOrDefault(applied)}, not the stay's policy {numbers.GetValueOrDefault(account.PolicyId!.Value)}: " +
+               "the final bill and its claim name that policy. Change the stay's policy if it is wrong.";
+    }
+
+    /// <summary>
+    /// Whether the stay has a finalized interim bill: the package would bill on the final bill the services it covers, those
+    /// the interim bill billed already among them.
+    /// </summary>
+    private Task<bool> InterimBilledAsync(Guid admissionId, CancellationToken ct) =>
+        db.Set<Bill>().AnyAsync(b => b.AdmissionId == admissionId && !b.IsFinalBill && b.Status != BillStatus.Draft
+                                     && b.Status != BillStatus.Cancelled && b.Status != BillStatus.Refunded, ct);
+
+    private static Error InterimBilled(IpAccount account) =>
+        Error.Rule("billing.interim_billed",
+            $"Admission {account.AdmissionNumber} has a finalized interim bill: a package would bill its services again on the final bill. Cancel the interim bill first, or bill the stay without a package.");
 
     // ------------------------------------------------------------------ commands
 
@@ -492,7 +522,18 @@ public sealed class IpBillingService(
                 return Error.Rule("billing.final_bill_finalized", $"Admission {account.AdmissionNumber}'s final bill is finalized: a package can no longer price it.");
             }
 
-            var asked = await packageChoices.AskForStayAsync(account, chosen, null, ct);
+            if (await InterimBilledAsync(account.AdmissionId, ct))
+            {
+                return InterimBilled(account);
+            }
+
+            // A package is a concession: the approver reads why it is asked for.
+            if (request.Reason?.Trim() is not { Length: >= 5 })
+            {
+                return Error.Rule("billing.package_reason", "Say why the package is asked for, in a few words (at least 5 characters): the approver reads it.");
+            }
+
+            var asked = await packageChoices.AskForStayAsync(account, chosen, request.Reason?.Trim(), ct);
             return asked.IsSuccess ? asked.Value : asked.Error!;
         }
 
@@ -533,6 +574,11 @@ public sealed class IpBillingService(
         if (await HasFinalizedFinalBillAsync(account.AdmissionId, ct))
         {
             return Error.Rule("billing.final_bill_finalized", $"Admission {account.AdmissionNumber}'s final bill was finalized after this was asked for, so nothing was set.");
+        }
+
+        if (await InterimBilledAsync(account.AdmissionId, ct))
+        {
+            return Error.Rule("billing.interim_billed", InterimBilled(account).Message + " Nothing was set.");
         }
 
         var package = await StayPackageAsync(account, asked.PackageId, ct);
@@ -635,6 +681,13 @@ public sealed class IpBillingService(
         if (account.PackageId is not null)
         {
             return Error.Rule("billing.interim_package", "Package admissions are settled on the final bill.");
+        }
+
+        // Nor while a package waits for approval: approved, it bills the services it covers on the final bill.
+        if (await packageChoices.WaitingAsync(PackageChoiceApprovals.StayKind, nameof(IpAccount), account.Id, ct))
+        {
+            return Error.Rule("billing.package_pending",
+                "A package for this stay is waiting for approval, and a package stay is billed on its final bill. Wait for its decision, or withdraw it, before raising an interim bill.");
         }
 
         var terms = await coverage.ForAccountAsync(account, ct);
@@ -862,86 +915,49 @@ public sealed class IpBillingService(
     }
 
     /// <summary>
-    /// The stay's charges changed in the unit of work being saved while management's approval to discharge it with dues
-    /// stands (<see cref="StayChargesChanged"/>): the approval is checked against what the stay owes as this save leaves it,
-    /// what the database holds with the charges and bills the unit of work adds or changes, whatever their order. Dues above
-    /// those it was approved for withdraw it, audited and told to the billing desk; a charge reversed and charged again for
-    /// less, or for the same, leaves it. Runs inside the save, which it joins.
+    /// The stay's charges changed while management's approval to discharge it with dues stood (<see cref="StayChargesChanged"/>),
+    /// and that unit of work has committed: the approval is checked against what the stay owes now, as the clearance counts
+    /// it (<see cref="AdmissionBillingPosition.Outstanding"/>, the one measure the approval's amount and the clearance use too).
+    /// More than it was given for withdraws it, audited, and then the IP desk is told; a charge reversed and charged again for
+    /// less, or a final bill drafted with the stay's package, leaves it. Runs after the commit (the outbox), in a unit of work
+    /// of its own; an approval made or withdrawn meanwhile is judged as it is then.
     /// </summary>
-    internal async Task RecheckDischargeApprovalAsync(StayChargesChanged changed, CancellationToken ct)
+    internal async Task RecheckDischargeApprovalAsync(Guid accountId, CancellationToken ct)
     {
-        var account = db.Set<IpAccount>().Local.FirstOrDefault(a => a.Id == changed.AccountId)
-            ?? await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(a => a.Id == changed.AccountId, ct);
-        if (account is not { DischargeWithDuesApproved: true, IsActive: true })
+        var account = await db.Set<IpAccount>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(a => a.Id == accountId, ct);
+        if (account is not { DischargeWithDuesApproved: true, IsActive: true, DischargeApprovedDues: { } covered })
         {
             return;
         }
 
-        var before = DischargeClearanceRules.Evaluate(await BillingStatusProvider.PositionAsync(db, account.AdmissionId, ct)).Outstanding;
-        var now = Money.Round(before + DuesChangeInThisSave(account.AdmissionId));
-        var covered = account.DischargeApprovedDues ?? before;
+        var dues = DischargeClearanceRules.Evaluate(await BillingStatusProvider.PositionAsync(db, account.AdmissionId, ct)).Outstanding;
         var approval = new { account.DischargeApprovedBy, account.DischargeApprovalReason, account.DischargeApprovedAt, covered };
-        if (!account.RecheckDischargeWithDues(now, before))
+        if (!account.RecheckDischargeWithDues(dues))
         {
             return;
         }
 
         audit.Add(new AuditEntry(AuditCategories.Data, "billing.discharge_with_dues.withdrawn",
-            $"Discharge with dues approval withdrawn: admission {account.AdmissionNumber} owes ₹{Money.FormatInr(now)}, more than the ₹{Money.FormatInr(covered)} it was approved for")
+            $"Discharge with dues approval withdrawn: admission {account.AdmissionNumber} owes ₹{Money.FormatInr(dues)}, more than the ₹{Money.FormatInr(covered)} it was approved for")
         {
             PatientId = account.PatientId,
             EntityType = nameof(IpAccount),
             EntityId = account.Id.ToString(),
             Severity = AuditSeverity.Warning,
-            Details = new { approval, dues = now },
+            Details = new { approval, dues },
         });
+        await db.SaveChangesAsync(ct);
+
+        // Told once the withdrawal has committed.
         await notifications.NotifyPermissionHoldersAsync(
             BillingPermissions.IpManage,
             account.FacilityId,
             "Discharge with dues approval withdrawn",
-            $"The charges of admission {account.AdmissionNumber} changed after management approved discharging it with dues: it owes ₹{Money.FormatInr(now)}, more than the ₹{Money.FormatInr(covered)} approved. The discharge waits for a new approval.",
+            $"The charges of admission {account.AdmissionNumber} changed after management approved discharging it with dues: it owes ₹{Money.FormatInr(dues)}, more than the ₹{Money.FormatInr(covered)} approved. The discharge waits for a new approval.",
             $"/billing/ip-accounts/{account.Id}",
             "billing",
             "warning",
             ct);
-    }
-
-    /// <summary>
-    /// How much the unit of work being saved changes what the stay owes as the discharge clearance counts it
-    /// (<see cref="DischargeClearanceRules.Evaluate"/>): its services not on a finalized bill, by their net amounts, and the
-    /// patient's due on its bills, for the charges and bills it adds or changes.
-    /// </summary>
-    private decimal DuesChangeInThisSave(Guid admissionId)
-    {
-        var change = 0m;
-        foreach (var entry in db.ChangeTracker.Entries<Charge>().Where(e => e.Entity.AdmissionId == admissionId))
-        {
-            change += Change(
-                entry.State,
-                entry.Entity.Status == ChargeStatus.Unbilled ? entry.Entity.NetAmount : 0m,
-                () => entry.Property(c => c.Status).OriginalValue == ChargeStatus.Unbilled ? entry.Property(c => c.NetAmount).OriginalValue : 0m);
-        }
-
-        foreach (var entry in db.ChangeTracker.Entries<Bill>().Where(e => e.Entity.AdmissionId == admissionId))
-        {
-            change += Change(
-                entry.State,
-                Owed(entry.Entity.Status) ? entry.Entity.DueAmount : 0m,
-                () => Owed(entry.Property(b => b.Status).OriginalValue) ? entry.Property(b => b.DueAmount).OriginalValue : 0m);
-        }
-
-        return change;
-
-        // As BillingStatusProvider.PositionAsync counts the due on a stay's bills.
-        static bool Owed(BillStatus status) => status is not (BillStatus.Draft or BillStatus.Cancelled or BillStatus.Refunded);
-
-        static decimal Change(EntityState state, decimal now, Func<decimal> was) => state switch
-        {
-            EntityState.Added => now,
-            EntityState.Modified => now - was(),
-            EntityState.Deleted => -was(),
-            _ => 0m,
-        };
     }
 
     // ------------------------------------------------------------------ helpers

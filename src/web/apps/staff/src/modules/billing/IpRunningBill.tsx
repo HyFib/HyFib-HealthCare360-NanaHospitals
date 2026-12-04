@@ -109,6 +109,7 @@ export function IpRunningBill({ account }: { account: IpAccountDetail }) {
           insurer share {formatInr(bill.insurance.payerShare)}, patient share {formatInr(bill.insurance.patientShare)}
         </Caption1>
       )}
+      {bill.insurance?.note && <Caption1 className={styles.muted}>{bill.insurance.note}</Caption1>}
 
       <Section flush>
         <div className={styles.tabs} style={{ padding: '0 8px' }}>

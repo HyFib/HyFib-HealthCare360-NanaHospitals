@@ -1042,8 +1042,12 @@ export const billingApi = {
    * concession and waits for someone who may approve discounts (`billing.bill_package`): the request comes back (202), and
    * the draft is unchanged until it is approved.
    */
-  setPackage: (billId: string, packageId: string | null, version: number) =>
-    api.put<BillDetail | ApprovalRequestDto>(`/api/v1/billing/bills/${billId}/package`, { packageId, version }),
+  setPackage: (billId: string, packageId: string | null, version: number, reason?: string) =>
+    api.put<BillDetail | ApprovalRequestDto>(`/api/v1/billing/bills/${billId}/package`, {
+      packageId,
+      version,
+      ...(reason ? { reason } : {}),
+    }),
   refresh: (billId: string, version: number) =>
     api.post<BillDetail>(`/api/v1/billing/bills/${billId}/refresh`, { version }),
   applyDiscount: (billId: string, request: ApplyDiscountRequest) =>

@@ -43,7 +43,7 @@ internal static class StayAndPackageApprovals
     {
         var account = await billing.GetAsync<IpAccountDetail>($"{Accounts}/{accountId}");
         var path = $"{Accounts}/{accountId}/package";
-        using var response = await billing.SendRawAsync(HttpMethod.Put, path, new AssignPackageRequest(packageId, account.Version));
+        using var response = await billing.SendRawAsync(HttpMethod.Put, path, new AssignPackageRequest(packageId, account.Version, packageId is null ? null : "Fixed-price package agreed with the family"));
         if (packageId is not null && account.PackageId != packageId)
         {
             // A package chosen is asked for (202, with the request), and the account names it waiting.
@@ -79,7 +79,7 @@ internal static class StayAndPackageApprovals
     public static async Task<BillDetail> SetBillPackageAsync(this HospitalServer server, ApiClient billing, BillDetail draft, Guid? packageId)
     {
         var path = $"/api/v1/billing/bills/{draft.Id}/package";
-        using (var response = await billing.SendRawAsync(HttpMethod.Put, path, new SetBillPackageRequest(packageId, draft.Version)))
+        using (var response = await billing.SendRawAsync(HttpMethod.Put, path, new SetBillPackageRequest(packageId, draft.Version, packageId is null ? null : "Fixed-price package agreed with the patient")))
         {
             if (response.StatusCode == HttpStatusCode.Accepted)
             {

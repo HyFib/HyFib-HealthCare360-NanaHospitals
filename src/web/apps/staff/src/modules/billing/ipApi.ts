@@ -174,6 +174,8 @@ export interface InsuranceEstimate {
   coPayPercent: number;
   payerShare: number;
   patientShare: number;
+  /** The approval applies under another policy of the patient with the payer than the stay's (a renewal, a second policy). */
+  note?: string | null;
 }
 
 export interface RunningBill {
@@ -290,8 +292,12 @@ export const ipApi = {
    * Takes the stay's package off at once (`null`, nothing comes back); a package chosen is a concession and waits for someone
    * who may approve discounts (`billing.ip_package`), the stay unchanged until then: the request comes back (202).
    */
-  assignPackage: (id: string, packageId: string | null, version: number) =>
-    api.put<ApprovalRequestDto | undefined>(`/api/v1/billing/ip-accounts/${id}/package`, { packageId, version }),
+  assignPackage: (id: string, packageId: string | null, version: number, reason?: string) =>
+    api.put<ApprovalRequestDto | undefined>(`/api/v1/billing/ip-accounts/${id}/package`, {
+      packageId,
+      version,
+      ...(reason ? { reason } : {}),
+    }),
   createInterimBill: (id: string, upTo: string | null) =>
     api.post<BillDetail>(`/api/v1/billing/ip-accounts/${id}/interim-bills`, { upTo }),
   prepareFinalBill: (id: string) => api.post<BillDetail>(`/api/v1/billing/ip-accounts/${id}/final-bill`),

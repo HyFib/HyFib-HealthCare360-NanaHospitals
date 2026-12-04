@@ -190,7 +190,8 @@ describe("a stay's payer kind and package, waiting for approval", SCREEN_TESTS, 
     const user = userEvent.setup();
     openScreen(`/billing/ip/${accountId}?tab=payer`);
 
-    await user.click(await screen.findByRole('button', { name: 'Change payer or estimate' }, SLOW));
+    // The file's first test loads the whole in-patient account screen cold, which takes this machine past SLOW.
+    await user.click(await screen.findByRole('button', { name: 'Change payer or estimate' }, { timeout: 120_000 }));
     const dialog = await screen.findByRole('dialog', { name: 'Payer and estimate' });
     expect(within(dialog).queryByRole('textbox', { name: /Reason for another payer/ })).not.toBeInTheDocument();
 
@@ -235,11 +236,12 @@ describe("a stay's payer kind and package, waiting for approval", SCREEN_TESTS, 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Choose a package' }, SLOW), herniaPackage);
     const dialog = await screen.findByRole('alertdialog', { name: 'Bill the stay at Hernia repair?' });
     expect(dialog).toHaveTextContent('someone who may approve discounts decides it');
+    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Fixed-price hernia repair agreed.');
     await user.click(within(dialog).getByRole('button', { name: 'Ask for approval' }));
 
     expect((await screen.findAllByText('Asked for approval', {}, SLOW)).length).toBeGreaterThan(0);
     const put = server.requests.find((request) => request.method === 'PUT');
-    expect(put?.body).toEqual({ packageId: herniaPackage, version: 11 });
+    expect(put?.body).toEqual({ packageId: herniaPackage, version: 11, reason: 'Fixed-price hernia repair agreed.' });
 
     // The request waits, named with the package and its price, and who asked; the stay still has no package.
     await waitFor(

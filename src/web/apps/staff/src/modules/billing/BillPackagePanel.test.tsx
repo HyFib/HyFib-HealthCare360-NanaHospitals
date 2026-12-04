@@ -133,6 +133,11 @@ describe('BillPackagePanel', () => {
     expect(dialog).toHaveTextContent(
       'someone who may approve discounts decides it, and the bill is charged in full until then',
     );
+    // The approver reads why: without a reason nothing is asked.
+    await user.click(within(dialog).getByRole('button', { name: 'Ask for approval' }));
+    expect(within(dialog).getByText('Describe the reason in a few words.')).toBeInTheDocument();
+    expect(billingApi.setPackage).not.toHaveBeenCalled();
+    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Day-care cataract, agreed at OPD.');
     await user.click(within(dialog).getByRole('button', { name: 'Ask for approval' }));
 
     await waitFor(() =>
@@ -141,7 +146,7 @@ describe('BillPackagePanel', () => {
         `${asked.summary}. Someone who may approve discounts decides it; until then the bill is charged in full.`,
       ),
     );
-    expect(billingApi.setPackage).toHaveBeenCalledWith('bill-1', 'cataract', 7);
+    expect(billingApi.setPackage).toHaveBeenCalledWith('bill-1', 'cataract', 7, 'Day-care cataract, agreed at OPD.');
     expect(onChanged).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });

@@ -174,6 +174,8 @@ public sealed class TheatreStayTests(HospitalServer server)
         // dues as they are now.
         await BackFromRecoveryAsync(nurse, booking.Id);
         (await WhereOnTheBoardAsync(nurse, admission.Id)).ShouldNotContain("recovery");
+        var stayAccount = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/by-admission/{admission.Id}");
+        await DischargeApprovalRechecks.SettledAsync(server, stayAccount.Id);
         (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/by-admission/{admission.Id}")).DischargeWithDuesApproved.ShouldBeFalse();
         await ApproveDuesAsync(billing, admission.Id);
         var discharged = await nurse.PostAsync<DischargeResult>($"/api/v1/inpatient/admissions/{admission.Id}/discharge/complete",

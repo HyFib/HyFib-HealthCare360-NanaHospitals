@@ -89,6 +89,7 @@ public sealed class StayChargeTests(HospitalServer server)
         // Another session is charged since: the dues grew past what was approved, so the approval is withdrawn and the
         // discharge waits for a new one.
         await stay.ChargeAsync(billing, service.Id);
+        await DischargeApprovalRechecks.SettledAsync(server, account.Id);
         var after = await billing.GetAsync<IpAccountDetail>($"{Accounts}/{account.Id}");
         (after.DischargeWithDuesApproved, after.DischargeApprovalReason).ShouldBe((false, (string?)null));
         var clearance = await billing.GetAsync<ClearanceDto>($"{Accounts}/{account.Id}/clearance");
@@ -117,6 +118,7 @@ public sealed class StayChargeTests(HospitalServer server)
         // The day moved to a cheaper bed: its revision is charged before the day's charge is reversed, in one save.
         var cheaper = $"{stay.AdmissionId}:dues-test:2";
         await PostDaysAsync(stay, day.Id, chargeFirst: true, reversed: first, (cheaper, 2_200m));
+        await DischargeApprovalRechecks.SettledAsync(server, account.Id);
         (await billing.GetAsync<IpAccountDetail>($"{Accounts}/{account.Id}")).DischargeWithDuesApproved.ShouldBeTrue();
         var kept = await billing.GetAsync<ClearanceDto>($"{Accounts}/{account.Id}/clearance");
         (kept.Cleared, kept.DischargeWithDuesApproved, kept.Outstanding).ShouldBe((true, true, approved - 800m));
@@ -125,6 +127,7 @@ public sealed class StayChargeTests(HospitalServer server)
         // Moved again, to a dearer bed than the one approved: reversed first, then charged at ₹3,100. The stay owes ₹100 more
         // than was approved, so the approval is withdrawn and the discharge waits for a new one.
         await PostDaysAsync(stay, day.Id, chargeFirst: false, reversed: cheaper, ($"{stay.AdmissionId}:dues-test:3", 3_100m));
+        await DischargeApprovalRechecks.SettledAsync(server, account.Id);
         var withdrawn = await billing.GetAsync<ClearanceDto>($"{Accounts}/{account.Id}/clearance");
         (withdrawn.Cleared, withdrawn.DischargeWithDuesApproved, withdrawn.Outstanding).ShouldBe((false, false, approved + 100m));
         (await WithdrawalsAsync(account.Id)).ShouldBe(1);
@@ -167,6 +170,31 @@ public sealed class StayChargeTests(HospitalServer server)
         original.GrossAmount.ShouldBe(3_000m);
         (credit.ReturnOfChargeId, credit.UnitPrice, credit.GrossAmount, credit.DiscountPercent, credit.TaxRate)
             .ShouldBe(((Guid?)original.Id, original.UnitPrice, -original.GrossAmount, original.DiscountPercent, original.TaxRate));
+    }
+
+    /// <summary>
+    /// The ordinary case: the stay stays on its plan, and a day billed on a finalized interim bill is credited naming it. The
+    /// credit gives back the day at the price it was charged, as the plan prices it still.
+    /// </summary>
+    [Fact]
+    public async Task A_credit_naming_a_charged_day_on_the_same_plan_gives_back_its_price()
+    {
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        await using var stay = await BillingStay.AdmitAsync(server);
+        var day = await BillingStay.ServiceAsync(server, "Room day (same-plan credit test)", 2_500m);
+        var charged = $"{stay.AdmissionId}:same-plan-credit:1";
+        await PostAsync(DayRequest(stay, day.Id, charged, 1m, returnOf: null));
+        var account = await stay.AccountAsync(billing);
+        var draft = await billing.PostAsync<BillDetail>($"{Accounts}/{account.Id}/interim-bills", new CreateInterimBillRequest(null));
+        await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
+
+        var credited = $"{charged}:credit";
+        await PostAsync(DayRequest(stay, day.Id, credited, -1m, returnOf: charged));
+        var original = await ChargeOfAsync(charged);
+        var credit = await ChargeOfAsync(credited);
+        original.UnitPrice.ShouldBe(2_500m);
+        (credit.ReturnOfChargeId, credit.UnitPrice, credit.GrossAmount, credit.NetAmount)
+            .ShouldBe(((Guid?)original.Id, 2_500m, -2_500m, -original.NetAmount));
     }
 
     private static ChargeRequest DayRequest(BillingStay stay, Guid serviceItemId, string reference, decimal quantity, string? returnOf) => new()

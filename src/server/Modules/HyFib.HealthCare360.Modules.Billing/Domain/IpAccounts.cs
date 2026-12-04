@@ -210,8 +210,8 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
     /// <summary>
     /// The stay's charges change in this unit of work (a service charged, cancelled, returned or priced again) while
     /// management's approval to discharge it with dues stands and the patient is admitted: the approval is checked against
-    /// the dues once the whole unit of work is known, when it is saved (<see cref="StayChargesChanged"/>), so a charge
-    /// reversed and charged again for less, in either order, leaves it. Raised once a unit of work.
+    /// the dues once the unit of work has committed (<see cref="StayChargesChanged"/>), as the clearance counts them then, so
+    /// a charge reversed and charged again for less, in either order, leaves it. Raised once a unit of work.
     /// </summary>
     public void ChargesChanged()
     {
@@ -222,14 +222,14 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>
-    /// Checks management's approval to discharge with dues against what the stay owes now (<paramref name="duesNow"/>): it
-    /// covers the dues it was given for (<see cref="DischargeApprovedDues"/>), and is withdrawn once they are exceeded, as a
-    /// revoked discharge withdraws it, so the discharge waits for a new approval given for the dues as they are then. An
-    /// approval recorded before its amount was kept covers what was owed before this change (<paramref name="duesBefore"/>).
-    /// Only while the patient is admitted: after, the approval has served its purpose. True when it was withdrawn.
+    /// Checks management's approval to discharge with dues against what the stay owes now (<paramref name="duesNow"/>, as the
+    /// clearance counts it): it covers the dues it was given for (<see cref="DischargeApprovedDues"/>), and is withdrawn once
+    /// they are exceeded, as a revoked discharge withdraws it, so the discharge waits for a new approval given for the dues as
+    /// they are then. An approval recorded before its amount was kept covers any, as it did. Only while the patient is
+    /// admitted: after, the approval has served its purpose. True when it was withdrawn.
     /// </summary>
-    public bool RecheckDischargeWithDues(decimal duesNow, decimal duesBefore) =>
-        DischargeWithDuesApproved && IsActive && duesNow > (DischargeApprovedDues ?? duesBefore) && WithdrawDischargeWithDues();
+    public bool RecheckDischargeWithDues(decimal duesNow) =>
+        DischargeWithDuesApproved && IsActive && DischargeApprovedDues is { } covered && duesNow > covered && WithdrawDischargeWithDues();
 
     private bool WithdrawDischargeWithDues()
     {
@@ -319,12 +319,13 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
 }
 
 /// <summary>
-/// The charges of a stay whose discharge with dues management approved changed in this unit of work: billing checks the
-/// approval against the stay's dues as the save leaves them (<see cref="IpAccount.RecheckDischargeWithDues"/>).
+/// The charges of a stay whose discharge with dues management approved changed in this unit of work: once it has committed,
+/// billing checks the approval against the stay's dues as the clearance counts them (<see cref="IpAccount.RecheckDischargeWithDues"/>).
 /// </summary>
 public sealed record StayChargesChanged(Guid AccountId) : DomainEvent;
 
 /// <summary>Billing position of one admission, as needed for discharge clearance.</summary>
+/// <param name="UnbilledAmount">What the services not on a finalized bill come to, each at its own net amount.</param>
 /// <param name="ReturnsToCreditCount">
 /// Returns that came back after a final bill a payer or a package shared: they are credited on it, not billed, so they
 /// are not among the unbilled services and hold nothing up.
@@ -334,6 +335,12 @@ public sealed record StayChargesChanged(Guid AccountId) : DomainEvent;
 /// The dues management's approval to discharge with dues was given for (<see cref="IpAccount.DischargeApprovedDues"/>), while
 /// the patient is admitted; null when none stands, once the patient has left (the approval has served its purpose), or for one
 /// recorded before the amount was kept.
+/// </param>
+/// <param name="UnbilledOwed">
+/// What the patient will owe for the services not on a finalized bill, as their bills will make the patient owe it: those a
+/// draft bill holds at that draft's patient amount (its package cover and payer share applied), and the others at their own
+/// net amounts, with the stay's package applied to them while no draft final bill has applied it: the services it covers
+/// count as its price, once, never as both. Null where it is not worked out: the services at their own net amounts.
 /// </param>
 public sealed record AdmissionBillingPosition(
     int UnbilledCount,
@@ -345,7 +352,8 @@ public sealed record AdmissionBillingPosition(
     bool DischargeWithDuesApproved,
     int ReturnsToCreditCount = 0,
     decimal ReturnsToCreditAmount = 0m,
-    decimal? DischargeApprovedDues = null)
+    decimal? DischargeApprovedDues = null,
+    decimal? UnbilledOwed = null)
 {
     /// <summary>
     /// Every service is on a finalized bill, and none of them is the final bill: a self-paying stay billed in parts whose
@@ -353,14 +361,18 @@ public sealed record AdmissionBillingPosition(
     /// </summary>
     public bool BilledOnInterimBills => HasAnyCharges && UnbilledCount == 0 && !HasFinalBill;
 
-    /// <summary>What the stay owes as the clearance counts it: its services not on a finalized bill, and the patient's due on its bills.</summary>
-    public decimal Outstanding => Money.Round(UnbilledAmount + PatientDue);
+    /// <summary>
+    /// What the stay owes as the clearance counts it, the one measure of its dues (the approval's amount, its re-check and
+    /// the clearance alike): what the patient will owe for its services not on a finalized bill (<see cref="UnbilledOwed"/>),
+    /// and the patient's due on its bills.
+    /// </summary>
+    public decimal Outstanding => Money.Round((UnbilledOwed ?? UnbilledAmount) + PatientDue);
 
     /// <summary>
     /// Management's approval to discharge with dues stands and covers what the stay owes: no more than the dues it was given
-    /// for. Dues grown past them, by a service charged (which withdraws the approval when it is saved) or by anything else (a
-    /// receipt reversed as not received, a part-paid bill cancelled), are not covered. An approval recorded before its amount
-    /// was kept covers what the stay owes.
+    /// for. Dues grown past them, by a service charged (which withdraws the approval once it has committed) or by anything else
+    /// (a receipt reversed as not received, a part-paid bill cancelled), are not covered. An approval recorded before its
+    /// amount was kept covers what the stay owes.
     /// </summary>
     public bool ApprovalCoversDues => DischargeWithDuesApproved && !(Outstanding > DischargeApprovedDues);
 }

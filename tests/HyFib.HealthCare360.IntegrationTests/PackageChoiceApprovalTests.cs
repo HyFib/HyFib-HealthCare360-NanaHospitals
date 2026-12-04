@@ -39,7 +39,7 @@ public sealed class PackageChoiceApprovalTests(HospitalServer server)
 
         // Asked for, with what the bill comes to now and at the package; the draft is unchanged.
         ApprovalRequestDto asked;
-        using (var answer = await billing.SendRawAsync(HttpMethod.Put, $"{Bills}/{draft.Id}/package", new SetBillPackageRequest(package.Id, draft.Version)))
+        using (var answer = await billing.SendRawAsync(HttpMethod.Put, $"{Bills}/{draft.Id}/package", new SetBillPackageRequest(package.Id, draft.Version, "Burn dressing course agreed at the clinic")))
         {
             answer.StatusCode.ShouldBe(HttpStatusCode.Accepted, await answer.Content.ReadAsStringAsync(Ct));
             asked = (await answer.Content.ReadFromJsonAsync<ApprovalRequestDto>(ApiClient.Json, Ct)).ShouldNotBeNull();
@@ -85,8 +85,17 @@ public sealed class PackageChoiceApprovalTests(HospitalServer server)
 
         // Asked for (202, with the request): the stay keeps billing each service at its own price until it is approved, its
         // account names the package waiting, and the request says what the stay's services come to now and at the package.
+        // Without a reason (the approver reads it) nothing is asked.
+        using (var unexplained = await billing.SendRawAsync(HttpMethod.Put, $"{Accounts}/{account.Id}/package", new AssignPackageRequest(package.Id, account.Version, "ok")))
+        {
+            unexplained.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await unexplained.Content.ReadAsStringAsync(Ct)).ShouldContain("billing.package_reason");
+        }
+
+        (await billing.GetAsync<IpAccountDetail>($"{Accounts}/{account.Id}")).PendingPackage.ShouldBeNull();
+
         ApprovalRequestDto asked;
-        using (var answer = await billing.SendRawAsync(HttpMethod.Put, $"{Accounts}/{account.Id}/package", new AssignPackageRequest(package.Id, account.Version)))
+        using (var answer = await billing.SendRawAsync(HttpMethod.Put, $"{Accounts}/{account.Id}/package", new AssignPackageRequest(package.Id, account.Version, "Hernia repair at the package price")))
         {
             answer.StatusCode.ShouldBe(HttpStatusCode.Accepted, await answer.Content.ReadAsStringAsync(Ct));
             asked = (await answer.Content.ReadFromJsonAsync<ApprovalRequestDto>(ApiClient.Json, Ct)).ShouldNotBeNull();
