@@ -40,7 +40,10 @@ internal static class QueueEndpoints
             .RequirePermission(PharmacyPermissions.Refills).WithValidation<AuthorizeRefillsRequest>();
     }
 
-    /// <summary>Open prescriptions first-in-first-out; search by UHID, mobile, name or prescription number.</summary>
+    /// <summary>
+    /// Open prescriptions first-in-first-out; search by UHID, mobile, name or prescription number. A restricted (VIP) patient
+    /// the reader may not open is named by the initials (<see cref="PharmacyPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query,
         QueueEntryStatus? status,
@@ -48,6 +51,7 @@ internal static class QueueEndpoints
         bool? includeClosed,
         HospitalDbContext db,
         IFieldProtector protector,
+        PatientAccessGuard guard,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -102,8 +106,10 @@ internal static class QueueEndpoints
 
         var now = time.GetUtcNow();
         var today = time.Today();
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, result.Items.Select(e => (Guid?)e.PatientId), ct);
         return TypedResults.Ok(result.Map(e => new QueueListItem(
-            e.Id, e.PrescriptionNumber, e.PatientId, e.FullName, e.Uhid, e.Gender, e.DateOfBirth is { } dob ? Age.Format(dob, today) : null,
+            e.Id, e.PrescriptionNumber, e.PatientId, PharmacyPrivacy.Name(e.FullName, e.PatientId, hidden), e.Uhid, e.Gender,
+            e.DateOfBirth is { } dob ? Age.Format(dob, today) : null,
             e.Prescriber, e.IsInpatient, e.Status, e.LineCount, e.OpenLines, e.HasControlledDrugs, e.IsRefill, e.SignedAt, e.ReceivedAt,
             (int)Math.Max((now - e.ReceivedAt).TotalMinutes, 0), e.Unacknowledged)));
     }

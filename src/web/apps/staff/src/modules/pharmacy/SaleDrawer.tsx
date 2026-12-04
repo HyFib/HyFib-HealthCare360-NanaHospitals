@@ -70,7 +70,7 @@ import {
   type SaleReturnDto,
 } from './api';
 import { PHARMACY_PERMISSIONS as P, REFUNDS_APPROVE } from './permissions';
-import { refundFor, refundSplit, refundWords } from './pricing';
+import { refundFor, refundSplit, refundWords, returnRoundOff } from './pricing';
 import { printReceipt } from './print';
 import { WaitingForApproval } from './WaitingForApproval';
 
@@ -345,6 +345,12 @@ export function SaleDrawer({ saleId, onClose }: { saleId: string; onClose: () =>
                       render: (r) => (
                         <span>
                           {formatInr(r.refundAmount)}
+                          {(r.roundOff ?? 0) !== 0 && (
+                            <Caption1 block className={styles.muted}>
+                              Round-off {(r.roundOff ?? 0) > 0 ? '+' : '−'}
+                              {formatInr(Math.abs(r.roundOff ?? 0))}
+                            </Caption1>
+                          )}
                           {r.adjustedAgainstDue > 0 && (
                             <Caption1 block className={styles.muted}>
                               {formatInr(r.adjustedAgainstDue)} off the due
@@ -622,8 +628,19 @@ function ReturnDialog({
       return { item, quantity, max, expired, restock, refund, invalid: quantity < 0 || quantity > max };
     })
     .filter((p) => p.quantity !== 0 || lines[p.item.id]);
-  const chosen = planned.filter((p) => p.quantity > 0 && !p.invalid);
-  const totalRefund = toNumber(sum(chosen.map((p) => dec(p.refund))));
+  const asked = planned.filter((p) => p.quantity > 0 && !p.invalid);
+  // Each line at its own share, and the invoice's rounding to the rupee as the return's round-off, as the server works it
+  // out (SalePricing.ReturnRoundOff): a return of everything still out gives back what is left of the invoice.
+  const everything =
+    asked.length > 0 &&
+    items.every((item) =>
+      asked.some((p) => p.item.id === item.id && dec(p.quantity) === dec(item.quantity) - dec(item.returnedQuantity)),
+    );
+  const left = toNumber(dec(sale.paidAmount) - dec(sale.refundedAmount) + dec(sale.dueAmount));
+  const chosen = asked;
+  const own = toNumber(sum(chosen.map((p) => dec(p.refund))));
+  const roundOff = chosen.length > 0 ? returnRoundOff(own, left, everything) : 0;
+  const totalRefund = toNumber(dec(own) + dec(roundOff));
   const againstDue = Math.min(totalRefund, sale.dueAmount);
   const payBack = toNumber(dec(totalRefund) - dec(againstDue));
   // The money goes back the way the sale was paid, as the server will pay it: a card payment to the card, never cash.
@@ -736,6 +753,7 @@ function ReturnDialog({
                 <MessageBarBody>
                   <MessageBarTitle>{waits ? 'Waits for approval' : 'Made at once'}</MessageBarTitle>
                   Refund {formatInr(totalRefund)}
+                  {roundOff !== 0 ? ` (round-off ${roundOff > 0 ? '+' : '−'}${formatInr(Math.abs(roundOff))})` : ''}
                   {againstDue > 0 ? ` · ${formatInr(againstDue)} clears the balance due` : ''}. How it goes back:{' '}
                   {refundWords(paidBack)}.{writesOff ? ' What is not restocked is written off.' : ''}
                   {waits ? ' Nothing is paid back or written off until someone who approves refunds approves it.' : ''}

@@ -34,6 +34,14 @@ public sealed record RegisterParty(
 /// </summary>
 public sealed class ControlledDrugRegisterService(HospitalDbContext db, ICurrentUser currentUser)
 {
+    /// <summary>
+    /// Writes a line for each register item that moved. A line is dated as its stock moved: at its stock-ledger row's time,
+    /// which <c>StockService</c> stamps under the item's lock, as the movements of other modules' lines are dated
+    /// (<see cref="ControlledStockMovedHandler"/>). The register then runs in the order its balances were taken, whoever's
+    /// sale took the lock first: a time taken before the lock, as <paramref name="at"/> may be, would put two sales of one
+    /// drug made at the same moment in the other order, and a correct narcotic count would then differ from the register.
+    /// <paramref name="at"/> dates a line only when its ledger row is not in this unit of work.
+    /// </summary>
     public void Record(
         Guid facilityId,
         IEnumerable<StockMovement> movements,
@@ -44,13 +52,14 @@ public sealed class ControlledDrugRegisterService(HospitalDbContext db, ICurrent
         IReadOnlyDictionary<Guid, ItemSummary> items,
         DateTimeOffset at)
     {
+        var ledger = db.Set<StockLedgerEntry>().Local;
         foreach (var moved in movements.Where(m => m.RequiresRegister))
         {
             var item = items.GetValueOrDefault(moved.ItemId);
             db.Add(new ControlledDrugRegisterEntry
             {
                 FacilityId = facilityId,
-                OccurredAt = at,
+                OccurredAt = ledger.FindEntry(moved.LedgerEntryId)?.Entity.OccurredAt ?? at,
                 StoreId = moved.StoreId,
                 ItemId = moved.ItemId,
                 ItemName = moved.ItemName,

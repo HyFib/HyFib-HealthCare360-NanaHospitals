@@ -47,7 +47,6 @@ import { usePermission } from '@/lib/permissions';
 import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
 import type { BatchStock } from '@/modules/inventory/api';
 import { sumNumbers } from '@/modules/inventory/decimal';
-import { usableQuantity } from '@/modules/inventory/fefo';
 import { formatQty, parseNumber } from '@/modules/inventory/format';
 import { workflowTone } from '@/modules/inventory/labels';
 import { LineTable } from '@/modules/inventory/LineTable';
@@ -67,14 +66,20 @@ import { BatchPick } from '@/modules/pharmacy/BatchPick';
 import { useItemMaster, usePharmacyBatches } from '@/modules/pharmacy/counter';
 import {
   controlledItems,
+  indentLineShelfLifeDays,
   itemsFromErrorData,
-  planBatchIssue,
+  planWardIssue,
+  shortDatedText,
   suggestedQuantity,
-  type BatchIssuePlan,
+  wardUsableQuantity,
+  type ShortDatedBatch,
+  type WardIssuePlan,
 } from '@/modules/pharmacy/dispense';
 import { IP_READERS, PHARMACY_PERMISSIONS as P } from '@/modules/pharmacy/permissions';
 import { ipIssueAmount } from '@/modules/pharmacy/pricing';
 import { printIpIssueSlip } from '@/modules/pharmacy/print';
+import { ShortDatedDialog } from '@/modules/pharmacy/ShortDatedDialog';
+import { locationText, useStayReader, wardDestination, type WardDestination } from '@/modules/pharmacy/stayLocation';
 
 export const Route = createFileRoute('/_app/pharmacy/ward-indents/$indentId')({
   component: WardIndentPage,
@@ -132,12 +137,14 @@ function WardIndentPage() {
 
 interface LinePlan {
   line: WardIndentLineDto;
+  /** How many days a batch issued for the line must last, as the server asks (InpatientPharmacyService.WardShelfLifeDays). */
+  minDays: number;
   quantityText: string;
   quantity: number;
   usable: number | null;
   batches: BatchStock[] | undefined;
   batchId: string | null;
-  plan: BatchIssuePlan | null;
+  plan: WardIssuePlan | null;
   amount: number;
 }
 
@@ -155,6 +162,14 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   const [confirmControlled, setConfirmControlled] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [done, setDone] = useState<IpIssueCreated | null>(null);
+  // Where the medicines go, read from the stay at issue time: the patient may have moved to another bed after the ward
+  // raised the indent (review finding PH-4). The indent's own ward and bed stand in only when the stay cannot be read.
+  const raisedFrom = { wardName: indent.wardName, bedLabel: indent.bedLabel };
+  const readStay = useStayReader(indent.admissionId);
+  const [destination, setDestination] = useState<WardDestination | null>(null);
+  // Batches that do not last to the end of tomorrow go out only with the pharmacist's reason (review finding PH-3).
+  const [askingShortReason, setAskingShortReason] = useState(false);
+  const [sentShort, setSentShort] = useState<{ itemName: string; batch: ShortDatedBatch }[]>([]);
 
   const open = indent.status === 'Pending' || indent.status === 'PartiallyIssued';
   const openLines = indent.lines.filter((l) => l.remainingQuantity > 0);
@@ -165,8 +180,9 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   const previousIssues = (issues.data?.items ?? []).filter((i) => i.wardIndentId === indent.id);
 
   const plans: LinePlan[] = openLines.map((line) => {
+    const minDays = indentLineShelfLifeDays(line);
     const batches = stock.batches.get(line.itemId);
-    const usable = batches ? usableQuantity(batches) : null;
+    const usable = batches ? wardUsableQuantity(batches, minDays, line.remainingQuantity) : null;
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);
     const quantityText = quantities[line.id] ?? String(suggested);
     const quantity = parseNumber(quantityText) ?? 0;
@@ -174,8 +190,8 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
     const unit = master.items.get(line.itemId)?.baseUnit;
     const plan =
       quantity > 0
-        ? planBatchIssue(
-            { quantity, remaining: line.remainingQuantity, batchId, minimumShelfLifeDays: 0 },
+        ? planWardIssue(
+            { quantity, remaining: line.remainingQuantity, batchId, minimumShelfLifeDays: minDays },
             batches,
             unit,
           )
@@ -185,15 +201,18 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
         ipIssueAmount(a.quantity, batches?.find((b) => b.batchId === a.batchId)?.mrp ?? 0),
       ),
     );
-    return { line, quantityText, quantity, usable, batches, batchId, plan, amount };
+    return { line, minDays, quantityText, quantity, usable, batches, batchId, plan, amount };
   });
   const active = plans.filter((p) => p.quantity > 0);
   const problems = active.flatMap((p) => (p.plan?.problems ?? []).map((problem) => `${p.line.itemName}: ${problem}`));
   const pending = active.some((p) => p.plan?.pending);
   const total = sumNumbers(active.map((p) => p.amount));
+  const shortDated = active.flatMap((p) =>
+    (p.plan?.shortDated ?? []).map((batch) => ({ itemName: p.line.itemName, batch })),
+  );
 
   const issue = useMutation({
-    mutationFn: () =>
+    mutationFn: (shortExpiryReason: string | null) =>
       pharmacyApi.issueToWard({
         storeId: storeId!,
         wardIndentId: indent.id,
@@ -213,15 +232,22 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
           })),
         ),
         confirmControlledDrugs: confirmControlled,
+        shortExpiryReason,
       }),
-    onSuccess: (result) => {
+    onSuccess: (result, shortExpiryReason) => {
+      setAskingShortReason(false);
+      setSentShort(shortExpiryReason ? shortDated : []);
       setDone(result);
+      void readStay().then((now) => setDestination(wardDestination(raisedFrom, now)));
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.ward });
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.stock });
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
     },
     onError: (error) => {
-      if (isApiError(error) && (error.code?.startsWith('stock.') || error.isConflict)) {
+      if (
+        isApiError(error) &&
+        (error.code?.startsWith('stock.') || error.code === 'ip_issue.short_expiry' || error.isConflict)
+      ) {
         stock.refetch();
       }
     },
@@ -256,15 +282,23 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
     (controlled.length === 0 || confirmControlled);
   const submit = () => {
     if (ready && !issue.isPending) {
-      issue.mutate();
+      if (shortDated.length > 0) {
+        setAskingShortReason(true);
+      } else {
+        issue.mutate(null);
+      }
     }
   };
   useHotkey('f9', submit, { allowInInputs: true, enabled: ready });
 
+  // The slip names the bed the stay has as it prints, not the one the ward gave when it raised the indent; when the stay
+  // cannot be read it names the indent's, labelled as raised.
   const printSlip = (issueId: string) =>
-    void queryClient
-      .fetchQuery(pharmacyQueries.ipIssue(issueId))
-      .then((detail) => printIpIssueSlip(detail, letterhead, { wardName: indent.wardName, bedLabel: indent.bedLabel }))
+    void Promise.all([queryClient.fetchQuery(pharmacyQueries.ipIssue(issueId)), readStay()])
+      .then(([detail, now]) => {
+        const to = wardDestination(raisedFrom, now);
+        return printIpIssueSlip(detail, letterhead, { ...to.location, asRaised: !to.fromStay });
+      })
       .catch((error: unknown) => notify.error(error, 'The slip did not print'));
 
   // Leaving the screen or closing the window with unsaved changes asks first (SRS UX-08).
@@ -300,7 +334,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
             STAT
           </Badge>
         )}
-        <Caption1>Ward {[indent.wardName, indent.bedLabel].filter(Boolean).join(' / ') || 'not given'}</Caption1>
+        <Caption1>{locationText(raisedFrom) ? `Raised from ${locationText(raisedFrom)}` : 'Ward not given'}</Caption1>
         <Caption1>
           Raised {formatRelative(indent.raisedAt)}
           {indent.raisedBy ? ` by ${indent.raisedBy}` : ''} · {formatDateTime(indent.raisedAt)}
@@ -365,6 +399,12 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
                             <WarningRegular /> {problem}
                           </Caption1>
                         ))}
+                      {p.quantity > 0 && (p.plan?.shortDated.length ?? 0) > 0 && (
+                        <Caption1 block className={styles.problem}>
+                          <WarningRegular /> Nothing in stock lasts to the end of tomorrow:{' '}
+                          {shortDatedText(p.plan!.shortDated)}. It goes out with your reason.
+                        </Caption1>
+                      )}
                     </span>
                   );
                 },
@@ -412,6 +452,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
                       batches={p.batches}
                       allocations={p.plan?.allocation.allocations ?? []}
                       pickedBatchId={p.batchId}
+                      minimumShelfLifeDays={p.minDays}
                       onPick={(batchId) => setBatchIds((prev) => ({ ...prev, [p.line.id]: batchId }))}
                     />
                   ) : (
@@ -508,6 +549,15 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
       )}
 
       {cancelling && <CancelIndent indent={indent} onClose={() => setCancelling(false)} />}
+      {askingShortReason && (
+        <ShortDatedDialog
+          lines={shortDated}
+          busy={issue.isPending}
+          error={issue.error}
+          onSubmit={(reason) => issue.mutate(reason)}
+          onClose={() => setAskingShortReason(false)}
+        />
+      )}
 
       <Dialog open={done !== null} onOpenChange={(_, d) => !d.open && void navigate({ to: '/pharmacy/ward-indents' })}>
         <DialogSurface style={{ maxWidth: 460 }}>
@@ -520,7 +570,38 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
                 <Caption1>Issue {done?.number}</Caption1>
                 <span className={styles.big}>{formatInr(done?.totalAmount)}</span>
                 <Caption1>charged to the IP account</Caption1>
+                {destination?.fromStay && locationText(destination.location) && (
+                  <Text weight="semibold">Send to {locationText(destination.location)}</Text>
+                )}
               </div>
+              {destination && !destination.fromStay && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    {locationText(raisedFrom)
+                      ? `Raised from ${locationText(raisedFrom)}; `
+                      : 'The indent names no ward; '}
+                    the patient&apos;s current bed could not be checked. Check it before sending the medicines.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
+              {sentShort.length > 0 && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>Sent short-dated</MessageBarTitle>
+                    {sentShort.map((s) => `${s.itemName}: ${shortDatedText([s.batch])}`).join('; ')}. Tell the ward to
+                    use it before it expires; the ward slip says so.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
+              {destination?.moved && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>The patient has moved</MessageBarTitle>
+                    Now in {locationText(destination.location)}. The indent was raised from {locationText(raisedFrom)}:
+                    send the medicines to the new bed.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
             </DialogContent>
             <DialogActions fluid>
               <Button icon={<PrintRegular />} onClick={() => done && printSlip(done.id)}>

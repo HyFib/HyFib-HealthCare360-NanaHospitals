@@ -150,8 +150,9 @@ function WardIndentsPage() {
               ),
             },
             {
+              // As the ward gave them when it raised the indent: the indent itself reads the stay's bed now.
               key: 'ward',
-              header: 'Ward / bed',
+              header: 'Ward / bed when raised',
               render: (i) => [i.wardName, i.bedLabel].filter(Boolean).join(' / ') || '—',
             },
             { key: 'items', header: 'Items', width: 70, align: 'end', render: (i) => i.lineCount },

@@ -204,9 +204,15 @@ public sealed class PharmacySale : AuditableEntity, IFacilityScoped
     public bool HandledBy(Guid? userId) =>
         userId is { } user && (SoldByUserId == user || Payments.Any(p => !p.IsRefund && p.Mode != PaymentMode.Credit && p.ReceivedByUserId == user));
 
+    /// <summary>What is left of the invoice to give back: what was paid and not paid back yet, and what is still due.</summary>
+    public decimal ReturnableAmount => PaidAmount - RefundedAmount + DueAmount;
+
     /// <summary>
     /// Works out a return before anything changes: each line's refund, whether it goes back on the shelf (only unexpired
     /// stock is restocked), what is set against the balance due and how the rest is paid back (<see cref="SaleRefunds"/>).
+    /// Each line comes back at its own share, and the invoice's rounding to the rupee is the return's round-off
+    /// (<see cref="SalePricing.ReturnRoundOff"/>): a return of everything still out gives back what is left of it, and no
+    /// return gives back more than is left (<see cref="ReturnableAmount"/>).
     /// </summary>
     public Result<SaleReturnPlan> PlanReturn(IReadOnlyList<ReturnInput> lines, DateOnly today)
     {
@@ -235,9 +241,12 @@ public sealed class PharmacySale : AuditableEntity, IFacilityScoped
             planned.Add(new SaleReturnPlanLine(item, input.Quantity, refund.Value, input.Restock && !expired, expired));
         }
 
-        var total = planned.Sum(l => l.Refund);
+        var everything = planned.Count > 0 && Items.All(i => i.ReturnableQuantity == planned.Where(l => l.Item.Id == i.Id).Sum(l => l.Quantity));
+        var own = planned.Sum(l => l.Refund);
+        var roundOff = SalePricing.ReturnRoundOff(own, ReturnableAmount, everything);
+        var total = own + roundOff;
         var againstDue = Math.Min(total, DueAmount);
-        return new SaleReturnPlan(planned, total, againstDue, SaleRefunds.Plan(Payments, total - againstDue));
+        return new SaleReturnPlan(planned, total, againstDue, SaleRefunds.Plan(Payments, total - againstDue), roundOff);
     }
 
     /// <summary>
@@ -397,18 +406,20 @@ public sealed class PharmacySaleItem : Entity
             ? Error.Rule("return.exceeds_sold", $"{ItemName}: at most {StockErrors.Format(ReturnableQuantity)} can be returned.")
             : SalePricing.RefundFor(NetAmount, Quantity, ReturnedQuantity, RefundedAmount, quantity);
 
-    /// <summary>Returns part of the line and gives the refund due for it.</summary>
-    public Result<decimal> Return(decimal quantity)
+    /// <summary>
+    /// Returns part of the line for <paramref name="refund"/>, the refund its invoice's return worked out for it
+    /// (<see cref="PharmacySale.PlanReturn"/>): the line's own share (<see cref="RefundFor"/>).
+    /// </summary>
+    public Result Return(decimal quantity, decimal refund)
     {
-        var refund = RefundFor(quantity);
-        if (refund.IsFailure)
+        if (quantity <= 0 || quantity > ReturnableQuantity)
         {
-            return refund;
+            return Error.Rule("return.exceeds_sold", $"{ItemName}: at most {StockErrors.Format(ReturnableQuantity)} can be returned.");
         }
 
         ReturnedQuantity += quantity;
-        RefundedAmount += refund.Value;
-        return refund;
+        RefundedAmount += refund;
+        return Result.Success();
     }
 }
 

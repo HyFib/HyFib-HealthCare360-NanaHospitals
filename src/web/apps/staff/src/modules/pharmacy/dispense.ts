@@ -1,9 +1,11 @@
+import { formatDateOnly } from '@hc360/core';
 import { dec, toNumber } from '@/modules/inventory/decimal';
 import {
   allocateFefo,
   allocateFromBatch,
   batchProblem,
   batchProblemText,
+  usableQuantity,
   type AllocationResult,
   type FefoBatch,
 } from '@/modules/inventory/fefo';
@@ -88,6 +90,123 @@ export function evaluateSubstitution(
  */
 export function substitutionWithForm(kind: SubstitutionKind, formRefused: boolean): SubstitutionKind {
   return formRefused && kind === 'none' ? 'substitution' : kind;
+}
+
+/** InpatientPharmacyService.WardMinShelfLifeDays: an issue to the ward lasts at least to the end of tomorrow. */
+export const WARD_MIN_SHELF_LIFE_DAYS = 1;
+
+/** InpatientPharmacyService.WardMaxShelfLifeDays: the most days an issue to the ward asks a batch to last. */
+export const WARD_MAX_SHELF_LIFE_DAYS = 7;
+
+/**
+ * Server shelf-life rule for an issue against the in-patient prescription (InpatientPharmacyService.WardShelfLifeDays):
+ * the days the quantity issued now covers of the line's course, at least to the end of tomorrow and at most a week.
+ */
+export function wardShelfLifeDays(
+  courseDays: number | null | undefined,
+  courseQuantity: number | null | undefined,
+  issuedQuantity: number,
+): number {
+  if (!courseDays || courseDays <= 0 || !courseQuantity || courseQuantity <= 0 || !(issuedQuantity > 0)) {
+    return WARD_MIN_SHELF_LIFE_DAYS;
+  }
+  // Exactly, as the server's decimal does: ceil(issued × days ÷ quantity).
+  const numerator = dec(issuedQuantity) * BigInt(courseDays);
+  const denominator = dec(courseQuantity);
+  const covered = Number((numerator + denominator - 1n) / denominator);
+  return Math.min(Math.max(covered, WARD_MIN_SHELF_LIFE_DAYS), Math.min(courseDays, WARD_MAX_SHELF_LIFE_DAYS));
+}
+
+/** How many days a batch issued for a ward indent's line must last: the doses due now, to the end of tomorrow. */
+export function indentLineShelfLifeDays(line: { minimumShelfLifeDays?: number }): number {
+  return Math.max(line.minimumShelfLifeDays ?? WARD_MIN_SHELF_LIFE_DAYS, WARD_MIN_SHELF_LIFE_DAYS);
+}
+
+/** A batch in an issue to the ward that does not last the days the issue supplies. */
+export interface ShortDatedBatch {
+  batchNumber: string;
+  expiryDate: string | null;
+  quantity: number;
+}
+
+/** "batch C12, expiring 03 Dec 2026 (10)": what goes out short-dated. */
+export function shortDatedText(batches: readonly ShortDatedBatch[]): string {
+  return batches
+    .map(
+      (b) =>
+        `batch ${b.batchNumber}${b.expiryDate ? `, expiring ${formatDateOnly(b.expiryDate)}` : ''} (${formatQty(b.quantity)})`,
+    )
+    .join(', ');
+}
+
+/**
+ * What can go to the ward now for `wanted`: what lasts `minimumShelfLifeDays`, or, when that does not cover it, what is
+ * in date today, which goes out short-dated with a reason (planWardIssue).
+ */
+export function wardUsableQuantity(
+  batches: readonly FefoBatch[],
+  minimumShelfLifeDays: number,
+  wanted: number,
+): number {
+  const lasting = usableQuantity(batches, minimumShelfLifeDays);
+  return lasting >= wanted ? lasting : usableQuantity(batches, 0);
+}
+
+export interface WardIssuePlan extends BatchIssuePlan {
+  /**
+   * Batches that do not last the days the issue supplies, taken because nothing in the store lasts that long: the issue
+   * goes out with them only with the pharmacist's reason (IpIssueRequest.shortExpiryReason). Empty when everything lasts.
+   */
+  shortDated: ShortDatedBatch[];
+}
+
+/**
+ * An issue to the ward, as the server plans it (review finding PH-3): batches that last the days it supplies, earliest
+ * expiry first. When those do not cover the quantity and batches in date today make up the rest, they do, after what
+ * lasts, and are listed as short-dated, to go out with a reason; a batch named that does not last is refused while what
+ * lasts covers the quantity.
+ */
+export function planWardIssue(
+  input: BatchIssueInput,
+  batches: readonly FefoBatch[] | undefined,
+  unit?: string | null,
+): WardIssuePlan {
+  const lasting = planBatchIssue(input, batches, unit);
+  if (lasting.problems.length === 0 || lasting.pending || !batches || input.minimumShelfLifeDays <= 0) {
+    return { ...lasting, shortDated: [] };
+  }
+  const today = planBatchIssue({ ...input, minimumShelfLifeDays: 0 }, batches, unit);
+  if (today.problems.length > 0 || usableQuantity(batches, input.minimumShelfLifeDays) >= input.quantity) {
+    return { ...lasting, shortDated: [] };
+  }
+  const short = (batchId: string) => {
+    const batch = batches.find((b) => b.batchId === batchId);
+    return batch !== undefined && batchProblem(batch, input.minimumShelfLifeDays) === 'short-expiry';
+  };
+  let allocation = today.allocation;
+  if (!input.batchId) {
+    // What lasts first, then the rest from what is in date today, earliest expiry first.
+    const first = allocateFefo(input.quantity, batches, { minimumShelfLifeDays: input.minimumShelfLifeDays });
+    const left = batches.map((b) => {
+      const taken = first.allocations.find((a) => a.batchId === b.batchId)?.quantity ?? 0;
+      return { ...b, available: toNumber(dec(b.available) - dec(taken)) };
+    });
+    const rest = allocateFefo(first.shortfall, left, { minimumShelfLifeDays: 0 });
+    allocation = {
+      allocations: [...first.allocations, ...rest.allocations],
+      requested: input.quantity,
+      allocated: toNumber(dec(first.allocated) + dec(rest.allocated)),
+      shortfall: rest.shortfall,
+    };
+  }
+  return {
+    allocation,
+    problems: today.problems,
+    pending: false,
+    shortDated: allocation.allocations
+      .filter((a) => short(a.batchId))
+      .map((a) => ({ batchNumber: a.batchNumber, expiryDate: a.expiryDate, quantity: a.quantity })),
+  };
 }
 
 export interface BatchIssueInput {

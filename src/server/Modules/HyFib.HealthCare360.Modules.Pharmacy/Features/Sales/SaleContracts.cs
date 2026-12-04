@@ -180,6 +180,10 @@ public sealed record SaleReturnRequest(IReadOnlyList<SaleReturnLine> Lines, stri
 
 public sealed record SaleReturnCreated(Guid Id, string ReturnNumber, decimal RefundAmount, decimal AdjustedAgainstDue, decimal CashRefund);
 
+/// <param name="RoundOff">
+/// The return's rounding: <paramref name="RefundAmount"/> less its lines' own refunds (the invoice's rounding to the rupee,
+/// which the return of the last of it gives back).
+/// </param>
 public sealed record SaleReturnDto(
     Guid Id,
     string ReturnNumber,
@@ -189,7 +193,8 @@ public sealed record SaleReturnDto(
     decimal AdjustedAgainstDue,
     decimal CashRefund,
     PaymentMode RefundMode,
-    IReadOnlyList<SaleReturnItemDto> Items);
+    IReadOnlyList<SaleReturnItemDto> Items,
+    decimal RoundOff = 0m);
 
 public sealed record SaleReturnItemDto(Guid SaleItemId, string ItemName, string BatchNumber, decimal Quantity, decimal RefundAmount, bool Restocked);
 

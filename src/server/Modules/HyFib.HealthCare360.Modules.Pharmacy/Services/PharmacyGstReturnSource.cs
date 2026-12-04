@@ -7,7 +7,8 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// The pharmacy's outward documents for Billing's GST returns: counter sales (B2B to a buyer registered for GST, else to
 /// patients) and their returns, which are credit notes (CGST Act s.34(1)(b)). A medicine with GST is taxable; one sold at
 /// 0% is nil-rated. A return's taxable value and GST are carved out of its refund at the sale line's rate, as the
-/// pharmacy's day book and its e-invoice carve them; a return after the sale's GST could be reduced lowers no GST.
+/// pharmacy's day book and its e-invoice carve them; a return after the sale's GST could be reduced lowers no GST. A return
+/// that gives nothing back (the last paisa of an invoice rounded down) reduces nothing, and is no credit note.
 /// </summary>
 internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturnSource
 {
@@ -31,7 +32,7 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
         }
 
         var returns = await db.Set<PharmacySaleReturn>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(r => r.Items)
-            .Where(r => facilityIds.Contains(r.FacilityId) && r.ReturnedAt >= start && r.ReturnedAt < end)
+            .Where(r => facilityIds.Contains(r.FacilityId) && r.RefundAmount > 0 && r.ReturnedAt >= start && r.ReturnedAt < end)
             .ToListAsync(cancellationToken);
         var saleIds = returns.Select(r => r.SaleId).Distinct().ToList();
         var sold = await db.Set<PharmacySale>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(s => s.Items)

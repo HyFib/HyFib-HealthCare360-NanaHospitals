@@ -98,14 +98,21 @@ internal static class SaleEndpoints
         return TypedResults.Ok(rows);
     }
 
-    /// <summary>The store's batch a tag names: the usable one expiring first, or why none can be handed out.</summary>
+    /// <summary>
+    /// The store's batch a tag names: the usable lot expiring first, or why none can be handed out. One lot (the same
+    /// batch number, expiry and MRP) can be kept in several rows, one per supplier; what it has to sell is every usable
+    /// row of it, as the stock hands a short row on to the others of its lot.
+    /// </summary>
     internal static ScannedBatch Scanned(string batchNumber, IReadOnlyList<BatchStock> batches)
     {
         var named = batches.Where(b => BatchTag.Matches(b.BatchNumber, batchNumber)).ToList();
-        var usable = named.Where(b => b.Available > 0 && !b.IsExpired && !b.IsBlocked).OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue).FirstOrDefault();
+        var sellable = named.Where(b => b.Available > 0 && !b.IsExpired && !b.IsBlocked).ToList();
+        var usable = sellable.OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue).FirstOrDefault();
         if (usable is not null)
         {
-            return new ScannedBatch(usable.BatchNumber, usable.BatchId, usable.ExpiryDate, usable.Mrp, usable.Available, null);
+            var lot = sellable.Where(b => string.Equals(b.BatchNumber, usable.BatchNumber, StringComparison.OrdinalIgnoreCase)
+                                          && b.ExpiryDate == usable.ExpiryDate && b.Mrp == usable.Mrp);
+            return new ScannedBatch(usable.BatchNumber, usable.BatchId, usable.ExpiryDate, usable.Mrp, lot.Sum(b => b.Available), null);
         }
 
         var problem = named.Count == 0 ? $"Batch {batchNumber} is not in this store."
@@ -116,7 +123,10 @@ internal static class SaleEndpoints
         return new ScannedBatch(latest?.BatchNumber ?? batchNumber, null, latest?.ExpiryDate, latest?.Mrp, 0, problem);
     }
 
-    /// <summary>Invoices for a date range (local dates, default today); search by invoice number, customer or UHID.</summary>
+    /// <summary>
+    /// Invoices for a date range (local dates, default today); search by invoice number, customer or UHID. A restricted (VIP)
+    /// patient the reader may not open is named by the initials (<see cref="PharmacyPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query,
         DateOnly? from,
@@ -127,6 +137,7 @@ internal static class SaleEndpoints
         bool? withDues,
         HospitalDbContext db,
         IFieldProtector protector,
+        PatientAccessGuard guard,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -168,7 +179,8 @@ internal static class SaleEndpoints
                 s.Id, s.InvoiceNumber, s.Type, s.SoldAt, s.StoreId, s.PatientId, s.CustomerName, s.PrescriptionNumber, s.NetAmount, s.PaidAmount,
                 s.DueAmount, s.ReturnedAmount, s.Status))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, result.Items.Select(s => s.PatientId), ct);
+        return TypedResults.Ok(result.Map(s => s with { CustomerName = PharmacyPrivacy.OptionalName(s.CustomerName, s.PatientId, hidden) }));
     }
 
     private static async Task<IResult> Get(
@@ -221,14 +233,37 @@ internal static class SaleEndpoints
             sale.EnteredFromPaperAt));
     }
 
-    private static async Task<IResult> Returns(Guid id, HospitalDbContext db, CancellationToken ct)
+    /// <summary>
+    /// The returns of an invoice: what came back and what was refunded, line by line. A registered patient's invoice opens as
+    /// the patient's record does (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>), as the invoice itself does, and the
+    /// read is recorded as access to the record.
+    /// </summary>
+    private static async Task<IResult> Returns(Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
+        var sale = await db.Set<PharmacySale>().AsNoTracking().Where(s => s.Id == id).Select(s => new { s.PatientId, s.InvoiceNumber }).FirstOrDefaultAsync(ct);
+        if (sale is null)
+        {
+            return Error.NotFound(nameof(PharmacySale), id).ToProblem();
+        }
+
+        if (sale.PatientId is { } patientId)
+        {
+            var access = await guard.EnsureCanOpenAsync(patientId, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+
+            await audit.PatientRecordAccessedAsync(patientId, $"Viewed the returns of pharmacy invoice {sale.InvoiceNumber}", ct);
+        }
+
         var returns = await db.Set<PharmacySaleReturn>().AsNoTracking().Include(r => r.Items)
             .Where(r => r.SaleId == id)
             .OrderBy(r => r.ReturnedAt)
             .ToListAsync(ct);
         return TypedResults.Ok(returns.Select(r => new SaleReturnDto(
             r.Id, r.ReturnNumber, r.ReturnedAt, r.Reason, r.RefundAmount, r.AdjustedAgainstDue, r.CashRefund, r.RefundMode,
-            r.Items.Select(i => new SaleReturnItemDto(i.SaleItemId, i.ItemName, i.BatchNumber, i.Quantity, i.RefundAmount, i.Restocked)).ToList())).ToList());
+            r.Items.Select(i => new SaleReturnItemDto(i.SaleItemId, i.ItemName, i.BatchNumber, i.Quantity, i.RefundAmount, i.Restocked)).ToList(),
+            r.RoundOff)).ToList());
     }
 }

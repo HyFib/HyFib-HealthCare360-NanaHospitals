@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Patients;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
@@ -39,7 +40,9 @@ internal static class RefillEndpoints
             .RequirePermission(PatientsPermissions.Portal).WithValidation<CreateRefillRequest>();
     }
 
-    private static async Task<IResult> List([AsParameters] PageQuery query, RefillStatus? status, HospitalDbContext db, RefillService refills, CancellationToken ct)
+    /// <summary>The staff refill queue; a restricted (VIP) patient the reader may not open is named by the initials (<see cref="PharmacyPrivacy"/>).</summary>
+    private static async Task<IResult> List(
+        [AsParameters] PageQuery query, RefillStatus? status, HospitalDbContext db, RefillService refills, PatientAccessGuard guard, CancellationToken ct)
     {
         var page = query.ToRequest();
         var requests = db.Set<RefillRequest>().AsNoTracking();
@@ -52,6 +55,8 @@ internal static class RefillEndpoints
             requests = requests.Where(r => r.Number == upper);
         }
 
-        return TypedResults.Ok(await refills.Requests(requests).ToPagedResultAsync(page, ct));
+        var result = await refills.Requests(requests).ToPagedResultAsync(page, ct);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, result.Items.Select(r => (Guid?)r.PatientId), ct);
+        return TypedResults.Ok(result.Map(r => r with { PatientName = PharmacyPrivacy.Name(r.PatientName, r.PatientId, hidden) }));
     }
 }

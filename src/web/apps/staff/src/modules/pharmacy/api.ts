@@ -428,6 +428,8 @@ export interface SaleReturnDto {
     refundAmount: number;
     restocked: boolean;
   }[];
+  /** The return's rounding: the refund less its lines' own shares (the invoice's rounding to the rupee, at its last return). */
+  roundOff?: number;
 }
 
 export interface SaleFilters {
@@ -468,6 +470,11 @@ export interface WardIndentLineDto {
   remainingQuantity: number;
   remarks: string | null;
   available: number | null;
+  /**
+   * How many days a batch issued for the line must last: an indent supplies the doses due now, so to the end of tomorrow
+   * (InpatientPharmacyService.WardMinShelfLifeDays). The server always sends it; read it with `indentLineShelfLifeDays`.
+   */
+  minimumShelfLifeDays?: number;
 }
 
 export interface WardIndentDetail {
@@ -522,6 +529,11 @@ export interface IpIssueRequest {
   visitId: string | null;
   lines: IpIssueLineInput[];
   confirmControlledDrugs: boolean;
+  /**
+   * Why a line goes out from a batch that does not last the days the issue supplies, allowed only when nothing in the store
+   * lasts that long (review finding PH-3); without it the server refuses with `ip_issue.short_expiry`.
+   */
+  shortExpiryReason?: string | null;
 }
 
 export interface IpIssueCreated {
@@ -557,6 +569,8 @@ export interface IpIssueLineDto {
   chargeId: string | null;
   /** What a unit was charged: its MRP, or a price-controlled implant's NPPA ceiling when that is lower. */
   unitPrice: number;
+  /** Why the line went out short-dated (it expires before the days the issue supplies); null or absent when it lasts. */
+  shortExpiryReason?: string | null;
 }
 
 export interface WardReturnDto {
