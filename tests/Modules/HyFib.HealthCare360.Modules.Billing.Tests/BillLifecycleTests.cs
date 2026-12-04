@@ -116,14 +116,14 @@ public sealed class BillLifecycleTests
     }
 
     [Fact]
-    public void A_credit_note_clearing_the_due_is_not_a_payment()
+    public void A_credit_note_clearing_the_due_settles_the_bill()
     {
         var bill = FinalizedBill(Charge(1_000m));
 
         bill.ApplyCredit(1_000m).IsSuccess.ShouldBeTrue();
 
         bill.Status.ShouldBe(BillStatus.Paid);
-        bill.DomainEvents.OfType<BillPaid>().ShouldBeEmpty();
+        bill.DomainEvents.OfType<BillPaid>().ShouldHaveSingleItem().BillId.ShouldBe(bill.Id);
     }
 
     [Fact]

@@ -1111,6 +1111,7 @@
     "/api/v1/billing/receipts/{id:guid} billing.charges.read|billing.payments.collect",
     "/api/v1/billing/refunds billing.refunds.request|billing.refunds.approve|billing.charges.read",
     "/api/v1/billing/refunds/{id:guid} billing.refunds.request|billing.refunds.approve|billing.charges.read",
+    "/api/v1/billing/refunds/{id:guid}/payout-ways billing.payments.collect",
     "/api/v1/billing/reports/day-end billing.shifts",
     "/api/v1/billing/shifts billing.shifts",
     "/api/v1/billing/shifts/current billing.shifts",

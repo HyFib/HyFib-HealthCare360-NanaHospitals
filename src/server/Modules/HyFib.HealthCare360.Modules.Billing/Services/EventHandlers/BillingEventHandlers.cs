@@ -24,8 +24,10 @@ internal sealed class BillFinalizedDoctorFeeHandler(HospitalDbContext db, Doctor
 }
 
 /// <summary>
-/// With the "paid" trigger, accrues when the bill is settled in full — whichever way: counter, POS, gateway, or an IP or
-/// patient advance adjusted against it (adjustments raise no PaymentReceived, so this listens to BillPaid).
+/// With the "paid" trigger, accrues when the bill is settled in full — whichever way: counter, POS, gateway, an IP or
+/// patient advance adjusted against it, or a credit note or write-off clearing what was due (adjustments and credits raise
+/// no PaymentReceived, so this listens to BillPaid). Each line accrues the share of what is left of it once credit notes
+/// and returns on the bill are taken off (a write-off takes nothing off).
 /// </summary>
 internal sealed class BillPaidDoctorFeeHandler(HospitalDbContext db, DoctorFeeService fees) : IDomainEventHandler<BillPaid>
 {

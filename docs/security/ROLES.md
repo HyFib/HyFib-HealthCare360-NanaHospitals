@@ -66,17 +66,17 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-290 permissions are declared. 1781 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+290 permissions are declared. 1782 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1781 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1283 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1782 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1284 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 525 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 84 | 559 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 40 | 318 | If the user sets it up | Yes |
-| `Billing` | OP/IP billing and charge management | 25 | 226 | If the user sets it up | Yes |
-| `Cashier` | Payments, receipts and day-end closing | 18 | 173 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 40 | 319 | If the user sets it up | Yes |
+| `Billing` | OP/IP billing and charge management | 25 | 227 | If the user sets it up | Yes |
+| `Cashier` | Payments, receipts and day-end closing | 18 | 174 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 18 | 200 | If the user sets it up | Yes |
 | `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 32 | 218 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 17 | 140 | If the user sets it up | Yes |

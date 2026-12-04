@@ -6,9 +6,10 @@ using HyFib.HealthCare360.Platform.Settings;
 namespace HyFib.HealthCare360.Modules.Billing.Services;
 
 /// <summary>
-/// Doctor fee accounting (DFA-01..05): accrues each doctor's share of billed lines when a bill is finalized (or fully
-/// paid, per setting), reverses it when the bill is cancelled, and turns a period's unpaid accruals into a payout with
-/// deductions and TDS that a second person approves before it is paid.
+/// Doctor fee accounting (DFA-01..05): accrues each doctor's share of billed lines when a bill is finalized (or settled,
+/// per setting), takes it down pro rata when a credit note or a return credits its line, reverses it when the bill is
+/// cancelled, and turns a period's unpaid accruals into a payout with deductions and TDS that a second person approves
+/// before it is paid.
 /// </summary>
 public sealed class DoctorFeeService(
     HospitalDbContext db, INumberSeries numbers, ISettingsService settings, IAuditLogger audit, ICurrentUser currentUser, ShareRuleApprovals ruleApprovals, TimeProvider time,
@@ -28,7 +29,9 @@ public sealed class DoctorFeeService(
 
     /// <summary>
     /// Accrues the doctors' shares of a finalized bill (idempotent per bill line: a line accrues again only once its
-    /// accrual was reversed, as when a bill paid, then owing again, is paid again). Does not save.
+    /// accrual was reversed in full, as when a bill paid, then owing again, is paid again). A line's share is of what is
+    /// left of it, pro rata: less what returns of it on the bill took back and what credit notes issued since took off it
+    /// (<see cref="LeftOfLinesAsync"/>), so a bill credited before it is paid accrues what it came to. Does not save.
     /// </summary>
     internal async Task AccrueAsync(Bill bill, CancellationToken ct)
     {
@@ -44,18 +47,24 @@ public sealed class DoctorFeeService(
         }
 
         var lineIds = lines.Select(l => l.Id).ToList();
-        // Every accrual and reversal of these lines, saved or about to be.
+        // Every accrual of these lines, with what was taken off it since, saved or about to be.
         var entries = (await db.Set<DoctorFeeAccrual>().IgnoreQueryFilters().AsNoTracking()
                 .Where(a => lineIds.Contains(a.BillLineId))
-                .Select(a => new FeeEntry(a.Id, a.BillLineId, a.ReversalOfId, a.Occurrence))
+                .Select(a => new FeeEntry(a.Id, a.BillLineId, a.ReversalOfId, a.Occurrence, a.ShareAmount))
                 .ToListAsync(ct))
-            .Concat(db.Set<DoctorFeeAccrual>().Local.Where(a => lineIds.Contains(a.BillLineId)).Select(a => new FeeEntry(a.Id, a.BillLineId, a.ReversalOfId, a.Occurrence)))
+            .Concat(db.Set<DoctorFeeAccrual>().Local.Where(a => lineIds.Contains(a.BillLineId))
+                .Select(a => new FeeEntry(a.Id, a.BillLineId, a.ReversalOfId, a.Occurrence, a.ShareAmount)))
             .DistinctBy(e => e.Id)
             .ToList();
-        var reversed = entries.Where(e => e.ReversalOfId is not null).Select(e => e.ReversalOfId!.Value).ToHashSet();
-        var originals = entries.Where(e => e.ReversalOfId is null).ToList();
-        var accrued = originals.Where(e => !reversed.Contains(e.Id)).Select(e => e.BillLineId).ToHashSet();
-        var lastOccurrence = originals.GroupBy(e => e.BillLineId).ToDictionary(g => g.Key, g => g.Max(e => e.Occurrence));
+        // A line is accrued while an accrual of it stands: the accrual and what was taken off it since (credits, a reversal:
+        // the entries of its line and occurrence) have not come to nothing.
+        var accrued = entries.GroupBy(e => (e.BillLineId, e.Occurrence))
+            .Where(g => g.Any(e => e.ReversalOfId is null) && g.Sum(e => e.ShareAmount) != 0m)
+            .Select(g => g.Key.BillLineId)
+            .ToHashSet();
+        var lastOccurrence = entries.Where(e => e.ReversalOfId is null).GroupBy(e => e.BillLineId).ToDictionary(g => g.Key, g => g.Max(e => e.Occurrence));
+        // Where fees are earned on payment, money written off was never collected: it comes off the shares too.
+        var left = await LeftOfLinesAsync(bill, await AccruesOnPaymentAsync(bill.FacilityId, ct), ct);
 
         var practitionerIds = lines.Select(l => l.PractitionerId!.Value).Distinct().ToList();
         var rules = (await db.Set<DoctorShareRule>().AsNoTracking()
@@ -71,7 +80,9 @@ public sealed class DoctorFeeService(
             var serviceDate = BillingTime.LocalDate(line.ServiceDate);
             var share = DoctorShareCalculator.Calculate(
                 rules, new ShareLine(practitionerId, line.ServiceItemId, line.Category, bill.PayerType, line.Quantity, line.TaxableAmount, serviceDate));
-            if (share.Rule is null || share.Amount <= 0)
+            var kept = left.GetValueOrDefault(line.Id, 1m);
+            var amount = Money.Round(share.Amount * kept);
+            if (share.Rule is null || amount <= 0)
             {
                 continue;
             }
@@ -91,11 +102,11 @@ public sealed class DoctorFeeService(
                 PayerType = bill.PayerType,
                 ServiceDate = serviceDate,
                 AccruedOn = today,
-                BasisAmount = line.TaxableAmount,
+                BasisAmount = Money.Round(line.TaxableAmount * kept),
                 RuleId = share.Rule.Id,
                 Method = share.Rule.Method,
                 Rate = share.Rule.Value,
-                ShareAmount = share.Amount,
+                ShareAmount = amount,
                 Status = AccrualStatus.Accrued,
                 Occurrence = lastOccurrence.GetValueOrDefault(line.Id) + 1,
             });
@@ -103,50 +114,161 @@ public sealed class DoctorFeeService(
     }
 
     /// <summary>
-    /// Reverses the accruals of a cancelled bill with dated negative entries (so the Tally journal reverses too). Unpaid
-    /// pairs cancel out; a reversal of an accrual already in a payout is recovered from the doctor's next payout.
+    /// Brings the doctors' shares of <paramref name="bill"/> in line with what is left of its lines once a credit note is
+    /// issued on it (a correction, the payer's credit, or the credit of returns; a write-off is a bad debt and leaves them
+    /// as they are): each standing accrual is taken down pro rata to what was credited off its line
+    /// (<see cref="LeftOfLinesAsync"/>), by a dated negative entry against it, so the Tally journal follows and a share
+    /// already paid out is recovered from the doctor's next payout. Run after the note is staged; does not save.
+    /// </summary>
+    internal async Task FollowCreditsAsync(Bill bill, CancellationToken ct)
+    {
+        var lines = bill.Lines.Where(l => l.PractitionerId is not null && l.TaxableAmount > 0).ToDictionary(l => l.Id);
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        var lineIds = lines.Keys.ToList();
+        var entries = await db.Set<DoctorFeeAccrual>().IgnoreQueryFilters().Where(a => lineIds.Contains(a.BillLineId)).ToListAsync(ct);
+        entries.AddRange(db.Set<DoctorFeeAccrual>().Local.Where(a => lineIds.Contains(a.BillLineId) && !entries.Contains(a)));
+        var left = await LeftOfLinesAsync(bill, await AccruesOnPaymentAsync(bill.FacilityId, ct), ct);
+        var today = BillingTime.Today(time);
+        foreach (var chain in Chains(entries).Where(c => c.Standing != 0m && c.Original.BasisAmount > 0m))
+        {
+            // The share as accrued was of what was left of the line then; it is now of what is left of it, at the same rate.
+            var basis = Money.Round(lines[chain.Original.BillLineId].TaxableAmount * left.GetValueOrDefault(chain.Original.BillLineId, 1m));
+            var change = Money.Round(chain.Original.ShareAmount * basis / chain.Original.BasisAmount) - chain.Standing;
+            if (change != 0m)
+            {
+                db.Add(Against(chain, $"Credited: {chain.Original.Description}", basis - chain.Basis, change, AccrualStatus.Accrued, today));
+            }
+        }
+    }
+
+    /// <summary>
+    /// What is left of each of the bill's lines, as a fraction of it: less what returns of it on the bill took back and
+    /// what credit notes issued on it credited. A credit note that names no services (on a bill without GST) is taken off
+    /// all of them alike, in proportion to what is left of each; so is a write-off when <paramref name="writeOffs"/> (fees
+    /// earned on payment: money written off was never collected), and otherwise it is left aside (fees earned on the bill).
+    /// </summary>
+    private async Task<Dictionary<Guid, decimal>> LeftOfLinesAsync(Bill bill, bool writeOffs, CancellationToken ct)
+    {
+        var lineIds = bill.Lines.Select(l => l.Id).ToList();
+        var credited = (await db.Set<CreditNoteLine>().AsNoTracking()
+                .Where(l => lineIds.Contains(l.BillLineId))
+                .Select(l => new { l.Id, l.BillLineId, l.Amount })
+                .ToListAsync(ct))
+            .Concat(db.Set<CreditNoteLine>().Local.Where(l => lineIds.Contains(l.BillLineId)).Select(l => new { l.Id, l.BillLineId, l.Amount }))
+            .DistinctBy(l => l.Id)
+            .GroupBy(l => l.BillLineId)
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.Amount));
+
+        // Credit notes of the bill that name no services: saved, or issued in this unit of work.
+        var unnamed = (await db.Set<CreditNote>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(c => c.BillId == bill.Id && (writeOffs || c.Kind != CreditNoteKind.WriteOff) && !db.Set<CreditNoteLine>().Any(l => l.CreditNoteId == c.Id))
+                .Select(c => new { c.Id, c.Amount })
+                .ToListAsync(ct))
+            .Concat(db.Set<CreditNote>().Local.Where(c => c.BillId == bill.Id && (writeOffs || c.Kind != CreditNoteKind.WriteOff) && c.Lines.Count == 0)
+                .Select(c => new { c.Id, c.Amount }))
+            .DistinctBy(c => c.Id)
+            .Sum(c => c.Amount);
+
+        // Returns on the bill itself, each taken back from the line that charged it: the charge it names, else a line of the
+        // same service at the same price and rate with enough left to take it (as the e-invoice nets them, BillEInvoiceLines).
+        var returned = new Dictionary<Guid, decimal>();
+        var returns = bill.Lines.Where(l => l.Quantity < 0m || l.NetAmount < 0m).ToList();
+        if (returns.Count > 0)
+        {
+            var chargeIds = returns.Select(l => l.ChargeId).ToList();
+            var returnOf = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(c => chargeIds.Contains(c.Id) && c.ReturnOfChargeId != null)
+                .ToDictionaryAsync(c => c.Id, c => c.ReturnOfChargeId!.Value, ct);
+            foreach (var line in returns)
+            {
+                var sale = (returnOf.TryGetValue(line.ChargeId, out var soldCharge) ? bill.Lines.FirstOrDefault(l => l.ChargeId == soldCharge && l.NetAmount > 0m) : null)
+                           ?? bill.Lines.FirstOrDefault(l => l.NetAmount > 0m && l.ServiceItemId == line.ServiceItemId && l.UnitPrice == line.UnitPrice
+                                                             && l.TaxRate == line.TaxRate && l.NetAmount - returned.GetValueOrDefault(l.Id) + line.NetAmount >= 0m);
+                if (sale is not null)
+                {
+                    returned[sale.Id] = returned.GetValueOrDefault(sale.Id) - line.NetAmount;
+                }
+            }
+        }
+
+        var lineLeft = bill.Lines.Where(l => l.NetAmount > 0m)
+            .ToDictionary(l => l.Id, l => Math.Clamp(1m - ((credited.GetValueOrDefault(l.Id) + returned.GetValueOrDefault(l.Id)) / l.NetAmount), 0m, 1m));
+        var value = bill.Lines.Where(l => l.NetAmount > 0m).Sum(l => l.NetAmount * lineLeft[l.Id]);
+        var kept = unnamed <= 0m ? 1m : value > 0m ? Math.Clamp(1m - (unnamed / value), 0m, 1m) : 0m;
+        return lineLeft.ToDictionary(s => s.Key, s => s.Value * kept);
+    }
+
+    /// <summary>
+    /// The accruals among <paramref name="entries"/>, each with what was taken off it since (credits, a reversal), which
+    /// carry its line and occurrence: each names the one before it (<see cref="DoctorFeeAccrual.ReversalOfId"/>, unique),
+    /// so the next names the last.
+    /// </summary>
+    private static List<FeeChain> Chains(IEnumerable<DoctorFeeAccrual> entries) =>
+        entries.GroupBy(e => (e.BillLineId, e.Occurrence))
+            .Select(g => g.ToList())
+            .Where(g => g.Any(e => e.ReversalOfId is null))
+            .Select(g =>
+            {
+                var original = g.First(e => e.ReversalOfId is null);
+                var taken = g.Where(e => e.ReversalOfId is not null).ToList();
+                var named = taken.Select(e => e.ReversalOfId!.Value).ToHashSet();
+                return new FeeChain(original, taken, taken.FirstOrDefault(e => !named.Contains(e.Id)) ?? original);
+            })
+            .ToList();
+
+    /// <summary>An entry taken off <paramref name="chain"/>'s accrual (or added back), naming its last entry, dated <paramref name="on"/>.</summary>
+    private static DoctorFeeAccrual Against(FeeChain chain, string description, decimal basis, decimal share, AccrualStatus status, DateOnly on)
+    {
+        var original = chain.Original;
+        return new DoctorFeeAccrual
+        {
+            FacilityId = original.FacilityId,
+            PractitionerId = original.PractitionerId,
+            BillId = original.BillId,
+            BillLineId = original.BillLineId,
+            BillNumber = original.BillNumber,
+            PatientId = original.PatientId,
+            ServiceItemId = original.ServiceItemId,
+            ServiceCode = original.ServiceCode,
+            Description = description.Length <= 300 ? description : description[..300],
+            Category = original.Category,
+            PayerType = original.PayerType,
+            ServiceDate = original.ServiceDate,
+            AccruedOn = on,
+            BasisAmount = basis,
+            RuleId = original.RuleId,
+            Method = original.Method,
+            Rate = original.Rate,
+            ShareAmount = share,
+            Status = status,
+            ReversalOfId = chain.Last.Id,
+            Occurrence = original.Occurrence,
+        };
+    }
+
+    /// <summary>
+    /// Reverses what stands of the accruals of a cancelled bill (or one owing again) with dated negative entries, so the
+    /// Tally journal reverses too. An accrual none of whose entries went into a payout cancels out with them; otherwise what
+    /// stands is recovered from the doctor's next payout.
     /// </summary>
     internal async Task ReverseAsync(Guid billId, CancellationToken ct)
     {
-        var accruals = await db.Set<DoctorFeeAccrual>().IgnoreQueryFilters()
-            .Where(a => a.BillId == billId && a.ReversalOfId == null)
-            .ToListAsync(ct);
-        var alreadyReversed = await db.Set<DoctorFeeAccrual>().IgnoreQueryFilters()
-            .Where(a => a.BillId == billId && a.ReversalOfId != null)
-            .Select(a => a.ReversalOfId!.Value)
-            .ToListAsync(ct);
+        var entries = await db.Set<DoctorFeeAccrual>().IgnoreQueryFilters().Where(a => a.BillId == billId).ToListAsync(ct);
         var today = BillingTime.Today(time);
-
-        foreach (var original in accruals.Where(a => !alreadyReversed.Contains(a.Id)))
+        foreach (var chain in Chains(entries).Where(c => c.Standing != 0m))
         {
-            var unpaid = original.Status == AccrualStatus.Accrued;
-            db.Add(new DoctorFeeAccrual
-            {
-                FacilityId = original.FacilityId,
-                PractitionerId = original.PractitionerId,
-                BillId = original.BillId,
-                BillLineId = original.BillLineId,
-                BillNumber = original.BillNumber,
-                PatientId = original.PatientId,
-                ServiceItemId = original.ServiceItemId,
-                ServiceCode = original.ServiceCode,
-                Description = $"Reversal: {original.Description}",
-                Category = original.Category,
-                PayerType = original.PayerType,
-                ServiceDate = original.ServiceDate,
-                AccruedOn = today,
-                BasisAmount = -original.BasisAmount,
-                RuleId = original.RuleId,
-                Method = original.Method,
-                Rate = original.Rate,
-                ShareAmount = -original.ShareAmount,
-                Status = unpaid ? AccrualStatus.Reversed : AccrualStatus.Accrued,
-                ReversalOfId = original.Id,
-                Occurrence = original.Occurrence,
-            });
+            var unpaid = chain.Entries.All(e => e.Status == AccrualStatus.Accrued && e.PayoutId == null);
+            db.Add(Against(chain, $"Reversal: {chain.Original.Description}", -chain.Basis, -chain.Standing, unpaid ? AccrualStatus.Reversed : AccrualStatus.Accrued, today));
             if (unpaid)
             {
-                original.Status = AccrualStatus.Reversed;
+                foreach (var entry in chain.Entries)
+                {
+                    entry.Status = AccrualStatus.Reversed;
+                }
             }
         }
     }
@@ -324,6 +446,15 @@ public sealed class DoctorFeeService(
         }
 
         db.SetExpectedVersion(payout, version);
+
+        // Approval credits the fees to the doctor (Form 26Q's date): the year its TDS was worked out for must be that one.
+        // Checked before the payout is approved, so a refusal leaves it as it was.
+        if (payout.Status == PayoutStatus.Draft
+            && DoctorTaxService.CreditYearMatches(payout.PayoutNumber, BillingTime.LocalDate(payout.CreatedAt), BillingTime.Today(time)) is { IsFailure: true } year)
+        {
+            return year;
+        }
+
         var approved = payout.Approve(approverId, time.GetUtcNow());
         if (approved.IsFailure)
         {
@@ -390,6 +521,17 @@ public sealed class DoctorFeeService(
         return Result.Success();
     }
 
-    /// <summary>An accrual or a reversal of a bill line, as far as accruing it again needs.</summary>
-    private sealed record FeeEntry(Guid Id, Guid BillLineId, Guid? ReversalOfId, int Occurrence);
+    /// <summary>An accrual of a bill line, or an entry taken off one, as far as accruing it again needs.</summary>
+    private sealed record FeeEntry(Guid Id, Guid BillLineId, Guid? ReversalOfId, int Occurrence, decimal ShareAmount);
+
+    /// <summary>An accrual, what was taken off it since (oldest first), and the last of them, which the next names.</summary>
+    private sealed record FeeChain(DoctorFeeAccrual Original, IReadOnlyList<DoctorFeeAccrual> Taken, DoctorFeeAccrual Last)
+    {
+        public IEnumerable<DoctorFeeAccrual> Entries => Taken.Prepend(Original);
+
+        /// <summary>What the doctor's share of the line stands at.</summary>
+        public decimal Standing => Original.ShareAmount + Taken.Sum(e => e.ShareAmount);
+
+        public decimal Basis => Original.BasisAmount + Taken.Sum(e => e.BasisAmount);
+    }
 }

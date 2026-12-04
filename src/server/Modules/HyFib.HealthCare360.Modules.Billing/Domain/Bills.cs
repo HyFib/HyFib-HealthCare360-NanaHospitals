@@ -196,6 +196,7 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
             return NotDraft();
         }
 
+        var before = GetPayerTerms();
         PayerType = terms.PayerType;
         PayerId = terms.PayerId;
         TariffPlanId = terms.TariffPlanId;
@@ -203,6 +204,11 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
         PreAuthorizationId = terms.PreAuthorizationId;
         CoPayPercent = Math.Clamp(terms.CoPayPercent, 0m, 100m);
         PayerCoverageLimit = terms.CoverageLimit is { } limit ? Math.Max(Money.Round(limit), 0m) : null;
+        if (GetPayerTerms() != before)
+        {
+            LapseDiscountApproval();
+        }
+
         return Result.Success();
     }
 
@@ -226,6 +232,7 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
 
         var order = Lines.Count == 0 ? 1 : Lines.Max(l => l.SortOrder) + 1;
         Lines.Add(BillLine.From(Id, charge, isPayerPayable, sacCode, order));
+        LapseDiscountApproval();
         return Result.Success();
     }
 
@@ -244,6 +251,7 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
         }
 
         Lines.Remove(line);
+        LapseDiscountApproval();
         return line.ChargeId;
     }
 
@@ -275,10 +283,26 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// Records the discount an approver sanctioned on the bill as it is now. It holds for this bill only: once a service is
+    /// added or removed, the package cover of a service changes, or the payer or package changes, the bill is not the one
+    /// approved, and the sanction lapses (<see cref="LapseDiscountApproval"/>).
+    /// </summary>
     public void RecordDiscountApproval(Guid approverId, decimal approvedAmount)
     {
         DiscountApprovedBy = approverId;
         ApprovedDiscountAmount = Math.Max(approvedAmount, 0m);
+    }
+
+    /// <summary>
+    /// The discount approved for the bill as it was no longer covers it: what the approver saw has changed, so a discount
+    /// above the user's own limit needs approving again before the bill is finalized. Staff re-applying the discounts on the
+    /// bill as approved keep it.
+    /// </summary>
+    private void LapseDiscountApproval()
+    {
+        DiscountApprovedBy = null;
+        ApprovedDiscountAmount = 0m;
     }
 
     /// <summary>
@@ -297,6 +321,11 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
             return Error.Rule("billing.use_ip_package", "An admission's package is chosen on its IP account.");
         }
 
+        if (PackageId != packageId)
+        {
+            LapseDiscountApproval();
+        }
+
         PackageId = packageId;
         return Result.Success();
     }
@@ -308,11 +337,19 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
     /// </summary>
     public void ApplyPackageCoverage(IReadOnlyDictionary<Guid, decimal> coveredByLine)
     {
+        var changed = false;
         foreach (var line in Lines)
         {
-            line.PackageCoveredAmount = coveredByLine.TryGetValue(line.Id, out var covered)
+            var cover = coveredByLine.TryGetValue(line.Id, out var covered)
                 ? Math.Clamp(Money.Round(covered), Math.Min(line.GrossAmount, 0m), Math.Max(line.GrossAmount, 0m))
                 : 0m;
+            changed |= cover != line.PackageCoveredAmount;
+            line.PackageCoveredAmount = cover;
+        }
+
+        if (changed)
+        {
+            LapseDiscountApproval();
         }
     }
 
@@ -343,6 +380,11 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
         if (Status != BillStatus.Draft)
         {
             return;
+        }
+
+        if (FreeTreatmentReason != reason)
+        {
+            LapseDiscountApproval();
         }
 
         FreeTreatmentReason = reason;
@@ -413,9 +455,10 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
         FinalizedAt = now;
         FinalizedBy = userId;
         Status = BillStatus.Finalized;
-        UpdateBalances();
         Raise(new BillFinalized(Id, billNumber, PatientId, VisitId, AdmissionId, NetAmount, now, FacilityId));
-        RaiseIfSettled(wasPaid: false);
+
+        // A bill born settled (the payer covers it all) is paid as it is finalized: BillPaid follows BillFinalized.
+        UpdateBalances();
         return Result.Success();
     }
 
@@ -449,10 +492,8 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
             }
         }
 
-        var wasPaid = Status == BillStatus.Paid;
         PaidAmount += amount;
         UpdateBalances();
-        RaiseIfSettled(wasPaid);
         return Result.Success();
     }
 
@@ -731,15 +772,6 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>Announces that a payment (or payer cover at finalization) settled the patient share — not a credit note.</summary>
-    private void RaiseIfSettled(bool wasPaid)
-    {
-        if (!wasPaid && Status == BillStatus.Paid)
-        {
-            Raise(new BillPaid(Id, FacilityId));
-        }
-    }
-
     private (decimal Due, decimal Refundable) Balances(decimal paid)
     {
         var cancelled = Status is BillStatus.Cancelled or BillStatus.Refunded;
@@ -748,8 +780,14 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
         return (Math.Max(balance, 0m), Math.Max(-balance, 0m));
     }
 
+    /// <summary>
+    /// Works out what is due and refundable, and the status. Any move to Paid raises <see cref="BillPaid"/>, whatever
+    /// settled the patient's share: a payment, an advance adjusted, the payer's cover at finalization, a credit note or a
+    /// write-off clearing the balance. A bill that owes again and is settled again raises it again.
+    /// </summary>
     private void UpdateBalances()
     {
+        var wasPaid = Status == BillStatus.Paid;
         var netPaid = PaidAmount - RefundedAmount;
         (DueAmount, RefundableAmount) = Balances(PaidAmount);
 
@@ -759,6 +797,11 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
             BillStatus.Cancelled or BillStatus.Refunded => PaidAmount > 0 && netPaid <= 0 ? BillStatus.Refunded : BillStatus.Cancelled,
             _ => DueAmount == 0 ? BillStatus.Paid : netPaid > 0 ? BillStatus.PartiallyPaid : BillStatus.Finalized,
         };
+
+        if (!wasPaid && Status == BillStatus.Paid)
+        {
+            Raise(new BillPaid(Id, FacilityId));
+        }
     }
 
     private static Error NotDraft() => Error.Rule("billing.bill_not_draft", "Only draft bills can be changed.");

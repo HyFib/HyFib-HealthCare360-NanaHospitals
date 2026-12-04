@@ -125,6 +125,9 @@ public sealed class PosSettlementService(
         db.Add(import);
         db.AddRange(added);
 
+        // A chargeback in the report opens its case, numbered, in the transaction that saves the report: a report that
+        // clashes with another and is not saved gives the case's number back.
+        await using var transaction = await db.BeginOwnedTransactionAsync(ct);
         var earlierOpen = await OpenLinesAsync(facilityId, ct);
         await MatchAsync(facilityId, [.. added, .. earlierOpen], setup, now, ct);
         audit.Add(new AuditEntry(AuditCategories.Data, "billing.pos.settlement_imported",
@@ -144,6 +147,7 @@ public sealed class PosSettlementService(
             return Busy;
         }
 
+        await transaction.CommitAsync(ct);
         foreach (var day in added.Select(l => l.SettledOn).Distinct().Order())
         {
             await corrections.RepostIfPostedAsync(facilityId, day, ct);
@@ -159,6 +163,9 @@ public sealed class PosSettlementService(
     {
         var lines = await OpenLinesAsync(facilityId, ct);
         var before = lines.ToDictionary(l => l.Id, l => l.Match);
+
+        // As on import: a chargeback's case takes its number in the transaction that saves the match.
+        await using var transaction = await db.BeginOwnedTransactionAsync(ct);
         await MatchAsync(facilityId, lines, await SettingsAsync(facilityId, ct), time.GetUtcNow(), ct);
         try
         {
@@ -169,6 +176,7 @@ public sealed class PosSettlementService(
             return Busy;
         }
 
+        await transaction.CommitAsync(ct);
         var matched = lines.Count(l => l.Match == PosSettlementMatch.Matched && before[l.Id] != PosSettlementMatch.Matched);
         var toLookAt = lines.Count(l => l.NeedsAttention);
         var message = lines.Count == 0

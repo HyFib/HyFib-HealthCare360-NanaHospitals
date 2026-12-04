@@ -40,8 +40,9 @@ public enum AccrualStatus
 }
 
 /// <summary>
-/// The doctor's share of one bill line (DFA-02), accrued when the bill is finalized (or paid, per setting). A cancelled
-/// bill adds a negative accrual when the original was already in a payout, so the next payout recovers it.
+/// The doctor's share of one bill line (DFA-02), accrued when the bill is finalized (or paid, per setting). A credit note
+/// or a return credited on the line takes the share down pro rata with a dated negative entry, and a cancelled bill adds
+/// one for what stands; an entry against a share already in a payout is recovered by the next payout.
 /// </summary>
 public sealed class DoctorFeeAccrual : AuditableEntity, IFacilityScoped
 {
@@ -69,12 +70,17 @@ public sealed class DoctorFeeAccrual : AuditableEntity, IFacilityScoped
     public AccrualStatus Status { get; set; }
     public Guid? PayoutId { get; set; }
 
-    /// <summary>Set on a negative accrual that reverses an earlier one.</summary>
+    /// <summary>
+    /// The entry before this one in its accrual's chain (the accrual of its line and occurrence, then each entry taken off
+    /// it): set on a reversal, and on an entry that takes a credit note's or a return's share off the accrual (or adds it
+    /// back). Unique, so each new entry names the last one.
+    /// </summary>
     public Guid? ReversalOfId { get; set; }
 
     /// <summary>
     /// 1 for a bill line's first accrual. A line accrues again (2, 3…) only once the accrual before it was reversed, as
-    /// when a bill paid by a cheque that bounced is paid again; a reversal carries the occurrence it reverses.
+    /// when a bill paid by a cheque that bounced is paid again; a reversal, and an entry taken off an accrual, carries the
+    /// occurrence of the accrual it is taken off.
     /// </summary>
     public int Occurrence { get; set; } = 1;
 }
