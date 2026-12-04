@@ -70,14 +70,17 @@ public sealed class TelehealthFamilyMemberTests(HospitalServer server)
     {
         await using var scope = server.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var linkedAt = DateTimeOffset.UtcNow;
         db.Add(new PortalFamilyLink
         {
             AccountPhone = Phone.Normalize(accountPhone)!,
             PatientId = patientId,
             Relation = FamilyRelation.Parent,
             Source = FamilyLinkSource.FrontDesk,
-            LinkedAt = DateTimeOffset.UtcNow,
+            LinkedAt = linkedAt,
             ConsentGivenBy = "Patient",
+            // In force: the desk proved the son's number his own with a code sent to it (PortalFamilyLink.InForce).
+            AccountPhoneConfirmedAt = linkedAt,
         });
         await db.SaveChangesAsync(Ct);
     }
