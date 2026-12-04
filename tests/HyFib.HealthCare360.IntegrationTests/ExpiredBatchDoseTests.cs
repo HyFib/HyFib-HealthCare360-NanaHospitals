@@ -134,6 +134,13 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         refused.Code.ShouldBe("medication.batch_expired");
         refused.Message.ShouldNotBeNull().ShouldStartWith($"Batch {issued} of ");
 
+        // So is a blank batch number, or one of spaces: it names no batch, and the dose would keep the issued one, expired.
+        foreach (var blank in new[] { "", "   " })
+        {
+            var blankRefused = await RefusalAsync(nurse, $"/api/v1/nursing/mar/{due.Id}/record", Given(blank, due.Version));
+            (blankRefused.Code, blankRefused.Message).ShouldBe(("medication.batch_expired", refused.Message));
+        }
+
         // Given from an in-date pack, with its batch recorded, it is charted.
         var inDate = await BatchAsync(stay.Id, pantoprazole, server.Today.AddYears(1));
         var given = await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/mar/{due.Id}/record", Given(inDate, due.Version));
