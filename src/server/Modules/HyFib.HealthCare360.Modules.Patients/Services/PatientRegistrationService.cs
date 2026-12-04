@@ -651,6 +651,19 @@ public sealed class PatientRegistrationService(
             });
         }
 
+        // A death recorded on the duplicate is the kept record's: it is no longer offered bookings, dispensing or reminders.
+        if (carried.Death)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "patient.death_carried", $"Death recorded on {source.Uhid} carried over to {target.Uhid} by the merge")
+            {
+                PatientId = target.Id,
+                EntityType = nameof(Patient),
+                EntityId = target.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new { mergedFrom = source.Uhid, target.DeceasedAt },
+            });
+        }
+
         source.MarkMergedInto(target.Id);
 
         audit.Add(new AuditEntry(AuditCategories.Clinical, "patient.merged", $"Merged {source.Uhid} into {target.Uhid}: {reason}")
