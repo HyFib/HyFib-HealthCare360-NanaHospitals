@@ -79,8 +79,9 @@ export default tseslint.config(
     rules: { 'react-refresh/only-export-components': 'off' },
   },
   {
-    // Build and maintenance scripts run in Node, and so do the demo's tools (demo/README.md).
-    files: ['**/scripts/**/*.{js,mjs}', '*.config.js', 'demo/**/*.mjs'],
+    // Build and maintenance scripts run in Node, and so do the demo's tools (demo/README.md) and the visual regression
+    // harness (visual/README.md).
+    files: ['**/scripts/**/*.{js,mjs}', '*.config.js', 'demo/**/*.mjs', 'visual/**/*.mjs'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: globals.node },
   },
 );
