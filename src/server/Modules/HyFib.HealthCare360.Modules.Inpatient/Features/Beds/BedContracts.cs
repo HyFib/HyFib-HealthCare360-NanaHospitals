@@ -35,6 +35,9 @@ public sealed record BedReasonRequest(string Reason);
 
 public sealed record BedNoteRequest(string? Notes);
 
+/// <summary>A bed sent for cleaning, as the bed board showed it (<paramref name="Version"/>, the bed's row version).</summary>
+public sealed record SendForCleaningRequest(string? Notes, uint Version);
+
 public sealed record AvailableBedDto(
     Guid BedId,
     string Label,
@@ -133,7 +136,8 @@ public sealed record BedBoardItem(
     bool HasMonitor,
     DateTimeOffset? ReservedUntil,
     BedOccupant? Occupant,
-    IReadOnlyList<BedAlert> Alerts);
+    IReadOnlyList<BedAlert> Alerts,
+    uint Version = 0);
 
 public sealed record BedBoardWard(
     Guid WardId,
@@ -218,4 +222,13 @@ public sealed class BedReasonRequestValidator : AbstractValidator<BedReasonReque
 public sealed class BedNoteRequestValidator : AbstractValidator<BedNoteRequest>
 {
     public BedNoteRequestValidator() => RuleFor(x => x.Notes).SafeText(500);
+}
+
+public sealed class SendForCleaningRequestValidator : AbstractValidator<SendForCleaningRequest>
+{
+    public SendForCleaningRequestValidator()
+    {
+        RuleFor(x => x.Notes).SafeText(500);
+        RuleFor(x => x.Version).SeenVersion();
+    }
 }

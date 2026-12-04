@@ -204,6 +204,25 @@ public sealed class Prescription : AuditableEntity, IFacilityScoped
     public static PrescriptionItem? WithoutGenericName(IEnumerable<PrescriptionItem> items) =>
         items.FirstOrDefault(i => string.IsNullOrWhiteSpace(i.GenericName));
 
+    /// <summary>
+    /// The first medicine given only when required that does not say the least time between its doses: an in-patient
+    /// prescription with one is not signed, as the ward would not know how soon it may give the next dose (MAR-1).
+    /// </summary>
+    public static PrescriptionItem? WithoutLeastInterval(IEnumerable<PrescriptionItem> items) =>
+        items.FirstOrDefault(i => Safety.DoseCalculator.IsWhenRequired(i.Frequency, i.CustomFrequency) && i.MinIntervalHours is not > 0);
+
+    /// <summary>
+    /// The first medicine whose custom frequency is written in words that say it is given only when required ("Q6H PRN",
+    /// "SOS for pain"): no rule reads such text, so the ward would give it with no limits. An in-patient prescription with
+    /// one is not signed: the doctor chooses SOS and gives its least time between doses (MAR-1). The request's validator
+    /// refuses such text too, but a repeat or a refill of a line written before it did carries it here.
+    /// </summary>
+    public static PrescriptionItem? WhenRequiredInWords(IEnumerable<PrescriptionItem> items) =>
+        items.FirstOrDefault(i => i.Frequency == DoseFrequency.Custom && Safety.DoseCalculator.MentionsWhenRequired(i.CustomFrequency));
+
+    /// <summary>The refusal of an in-patient line given when required that says so only in words (<see cref="WhenRequiredInWords"/>).</summary>
+    public const string PrnFreeTextCode = "prescription.prn_free_text";
+
     public Result ReplaceItems(IEnumerable<PrescriptionItem> items)
     {
         if (Status != PrescriptionStatus.Draft)
@@ -246,6 +265,21 @@ public sealed class Prescription : AuditableEntity, IFacilityScoped
         {
             return Error.Rule("prescription.generic_missing",
                 $"Enter the generic name of {unnamed.DrugName}: a prescription names every medicine by its generic name.");
+        }
+
+        // On the ward a nurse gives a medicine ordered only when required (SOS) when the patient needs it: the order says how
+        // soon the next dose may go, and the chart gives none sooner. An out-patient line may say it too.
+        if (IsInpatient && WhenRequiredInWords(Items) is { } worded)
+        {
+            return Error.Rule(PrnFreeTextCode,
+                $"Choose SOS for {worded.DrugName} and enter the least time between doses, in place of the frequency \"{worded.CustomFrequency}\". "
+                + "Written in words, it sets no limits the ward can keep to.");
+        }
+
+        if (IsInpatient && WithoutLeastInterval(Items) is { } unlimited)
+        {
+            return Error.Rule("prescription.prn_interval_missing",
+                $"Enter the least time between doses of {unlimited.DrugName}: it is given only when required, and the ward gives the next dose no sooner.");
         }
 
         if (HasControlledDrugs && !signature.ControlledDrugsConfirmed)
@@ -414,8 +448,17 @@ public sealed class PrescriptionItem : AuditableEntity
     public DoseFrequency Frequency { get; set; }
     public string? CustomFrequency { get; set; }
 
-    /// <summary>Administrations per day used for quantity and dose checks (fractional for weekly schedules).</summary>
+    /// <summary>
+    /// Administrations per day used for quantity and dose checks (fractional for weekly schedules). For a medicine given
+    /// only when required, the most doses in 24 hours (<see cref="Safety.DoseCalculator.DosesPerDay"/>).
+    /// </summary>
     public decimal? DosesPerDay { get; set; }
+
+    /// <summary>
+    /// For a medicine given only when required (SOS), the least time between doses, in hours: the ward gives the next no
+    /// sooner (MAR-1, review of 2 December 2026). An in-patient line is not signed without it. Null for any other medicine.
+    /// </summary>
+    public decimal? MinIntervalHours { get; set; }
 
     public int DurationDays { get; set; }
     public decimal Quantity { get; set; }

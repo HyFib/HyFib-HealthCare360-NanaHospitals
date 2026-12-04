@@ -26,6 +26,29 @@ internal sealed class DischargeStopsMedicationsHandler(MarService mar) : IDomain
     public Task HandleAsync(PatientDischarged domainEvent, CancellationToken cancellationToken) => mar.StopForDischargeAsync(domainEvent, cancellationToken);
 }
 
+/// <summary>
+/// A stay that ends (a completed discharge, however it ended, or a cancelled admission) leaves nothing waiting on the ward
+/// for a patient who has gone: an early-warning escalation nobody answered is closed, and a transfer still waiting for the
+/// receiving ward is cancelled, the bed it held released.
+/// </summary>
+internal sealed class StayEndedHandler(EarlyWarningService earlyWarning, TransferService transfers)
+    : IDomainEventHandler<PatientDischarged>, IDomainEventHandler<AdmissionCancelled>
+{
+    public async Task HandleAsync(PatientDischarged domainEvent, CancellationToken cancellationToken)
+    {
+        var reason = domainEvent.DischargeType == nameof(DischargeType.Expired) ? "the patient died" : $"the patient was discharged ({domainEvent.DischargeType})";
+        await earlyWarning.CloseForStayEndAsync(domainEvent.AdmissionId, reason, cancellationToken);
+        await transfers.CancelForStayEndAsync(domainEvent.AdmissionId, reason, cancellationToken);
+    }
+
+    public async Task HandleAsync(AdmissionCancelled domainEvent, CancellationToken cancellationToken)
+    {
+        const string reason = "the admission was cancelled";
+        await earlyWarning.CloseForStayEndAsync(domainEvent.AdmissionId, reason, cancellationToken);
+        await transfers.CancelForStayEndAsync(domainEvent.AdmissionId, reason, cancellationToken);
+    }
+}
+
 /// <summary>Medication issued by the IP pharmacy is scheduled on the MAR (PH-03 MAR feed).</summary>
 internal sealed class MedicationDispensedHandler(MarService mar) : IDomainEventHandler<MedicationDispensed>
 {

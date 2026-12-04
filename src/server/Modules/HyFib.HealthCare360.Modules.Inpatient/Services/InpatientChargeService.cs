@@ -88,39 +88,166 @@ public sealed class InpatientChargeService(
             .Select(a => new BedStay(a.FromAt, a.ToAt, a.BedServiceItemId, a.WardId, a.IsCriticalCare))
             .ToListAsync(ct);
         var due = BedDayCalculator.DueDays(admission.AdmittedAt, endedAt, stays, now, await PolicyAsync(admission.FacilityId, ct));
-        if (due.Count == 0)
+
+        // The ledger is brought to the days due (BedDayLedger): a discharge or transfer recorded later with an earlier time
+        // changes which days are due, and at which bed class.
+        var ledger = await db.Set<BedDayCharge>().Where(c => c.AdmissionId == admissionId).ToListAsync(ct);
+        var nursingItemId = await ServiceItemIdAsync(NursingServiceCode, ct);
+        var plan = BedDayLedger.Plan(due, [.. ledger.Select(c => new LedgerDay(c.ChargeDate, c.Kind, c.ServiceItemId, c.CancelledAt is not null))],
+            stayEnded: endedAt is not null, nursingItemId);
+
+        // Before a day is reversed, billing says whether its desk took the day off the bill already: such a day is waived,
+        // and is neither reversed nor charged again at another bed class (review IP-3).
+        if (plan.Any(s => s.Step == DayChargeStep.Reverse) && await WaivedAsync(ledger, ct) is { Count: > 0 } waived)
+        {
+            plan = BedDayLedger.Plan(due,
+                [.. ledger.Select(c => new LedgerDay(c.ChargeDate, c.Kind, c.ServiceItemId, c.CancelledAt is not null, waived.Contains(c.Id)))],
+                stayEnded: endedAt is not null, nursingItemId);
+        }
+
+        if (plan.Count == 0)
         {
             return 0;
         }
 
-        var posted = (await db.Set<BedDayCharge>().AsNoTracking()
-                .Where(c => c.AdmissionId == admissionId)
-                .Select(c => new { c.ChargeDate, c.Kind })
-                .ToListAsync(ct))
-            .Select(c => (c.ChargeDate, c.Kind))
-            .ToHashSet();
-        var nursingItemId = await ServiceItemIdAsync(NursingServiceCode, ct);
+        // Reversals first. A day billing will not reverse, being on a finalized bill already, is credited there (a return of
+        // the day's charge, as billing credits a return after a bill). A day neither reversed nor credited is left as it is,
+        // and not charged again: the next run tries again.
+        var unchanged = new HashSet<(DateOnly, DailyChargeKind)>();
+        foreach (var step in plan.Where(s => s.Step == DayChargeStep.Reverse))
+        {
+            var row = ledger.Single(c => c.ChargeDate == step.Date && c.Kind == step.Kind);
+            var reversed = await chargePoster.CancelAsync(DailyChargeKeys.SourceFor(row.Kind), row.SourceReference, step.Reason!, ct);
+            if (reversed.IsFailure && reversed.Error!.Code == ChargeBilledCode)
+            {
+                reversed = await CreditDayAsync(admission, row, step.Reason!, ct);
+            }
+
+            if (reversed.IsFailure)
+            {
+                logger.LogWarning("Day charge {Reference} ({Kind}) could not be reversed: {Code}", row.SourceReference, row.Kind, reversed.Error!.Code);
+                unchanged.Add((row.ChargeDate, row.Kind));
+                continue;
+            }
+
+            row.CancelledAt = now;
+        }
 
         var count = 0;
-        foreach (var day in due)
+        foreach (var step in plan.Where(s => s.Step != DayChargeStep.Reverse && !unchanged.Contains((s.Date, s.Kind))))
         {
+            var day = step.Day!;
+            var serviceItemId = step.Kind == DailyChargeKind.Bed ? day.BedServiceItemId!.Value : nursingItemId!.Value;
+
             // A bed's day tells Billing whether it is in critical care, which decides its GST: as the bed assignment
             // recorded it when the stay began there, as for the consultant's visit (a CCU or an ICCU is kept as an ICU ward).
-            var room = day.IsCriticalCare ? RoomCharge.IntensiveCare : RoomCharge.Room;
-            if (day.BedServiceItemId is { } bedItemId && !posted.Contains((day.Date, DailyChargeKind.Bed))
-                && await PostDayAsync(admission, day.Date, DailyChargeKind.Bed, bedItemId, room, ct))
+            RoomCharge? room = step.Kind == DailyChargeKind.Bed ? day.IsCriticalCare ? RoomCharge.IntensiveCare : RoomCharge.Room : null;
+            var row = ledger.FirstOrDefault(c => c.ChargeDate == day.Date && c.Kind == step.Kind);
+            var reference = row is null
+                ? DailyChargeKeys.For(admission.Id, day.Date)
+                : DailyChargeKeys.For(admission.Id, day.Date, DailyChargeKeys.RevisionOf(row.SourceReference) + 1);
+            if (await PostDayAsync(admission, day.Date, step.Kind, serviceItemId, room, reference, ct) is not { } chargeId)
             {
-                count++;
+                continue;
             }
 
-            if (nursingItemId is { } nursingId && !posted.Contains((day.Date, DailyChargeKind.Nursing))
-                && await PostDayAsync(admission, day.Date, DailyChargeKind.Nursing, nursingId, null, ct))
+            if (row is null)
             {
-                count++;
+                db.Add(new BedDayCharge
+                {
+                    FacilityId = admission.FacilityId,
+                    AdmissionId = admission.Id,
+                    ChargeDate = day.Date,
+                    Kind = step.Kind,
+                    ServiceItemId = serviceItemId,
+                    ChargeId = chargeId,
+                    SourceReference = reference,
+                    PostedAt = time.GetUtcNow(),
+                });
             }
+            else
+            {
+                (row.ServiceItemId, row.ChargeId, row.SourceReference, row.PostedAt, row.CancelledAt) = (serviceItemId, chargeId, reference, time.GetUtcNow(), null);
+            }
+
+            count++;
         }
 
         return count;
+    }
+
+    /// <summary>Billing's refusal to cancel a charge that is on a finalized bill (<see cref="IChargePoster.CancelAsync"/>).</summary>
+    private const string ChargeBilledCode = "billing.charge_billed";
+
+    /// <summary>
+    /// The ledger's day charges the billing desk took off the bill (cancelled there, with approval) while this module still
+    /// counts them as charged: waived days (<see cref="LedgerDay.Waived"/>), by ledger row.
+    /// </summary>
+    private async Task<HashSet<Guid>> WaivedAsync(IReadOnlyList<BedDayCharge> ledger, CancellationToken ct)
+    {
+        var waived = new HashSet<Guid>();
+        foreach (var kind in ledger.Where(c => c.CancelledAt is null).GroupBy(c => c.Kind))
+        {
+            var states = await billing.GetStatesAsync(DailyChargeKeys.SourceFor(kind.Key), [.. kind.Select(c => c.SourceReference)], ct);
+            waived.UnionWith(kind.Where(c => states.GetValueOrDefault(c.SourceReference) == ChargeBillingState.Cancelled).Select(c => c.Id));
+        }
+
+        return waived;
+    }
+
+    /// <summary>
+    /// Credits a day charge billing will not reverse, being on a finalized bill: one day back (a negative quantity) of the
+    /// charge it names (<see cref="ChargeRequest.ReturnOf"/>), as the same kind of room, on the stay's next bill. Billing
+    /// prices the credit from the charge it names (its concession and GST; its unit price is billing's to keep to the
+    /// charge's too). Under its own key, so another run finds it posted already.
+    /// </summary>
+    private async Task<Result> CreditDayAsync(Admission admission, BedDayCharge row, string reason, CancellationToken ct)
+    {
+        var source = DailyChargeKeys.SourceFor(row.Kind);
+        var label = row.Kind == DailyChargeKind.Bed ? "Bed charges" : "Nursing charges";
+        var credited = await chargePoster.PostAsync(new ChargeRequest
+        {
+            PatientId = admission.PatientId,
+            VisitId = admission.VisitId,
+            AdmissionId = admission.Id,
+            ServiceItemId = row.ServiceItemId,
+            Quantity = -1,
+            Description = $"{label} for {row.ChargeDate.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)} credited: {reason}",
+            SourceModule = source,
+            SourceReference = DailyChargeKeys.CreditOf(row.SourceReference),
+            ReturnOf = new ChargeSource(source, row.SourceReference),
+            DepartmentId = admission.DepartmentId,
+            ServiceDate = IndiaClock.StartOfDayUtc(row.ChargeDate),
+            Room = await RoomOfAsync(row, ct),
+        }, ct);
+        if (credited.IsFailure)
+        {
+            return credited.Error!;
+        }
+
+        logger.LogInformation("Day charge {Reference} ({Kind}) is on a finalized bill: credited ({Reason})", row.SourceReference, row.Kind, reason);
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The kind of room a bed's day was charged as (<see cref="ChargeRequest.Room"/>), for its credit: as the stay's bed
+    /// assignment at that bed class recorded it, the one in place that day first. Null for a nursing day, which is no room.
+    /// </summary>
+    private async Task<RoomCharge?> RoomOfAsync(BedDayCharge row, CancellationToken ct)
+    {
+        if (row.Kind != DailyChargeKind.Bed)
+        {
+            return null;
+        }
+
+        var (from, to) = (IndiaClock.StartOfDayUtc(row.ChargeDate), IndiaClock.StartOfDayUtc(row.ChargeDate.AddDays(1)));
+        var criticalCare = await db.Set<BedAssignment>().AsNoTracking()
+            .Where(a => a.AdmissionId == row.AdmissionId && a.BedServiceItemId == row.ServiceItemId)
+            .OrderByDescending(a => a.FromAt < to && (a.ToAt == null || a.ToAt > from))
+            .ThenByDescending(a => a.FromAt)
+            .Select(a => a.IsCriticalCare)
+            .FirstOrDefaultAsync(ct);
+        return criticalCare ? RoomCharge.IntensiveCare : RoomCharge.Room;
     }
 
     public async Task<Result<ConsultantVisitDto>> RecordVisitAsync(Guid admissionId, RecordConsultantVisitRequest request, CancellationToken ct)
@@ -308,9 +435,11 @@ public sealed class InpatientChargeService(
     }
 
     /// <param name="room">For a bed's day, the kind of room (GST on room rent); null for a nursing day.</param>
-    private async Task<bool> PostDayAsync(Admission admission, DateOnly date, DailyChargeKind kind, Guid serviceItemId, RoomCharge? room, CancellationToken ct)
+    /// <param name="reference">The day's key (<see cref="DailyChargeKeys"/>): its first, or a key of its own when charged again.</param>
+    /// <returns>Billing's charge, or null when billing did not accept it (it keeps the refusal on record, and the next run tries again).</returns>
+    private async Task<Guid?> PostDayAsync(Admission admission, DateOnly date, DailyChargeKind kind, Guid serviceItemId, RoomCharge? room, string reference,
+        CancellationToken ct)
     {
-        var reference = DailyChargeKeys.For(admission.Id, date);
         var label = kind == DailyChargeKind.Bed ? "Bed charges" : "Nursing charges";
         var result = await chargePoster.PostAsync(new ChargeRequest
         {
@@ -331,21 +460,10 @@ public sealed class InpatientChargeService(
         if (result.IsFailure)
         {
             logger.LogWarning("Day charge {Reference} ({Kind}) was not accepted by billing: {Code}", reference, kind, result.Error!.Code);
-            return false;
+            return null;
         }
 
-        db.Add(new BedDayCharge
-        {
-            FacilityId = admission.FacilityId,
-            AdmissionId = admission.Id,
-            ChargeDate = date,
-            Kind = kind,
-            ServiceItemId = serviceItemId,
-            ChargeId = result.Value,
-            SourceReference = reference,
-            PostedAt = time.GetUtcNow(),
-        });
-        return true;
+        return result.Value;
     }
 
     private async Task<bool> PostVisitChargeAsync(ConsultantVisit visit, Guid admissionVisitId, CancellationToken ct)

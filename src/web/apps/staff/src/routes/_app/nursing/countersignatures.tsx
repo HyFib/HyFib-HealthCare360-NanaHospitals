@@ -167,20 +167,29 @@ function CountersignaturesPage() {
             {
               key: 'medicine',
               header: 'Medicine',
-              render: (r) => (
-                <span>
-                  <Text weight="semibold">{r.order.drugName}</Text>
-                  {(r.order.isControlledDrug || r.order.isHighAlert) && (
-                    <Badge size="small" color="severe" appearance="tint" style={{ marginLeft: 6 }}>
-                      {r.order.isControlledDrug ? 'Controlled' : 'High alert'}
-                    </Badge>
-                  )}
-                  <Caption1 block>
-                    {r.order.dose}
-                    {r.order.route ? ` · ${r.order.route}` : ''} · {r.order.frequency}
-                  </Caption1>
-                </span>
-              ),
+              render: (r) =>
+                r.withheld ? (
+                  // The patient's chart is closed to this user: the order is countersigned on the patient's own chart.
+                  <span>
+                    <Text weight="semibold">Medicine not shown</Text>
+                    <Caption1 block>
+                      Restricted record: open the patient&apos;s chart to see and countersign it.
+                    </Caption1>
+                  </span>
+                ) : (
+                  <span>
+                    <Text weight="semibold">{r.order.drugName}</Text>
+                    {(r.order.isControlledDrug || r.order.isHighAlert) && (
+                      <Badge size="small" color="severe" appearance="tint" style={{ marginLeft: 6 }}>
+                        {r.order.isControlledDrug ? 'Controlled' : 'High alert'}
+                      </Badge>
+                    )}
+                    <Caption1 block>
+                      {r.order.dose}
+                      {r.order.route ? ` · ${r.order.route}` : ''} · {r.order.frequency}
+                    </Caption1>
+                  </span>
+                ),
             },
             {
               key: 'what',
@@ -230,8 +239,9 @@ function CountersignaturesPage() {
           ]}
           rowActions={(r) => {
             const o = r.order;
-            const countersign = o.canCountersign && o.awaitingCountersignature;
-            const answerStop = o.canCountersign && o.stopPending;
+            // A withheld order is answered on the patient's own chart, which asks for the access the chart needs.
+            const countersign = !r.withheld && o.canCountersign && o.awaitingCountersignature;
+            const answerStop = !r.withheld && o.canCountersign && o.stopPending;
             if (!countersign && !answerStop && !canOpenChart) {
               return null;
             }
@@ -242,7 +252,7 @@ function CountersignaturesPage() {
                     size="small"
                     appearance="subtle"
                     icon={<MoreHorizontalRegular />}
-                    aria-label={`Actions for ${o.drugName}, ${r.patientName}`}
+                    aria-label={`Actions for ${r.withheld ? 'the order' : o.drugName}, ${r.patientName}`}
                     {...restoreFocusTarget}
                   />
                 </MenuTrigger>

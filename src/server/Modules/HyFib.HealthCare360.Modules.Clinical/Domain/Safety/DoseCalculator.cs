@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
@@ -84,10 +85,20 @@ public static partial class DoseCalculator
 
     /// <summary>
     /// Administrations per day. For custom "1-0-1" patterns the numbers are doses at each time of day, so "2-0-2"
-    /// means four doses a day. Returns null for SOS without an explicit maximum and for unreadable custom text.
+    /// means four doses a day. A medicine given only when required (<see cref="IsWhenRequired"/>) is counted at the most
+    /// it may be given in 24 hours: its stated maximum (<paramref name="explicitPerDay"/>), or as many as its least time
+    /// between doses allows (<paramref name="minIntervalHours"/>, <see cref="MostDosesIn24Hours"/>), whichever is fewer.
+    /// Returns null for SOS with neither, and for unreadable custom text.
     /// </summary>
-    public static decimal? DosesPerDay(DoseFrequency frequency, string? customFrequency, decimal? explicitPerDay)
+    public static decimal? DosesPerDay(DoseFrequency frequency, string? customFrequency, decimal? explicitPerDay, decimal? minIntervalHours = null)
     {
+        if (IsWhenRequired(frequency, customFrequency))
+        {
+            var most = explicitPerDay is > 0 ? explicitPerDay : null;
+            decimal? byInterval = minIntervalHours is > 0 ? MostDosesIn24Hours(minIntervalHours.Value) : null;
+            return most is { } m && byInterval is { } b ? Math.Min(m, b) : most ?? byInterval;
+        }
+
         if (explicitPerDay is > 0)
         {
             return explicitPerDay;
@@ -104,6 +115,75 @@ public static partial class DoseCalculator
             _ => null,
         };
     }
+
+    /// <summary>
+    /// A medicine given only when required: SOS, or a custom frequency the ward writes for it ("PRN", "as needed", "as
+    /// required"; <see cref="WardFrequency"/>). "As directed" is not: the doctor directs each dose.
+    /// </summary>
+    public static bool IsWhenRequired(DoseFrequency frequency, string? customFrequency) =>
+        frequency == DoseFrequency.SOS
+        || (frequency == DoseFrequency.Custom && WardFrequency.Parse(customFrequency).Frequency == DoseFrequency.SOS);
+
+    /// <summary>
+    /// The words of a medicine given only when required, as <see cref="Compact"/> leaves them: in English ("as reqd"; "as
+    /// req" on its own is <see cref="AsReq"/>, as ASREQ alone would also find "as requested"), and in Hindi and Tamil as the printed directions say SOS (<see cref="FrequencyLabels"/>) and as
+    /// doctors write it ("need", "if needed"). Compacting drops a Hindi or Tamil vowel sign, so a phrase is compacted here
+    /// the same way as the text it is looked for in.
+    /// </summary>
+    private static readonly string[] WhenRequiredWords =
+    [
+        "SOS", "PRN", "ASNEEDED", "ASREQUIRED", "ASREQD", "WHENNEEDED", "WHENREQUIRED", "WHENEVER", "IFNEEDED", "IFREQUIRED", "IFNECESSARY",
+        "ASNECESSARY", "NEEDBASED", "ONDEMAND",
+        .. new[] { "आवश्यकता", "ज़रूरत", "தேவைப்படும்போது", "தேவைப்பட்டால்", "தேவையானால்", "தேவைக்கேற்ப" }.Select(Compact),
+    ];
+
+    /// <summary>
+    /// Whether free text names a medicine given only when required ("SOS 6 hourly", "Q6H PRN", "PRN for pain", "when
+    /// required", "आवश्यकता होने पर"), in whatever spacing, case or punctuation. Such text is refused as a custom frequency:
+    /// the prescriber chooses SOS and gives its least time between doses and its most in 24 hours, which the ward keeps to,
+    /// rather than a mixture no rule reads.
+    /// </summary>
+    public static bool MentionsWhenRequired(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var compact = Compact(text);
+        return (compact.Length > 0 && WhenRequiredWords.Any(word => compact.Contains(word, StringComparison.Ordinal))) || AsReq().IsMatch(text);
+    }
+
+    /// <summary>"as req" or "as req." as words of their own: not "as requested".</summary>
+    [GeneratedRegex(@"\bas\W*req\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex AsReq();
+
+    /// <summary>
+    /// The text's letters and digits, upper-case, with no spaces, punctuation, accents or (in Hindi and Tamil) vowel signs.
+    /// It is decomposed first, so a Hindi letter with a dot below compacts alike whether it was typed as one character or as
+    /// the letter and the dot.
+    /// </summary>
+    private static string Compact(string text)
+    {
+        string decomposed;
+        try
+        {
+            decomposed = text.Normalize(NormalizationForm.FormD);
+        }
+        catch (ArgumentException)
+        {
+            decomposed = text;
+        }
+
+        return new string([.. decomposed.Where(char.IsLetterOrDigit)]).ToUpperInvariant();
+    }
+
+    /// <summary>
+    /// The most doses a least time between doses allows in any 24 hours: 6 four-hourly, 5 five-hourly (at 0, 5, 10, 15
+    /// and 20 hours; the sixth would be at 25), 4 seven-hourly.
+    /// </summary>
+    public static int MostDosesIn24Hours(decimal minIntervalHours) =>
+        minIntervalHours <= 0 ? throw new ArgumentOutOfRangeException(nameof(minIntervalHours)) : (int)Math.Ceiling(24m / minIntervalHours);
 
     public static decimal? ParseCustomFrequency(string? text)
     {

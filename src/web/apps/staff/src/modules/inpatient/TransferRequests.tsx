@@ -119,8 +119,14 @@ export function TransferRequestList({ wardId, canSend }: { wardId: string | null
                   : ''}
                 {r.holdUntil ? ` · bed held until ${formatTime(r.holdUntil)}` : ''}
               </Caption1>
-              <Caption1>Reason: {r.reason}</Caption1>
-              <Caption1 className={styles.summary}>Summary: {r.clinicalSummary}</Caption1>
+              {r.withheld ? (
+                <Caption1>Restricted record: open the patient&apos;s chart for the reason and the summary.</Caption1>
+              ) : (
+                <>
+                  <Caption1>Reason: {r.reason}</Caption1>
+                  <Caption1 className={styles.summary}>Summary: {r.clinicalSummary}</Caption1>
+                </>
+              )}
               <div className={styles.actions}>
                 {mayDecide && r.canDecide && (
                   <Button

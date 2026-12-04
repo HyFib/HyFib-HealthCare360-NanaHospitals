@@ -56,7 +56,7 @@ completes a discharge, and `IMedicationSafetyCheck` (Clinical) before it writes 
 | GET | `/board?wardId` | `inpatient.admissions.read` | → `BedBoardWard[]` (counts + beds with `BedOccupant`: name/UHID/age/sex, consultant, LOS days, expected discharge; `alerts`) |
 | GET | `/occupancy` | admissions.read or `beds.manage` | → `OccupancyReport` (total, by ward, by ward type; `BedCounts.occupancyPercent` = occupied ÷ beds in service) |
 | GET | `/{id}` | read set | → `BedDto` |
-| GET | `/{id}/history` (paged) | `inpatient.admissions.read` | → `PagedResult<BedHistoryItem>` |
+| GET | `/{id}/history` (paged) | `inpatient.admissions.read` | → `PagedResult<BedHistoryItem>` (a restricted record's name reads "Restricted patient" without `patients.restricted.read`; the patients listed are audited, `inpatient.bed_history.viewed`) |
 | POST | `/` | `inpatient.masters.manage` | `SaveBedRequest` → 201 `BedDto` |
 | POST | `/bulk` | `inpatient.masters.manage` | `CreateBedsRequest` (labelPrefix, startNumber, count ≤ 100) → `BedDto[]` |
 | PUT | `/{id}` | `inpatient.masters.manage` | `SaveBedRequest` (+`version`) → 204 |
@@ -64,10 +64,10 @@ completes a discharge, and `IMedicationSafetyCheck` (Clinical) before it writes 
 | POST | `/{id}/cancel-reservation` | `beds.manage` | → `BedDto` |
 | POST | `/{id}/block` · `/{id}/maintenance` | `beds.manage` | `BedReasonRequest` (reason required) → `BedDto` |
 | POST | `/{id}/unblock` · `/{id}/maintenance/complete` | `beds.manage` | → `BedDto` (maintenance ends in Cleaning) |
-| POST | `/{id}/cleaning` | `beds.manage` or `beds.housekeeping` | `BedNoteRequest` (send `{}` when empty) → `BedDto` |
+| POST | `/{id}/cleaning` | `beds.manage` or `beds.housekeeping` | `SendForCleaningRequest{notes?, version}` (the bed's version, from the board or `BedDto`, as the dialog opened on it) → `BedDto`. 422 `bed.occupied` while a patient is in the bed, or a stay still holds it: it goes for cleaning when they leave it (discharge, transfer, cancelled admission), and a stay releases only its own bed (`bed.other_stay`); 409 `bed.changed` when the bed changed since it was shown; 400 without a version |
 | GET | `/housekeeping?status&wardId` | `beds.housekeeping` or `beds.manage` | → `HousekeepingTaskDto[]` (open tasks by default, waiting minutes) |
 | POST | `/housekeeping/{taskId}/start` | `beds.housekeeping` | → `HousekeepingTaskDto` |
-| POST | `/housekeeping/{taskId}/complete` | `beds.housekeeping` | `BedNoteRequest` → `HousekeepingTaskDto` (turnaround minutes; bed → Vacant) |
+| POST | `/housekeeping/{taskId}/complete` | `beds.housekeeping` | `BedNoteRequest` → `HousekeepingTaskDto` (turnaround minutes; bed → Vacant). 422 `bed.in_use` while a stay still holds the bed |
 
 Bed board alerts (`BedAlert`): `Mlc`, `Restricted` (VIP — name shown as "Restricted patient" without `patients.restricted.read`),
 `HighFallRisk` (Morse ≥ 45), `PressureInjuryRisk` (Braden ≤ 12), `SeverePain` (≥ 7), `MedicationOverdue`,
@@ -270,9 +270,17 @@ doctor: kept as it is for the clinicians' sign-off (clinical.md, *Early warning 
 | POST | `/escalations/{id}/respond` | `nursing.chart` or `nursing.in_charge` | `RespondToEscalationRequest{outcome (ReviewedContinueObservation, TreatmentChanged, RapidResponseCalled, TransferToCriticalCare), response, version}` → `EscalationDto`. Who responded is the signed-in user (`respondedByDoctor` when the account is a practitioner's), when is now; `minutesToRespond` from the observations. 422 `escalation.self` for whoever took the observations (the escalation brings in a second clinician), `escalation.responded` when already answered; 409 `escalation.stale` |
 
 `EscalationDto{id, admissionId, patientId, uhid, ward, bed, vitalSignsId, vitalsRecordedAt, score, anySingleParameterThree
-(NEWS2 only), isScoreComplete, summary, level, status (Open, Responded), raisedAt, openMinutes, respondedAt,
+(NEWS2 only), isScoreComplete, summary, level, status (Open, Responded, StayEnded), raisedAt, openMinutes, respondedAt,
 respondedByName, respondedByDoctor, outcome, response, minutesToRespond, version, reminderSentAt, chart (News2, Pews,
-Mews)}`. The response is recorded, and audited (`inpatient.<chart>_responded`), the same way for every chart.
+Mews), withheld}`. The response is recorded, and audited (`inpatient.<chart>_responded`), the same way for every chart.
+
+**The escalation follows the patient** (review IP-4). An open escalation is listed on the ward the patient is in now,
+with their bed, not the ward that raised it: a patient stepped up to the ICU with a NEWS2 7 waiting is on the ICU's list.
+An answered one stays on the ward that raised it. When the stay ends (discharge, death, a cancelled admission) an
+escalation still open is closed `StayEnded`, with "Closed with no response recorded: …" and the reason, and audited
+(`inpatient.<chart>_closed_stay_ended`), so no list or reminder waits on a patient who has gone. On the ward's list, a
+patient whose chart is closed to the user (`PatientAccessGuard.WithheldChartsAsync`) comes by UHID and bed with the
+score and level but no summary or response (`withheld`; review IP-1).
 
 **Reminder.** An escalation nobody has answered is told again, once, to the same people, titled "Reminder: NEWS2 …
 unanswered for N min" (or PEWS …, MEWS …): 30 minutes after it was raised, for an urgent review and an emergency alike. The time counts from when the escalation was raised, so vital signs entered late do not set
@@ -311,7 +319,13 @@ has moved: raise it with the sending team). A bed of the same ward needs nobody'
 | POST | `/transfer-requests/{id}/cancel` | `inpatient.admissions.transfer` | `DecideTransferRequest` → the held bed released |
 
 Audited: `inpatient.transfer_requested`, `inpatient.transfer_urgent` (Warning), `inpatient.transfer_accepted` (Warning
-when late), `inpatient.transfer_declined`, `inpatient.transfer_cancelled`. The staff app asks for a request from the
+when late), `inpatient.transfer_declined`, `inpatient.transfer_cancelled`. A request still waiting when the stay ends
+(discharge, death, a cancelled admission) is cancelled with it and its held bed released; an urgent move whose
+acceptance is still to be recorded is closed as `StayEnded` ("Closed with no acceptance recorded: …", audited
+`inpatient.transfer_closed_stay_ended`), so neither stays on the receiving ward's open list or is reported overdue
+(review IP-6). The ward's list and a stay's list are audited as PHI views; on either a patient whose chart is closed to
+the user comes without the reason, the clinical summary and the decision note (`withheld`), and on the ward's list a
+restricted record's name reads "Restricted patient"; a stay's list asks for the access the admission does (review IP-1). The staff app asks for a request from the
 Transfer dialog when the bed chosen is in another ward, and lists requests under *In-patients → Transfer requests* and on
 the nursing station's ward view.
 
@@ -579,6 +593,56 @@ carries its prescription, so the pharmacy issues it for the prescription's own l
 Frequencies understood: OD/QD/Daily, BD/BID, TDS/TID, QID/QDS, HS/Nocte, `1-0-1`-style patterns (3 or 4 parts,
 fractions allowed), `Q4H`/`6 hourly`…, STAT (one dose), SOS/PRN/"As directed" (never auto-scheduled).
 
+**Medicines given only when required** (SOS, PRN, "as needed", "as required"; not "as directed"; review MAR-1). The order
+says the least time between doses (`minIntervalHours`, 30 minutes to 72 hours) and may say the most doses in 24 hours
+(`maxDosesPer24Hours`): a ward order of one is not written without the least time (400 on `minIntervalHours`), nor an
+in-patient prescription line of one signed without it (clinical.md, *Clinical orders and e-prescribing*); the chart line
+of a prescription line takes both from it. A frequency that only mentions it in other words ("SOS 6 hourly", "Q6H PRN",
+"as reqd", "on demand", or in Hindi or Tamil; clinical.md lists the words) is refused (400 on `frequency`): it is neither
+a schedule nor an order with limits, so the order is written as SOS or PRN alone, with its limits. Other text the round
+can't read ("alternate days", "weekly", "every 72 hours", "8 am and 4 pm") is accepted, and charted only when given: a
+regimen can be written in more ways than the round reads. No dose of the order is charted as given sooner than the least time after
+another, or before one already given (a dose recorded late), nor beyond the most in any 24 hours: given now as an extra
+dose, or charted for later and recorded as given then, it is refused with 422 `mar.prn_too_soon` or
+`mar.prn_daily_maximum`, the message saying when the last went and when the next may. The doses that judge it are those
+given within 24 hours either side, or within the least time when that is longer (`PrnLimits.Reach`: a 48-hourly order
+is judged against a dose given 30 hours before). The extra-dose dialog shows the limits, and the ward's downtime sheet
+and the downtime pack print them with the medicine ("SOS (as needed; at least 6 hours apart, …)"). A dose held, refused or missed is
+recorded as before. The check runs in the dose's transaction under the order's advisory lock (`PrnDoseLocks`), so two
+nurses charting a dose at once are judged one after the other. `MedicationOrderDto` carries `minIntervalHours`,
+`maxDosesPer24Hours` and `limits` ("at least 6 hours apart, at most 4 doses in 24 hours"). A line charted before these
+were asked for has no limits and is not judged; a dose with no order is witnessed, as before.
+
+**No dose from an expired batch** (review PH-3, the MAR half; the pharmacy's issue is checked on its side). A dose
+charted as given, an extra dose given now or a dose on the round recorded as given, is refused with 422
+`medication.batch_expired` ("Batch … of … expired on dd-MMM-yyyy. Give the dose from an in-date pack and record its
+batch number.") when its batch had expired before the day, in IST, it was given: the batch the nurse records, else the
+one the pharmacy issued the dose from, every stock row of that batch number in the facility having expired. The number
+is matched trimmed and whatever its case, on the ordered item or another brand of the same generic name (the IP pharmacy
+may issue one in its place); another product's batch of the same number is not looked at. A batch number may come from
+several suppliers: a row of the number still in date, or with no expiry recorded, lets the dose through. An order of a medicine typed in with no drug-master item, a dose with no batch
+recorded, and a batch the stores do not have (the patient's own medicine) are not checked.
+
+**Ward lists and restricted records** (EHR-07; review IP-1). The lists a ward works from name many patients at once, so
+each asks `PatientAccessGuard.WithheldChartsAsync` which of them the user may not open: a restricted (VIP) record's name
+reads "Restricted patient" (`WardRoundQueries.RestrictedName`) without `patients.restricted.read`, and a record whose
+chart is closed to the user (restricted, or in a sensitive category they do not hold) comes with `withheld: true` and
+without what the chart would refuse: the handover sheet without its SBAR and care plan, the MAR due list and the
+countersignature list without the medicine, dose, route, notes and instructions (the dose is recorded, and the order
+countersigned, on the patient's chart, not from the list), the
+restraint list without the method, the escalation list without the summary and response, the transfer list without the
+reason, summary and decision note. The patient's own chart shows them to whoever may open it. Reading each list is
+audited as a PHI view with the patients listed (`ward.handovers.viewed`, `ward.mar_due.viewed`,
+`ward.countersignatures.viewed`, `ward.restraints.viewed`, `ward.escalations.viewed`, `inpatient.transfer_requests.viewed`,
+`inpatient.discharges_pending.viewed`, `inpatient.admissions.searched`, `inpatient.bed_history.viewed`). The admissions
+search names a restricted record by its initials ("R. K. S. (restricted)", `PatientNames.Restricted`), as the patient
+search and the visit list do, so the desk can tell two patients apart. A stay's own bed history, day charges,
+consultants' visits, transfer requests, billing clearance and death-certificate standing ask for the access the
+admission does (`WardPrivacy.OpenStayAsync`: a restricted record needs `patients.restricted.read` or break-the-glass)
+and are audited as views of the patient's record; those that carry clinical text leave it out for a chart closed to the
+user (a sensitive category the user does not hold): the consultants' visits their notes, the transfer requests their
+reason, summary and note.
+
 ## Integration events
 | Event | Direction | Notes |
 |---|---|---|
@@ -609,8 +673,24 @@ Real-time (ids/status only): `beds.changed` → `Topics.Beds(facilityId)` and `T
 Bed and nursing charges use different source modules so the two charges of one day never collide. A local ledger
 (`bed_day_charges`) records accepted charges. Day counting follows facility setting `inpatient.bedDayPolicy`:
 `MidnightCensus` (default: a day is charged when the patient is in bed at midnight; a stay crossing no midnight is one
-day) or `CalendarDay` (every calendar day touched). Due days are posted at discharge initiation and before the
-clearance check, so the final bill is complete.
+day) or `CalendarDay` (every calendar day touched, each charged once it has ended, at the bed the patient ended it in,
+and the last as the stay ends; review IP-5). Due days are posted at discharge initiation and before the clearance check,
+so the final bill is complete.
+
+**The ledger follows the days owed** (`BedDayLedger`, review IP-3). The days due are worked out again on every run, and a
+discharge or a transfer recorded late with an earlier time changes them. A day charged that the stay, now ended, no
+longer owes is reversed (`IChargePoster.CancelAsync`, "Not owed: the stay ended before this day was due"); a bed day
+charged at a bed class other than the one due is reversed and charged again at the right one; a day reversed that is due
+again is charged again. Billing keeps a cancelled charge under its key, so a day charged again is posted under
+`{admissionId}:{yyyy-MM-dd}:{revision}` (revision 2 and up). A day billing will not reverse, being on a finalized bill
+already (`billing.charge_billed`), is credited there: one day back (quantity -1) naming the day's charge
+(`ChargeRequest.ReturnOf`), under `{its key}:credit`, as the kind of room the day was charged as (`ChargeRequest.Room`,
+from the stay's bed assignment at that bed class), on the stay's next bill, as billing credits a return after a bill.
+Billing prices the credit from the original charge: its concession and GST, and its unit price once billing prices a
+return at the original's (until then, the tariff's for that day under the stay's plan now). A day neither reversed nor
+credited is left and tried again on the next run. A day the billing desk took off the bill (cancelled there, with a second person's approval) is
+waived: before a day is reversed the module reads billing's state of its charges (`IBillingStatusProvider.GetStatesAsync`),
+and a waived day is neither reversed nor charged again, whatever its bed class turns out to be.
 
 ## Settings, numbers, notifications, jobs, seed
 * Settings: `inpatient.bedDayPolicy` (`MidnightCensus` | `CalendarDay`), `inpatient.marGraceMinutes` (5–240, default 30), `inpatient.verbalOrderCountersignHours` (1–72, default 24; lengthening either waits for a second administrator, SettingGuard). The bed board, the round and the downtime sheet also read Clinical's `clinical.pews.enabled` for each stay's facility (off by default; clinical.md, *Early warning scores*).

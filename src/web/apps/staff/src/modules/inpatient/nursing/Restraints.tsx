@@ -98,6 +98,8 @@ export interface WardRestraintItem {
   minutesOverdue: number;
   orderedUntil: string;
   orderLapsed: boolean;
+  /** The user may not open the patient's chart: the method is left out (and a restricted patient's name). */
+  withheld?: boolean;
 }
 
 const RESTRAINT_MAX_HOURS = 4;
@@ -615,7 +617,8 @@ export function WardRestraints({
                 {r.patientName}
               </Text>{' '}
               <Caption1>
-                {r.type === 'Physical' ? 'Physical' : 'Chemical'}: {r.method}
+                {r.type === 'Physical' ? 'Physical' : 'Chemical'}
+                {r.withheld ? ' (restricted record: open the chart for the method)' : `: ${r.method}`}
               </Caption1>
               <div>
                 {r.checkOverdue ? (

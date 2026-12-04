@@ -6,6 +6,8 @@ using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Settings;
+using DoseCalculator = HyFib.HealthCare360.Modules.Clinical.Domain.Safety.DoseCalculator;
+using PrescriptionItem = HyFib.HealthCare360.Modules.Clinical.Domain.PrescriptionItem;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 
@@ -198,6 +200,8 @@ public sealed class MarService(
             StartAt = start,
             EndAt = request.DurationDays is > 0 ? start.AddDays(request.DurationDays.Value) : null,
             Instructions = Clean(request.Instructions),
+            MinIntervalHours = DoseSchedule.IsWhenRequired(request.Frequency) ? request.MinIntervalHours : null,
+            MaxDosesPer24Hours = DoseSchedule.IsWhenRequired(request.Frequency) ? request.MaxDosesPer24Hours : null,
             IsControlledDrug = request.IsControlledDrug || drug.Controlled,
             IsHighAlert = request.IsHighAlert || drug.HighAlert,
             Source = MedicationOrderSource.Manual,
@@ -597,6 +601,19 @@ public sealed class MarService(
             {
                 return stewardshipCheck.Error!;
             }
+
+            // A medicine given only when required goes no sooner after another, and no more often in 24 hours, than its order says.
+            if (order is not null && await PrnRefusalAsync(order, entry.Id, request.AdministeredAt ?? now, ct) is { } prn)
+            {
+                return prn;
+            }
+
+            // Nor is a dose given from a batch that had expired by the day it was given (PH-3).
+            if (await ExpiredBatchAsync(entry.FacilityId, order?.DrugItemId, request.BatchNumber ?? entry.BatchNumber, entry.DrugName,
+                    request.AdministeredAt ?? now, ct) is { } expired)
+            {
+                return expired;
+            }
         }
 
         var witness = await WitnessAsync(request.WitnessConfirmationId, entry, ct);
@@ -640,6 +657,71 @@ public sealed class MarService(
 
         await transaction.CommitAsync(ct);
         return ToDto(entry, now, await GraceAsync(entry.FacilityId, ct), order);
+    }
+
+    /// <summary>
+    /// Why a dose of a medicine given only when required may not be charted as given at <paramref name="at"/>
+    /// (<see cref="PrnLimits"/>), or null. It runs in the dose's own transaction, under the order's lock
+    /// (<see cref="PrnDoseLocks"/>) held to its commit, so two nurses charting a dose of it at once are judged one after the
+    /// other: the second sees the first.
+    /// </summary>
+    private async Task<Error?> PrnRefusalAsync(MedicationOrder order, Guid? entryId, DateTimeOffset at, CancellationToken ct)
+    {
+        if (!DoseSchedule.IsWhenRequired(order.Frequency) || (order.MinIntervalHours is not > 0 && order.MaxDosesPer24Hours is not > 0))
+        {
+            return null;
+        }
+
+        await PrnDoseLocks.LockAsync(db, order.Id, ct);
+        var reach = PrnLimits.Reach(order);
+        var (from, to) = (at - reach, at + reach);
+        var given = await db.Set<MedicationAdministration>().AsNoTracking()
+            .Where(m => m.MedicationOrderId == order.Id && m.Id != entryId && m.Status == MarStatus.Given
+                        && m.AdministeredAt != null && m.AdministeredAt > from && m.AdministeredAt < to)
+            .Select(m => m.AdministeredAt!.Value)
+            .ToListAsync(ct);
+        return PrnLimits.Refusal(order, given, at);
+    }
+
+    /// <summary>
+    /// Why a dose of an order of the drug-master item <paramref name="orderedItemId"/> may not be charted as given from
+    /// <paramref name="batch"/> (PH-3, MAR half): every stock row of that batch number in the facility, of the ordered item or
+    /// another brand of the same generic medicine (the IP pharmacy may issue one in its place), had expired before the day, in
+    /// IST, the dose was given (<paramref name="at"/>). The number is matched whatever its case or the spaces around it, and
+    /// one batch number may come from several suppliers. Another product's batch of the same number is not looked at. Null
+    /// when the dose may be charted: no item (a medicine typed in), no batch recorded, a batch the stores do not have (the
+    /// patient's own medicine), or one row of the number in date or with no expiry recorded.
+    /// </summary>
+    private async Task<Error?> ExpiredBatchAsync(Guid facilityId, Guid? orderedItemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
+    {
+        if (orderedItemId is not { } ordered || string.IsNullOrWhiteSpace(batch))
+        {
+            return null;
+        }
+
+        // The ordered item and its other brands: the items of the same generic name, or the item alone when it names none.
+        var generic = await db.Set<Item>().AsNoTracking().Where(i => i.Id == ordered).Select(i => i.GenericName).FirstOrDefaultAsync(ct);
+        var key = string.IsNullOrWhiteSpace(generic) ? null : generic.Trim().ToUpperInvariant();
+        List<Guid> items = key is null
+            ? [ordered]
+            : await db.Set<Item>().AsNoTracking().Where(i => i.Id == ordered || (i.GenericName != null && i.GenericName.Trim().ToUpper() == key))
+                .Select(i => i.Id).ToListAsync(ct);
+
+        var number = batch.Trim();
+        var upper = number.ToUpperInvariant();
+        var expiries = await db.Set<StockBatch>().AsNoTracking()
+            .Where(b => b.FacilityId == facilityId && items.Contains(b.ItemId) && b.BatchNumber.Trim().ToUpper() == upper)
+            .Select(b => b.ExpiryDate)
+            .ToListAsync(ct);
+        var day = IndiaClock.LocalDate(at);
+        if (expiries.Count == 0 || expiries.Any(e => e is null || e >= day))
+        {
+            return null;
+        }
+
+        var expiredOn = expiries.Max()!.Value.ToString("dd-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        return Error.Rule("medication.batch_expired",
+            $"Batch {number} of {drug} expired on {expiredOn}. Give the dose from an in-date pack and record its batch number.");
     }
 
     private async Task<string> WardNameAsync(Guid admissionId, CancellationToken ct) =>
@@ -686,6 +768,12 @@ public sealed class MarService(
             {
                 return stewardshipCheck.Error!;
             }
+
+            // A dose given when required goes no sooner after another, and no more often in 24 hours, than its order says.
+            if (order is not null && await PrnRefusalAsync(order, null, request.ScheduledAt ?? now, ct) is { } prn)
+            {
+                return prn;
+            }
         }
 
         var entry = new MedicationAdministration
@@ -706,6 +794,13 @@ public sealed class MarService(
 
         if (request.GivenNow)
         {
+            // No dose is given from a batch that had expired by the day it was given (PH-3).
+            if (await ExpiredBatchAsync(admission.FacilityId, order?.DrugItemId, request.BatchNumber ?? entry.BatchNumber, entry.DrugName,
+                    entry.ScheduledAt, ct) is { } expired)
+            {
+                return expired;
+            }
+
             var witness = await WitnessAsync(request.WitnessConfirmationId, entry, ct);
             if (witness.IsFailure)
             {
@@ -792,10 +887,36 @@ public sealed class MarService(
             .ToListAsync(ct);
 
         var drugs = await DrugClassesAsync([.. signed.Lines.Where(l => l.DrugItemId is not null).Select(l => l.DrugItemId!.Value).Distinct()], ct);
+        var limits = await PrnLimitsOfLinesAsync(lineIds, ct);
         foreach (var line in signed.Lines.Where(l => !charted.Contains(l.LineId)))
         {
-            db.Add(MedicationOrder.FromPrescriptionLine(signed, line, admission.Value.FacilityId, admissionId, admission.Value.PatientId, drugs));
+            var order = MedicationOrder.FromPrescriptionLine(signed, line, admission.Value.FacilityId, admissionId, admission.Value.PatientId, drugs);
+            if (DoseSchedule.IsWhenRequired(order.Frequency) && limits.TryGetValue(line.LineId, out var limit))
+            {
+                (order.MinIntervalHours, order.MaxDosesPer24Hours) = limit;
+            }
+
+            db.Add(order);
         }
+    }
+
+    /// <summary>
+    /// The least time between doses and the most doses in 24 hours of the prescription lines given only when required
+    /// (MAR-1), by line. The prescription is being signed in this save, so its lines are read where the save holds them first.
+    /// </summary>
+    private async Task<Dictionary<Guid, (decimal? MinIntervalHours, int? MaxDosesPer24Hours)>> PrnLimitsOfLinesAsync(
+        IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
+    {
+        var tracked = db.ChangeTracker.Entries<PrescriptionItem>().Select(e => e.Entity).Where(i => lineIds.Contains(i.Id)).ToList();
+        var missing = lineIds.Except(tracked.Select(i => i.Id)).ToList();
+        var stored = missing.Count == 0
+            ? []
+            : await db.Set<PrescriptionItem>().AsNoTracking().Where(i => missing.Contains(i.Id)).ToListAsync(ct);
+        return tracked.Concat(stored)
+            .Where(i => DoseCalculator.IsWhenRequired(i.Frequency, i.CustomFrequency))
+            .ToDictionary(i => i.Id, i => (
+                i.MinIntervalHours is > 0 ? i.MinIntervalHours : null,
+                i.DosesPerDay is >= 1 ? (int?)(int)Math.Floor(i.DosesPerDay.Value) : null));
     }
 
     public async Task StopPrescriptionAsync(PrescriptionCancelled cancelled, CancellationToken ct)
@@ -1091,7 +1212,7 @@ public sealed class MarService(
         o.IsHighAlert, o.Mode, o.IsEmergency, o.OrderedByPractitionerId, orderedByName, o.EnteredByName, o.AwaitingCountersignature, o.CountersignDueAt,
         o.CountersignOverdue(now), o.CountersignedAt, o.CountersignedByName, o.StopPending, o.StopPending ? o.StopRequestedAt : null,
         o.StopPending ? o.StopRequestedByName : null, o.StopPending ? o.StopRequestReason : null, o.StopCountersignOverdue(now), o.DosesHeld, canCountersign,
-        o.Version, stewardship);
+        o.Version, stewardship, o.MinIntervalHours, o.MaxDosesPer24Hours, PrnLimits.Describe(o.MinIntervalHours, o.MaxDosesPer24Hours));
 
     internal static MarEntryDto ToDto(
         MedicationAdministration m, DateTimeOffset now, TimeSpan grace, MedicationOrder? order, WardAntimicrobialRequest? stewardship = null) => new(

@@ -50,7 +50,8 @@ public sealed record TransferRequestDto(
     bool IsAcceptanceOverdue,
     bool WasAcceptedLate,
     bool CanDecide,
-    uint Version);
+    uint Version,
+    bool Withheld = false);
 
 public sealed class RequestTransferRequestValidator : AbstractValidator<RequestTransferRequest>
 {

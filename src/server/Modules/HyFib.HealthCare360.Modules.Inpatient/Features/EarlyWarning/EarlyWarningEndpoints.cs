@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Inpatient.Services;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.EarlyWarning;
 
@@ -9,14 +10,18 @@ internal static class EarlyWarningEndpoints
     {
         var group = app.MapGroup("/api/v1/nursing").WithTags("Nursing");
 
-        group.MapGet("/escalations", async (Guid? wardId, bool? openOnly, EarlyWarningService service, IAuditLogger audit, CancellationToken ct) =>
+        // A patient whose chart the user may not open is listed by UHID, bed, score and level, without the summary (it names
+        // vital signs) and the response (WardPrivacy).
+        group.MapGet("/escalations", async (Guid? wardId, bool? openOnly, EarlyWarningService service, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
             {
-                await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "ward.escalations.viewed", "Viewed the ward's early-warning escalations")
-                {
-                    EntityType = "Ward",
-                    EntityId = wardId?.ToString(),
-                }, ct);
-                return TypedResults.Ok(await service.ForWardAsync(wardId, openOnly ?? true, ct));
+                var escalations = await service.ForWardAsync(wardId, openOnly ?? true, ct);
+                var patients = escalations.Select(e => e.PatientId).Distinct().ToList();
+                var withheld = await guard.WithheldChartsAsync(patients, ct);
+                await audit.WriteAsync(WardPrivacy.Viewed("ward.escalations.viewed", "Viewed the ward's early-warning escalations", "Ward", wardId, patients, withheld),
+                    ct);
+                return TypedResults.Ok(escalations
+                    .Select(e => withheld.ContainsKey(e.PatientId) ? e with { Summary = string.Empty, Response = null, Withheld = true } : e)
+                    .ToList());
             })
             .RequireAnyPermission(InpatientPermissions.NursingChart, InpatientPermissions.NursingInCharge);
 

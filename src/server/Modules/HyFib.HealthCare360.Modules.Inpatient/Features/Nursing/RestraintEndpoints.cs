@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Features.Nursing;
 
@@ -33,10 +34,15 @@ public sealed record RestraintEpisodeDto(
     string? DebriefedByName,
     IReadOnlyList<RestraintCheckDto> Checks);
 
-/// <summary>A restrained patient on the ward: when the next check is due, and whether it, or the order, has run out.</summary>
+/// <summary>
+/// A restrained patient on the ward: when the next check is due, and whether it, or the order, has run out.
+/// <paramref name="Withheld"/>: the user may not open the patient's chart, so the method is left out (and the name, for a
+/// restricted record).
+/// </summary>
 public sealed record WardRestraintItem(
     Guid EpisodeId, Guid AdmissionId, Guid PatientId, string Uhid, string PatientName, string? BedLabel, RestraintType Type, string Method,
-    DateTimeOffset? LastCheckedAt, DateTimeOffset NextCheckDue, bool CheckOverdue, int MinutesOverdue, DateTimeOffset OrderedUntil, bool OrderLapsed);
+    DateTimeOffset? LastCheckedAt, DateTimeOffset NextCheckDue, bool CheckOverdue, int MinutesOverdue, DateTimeOffset OrderedUntil, bool OrderLapsed,
+    bool Withheld = false);
 
 /// <summary>A doctor's restraint order: what, why, what was tried first, for how many hours, and how often the nurses check.</summary>
 public sealed record OrderRestraintRequest(RestraintType Type, string Method, string Reason, string AlternativesTried, int Hours, int CheckIntervalMinutes);
@@ -300,8 +306,12 @@ internal static class RestraintEndpoints
         return await DtoAsync(db, episode, now, ct);
     }
 
-    /// <summary>The restrained patients now on the ward (open stays only, by where the stay is, so a transferred patient shows on the receiving ward), the check due first (an overdue check, or a lapsed order, at the top).</summary>
-    private static async Task<IResult> WardList(Guid wardId, HospitalDbContext db, IAuditLogger audit, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// The restrained patients now on the ward (open stays only, by where the stay is, so a transferred patient shows on the
+    /// receiving ward), the check due first (an overdue check, or a lapsed order, at the top). A patient whose chart the user
+    /// may not open is listed for their checks by bed and UHID, without the restraint's method (<see cref="WardPrivacy"/>).
+    /// </summary>
+    private static async Task<IResult> WardList(Guid wardId, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var rows = await (
                 from e in db.Set<RestraintEpisode>().AsNoTracking()
@@ -315,18 +325,17 @@ internal static class RestraintEndpoints
             .Take(200)
             .ToListAsync(ct);
 
-        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "ward.restraints.viewed", "Viewed the ward's restrained patients")
-        {
-            EntityType = nameof(Domain.Ward),
-            EntityId = wardId.ToString(),
-        }, ct);
+        var patients = rows.Select(r => r.Episode.PatientId).Distinct().ToList();
+        var withheld = await guard.WithheldChartsAsync(patients, ct);
+        await audit.WriteAsync(WardPrivacy.Viewed("ward.restraints.viewed", "Viewed the ward's restrained patients", nameof(Domain.Ward), wardId, patients, withheld), ct);
         var now = time.GetUtcNow();
         return TypedResults.Ok(rows
             .Select(r => new WardRestraintItem(
-                r.Episode.Id, r.Episode.AdmissionId, r.Episode.PatientId, r.Uhid, r.FullName, r.BedLabel, r.Episode.Type, r.Episode.Method,
+                r.Episode.Id, r.Episode.AdmissionId, r.Episode.PatientId, r.Uhid, WardPrivacy.Name(r.FullName, withheld, r.Episode.PatientId), r.BedLabel,
+                r.Episode.Type, withheld.ContainsKey(r.Episode.PatientId) ? string.Empty : r.Episode.Method,
                 r.Episode.LastCheckedAt, r.Episode.NextCheckDue, r.Episode.IsCheckOverdue(now),
                 r.Episode.IsCheckOverdue(now) ? (int)(now - r.Episode.NextCheckDue).TotalMinutes : 0,
-                r.Episode.OrderedUntil, r.Episode.IsOrderLapsed(now)))
+                r.Episode.OrderedUntil, r.Episode.IsOrderLapsed(now), withheld.ContainsKey(r.Episode.PatientId)))
             .OrderByDescending(r => r.OrderLapsed || r.CheckOverdue)
             .ThenBy(r => r.NextCheckDue)
             .ToList());

@@ -55,6 +55,11 @@ export interface WardHandoverItem {
   bedLabel: string | null;
   /** The stay's active care-plan problems, with their last evaluation. */
   carePlan?: CarePlanProblemDto[] | null;
+  /**
+   * The user may not open the patient's chart: the handover comes without its SBAR and pending tasks (and a restricted
+   * patient's name reads "Restricted patient"). The patient's own handover tab shows it to whoever may open the chart.
+   */
+  withheld?: boolean;
 }
 
 export interface AddHandoverRequest {
@@ -299,6 +304,11 @@ export interface MedicationOrderDto {
   version: number;
   /** Set when the medicine is a restricted antibiotic with a request: waiting for (or given) the stewardship team's decision. */
   stewardship?: WardAntimicrobialRequest | null;
+  /** Given only when required: the least hours between doses and the most doses in 24 hours (review MAR-1). */
+  minIntervalHours?: number | null;
+  maxDosesPer24Hours?: number | null;
+  /** Those limits in words ("at least 6 hours apart, at most 4 doses in 24 hours"); null when the order has none. */
+  limits?: string | null;
 }
 
 export interface AddMedicationOrderRequest {
@@ -327,6 +337,19 @@ export interface AddMedicationOrderRequest {
    * without it such an order is refused (`medication.safety_block`, with the alerts).
    */
   overrideReason?: string | null;
+  /**
+   * Given only when required (SOS, PRN): the least hours between doses (required) and the most doses in 24 hours; no
+   * dose is charted as given beyond them. Sent for no other medicine.
+   */
+  minIntervalHours?: number | null;
+  maxDosesPer24Hours?: number | null;
+}
+
+const WHEN_REQUIRED = new Set(['SOS', 'PRN', 'ASNEEDED', 'ASREQUIRED']);
+
+/** A frequency of a medicine given only when required (SOS, PRN, as needed), as the server reads it: not "as directed". */
+export function isWhenRequired(frequency: string): boolean {
+  return WHEN_REQUIRED.has(frequency.replace(/[\s._-]/g, '').toUpperCase());
 }
 
 /** A medicine of the drug master for the ward's order form (`GET /api/v1/nursing/drugs`). */
@@ -352,6 +375,8 @@ export interface AwaitingCountersignatureItem {
   wardId: string | null;
   wardName: string | null;
   bedLabel: string | null;
+  /** The user may not open the patient's chart: the order comes without its medicine (and a restricted patient's name). */
+  withheld?: boolean;
 }
 
 export interface AwaitingCountersignatureFilters {
@@ -431,6 +456,11 @@ export interface WardMarItem {
   notes?: string | null;
   /** Its order's instructions ("after food", "confirm the dose with the doctor"). */
   instructions?: string | null;
+  /**
+   * The user may not open the patient's chart: the dose comes without its medicine, dose, route, notes and instructions
+   * (and a restricted patient's name reads "Restricted patient"). It is seen and recorded on the patient's own MAR.
+   */
+  withheld?: boolean;
 }
 
 // ------------------------------------------------------------------ queries

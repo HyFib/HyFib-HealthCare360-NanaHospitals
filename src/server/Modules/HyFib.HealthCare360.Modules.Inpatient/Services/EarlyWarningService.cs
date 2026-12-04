@@ -242,35 +242,88 @@ public sealed class EarlyWarningService(
             EntityId = escalation.Id.ToString(),
         }, ct);
         await db.SaveChangesAsync(ct);
-        return (await ListAsync(e => e.Id == id, ct)).Single();
+        return (await ListAsync(Escalations().Where(x => x.Escalation.Id == id), ct)).Single();
     }
 
     /// <summary>Escalations of a stay, newest first.</summary>
-    public Task<List<EscalationDto>> ForAdmissionAsync(Guid admissionId, CancellationToken ct) => ListAsync(e => e.AdmissionId == admissionId, ct);
+    public Task<List<EscalationDto>> ForAdmissionAsync(Guid admissionId, CancellationToken ct) =>
+        ListAsync(Escalations().Where(x => x.Escalation.AdmissionId == admissionId), ct);
 
-    /// <summary>A ward's escalations (open ones by default), newest first; the whole facility without a ward.</summary>
+    /// <summary>
+    /// A ward's escalations (open ones by default), newest first; the whole facility without a ward. One still open is the
+    /// ward's where the patient is now (a transferred patient's goes with them), and only while the stay goes on; one answered
+    /// or closed is the ward's it was raised in.
+    /// </summary>
     public Task<List<EscalationDto>> ForWardAsync(Guid? wardId, bool openOnly, CancellationToken ct) =>
-        ListAsync(e => (wardId == null || e.WardId == wardId) && (!openOnly || e.Status == EscalationStatus.Open), ct);
+        ListAsync(Escalations().Where(x =>
+            (x.Escalation.Status == EscalationStatus.Open
+             && (x.Stay.Status == AdmissionStatus.Admitted || x.Stay.Status == AdmissionStatus.DischargeInitiated)
+             && (wardId == null || x.Stay.WardId == wardId))
+            || (!openOnly && x.Escalation.Status != EscalationStatus.Open && (wardId == null || x.Escalation.WardId == wardId))), ct);
 
-    private async Task<List<EscalationDto>> ListAsync(System.Linq.Expressions.Expression<Func<EarlyWarningEscalation, bool>> filter, CancellationToken ct)
+    /// <summary>
+    /// Runs in the unit of work that ends the stay (a completed discharge, a cancelled admission): every escalation of the stay
+    /// nobody answered is closed (<see cref="EscalationStatus.StayEnded"/>), so it leaves the ward's open list and is not
+    /// reminded of, and the closing is audited at Warning. One answered stays answered. Stages only; never saves.
+    /// </summary>
+    public async Task CloseForStayEndAsync(Guid admissionId, string reason, CancellationToken ct)
     {
-        var rows = await (
-                from e in db.Set<EarlyWarningEscalation>().AsNoTracking().Where(filter)
-                join p in db.Set<Patient>() on e.PatientId equals p.Id
-                join w in db.Set<Ward>() on e.WardId equals w.Id into wards
-                from w in wards.DefaultIfEmpty()
-                join b in db.Set<Bed>() on e.BedId equals b.Id into beds
-                from b in beds.DefaultIfEmpty()
-                orderby e.RaisedAt descending
-                select new { Escalation = e, p.Uhid, WardName = w != null ? w.Name : null, BedLabel = b != null ? b.Label : null })
-            .Take(200)
+        var open = await db.Set<EarlyWarningEscalation>()
+            .IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(e => e.AdmissionId == admissionId && e.Status == EscalationStatus.Open)
             .ToListAsync(ct);
-        var now = time.GetUtcNow();
-        return rows.Select(r => ToDto(r.Escalation, r.Uhid, r.WardName, r.BedLabel, now)).ToList();
+        foreach (var escalation in open.Where(e => e.CloseForStayEnd(reason)))
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, $"inpatient.{EarlyWarningEscalation.AuditKey(escalation.Chart)}_closed_stay_ended",
+                $"{escalation.Summary} closed with no response recorded: {reason}")
+            {
+                PatientId = escalation.PatientId,
+                EntityType = nameof(EarlyWarningEscalation),
+                EntityId = escalation.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+            });
+        }
     }
 
-    private static EscalationDto ToDto(EarlyWarningEscalation e, string uhid, string? wardName, string? bedLabel, DateTimeOffset now) => new(
-        e.Id, e.AdmissionId, e.PatientId, uhid, e.WardId, wardName, bedLabel, e.VitalSignsId, e.VitalsRecordedAt, e.Score, e.AnySingleParameterThree,
+    /// <summary>The escalations, each with its stay.</summary>
+    private IQueryable<EscalationOfStay> Escalations() =>
+        from e in db.Set<EarlyWarningEscalation>().AsNoTracking()
+        join a in db.Set<Admission>() on e.AdmissionId equals a.Id
+        select new EscalationOfStay { Escalation = e, Stay = a };
+
+    private async Task<List<EscalationDto>> ListAsync(IQueryable<EscalationOfStay> escalations, CancellationToken ct)
+    {
+        var rows = await (
+                from x in escalations
+                join p in db.Set<Patient>() on x.Escalation.PatientId equals p.Id
+                orderby x.Escalation.RaisedAt descending
+                select new { x.Escalation, x.Stay.WardId, x.Stay.BedId, StayOpen = x.Stay.Status == AdmissionStatus.Admitted || x.Stay.Status == AdmissionStatus.DischargeInitiated, p.Uhid })
+            .Take(200)
+            .ToListAsync(ct);
+
+        // An open escalation shows where the patient is now; an answered or closed one, where it was raised.
+        var wardIds = rows.SelectMany(r => new[] { r.WardId, r.Escalation.WardId }).OfType<Guid>().Distinct().ToList();
+        var bedIds = rows.SelectMany(r => new[] { r.BedId, r.Escalation.BedId }).OfType<Guid>().Distinct().ToList();
+        var wards = await db.Set<Ward>().AsNoTracking().Where(w => wardIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Name, ct);
+        var beds = await db.Set<Bed>().AsNoTracking().Where(b => bedIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.Label, ct);
+        var now = time.GetUtcNow();
+        return rows.Select(r =>
+        {
+            var current = r.Escalation.Status == EscalationStatus.Open && r.StayOpen;
+            var (wardId, bedId) = current ? (r.WardId, r.BedId) : (r.Escalation.WardId, r.Escalation.BedId);
+            return ToDto(r.Escalation, r.Uhid, wardId, wardId is { } w ? wards.GetValueOrDefault(w) : null, bedId is { } b ? beds.GetValueOrDefault(b) : null, now);
+        }).ToList();
+    }
+
+    /// <summary>An escalation with its stay, for a filter that reads both.</summary>
+    internal sealed class EscalationOfStay
+    {
+        public required EarlyWarningEscalation Escalation { get; init; }
+        public required Admission Stay { get; init; }
+    }
+
+    private static EscalationDto ToDto(EarlyWarningEscalation e, string uhid, Guid? wardId, string? wardName, string? bedLabel, DateTimeOffset now) => new(
+        e.Id, e.AdmissionId, e.PatientId, uhid, wardId, wardName, bedLabel, e.VitalSignsId, e.VitalsRecordedAt, e.Score, e.AnySingleParameterThree,
         e.IsScoreComplete, e.Summary, e.Level, e.Status, e.RaisedAt,
         e.Status == EscalationStatus.Open ? (int)Math.Max(0, (now - e.VitalsRecordedAt).TotalMinutes) : null,
         e.RespondedAt, e.RespondedByName, e.RespondedByDoctor, e.Outcome, e.Response, e.MinutesToRespond, e.Version, e.ReminderSentAt, e.Chart);

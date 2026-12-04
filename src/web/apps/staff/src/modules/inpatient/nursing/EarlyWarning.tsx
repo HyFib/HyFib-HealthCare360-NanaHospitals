@@ -418,7 +418,7 @@ export function EscalationList({
                 >
                   {e.level === 'Emergency' ? 'Emergency' : 'Urgent'}
                 </Badge>{' '}
-                {e.summary}
+                {e.withheld ? `Score ${e.score} (restricted record: open the chart for the details)` : e.summary}
               </Text>
               {e.status === 'Open' && canRespond && (
                 <Button size="small" appearance="primary" onClick={() => setResponding(e)}>

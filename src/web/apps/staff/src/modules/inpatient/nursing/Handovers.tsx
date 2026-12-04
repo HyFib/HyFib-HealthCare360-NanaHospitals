@@ -149,6 +149,7 @@ function HandoverCard({
   onAcknowledge,
   busy,
   carePlan,
+  withheld = false,
 }: {
   h: HandoverDto;
   header?: string;
@@ -156,8 +157,29 @@ function HandoverCard({
   onAcknowledge: () => void;
   busy: boolean;
   carePlan?: CarePlanProblemDto[] | null;
+  /** The patient's chart is closed to this user: who handed over and when, without the SBAR. */
+  withheld?: boolean;
 }) {
   const styles = useStyles();
+  if (withheld) {
+    return (
+      <article className={styles.card}>
+        <div className={styles.head}>
+          <span>
+            {header && <Text weight="semibold">{header} · </Text>}
+            <Text weight="semibold">{SHIFT_LABEL[h.fromShift]}</Text>{' '}
+            <Caption1 className={styles.muted}>
+              by {h.handedOverByName ?? 'Unknown'} · {formatDateTime(h.handedOverAt)}
+            </Caption1>
+          </span>
+        </div>
+        <Caption1 className={styles.muted}>
+          Restricted record: the handover is not shown here. Open the patient&apos;s chart to read and acknowledge it.
+        </Caption1>
+      </article>
+    );
+  }
+
   return (
     <article className={h.acknowledgedAt ? styles.card : `${styles.card} ${styles.pending}`}>
       <div className={styles.head}>
@@ -408,6 +430,7 @@ export function WardHandoverSheet({ wardId, canWrite }: { wardId: string; canWri
               busy={acknowledge.isPending && acknowledge.variables?.id === r.handover.id}
               onAcknowledge={() => acknowledge.mutate(r.handover)}
               carePlan={r.carePlan}
+              withheld={r.withheld}
             />
           ))}
         </div>

@@ -33,7 +33,8 @@ public sealed record EscalationDto(
     int? MinutesToRespond,
     uint Version,
     DateTimeOffset? ReminderSentAt = null,
-    EarlyWarningChart Chart = EarlyWarningChart.News2);
+    EarlyWarningChart Chart = EarlyWarningChart.News2,
+    bool Withheld = false);
 
 /// <summary>Who responded is the signed-in user; the time is now.</summary>
 public sealed record RespondToEscalationRequest(EscalationOutcome Outcome, string Response, uint Version);

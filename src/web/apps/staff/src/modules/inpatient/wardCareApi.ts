@@ -144,7 +144,8 @@ export interface RecordObservationsRequest {
 // ------------------------------------------------------------------ early-warning escalations
 
 export type EscalationLevel = 'Urgent' | 'Emergency';
-export type EscalationStatus = 'Open' | 'Responded' | 'EnteredInError';
+/** StayEnded: closed with no response because the stay ended (a death, a discharge made over it, a cancelled admission). */
+export type EscalationStatus = 'Open' | 'Responded' | 'EnteredInError' | 'StayEnded';
 export type EscalationOutcome =
   'ReviewedContinueObservation' | 'TreatmentChanged' | 'RapidResponseCalled' | 'TransferToCriticalCare';
 export const ESCALATION_OUTCOME_LABEL: Record<EscalationOutcome, string> = {
@@ -183,17 +184,22 @@ export interface EscalationDto {
   reminderSentAt?: string | null;
   /** The chart that scored it (the summary names it too). */
   chart?: EarlyWarningChart;
+  /** The user may not open the patient's chart: the summary (it names vital signs) and the response are left out. */
+  withheld?: boolean;
 }
 
 // ------------------------------------------------------------------ transfer requests
 
-export type TransferRequestStatus = 'Pending' | 'Completed' | 'MovedAwaitingAcceptance' | 'Declined' | 'Cancelled';
+/** StayEnded: an urgent move whose acceptance was never recorded, closed when the stay ended. */
+export type TransferRequestStatus =
+  'Pending' | 'Completed' | 'MovedAwaitingAcceptance' | 'Declined' | 'Cancelled' | 'StayEnded';
 export const TRANSFER_STATUS_LABEL: Record<TransferRequestStatus, string> = {
   Pending: 'Waiting for the receiving ward',
   Completed: 'Accepted, moved',
   MovedAwaitingAcceptance: 'Moved (urgent), acceptance due',
   Declined: 'Declined',
   Cancelled: 'Cancelled',
+  StayEnded: 'Closed: the stay ended',
 };
 
 export interface TransferRequestDto {
@@ -226,6 +232,8 @@ export interface TransferRequestDto {
   wasAcceptedLate: boolean;
   canDecide: boolean;
   version: number;
+  /** The user may not open the patient's chart: the reason and the summary are left out (and a restricted patient's name). */
+  withheld?: boolean;
 }
 
 export interface RequestTransferBody {
@@ -319,6 +327,8 @@ export interface DowntimePatient {
     isControlledDrug: boolean;
     dosesHeld: boolean;
     dueTimes: string[];
+    /** Given only when required: the order's limits in words ("at least 6 hours apart, at most 4 doses in 24 hours"). */
+    limits?: string | null;
   }[];
   /** The latest NEWS2, when NEWS2 is the patient's chart. */
   news2: { score: number; response: News2Response; isComplete: boolean; recordedAt: string } | null;

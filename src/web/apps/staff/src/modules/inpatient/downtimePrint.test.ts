@@ -102,6 +102,31 @@ describe('downtime ward sheet', () => {
     expect(html).toContain('&lt;img');
   });
 
+  it("prints a medicine given when required with its order's limits, for the round on paper", () => {
+    const html = downtimeBody(
+      pack([
+        patient({
+          medications: [
+            {
+              orderId: 'o3',
+              drugName: 'Ondansetron 4 mg',
+              dose: '4 mg',
+              route: 'IV',
+              frequency: 'SOS',
+              isAsNeeded: true,
+              isHighAlert: false,
+              isControlledDrug: false,
+              dosesHeld: false,
+              dueTimes: [],
+              limits: 'at least 8 hours apart, at most 3 doses in 24 hours',
+            },
+          ],
+        }),
+      ]),
+    );
+    expect(html).toContain('As needed: at least 8 hours apart, at most 3 doses in 24 hours');
+  });
+
   it('prints a patient in isolation as such', () => {
     expect(downtimeBody(pack([patient({ isolation: 'Airborne <TB>' })]))).toContain('Isolation: Airborne &lt;TB&gt;');
     expect(downtimeBody(pack([patient()]))).not.toContain('Isolation:');
