@@ -41,11 +41,12 @@ internal sealed class CriticalValueNotifier(
         foreach (var alert in alerts)
         {
             var patient = await PatientOrNullAsync(alert.PatientId, ct);
+            var guarded = patient?.IsGuarded == true;
             await SafeAsync(() => notifications.NotifyPermissionHoldersAsync(
                 DiagnosticsPermissions.LabResultsVerify,
                 alert.FacilityId,
-                $"Critical value awaiting verification: {alert.What}",
-                $"{Describe(patient)}: {alert.What} {alert.Value}",
+                guarded ? "Critical value awaiting verification" : $"Critical value awaiting verification: {alert.What}",
+                guarded ? Withheld(patient!) : $"{Describe(patient)}: {alert.What} {alert.Value}",
                 alert.Link,
                 "diagnostics",
                 "critical",
@@ -87,7 +88,8 @@ internal sealed class CriticalValueNotifier(
     {
         foreach (var alert in alerts)
         {
-            var (title, body) = Words(alert, await PatientOrNullAsync(alert.PatientId, ct));
+            var patient = await PatientOrNullAsync(alert.PatientId, ct);
+            var (title, body) = Words(alert, patient);
             if (alert.OrderingPractitionerId is { } practitionerId)
             {
                 await SafeAsync(async () =>
@@ -97,8 +99,9 @@ internal sealed class CriticalValueNotifier(
                 });
             }
 
+            var (staffTitle, staffBody) = StaffWords(alert, patient);
             await SafeAsync(() => notifications.NotifyPermissionHoldersAsync(
-                DiagnosticsPermissions.CriticalAlerts, alert.FacilityId, title, body, alert.Link, "diagnostics", "critical", ct));
+                DiagnosticsPermissions.CriticalAlerts, alert.FacilityId, staffTitle, staffBody, alert.Link, "diagnostics", "critical", ct));
         }
     }
 
@@ -110,14 +113,16 @@ internal sealed class CriticalValueNotifier(
     {
         foreach (var alert in alerts)
         {
-            var (title, body) = Words(alert, await lookups.PatientAsync(alert.PatientId, ct));
+            var patient = await lookups.PatientAsync(alert.PatientId, ct);
+            var (title, body) = Words(alert, patient);
             if (alert.OrderingPractitionerId is { } practitionerId)
             {
                 var users = await lookups.UserIdsForPractitionerAsync(practitionerId, ct);
                 realtime.AlertUsersAfterCommit(new DeferredUserAlert([.. users], alert.FacilityId, title, body, alert.Link, "critical"));
             }
 
-            realtime.AlertStaffAfterCommit(new DeferredStaffAlert(DiagnosticsPermissions.CriticalAlerts, alert.FacilityId, title, body, alert.Link, "critical"));
+            var (staffTitle, staffBody) = StaffWords(alert, patient);
+            realtime.AlertStaffAfterCommit(new DeferredStaffAlert(DiagnosticsPermissions.CriticalAlerts, alert.FacilityId, staffTitle, staffBody, alert.Link, "critical"));
         }
     }
 
@@ -183,11 +188,25 @@ internal sealed class CriticalValueNotifier(
         }
     }
 
-    private static (string Title, string Body) Words(CriticalAlert alert, PatientSnapshot? patient) =>
+    internal static (string Title, string Body) Words(CriticalAlert alert, PatientSnapshot? patient) =>
         (alert.Kind == DiagnosticKind.Laboratory ? $"Critical value: {alert.What}" : $"Critical finding: {alert.What}",
             $"{Describe(patient)}: {alert.What} {alert.Value}");
 
     private static string Describe(PatientSnapshot? patient) => patient is null ? "Patient" : $"{patient.FullName} ({patient.Uhid})";
+
+    /// <summary>
+    /// An alert to everyone holding a permission (<see cref="DiagnosticsPermissions.CriticalAlerts"/>), who may not all open the
+    /// record: for a guarded one (<see cref="PatientSnapshot.IsGuarded"/>) without the test and the value, and for a restricted
+    /// one without the name (diagnostics-02, review of 4 December 2026). The ordering doctor's own alert keeps them.
+    /// </summary>
+    internal static (string Title, string Body) StaffWords(CriticalAlert alert, PatientSnapshot? patient) =>
+        patient?.IsGuarded == true
+            ? (alert.Kind == DiagnosticKind.Laboratory ? "Critical value" : "Critical finding", Withheld(patient))
+            : Words(alert, patient);
+
+    /// <summary>A guarded record's alert: whose (a restricted one by UHID alone), and that the result holds what to act on.</summary>
+    internal static string Withheld(PatientSnapshot patient) =>
+        $"{(patient.IsRestricted ? WorkListPrivacy.RestrictedName : patient.FullName)} ({patient.Uhid}): a critical result. Open it to see the test and the value.";
 
     /// <summary>The clinical change is committed and the call is documented; a failed extra alert is logged, not rethrown.</summary>
     private Task SafeAsync(Func<Task> send) => AfterCommit.RunAsync(logger, "critical-value alert", send);
