@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Settings;
@@ -44,6 +45,7 @@ public sealed class ChargeService(
     IAuditLogger audit,
     ICurrentUser currentUser,
     TimeProvider time,
+    PatientAccessGuard guard,
     ILogger<ChargeService> logger) : IChargePoster
 {
     /// <summary>A charge cancelled at the billing desk, waiting for a second person.</summary>
@@ -207,10 +209,11 @@ public sealed class ChargeService(
             return new ChargeCancelOutcome(null);
         }
 
-        // The request is kept and read later by approvers who may not open a restricted (VIP) record: it names such a patient
-        // by initials, as the lists do.
-        var patient = await db.Set<Patient>().Where(p => p.Id == charge.PatientId).Select(p => new { p.Uhid, p.FullName, p.IsVip }).FirstOrDefaultAsync(ct);
-        var who = patient is null ? "the patient" : $"{(patient.IsVip ? PatientNames.Restricted(patient.FullName) : patient.FullName)} ({patient.Uhid})";
+        // The request is kept and read later by approvers who may not open a restricted (VIP) record: it names such a patient,
+        // or one merged into such a record, by initials, as the lists do.
+        var patient = await db.Set<Patient>().Where(p => p.Id == charge.PatientId).Select(p => new { p.Uhid, p.FullName }).FirstOrDefaultAsync(ct);
+        var restricted = (await guard.RestrictedPatientsAsync([charge.PatientId], ct)).Contains(charge.PatientId);
+        var who = patient is null ? "the patient" : $"{(restricted ? PatientNames.Restricted(patient.FullName) : patient.FullName)} ({patient.Uhid})";
         var doctor = charge.PractitionerId is { } pid ? await db.Set<Practitioner>().Where(p => p.Id == pid).Select(p => p.DisplayName).FirstOrDefaultAsync(ct) : null;
         List<ApprovalDetail> details =
         [
@@ -595,7 +598,10 @@ public sealed class ChargeService(
             var quote = await tariffs.QuoteAsync(
                 item, plan, BillingTime.LocalDate(charge.ServiceDate), multiplier, charge.PriceSource == PriceSource.FreeFollowUp, null, ct);
             charge.ApplyPrice(quote, item.TaxRate, plan?.DefaultDiscountPercent ?? 0m, plan?.Id);
-            if (charge.AdmissionId is { } admissionId)
+
+            // Only a charge this unit of work saves changes the stay's dues: a copy priced to show an approver what a plan
+            // would make of the services (StayPlanApprovals) changes nothing.
+            if (charge.AdmissionId is { } admissionId && db.Entry(charge).State != EntityState.Detached)
             {
                 stays.Add(admissionId);
             }

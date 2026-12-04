@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Services;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Services;
 
@@ -8,6 +9,10 @@ namespace HyFib.HealthCare360.Modules.Billing.Features.Payments;
 /// <summary>
 /// Money in and out (MB-04/05, OPB-05/06, IPB-01/08, OA-03): /api/v1/billing/receipts (split payments), IP advances,
 /// patient advances (online appointment prepayments), patient dues and /api/v1/billing/refunds (request → approve → pay).
+/// A receipt, a refund or an advance names the patient and what they paid for, so it is opened as the patient's bills are:
+/// a restricted (VIP) patient's only by those who may open the record (<see cref="PatientAccessGuard.EnsureCanOpenAsync"/>),
+/// checked before anything is read or taken, and each look or payment is recorded as access to the record. The receipt and
+/// refund lists name a restricted patient by initials to anyone else.
 /// </summary>
 internal static class PaymentEndpoints
 {
@@ -54,6 +59,7 @@ internal static class PaymentEndpoints
         ReceiptPurpose? purpose,
         string? counter,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -95,26 +101,52 @@ internal static class PaymentEndpoints
         var result = await rows.Include(r => r.Payments).OrderByDescending(r => r.ReceivedAt).ToPagedResultAsync(page, ct);
         var patients = await PatientQueries.SummariesAsync(db, result.Items.Select(r => r.PatientId), today, fullContacts: false, ct);
         var reversed = await BillQueries.ReversedAsync(db, result.Items.Select(r => r.Id).ToList(), ct);
+
+        // A restricted (VIP) patient's name shows only to those who may open the record, as initials otherwise (R-3).
+        var hidden = await guard.HiddenNamesAsync(result.Items.Select(r => r.PatientId), ct);
         return TypedResults.Ok(result.Map(r =>
         {
             var patient = patients.GetValueOrDefault(r.PatientId);
             return new ReceiptListItem(
-                r.Id, r.ReceiptNumber, r.Purpose, r.PatientId, patient?.Uhid, patient?.FullName, r.BillId, r.Amount, r.ModeSummary, r.Counter,
+                r.Id, r.ReceiptNumber, r.Purpose, r.PatientId, patient?.Uhid, ShownName(patient, r.PatientId, hidden), r.BillId, r.Amount, r.ModeSummary, r.Counter,
                 r.ReceivedByName, r.ReceivedAt, reversed.GetValueOrDefault(r.Id));
         }));
     }
 
-    private static async Task<IResult> GetReceipt(Guid id, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> GetReceipt(
+        Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var receipt = await db.Set<Receipt>().AsNoTracking().Include(r => r.Payments).FirstOrDefaultAsync(r => r.Id == id, ct);
-        return receipt is null ? Error.NotFound(nameof(Receipt), id).ToProblem() : TypedResults.Ok(await ToDtoAsync(db, receipt, time, ct));
+        if (receipt is null)
+        {
+            return Error.NotFound(nameof(Receipt), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(receipt.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        await audit.PatientRecordAccessedAsync(receipt.PatientId, $"Viewed receipt {receipt.ReceiptNumber}", ct);
+        return TypedResults.Ok(await ToDtoAsync(db, receipt, time, ct));
     }
 
-    private static async Task<IResult> Collect(CollectPaymentRequest request, ReceiptService receipts, HospitalDbContext db, TimeProvider time, CancellationToken ct) =>
-        await CreatedReceiptAsync(await receipts.CollectForBillAsync(request, ct), db, time, ct);
+    private static async Task<IResult> Collect(
+        CollectPaymentRequest request, ReceiptService receipts, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        CancellationToken ct)
+    {
+        var patientId = await db.Set<Bill>().Where(b => b.Id == request.BillId).Select(b => (Guid?)b.PatientId).FirstOrDefaultAsync(ct);
+        return await GuardedReceiptAsync(patientId, () => receipts.CollectForBillAsync(request, ct), "Collected a payment", db, guard, audit, time, ct);
+    }
 
-    private static async Task<IResult> CollectDeposit(Guid id, CollectDepositRequest request, ReceiptService receipts, HospitalDbContext db, TimeProvider time, CancellationToken ct) =>
-        await CreatedReceiptAsync(await receipts.CollectDepositAsync(id, request, ct), db, time, ct);
+    private static async Task<IResult> CollectDeposit(
+        Guid id, CollectDepositRequest request, ReceiptService receipts, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        CancellationToken ct)
+    {
+        var patientId = await db.Set<IpAccount>().Where(a => a.Id == id).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct);
+        return await GuardedReceiptAsync(patientId, () => receipts.CollectDepositAsync(id, request, ct), "Collected an in-patient advance", db, guard, audit, time, ct);
+    }
 
     /// <summary>
     /// A patient's bills still owing and the advances they hold: what the patient owes, and what for, is opened as the bills
@@ -143,14 +175,34 @@ internal static class PaymentEndpoints
         return TypedResults.Ok(new PatientDues(patientId, bills.Sum(b => b.DueAmount), deposits + open.Sum(a => a.Balance), bills, open));
     }
 
-    private static async Task<IResult> ListAdvances(Guid patientId, bool? openOnly, AdvanceService advances, CancellationToken ct) =>
-        TypedResults.Ok(await advances.ListAsync(patientId, openOnly ?? false, ct));
+    /// <summary>
+    /// A patient's advances: what they paid ahead and for which appointment, opened as their dues are (the list carries no
+    /// name to mask, so a restricted patient's is refused to those who may not open the record).
+    /// </summary>
+    private static async Task<IResult> ListAdvances(
+        Guid patientId, bool? openOnly, AdvanceService advances, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
 
-    private static async Task<IResult> AdjustAdvance(Guid id, AdjustAdvanceRequest request, AdvanceService advances, HospitalDbContext db, TimeProvider time, CancellationToken ct) =>
-        await CreatedReceiptAsync(await advances.AdjustAsync(id, request, ct), db, time, ct);
+        await audit.PatientRecordAccessedAsync(patientId, "Viewed the patient's advances", ct);
+        return TypedResults.Ok(await advances.ListAsync(patientId, openOnly ?? false, ct));
+    }
+
+    private static async Task<IResult> AdjustAdvance(
+        Guid id, AdjustAdvanceRequest request, AdvanceService advances, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        CancellationToken ct)
+    {
+        var patientId = await db.Set<Bill>().Where(b => b.Id == id).Select(b => (Guid?)b.PatientId).FirstOrDefaultAsync(ct);
+        return await GuardedReceiptAsync(patientId, () => advances.AdjustAsync(id, request, ct), "Adjusted an advance against a bill", db, guard, audit, time, ct);
+    }
 
     private static async Task<IResult> ListRefunds(
-        [AsParameters] PageQuery query, RefundStatus? status, Guid? patientId, Guid? billId, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+        [AsParameters] PageQuery query, RefundStatus? status, Guid? patientId, Guid? billId, HospitalDbContext db, PatientAccessGuard guard, TimeProvider time,
+        CancellationToken ct)
     {
         var page = query.ToRequest();
         var rows = db.Set<Refund>().AsNoTracking();
@@ -172,16 +224,30 @@ internal static class PaymentEndpoints
         var result = await rows.OrderByDescending(r => r.RequestedAt).ToPagedResultAsync(page, ct);
         var patients = await PatientQueries.SummariesAsync(db, result.Items.Select(r => r.PatientId), BillingTime.Today(time), fullContacts: false, ct);
         var reversals = await RefundReversalsAsync(db, result.Items, ct);
-        return TypedResults.Ok(result.Map(r => ToDto(r, patients.GetValueOrDefault(r.PatientId), reversals.GetValueOrDefault(r.Id))));
+        var hidden = await guard.HiddenNamesAsync(result.Items.Select(r => r.PatientId), ct);
+        return TypedResults.Ok(result.Map(r =>
+            ToDto(r, patients.GetValueOrDefault(r.PatientId), reversals.GetValueOrDefault(r.Id)) with
+            {
+                PatientName = ShownName(patients.GetValueOrDefault(r.PatientId), r.PatientId, hidden),
+            }));
     }
 
-    private static async Task<IResult> GetRefund(Guid id, HospitalDbContext db, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> GetRefund(
+        Guid id, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var refund = await db.Set<Refund>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
         if (refund is null)
         {
             return Error.NotFound(nameof(Refund), id).ToProblem();
         }
+
+        var access = await guard.EnsureCanOpenAsync(refund.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        await audit.PatientRecordAccessedAsync(refund.PatientId, $"Viewed refund {refund.RefundNumber}", ct);
 
         var patients = await PatientQueries.SummariesAsync(db, [refund.PatientId], BillingTime.Today(time), fullContacts: false, ct);
         var reversals = await RefundReversalsAsync(db, [refund], ct);
@@ -221,6 +287,35 @@ internal static class PaymentEndpoints
 
     private static async Task<IResult> PayRefund(Guid id, PayRefundRequest request, RefundService refunds, CancellationToken ct) =>
         (await refunds.PayAsync(id, request, ct)).ToNoContent();
+
+    /// <summary>
+    /// Takes money for a patient only if the user may open the patient's record (the receipt answered names them and what was
+    /// paid for), and records it as access. A bill or stay not found is left to the service to say.
+    /// </summary>
+    private static async Task<IResult> GuardedReceiptAsync(
+        Guid? patientId, Func<Task<Result<Guid>>> take, string what, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
+        CancellationToken ct)
+    {
+        if (patientId is { } known)
+        {
+            var access = await guard.EnsureCanOpenAsync(known, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+        }
+
+        var created = await take();
+        if (created.IsSuccess && patientId is { } paid)
+        {
+            await audit.PatientRecordAccessedAsync(paid, what, ct);
+        }
+
+        return await CreatedReceiptAsync(created, db, time, ct);
+    }
+
+    private static string? ShownName(PatientSummary? patient, Guid patientId, IReadOnlySet<Guid> hidden) =>
+        patient?.FullName is { } fullName && hidden.Contains(patientId) ? PatientNames.Restricted(fullName) : patient?.FullName;
 
     private static async Task<IResult> CreatedReceiptAsync(Result<Guid> created, HospitalDbContext db, TimeProvider time, CancellationToken ct)
     {

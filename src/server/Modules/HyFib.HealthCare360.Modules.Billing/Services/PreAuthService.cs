@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Insurance;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Numbering;
 
@@ -21,7 +22,8 @@ public sealed class PreAuthService(
     IAuditLogger audit,
     ICurrentUser currentUser,
     IProcedureCatalogue procedureCatalogue,
-    TimeProvider time)
+    TimeProvider time,
+    PatientAccessGuard guard)
 {
     /// <summary>A pre-authorised amount recorded by one insurance desk user, waiting for another to check it.</summary>
     public const string AmountKind = "insurance.preauth_amount";
@@ -189,8 +191,9 @@ public sealed class PreAuthService(
 
         // The request is kept and read later by a checker who may not open a restricted (VIP) record: such a patient is named
         // by initials, as the lists do.
-        var patient = await db.Set<Patient>().Where(p => p.Id == copy.PatientId).Select(p => new { p.FullName, p.Uhid, p.IsVip }).FirstOrDefaultAsync(ct);
-        var name = patient is null ? null : patient.IsVip ? PatientNames.Restricted(patient.FullName) : patient.FullName;
+        var patient = await db.Set<Patient>().Where(p => p.Id == copy.PatientId).Select(p => new { p.FullName, p.Uhid }).FirstOrDefaultAsync(ct);
+        var restricted = (await guard.RestrictedPatientsAsync([copy.PatientId], ct)).Contains(copy.PatientId);
+        var name = patient is null ? null : restricted ? PatientNames.Restricted(patient.FullName) : patient.FullName;
         var what = payload.Kind switch
         {
             PreAuthAmountKind.Enhancement => "enhancement approved",

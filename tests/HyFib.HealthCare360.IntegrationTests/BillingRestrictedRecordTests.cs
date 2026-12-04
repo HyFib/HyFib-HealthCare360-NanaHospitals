@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
+using HyFib.HealthCare360.Modules.Billing.Features.Insurance;
 using HyFib.HealthCare360.Modules.Billing.Features.Payments;
+using HyFib.HealthCare360.Modules.Billing.Features.Shifts;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
@@ -161,6 +164,89 @@ public sealed class BillingRestrictedRecordTests(HospitalServer server)
         request.Details.ShouldAllBe(d => !d.Value.Contains(vip.LastName));
         request.Details.Single(d => d.Label == "Patient").Value.ShouldBe($"{PatientNames.Restricted(vip.FullName)} ({vip.Uhid})");
         await admin.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{request.Id}/withdraw", new WithdrawApprovalRequest(request.Version));
+    }
+
+    /// <summary>
+    /// A receipt, a refund and an advance name the patient and what they paid for: the desk is refused a VIP's, read or taken,
+    /// and the receipt and refund lists name the VIP by initials; the administrator's looks are recorded as access.
+    /// </summary>
+    [Fact]
+    public async Task The_billing_desk_is_refused_a_vip_patients_receipts_refunds_and_advances_and_sees_the_name_as_initials()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        await using var stay = await BillingStay.AdmitAsync(server, vip: true);
+        await stay.ChargeAsync(admin, (await BillingStay.ServiceAsync(server, "Dressing (restricted test)", 1_000m)).Id);
+        var account = await stay.AccountAsync(admin);
+        var draft = await admin.PostAsync<BillDetail>($"{Accounts}/{account.Id}/interim-bills", new CreateInterimBillRequest(null));
+        var interim = await admin.PostAsync<BillDetail>($"{Bills}/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
+        var upi = new PaymentLineInput(PaymentMode.Upi, 600m, "UTR" + BillingStay.Letters(9), null, null, null, null, null);
+        using (var current = await admin.SendRawAsync(HttpMethod.Get, "/api/v1/billing/shifts/current"))
+        {
+            current.EnsureSuccessStatusCode();
+            if (current.StatusCode == HttpStatusCode.NoContent)
+            {
+                await admin.PostAsync<ShiftDto>("/api/v1/billing/shifts/open", new OpenShiftRequest("OP billing", 0m));
+            }
+        }
+
+        // The administrator takes an advance for the stay, and asks to give part of it back.
+        var receipt = await admin.PostAsync<ReceiptDto>($"{Accounts}/{account.Id}/deposits", new CollectDepositRequest([upi], null));
+        var refundId = (await admin.PostAsync<System.Text.Json.JsonElement>("/api/v1/billing/refunds",
+            new RequestRefundRequest(null, account.Id, 100m, "Family asked for part of the advance back"))).GetProperty("id").GetGuid();
+
+        // Refused, read or taken, with nothing taken.
+        await RefusedAsync(billing, HttpMethod.Get, $"/api/v1/billing/receipts/{receipt.Id}", null);
+        await RefusedAsync(billing, HttpMethod.Get, $"/api/v1/billing/refunds/{refundId}", null);
+        await RefusedAsync(billing, HttpMethod.Get, $"/api/v1/billing/patients/{stay.PatientId}/advances", null);
+        await RefusedAsync(billing, HttpMethod.Post, "/api/v1/billing/receipts", new CollectPaymentRequest(interim.Id, [upi with { Reference = "UTR" + BillingStay.Letters(9) }], null));
+        await RefusedAsync(billing, HttpMethod.Post, $"{Accounts}/{account.Id}/deposits",
+            new CollectDepositRequest([new PaymentLineInput(PaymentMode.Upi, 500m, "UTR123456789", null, null, null, null, null)], null));
+        await RefusedAsync(billing, HttpMethod.Post, $"{Bills}/{interim.Id}/adjust-advance", new AdjustAdvanceRequest(Guid.NewGuid(), null, interim.Version));
+        (await admin.GetAsync<BillDetail>($"{Bills}/{interim.Id}")).PaidAmount.ShouldBe(0m);
+        (await stay.AccountAsync(admin)).DepositBalance.ShouldBe(600m);
+
+        // The lists name the VIP by initials to the desk; the administrator sees the name.
+        var name = PatientNames.Restricted(stay.Patient.FullName);
+        (await billing.GetAsync<PagedResult<ReceiptListItem>>($"/api/v1/billing/receipts?patientId={stay.PatientId}")).Items
+            .ShouldHaveSingleItem().PatientName.ShouldBe(name);
+        (await billing.GetAsync<PagedResult<RefundDto>>($"/api/v1/billing/refunds?patientId={stay.PatientId}")).Items
+            .ShouldHaveSingleItem().PatientName.ShouldBe(name);
+        (await admin.GetAsync<PagedResult<ReceiptListItem>>($"/api/v1/billing/receipts?patientId={stay.PatientId}")).Items
+            .ShouldHaveSingleItem().PatientName.ShouldBe(stay.Patient.FullName);
+
+        // The administrator opens them, each look recorded as access.
+        (await admin.GetAsync<ReceiptDto>($"/api/v1/billing/receipts/{receipt.Id}")).Id.ShouldBe(receipt.Id);
+        (await admin.GetAsync<RefundDto>($"/api/v1/billing/refunds/{refundId}")).Id.ShouldBe(refundId);
+        await using var scope = server.Services.CreateAsyncScope();
+        var events = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking();
+        (await events.CountAsync(e => e.Action == "patient.accessed" && e.PatientId == stay.PatientId
+                                      && (e.Summary == $"Viewed receipt {receipt.ReceiptNumber}" || e.Summary!.StartsWith("Viewed refund ") || e.Summary == "Collected an in-patient advance"), Ct))
+            .ShouldBe(3, "the administrator's advance and two looks; the desk was refused before anything was read or taken");
+    }
+
+    /// <summary>
+    /// A pre-authorisation names the patient, the diagnosis and the planned procedure: the insurance desk, which may not open a
+    /// restricted record, is refused a VIP's, read or acted on, and its list names the VIP by initials.
+    /// </summary>
+    [Fact]
+    public async Task The_insurance_desk_is_refused_a_vip_patients_pre_authorisation_and_sees_the_name_as_initials()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var desk = await server.SignInAsync(HospitalServer.Users.InsuranceDesk);
+        var insurer = await BillingStay.InsurerAsync(server, "Veiled Health");
+        PolicyDto? policy = null;
+        await using var stay = await BillingStay.AdmitAsync(server, PayerType.Insurance, insurer.Id, async patient => policy = await server.VerifiedPolicyAsync(patient, insurer.Id), vip: true);
+        var request = new SavePreAuthRequest(policy!.Id, stay.AdmissionId, null, 40_000m, "L03.115", null, "Cellulitis of the right leg; debridement.", 4, null, null);
+        await RefusedAsync(desk, HttpMethod.Post, "/api/v1/insurance/preauths", request);
+        var id = (await admin.PostAsync<System.Text.Json.JsonElement>("/api/v1/insurance/preauths", request)).GetProperty("id").GetGuid();
+
+        await RefusedAsync(desk, HttpMethod.Get, $"/api/v1/insurance/preauths/{id}", null);
+        await RefusedAsync(desk, HttpMethod.Post, $"/api/v1/insurance/preauths/{id}/submit", null);
+        (await admin.GetAsync<PreAuthDetail>($"/api/v1/insurance/preauths/{id}")).Status.ShouldBe(PreAuthStatus.Draft);
+        (await desk.GetAsync<PagedResult<PreAuthListItem>>($"/api/v1/insurance/preauths?admissionId={stay.AdmissionId}")).Items
+            .ShouldHaveSingleItem().PatientName.ShouldBe(PatientNames.Restricted(stay.Patient.FullName));
+        await admin.PostAsync($"/api/v1/insurance/preauths/{id}/submit");
     }
 
     /// <summary>Refused as a restricted record (403 <c>patient.restricted</c>), naming nothing of the patient's services.</summary>
