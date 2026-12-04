@@ -138,8 +138,11 @@ public sealed class AppointmentPaymentService(
             }
         }
 
+        // A carried order was made at the facility of the booking that moved, perhaps another branch with its own gateway
+        // account: it is checked with that account.
         var provider = replaced?.Provider ?? appointment.PaymentProvider;
-        if (!Gateway.VerifySignature($"{orderId}|{paymentId}", signature, provider, appointment.FacilityId))
+        var facilityId = replaced?.FacilityId ?? appointment.FacilityId;
+        if (!Gateway.VerifySignature($"{orderId}|{paymentId}", signature, provider, facilityId))
         {
             logger.LogWarning("Rejected payment confirmation with an invalid signature for appointment {AppointmentId}", appointment.Id);
             return Error.Forbidden("payment.invalid_signature", "The payment could not be verified. If money was deducted, it will be refunded automatically.");
@@ -149,7 +152,7 @@ public sealed class AppointmentPaymentService(
         var paidAt = time.GetUtcNow();
         try
         {
-            var status = await Gateway.GetStatusAsync(orderId, provider, appointment.FacilityId, ct);
+            var status = await Gateway.GetStatusAsync(orderId, provider, facilityId, ct);
             if (status.Status is not (GatewayPaymentStatus.Captured or GatewayPaymentStatus.Pending))
             {
                 return Error.Rule("payment.not_captured", "The payment has not been completed. Please try again or pay at the hospital.");
@@ -226,7 +229,7 @@ public sealed class AppointmentPaymentService(
             PaymentStatusResult status;
             try
             {
-                status = await Gateway.GetStatusAsync(order.OrderId, order.Provider ?? appointment.PaymentProvider, appointment.FacilityId, ct);
+                status = await Gateway.GetStatusAsync(order.OrderId, order.Provider ?? appointment.PaymentProvider, order.FacilityId, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -320,7 +323,7 @@ public sealed class AppointmentPaymentService(
         PaymentStatusResult status;
         try
         {
-            status = await Gateway.GetStatusAsync(order.OrderId, order.Provider ?? appointment.PaymentProvider, appointment.FacilityId, ct);
+            status = await Gateway.GetStatusAsync(order.OrderId, order.Provider ?? appointment.PaymentProvider, order.FacilityId, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

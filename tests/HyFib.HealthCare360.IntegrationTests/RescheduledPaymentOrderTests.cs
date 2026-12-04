@@ -137,6 +137,34 @@ public sealed class RescheduledPaymentOrderTests(HospitalServer server)
         (await AppointmentAsync(server, moved.Id)).GatewayPaymentId.ShouldBe(payment);
     }
 
+    [Fact]
+    public async Task Money_that_reaches_a_booking_already_missed_is_asked_back()
+    {
+        await using var gateway = await BookingPaidTwiceTests.PaymentsToSimulatorAsync(server);
+        var (_, booked, order) = await PortalBookingStartedAsync("Sornam", daysAhead: 15);
+        var moved = await MoveAsync(booked.Id, daysAhead: 16);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            // The patient never came: the new booking is a no-show before the checkout left open was paid.
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Appointment>().IgnoreQueryFilters().Where(a => a.Id == moved.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, AppointmentStatus.NoShow), Ct);
+        }
+
+        var payment = await PayAsync(order);
+        (await DeliverAsync(OrderPaid(order, payment))).ShouldBe(new WebhookAck(true));
+
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var advance = await db.Set<PatientAdvance>().IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.GatewayPaymentId == payment, Ct);
+            var refund = await db.Set<Refund>().IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.AdvanceId == advance.Id, Ct);
+            refund.ShouldSatisfyAllConditions(
+                r => r.Status.ShouldBe(RefundStatus.Requested, "a second person approves it, and may keep the money on account"),
+                r => r.Amount.ShouldBe(advance.Amount),
+                r => r.Reason.ShouldContain("after it was marked a no-show"));
+        }
+    }
+
     private const string SimulatorSecret = "integration-test-simulator-key";
 
     /// <summary>A patient's portal booking, paid online, whose checkout the patient opened and has not paid yet.</summary>

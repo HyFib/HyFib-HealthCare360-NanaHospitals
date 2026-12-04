@@ -261,12 +261,12 @@ internal static class AppointmentEndpoints
         await ToDetailResultAsync(await booking.MarkNoShowAsync(id, ct), db, guard, contacts, time, created: false, ct);
 
     /// <summary>
-    /// The booking's details as the user may see them (<see cref="AppointmentPrivacy"/>): when the patient's chart is closed
-    /// to the user, without its reason and notes, and a restricted (VIP) patient named by initials.
+    /// The booking's details as the user may see them (<see cref="AppointmentPrivacy.Withhold"/>): when the patient's chart
+    /// is closed to the user, none of the booking's own words, and a restricted (VIP) patient by initials and a masked number.
     /// </summary>
     private static async Task<AppointmentDetail> ForUserAsync(AppointmentDetail detail, PatientAccessGuard guard, CancellationToken ct) =>
         (await guard.WithheldChartsAsync([detail.PatientId], ct)).TryGetValue(detail.PatientId, out var why)
-            ? AppointmentPrivacy.Withhold(detail) with { PatientName = AppointmentPrivacy.Name(detail.PatientName, why) }
+            ? AppointmentPrivacy.Withhold(detail, why)
             : detail;
 
     private static async Task<IResult> CheckIn(Guid id, CheckInAppointmentRequest request, AppointmentBookingService booking, CancellationToken ct)

@@ -64,7 +64,8 @@ public sealed class AdvanceService(
     /// </summary>
     internal async Task SyncAppointmentAsync(AppointmentPrepayment payment, CancellationToken ct)
     {
-        var advance = await FindAsync(payment.GatewayPaymentId, ct) ?? await RecordAsync(payment, ct);
+        var known = await FindAsync(payment.GatewayPaymentId, ct);
+        var advance = known ?? await RecordAsync(payment, ct);
         if (advance is null)
         {
             return;
@@ -89,6 +90,16 @@ public sealed class AdvanceService(
                 advance,
                 $"Appointment {payment.AppointmentNumber} was rescheduled to {booking.Number} before payment {payment.GatewayPaymentId} reached it: the new booking does not carry it, so it is returned",
                 ct);
+        }
+        else if (known is null && booking is { Status: AppointmentStatus.Completed or AppointmentStatus.NoShow })
+        {
+            // Money that arrives only now, on a booking already seen or missed (a checkout left open, an order carried from a
+            // moved booking): the visit's bill never used it. Asked to be returned, as for a cancelled booking; the refund
+            // waits for a second person, who can still keep it on account. Only when first recorded: a prepayment the visit's
+            // bill used is never asked back when the gateway's word comes again.
+            var what = booking.Status == AppointmentStatus.Completed ? "after the visit" : "after it was marked a no-show";
+            await RequestRefundAsync(
+                advance, $"Payment {payment.GatewayPaymentId} reached appointment {booking.Number} {what}: no bill used it, so it is returned", ct);
         }
     }
 

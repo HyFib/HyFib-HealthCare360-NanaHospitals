@@ -33,8 +33,20 @@ internal static class AppointmentPrivacy
     public static WaitlistEntryDto Mask(WaitlistEntryDto entry, ChartWithholding why) =>
         entry with { PatientName = Name(entry.PatientName, why), Notes = null };
 
-    /// <summary>A booking whose patient's chart is closed to the user, though the patient's record opens to them.</summary>
-    public static AppointmentDetail Withhold(AppointmentDetail detail) => detail with { Reason = null, Notes = null };
+    /// <summary>
+    /// A booking whose patient's chart is closed to the user: none of its own words (the reason, the notes, why it was
+    /// cancelled, the notes of the bookings it replaced), and for a restricted (VIP) patient the name by initials and the
+    /// mobile number masked, as the lists show them.
+    /// </summary>
+    public static AppointmentDetail Withhold(AppointmentDetail detail, ChartWithholding why) => detail with
+    {
+        PatientName = Name(detail.PatientName, why),
+        Phone = why == ChartWithholding.Restricted && detail.Phone is { } phone ? Phone.Mask(phone) : detail.Phone,
+        Reason = null,
+        Notes = null,
+        CancelReason = null,
+        History = [.. detail.History.Select(h => h with { Note = null })],
+    };
 
     /// <summary>Each of <paramref name="rows"/> as the user may see it: masked where the patient's chart is closed to them.</summary>
     public static async Task<IReadOnlyList<T>> ForUserAsync<T>(

@@ -74,7 +74,7 @@ public sealed class AppointmentListPrivacyTests(HospitalServer server)
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var desk = await server.SignInAsync(Users.FrontOffice);
         var doctor = await DoctorIdAsync(server);
-        var (vip, _) = await RegisterAsync(desk, "Ambika", vip: true);
+        var (vip, vipPhone) = await RegisterAsync(desk, "Ambika", vip: true);
         var slots = await FreeSlotsAsync(desk, doctor, daysAhead: 18, count: 3);
         var fullName = (await BookAsync(admin, vip.Id, doctor, slots[2].StartsAt, "Cardiac review")).PatientName;
 
@@ -87,7 +87,7 @@ public sealed class AppointmentListPrivacyTests(HospitalServer server)
         var moved = await desk.PostAsync<AppointmentDetail>($"{path}/reschedule", new RescheduleAppointmentRequest(slots[1].StartsAt, null, null, null));
         Masked(moved);
         var cancelled = await desk.PostAsync<AppointmentDetail>(
-            $"/api/v1/scheduling/appointments/{moved.Id}/cancel", new CancelAppointmentRequest(CancellationReason.PatientRequest, null, false));
+            $"/api/v1/scheduling/appointments/{moved.Id}/cancel", new CancelAppointmentRequest(CancellationReason.PatientRequest, "Admitted for cardiac care", false));
         Masked(cancelled);
         cancelled.Status.ShouldBe(AppointmentStatus.Cancelled);
 
@@ -100,8 +100,11 @@ public sealed class AppointmentListPrivacyTests(HospitalServer server)
         {
             detail.PatientName.ShouldBe(PatientNames.Restricted(fullName));
             detail.Uhid.ShouldBe(vip.Uhid);
+            detail.Phone.ShouldBe(Phone.Mask(Phone.Normalize(vipPhone)), "the number is masked, as the lists show it");
             detail.Reason.ShouldBeNull();
             detail.Notes.ShouldBeNull();
+            detail.CancelReason.ShouldBeNull("why it was cancelled names the care too");
+            detail.History.ShouldAllBe(h => h.Note == null);
         }
     }
 
