@@ -23,12 +23,14 @@ import {
   PrintRegular,
   SignOutRegular,
 } from '@fluentui/react-icons';
-import { auth, humanize, isDesktop, useSession, type AuthResult } from '@hc360/core';
-import { confirmLeaving, useNotify, useThemeMode, type ThemeMode } from '@hc360/ui';
+import { auth, hasDrafts, humanize, isDesktop, useSession, type AuthResult } from '@hc360/core';
+import { confirmLeaving, confirmSigningOut, useNotify, useThemeMode, type ThemeMode } from '@hc360/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { flushSync } from 'react-dom';
 import { api } from '@/lib/api';
 import { wipeOfflineCopy } from '@/lib/offline/wipe';
+import { notSwitchingFacilityHere, switchingFacilityHere } from './facilitySwitch';
 
 const useStyles = makeStyles({
   header: { display: 'flex', flexDirection: 'column', padding: '8px 12px 6px', maxWidth: '280px' },
@@ -69,16 +71,30 @@ export function UserMenu({ onLock }: { onLock: () => void }) {
       return;
     }
     try {
-      auth.apply(await api.post<AuthResult>('/api/v1/auth/switch-facility', { facilityId }));
-      queryClient.clear();
+      const switched = await api.post<AuthResult>('/api/v1/auth/switch-facility', { facilityId });
+      // The window starts afresh in the facility now worked in: it leaves the screen first, so nothing on it is fetched
+      // again under the new facility, then drops what it fetched, and then takes up the new tokens. The live-update
+      // connection opens again then, carrying the new facility's claims (review W-7), here and in the app's other windows,
+      // which take up the new tokens at once and keep their screens.
       await navigate({ to: '/', ignoreBlocker: true });
+      queryClient.clear();
+      switchingFacilityHere();
+      try {
+        flushSync(() => auth.switchedFacility(switched));
+      } catch (error) {
+        notSwitchingFacilityHere();
+        throw error;
+      }
+      document.getElementById('main')?.focus();
     } catch (error) {
       notify.error(error, 'Could not switch facility');
     }
   };
 
+  // Signing out removes the user's drafts from this computer: what is not saved is asked about first, saying it goes,
+  // including drafts kept from forms left earlier (review W-6).
   const signOut = async () => {
-    if (!(await confirmLeaving())) {
+    if (!(await confirmSigningOut(hasDrafts(user.id)))) {
       return;
     }
     await wipeOfflineCopy();

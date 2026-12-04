@@ -82,7 +82,11 @@ export function forgetKey(fingerprint: string): void {
   }
 }
 
-/** Forgets every remembered key, from memory and from this tab: at sign-out, or when the server ends the session. */
+/**
+ * Forgets every remembered key, from memory and from this tab: when their user signs out, here or in another of the app's
+ * windows. Not when the server ends the session: the drafts the writes were made from stay for the user's next sign-in, and
+ * a write saved again from one must carry its key (review W-5).
+ */
 export function forgetRememberedKeys(): void {
   memory = new Map();
   try {

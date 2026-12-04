@@ -128,9 +128,10 @@ const STILL_RUNNING_NEW_KEY =
  *   duplicate a bill, payment or order;
  * - a JSON write whose outcome is not known (a network failure or a timeout after the retries, or the server still
  *   working on it) keeps its key: the same write sent again by the same user, with the same details, carries it again,
- *   so the server answers with the first attempt's outcome instead of saving twice. A definitive answer, and signing
- *   out, forget it; a refusal given before the server's store was asked (a locked screen, too many requests) does not.
- *   The caller's own key wins, and a form (a file upload) gets a new key each time;
+ *   so the server answers with the first attempt's outcome instead of saving twice. A definitive answer, and its user
+ *   signing out, forget it; a refusal given before the server's store was asked (the session over, a locked screen, too
+ *   many requests) does not, nor does the server ending the session: the write is made again once signed in again, from
+ *   the draft kept for it. The caller's own key wins, and a form (a file upload) gets a new key each time;
  * - while the server says the first attempt is still running (409 `idempotency.in_progress`), the write waits as asked
  *   (Retry-After) and is sent again, a few times;
  * - transient failures (network, 502/503/504) are retried with exponential backoff + jitter, and so is an answer lost
@@ -262,8 +263,8 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
         if (await config.refreshAccessToken()) {
           continue;
         }
+        // Refused before the server's store was asked (refusedBeforeTheStore): a key kept for an earlier attempt stays.
         config.onSessionExpired();
-        settled();
         throw await toApiError(response);
       }
 
@@ -421,12 +422,13 @@ async function problemCode(response: Response): Promise<string | undefined> {
 }
 
 /**
- * An answer given before the server's idempotency store was asked: the screen is locked (423), too many requests (429),
- * or the feature is switched off. It says nothing about an earlier attempt with the key, whose outcome stays as unknown
- * as it was, so the key kept for it is kept: sent again once unlocked, the write still carries it.
+ * An answer given before the server's idempotency store was asked: the session is over or its token not taken (401, from
+ * authentication, ahead of the store), the screen is locked (423), too many requests (429), or the feature is switched
+ * off. It says nothing about an earlier attempt with the key, whose outcome stays as unknown as it was, so the key kept
+ * for it is kept: sent again once signed in again or unlocked, the write still carries it.
  */
 function refusedBeforeTheStore(error: ApiError): boolean {
-  return error.status === 429 || isSessionLocked(error) || isFeatureDisabled(error);
+  return error.status === 401 || error.status === 429 || isSessionLocked(error) || isFeatureDisabled(error);
 }
 
 /**

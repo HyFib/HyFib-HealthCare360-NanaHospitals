@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSession } from '../auth/session';
+import { auth } from '../auth/session';
 import { buildUrl, createApiClient, fileNameFromDisposition } from './client';
 import { ApiError, featureOf, isFeatureDisabled, isSavingPaused, isSessionLocked } from './errors';
 import { forgetRememberedKeys } from './rememberedKeys';
@@ -547,15 +547,15 @@ describe('a write whose outcome is not known', () => {
     expect(keys[4]).not.toBe(keys[0]);
   });
 
-  it('forgets every kept key at sign-out', async () => {
-    server(unreachable, unreachable, unreachable, saved());
+  it('forgets every kept key when the user signs out', async () => {
+    server(unreachable, unreachable, unreachable, () => new Response(null, { status: 204 }), saved());
     const client = createApiClient(config);
 
     await lost(client);
-    useSession.getState().clear();
+    await auth.logout();
     await client.post('/api/v1/billing/receipts', receipt);
 
-    expect(keys[3]).not.toBe(keys[0]);
+    expect(keys.at(-1)).not.toBe(keys[0]);
   });
 
   it.each([

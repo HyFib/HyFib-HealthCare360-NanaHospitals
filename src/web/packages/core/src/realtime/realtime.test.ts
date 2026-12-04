@@ -71,6 +71,22 @@ describe('RealtimeClient', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  it('opens again with what it follows when started as its stop goes on, without taking the stop for a drop', async () => {
+    await client.start();
+    client.subscribe('beds:f1');
+
+    // The session moved to another facility: the connection is stopped and opened again at once (RealtimeProvider).
+    const stopping = client.stop();
+    await client.start();
+    await stopping;
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(connection.start).toHaveBeenCalledTimes(2);
+    expect(connection.state).toBe('Connected');
+    expect(connection.invoke).toHaveBeenLastCalledWith('Subscribe', 'beds:f1');
+    expect(refreshed).not.toHaveBeenCalled();
+  });
+
   it('does not refresh on the first connection', async () => {
     await client.start();
 

@@ -1,8 +1,11 @@
-import { auth, RealtimeProvider, useSession } from '@hc360/core';
+import { auth, lastUserHere, RealtimeProvider, useSession } from '@hc360/core';
 import { LoadingState } from '@hc360/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Outlet, redirect, useNavigate, useRouter } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { AppShell } from '@/shell/AppShell';
+import { FacilityMovedNotice } from '@/shell/FacilityMovedNotice';
+import { facilityChanged } from '@/shell/facilitySwitch';
 import { LockScreen } from '@/shell/LockScreen';
 import { RestrictedSession } from '@/shell/RestrictedSession';
 import { useLockSync } from '@/shell/lockSync';
@@ -13,7 +16,8 @@ export const Route = createFileRoute('/_app')({
     const { status } = useSession.getState();
     const signedIn = status === 'authenticated' || (status === 'unknown' && (await auth.restore()));
     if (!signedIn) {
-      throw redirect({ to: '/login', search: { redirect: location.href } });
+      // Whose screen this was, when this window knows: the sign-in page takes only that user back to it (review W-3).
+      throw redirect({ to: '/login', search: { redirect: location.href, for: lastUserHere() ?? undefined } });
     }
   },
   component: AppLayout,
@@ -25,6 +29,7 @@ function AppLayout() {
   const locked = useSession((s) => s.locked);
   const navigate = useNavigate();
   const router = useRouter();
+  const queryClient = useQueryClient();
   useLockSync();
 
   // Session ended elsewhere (signed out, revoked by an administrator, idle timeout on the server), or here from the
@@ -33,13 +38,35 @@ function AppLayout() {
   // "returning" to the one before.
   useEffect(() => {
     if (status === 'anonymous') {
+      // Nothing the session fetched stays for whoever signs in next on this computer (review W-3).
+      queryClient.clear();
       const { pathname, href } = router.state.location;
       if (pathname !== '/login') {
-        // The session is over: unsaved changes cannot be saved any more, so nothing holds the sign-in page back.
-        void navigate({ to: '/login', search: { redirect: href }, replace: true, ignoreBlocker: true });
+        // The session is over: unsaved changes cannot be saved any more, so nothing holds the sign-in page back. The
+        // screen is its user's: the sign-in page takes only them back to it (review W-3).
+        void navigate({
+          to: '/login',
+          search: { redirect: href, for: lastUserHere() ?? undefined },
+          replace: true,
+          ignoreBlocker: true,
+        });
       }
     }
-  }, [status, navigate, router]);
+  }, [status, navigate, router, queryClient]);
+
+  // The session moved to another facility, here or in another of the app's windows (review W-7). What no screen shows
+  // goes, to be fetched for the new facility when opened; what is on screen stays, with what was typed in it, and the user
+  // is told (the window that switched has started afresh at the home screen already).
+  useEffect(
+    () =>
+      useSession.subscribe((state, previous) => {
+        if (state.user && previous.user && state.user.facilityId !== previous.user.facilityId) {
+          queryClient.removeQueries({ type: 'inactive' });
+          facilityChanged(state.user.facilityName);
+        }
+      }),
+    [queryClient],
+  );
 
   if (!user) {
     return <LoadingState label="Signing you in…" />;
@@ -50,13 +77,17 @@ function AppLayout() {
     return <RestrictedSession restriction={user.restriction} />;
   }
 
-  // No live updates reach a locked screen: the server refuses the connection until it is unlocked.
+  // No live updates reach a locked screen: the server refuses the connection until it is unlocked. When the session moves
+  // to another facility, the connection opens again with the new facility's claims (review W-7), in each of the app's
+  // windows, and nothing below it is mounted again.
   return (
     <RealtimeProvider
+      connectionKey={user.facilityId ?? 'no-facility'}
       accessTokenFactory={() => useSession.getState().accessToken ?? ''}
       enabled={status === 'authenticated' && !locked}
     >
       <AppShell>
+        <FacilityMovedNotice />
         <Outlet />
       </AppShell>
       <LockScreen />
