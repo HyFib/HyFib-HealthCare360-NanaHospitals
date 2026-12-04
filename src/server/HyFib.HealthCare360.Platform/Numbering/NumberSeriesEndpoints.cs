@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentValidation;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Http;
@@ -202,6 +203,11 @@ internal static class NumberSeriesEndpoints
                     FacilityCode = scope is { } facility ? codes.GetValueOrDefault(facility) : mainCode,
                     OtherFormats = await OtherFormatsAsync(db, catalog, series, scope, codes, mainCode, ct),
                 };
+                if (formatChanged)
+                {
+                    var (earlierFormats, earlierPolicies) = await HistoryAsync(db, series.Key, scope, currentFormat, ct);
+                    change = change with { EarlierFormats = earlierFormats, EarlierResetPolicies = earlierPolicies };
+                }
             }
 
             var errors = NumberFormatRules.Check(change);
@@ -255,6 +261,54 @@ internal static class NumberSeriesEndpoints
         }
 
         return Error.Conflict("numbering.busy", "Numbers of this kind are being issued right now. Save again in a moment.").ToProblem();
+    }
+
+    /// <summary>
+    /// The formats the series used at this scope before <paramref name="currentFormat"/>, and every reset policy it had, as
+    /// its audited changes say (<c>numbering.changed</c>, whose details keep the format and reset policy changed from and
+    /// to). What the audit trail no longer keeps is not known.
+    /// </summary>
+    private static async Task<(IReadOnlyList<string> Formats, IReadOnlyList<NumberResetPolicy> Policies)> HistoryAsync(
+        HospitalDbContext db, string key, Guid? scope, string currentFormat, CancellationToken ct)
+    {
+        var changes = await db.Set<AuditEvent>().AsNoTracking()
+            .Where(e => e.Category == AuditCategories.Admin && e.Action == "numbering.changed" && e.EntityId == key && e.Details != null)
+            .Select(e => e.Details!)
+            .ToListAsync(ct);
+        var formats = new HashSet<string>(StringComparer.Ordinal);
+        var policies = new HashSet<NumberResetPolicy>();
+        foreach (var details in changes)
+        {
+            using var json = JsonDocument.Parse(details);
+            var root = json.RootElement;
+            Guid? facility = root.TryGetProperty("facilityId", out var id) && id.ValueKind == JsonValueKind.String && id.TryGetGuid(out var guid) ? guid : null;
+            if (facility != scope)
+            {
+                continue;
+            }
+
+            foreach (var side in new[] { "from", "to" })
+            {
+                if (!root.TryGetProperty(side, out var values) || values.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                if (values.TryGetProperty("resetPolicy", out var policy) && policy.ValueKind == JsonValueKind.String
+                    && Enum.TryParse<NumberResetPolicy>(policy.GetString(), out var parsed))
+                {
+                    policies.Add(parsed);
+                }
+
+                if (side == "from" && values.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String
+                    && format.GetString() is { Length: > 0 } text && !string.Equals(text, currentFormat, StringComparison.Ordinal))
+                {
+                    formats.Add(text);
+                }
+            }
+        }
+
+        return ([.. formats.Order(StringComparer.Ordinal)], [.. policies.Order()]);
     }
 
     private static NumberSeriesItem ToItem(NumberSeriesDefinition series, NumberSeries? row, string? facilityCode, DateTimeOffset now)

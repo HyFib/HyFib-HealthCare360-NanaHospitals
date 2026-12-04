@@ -29559,6 +29559,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasIndex("Phone")
                         .HasDatabaseName("ix_patients_phone");
 
+                    b.HasIndex("PhotoFileId")
+                        .HasDatabaseName("ix_patients_photo_file_id")
+                        .HasFilter("photo_file_id IS NOT NULL");
+
                     b.HasIndex("RegisteredAt")
                         .HasDatabaseName("ix_patients_registered_at");
 
@@ -51408,7 +51412,8 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("Name")
                         .IsUnique()
-                        .HasDatabaseName("ix_roles_name");
+                        .HasDatabaseName("ix_roles_name")
+                        .HasFilter("is_deleted = false");
 
                     b.ToTable("roles", "identity");
                 });

@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using HyFib.HealthCare360.Platform.Approvals;
@@ -89,7 +90,7 @@ public sealed record RecordHistoryDto(string EntityType, Guid EntityId, string T
 /// the patient's access log.
 /// </summary>
 internal sealed class RecordHistoryService(
-    HospitalDbContext db, IServiceProvider services, IPermissionService permissions, ICurrentUser currentUser, IAuditLogger audit)
+    HospitalDbContext db, IServiceProvider services, PermissionGate gate, IHttpContextAccessor http, ICurrentUser currentUser, IAuditLogger audit)
 {
     private const int MaxValueLength = 500;
 
@@ -106,7 +107,7 @@ internal sealed class RecordHistoryService(
 
     public async Task<Result<RecordHistoryDto>> GetAsync(string entityType, Guid id, PageRequest page, CancellationToken ct)
     {
-        if (currentUser.IsPatient || currentUser.UserId is not { } user)
+        if (currentUser.IsPatient || currentUser.UserId is null)
         {
             return Error.Forbidden("history.staff_only", "Only staff can read a record's history.");
         }
@@ -117,9 +118,15 @@ internal sealed class RecordHistoryService(
             return Error.NotFound("Record type", entityType);
         }
 
-        if (!await HoldsAnyAsync(user, source.ReadPermissions(entityType), ct))
+        // As the record's own endpoints decide it (PermissionGate): a session whose token is restricted to a step it must
+        // take first (a new password, two-step verification set up) uses none of its permissions, and one that only an
+        // administrative permission lets read the record works only on an enrolled desktop.
+        switch (await gate.CheckAsync(http.HttpContext?.User ?? new ClaimsPrincipal(), [.. source.ReadPermissions(entityType)], cancellationToken: ct))
         {
-            return Error.Forbidden("history.not_permitted", "You cannot read records of this kind, so not their history either.");
+            case PermissionVerdict.NotHeld:
+                return Error.Forbidden("history.not_permitted", "You cannot read records of this kind, so not their history either.");
+            case PermissionVerdict.DesktopRequired:
+                return Error.Forbidden(AdministrationOnDesktop.ErrorCode, AdministrationOnDesktop.Message);
         }
 
         var opened = await source.OpenAsync(entityType, id, ct);
@@ -216,19 +223,6 @@ internal sealed class RecordHistoryService(
 
         var any = conditions.Select(c => ReplacingExpressionVisitor.Replace(c.Parameters[0], e, c.Body)).Aggregate(Expression.OrElse);
         return Expression.Lambda<Func<AuditEvent, bool>>(any, e);
-    }
-
-    private async Task<bool> HoldsAnyAsync(Guid user, IEnumerable<string> any, CancellationToken ct)
-    {
-        foreach (var permission in any)
-        {
-            if (await permissions.HasPermissionAsync(user, permission, ct))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary>create, update or delete for a data change of the record (<c>Bill.update</c>); null for anything else.</summary>

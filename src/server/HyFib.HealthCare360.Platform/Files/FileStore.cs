@@ -352,9 +352,10 @@ internal static class FileEndpoints
             .WithMetadata(new RequestSizeLimitAttributeShim(EncryptedFileStore.MaxBytes + (1024 * 1024)));
 
         group.MapGet("/{id:guid}", async (Guid id, bool? download, IFileStore store, HospitalDbContext db, ICurrentUser user, IPermissionService permissions,
-                IPatientRecordAccess records, IAuditLogger audit, CancellationToken ct) =>
+                IPatientRecordAccess records, [Microsoft.AspNetCore.Mvc.FromServices] IEnumerable<IStoredFileOwner> owners, IAuditLogger audit, CancellationToken ct) =>
             {
-                if (await RestrictedAsync(id, db, user, permissions, records, ct) is { } refused)
+                var (refused, owner) = await RestrictedAsync(id, db, user, permissions, records, owners, ct);
+                if (refused is not null)
                 {
                     return refused;
                 }
@@ -366,9 +367,9 @@ internal static class FileEndpoints
                 }
 
                 var (file, content) = result.Value;
-                if (file.PatientId is { } patientId)
+                if (owner is not null)
                 {
-                    await audit.PatientRecordAccessedAsync(patientId, $"Opened document '{file.FileName}'", ct);
+                    await audit.PatientRecordAccessedAsync(owner.PatientId, owner.What is { } what ? $"Viewed the {what}" : $"Opened document '{file.FileName}'", ct);
                 }
 
                 return TypedResults.File(content, file.ContentType, download == true ? file.FileName : null);
@@ -376,8 +377,8 @@ internal static class FileEndpoints
             .RequirePermission(PlatformPermissions.FilesRead);
 
         group.MapGet("/{id:guid}/meta", async (Guid id, HospitalDbContext db, ICurrentUser user, IPermissionService permissions, IPatientRecordAccess records,
-                CancellationToken ct) =>
-                await RestrictedAsync(id, db, user, permissions, records, ct) ?? (await db.Set<StoredFile>().Where(f => f.Id == id)
+                [Microsoft.AspNetCore.Mvc.FromServices] IEnumerable<IStoredFileOwner> owners, CancellationToken ct) =>
+                (await RestrictedAsync(id, db, user, permissions, records, owners, ct)).Refused ?? (await db.Set<StoredFile>().Where(f => f.Id == id)
                         .Select(f => new StoredFileDto(f.Id, f.FileName, f.ContentType, f.SizeBytes, f.Category, f.PatientId, f.CreatedAt))
                         .FirstOrDefaultAsync(ct) is { } dto
                     ? TypedResults.Ok(dto)
@@ -386,30 +387,60 @@ internal static class FileEndpoints
     }
 
     /// <summary>
-    /// Why a patient's file may not be opened by this user, or null: it is for staff who may view patients or their
-    /// documents (<see cref="PatientsRead"/>, <see cref="PatientDocuments"/>: the staff whose work is about patients, DPDP
-    /// s.8), and it follows its record's
+    /// Why a patient's file may not be opened by this user (null when it may), and whose it is. A file is a patient's when it
+    /// says so (<see cref="StoredFile.PatientId"/>), or when a patient's record names it (<see cref="IStoredFileOwner"/>:
+    /// a photo). It is for staff who may view patients or their documents (<see cref="PatientsRead"/>,
+    /// <see cref="PatientDocuments"/>: the staff whose work is about patients, DPDP s.8), and it follows its record's
     /// restricted-record rules (EHR-07), as the record's documents list does, so knowing a file's id never opens a record
     /// its user may not.
     /// </summary>
-    private static async Task<IResult?> RestrictedAsync(
-        Guid id, HospitalDbContext db, ICurrentUser user, IPermissionService permissions, IPatientRecordAccess records, CancellationToken ct)
+    private static async Task<(IResult? Refused, Owner? Owner)> RestrictedAsync(
+        Guid id, HospitalDbContext db, ICurrentUser user, IPermissionService permissions, IPatientRecordAccess records, IEnumerable<IStoredFileOwner> owners,
+        CancellationToken ct)
     {
-        var patientId = await db.Set<StoredFile>().Where(f => f.Id == id).Select(f => f.PatientId).FirstOrDefaultAsync(ct);
-        if (patientId is null)
+        var owner = await OwnerAsync(id, db, owners, ct);
+        if (owner is null)
         {
-            return null;
+            return (null, null);
         }
 
         if (user.UserId is not { } userId
             || !(await permissions.HasPermissionAsync(userId, PatientsRead, ct) || await permissions.HasPermissionAsync(userId, PatientDocuments, ct)))
         {
-            return Error.Forbidden("files.patient_record", "This document is in a patient's record, which your role does not open.").ToProblem();
+            return (Error.Forbidden("files.patient_record", "This document is in a patient's record, which your role does not open.").ToProblem(), owner);
         }
 
-        var access = await records.EnsureCanOpenAsync(patientId.Value, ct);
-        return access.IsFailure ? access.Error!.ToProblem() : null;
+        var access = await records.EnsureCanOpenAsync(owner.PatientId, ct);
+        return (access.IsFailure ? access.Error!.ToProblem() : null, owner);
     }
+
+    /// <summary>The patient whose file it is: as the file says, or as a patient's record names it (<see cref="IStoredFileOwner"/>).</summary>
+    private static async Task<Owner?> OwnerAsync(Guid id, HospitalDbContext db, IEnumerable<IStoredFileOwner> owners, CancellationToken ct)
+    {
+        var file = await db.Set<StoredFile>().Where(f => f.Id == id).Select(f => new { f.PatientId }).FirstOrDefaultAsync(ct);
+        if (file is null)
+        {
+            return null;
+        }
+
+        if (file.PatientId is { } patientId)
+        {
+            return new Owner(patientId, null);
+        }
+
+        foreach (var source in owners)
+        {
+            if (await source.OwnerOfAsync(id, ct) is { } named)
+            {
+                return new Owner(named.PatientId, named.What);
+            }
+        }
+
+        return null;
+    }
+
+    /// <param name="What">What the file is to the patient when their record names it ("photo"); null for a document that names them.</param>
+    private sealed record Owner(Guid PatientId, string? What);
 }
 
 /// <summary>Per-endpoint request size limit (Kestrel honours IRequestSizeLimitMetadata).</summary>

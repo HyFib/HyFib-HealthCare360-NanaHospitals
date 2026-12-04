@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -72,10 +73,28 @@ public sealed record UpdateUserRequest(
     string? Reason = null,
     bool AllFacilities = false);
 
+/// <summary>
+/// A new account on a training or test server (demonstration data): its temporary password, made by HC360 (or, through the
+/// API alone, given with the request, as the tests make accounts), shown once. A hospital's live server shows it to nobody
+/// (<see cref="NewAccountResponse"/>).
+/// </summary>
 /// <param name="ExpiresAt">When the temporary password stops working, unless the user has replaced it by then.</param>
 /// <param name="ApprovalId">The request for the user's roles and facilities, when they wait for a second administrator.</param>
 /// <param name="PractitionerLinkApprovalId">The request to link the new account to its practitioner, when it waits for a second administrator.</param>
 public sealed record TemporaryPasswordResponse(Guid UserId, string TemporaryPassword, DateTimeOffset ExpiresAt, Guid? ApprovalId = null, Guid? PractitionerLinkApprovalId = null);
+
+/// <summary>
+/// A new account on a hospital's live server. Nobody is shown its temporary password, the administrator who made it
+/// included: it goes to the account's own mobile number and e-mail address, at once when its roles are given at once, or
+/// once a second administrator approves them (<paramref name="ApprovalId"/>); nobody can sign in to it before.
+/// </summary>
+/// <param name="SentTo">Where the temporary password went, or goes once approved, masked: "mobile +91******3210".</param>
+/// <param name="Sent">It went already; false while it waits for <paramref name="ApprovalId"/>.</param>
+/// <param name="ExpiresAt">When the temporary password stops working, once sent.</param>
+/// <param name="ApprovalId">The request for the user's roles and facilities, when they wait for a second administrator.</param>
+/// <param name="PractitionerLinkApprovalId">The request to link the new account to its practitioner, when it waits for a second administrator.</param>
+public sealed record NewAccountResponse(
+    Guid UserId, IReadOnlyList<string> SentTo, bool Sent, DateTimeOffset? ExpiresAt, Guid? ApprovalId = null, Guid? PractitionerLinkApprovalId = null);
 
 /// <summary>
 /// Where to send the temporary password of an account with no mobile number or e-mail address: the holder's own, which
@@ -255,6 +274,17 @@ internal static class AccessAdminEndpoints
             });
     }
 
+    /// <summary>
+    /// A new member of staff's account. On a hospital's live server nobody chooses or is shown its temporary password, which
+    /// goes to the account's own mobile number or e-mail address (at least one is needed): when its roles wait for a second
+    /// administrator, only once that administrator, shown the mobile number and e-mail address, approves them, and nobody can
+    /// sign in to the account before (a reset is refused until then, <see cref="GrantApprovals.NewAccountUncheckedAsync"/>);
+    /// otherwise at once. So the administrator who makes an account cannot take it over by giving numbers of their own
+    /// (ID-2). The hospital needs SMS or e-mail set up to send it (<see cref="CredentialNotices.NewAccountUnreachableAsync"/>).
+    /// On a training or test server (demonstration data), the administrator is shown the temporary password (the API also
+    /// takes one given with the request, as the tests make accounts; the staff app lets HC360 make it), and the account may
+    /// have neither (<see cref="TemporaryPasswordResponse"/>).
+    /// </summary>
     private static async Task<IResult> CreateUser(
         CreateUserRequest request,
         HospitalDbContext db,
@@ -266,6 +296,8 @@ internal static class AccessAdminEndpoints
         IOptions<PlatformOptions> options,
         GrantApprovals grants,
         AccountApprovals accounts,
+        INotificationService notifications,
+        ISettingsService settings,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -279,6 +311,25 @@ internal static class AccessAdminEndpoints
         if (roleCheck.IsFailure)
         {
             return roleCheck.Error!.ToProblem();
+        }
+
+        var live = !options.Value.SeedDemoData;
+        if (live && !string.IsNullOrWhiteSpace(request.TemporaryPassword))
+        {
+            return Error.Field("temporaryPassword",
+                "HC360 makes a new account's temporary password and sends it to the account's own mobile number and e-mail address: nobody chooses it or is shown it. Leave it blank.").ToProblem();
+        }
+
+        if (live && string.IsNullOrWhiteSpace(request.Phone) && string.IsNullOrWhiteSpace(request.Email))
+        {
+            return Error.Field("phone",
+                $"Enter {request.DisplayName.Trim()}'s own mobile number or e-mail address: the temporary password is sent there, and nobody is shown it.").ToProblem();
+        }
+
+        if (live && await CredentialNotices.NewAccountUnreachableAsync(
+                settings, request.DefaultFacilityId, request.DisplayName.Trim(), request.Phone, request.Email, ct) is { } unreachable)
+        {
+            return Error.Rule("user.password_unsendable", unreachable).ToProblem();
         }
 
         var password = string.IsNullOrWhiteSpace(request.TemporaryPassword) ? GenerateTemporaryPassword() : request.TemporaryPassword;
@@ -358,12 +409,28 @@ internal static class AccessAdminEndpoints
             grants.AuditMadeAlone(decision.Value, nameof(User), user.Id, $"{user.UserName}, created linked to a practitioner");
         }
 
+        // On a live server the password goes to the account's own numbers: now when its access is given at once, once approved
+        // when it waits (the approval sends a new one then, so nobody knows one before).
+        IReadOnlyList<string>? sentTo = null;
+        if (live && !ask)
+        {
+            sentTo = CredentialNotices.QueueTemporaryPassword(notifications, user, password, user.TemporaryPasswordExpiresAt!.Value, time.GetUtcNow());
+            audit.Add(new AuditEntry(AuditCategories.Security, GrantApprovals.NewAccountPasswordAction,
+                $"Temporary password of the new account {user.UserName} sent to their {string.Join(" and ", sentTo)}")
+            {
+                EntityType = nameof(User),
+                EntityId = user.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new { sentTo },
+            });
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
         Guid? approvalId = null;
         if (ask)
         {
-            var asked = await grants.AskForUserAsync(user, roleIds, facilityIds, allFacilities, activate: false, request.Reason, ct);
+            var asked = await grants.AskForUserAsync(user, roleIds, facilityIds, allFacilities, activate: false, request.Reason, ct, newAccount: live);
             if (asked.IsFailure)
             {
                 return asked.Error!.ToProblem();
@@ -385,6 +452,13 @@ internal static class AccessAdminEndpoints
         }
 
         await transaction.CommitAsync(ct);
+        if (live)
+        {
+            return TypedResults.Created($"/api/v1/admin/users/{user.Id}", new NewAccountResponse(
+                user.Id, sentTo ?? CredentialNotices.TemporaryPasswordGoesTo(user), Sent: sentTo is not null, sentTo is null ? null : user.TemporaryPasswordExpiresAt,
+                approvalId, linkApprovalId));
+        }
+
         return TypedResults.Created($"/api/v1/admin/users/{user.Id}",
             new TemporaryPasswordResponse(user.Id, password, user.TemporaryPasswordExpiresAt!.Value, approvalId, linkApprovalId));
     }
@@ -400,6 +474,7 @@ internal static class AccessAdminEndpoints
         GrantApprovals grants,
         AccountApprovals accounts,
         INotificationService notifications,
+        ISettingsService settings,
         TimeProvider time,
         CancellationToken ct)
     {
@@ -519,6 +594,16 @@ internal static class AccessAdminEndpoints
         }
 
         var giveNow = widens && decision != GrantDecision.Ask;
+
+        // A new account whose numbers nobody else has checked yet (its first request withdrawn or refused): asked for again,
+        // the approver is shown them and approving sends its password; given at once, the password goes now.
+        var uncheckedAccount = widens && await grants.NewAccountUncheckedAsync(user.Id, ct);
+        if (uncheckedAccount && giveNow
+            && await CredentialNotices.NewAccountUnreachableAsync(settings, user.DefaultFacilityId, user.DisplayName, user.Phone, user.Email, ct) is { } unreachable)
+        {
+            return Error.Rule("user.password_unsendable", unreachable).ToProblem();
+        }
+
         if (giveNow)
         {
             user.Roles.AddRange(addRoles.Select(r => new UserRole { UserId = user.Id, RoleId = r }));
@@ -530,6 +615,10 @@ internal static class AccessAdminEndpoints
             }
 
             user.IsActive = user.IsActive || activate;
+            if (uncheckedAccount)
+            {
+                await grants.SendNewAccountPasswordAloneAsync(user, decision, ct);
+            }
         }
 
         // Deactivated, the user's sessions end. A facility taken away ends their sessions in it, at once too, and the Super
@@ -568,7 +657,7 @@ internal static class AccessAdminEndpoints
         ApprovalRequestDto? asked = null;
         if (asking)
         {
-            var requested = await grants.AskForUserAsync(user, addRoles, addFacilities, addAll, activate, request.Reason, ct);
+            var requested = await grants.AskForUserAsync(user, addRoles, addFacilities, addAll, activate, request.Reason, ct, newAccount: uncheckedAccount);
             if (requested.IsFailure)
             {
                 return requested.Error!.ToProblem();
@@ -639,6 +728,14 @@ internal static class AccessAdminEndpoints
         if (mayManage.IsFailure)
         {
             return mayManage.Error!.ToProblem();
+        }
+
+        // A new account's numbers are its creator's word until another administrator, shown them, approves its access: a reset
+        // before would send its password to them, to the creator's own phone if they gave it (ID-2).
+        if (await grants.NewAccountUncheckedAsync(user.Id, ct))
+        {
+            return Error.Rule("user.new_account_unchecked",
+                $"{user.DisplayName}'s account is new: its temporary password goes to its mobile number and e-mail address once another administrator, shown them, approves its access, and not before. If that request was withdrawn or refused, ask for the access again.").ToProblem();
         }
 
         var sendable = !string.IsNullOrWhiteSpace(user.Phone) || !string.IsNullOrWhiteSpace(user.Email);
@@ -859,6 +956,15 @@ internal static class AccessAdminEndpoints
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         if (!on)
         {
+            // Turning a role off takes what it gives from everyone who holds it: an administrative permission among them
+            // only someone who holds it may take away, as only they may give it.
+            var gives = await db.Set<RolePermission>().Where(rp => rp.RoleId == role.Id).Select(rp => rp.Permission).ToListAsync(ct);
+            var mayWithdraw = await EnsureMayWithdrawAsync(gives, current, permissions, "turn off this role", ct);
+            if (mayWithdraw.IsFailure)
+            {
+                return mayWithdraw.Error!.ToProblem();
+            }
+
             var holders = await db.Set<UserRole>().CountAsync(ur => ur.RoleId == role.Id, ct);
             role.IsActive = false;
             audit.Add(new AuditEntry(AuditCategories.Admin, RoleDeactivatedAction, $"Turned off the role {role.Name}")
@@ -1031,11 +1137,20 @@ internal static class AccessAdminEndpoints
             return invalid.ToProblem();
         }
 
-        // Adding a permission to a role is granting it to everyone who holds the role, the editor included.
+        // Adding a permission to a role is granting it to everyone who holds the role, the editor included; taking one away
+        // withdraws it from them, which for an administrative one is only for someone who holds it too.
         var mayGrant = await EnsureMayGrantAsync(request.Permissions.Where(p => role.Permissions.All(x => x.Permission != p)), current, permissions, ct);
         if (mayGrant.IsFailure)
         {
             return mayGrant.Error!.ToProblem();
+        }
+
+        var mayWithdraw = await EnsureMayWithdrawAsync(
+            role.Permissions.Select(p => p.Permission).Where(p => !request.Permissions.Contains(p, StringComparer.Ordinal)), current, permissions,
+            "take them from this role", ct);
+        if (mayWithdraw.IsFailure)
+        {
+            return mayWithdraw.Error!.ToProblem();
         }
 
         if (request.Version is { } version)
@@ -1181,6 +1296,28 @@ internal static class AccessAdminEndpoints
         return missing.Count == 0
             ? Result.Success()
             : Error.Forbidden("role.escalation", $"Only an administrator who holds these permissions can give them: {string.Join(", ", missing)}.");
+    }
+
+    /// <summary>
+    /// Nobody takes an administrative permission away from those who hold it through a role (the permission taken from the
+    /// role, or the role turned off) unless they hold it themselves: a role editor without, say, the permission to approve
+    /// grants or to read the audit trail could otherwise leave the hospital with nobody who may. <paramref name="what"/>
+    /// says what is refused: "turn off this role".
+    /// </summary>
+    internal static async Task<Result> EnsureMayWithdrawAsync(
+        IEnumerable<string> permissionsToWithdraw, ICurrentUser current, IPermissionService permissions, string what, CancellationToken ct)
+    {
+        var held = await CallerPermissionsAsync(current, permissions, ct);
+        if (held.Contains(PermissionRegistry.Wildcard))
+        {
+            return Result.Success();
+        }
+
+        var missing = permissionsToWithdraw.Where(PlatformPermissions.IsAdministrative).Where(p => !held.Contains(p)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        return missing.Count == 0
+            ? Result.Success()
+            : Error.Forbidden("role.more_privileged",
+                $"Only an administrator who holds {(missing.Count == 1 ? "this permission" : "these permissions")} can {what}: {string.Join(", ", missing)}.");
     }
 
     /// <summary>

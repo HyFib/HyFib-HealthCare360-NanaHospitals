@@ -676,7 +676,7 @@ internal abstract class NotificationDeliveryHandler(
             return;
         }
 
-        if (await SuppressionReasonAsync(delivery, cancellationToken) is { } reason)
+        if (await SuppressionReasonAsync(delivery, log?.PatientId, cancellationToken) is { } reason)
         {
             if (log is not null)
             {
@@ -729,9 +729,37 @@ internal abstract class NotificationDeliveryHandler(
         }
     }
 
-    /// <summary>Why this message must not be sent at all (it is then marked suppressed, not retried), or null to send it.</summary>
-    protected virtual Task<string?> SuppressionReasonAsync(NotificationDelivery delivery, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// Why this message must not be sent at all (it is then marked suppressed, not retried), or null to send it.
+    /// <paramref name="patientId"/> is the patient the message is about, as its log says, when it is about one.
+    /// </summary>
+    protected virtual Task<string?> SuppressionReasonAsync(NotificationDelivery delivery, Guid? patientId, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// <see cref="PatientNumberChecks.WithheldReason"/> when a check the modules keep (<see cref="IPatientNumberCheck"/>)
+    /// withholds a message about <paramref name="patientId"/> from its number now, or null. For SMS and WhatsApp, whose
+    /// number may be shared: a protected record's report, queued before the record was put in its category, does not go
+    /// to a family's phone once it is (DX-2).
+    /// </summary>
+    protected static async Task<string?> WithheldFromNumberAsync(
+        IEnumerable<IPatientNumberCheck> checks, NotificationDelivery delivery, Guid? patientId, CancellationToken cancellationToken)
+    {
+        if (patientId is not { } patient || string.IsNullOrWhiteSpace(delivery.To))
+        {
+            return null;
+        }
+
+        foreach (var check in checks)
+        {
+            if (await check.WithholdsAsync(patient, delivery.To, delivery.TemplateKey, cancellationToken))
+            {
+                return PatientNumberChecks.WithheldReason;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>Whether this channel sends the message's document with this template.</summary>
     protected virtual bool CarriesDocument(NotificationTemplate? template) => false;
@@ -777,23 +805,28 @@ internal abstract class NotificationDeliveryHandler(
     }
 }
 
+/// <param name="numberChecks">The modules' checks of messages to patients' numbers; none for a handler made by hand (tests).</param>
 internal sealed class SmsDeliveryHandler(
     HospitalDbContext db, NotificationTemplateRenderer renderer, IEnumerable<INotificationDocumentSource> documents, ISmsSender sms, TimeProvider time,
-    ILogger<SmsDeliveryHandler> logger)
+    ILogger<SmsDeliveryHandler> logger, IEnumerable<IPatientNumberCheck>? numberChecks = null)
     : NotificationDeliveryHandler(db, renderer, documents, time, logger)
 {
     public override string Type => NotificationService.SmsType;
 
     public override string Provider => OutboxProviders.Sms;
 
+    protected override Task<string?> SuppressionReasonAsync(NotificationDelivery delivery, Guid? patientId, CancellationToken cancellationToken) =>
+        WithheldFromNumberAsync(numberChecks ?? [], delivery, patientId, cancellationToken);
+
     protected override Task<SendResult> SendAsync(
         NotificationDelivery delivery, RenderedNotification message, NotificationFile? document, CancellationToken cancellationToken) =>
         sms.SendAsync(new SmsMessage(delivery.To, message.Body, message.Template?.DltTemplateId, null, delivery.LogId.ToString("N"), delivery.FacilityId), cancellationToken);
 }
 
+/// <param name="numberChecks">The modules' checks of messages to patients' numbers; none for a handler made by hand (tests).</param>
 internal sealed class WhatsAppDeliveryHandler(
     HospitalDbContext db, NotificationTemplateRenderer renderer, IEnumerable<INotificationDocumentSource> documents, IWhatsAppSender whatsApp,
-    TimeProvider time, ILogger<WhatsAppDeliveryHandler> logger)
+    TimeProvider time, ILogger<WhatsAppDeliveryHandler> logger, IEnumerable<IPatientNumberCheck>? numberChecks = null)
     : NotificationDeliveryHandler(db, renderer, documents, time, logger)
 {
     public override string Type => NotificationService.WhatsAppType;
@@ -801,12 +834,18 @@ internal sealed class WhatsAppDeliveryHandler(
     public override string Provider => OutboxProviders.WhatsApp;
 
     /// <summary>
-    /// A number that replied STOP gets only essential messages on WhatsApp, and reminders and campaigns go only to numbers
+    /// A message about a patient that their number may no longer be sent (<see cref="IPatientNumberCheck"/>) is withheld. A
+    /// number that replied STOP gets only essential messages on WhatsApp, and reminders and campaigns go only to numbers
     /// that opted in (<see cref="WhatsAppOptOutPolicy"/>). The checks run at delivery time, so messages queued before the
     /// STOP, and reminders queued for later, stop too.
     /// </summary>
-    protected override async Task<string?> SuppressionReasonAsync(NotificationDelivery delivery, CancellationToken cancellationToken)
+    protected override async Task<string?> SuppressionReasonAsync(NotificationDelivery delivery, Guid? patientId, CancellationToken cancellationToken)
     {
+        if (await WithheldFromNumberAsync(numberChecks ?? [], delivery, patientId, cancellationToken) is { } withheld)
+        {
+            return withheld;
+        }
+
         if (WhatsAppOptOutPolicy.IsEssential(delivery.TemplateKey) || Phone.Normalize(delivery.To) is not { } phone)
         {
             return null;

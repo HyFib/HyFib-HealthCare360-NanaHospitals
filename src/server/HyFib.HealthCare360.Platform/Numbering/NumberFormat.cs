@@ -168,6 +168,32 @@ public static class NumberFormat
     };
 
     /// <summary>
+    /// The time a number counted in <paramref name="period"/> (as the allocation left the counter) is dated with:
+    /// <paramref name="localNow"/>, unless the counter is in a later period than it, which it is when another allocation
+    /// that read the clock after this one took the series first (just past midnight, or on a server whose clock is ahead).
+    /// The number is then counted in that period, so it is dated at its start (in the hospital's time zone), and its year,
+    /// month or day are those of the period it counts in.
+    /// </summary>
+    public static DateTimeOffset IssuedAt(string? period, DateTimeOffset localNow)
+    {
+        var policy = period?.Length switch
+        {
+            4 => NumberResetPolicy.Yearly,
+            6 => NumberResetPolicy.Monthly,
+            8 => NumberResetPolicy.Daily,
+            _ => NumberResetPolicy.Never,
+        };
+        if (policy == NumberResetPolicy.Never || string.CompareOrdinal(period, PeriodFor(policy, localNow)) <= 0
+            || !DateTime.TryParseExact(period, policy switch { NumberResetPolicy.Yearly => "yyyy", NumberResetPolicy.Monthly => "yyyyMM", _ => "yyyyMMdd" },
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var start))
+        {
+            return localNow;
+        }
+
+        return new DateTimeOffset(start, HospitalTimeZone.Zone.GetUtcOffset(start));
+    }
+
+    /// <summary>
     /// The last number issued in the current period: the counter's value when it belongs to this period, otherwise 0 (the
     /// next number starts again from 1, as the allocation does).
     /// </summary>

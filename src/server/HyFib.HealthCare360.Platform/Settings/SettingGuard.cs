@@ -241,13 +241,13 @@ public static class SettingGuard
             DefaultOn: true),
 
         // ClinicalSignOff.DischargeSummaryCareTeamSetting (the Clinical module): on unless set to false.
-        ["clinical.dischargeSummary.careTeamOnly"] = new SettingSwitch("Discharge summary signed by the care team",
-            "Whether a discharge summary is signed only by the stay's consultant or a doctor on its care team, as themselves. Off, any doctor signs any stay's summary, and an account not linked to a doctor signs it in the consultant's name.",
+        ["clinical.dischargeSummary.careTeamOnly"] = new SettingSwitch("Discharge summary signed and amended by the care team",
+            "Whether a discharge summary is signed, and amended once signed, only by the stay's consultant or a doctor on its care team, as themselves. Off, any doctor signs or amends any stay's summary, and an account not linked to a doctor signs it in the consultant's name.",
             DefaultOn: true),
 
         // ClinicalSignOff.EncounterAmendByAuthorSetting (the Clinical module): on unless set to false.
-        ["clinical.encounters.amendByAuthorOnly"] = new SettingSwitch("Another doctor's signed encounter amended with approval",
-            "Whether a signed encounter is amended at once only by the doctor who wrote it, and by any other doctor only when its author or the head of its department approves. Off, any doctor amends any signed encounter alone (the original is still kept).",
+        ["clinical.encounters.amendByAuthorOnly"] = new SettingSwitch("An encounter written, signed and amended by its author",
+            "Whether another doctor writes or signs an open encounter only while covering for its author (on the stay's care team, on a handover, or as the consultant supervising the resident who wrote it), a scribe writes it but never signs it, and a signed one is amended only when its author or the head of its department approves. Off, any doctor writes, signs or amends any encounter alone (the original of an amended one is still kept).",
             DefaultOn: true),
 
         // ClinicalSignOff.CriticalResultCoveringSetting (the Clinical module): on unless set to false.

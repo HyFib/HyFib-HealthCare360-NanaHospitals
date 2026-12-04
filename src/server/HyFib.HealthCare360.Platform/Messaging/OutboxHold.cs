@@ -137,6 +137,17 @@ public static class OutboxHolds
         return new OutboxReleased(time.GetUtcNow(), held);
     }
 
+    /// <summary>
+    /// Why the general settings API does not change <see cref="OutboxHold.SettingKey"/>: the server sets it as it starts on a
+    /// restored database, and only <see cref="ReleaseAsync"/> ends it, for those who manage the server (admin.system.manage),
+    /// audited with what it held. Cleared or moved there by anyone who manages settings, the messages queued before the
+    /// backup would go again unchecked, and System health's warning would end with nobody having looked.
+    /// </summary>
+    public static string? SettingProblem(string key) =>
+        string.Equals(key, OutboxHold.SettingKey, StringComparison.OrdinalIgnoreCase)
+            ? "HC360 sets this itself when it starts on a restored database. Release the held messages on System health, under Administration, once they have been checked."
+            : null;
+
     private static string Summary(OutboxHold? hold, int held) =>
         string.Create(CultureInfo.InvariantCulture, $"Released the hold on outgoing messages; it held {held}.")
         + (string.IsNullOrWhiteSpace(hold?.Reason) ? string.Empty : $" Its reason: {hold.Reason}");
