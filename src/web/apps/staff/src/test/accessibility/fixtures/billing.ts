@@ -394,6 +394,8 @@ export const BILLING_ANSWERS: FakeAnswers = {
   'GET /api/v1/billing/shifts/current': SHIFT,
   'GET /api/v1/billing/packages': PACKAGES,
   'GET /api/v1/billing/discount-limits/me': DISCOUNT_AUTHORITY,
+  // The draft's package panel lists its requests waiting for approval: none here.
+  'GET /api/v1/approvals': paged([]),
   'GET /api/v1/masters/lookups/practitioners': DOCTORS,
   'GET /api/v1/print/letterhead': { name: 'Nana Hospitals, Pune' },
 };
