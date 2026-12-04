@@ -125,7 +125,8 @@ internal sealed class ResultEvaluationContext(
             return Error.NotFound(nameof(LabTest), result.LabTestId);
         }
 
-        var interpreted = ResultInterpreter.Interpret(test, RangeFor(result), value, organism);
+        // A value with the analyser's reading came from an analyser, whose numbers are never grouped (DX-5).
+        var interpreted = ResultInterpreter.Interpret(test, RangeFor(result), value, organism, fromAnalyser: reading is not null);
         if (interpreted.IsFailure)
         {
             return interpreted.Error!;

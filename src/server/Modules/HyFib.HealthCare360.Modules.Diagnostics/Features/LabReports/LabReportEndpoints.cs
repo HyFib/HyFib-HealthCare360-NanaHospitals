@@ -30,6 +30,7 @@ internal static class LabReportEndpoints
         DateOnly? to,
         HospitalDbContext db,
         DiagnosticsLookups lookups,
+        WorkListPrivacy privacy,
         IFieldProtector protector,
         TimeProvider time,
         CancellationToken ct)
@@ -55,9 +56,19 @@ internal static class LabReportEndpoints
 
         var paged = await rows.OrderByDescending(r => r.OrderedAt).ToPagedResultAsync(page, ct);
         var patients = await lookups.PatientsAsync(paged.Items.Select(r => r.PatientId).Distinct().ToList(), ct);
+
+        // A patient whose chart the user may not open is shown as the bed board shows them (WorkListPrivacy).
+        var withheld = await privacy.WithheldAsync(paged.Items.Select(r => r.PatientId), ct);
+        await privacy.ListedAsync("lab.reports.searched", "lab reports", page.SearchTerm, new { status, from, to }, page.Page, paged.TotalCount,
+            paged.Items.Select(r => r.PatientId), ct);
         return TypedResults.Ok(paged.Map(r => new LabReportListItem(
             r.Id, r.ReportNumber, r.LabOrderId, r.PatientId, patients.GetValueOrDefault(r.PatientId)?.Uhid ?? string.Empty,
-            patients.GetValueOrDefault(r.PatientId)?.FullName ?? string.Empty, r.Status, r.IsPartial, r.Revision, r.OrderedAt, r.ReleasedAt)));
+            withheld.Name(r.PatientId, patients.GetValueOrDefault(r.PatientId)?.FullName ?? string.Empty), r.Status, r.IsPartial, r.Revision, r.OrderedAt,
+            r.ReleasedAt)
+        {
+            IsRestricted = withheld.IsRestricted(r.PatientId),
+            IsConfidential = withheld.IsConfidential(r.PatientId),
+        }));
     }
 
     /// <summary>The report's content. Clinicians with read-only access see released tests only.</summary>

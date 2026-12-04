@@ -15,6 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { labQueries } from './api';
 import { PriorityBadge } from './badges';
+import { RecordPrivacyBadge } from './common/RecordPrivacyBadge';
 import { sectionLabel } from './labels';
 import { bySection, complianceTone, formatMinutes, rejectionRate, withinTargetPercent } from './tat';
 import { useLabLive } from './useLabLive';
@@ -91,7 +92,8 @@ export function CriticalResultsWidget() {
                   <Text weight="semibold">{tube.patientName}</Text>{' '}
                   <Caption1 className={styles.muted}>
                     {tube.age ?? '—'} / {tube.gender.charAt(0)} · {tube.uhid}
-                  </Caption1>
+                  </Caption1>{' '}
+                  <RecordPrivacyBadge isRestricted={tube.isRestricted} isConfidential={tube.isConfidential} />
                 </span>
                 <Badge color="danger" icon={<AlertUrgentRegular />} shape="rounded">
                   {tube.critical} critical

@@ -11,8 +11,11 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Features.HealthCheckups;
 /// /api/v1/health-checkups/bookings/{id}/report/document and /pdf: the full health check-up report (MHC-04), with the
 /// reviewing doctor's summary and every released result of the package. Bookings belong to the Clinical module, which
 /// serves the report's data at <c>/report</c>; the document is made here because it includes the diagnostics results.
-/// The rules are those of Clinical's <c>/report</c>: the same permissions, the restricted record guard and an entry in
-/// the PHI access audit.
+/// The rules are those of Clinical's <c>/report</c>: the same permissions, the chart's guard and an entry in the PHI access
+/// audit. The report carries every released result of the package, an HIV test's among them, so it opens as the chart
+/// does (DX-3): not for a restricted (VIP) record, nor for one in a sensitive category (HIV, mental health, MTP, sexual
+/// violence) the user holds no permission of, without break-the-glass. The desk, which books check-ups, is refused in
+/// words that name no category (<see cref="PatientAccessGuard.EnsureCanOpenDocumentsAsync"/>).
 /// </summary>
 internal static class HealthCheckupReportEndpoints
 {
@@ -52,7 +55,7 @@ internal static class HealthCheckupReportEndpoints
         }
 
         var checkup = report.Value;
-        var access = await guard.EnsureCanOpenAsync(checkup.Booking.PatientId, ct);
+        var access = await guard.EnsureCanOpenDocumentsAsync(checkup.Booking.PatientId, ct);
         if (access.IsFailure)
         {
             return (null, access.Error!.ToProblem());

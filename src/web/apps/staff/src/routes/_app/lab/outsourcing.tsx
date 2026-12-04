@@ -29,6 +29,7 @@ import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { LAB_PERMISSIONS, labQueries, type OutsourcedItem } from '@/modules/lab/api';
 import { ItemStatusBadge } from '@/modules/lab/badges';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { searchFlag, searchId, searchPage } from '@/modules/lab/common/search';
 import { ReceiveReportDialog, type ReceiveReportTarget } from '@/modules/lab/ReceiveReportDialog';
 import { SendOutDialog, type SendOutTarget } from '@/modules/lab/SendOutDialog';
@@ -135,6 +136,7 @@ function OutsourcingPage() {
                   <Caption1 className={styles.muted}>
                     {item.patientName} · {item.uhid}
                   </Caption1>
+                  <RecordPrivacyBadge isRestricted={item.isRestricted} isConfidential={item.isConfidential} />
                 </span>
               ),
             },
@@ -215,6 +217,7 @@ function OutsourcingPage() {
                           itemId: item.itemId,
                           testName: item.testName,
                           patientName: item.patientName,
+                          uhid: item.uhid,
                           barcode: item.barcode,
                           referralLabId: item.referralLabId,
                         })
@@ -232,6 +235,7 @@ function OutsourcingPage() {
                           testName: item.testName,
                           patientId: item.patientId,
                           patientName: item.patientName,
+                          uhid: item.uhid,
                           referralLabName: item.referralLabName,
                         })
                       }

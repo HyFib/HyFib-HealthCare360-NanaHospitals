@@ -32,6 +32,8 @@ export interface SendOutTarget {
   itemId: string;
   testName: string;
   patientName: string;
+  /** Shown beside the name (a restricted patient's name reads "Restricted patient"). */
+  uhid?: string | null;
   barcode?: string | null;
   referralLabId?: string | null;
 }
@@ -74,6 +76,7 @@ export function SendOutDialog({ target, onClose }: { target: SendOutTarget; onCl
               Send to a reference laboratory
               <Caption1 block className={styles.muted}>
                 {target.testName} · {target.patientName}
+                {target.uhid ? ` · UHID ${target.uhid}` : ''}
                 {target.barcode ? ` · sample ${target.barcode}` : ''}
               </Caption1>
             </DialogTitle>

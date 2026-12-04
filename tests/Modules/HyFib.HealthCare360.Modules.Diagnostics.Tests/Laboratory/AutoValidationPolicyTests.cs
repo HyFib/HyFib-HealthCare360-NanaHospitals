@@ -32,6 +32,22 @@ public sealed class AutoValidationPolicyTests
         decision.Reasons.ShouldContain(HyFib.HealthCare360.Modules.Diagnostics.Services.TubeNumbers.NoCheckDigitNotice);
     }
 
+    /// <summary>
+    /// DX-1 (review): a lab user put an earlier analyser message on the test by hand although the analyser named another
+    /// patient for the sample. The analyser's next value for the tube does not settle that, so it is never auto-validated
+    /// over it, and the doubt stays among the reasons, word for word, for the pathologist.
+    /// </summary>
+    [Fact]
+    public void A_result_whose_test_keeps_a_doubt_about_its_sample_is_never_auto_validated_and_keeps_the_doubt()
+    {
+        const string doubt = "The analyser named another patient for the sample: EM360 sent sample 1000000005 for VERMA RAVI.";
+
+        var decision = AutoValidationPolicy.Evaluate(Clean with { SampleDoubts = [doubt] });
+
+        decision.Approved.ShouldBeFalse();
+        decision.Reasons.ShouldBe([doubt]);
+    }
+
     [Theory]
     [InlineData(ResultFlag.Low)]
     [InlineData(ResultFlag.High)]

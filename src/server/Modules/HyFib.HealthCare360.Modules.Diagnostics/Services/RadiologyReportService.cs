@@ -279,12 +279,23 @@ internal sealed class RadiologyReportService(
         return Result.Success();
     }
 
+    /// <summary>
+    /// The study and its report, for submitting, signing, releasing or adding to it. A cancelled study's report goes no
+    /// further (DX-4): a draft written before the clinician cancelled the order, sent from a screen opened before, is never
+    /// signed, released to the record and the portal, or sent to the patient.
+    /// </summary>
     private async Task<(ImagingStudy? Study, RadiologyReport? Report, Error? Error)> LoadAsync(Guid studyId, CancellationToken ct)
     {
         var study = await db.Set<ImagingStudy>().FirstOrDefaultAsync(s => s.Id == studyId, ct);
         if (study is null)
         {
             return (null, null, Error.NotFound(nameof(ImagingStudy), studyId));
+        }
+
+        if (study.Status == ImagingStudyStatus.Cancelled)
+        {
+            return (study, null, Error.Rule("imaging.cancelled",
+                $"{study.StudyName} ({study.AccessionNumber}) was cancelled, so its report is not submitted, signed, released or added to."));
         }
 
         var report = await db.Set<RadiologyReport>().Include(r => r.Addenda).FirstOrDefaultAsync(r => r.ImagingStudyId == studyId, ct);

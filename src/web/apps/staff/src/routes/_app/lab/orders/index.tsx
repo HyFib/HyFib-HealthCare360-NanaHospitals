@@ -15,6 +15,7 @@ import {
 } from '@/modules/lab/api';
 import { PatientClassBadge, PriorityBadge, ReportStatusBadge } from '@/modules/lab/badges';
 import { DateRangeFields } from '@/modules/lab/common/DateRangeFields';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { searchDate, searchFlag, searchOneOf, searchPage, searchText } from '@/modules/lab/common/search';
 import { ORDER_PRIORITIES, PATIENT_CLASSES, type OrderPriority, type PatientClass } from '@/modules/lab/common/types';
 import { orderStatusLabel, patientClassLabel, priorityLabel, sourceLabel } from '@/modules/lab/labels';
@@ -204,6 +205,7 @@ function LabOrdersPage() {
                   <Caption1 className={styles.muted}>
                     {order.age ?? '—'} / {order.gender.charAt(0)} · {order.uhid}
                   </Caption1>
+                  <RecordPrivacyBadge isRestricted={order.isRestricted} isConfidential={order.isConfidential} />
                 </span>
               ),
             },

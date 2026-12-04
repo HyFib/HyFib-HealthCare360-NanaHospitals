@@ -38,6 +38,7 @@ import {
 } from '@/modules/lab/api';
 import { PriorityBadge } from '@/modules/lab/badges';
 import { BulkVerifyDialog } from '@/modules/lab/BulkVerifyDialog';
+import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
 import { searchId, searchOneOf, searchPage, searchText } from '@/modules/lab/common/search';
 import { ORDER_PRIORITIES, type OrderPriority } from '@/modules/lab/common/types';
 import { priorityLabel, sectionLabel } from '@/modules/lab/labels';
@@ -426,6 +427,7 @@ function WorklistPage() {
                         <ChevronRightRegular className={styles.open} aria-label="Open" />
                       )}
                       <Text weight="semibold">{item.patientName}</Text>
+                      <RecordPrivacyBadge isRestricted={item.isRestricted} isConfidential={item.isConfidential} />
                       <PriorityBadge priority={item.priority} />
                       {item.critical > 0 && (
                         <Badge color="danger" icon={<AlertUrgentRegular />} shape="rounded" size="small">

@@ -24,13 +24,21 @@ public static class SharedNumbers
     /// <summary>
     /// Whether the patient's record is kept from messages to their mobile number: it is in a protected category and
     /// another active patient (not merged away) is registered with the same number.
+    /// <para>
+    /// The record is read as the caller's unit of work holds it, when it holds it: a category it was put in moments ago and
+    /// not saved yet counts. A released reactive HIV result puts the record in the HIV category in the same save that queues
+    /// the "report ready" message (DX-2), and that message, with the report's PDF for a WhatsApp template with a document
+    /// header, goes out after the save: decided on the record as saved before, it would go to the family's shared phone.
+    /// </para>
     /// </summary>
     public static async Task<bool> HiddenFromNumberAsync(DbContext db, Guid patientId, CancellationToken ct)
     {
-        var patient = await db.Set<Patient>().AsNoTracking()
-            .Where(p => p.Id == patientId)
-            .Select(p => new { p.Phone, p.SensitiveCategories })
-            .FirstOrDefaultAsync(ct);
+        var patient = db.Set<Patient>().Local.FindEntry(patientId)?.Entity is { } tracked
+            ? new { tracked.Phone, tracked.SensitiveCategories }
+            : await db.Set<Patient>().AsNoTracking()
+                .Where(p => p.Id == patientId)
+                .Select(p => new { p.Phone, p.SensitiveCategories })
+                .FirstOrDefaultAsync(ct);
         if (patient?.Phone is not { } phone || patient.SensitiveCategories == SensitiveCategory.None)
         {
             return false;

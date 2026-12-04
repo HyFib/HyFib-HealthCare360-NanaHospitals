@@ -24,7 +24,55 @@ public sealed record ImagingStudyListItem(
     string? Room,
     bool HasUrgentAiFinding,
     DiagnosticReportStatus? ReportStatus,
-    bool IsCriticalFinding);
+    bool IsCriticalFinding)
+{
+    /// <summary>A restricted (VIP) record the user may not open: the name reads "Restricted patient" (<c>WorkListPrivacy</c>).</summary>
+    public bool IsRestricted { get; init; }
+
+    /// <summary>A record in a sensitive category the user does not hold: the name stays, the clinical text is left out.</summary>
+    public bool IsConfidential { get; init; }
+}
+
+/// <summary>
+/// A modality worklist entry as <c>/worklist/mwl</c> shows it to a person checking what a modality sees: the entry as the
+/// DICOM worklist server offers it (<see cref="ModalityWorklistItem"/>, the same fields in the same DICOM forms), with the
+/// patient's age as the department lists show it. For a restricted patient the user may not open
+/// (<see cref="IsRestricted"/>), the name reads "Restricted patient" and the date of birth is left out; the modality itself
+/// still gets both, for the images.
+/// </summary>
+public sealed record ModalityWorklistCheckItem(
+    Guid StudyId,
+    Guid FacilityId,
+    string AccessionNumber,
+    string RequestedProcedureId,
+    string ScheduledProcedureStepId,
+    string StudyInstanceUid,
+    string PatientId,
+    string PatientName,
+    string? PatientBirthDate,
+    string? PatientAge,
+    string PatientSex,
+    string Modality,
+    string? ScheduledStationAeTitle,
+    string ScheduledStepStartDate,
+    string ScheduledStepStartTime,
+    string ScheduledStepStatus,
+    string? ScheduledStepLocation,
+    string RequestedProcedureDescription,
+    string? BodyPartExamined,
+    string? ReferringPhysicianName,
+    string RequestedProcedurePriority,
+    string? PlacerOrderNumber,
+    bool AccessionFitsDicom,
+    bool IsRestricted)
+{
+    internal static ModalityWorklistCheckItem From(ModalityWorklistItem item, string? age, bool restricted) => new(
+        item.StudyId, item.FacilityId, item.AccessionNumber, item.RequestedProcedureId, item.ScheduledProcedureStepId, item.StudyInstanceUid,
+        item.PatientId, restricted ? Services.WorkListPrivacy.RestrictedName : item.PatientName, restricted ? null : item.PatientBirthDate, age,
+        item.PatientSex, item.Modality, item.ScheduledStationAeTitle, item.ScheduledStepStartDate, item.ScheduledStepStartTime, item.ScheduledStepStatus,
+        item.ScheduledStepLocation, item.RequestedProcedureDescription, item.BodyPartExamined, item.ReferringPhysicianName,
+        item.RequestedProcedurePriority, item.PlacerOrderNumber, item.AccessionFitsDicom, restricted);
+}
 
 public sealed record ImagingRepeatDto(Guid Id, ImageRepeatReason Reason, string? Note, DateTimeOffset RecordedAt);
 

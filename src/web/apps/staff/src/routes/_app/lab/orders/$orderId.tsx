@@ -427,6 +427,7 @@ function OrderView({
                       itemId: item.id,
                       testName: item.testName,
                       patientName: order.patientName,
+                      uhid: order.uhid,
                       barcode: sample?.barcode,
                       referralLabId: item.referralLabId,
                     })
@@ -445,6 +446,7 @@ function OrderView({
                       testName: item.testName,
                       patientId: order.patientId,
                       patientName: order.patientName,
+                      uhid: order.uhid,
                       referralLabName: labName(item.referralLabId),
                     })
                   }

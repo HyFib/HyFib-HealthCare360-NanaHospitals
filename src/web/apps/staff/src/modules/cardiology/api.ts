@@ -6,6 +6,7 @@ import type {
   DiagnosticReportStatus,
   OrderPriority,
   PatientClass,
+  RecordPrivacy,
   ReportStudyRef,
 } from '@/modules/lab/common/types';
 import type { ViewerLink } from '@/modules/radiology/api';
@@ -98,7 +99,7 @@ export interface AbpmFindings {
 
 // ------------------------------------------------------------------------------------------------ studies and reports
 
-export interface CardiologyStudyListItem {
+export interface CardiologyStudyListItem extends RecordPrivacy {
   id: string;
   accessionNumber: string;
   patientId: string;

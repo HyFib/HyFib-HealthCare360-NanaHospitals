@@ -222,13 +222,16 @@ internal static class Hl7ResultMapper
     }
 
     /// <summary>
-    /// Groups segments into order blocks. ORU^R01 carries SPM after its OBR (it belongs to that order); OUL^R22 carries
-    /// SPM/SAC before the OBRs they apply to, so there a new block inherits the current specimen and container. NTE
-    /// segments straight after an OBX are that result's comments; notes on the order or the patient are not results.
+    /// Groups segments into order blocks. ORU^R01 carries SPM after its OBR (it belongs to that order), and so does the
+    /// order-oriented OUL^R24 (DX-7: its SPM is in the order group, after the OBR); the specimen-oriented OUL^R21, R22 and R23
+    /// carry SPM/SAC before the OBRs they apply to, so there a new block inherits the current specimen and container. An
+    /// R24 read as those are would credit each order's SPM to the order after it, putting that order's results on this
+    /// sample and leaving the first order's with no sample id. NTE segments straight after an OBX are that result's
+    /// comments; notes on the order or the patient are not results.
     /// </summary>
     private static List<OrderBlock> Blocks(Hl7Message message)
     {
-        var inheritSpecimen = message.MessageType == "OUL";
+        var inheritSpecimen = message.MessageType == "OUL" && message.TriggerEvent != "R24";
         var blocks = new List<OrderBlock>();
         Hl7Segment? patient = null, specimen = null, container = null;
         OrderBlock? current = null;

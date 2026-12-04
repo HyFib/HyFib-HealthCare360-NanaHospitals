@@ -76,6 +76,50 @@ public sealed class Hl7ResultMapperTests
         Map(text).Messages.ShouldHaveSingleItem().SampleBarcode.ShouldBe("SPM-BARCODE-9");
     }
 
+    /// <summary>
+    /// DX-7: the order-oriented OUL^R24 carries each order's SPM after its OBR, as ORU^R01 does. Read as the
+    /// specimen-oriented OULs are (the SPM before the orders it applies to), the first sample's SPM went to the second
+    /// order, whose potassium then landed on the first patient's tube, and the first order's glucose had no sample id.
+    /// </summary>
+    [Fact]
+    public void An_order_oriented_oul_carries_each_orders_specimen_after_its_order()
+    {
+        var text = string.Join('\r',
+            @"MSH|^~\&|AU480|Beckman|HC360|Nana|20260925110000||OUL^R24^OUL_R24|M24|P|2.5.1",
+            "PID|1||UHID00012345",
+            "OBR|1|||GLU^Glucose",
+            "SPM|1|1000000005||SER",
+            "OBX|1|NM|GLU^Glucose||98|mg/dL|||||F",
+            "OBR|2|||K^Potassium",
+            "SPM|1|1000000013||SER",
+            "OBX|1|NM|K^Potassium||4.1|mmol/L|||||F");
+
+        var messages = Map(text).Messages;
+
+        messages.Select(m => (m.SampleBarcode, m.Results.Single().ChannelCode)).ShouldBe([("1000000005", "GLU"), ("1000000013", "K")]);
+    }
+
+    [Fact]
+    public void A_specimen_oriented_oul_still_carries_its_specimen_to_every_order_after_it()
+    {
+        var text = string.Join('\r',
+            @"MSH|^~\&|cobas|Roche|HC360|Nana|20260925110000||OUL^R22^OUL_R22|M22|P|2.5.1",
+            "PID|1||UHID00012345",
+            "SPM|1|1000000005||SER",
+            "OBR|1|||GLU^Glucose",
+            "OBX|1|NM|GLU^Glucose||98|mg/dL|||||F",
+            "OBR|2|||K^Potassium",
+            "OBX|1|NM|K^Potassium||4.1|mmol/L|||||F",
+            "SPM|2|1000000013||SER",
+            "OBR|3|||CREA^Creatinine",
+            "OBX|1|NM|CREA^Creatinine||0.9|mg/dL|||||F");
+
+        var messages = Map(text).Messages;
+
+        messages.Select(m => (m.SampleBarcode, string.Join(",", m.Results.Select(r => r.ChannelCode))))
+            .ShouldBe([("1000000005", "GLU,K"), ("1000000013", "CREA")]);
+    }
+
     [Fact]
     public void Splits_results_by_sample_and_merges_repeated_samples()
     {

@@ -59,6 +59,10 @@ internal sealed class FormFService(
                 "This ultrasound was done without a Form F declaration. Report it to the clinic's PCPNDT in-charge; a declaration cannot be recorded afterwards.");
         }
 
+        // The form's number and the form are saved together or not at all (T4): the Form F register the Appropriate
+        // Authority inspects has no number that no form holds, as it would after a declaration refused below, or a failed
+        // save, had taken one.
+        await using var transaction = form is null && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         if (form is null)
         {
             var registration = await RegistrationAsync(study.FacilityId, ct);
@@ -97,6 +101,11 @@ internal sealed class FormFService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
         return await ToDtoAsync(form, ct);
     }
 
@@ -136,7 +145,12 @@ internal sealed class FormFService(
         return await ToDtoAsync(form, ct);
     }
 
-    /// <summary>The facility's forms of a month: completed ones by the date of the ultrasound, and those still open.</summary>
+    /// <summary>
+    /// The facility's forms of a month: completed ones by the date of the ultrasound, and those still open. The register is
+    /// statutory (PCPNDT Act s.29, Rule 9): it names every woman in full, with her husband or father and the result, whatever
+    /// her record, to the holders of its own permission (<c>radiology.form_f.register</c>), as the MTP register does, and its
+    /// export is what the Appropriate Authority receives. Every view and every export is audited (<c>FormFEndpoints</c>).
+    /// </summary>
     public async Task<FormFRegister> RegisterAsync(int year, int month, CancellationToken ct)
     {
         var first = new DateOnly(year, month, 1);
@@ -153,7 +167,10 @@ internal sealed class FormFService(
             f.Id, f.FormNumber, f.ImagingStudyId, studies.GetValueOrDefault(f.ImagingStudyId) ?? string.Empty,
             patients.GetValueOrDefault(f.PatientId)?.Uhid ?? string.Empty, patients.GetValueOrDefault(f.PatientId)?.FullName ?? string.Empty,
             f.AgeYears, f.HusbandOrFatherName, f.LivingSons, f.LivingDaughters, f.WeeksOfPregnancy, f.LastMenstrualPeriod, ReferredBy(f),
-            f.Indications, f.ProcedureDate, f.ResultText, f.MtpIndicated, f.DoctorName, f.Status)).ToList();
+            f.Indications, f.ProcedureDate, f.ResultText, f.MtpIndicated, f.DoctorName, f.Status)
+        {
+            PatientId = f.PatientId,
+        }).ToList();
         var registration = currentUser.FacilityId is { } facility ? await RegistrationAsync(facility, ct) : null;
         return new FormFRegister(year, month, registration ?? string.Empty, rows, rows.Count(r => r.Status == FormFStatus.Declared));
     }

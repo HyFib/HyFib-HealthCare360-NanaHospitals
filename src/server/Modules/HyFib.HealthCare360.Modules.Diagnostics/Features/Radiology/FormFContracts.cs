@@ -85,7 +85,11 @@ public sealed record FormFRegisterRow(
     string? Result,
     bool MtpIndicated,
     string? DoctorName,
-    FormFStatus Status);
+    FormFStatus Status)
+{
+    /// <summary>The woman's patient record (the register names her in full, whatever her record: it is statutory).</summary>
+    public Guid PatientId { get; init; }
+}
 
 /// <summary>
 /// The month's forms: completed ones by the date of the ultrasound, and any still open from the month, which must be
