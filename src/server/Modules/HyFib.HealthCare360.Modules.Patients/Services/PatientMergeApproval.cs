@@ -23,6 +23,10 @@ internal sealed class PatientMergeApproval(PatientRegistrationService registrati
 
     public Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct) => registration.MergeApprovedAsync(request, ct);
 
-    /// <summary>Two open visits on one day in one department: once the desk closes one, the same request is approved again.</summary>
-    public bool LeavesWaiting(Error refusal) => refusal.Code == PatientRegistrationService.MergeOpenVisitsCode;
+    /// <summary>
+    /// Two open visits on one day in one department, or records of another module that would clash: once one of them is
+    /// closed or corrected, the same request is approved again.
+    /// </summary>
+    public bool LeavesWaiting(Error refusal) =>
+        refusal.Code is PatientRegistrationService.MergeOpenVisitsCode or PatientRegistrationService.MergeClashesCode;
 }

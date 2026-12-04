@@ -47,6 +47,7 @@ public sealed class PatientRegistrationService(
     PatientAccessGuard access,
     IApprovals approvals,
     PatientRecordApprovals records,
+    IEnumerable<IPatientMergeClashes> mergeClashes,
     TimeProvider time)
 {
     /// <summary>Audit action of a change to the patient's ABHA number or address.</summary>
@@ -63,6 +64,12 @@ public sealed class PatientRegistrationService(
     /// department (<see cref="OpenVisitClash"/>): the request waits, and is approved again once one of the two is closed.
     /// </summary>
     public const string MergeOpenVisitsCode = "patient.merge_open_visits";
+
+    /// <summary>
+    /// Code of the refusal of an approved merge that would leave records of another module clashing, which only someone
+    /// correcting one of them can settle (<see cref="IPatientMergeClashes"/>): the request waits, and is approved again then.
+    /// </summary>
+    public const string MergeClashesCode = "patient.merge_clashes";
 
     private const int StrongDuplicateScore = 75;
 
@@ -496,6 +503,22 @@ public sealed class PatientRegistrationService(
         if (clashes.Count > 0)
         {
             return OpenVisitsClash(source, target, clashes);
+        }
+
+        // Records elsewhere the merge cannot settle by itself (two dialysis sessions held in one shift): the merge waits
+        // with the reason rather than failing on another module's unique index (platform-integrity-2, review of 4 December 2026).
+        List<string> elsewhere = [];
+        foreach (var check in mergeClashes)
+        {
+            elsewhere.AddRange(await check.ClashesAsync(source.Id, target.Id, ct));
+        }
+
+        if (elsewhere.Count > 0)
+        {
+            return Error.Conflict(MergeClashesCode,
+                $"{source.Uhid} and {target.Uhid} have records that cannot both stand once merged: {string.Join("; ", elsewhere)}. "
+                + "Correct one of them first, then approve the merge again: it waits until then.",
+                new { clashes = elsewhere });
         }
 
         await MergeAsync(source, target, $"{asked.Reason} (asked for by {approval.RequestedByName}, approved by {currentUser.DisplayName ?? currentUser.UserName})", ct);
