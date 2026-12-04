@@ -362,7 +362,9 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
         await using (var scope = server.Services.CreateAsyncScope())
         {
             await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<IpAccount>().IgnoreQueryFilters()
-                .Where(a => a.Id == account.Id).ExecuteUpdateAsync(u => u.SetProperty(a => a.PackageId, package.Id), TestContext.Current.CancellationToken);
+                .Where(a => a.Id == account.Id).ExecuteUpdateAsync(
+                    u => u.SetProperty(a => a.PackageId, package.Id).SetProperty(a => a.PackageAssignedAt, DateTimeOffset.UtcNow),
+                    TestContext.Current.CancellationToken);
         }
 
         account = await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}");

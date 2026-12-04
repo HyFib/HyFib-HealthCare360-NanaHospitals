@@ -465,12 +465,17 @@ public sealed class PosService(
                 return Error.Rule("billing.pos_not_configured", "No card/UPI terminal integration is configured.");
             }
 
-            // The router names the provider that answered (known once it has answered): another provider knows nothing of
-            // this sale, and its answer would decline a sale the customer may yet pay, so it is not applied.
-            var status = await terminal.GetStatusAsync(sale.TransactionId, sale.FacilityId, ct);
-            if (terminal.Provider != sale.Provider)
+            // Another provider knows nothing of this sale, and its answer would decline a sale the customer may yet pay: it is
+            // not asked at all.
+            if (await terminal.ConfiguredProviderAsync(sale.FacilityId, ct) is var configured && configured != sale.Provider)
             {
-                return ProviderChanged(sale, terminal);
+                return ProviderChanged(sale, configured);
+            }
+
+            var status = await terminal.GetStatusAsync(sale.TransactionId, sale.FacilityId, ct);
+            if (status.TerminalUnusable)
+            {
+                return TerminalUnavailable(sale, status);
             }
 
             sale.Apply(status, time.GetUtcNow());
@@ -523,10 +528,15 @@ public sealed class PosService(
             return Error.Rule("billing.pos_not_configured", "No card/UPI terminal integration is configured.");
         }
 
-        var cancelled = await terminal.CancelAsync(sale.TransactionId, sale.FacilityId, ct);
-        if (terminal.Provider != sale.Provider)
+        if (await terminal.ConfiguredProviderAsync(sale.FacilityId, ct) is var configured && configured != sale.Provider)
         {
-            return ProviderChanged(sale, terminal);
+            return ProviderChanged(sale, configured);
+        }
+
+        var cancelled = await terminal.CancelAsync(sale.TransactionId, sale.FacilityId, ct);
+        if (cancelled.TerminalUnusable)
+        {
+            return TerminalUnavailable(sale, cancelled);
         }
 
         sale.Apply(cancelled, time.GetUtcNow());
@@ -545,12 +555,23 @@ public sealed class PosService(
     /// it, so the cashier checks the terminal's screen and slip. The background re-check keeps the sale in the exceptions at
     /// the end of its window.
     /// </summary>
-    private Error ProviderChanged(PosTransaction sale, IPosTerminal terminal)
+    private Error ProviderChanged(PosTransaction sale, string configured)
     {
-        logger.LogWarning("Terminal sale {TransactionId} was started with {Started}, and POS now answers with {Now}: its answer is not asked for",
-            sale.TransactionId, sale.Provider, terminal.Provider);
+        logger.LogWarning("Terminal sale {TransactionId} was started with {Started}, and POS is now set to {Now}: it is not asked about",
+            sale.TransactionId, sale.Provider, configured);
         return Error.Rule("billing.pos_provider_changed",
             "This sale was sent through a card/UPI terminal integration that is no longer the one configured, so HC360 cannot follow it. Check the terminal's screen and the slip: if the customer paid, record the payment from the slip.");
+    }
+
+    /// <summary>
+    /// A sale whose terminal cannot be asked as configured now (taken out of the settings, an unusable address, a call the
+    /// service refuses): nothing is known of the payment and the sale stays as it was; the counter is not held by it.
+    /// </summary>
+    private Error TerminalUnavailable(PosTransaction sale, PosTransactionResult answer)
+    {
+        logger.LogWarning("Terminal sale {TransactionId} could not be asked about: its terminal cannot be reached as configured", sale.TransactionId);
+        return Error.Rule("pos.terminal_unavailable",
+            $"{answer.Message} HC360 cannot follow this sale: check the terminal's screen and the slip, and if the customer paid, record the payment from the slip.".Trim());
     }
 
     /// <summary>
@@ -670,11 +691,12 @@ public sealed class PosService(
         if (!sale.IsComplete && services.GetService<IPosTerminal>() is { } terminal)
         {
             var now = time.GetUtcNow();
-            var status = await terminal.GetStatusAsync(sale.TransactionId, sale.FacilityId, ct);
-            if (terminal.Provider != sale.Provider)
+            var configured = await terminal.ConfiguredProviderAsync(sale.FacilityId, ct);
+            var status = configured == sale.Provider ? await terminal.GetStatusAsync(sale.TransactionId, sale.FacilityId, ct) : null;
+            if (status is null or { TerminalUnusable: true })
             {
-                logger.LogWarning("Terminal sale {TransactionId} was not re-checked: it was started with {Started}, and POS now answers with {Now}",
-                    sale.TransactionId, sale.Provider, terminal.Provider);
+                logger.LogWarning("Terminal sale {TransactionId} was not re-checked: it was started with {Started}, POS is now set to {Now}, and its terminal {Usable}",
+                    sale.TransactionId, sale.Provider, configured, status is null ? "was not asked" : "cannot be reached as configured");
                 if (now - sale.CreatedAt >= PosRecheckRunner.Window - LastRecheck)
                 {
                     await LapseNeverFinishedAsync(sale, now, ct);
@@ -687,7 +709,7 @@ public sealed class PosService(
             if (!sale.IsComplete && now - sale.CreatedAt >= timeout)
             {
                 var cancelled = await terminal.CancelAsync(sale.TransactionId, sale.FacilityId, ct);
-                if (terminal.Provider == sale.Provider)
+                if (!cancelled.TerminalUnusable)
                 {
                     sale.Apply(cancelled, now);
                     if (sale.Status == PosTransactionStatus.Cancelled)

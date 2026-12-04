@@ -64,7 +64,7 @@ internal sealed class PineLabsPosTerminal(HttpClient http, IntegrationTrace trac
     {
         if (!TryTerminal(transactionId, settings, out var terminal, out var reference, out _))
         {
-            return PosTerminalRouter.StillWaiting(transactionId, Unknown(transactionId));
+            return PosTerminalRouter.Unusable(transactionId, Unknown(transactionId));
         }
 
         var body = Credentials(settings, secrets, terminal);
@@ -77,7 +77,7 @@ internal sealed class PineLabsPosTerminal(HttpClient http, IntegrationTrace trac
     {
         if (!TryTerminal(transactionId, settings, out var terminal, out var reference, out var paise))
         {
-            return PosTerminalRouter.StillWaiting(transactionId, Unknown(transactionId));
+            return PosTerminalRouter.Unusable(transactionId, Unknown(transactionId));
         }
 
         var body = Credentials(settings, secrets, terminal);
@@ -141,7 +141,7 @@ internal sealed class PineLabsPosTerminal(HttpClient http, IntegrationTrace trac
             // Nothing was sent: an upload never reached a terminal, and a sale already on one is not asked about.
             return (null, operation == Upload
                 ? PosTerminalRouter.Declined(reference ?? string.Empty, invalid)
-                : PosTerminalRouter.StillWaiting(reference ?? string.Empty, invalid));
+                : PosTerminalRouter.Unusable(reference ?? string.Empty, invalid));
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, IntegrationHttp.Combine(baseUri, path)) { Content = IntegrationHttp.JsonBody(body) };
@@ -161,9 +161,13 @@ internal sealed class PineLabsPosTerminal(HttpClient http, IntegrationTrace trac
             // An upload: a server error, or an answer that cannot be read, may follow the sale reaching the terminal, so it is
             // unconfirmed; a client error (4xx) refused the upload. A status or cancel call: no answer the terminal gave, so
             // the sale is still waiting, whatever the error, and is asked about again.
+            // A client error (4xx) on a status or cancel call is the service refusing the call as configured (credentials,
+            // terminal, address), which asking again will not change: the sale stays as it was and the counter is told.
             if (operation != Upload)
             {
-                return (null, PosTerminalRouter.StillWaiting(reference ?? string.Empty, error));
+                return (null, response.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError
+                    ? PosTerminalRouter.Unusable(reference ?? string.Empty, error)
+                    : PosTerminalRouter.StillWaiting(reference ?? string.Empty, error));
             }
 
             return (null, response.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError

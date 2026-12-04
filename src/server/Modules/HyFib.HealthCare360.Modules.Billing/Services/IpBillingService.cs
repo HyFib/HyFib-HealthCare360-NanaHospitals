@@ -2,7 +2,9 @@ using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Modules.Billing.Services.EventHandlers;
 using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using Microsoft.Extensions.Logging;
 
@@ -28,6 +30,7 @@ public sealed class IpBillingService(
     IAuditLogger audit,
     ICurrentUser currentUser,
     IPayerDirectory payers,
+    IOutbox outbox,
     TimeProvider time,
     ILogger<IpBillingService> logger)
 {
@@ -918,7 +921,8 @@ public sealed class IpBillingService(
     /// The stay's charges changed while management's approval to discharge it with dues stood (<see cref="StayChargesChanged"/>),
     /// and that unit of work has committed: the approval is checked against what the stay owes now, as the clearance counts
     /// it (<see cref="AdmissionBillingPosition.Outstanding"/>, the one measure the approval's amount and the clearance use too).
-    /// More than it was given for withdraws it, audited, and then the IP desk is told; a charge reversed and charged again for
+    /// More than it was given for withdraws it, audited, and the IP desk's notice is queued in the same unit of work, so it
+    /// goes out once the withdrawal has committed and never for one rolled back; a charge reversed and charged again for
     /// less, or a final bill drafted with the stay's package, leaves it. Runs after the commit (the outbox), in a unit of work
     /// of its own; an approval made or withdrawn meanwhile is judged as it is then.
     /// </summary>
@@ -946,18 +950,11 @@ public sealed class IpBillingService(
             Severity = AuditSeverity.Warning,
             Details = new { approval, dues },
         });
+        outbox.Enqueue(
+            DischargeApprovalWithdrawnNoticeHandler.Type,
+            new DischargeApprovalWithdrawnNotice(account.FacilityId, account.Id, account.AdmissionNumber, dues, covered),
+            account.FacilityId);
         await db.SaveChangesAsync(ct);
-
-        // Told once the withdrawal has committed.
-        await notifications.NotifyPermissionHoldersAsync(
-            BillingPermissions.IpManage,
-            account.FacilityId,
-            "Discharge with dues approval withdrawn",
-            $"The charges of admission {account.AdmissionNumber} changed after management approved discharging it with dues: it owes ₹{Money.FormatInr(dues)}, more than the ₹{Money.FormatInr(covered)} approved. The discharge waits for a new approval.",
-            $"/billing/ip-accounts/{account.Id}",
-            "billing",
-            "warning",
-            ct);
     }
 
     // ------------------------------------------------------------------ helpers

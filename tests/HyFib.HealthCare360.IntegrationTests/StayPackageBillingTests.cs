@@ -32,7 +32,7 @@ public sealed class StayPackageBillingTests(HospitalServer server)
         var accountant = await server.SignInAsync(HospitalServer.Users.Accountant);
         var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
         var surgery = await BillingStay.ServiceAsync(server, "Hernia repair (package dues test)", 30_000m);
-        var package = await PackageAsync("Hernia repair package (dues test)", 22_000m, surgery.Id);
+        var package = await PackageAsync("Hernia repair package (dues test)", 22_000m, surgery.Id, coversTheStay: true);
         await using var stay = await BillingStay.AdmitAsync(server);
         await stay.ChargeAsync(billing, surgery.Id);
         var account = await server.AssignStayPackageAsync(billing, (await stay.AccountAsync(billing)).Id, package.Id);
@@ -56,6 +56,43 @@ public sealed class StayPackageBillingTests(HospitalServer server)
         var charges = await billing.GetAsync<PagedResult<ChargeDto>>($"/api/v1/billing/charges?admissionId={stay.AdmissionId}&pageSize=50");
         (after.Cleared, after.DischargeWithDuesApproved, after.Outstanding).ShouldBe((true, true, 22_000m),
             string.Join("; ", charges.Items.Select(c => $"{c.Description} {c.NetAmount}")));
+    }
+
+    /// <summary>
+    /// Initiating the discharge charges the day's bed (and nursing) to the stay. A package that covers the procedure only
+    /// leaves that day owed beyond it: the stay owes more than management approved by exactly that day, so the approval is
+    /// withdrawn; the package is still counted once.
+    /// </summary>
+    [Fact]
+    public async Task A_bed_day_charged_when_the_discharge_begins_beyond_the_package_withdraws_the_approval_by_that_day()
+    {
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        var accountant = await server.SignInAsync(HospitalServer.Users.Accountant);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var surgery = await BillingStay.ServiceAsync(server, "Hernia repair (bed day dues test)", 30_000m);
+        var package = await PackageAsync("Hernia repair package (bed day dues test)", 22_000m, surgery.Id, coversTheStay: false);
+        await using var stay = await BillingStay.AdmitAsync(server);
+        await stay.ChargeAsync(billing, surgery.Id);
+        var account = await server.AssignStayPackageAsync(billing, (await stay.AccountAsync(billing)).Id, package.Id);
+        using (var approved = await accountant.SendRawAsync(HttpMethod.Post, $"{Accounts}/{account.Id}/discharge-approval",
+                   new ApproveDischargeWithDuesRequest("Family pays at the follow-up visit", account.Version)))
+        {
+            approved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await approved.Content.ReadAsStringAsync(Ct));
+        }
+
+        (await billing.GetAsync<ClearanceDto>($"{Accounts}/{account.Id}/clearance")).Outstanding.ShouldBe(22_000m);
+        var chargedBefore = (await billing.GetAsync<PagedResult<ChargeDto>>($"/api/v1/billing/charges?admissionId={stay.AdmissionId}&pageSize=50"))
+            .Items.Select(c => c.Id).ToHashSet();
+
+        await nurse.PostAsync<DischargeResult>($"/api/v1/inpatient/admissions/{stay.AdmissionId}/discharge/initiate", new InitiateDischargeRequest(null, null));
+        await DischargeApprovalRechecks.SettledAsync(server, account.Id);
+
+        var day = (await billing.GetAsync<PagedResult<ChargeDto>>($"/api/v1/billing/charges?admissionId={stay.AdmissionId}&pageSize=50"))
+            .Items.Where(c => !chargedBefore.Contains(c.Id) && c.Category != ServiceCategory.Package).ToList(); // the package's own line is drafted with the final bill
+        day.ShouldNotBeEmpty("the discharge charges the day's bed");
+        day.ShouldAllBe(c => c.Category == ServiceCategory.BedCharge || c.Category == ServiceCategory.Nursing);
+        var after = await billing.GetAsync<ClearanceDto>($"{Accounts}/{account.Id}/clearance");
+        (after.Cleared, after.DischargeWithDuesApproved, after.Outstanding).ShouldBe((false, false, 22_000m + day.Sum(c => c.NetAmount)));
     }
 
     [Fact]
@@ -104,18 +141,25 @@ public sealed class StayPackageBillingTests(HospitalServer server)
         return System.Text.Json.JsonDocument.Parse(text).RootElement.GetProperty("code").GetString()!;
     }
 
-    /// <summary>A package in use (its terms approved by the other administrator) for stays, that covers the service in full.</summary>
-    private async Task<PackageDetail> PackageAsync(string name, decimal price, Guid coveredService)
+    /// <summary>
+    /// A package in use (its terms approved by the other administrator) for stays, that covers the service in full, and, when
+    /// <paramref name="coversTheStay"/>, the stay's beds, nursing and doctor's visits too.
+    /// </summary>
+    private async Task<PackageDetail> PackageAsync(string name, decimal price, Guid coveredService, bool coversTheStay = false)
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var item = await BillingStay.ServiceAsync(server, name, price, ServiceCategory.Package);
         return await server.SavePackageAsync(admin, new SavePackageRequest(
             "PKG-" + BillingStay.Letters(8).ToUpperInvariant(), name, item.Id, price, null, null, PackageUse.InPatient, null, true,
-            [
-                new PackageInclusionInput(coveredService, null, null, null, "The procedure"),
-                new PackageInclusionInput(null, ServiceCategory.BedCharge, null, null, "The stay's beds"),
-                new PackageInclusionInput(null, ServiceCategory.Nursing, null, null, "Nursing"),
-                new PackageInclusionInput(null, ServiceCategory.DoctorVisit, null, null, "Doctor's visits"),
-            ], null));
+            coversTheStay
+                ?
+                [
+                    new PackageInclusionInput(coveredService, null, null, null, "The procedure"),
+                    new PackageInclusionInput(null, ServiceCategory.BedCharge, null, null, "The stay's beds"),
+                    new PackageInclusionInput(null, ServiceCategory.Nursing, null, null, "Nursing"),
+                    new PackageInclusionInput(null, ServiceCategory.DoctorVisit, null, null, "Doctor's visits"),
+                ]
+                : [new PackageInclusionInput(coveredService, null, null, null, "The procedure")],
+            null));
     }
 }

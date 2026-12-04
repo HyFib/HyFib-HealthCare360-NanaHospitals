@@ -254,11 +254,23 @@ internal static class PaymentEndpoints
         return TypedResults.Ok(ToDto(refund, patients.GetValueOrDefault(refund.PatientId), reversals.GetValueOrDefault(refund.Id)));
     }
 
-    private static async Task<IResult> ReverseReceipt(Guid id, ReverseReceiptRequest request, ReversalService reversals, CancellationToken ct) =>
-        (await reversals.RequestReceiptReversalAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval));
+    private static async Task<IResult> ReverseReceipt(
+        Guid id, ReverseReceiptRequest request, ReversalService reversals, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var receipt = await db.Set<Receipt>().AsNoTracking().Where(r => r.Id == id).Select(r => new { r.PatientId, r.ReceiptNumber }).FirstOrDefaultAsync(ct);
+        return await GuardedAsync(receipt?.PatientId, $"Asked to reverse receipt {receipt?.ReceiptNumber}", async () =>
+            (await reversals.RequestReceiptReversalAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval)),
+            guard, audit, ct);
+    }
 
-    private static async Task<IResult> ReverseRefund(Guid id, ReverseRefundRequest request, ReversalService reversals, CancellationToken ct) =>
-        (await reversals.RequestRefundReversalAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval));
+    private static async Task<IResult> ReverseRefund(
+        Guid id, ReverseRefundRequest request, ReversalService reversals, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var refund = await RefundOfAsync(db, id, ct);
+        return await GuardedAsync(refund?.PatientId, $"Asked to record refund {refund?.RefundNumber} as not paid out", async () =>
+            (await reversals.RequestRefundReversalAsync(id, request, ct)).ToHttpResult(approval => TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval)),
+            guard, audit, ct);
+    }
 
     /// <summary>The not-paid-out record of each of these refunds that has one.</summary>
     private static async Task<Dictionary<Guid, RefundReversalDto>> RefundReversalsAsync(HospitalDbContext db, IReadOnlyCollection<Refund> refunds, CancellationToken ct)
@@ -273,20 +285,77 @@ internal static class PaymentEndpoints
                     ct);
     }
 
-    private static async Task<IResult> RequestRefund(RequestRefundRequest request, RefundService refunds, CancellationToken ct)
+    private static async Task<IResult> RequestRefund(
+        RequestRefundRequest request, RefundService refunds, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
-        var requested = await refunds.RequestAsync(request, ct);
-        return requested.IsSuccess ? TypedResults.Created($"/api/v1/billing/refunds/{requested.Value}", new { id = requested.Value }) : requested.Error!.ToProblem();
+        // The bill, stay or advance names the patient; one not found is left to the service to say.
+        var patientId = request.BillId is { } billId
+            ? await db.Set<Bill>().Where(b => b.Id == billId).Select(b => (Guid?)b.PatientId).FirstOrDefaultAsync(ct)
+            : request.IpAccountId is { } accountId
+                ? await db.Set<IpAccount>().Where(a => a.Id == accountId).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct)
+                : request.AdvanceId is { } advanceId
+                    ? await db.Set<PatientAdvance>().Where(a => a.Id == advanceId).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct)
+                    : null;
+        return await GuardedAsync(patientId, "Asked for a refund", async () =>
+        {
+            var requested = await refunds.RequestAsync(request, ct);
+            return requested.IsSuccess ? TypedResults.Created($"/api/v1/billing/refunds/{requested.Value}", new { id = requested.Value }) : requested.Error!.ToProblem();
+        }, guard, audit, ct);
     }
 
-    private static async Task<IResult> ApproveRefund(Guid id, ApproveRefundRequest request, RefundService refunds, CancellationToken ct) =>
-        (await refunds.ApproveAsync(id, request.Remarks, ct)).ToNoContent();
+    private static async Task<IResult> ApproveRefund(
+        Guid id, ApproveRefundRequest request, RefundService refunds, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var refund = await RefundOfAsync(db, id, ct);
+        return await GuardedAsync(refund?.PatientId, $"Approved refund {refund?.RefundNumber}", async () => (await refunds.ApproveAsync(id, request.Remarks, ct)).ToNoContent(),
+            guard, audit, ct);
+    }
 
-    private static async Task<IResult> RejectRefund(Guid id, RejectRefundRequest request, RefundService refunds, CancellationToken ct) =>
-        (await refunds.RejectAsync(id, request.Reason, ct)).ToNoContent();
+    private static async Task<IResult> RejectRefund(
+        Guid id, RejectRefundRequest request, RefundService refunds, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var refund = await RefundOfAsync(db, id, ct);
+        return await GuardedAsync(refund?.PatientId, $"Rejected refund {refund?.RefundNumber}", async () => (await refunds.RejectAsync(id, request.Reason, ct)).ToNoContent(),
+            guard, audit, ct);
+    }
 
-    private static async Task<IResult> PayRefund(Guid id, PayRefundRequest request, RefundService refunds, CancellationToken ct) =>
-        (await refunds.PayAsync(id, request, ct)).ToNoContent();
+    private static async Task<IResult> PayRefund(
+        Guid id, PayRefundRequest request, RefundService refunds, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var refund = await RefundOfAsync(db, id, ct);
+        return await GuardedAsync(refund?.PatientId, $"Paid out refund {refund?.RefundNumber}", async () => (await refunds.PayAsync(id, request, ct)).ToNoContent(),
+            guard, audit, ct);
+    }
+
+    private static Task<RefundOf?> RefundOfAsync(HospitalDbContext db, Guid id, CancellationToken ct) =>
+        db.Set<Refund>().AsNoTracking().Where(r => r.Id == id).Select(r => new RefundOf(r.PatientId, r.RefundNumber)).FirstOrDefaultAsync(ct);
+
+    private sealed record RefundOf(Guid PatientId, string RefundNumber);
+
+    /// <summary>
+    /// Acts on a patient's money only if the user may open the patient's record, checked before anything is done, and records
+    /// a successful action as access to it. A record not found is left to the action to say.
+    /// </summary>
+    private static async Task<IResult> GuardedAsync(
+        Guid? patientId, string what, Func<Task<IResult>> act, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        if (patientId is { } known)
+        {
+            var access = await guard.EnsureCanOpenAsync(known, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+        }
+
+        var result = await act();
+        if (patientId is { } acted && result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 })
+        {
+            await audit.PatientRecordAccessedAsync(acted, what, ct);
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// Takes money for a patient only if the user may open the patient's record (the receipt answered names them and what was

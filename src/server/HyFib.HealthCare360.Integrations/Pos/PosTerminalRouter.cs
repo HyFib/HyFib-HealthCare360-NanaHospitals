@@ -20,6 +20,12 @@ internal sealed class PosTerminalRouter(IEnumerable<IPosProvider> providers, Int
 
     public string Provider => _provider ?? "configured";
 
+    public async Task<string> ConfiguredProviderAsync(Guid? facilityId, CancellationToken cancellationToken)
+    {
+        await ResolveAsync(facilityId, cancellationToken);
+        return _provider ?? "none";
+    }
+
     public async Task<PosTransactionResult> StartSaleAsync(PosSaleRequest request, Guid? facilityId, CancellationToken cancellationToken)
     {
         using var facility = IntegrationTrace.ForFacility(facilityId);
@@ -60,6 +66,13 @@ internal sealed class PosTerminalRouter(IEnumerable<IPosProvider> providers, Int
     /// </summary>
     internal static PosTransactionResult StillWaiting(string transactionId, string? message) =>
         new(transactionId, PosTransactionStatus.AwaitingCustomer, null, null, null, message);
+
+    /// <summary>
+    /// A sale whose terminal cannot be asked as configured now (taken out of the settings, an unusable address, a call the
+    /// service refuses): nothing is known of the customer's payment, so the sale stays as it was, and the counter is told.
+    /// </summary>
+    internal static PosTransactionResult Unusable(string transactionId, string? message) =>
+        new(transactionId, PosTransactionStatus.AwaitingCustomer, null, null, null, message, TerminalUnusable: true);
 
     private static string CannotAsk(string? problem) =>
         $"{problem ?? "The POS integration is not available."} The terminal cannot be asked about this sale, so it stays open: check the terminal's screen or slip.";

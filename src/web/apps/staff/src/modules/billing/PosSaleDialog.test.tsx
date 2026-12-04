@@ -54,7 +54,7 @@ function sale(patch: Partial<PosSaleDto>): PosSaleDto {
   };
 }
 
-function renderDialog() {
+function renderDialog(onClose = vi.fn()) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <FluentProvider theme={webLightTheme}>
@@ -63,7 +63,7 @@ function renderDialog() {
           target={{ kind: 'bill', billId: 'b1' }}
           defaultAmount={1250}
           maxAmount={1250}
-          onClose={vi.fn()}
+          onClose={onClose}
           onApproved={vi.fn()}
         />
       </FluentProvider>
@@ -152,5 +152,34 @@ describe('PosSaleDialog with a sale whose answer was lost', () => {
 
     expect(await screen.findByText('Never confirmed: the outcome is unknown')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+});
+
+describe('PosSaleDialog with a sale HC360 cannot follow', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    getSale.mockReset();
+    vi.mocked(billingApi.startPosSale).mockReset();
+  });
+
+  it('lets the cashier close it and check the slip when the poll answers with an error', async () => {
+    const waiting = sale({
+      status: 'AwaitingCustomer',
+      transactionId: 'OPD-1:987654:125000',
+      message: null,
+      retryAfter: null,
+    });
+    vi.mocked(billingApi.startPosSale).mockResolvedValue(waiting);
+    getSale.mockRejectedValue(
+      new Error("Terminal 'OPD-1' is not configured any more, so the sale on it cannot be checked."),
+    );
+    const onClose = vi.fn();
+    renderDialog(onClose);
+
+    await sendToTerminal();
+
+    expect(await screen.findByText('HC360 cannot follow this sale', {}, { timeout: 10_000 })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close and check the slip' }));
+    expect(onClose).toHaveBeenCalled();
   });
 });

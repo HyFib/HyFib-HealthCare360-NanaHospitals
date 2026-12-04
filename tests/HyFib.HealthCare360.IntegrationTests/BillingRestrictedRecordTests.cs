@@ -203,6 +203,19 @@ public sealed class BillingRestrictedRecordTests(HospitalServer server)
         await RefusedAsync(billing, HttpMethod.Post, $"{Accounts}/{account.Id}/deposits",
             new CollectDepositRequest([new PaymentLineInput(PaymentMode.Upi, 500m, "UTR123456789", null, null, null, null, null)], null));
         await RefusedAsync(billing, HttpMethod.Post, $"{Bills}/{interim.Id}/adjust-advance", new AdjustAdvanceRequest(Guid.NewGuid(), null, interim.Version));
+        // Nor are the refund and reversal actions taken for the VIP: asking to reverse the receipt or for another refund, and
+        // (by the accountant, who approves refunds but may not open the record) approving or rejecting the refund, paying it
+        // out or recording it as not paid out.
+        var accountant = await server.SignInAsync(HospitalServer.Users.Accountant);
+        await RefusedAsync(billing, HttpMethod.Post, $"/api/v1/billing/receipts/{receipt.Id}/reversal",
+            new ReverseReceiptRequest([receipt.Payments.ShouldHaveSingleItem().Id], ReversalReason.NotSettled, "Not in the bank statement"));
+        await RefusedAsync(billing, HttpMethod.Post, "/api/v1/billing/refunds", new RequestRefundRequest(null, account.Id, 50m, "Family asked for more back"));
+        await RefusedAsync(accountant, HttpMethod.Post, $"/api/v1/billing/refunds/{refundId}/approve", new ApproveRefundRequest("Agreed"));
+        await RefusedAsync(accountant, HttpMethod.Post, $"/api/v1/billing/refunds/{refundId}/reject", new RejectRefundRequest("Not agreed"));
+        await RefusedAsync(billing, HttpMethod.Post, $"/api/v1/billing/refunds/{refundId}/pay", new PayRefundRequest(PaymentMode.Upi, "UTR987654321"));
+        await RefusedAsync(billing, HttpMethod.Post, $"/api/v1/billing/refunds/{refundId}/not-paid", new ReverseRefundRequest(ReversalReason.NotSettled, "Never reached the family"));
+        (await admin.GetAsync<RefundDto>($"/api/v1/billing/refunds/{refundId}")).Status.ShouldBe(RefundStatus.Requested);
+
         (await admin.GetAsync<BillDetail>($"{Bills}/{interim.Id}")).PaidAmount.ShouldBe(0m);
         (await stay.AccountAsync(admin)).DepositBalance.ShouldBe(600m);
 
@@ -222,7 +235,7 @@ public sealed class BillingRestrictedRecordTests(HospitalServer server)
         var events = scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking();
         (await events.CountAsync(e => e.Action == "patient.accessed" && e.PatientId == stay.PatientId
                                       && (e.Summary == $"Viewed receipt {receipt.ReceiptNumber}" || e.Summary!.StartsWith("Viewed refund ") || e.Summary == "Collected an in-patient advance"), Ct))
-            .ShouldBe(3, "the administrator's advance and two looks; the desk was refused before anything was read or taken");
+            .ShouldBe(4, "the administrator's advance and three looks (the refund twice); the desk was refused before anything was read or taken");
     }
 
     /// <summary>
