@@ -3,7 +3,6 @@ using HyFib.HealthCare360.Platform.Modules;
 using HyFib.HealthCare360.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace HyFib.HealthCare360.Platform.Persistence;
@@ -64,11 +63,16 @@ public sealed class HospitalDbContext : DbContext
     /// waiting for the warm standby when replication is strict (<c>synchronous_commit = local</c>), and goes on while
     /// saving is paused. For what only records that someone signed in, viewed a record, was sent a message or was alerted,
     /// and the like, which the standby receives within a second; never for patient data, which waits for the standby so
-    /// that a failover loses none of it. Within a transaction of the caller's, the whole transaction commits so.
-    /// The setting is made for each transaction alone (<c>SET LOCAL</c>): in one open now, here; in each begun later, and
-    /// around each save or statement outside one, by <see cref="StandbyModeInterceptor"/>. Never on the connection, which a
-    /// pooler (PgBouncer's transaction pooling) would hand on, setting and all, to a save of patient data.
+    /// that a failover loses none of it. A transaction the context begins, or is given, while this lasts commits so as a
+    /// whole, what else it saves included.
+    /// The setting is made for each transaction alone (<c>SET LOCAL</c>), in each begun or given later, and around each save
+    /// or statement outside one, by <see cref="StandbyModeInterceptor"/>. Never on the connection, which a pooler
+    /// (PgBouncer's transaction pooling) would hand on, setting and all, to a save of patient data.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// A transaction is open already: it would commit locally to its end, and with it the saves of patient data made in it
+    /// after this is disposed. Call this before the transaction begins.
+    /// </exception>
     public IDisposable CommitLocally()
     {
         if (CommitsLocally)
@@ -76,15 +80,13 @@ public sealed class HospitalDbContext : DbContext
             return LocalCommit.Unchanged;
         }
 
-        CommitsLocally = true;
-        if (Database.CurrentTransaction?.GetDbTransaction() is { Connection: { } connection } open)
+        if (Database.CurrentTransaction is not null)
         {
-            using var command = connection.CreateCommand();
-            command.Transaction = open;
-            command.CommandText = StandbyModeInterceptor.CommitLocallySql;
-            command.ExecuteNonQuery();
+            throw new InvalidOperationException(
+                "CommitLocally() is called before the transaction begins: within one open already, the saves of patient data made in it later would commit locally too.");
         }
 
+        CommitsLocally = true;
         return new LocalCommit(this);
     }
 

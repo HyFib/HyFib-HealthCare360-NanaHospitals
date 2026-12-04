@@ -2,6 +2,8 @@ using System.Data.Common;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 namespace HyFib.HealthCare360.Platform.Persistence;
@@ -21,7 +23,7 @@ namespace HyFib.HealthCare360.Platform.Persistence;
 /// command timeout cancels it): PostgreSQL warns from <see cref="SyncRepRoutine"/>, in any language.</item>
 /// </list>
 /// </summary>
-public sealed class StandbyModeInterceptor(StandbyMode mode)
+public sealed class StandbyModeInterceptor(StandbyMode mode, ILogger<StandbyModeInterceptor>? logger = null)
     : ISaveChangesInterceptor, IDbConnectionInterceptor, IDbCommandInterceptor, IDbTransactionInterceptor
 {
     /// <summary>The PostgreSQL function that warns when a save's wait for the standby is given up.</summary>
@@ -37,6 +39,7 @@ public sealed class StandbyModeInterceptor(StandbyMode mode)
     // statement, until it ends.
     private readonly ConditionalWeakTable<DbContext, StrongBox<AutoTransactionBehavior>> _forcedTransactions = [];
     private readonly ConditionalWeakTable<DbCommand, DbTransaction> _wrapped = [];
+    private readonly ILogger _logger = logger ?? NullLogger<StandbyModeInterceptor>.Instance;
 
     // ---------------------------------------------------------------- saves
     public InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
@@ -206,39 +209,85 @@ public sealed class StandbyModeInterceptor(StandbyMode mode)
         return result;
     }
 
-    // A statement read through a reader (INSERT … RETURNING) commits once its reader is read: closed first, as a connection
-    // takes nothing else while a reader is open on it.
+    // A statement read through a reader (INSERT … RETURNING) commits once its reader is closed: first, as a connection takes
+    // nothing else while a reader is open on it. PostgreSQL ran the whole statement before its first row came, so a reader
+    // left before its end commits too, as the statement would have outside a transaction.
     public InterceptionResult DataReaderClosing(DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
     {
-        if (_wrapped.TryGetValue(command, out _))
-        {
-            eventData.DataReader.Close();
-            Commit(command);
-        }
-
+        CloseAndCommit(command, eventData.DataReader);
         return result;
     }
 
     public async ValueTask<InterceptionResult> DataReaderClosingAsync(DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
     {
-        if (_wrapped.TryGetValue(command, out _))
-        {
-            await eventData.DataReader.CloseAsync();
-            await CommitAsync(command, CancellationToken.None);
-        }
-
+        await CloseAndCommitAsync(command, eventData.DataReader);
         return result;
     }
 
     public InterceptionResult DataReaderDisposing(DbCommand command, DataReaderDisposingEventData eventData, InterceptionResult result)
     {
-        if (_wrapped.TryGetValue(command, out _))
+        CloseAndCommit(command, eventData.DataReader);
+        return result;
+    }
+
+    /// <summary>
+    /// Closes the reader of a statement wrapped here, then commits it. A reader that cannot be closed (the connection broke
+    /// while it was read) rolls the statement back, logged, and throws nothing: this runs as the reader is disposed, often
+    /// while the failure that broke it is on its way to the caller, which must be what the caller sees. A commit that fails
+    /// after a clean close is thrown: the caller must not take the write for saved.
+    /// </summary>
+    internal void CloseAndCommit(DbCommand command, DbDataReader reader)
+    {
+        if (!_wrapped.TryGetValue(command, out _))
         {
-            eventData.DataReader.Close();
-            Commit(command);
+            return;
         }
 
-        return result;
+        try
+        {
+            reader.Close();
+        }
+        catch (Exception e)
+        {
+            RollBack(command, e);
+            return;
+        }
+
+        Commit(command);
+    }
+
+    internal async ValueTask CloseAndCommitAsync(DbCommand command, DbDataReader reader)
+    {
+        if (!_wrapped.TryGetValue(command, out _))
+        {
+            return;
+        }
+
+        try
+        {
+            await reader.CloseAsync();
+        }
+        catch (Exception e)
+        {
+            RollBack(command, e);
+            return;
+        }
+
+        await CommitAsync(command, CancellationToken.None);
+    }
+
+    private void RollBack(DbCommand command, Exception e)
+    {
+        _logger.LogWarning(e, "A bookkeeping statement read through a reader could not be read to its end; it is rolled back");
+        try
+        {
+            // Disposed uncommitted, it rolls back; on a broken connection there is nothing left to roll back.
+            Unwrap(command)?.Dispose();
+        }
+        catch (Exception disposing)
+        {
+            _logger.LogWarning(disposing, "Rolling back a bookkeeping statement whose reader broke failed too");
+        }
     }
 
     public InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
@@ -293,13 +342,7 @@ public sealed class StandbyModeInterceptor(StandbyMode mode)
         RefuseWriteWhilePaused(command, context);
         if (NeedsLocalTransaction(command, context))
         {
-            var transaction = command.Connection!.BeginTransaction();
-            using (var local = LocalCommitCommand(command.Connection, transaction))
-            {
-                local.ExecuteNonQuery();
-            }
-
-            Wrap(command, transaction);
+            Wrap(command, BeginLocal(command.Connection!));
         }
     }
 
@@ -308,13 +351,43 @@ public sealed class StandbyModeInterceptor(StandbyMode mode)
         RefuseWriteWhilePaused(command, context);
         if (NeedsLocalTransaction(command, context))
         {
-            var transaction = await command.Connection!.BeginTransactionAsync(cancellationToken);
-            await using (var local = LocalCommitCommand(command.Connection, transaction))
-            {
-                await local.ExecuteNonQueryAsync(cancellationToken);
-            }
+            Wrap(command, await BeginLocalAsync(command.Connection!, cancellationToken));
+        }
+    }
 
-            Wrap(command, transaction);
+    /// <summary>
+    /// A transaction that commits locally. One whose <c>SET LOCAL</c> fails, or is cancelled, is rolled back at once rather
+    /// than left open on the connection, unknown to EF Core, for the statements after.
+    /// </summary>
+    internal static DbTransaction BeginLocal(DbConnection connection)
+    {
+        var transaction = connection.BeginTransaction();
+        try
+        {
+            using var local = LocalCommitCommand(connection, transaction);
+            local.ExecuteNonQuery();
+            return transaction;
+        }
+        catch
+        {
+            transaction.Dispose();
+            throw;
+        }
+    }
+
+    internal static async ValueTask<DbTransaction> BeginLocalAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            await using var local = LocalCommitCommand(connection, transaction);
+            await local.ExecuteNonQueryAsync(cancellationToken);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
         }
     }
 
@@ -345,7 +418,7 @@ public sealed class StandbyModeInterceptor(StandbyMode mode)
         context is HospitalDbContext { CommitsLocally: true } local && local.Database.CurrentTransaction is null
         && command.Transaction is null && command.Connection is not null && Writes(command.CommandText);
 
-    private void Wrap(DbCommand command, DbTransaction transaction)
+    internal void Wrap(DbCommand command, DbTransaction transaction)
     {
         command.Transaction = transaction;
         _wrapped.AddOrUpdate(command, transaction);
