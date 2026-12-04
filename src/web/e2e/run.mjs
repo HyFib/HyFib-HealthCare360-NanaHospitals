@@ -1,0 +1,186 @@
+// Runs a journey's files (journeys/<journey>/*.e2e.mjs), each on a fresh instance from an empty database, and the
+// whole journey again: a scenario that passes only once, or only after another, shows as such (README.md).
+//
+//   node e2e/run.mjs <journey> <slot> [--runs 2] [--files a.e2e.mjs,b.e2e.mjs] [--keep]
+//
+// Results go to E2E_RESULTS (E2E_ROOT/results) /<journey>/run-<n>/<file>/: Playwright's results.json and HTML report,
+// the screens of failed tests, and server-errors.txt, the errors the server logged while the file ran (an error the
+// screen did not show is still an error). summary.json beside them has each file's outcome in each run.
+
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ROOT, down, fresh, readInstance, up } from './lib/stack.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+const [journey, slotText] = args;
+const option = (name, fallback) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : fallback;
+};
+if (!journey || !/^\d+$/.test(slotText ?? '')) {
+  console.error('Usage: node e2e/run.mjs <journey> <slot> [--runs 2] [--files a.e2e.mjs,b.e2e.mjs] [--keep]');
+  process.exit(2);
+}
+const slot = Number(slotText);
+const runs = Number(option('runs', '2'));
+const dir = join(HERE, 'journeys', journey);
+const files = (
+  option('files', null)?.split(',') ??
+  readdirSync(dir)
+    .filter((f) => f.endsWith('.e2e.mjs'))
+    .sort()
+).map((f) => join(dir, f));
+const RESULTS = join(process.env.E2E_RESULTS ?? join(ROOT, 'results'), journey);
+const MAX_STARTUPS = Number(process.env.E2E_STARTUPS ?? 2);
+
+/** Starting a server is the one heavy step (migrations, the seed, the first compile): only a few at once per machine. */
+async function startupSlot() {
+  const locks = join(ROOT, 'locks');
+  mkdirSync(locks, { recursive: true });
+  for (;;) {
+    for (let i = 0; i < MAX_STARTUPS; i++) {
+      const lock = join(locks, `startup-${i}`);
+      try {
+        mkdirSync(lock);
+        writeFileSync(join(lock, 'pid'), String(process.pid));
+        return () => rmSync(lock, { recursive: true, force: true });
+      } catch {
+        const pid = Number(existsSync(join(lock, 'pid')) ? readFileSync(join(lock, 'pid'), 'utf8') : 0);
+        const stale = pid > 0 && !isAlive(pid);
+        const old = existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10 * 60_000;
+        if (stale || old) rmSync(lock, { recursive: true, force: true });
+      }
+    }
+    await new Promise((done) => setTimeout(done, 2000));
+  }
+}
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function freshInstance(first) {
+  const release = await startupSlot();
+  try {
+    return first ? await up(journey, slot) : await fresh(journey);
+  } finally {
+    release();
+  }
+}
+
+function playwright(file, out) {
+  return new Promise((resolve) => {
+    const child = spawn(
+      'npx',
+      ['playwright', 'test', '-c', join(HERE, 'playwright.config.mjs'), relative(join(HERE, '..'), file)],
+      {
+        cwd: join(HERE, '..'),
+        env: { ...process.env, E2E_INSTANCE: journey, E2E_OUT: out },
+        stdio: 'inherit',
+      },
+    );
+    child.on('exit', (code) => resolve(code ?? 1));
+  });
+}
+
+/** The ERR and FTL lines (and their stack traces) the server logged since `offset` bytes into its console log. */
+function serverErrors(log, offset) {
+  if (!existsSync(log)) return [];
+  const text = readFileSync(log).subarray(offset).toString('utf8');
+  const errors = [];
+  let current = null;
+  for (const line of text.split('\n')) {
+    if (/^\[\d\d:\d\d:\d\d (ERR|FTL)\]/.test(line)) {
+      current = [line];
+      errors.push(current);
+    } else if (/^\[\d\d:\d\d:\d\d [A-Z]{3}\]/.test(line)) {
+      current = null;
+    } else if (current && current.length < 25) {
+      current.push(line);
+    }
+  }
+  return errors.map((e) => e.join('\n'));
+}
+
+function outcome(out) {
+  const file = join(out, 'results.json');
+  if (!existsSync(file)) return { passed: 0, failed: 0, skipped: 0, tests: [], error: 'no results.json' };
+  const report = JSON.parse(readFileSync(file, 'utf8'));
+  const tests = [];
+  const walk = (suite, titles) => {
+    for (const spec of suite.specs ?? []) {
+      for (const t of spec.tests ?? []) {
+        const result = t.results?.at(-1);
+        tests.push({
+          title: [...titles, spec.title].filter(Boolean).join(' › '),
+          status: result?.status ?? 'unknown',
+          seconds: Math.round((result?.duration ?? 0) / 100) / 10,
+          error: result?.error?.message?.split('\n').slice(0, 6).join('\n'),
+        });
+      }
+    }
+    for (const child of suite.suites ?? []) walk(child, [...titles, child.title]);
+  };
+  for (const suite of report.suites ?? []) walk(suite, []);
+  return {
+    passed: tests.filter((t) => t.status === 'passed').length,
+    failed: tests.filter((t) => t.status === 'failed' || t.status === 'timedOut').length,
+    skipped: tests.filter((t) => t.status === 'skipped').length,
+    tests,
+  };
+}
+
+const summary = { journey, slot, runs: [] };
+let first = !existsSync(join(ROOT, journey, 'instance.json'));
+for (let run = 1; run <= runs; run++) {
+  const record = { run, files: [] };
+  summary.runs.push(record);
+  for (const file of files) {
+    const name = basename(file, '.e2e.mjs');
+    const out = join(RESULTS, `run-${run}`, name);
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    const { seconds } = await freshInstance(first);
+    first = false;
+    const instance = readInstance(journey);
+    const log = join(instance.dir, 'logs', 'server.out');
+    const offset = existsSync(log) ? statSync(log).size : 0;
+    console.log(`\n=== ${journey} run ${run}: ${name} (fresh instance in ${seconds} s)`);
+    const code = await playwright(file, out);
+    const errors = serverErrors(log, offset);
+    writeFileSync(join(out, 'server-errors.txt'), errors.join('\n\n'));
+    record.files.push({ file: name, exit: code, serverErrors: errors.length, ...outcome(out) });
+    writeFileSync(join(RESULTS, 'summary.json'), JSON.stringify(summary, null, 2));
+  }
+}
+if (!args.includes('--keep')) await down(journey);
+
+console.log(`\n${journey}: ${runs} run(s), results in ${RESULTS}`);
+for (const record of summary.runs) {
+  for (const f of record.files) {
+    console.log(
+      `  run ${record.run}  ${f.file.padEnd(32)} ${f.passed} passed, ${f.failed} failed, ${f.skipped} skipped, ` +
+        `${f.serverErrors} server errors`,
+    );
+  }
+}
+const names = [
+  ...new Set(summary.runs.flatMap((r) => r.files.flatMap((f) => f.tests.map((t) => `${f.file}: ${t.title}`)))),
+];
+const flaky = names.filter((n) => {
+  const statuses = summary.runs.map((r) => {
+    const [file, title] = n.split(': ');
+    return r.files.find((f) => f.file === file)?.tests.find((t) => t.title === title)?.status;
+  });
+  return new Set(statuses).size > 1;
+});
+if (flaky.length) console.log(`  Different between runs:\n    ${flaky.join('\n    ')}`);
+process.exit(summary.runs.some((r) => r.files.some((f) => f.failed > 0 || f.exit !== 0)) ? 1 : 0);
