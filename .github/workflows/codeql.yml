@@ -1,8 +1,9 @@
 name: CodeQL
 
-# Code scanning with CodeQL: the server, HC360 Desktop and the lab agent (C#), the web apps (TypeScript) and these
-# workflows (GitHub Actions). A weekly run on main picks up new queries while nobody changes the code. This is the
-# advanced setup, so CodeQL default setup stays off. What to do with a finding is in docs/security/SECURITY.md.
+# Code scanning with CodeQL: the server, HC360 Desktop and the lab agent (C#), the web apps (TypeScript), the CI's
+# scripts and the training videos' pipeline (Python) and these workflows (GitHub Actions). A weekly run on main picks up
+# new queries while nobody changes the code. This is the advanced setup, so CodeQL default setup stays off: it scans no
+# language this workflow does not. What to do with a finding is in docs/security/SECURITY.md.
 #
 # With GitHub Code Security on for the repository, the results go to Security › Code scanning, and its check on a pull
 # request fails for a new alert of high or critical severity. While Code Security is off, GitHub refuses the results,
@@ -43,6 +44,12 @@ jobs:
             build-mode: manual
             runner: windows-latest
           - language: javascript-typescript
+            build-mode: none
+            runner: ubuntu-latest
+          # The CI's scripts (.github/scripts: the branch secret scan reads branch names anyone who pushes chooses) and
+          # the training videos' pipeline (training/pipeline). Default setup took Python up once these came; this keeps
+          # them scanned with it off.
+          - language: python
             build-mode: none
             runner: ubuntu-latest
           - language: actions
