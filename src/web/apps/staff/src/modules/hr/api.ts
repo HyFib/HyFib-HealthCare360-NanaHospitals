@@ -877,6 +877,8 @@ export interface PayrollRunDto {
   notes: string | null;
   payslipsWithErrors: number;
   version: number;
+  /** When its bank file was first exported since it was approved: it is then reopened only once the bank has recalled the file. */
+  bankFileExportedAt?: string | null;
 }
 
 export interface PayrollProcessResult {
@@ -1441,7 +1443,8 @@ export const hrApi = {
   deleteRun: (id: string) => api.delete<void>(`/api/v1/hr/payroll/runs/${id}`),
   processRun: (id: string) => api.post<PayrollProcessResult>(`/api/v1/hr/payroll/runs/${id}/process`),
   approveRun: (id: string) => api.post<void>(`/api/v1/hr/payroll/runs/${id}/approve`),
-  reopenRun: (id: string, reason: string) => api.post<void>(`/api/v1/hr/payroll/runs/${id}/reopen`, { reason }),
+  reopenRun: (id: string, reason: string, bankFileRecalled = false) =>
+    api.post<void>(`/api/v1/hr/payroll/runs/${id}/reopen`, { reason, bankFileRecalled }),
   markRunPaid: (id: string, paidOn: string, reference: string) =>
     api.post<void>(`/api/v1/hr/payroll/runs/${id}/mark-paid`, { paidOn, reference }),
   lockRun: (id: string) => api.post<void>(`/api/v1/hr/payroll/runs/${id}/lock`),

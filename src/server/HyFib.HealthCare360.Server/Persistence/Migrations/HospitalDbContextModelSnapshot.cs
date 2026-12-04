@@ -22153,6 +22153,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("bank_details_fixed_at");
 
+                    b.Property<DateTimeOffset?>("BankFileExportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("bank_file_exported_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
