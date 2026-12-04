@@ -32,11 +32,13 @@ internal static class PatientRecordEndpoints
 
     /// <summary>
     /// Allergies and alerts for the banner on every clinical screen (EHR-03), for staff who may see the flags without the
-    /// chart. Restricted records stay behind the same guard as the chart, and each read is recorded like any other.
+    /// chart. They are the safety facts every carer must see (<see cref="ClinicalAccess.OpenSafetyFactsAsync"/>), as the
+    /// allergy and alert lists are: closed only for a restricted (VIP) record, not for a record in a sensitive category,
+    /// whose contrast allergy the radiographer and the pharmacist still need. Each read is recorded like any other.
     /// </summary>
     private static async Task<IResult> Flags(Guid patientId, ClinicalAccess access, PatientRecordQueries queries, CancellationToken ct)
     {
-        var opened = await access.OpenAsync(patientId, "Viewed allergies and alerts", ct);
+        var opened = await access.OpenSafetyFactsAsync(patientId, "Viewed allergies and alerts", ct);
         return opened.IsFailure ? opened.Error!.ToProblem() : TypedResults.Ok(await queries.FlagsAsync(patientId, ct));
     }
 

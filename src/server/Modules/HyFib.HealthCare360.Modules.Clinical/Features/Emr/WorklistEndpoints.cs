@@ -40,10 +40,14 @@ internal static class WorklistEndpoints
         group.MapPost("/results/{id:guid}/acknowledge", Acknowledge).RequirePermission(ClinicalPermissions.EmrWrite).WithValidation<AcknowledgeResultRequest>();
     }
 
-    /// <summary>Defaults: today (IST), the signed-in doctor and their department.</summary>
-    private static async Task<IResult> Worklist(DateOnly? date, Guid? practitionerId, Guid? departmentId, WorklistQueries queries, ICurrentUser user,
-        TimeProvider time, CancellationToken ct) =>
-        TypedResults.Ok(await queries.BuildAsync(date ?? time.Today(), practitionerId ?? user.PractitionerId, departmentId, ct));
+    /// <summary>
+    /// Defaults: today (IST), the signed-in doctor and their department. Start and Continue open the signed-in doctor's own
+    /// note on a visit, whoever's worklist it is (<see cref="WorklistQueueEntry.ConsultEncounterId"/>).
+    /// </summary>
+    private static async Task<IResult> Worklist(DateOnly? date, Guid? practitionerId, Guid? departmentId, WorklistQueries queries, EncounterService encounters,
+        ICurrentUser user, TimeProvider time, CancellationToken ct) =>
+        TypedResults.Ok(await queries.BuildAsync(date ?? time.Today(), practitionerId ?? user.PractitionerId, departmentId, user.PractitionerId,
+            encounters.ContinuableAsync, ct));
 
     /// <summary>
     /// Records that the doctor has seen a released report (critical results stay on top until acknowledged). Where the lab

@@ -116,10 +116,14 @@ export function encounterSummaryHtml(data: EncounterPrintData): string {
     e.referralReason || e.referralExternal
       ? `<div class="section"><h3>Referral</h3><div>${escapeHtml([e.referralExternal, e.referralReason].filter(Boolean).join(' — '))}</div></div>`
       : '';
+  // The doctor who signed (the author, or a doctor covering for them) is the one on the signature line, and whoever amended
+  // the note since is named beside the amendment.
+  const signer = e.status === 'InProgress' ? e.practitionerName : (e.signedByName ?? e.practitionerName);
+  const amendedBy = e.amendedByName ? ` by ${escapeHtml(e.amendedByName)}` : '';
   const signature =
     e.status === 'InProgress'
       ? '<div class="draft">Unsigned draft</div>'
-      : `<div class="small">Signed ${escapeHtml(formatDateTime(e.signedAt))}${e.amendedAt ? ` · amended ${escapeHtml(formatDateTime(e.amendedAt))}` : ''}</div>`;
+      : `<div class="small">Signed ${escapeHtml(formatDateTime(e.signedAt))}${e.amendedAt ? ` · amended ${escapeHtml(formatDateTime(e.amendedAt))}${amendedBy}` : ''}</div>`;
 
   return `
     ${letterheadHtml(data.letterhead, templateFor(data.letterhead, 'clinical-note'), {
@@ -148,5 +152,5 @@ export function encounterSummaryHtml(data: EncounterPrintData): string {
         : ''
     }
     ${referral}
-    <div class="footer"><div>${signature}</div><div class="sign"><div class="line">${escapeHtml(e.practitionerName ?? 'Doctor')}</div></div></div>`;
+    <div class="footer"><div>${signature}</div><div class="sign"><div class="line">${escapeHtml(signer ?? 'Doctor')}</div></div></div>`;
 }

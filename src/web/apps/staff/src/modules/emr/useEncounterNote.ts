@@ -7,23 +7,25 @@ import { useForm } from 'react-hook-form';
 import { useFormDraft } from '@/lib/useFormDraft';
 import { emrApi, emrKeys, type EncounterDetail } from './api';
 import { encounterFormSchema, isSignable, toContent, toFormValues, type EncounterFormValues } from './encounterForm';
+import { noteAccess } from './noteAccess';
 
 /**
  * Form state of the encounter note (SOAP, follow-up, referral): drafts are kept on this computer while typing, Ctrl+S
- * saves to the server, signing saves first, and signed notes change only through an amendment with a reason.
+ * saves to the server, signing saves first, and signed notes change only through an amendment with a reason. Another
+ * doctor's open note, which they may not write (`mayWrite` false), is locked as a signed one is.
  */
 export function useEncounterNote(encounter: EncounterDetail, today: string) {
   const notify = useNotify();
   const queryClient = useQueryClient();
   const [defaults] = useState<EncounterFormValues>(() => toFormValues(encounter));
   const form = useForm<EncounterFormValues>({
-    resolver: zodResolver(encounterFormSchema(today)),
+    resolver: zodResolver(encounterFormSchema(today, encounter.followUpDate)),
     defaultValues: defaults,
     mode: 'onBlur',
   });
   const draft = useFormDraft(form, `emr-encounter:${encounter.id}`);
   const [amending, setAmending] = useState(false);
-  const locked = encounter.status !== 'InProgress' && !amending;
+  const locked = (encounter.status !== 'InProgress' && !amending) || noteAccess(encounter) === 'readOnly';
 
   const publish = (updated: EncounterDetail, values: EncounterFormValues) => {
     queryClient.setQueryData(emrKeys.encounter(updated.id), updated);

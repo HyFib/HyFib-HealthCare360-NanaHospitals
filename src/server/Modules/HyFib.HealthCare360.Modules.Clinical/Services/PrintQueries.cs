@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Platform.Identity;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Services;
 
@@ -80,6 +81,31 @@ public static class PrintQueries
         }
 
         return await db.Set<Practitioner>().AsNoTracking().Where(p => list.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.DisplayName, ct);
+    }
+
+    /// <summary>
+    /// The name a person's act on a record is shown under (an amendment, say): their doctor's name when their account is
+    /// linked to one, removed or not, else their account's; null for no one, or an account that no longer exists.
+    /// </summary>
+    public static async Task<string?> UserNameAsync(HospitalDbContext db, Guid? userId, CancellationToken ct)
+    {
+        if (userId is not { } id)
+        {
+            return null;
+        }
+
+        var user = await db.Set<User>().IgnoreQueryFilters().AsNoTracking().Where(u => u.Id == id)
+            .Select(u => new { u.DisplayName, u.PractitionerId })
+            .FirstOrDefaultAsync(ct);
+        if (user is null)
+        {
+            return null;
+        }
+
+        var doctor = user.PractitionerId is { } practitionerId
+            ? await db.Set<Practitioner>().IgnoreQueryFilters().AsNoTracking().Where(p => p.Id == practitionerId).Select(p => p.DisplayName).FirstOrDefaultAsync(ct)
+            : null;
+        return doctor ?? user.DisplayName;
     }
 
     public static async Task<Dictionary<Guid, string>> DepartmentNamesAsync(HospitalDbContext db, IEnumerable<Guid?> ids, CancellationToken ct)

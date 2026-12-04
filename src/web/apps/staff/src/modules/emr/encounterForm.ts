@@ -54,8 +54,12 @@ export const FOLLOW_UP_PRESETS = [
   { label: '3 months', days: 90 },
 ] as const;
 
-/** Schema bound to "today" (IST) so the follow-up window matches the server: today up to two years ahead. */
-export function encounterFormSchema(today: string) {
+/**
+ * Schema bound to "today" (IST) so the follow-up window matches the server: a date set or moved is today up to two years
+ * ahead. The date the note was saved with (`savedFollowUpDate`) passes as it is, however old the note: correcting a note
+ * after its follow-up date must not force the date to move, which would move or cancel the follow-up it booked.
+ */
+export function encounterFormSchema(today: string, savedFollowUpDate: string | null = null) {
   const latest = addDaysIso(today, 730);
   return z
     .object({
@@ -76,7 +80,11 @@ export function encounterFormSchema(today: string) {
       referralReason: z.string().max(1000, 'Keep the reason under 1,000 characters.'),
     })
     .superRefine((values, ctx) => {
-      if (values.followUpDate && (values.followUpDate < today || values.followUpDate > latest)) {
+      if (
+        values.followUpDate &&
+        values.followUpDate !== savedFollowUpDate &&
+        (values.followUpDate < today || values.followUpDate > latest)
+      ) {
         ctx.addIssue({
           code: 'custom',
           path: ['followUpDate'],

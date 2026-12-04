@@ -78,7 +78,7 @@ internal static class DischargeSummaryDocument
         var s = print.Summary;
         var p = print.Patient;
         var amended = s.AmendedAt is { } at
-            ? text.Format("doc.discharge.amended", ("at", DocumentFormat.DateTime(at)), ("reason", s.AmendmentReason))
+            ? text.Format("doc.discharge.amended", ("at", DocumentFormat.DateTime(at)), ("reason", Amendment(s)))
             : null;
         var status = IsDraft(print)
             ? Html.Of($"<div class=\"draft\">{text["doc.discharge.draft"]}</div>")
@@ -113,4 +113,12 @@ internal static class DischargeSummaryDocument
     }
 
     private static bool IsDraft(DischargeSummaryPrint print) => print.Summary.Status == DischargeSummaryStatus.Draft;
+
+    /// <summary>
+    /// "Dr Ravi Kumar: dose corrected": who amended the summary last, and why. The summary keeps its signer's name and
+    /// signature, so whoever changed it after them is named beside the change; the name and the reason are printed as
+    /// written, in any language.
+    /// </summary>
+    private static string? Amendment(DischargeSummaryDto summary) =>
+        summary.AmendedByName is { Length: > 0 } name ? $"{name}: {summary.AmendmentReason}" : summary.AmendmentReason;
 }

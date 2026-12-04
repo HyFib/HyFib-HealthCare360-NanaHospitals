@@ -105,6 +105,7 @@ describe('WorklistAppointments', () => {
     now: NOW,
     onOpenChart: vi.fn(),
     onConsult: vi.fn(),
+    onOpenNote: vi.fn(),
     onOpenVideo: vi.fn(),
   };
 
@@ -126,6 +127,54 @@ describe('WorklistAppointments', () => {
     expect(screen.getByText('Arrived · GM-012')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Start the consultation of Asha Devi' }));
     expect(onConsult).toHaveBeenCalledWith(arrived);
+  });
+
+  it("starts the doctor's own note beside a colleague's open one, continues their own, and opens a seen patient's note", async () => {
+    const onConsult = vi.fn();
+    const onOpenNote = vi.fn();
+    const colleagues = appointment({
+      patientName: 'Asha Devi',
+      status: 'InConsultation',
+      visitId: 'v1',
+      encounterId: 'e-colleague',
+      encounterStatus: 'InProgress',
+      consultEncounterId: null,
+    });
+    const own = appointment({
+      patientName: 'Ravi Kumar',
+      status: 'InConsultation',
+      visitId: 'v2',
+      encounterId: 'e-own',
+      encounterStatus: 'InProgress',
+      consultEncounterId: 'e-own',
+    });
+    const seen = appointment({
+      patientName: 'Lata Iyer',
+      status: 'Completed',
+      visitId: 'v3',
+      encounterId: 'e-seen',
+      encounterStatus: 'Signed',
+      consultEncounterId: null,
+    });
+    wrap(
+      <WorklistAppointments
+        {...props}
+        onConsult={onConsult}
+        onOpenNote={onOpenNote}
+        appointments={[colleagues, own, seen]}
+      />,
+    );
+
+    // A colleague's note is open on the visit: the doctor starts their own.
+    expect(within(screen.getByText('Asha Devi').closest('tr')!).getByText('Note open')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Start the consultation of Asha Devi' }));
+    expect(onConsult).toHaveBeenCalledWith(colleagues);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue the consultation of Ravi Kumar' }));
+    expect(onConsult).toHaveBeenCalledWith(own);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open the note of Lata Iyer' }));
+    expect(onOpenNote).toHaveBeenCalledWith(seen);
+    expect(onConsult).toHaveBeenCalledTimes(2);
   });
 
   it('offers the video consultations for a telehealth booking', async () => {

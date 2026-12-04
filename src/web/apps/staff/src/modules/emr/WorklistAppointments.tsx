@@ -3,7 +3,7 @@ import { DocumentTextRegular, PlayRegular, VideoRegular } from '@fluentui/react-
 import { formatTime } from '@hc360/core';
 import { DataTable, StatusBadge } from '@hc360/ui';
 import type { WorklistAppointment } from './api';
-import { appointmentAction, appointmentStatusLabel, isLate } from './worklist';
+import { appointmentAction, appointmentStatusLabel, consultEncounterId, isLate } from './worklist';
 import { WorklistPatient } from './WorklistParts';
 
 const useStyles = makeStyles({
@@ -26,6 +26,7 @@ export function WorklistAppointments({
   now,
   onOpenChart,
   onConsult,
+  onOpenNote,
   onOpenVideo,
   video = true,
 }: {
@@ -38,7 +39,10 @@ export function WorklistAppointments({
   busy: boolean;
   now: Date;
   onOpenChart: (patientId: string) => void;
+  /** Starts the signed-in doctor's note on the visit, or continues it. */
   onConsult: (appointment: WorklistAppointment) => void;
+  /** Opens the visit's note, once the patient has been seen. */
+  onOpenNote: (appointment: WorklistAppointment) => void;
   onOpenVideo: () => void;
   /** Video consultations are switched on: video bookings offer the way into the call. */
   video?: boolean;
@@ -150,9 +154,9 @@ export function WorklistAppointments({
                 icon={<PlayRegular />}
                 disabled={busy}
                 onClick={() => onConsult(a)}
-                aria-label={`${a.encounterId ? 'Continue' : 'Start'} the consultation of ${a.patientName}`}
+                aria-label={`${consultEncounterId(a) ? 'Continue' : 'Start'} the consultation of ${a.patientName}`}
               >
-                {a.encounterId ? 'Continue' : 'Start'}
+                {consultEncounterId(a) ? 'Continue' : 'Start'}
               </Button>
             );
           case 'note':
@@ -160,7 +164,7 @@ export function WorklistAppointments({
               <Button
                 size="small"
                 icon={<DocumentTextRegular />}
-                onClick={() => onConsult(a)}
+                onClick={() => onOpenNote(a)}
                 aria-label={`Open the note of ${a.patientName}`}
               >
                 Open note

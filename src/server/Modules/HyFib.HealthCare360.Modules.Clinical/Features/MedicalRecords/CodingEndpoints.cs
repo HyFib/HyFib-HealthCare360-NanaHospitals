@@ -24,9 +24,12 @@ internal static class CodingEndpoints
         group.MapGet("/reports/morbidity", Morbidity).RequirePermission(ClinicalPermissions.MrdRecords);
     }
 
-    /// <summary>Coding worklist (pending first), optionally by status and episode date (IST).</summary>
+    /// <summary>
+    /// Coding worklist (pending first), optionally by status and episode date (IST). A patient whose chart the coder may not
+    /// open is listed by UHID, a restricted (VIP) one by initials, without the coder's notes (<see cref="ListPrivacy"/>).
+    /// </summary>
     private static async Task<IResult> List([AsParameters] PageQuery query, CodingStatus? status, DateOnly? from, DateOnly? to, HospitalDbContext db,
-        CancellationToken ct)
+        PatientAccessGuard guard, CancellationToken ct)
     {
         var codings = db.Set<EncounterCoding>().AsNoTracking();
         if (status is not null)
@@ -51,9 +54,10 @@ internal static class CodingEndpoints
                 orderby c.Status == CodingStatus.Pending descending, c.Status == CodingStatus.Coded descending, c.EpisodeDate
                 select new { Coding = c, p.Uhid, p.FullName })
             .ToPagedResultAsync(query.ToRequest(), ct);
-        return TypedResults.Ok(page.Map(x => new CodingDto(x.Coding.Id, x.Coding.PatientId, x.Uhid, x.FullName, x.Coding.EncounterId, x.Coding.AdmissionId,
-            x.Coding.VisitId, x.Coding.EpisodeDate, x.Coding.Status, x.Coding.CoderUserId, x.Coding.CodedAt, x.Coding.VerifiedByUserId, x.Coding.VerifiedAt,
-            x.Coding.Notes, [], x.Coding.Version)));
+        var withheld = await guard.WithheldChartsAsync([.. page.Items.Select(x => x.Coding.PatientId).Distinct()], ct);
+        return TypedResults.Ok(page.Map(x => new CodingDto(x.Coding.Id, x.Coding.PatientId, x.Uhid, ListPrivacy.Name(withheld, x.Coding.PatientId, x.FullName),
+            x.Coding.EncounterId, x.Coding.AdmissionId, x.Coding.VisitId, x.Coding.EpisodeDate, x.Coding.Status, x.Coding.CoderUserId, x.Coding.CodedAt,
+            x.Coding.VerifiedByUserId, x.Coding.VerifiedAt, ListPrivacy.Text(withheld, x.Coding.PatientId, x.Coding.Notes), [], x.Coding.Version)));
     }
 
     private static async Task<IResult> Create(CreateCodingRequest request, CodingService coding, CancellationToken ct) =>

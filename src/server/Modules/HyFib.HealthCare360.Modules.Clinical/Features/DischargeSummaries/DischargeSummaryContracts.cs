@@ -87,7 +87,17 @@ public sealed record DischargeSummaryDto(
     string? AmendmentReason,
     DateTimeOffset? AmendedAt,
     int AmendmentCount,
-    uint Version);
+    uint Version)
+{
+    /// <summary>The doctor who signed the summary (<see cref="SignedByPractitionerId"/>), as the print shows them.</summary>
+    public string? SignedByName { get; init; }
+
+    /// <summary>
+    /// Who made the latest amendment: their doctor's name, or their account's when it is not linked to a doctor. The print
+    /// names them beside the reason, as the summary goes out over its signer's name and signature.
+    /// </summary>
+    public string? AmendedByName { get; init; }
+}
 
 /// <summary>Suggested content assembled from the structured record of the admission (the doctor edits it before signing).</summary>
 public sealed record DischargeSummaryPrefill(

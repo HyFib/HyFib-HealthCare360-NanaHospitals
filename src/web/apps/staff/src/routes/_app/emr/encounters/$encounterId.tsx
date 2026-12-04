@@ -29,7 +29,7 @@ import {
   SignatureRegular,
   WarningRegular,
 } from '@fluentui/react-icons';
-import { formatDateOnly, formatDateTime, formatRelative, todayIso, useSession } from '@hc360/core';
+import { formatDateTime, formatRelative, todayIso, useSession } from '@hc360/core';
 import {
   ConfirmDialog,
   ErrorState,
@@ -70,6 +70,7 @@ import {
   FollowUpSection,
 } from '@/modules/emr/EncounterNote';
 import { useClinicalSummary } from '@/modules/emr/hooks';
+import { booksFollowUp, followUpPassed, followUpSignLine, noteAccess } from '@/modules/emr/noteAccess';
 import { NoteComposer, NotesList } from '@/modules/emr/NotesPanel';
 import { OrderComposer, OrdersList } from '@/modules/emr/OrdersPanel';
 import { orderQueries } from '@/modules/emr/ordersApi';
@@ -80,6 +81,7 @@ import { prescriptionDocument, prescriptionQueries } from '@/modules/emr/prescri
 import { PrescriptionsList } from '@/modules/emr/PrescriptionsList';
 import { printEncounterSummary } from '@/modules/emr/print';
 import { useEncounterNote, type EncounterNote } from '@/modules/emr/useEncounterNote';
+import { useStartEncounter } from '@/modules/emr/useStartEncounter';
 import { EncounterVitalsList, VitalsForm } from '@/modules/emr/VitalsPanel';
 
 export const Route = createFileRoute('/_app/emr/encounters/$encounterId')({
@@ -202,7 +204,8 @@ function jumpTo(id: SectionId, focus = 'input, textarea, select, button') {
  * with live flags, examination, ICD-coded diagnoses, orders, the e-prescription with safety checks, notes, follow-up and
  * referral. Alt+1…8 jumps between sections; Ctrl+S saves the note; signing locks it and later changes are amendments
  * with a reason. "Dictate with AI" (AIV-04..06) drafts the SOAP note from speech or typed text for the doctor to check
- * and insert.
+ * and insert. Another doctor's open note, which only its author or a doctor covering for them writes, is shown to read,
+ * with the way to the doctor's own note for the patient.
  */
 function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
   const styles = useStyles();
@@ -233,6 +236,9 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
   const [amendOpen, setAmendOpen] = useState(false);
   const isDirty = note.form.formState.isDirty;
   const signed = encounter.status !== 'InProgress';
+  const access = noteAccess(encounter);
+  const readOnly = access === 'readOnly';
+  const startOwn = useStartEncounter();
   const canDictate = usePermission('ai.dictation.use') && canWrite;
   const aiStatus = useQuery({ ...aiQueries.status(), enabled: canDictate && !note.locked });
   const [dictating, setDictating] = useState(false);
@@ -317,8 +323,25 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
       jumpTo('complaint');
       return;
     }
+    // A follow-up date that has passed books no follow-up: the server refuses to sign until it is moved or taken off.
+    if (booksFollowUp(encounter) && followUpPassed(note.form.getValues('followUpDate'), today)) {
+      notify.warning(
+        'Choose a new follow-up date',
+        'The follow-up date has passed, so signing would book no follow-up. Choose a new date, or take it off.',
+      );
+      jumpTo('followup');
+      return;
+    }
     setSignOpen(true);
   };
+
+  const startOwnNote = () =>
+    startOwn.mutate({
+      patientId,
+      visitId: encounter.visitId,
+      admissionId: encounter.admissionId,
+      type: encounter.type,
+    });
 
   const dictationInserted = (result: DictationInserted) => {
     jumpAfterDictation.current =
@@ -356,7 +379,7 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
                 </Button>
               </Tooltip>
             )}
-            {!signed && canWrite && (
+            {!signed && canWrite && !readOnly && (
               <Tooltip content="Save the note (Ctrl+S)" relationship="description">
                 <Button
                   icon={note.save.isPending ? <Spinner size="tiny" aria-hidden /> : <SaveRegular />}
@@ -367,7 +390,7 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
                 </Button>
               </Tooltip>
             )}
-            {!signed && canSign && (
+            {!signed && canSign && access === 'write' && (
               <Button
                 appearance="primary"
                 icon={<SignatureRegular />}
@@ -468,7 +491,33 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
         </Button>
       </div>
 
-      {restorable && note.draft.saved && (
+      {readOnly && (
+        <MessageBar intent="info" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>This note is {encounter.practitionerName ?? 'another doctor'}&apos;s</MessageBarTitle>
+            Its doctor writes and signs it, or a doctor covering for them: on the same stay&apos;s care team, on a
+            handover, or for a resident&apos;s note the consultant the patient is under. Your own findings go in a note
+            of your own.
+          </MessageBarBody>
+          {canWrite && userPractitionerId && (
+            <MessageBarActions>
+              <Button onClick={startOwnNote} disabled={startOwn.isPending}>
+                Start my own note
+              </Button>
+            </MessageBarActions>
+          )}
+        </MessageBar>
+      )}
+
+      {!signed && access === 'scribe' && (
+        <MessageBar intent="info">
+          <MessageBarBody>
+            You write this note for {encounter.practitionerName ?? 'its doctor'}, who signs it.
+          </MessageBarBody>
+        </MessageBar>
+      )}
+
+      {restorable && !readOnly && note.draft.saved && (
         <MessageBar intent="info" icon={<DocumentArrowLeftRegular />}>
           <MessageBarBody>
             Unsaved changes to this note from {formatRelative(new Date(note.draft.saved.savedAt).toISOString())} were
@@ -540,7 +589,12 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
             title={`Diagnoses (${diagnosisCount})`}
             description="ICD-10 coded; the first primary diagnosis prints on the prescription."
           >
-            <EncounterDiagnoses patientId={patientId} encounterId={encounter.id} problems={s.activeProblems} />
+            <EncounterDiagnoses
+              patientId={patientId}
+              encounterId={encounter.id}
+              problems={s.activeProblems}
+              readOnly={readOnly}
+            />
           </WorkspaceSection>
 
           <WorkspaceSection
@@ -639,6 +693,8 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
         hasDraftPrescription={Boolean(draftItem)}
         unsignedNotes={unsignedNotes}
         followUp={note.form.getValues('followUpDate')}
+        today={today}
+        booksFollowUp={booksFollowUp(encounter)}
         onClose={() => setSignOpen(false)}
       />
       <AmendDialog
@@ -672,6 +728,8 @@ function SignDialog({
   hasDraftPrescription,
   unsignedNotes,
   followUp,
+  today,
+  booksFollowUp: books,
   onClose,
 }: {
   open: boolean;
@@ -680,6 +738,8 @@ function SignDialog({
   hasDraftPrescription: boolean;
   unsignedNotes: number;
   followUp: string | null;
+  today: string;
+  booksFollowUp: boolean;
   onClose: () => void;
 }) {
   const styles = useStyles();
@@ -693,6 +753,7 @@ function SignDialog({
   );
   const errorCount = Object.keys(note.form.formState.errors).length;
   const placeholders = open ? notePlaceholders(note.form.getValues()) : [];
+  const followUpLine = followUpSignLine(followUp, today, books);
   return (
     <ConfirmDialog
       open={open}
@@ -723,7 +784,7 @@ function SignDialog({
             ? 'All notes are signed'
             : `${unsignedNotes} note${unsignedNotes === 1 ? ' is' : 's are'} not signed`,
         )}
-        {item(true, followUp ? `Follow-up on ${formatDateOnly(followUp)}` : 'No follow-up date')}
+        {item(followUpLine.ok, followUpLine.text)}
       </ul>
       {errorCount > 0 && (
         <Badge color="danger" style={{ marginTop: 8 }}>
