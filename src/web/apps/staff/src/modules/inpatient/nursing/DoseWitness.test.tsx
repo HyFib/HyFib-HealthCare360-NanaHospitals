@@ -286,4 +286,49 @@ describe('an extra dose of a controlled drug given now', () => {
     expect(screen.getByLabelText(/Witness's user name/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Record as given' })).toBeDisabled();
   });
+
+  it('shows the allergy that stops a medicine typed in, and charts it only with the clinical reason', async () => {
+    confirm.mockResolvedValue(CONFIRMED);
+    addAdHocDose
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 422,
+          title: 'Cannot complete this action',
+          code: 'medication.safety_block',
+          detail: 'The safety check found problems that stop this order.',
+          data: [
+            {
+              key: 'class-allergy:penicillins',
+              kind: 'ClassAllergy',
+              severity: 'Major',
+              isBlocking: true,
+              message: 'ALLERGY: Cap. Amoxicillin 500 mg is a penicillin; ANAPHYLAXIS to penicillins is recorded.',
+              detail: null,
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce({});
+    openExtra(null);
+
+    await userEvent.type(screen.getByRole('textbox', { name: /Medicine name/ }), 'Cap. Amoxicillin 500 mg');
+    await userEvent.type(screen.getByRole('textbox', { name: /^Dose/ }), '1 capsule');
+    await witnessTypes('nurse2', PASSWORD);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm witness' }));
+    await screen.findByText(CONFIRMED.name);
+    const record = screen.getByRole('button', { name: 'Record as given' });
+    await userEvent.click(record);
+
+    expect(await screen.findByText(/ANAPHYLAXIS to penicillins/)).toBeInTheDocument();
+    expect(record).toBeDisabled();
+
+    const reason = 'Consultant confirmed: tolerated amoxicillin last month';
+    await userEvent.type(screen.getByRole('textbox', { name: /clinical reason/i }), reason);
+    await userEvent.click(record);
+    await waitFor(() => expect(addAdHocDose).toHaveBeenCalledTimes(2));
+    const [, first] = addAdHocDose.mock.calls[0] as [string, NursingApi.AddAdHocDoseRequest];
+    const [, second] = addAdHocDose.mock.calls[1] as [string, NursingApi.AddAdHocDoseRequest];
+    expect(first.overrideReason).toBeNull();
+    expect(second.overrideReason).toBe(reason);
+  });
 });
