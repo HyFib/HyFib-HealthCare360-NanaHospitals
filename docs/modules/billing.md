@@ -231,7 +231,10 @@ Readers = any of `billing.charges.read`, `billing.op.create`, `billing.ip.manage
 A bill names the services the patient had and who gave them. Viewing it and every change to it (each change answers with
 the bill: drafting, lines, the package, refreshing, discounts, finalizing, cancelling, discarding, credit and debit notes,
 returns credited) follow the restricted-record rule (`EnsureCanOpenAsync`, checked before the change, so a bill the user may
-not see is not changed either), and are recorded as access to the record with what was done ("Finalized bill …").
+not see is not changed either). Viewing, printing and the changes that answer with the bill as it now is (drafting, lines,
+the package, refreshing, finalizing, cancelling, returns credited) are also recorded as access to the record with what was
+done ("Finalized bill …"); a discount asked for, a draft discarded and a credit or debit note asked for are guarded but not
+recorded as access to the record.
 
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
@@ -245,8 +248,8 @@ not see is not changed either), and are recorded as access to the record with wh
 | PUT | `/{id}/package` | `billing.op.create` | `SetBillPackageRequest(packageId?, version)`: a package chosen → **202** `ApprovalRequestDto` (`billing.bill_package`, [a package waits for a second person](#a-package-waits-for-a-second-person)), the draft unchanged until it is approved; taken off (`null`) → `BillDetail` at once ([Packages on OP bills](#packages-on-op-bills)). 400 `packageId` for a package that is inactive, for admissions only, or priced for another tariff plan; 422 `billing.use_ip_package` on an IP bill; 409 `approval.already_requested` while one waits |
 | POST | `/{id}/refresh` | `billing.op.create` | `BillVersionRequest` → `BillDetail` (pulls charges posted since the draft was made) |
 | POST | `/{id}/discount` | `op.create` / `ip.manage` | `ApplyDiscountRequest` (bill % or ₹, line ₹, reason) → `DiscountOutcome` (applied, or an approval request above the user's limit) |
-| POST | `/{id}/finalize` | `billing.bills.finalize` | `BillVersionRequest` → `BillDetail`; allocates `{FAC}OB{YY}{SEQ:7}` / `{FAC}IB{YY}{SEQ:7}`; adjusts the visit's online prepayment. 422 `billing.final_bill_stale` or `billing.return_moved` for an in-patient bill holding a return that belongs on another bill ([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)); `billing.final_bill_payer_changed` for a final bill prepared for a payer the stay has since left (prepare it again); `billing.package_pending` while a package asked for the bill, or for the stay of a final bill, waits for approval |
-| POST | `/{id}/cancel` | `billing.bills.cancel` | `CancelBillRequest(reason, version)` → `BillDetail`; charges released, advances restored, cash refunds requested. 422 `billing.bill_adjusted` once anything was recorded against the bill ([Cancelling a bill](#cancelling-a-bill)), `billing.bill_has_claim` while a claim is open, `einvoice.active` while it has a live IRN, `billing.bill_return_credited_elsewhere` for an in-patient bill a return of whose services another bill credited |
+| POST | `/{id}/finalize` | `billing.bills.finalize` | `BillVersionRequest` → `BillDetail`; allocates `{FAC}OB{YY}{SEQ:7}` / `{FAC}IB{YY}{SEQ:7}`; adjusts the visit's online prepayment. 422 `billing.final_bill_stale` or `billing.return_moved` for an in-patient bill holding a return that belongs on another bill ([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)); `billing.final_bill_payer_changed` for a final bill prepared for a payer, policy or pre-authorisation the stay's terms no longer give (prepare it again); `billing.package_pending` while a package asked for the bill, or for the stay of a final bill, waits for approval |
+| POST | `/{id}/cancel` | `billing.bills.cancel` | `CancelBillRequest(reason, version)` → `BillDetail`; charges released, advances restored, cash refunds requested. 422 `billing.bill_adjusted` once anything was recorded against the bill ([Cancelling a bill](#cancelling-a-bill)), `billing.bill_has_claim` while a claim is open, `einvoice.active` while it has a live IRN, `billing.bill_in_filed_return` once the GSTR-1 of the month it was finalized in is recorded as filed by the facility's GSTIN with the bill in it (cancelled, it would drop out of every return: correct it with a credit note, which the next GSTR-1 reports; a paper bill entered after the filing was recorded is not in it, `BillInFiledReturnTests`), `billing.bill_return_credited_elsewhere` for an in-patient bill a return of whose services another bill credited |
 | DELETE | `/{id}?version` | `op.create` / `ip.manage` | → 204 (discard a draft) |
 | POST | `/{id}/send-whatsapp` | `op.create` / `ip.manage` / `payments.collect` | → 204: queues the bill's PDF to the patient's mobile number on WhatsApp ([Bills on WhatsApp](#bills-on-whatsapp-int-wa)); 422 `billing.bill_not_shareable` (draft or cancelled), `billing.no_mobile`, `billing.whatsapp_opted_out` (the number replied STOP), `billing.bill_number_unverified` (the number is not verified on the patient's record); guarded and audited ("Sent a bill to the patient on WhatsApp"). The staff app's bill page offers it as "Send on WhatsApp" in the More menu |
 | POST | `/{id}/credit-notes` | `refunds.request` / `refunds.approve` | `IssueCreditNoteRequest(kind, amount, reason, lines?)` → 202 `ApprovalRequestDto` (kind `billing.credit_note` or `billing.write_off`): asks for it; 422 `billing.credit_exceeds` / `billing.bill_not_creditable` as the bill is now, 409 `approval.already_requested` while one of the kind waits. A credit note names the services it corrects (`lines`: `billLineId` and `amount`, GST included; `amount` is their sum, 400 otherwise), and must on a bill with GST (400 `lines`); 422 `billing.credit_exceeds_line` past what is left of a service after earlier credit notes, or on a return; a write-off names none (400 `lines`). The approver sees the GST each service gives back ([Credit notes are GST credit notes](#credit-notes-are-gst-credit-notes)). An approver, never the person who asked, issues it at `POST /api/v1/approvals/{id}/approve` (`{FAC}CN{YY}{SEQ:6}`, both names on the note), only on the bill's version it was asked against: 422 `approval.stale` after a payment, refund or another credit |
@@ -254,13 +257,13 @@ not see is not changed either), and are recorded as access to the record with wh
 | POST | `/{id}/debit-notes` | `refunds.request` / `refunds.approve` | `IssueDebitNoteRequest(party, reason, lines)` → 202 `ApprovalRequestDto` (kind `billing.debit_note`): asks for a debit note ([Debit notes](#debit-notes)); `lines` are `billLineId` and the `taxableAmount` each service is raised by (GST at its rate is added); `party` `Patient` or `Payer`. 422 `billing.bill_not_debitable` (not finalized, or cancelled), `billing.no_payer`, `billing.debit_on_return`, `billing.debit_not_payer_payable`. An approver, never the person who asked, issues it (`{FAC}DB{YY}{SEQ:6}`), on the bill's version it was asked against (422 `approval.stale`) |
 | GET | `/{id}/credit-notes/{noteId}/document` | readers | → `PrintableDocumentDto`: the printed credit note (or write-off note) with what CGST rule 53(1A) asks of it, and its IRN and QR code once the portal registered it (until then, for a note due one, a notice that it has none); guarded and audited ("Printed credit note …") |
 | GET | `/{id}/credit-notes/{noteId}/pdf` | readers | → `application/pdf` attachment `credit-note-<number>.pdf` (`write-off-<number>.pdf`), the same document; guarded and audited |
-| POST | `/{id}/adjust-advance` | `billing.payments.collect` | `AdjustAdvanceRequest(advanceId, amount?, version)` → 201 `ReceiptDto` (patient advance used on an OP bill) |
+| POST | `/{id}/adjust-advance` | `billing.payments.collect` | `AdjustAdvanceRequest(advanceId, amount?, version)` → 201 `ReceiptDto` (patient advance used on an OP bill); restricted-record rule on the bill's patient, recorded as access ("Adjusted an advance against a bill") |
 
 ### Discounts — `/api/v1/billing/discount-approvals`, `/api/v1/billing/discount-limits`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/discount-approvals?status` (paged, pending by default) | `billing.discounts.approve` | → `PagedResult<DiscountApprovalDto>` |
-| POST | `/discount-approvals/{id}/approve` · `/reject` | `billing.discounts.approve` | `DecideDiscountRequest(remarks)` → 204 (requester may not decide) |
+| GET | `/discount-approvals?status` (paged, pending by default) | `billing.discounts.approve` | → `PagedResult<DiscountApprovalDto>` (a restricted patient the user may not open is named by initials, "R. K. (restricted)", with the UHID, as in the bills list) |
+| POST | `/discount-approvals/{id}/approve` · `/reject` | `billing.discounts.approve` | `DecideDiscountRequest(remarks)` → 204 (requester may not decide); 403 `patient.restricted` for a restricted record the decider may not open; each decision is recorded in the PHI access audit ("Approved a discount on bill …") |
 | GET | `/discount-limits` | `billing.discounts.approve` | → `DiscountLimitDto[]` |
 | GET | `/discount-limits/pending` | `billing.discounts.approve` | → `PendingDiscountLimitDto[]` (limits raised that wait: user, before and asked in words, who asked, `askedByYou`) |
 | PUT | `/discount-limits` | `billing.discounts.approve` | `SaveDiscountLimitRequest(userId, maxPercent, maxAmount?, notes, version)` → 204 lowered; 202 `ApprovalRequestDto` raised (`billing.discount_limit`); 403 `billing.discount_limit_own` for one's own limit raised |
@@ -270,19 +273,20 @@ not see is not changed either), and are recorded as access to the record with wh
 ### Payments, advances and refunds
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/api/v1/billing/receipts?from&to&patientId&billId&ipAccountId&purpose&counter` (paged) | `charges.read` / `payments.collect` | → `PagedResult<ReceiptListItem>` (`reversedAmount`: taken back as not received) |
-| GET | `/api/v1/billing/receipts/{id}` | same | → `ReceiptDto` (each payment line's `id` and `reversed`; `reversals[]`, `reversedAmount`) |
+| GET | `/api/v1/billing/receipts?from&to&patientId&billId&ipAccountId&purpose&counter` (paged) | `charges.read` / `payments.collect` | → `PagedResult<ReceiptListItem>` (`reversedAmount`: taken back as not received); a restricted (VIP) patient the user may not open is named by initials, the UHID kept, as in the bills list |
+| GET | `/api/v1/billing/receipts/{id}` | same | → `ReceiptDto` (each payment line's `id` and `reversed`; `reversals[]`, `reversedAmount`); restricted-record rule (403 `patient.restricted`), each look recorded as access to the record ("Viewed receipt …") |
 | POST | `/api/v1/billing/receipts/{id}/reversal` | `billing.refunds.request` | `ReverseReceiptRequest(paymentIds[], reason, note)` → 202 `ApprovalRequestDto` (kind `billing.receipt_reversal`; [money that did not move](#money-that-did-not-move)); 422 `billing.reversal_cash`, `billing.reversal_mode`, `billing.reversal_done`, `billing.reversal_payer_settlement`, `billing.reversal_adjustment`, `billing.reversal_exceeds_held` |
-| POST | `/api/v1/billing/receipts` | `billing.payments.collect` | `CollectPaymentRequest(billId, payments[], notes)` → 201 `ReceiptDto` (`{FAC}RC{YY}{SEQ:7}`; split modes; cash needs an open shift when `billing.shift.required`); 422 `payments.cash_limit` (the cash limit, above) |
-| POST | `/api/v1/billing/ip-accounts/{id}/deposits` | `billing.deposits` | `CollectDepositRequest` → 201 `ReceiptDto`; 422 `payments.cash_limit` |
-| GET | `/api/v1/billing/patients/{patientId}/dues` | `payments.collect` / `charges.read` | → `PatientDues` (open bills, IP deposits + open patient advances, `advances[]`) |
-| GET | `/api/v1/billing/patients/{patientId}/advances?openOnly` | `payments.collect` / `charges.read` | → `PatientAdvanceDto[]` (amount, adjusted, refunded, balance, refund pending) |
-| GET | `/api/v1/billing/refunds?status&patientId&billId` (paged) | `refunds.request` / `refunds.approve` / `charges.read` | → `PagedResult<RefundDto>` |
-| GET | `/api/v1/billing/refunds/{id}` | same | → `RefundDto` (incl. `advanceId`) |
+| POST | `/api/v1/billing/receipts` | `billing.payments.collect` | `CollectPaymentRequest(billId, payments[], notes)` → 201 `ReceiptDto` (`{FAC}RC{YY}{SEQ:7}`; split modes; cash needs an open shift when `billing.shift.required`); 422 `payments.cash_limit` (the cash limit, above). Restricted-record rule on the bill's patient, checked before anything is taken; recorded as access ("Collected a payment") |
+| POST | `/api/v1/billing/ip-accounts/{id}/deposits` | `billing.deposits` | `CollectDepositRequest` → 201 `ReceiptDto`; 422 `payments.cash_limit`. Restricted-record rule on the stay's patient; recorded as access ("Collected an in-patient advance") |
+| GET | `/api/v1/billing/patients/{patientId}/dues` | `payments.collect` / `charges.read` | → `PatientDues` (open bills, IP deposits + open patient advances, `advances[]`). What a patient owes, and on which bills, is opened as the bills are: restricted-record rule (403 `patient.restricted`, 404 for no such patient), and each look recorded as access to the record ("Viewed the patient's dues") |
+| GET | `/api/v1/billing/patients/{patientId}/advances?openOnly` | `payments.collect` / `charges.read` | → `PatientAdvanceDto[]` (amount, adjusted, refunded, balance, refund pending); restricted-record rule, each look recorded as access ("Viewed the patient's advances") |
+| GET | `/api/v1/billing/refunds?status&patientId&billId` (paged) | `refunds.request` / `refunds.approve` / `charges.read` | → `PagedResult<RefundDto>`; a restricted patient the user may not open is named by initials |
+| GET | `/api/v1/billing/refunds/{id}` | same | → `RefundDto` (incl. `advanceId`); restricted-record rule, each look recorded as access ("Viewed refund …") |
 | POST | `/api/v1/billing/refunds` | `billing.refunds.request` | `RequestRefundRequest(billId? \| ipAccountId? \| advanceId?, amount, reason)` → 201 (`{FAC}RF{YY}{SEQ:6}`) |
 | POST | `/api/v1/billing/refunds/{id}/approve` · `/reject` | `billing.refunds.approve` | `ApproveRefundRequest` / `RejectRefundRequest` → 204 |
 | POST | `/api/v1/billing/refunds/{id}/not-paid` | `billing.refunds.request` | `ReverseRefundRequest(reason, note)` → 202 `ApprovalRequestDto` (kind `billing.refund_reversal`); 422 `billing.refund_not_paid`, `billing.refund_reversal_cash`, `billing.refund_reversal_advance`, `billing.refund_reversal_gateway`, `billing.refund_reversal_done`. `RefundDto.notPaidOut` once recorded |
-| POST | `/api/v1/billing/refunds/{id}/pay` | `billing.payments.collect` | `PayRefundRequest(mode, reference)` → 204 (`PaymentGateway` reverses the original online payment; the refund is paid in HC360 when the gateway accepts it, and `RefundDto.gatewayStatus` then follows it: `Pending` until the bank confirms, `Processed` with the bank's reference in `gatewayReference`, or `Failed` with `gatewayError`) |
+| POST | `/api/v1/billing/refunds/{id}/pay` | `billing.payments.collect` | `PayRefundRequest(mode, reference)` → 204 (`PaymentGateway` reverses the original online payment; the refund is paid in HC360 when the gateway accepts it, and `RefundDto.gatewayStatus` then follows it: `Pending` until the bank confirms, `Processed` with the bank's reference in `gatewayReference`, or `Failed` with `gatewayError`). The money goes back the way it came in (`RefundPayouts`): cash, a card reversal, UPI, a wallet and the payment gateway each return at most what came in that way (to the bill; for a bill of a stay or a stay's advance, to the stay — its advances and its bills' payments; for a patient advance, its receipt), less receipt reversals and earlier refunds paid that way; an advance adjusted on an OP bill counts as the way the advance came in. A bank transfer (`NetBanking`) or a cheque to the patient may return any of it. A refund is paid out one way: one larger than any single way it came in is refused that way with the ways and amounts it could be split into (reject it and ask for separate refunds), or goes to the bank. Otherwise 422 `billing.refund_mode`, naming what came in each way ("for this admission" when the money is a stay's) |
+| GET | `/api/v1/billing/refunds/{id}/payout-ways` | `billing.payments.collect` | → `RefundPayoutWays(refundId, amount, stay, ways[], preferred)`: each way the money came in, largest first, with `left` (what is left to pay back that way) and `covers` (it holds the whole refund), then `NetBanking` and `Cheque` (`left` null, always `covers`); `preferred` is the first way that covers, else `NetBanking`. The pay dialog offers these (a way that does not cover shows what it holds and is not offered) |
 
 Counter payment evidence (`PaymentLineRules`): card last 4 digits, UPI/net-banking/wallet reference, 6-digit cheque
 number + bank + date (no post-dated cheques, valid 3 months). Advance, insurance and gateway modes are never keyed at
@@ -384,6 +388,17 @@ shows it as declined:
 * **Training.** The simulator's `simulatorLoseUploadAnswer` setting takes the sale and then reports a timeout, so all of
   the above can be tried without pulling a cable (`PosUnconfirmedSaleTests`).
 
+A sale the terminal never finishes, and whose cancel it never confirms, is asked about again by the re-check until the
+last hour of the re-check's window (`PosRecheckRunner.Window`, two days, less `PosService.LastRecheck`); then it lapses
+the same way, outcome unknown, into an `UnrecordedPayment` exception ("the terminal never finished it, nor confirmed
+HC360's cancel"), rather than staying open after nobody asks about it. A sale started through another terminal
+integration than the one configured now is not followed: the counter's poll and its cancel answer 422
+`billing.pos_provider_changed` ("check the terminal's screen and the slip"), the re-check does not apply the answer of the
+provider configured now,
+and the sale lapses into the exceptions at the end of the window as above. The counter dialogs (Billing's and the
+pharmacy's and canteen's) are never held by a sale whose poll or cancel answers with an error: they offer "Close and
+check the slip", to record the payment from the slip if the customer paid (`PosStuckSaleTests`).
+
 Only the terminal's own answer declines, cancels or times out a sale that reached it. A status poll or a cancel that gets
 no answer HC360 can read says nothing of whether the customer paid, so the sale is reported still waiting
 (`AwaitingCustomer`), with why, and asked about again by the counter and the re-check: no connection, an HTTP error (5xx
@@ -406,18 +421,26 @@ falls back to the slip.
 ### In-patient accounts — `/api/v1/billing/ip-accounts`
 Readers = `billing.ip.manage` or `billing.charges.read`.
 
+A stay's account names the patient, the services they had and what they owe, so it is opened as the patient's bills are.
+Every endpoint below that names one account, to read it or to change it, follows the restricted-record rule
+(`EnsureCanOpenAsync`, checked before anything is read or changed: 403 `patient.restricted`, naming nothing of the stay)
+and is recorded as access to the record with what was done ("Viewed the IP account of admission …", "Prepared the final
+bill of admission …"). The list names a restricted (VIP) patient by initials to those who may not open the record (the
+UHID stays, as in patient search), and each list or search is recorded as PHI access (`ip_account.searched`: the term,
+the status, the page, how many matched and the patients shown).
+
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/?status` (paged, `search`) · `/{id}` · `/by-admission/{admissionId}` | readers | → `IpAccountListItem` / `IpAccountDetail` |
+| GET | `/?status` (paged, `search`) · `/{id}` · `/by-admission/{admissionId}` | readers | → `IpAccountListItem` / `IpAccountDetail`. `IpAccountDetail.pendingPlan` and `pendingPackage` hold the payer and plan, and the package, asked for the stay and waiting for a second person; `dischargeApprovedDues` the dues management's standing approval to discharge with dues was given for |
 | PUT | `/{id}` | `billing.ip.manage` | `UpdateIpAccountRequest` (payer, policy, plan, estimate; unbilled charges re-priced) → 204; another kind of payer, or a plan other than the payer's → 202 `ApprovalRequestDto` (`billing.ip_plan`, [the stay's plan](#the-plan-a-stay-is-billed-on)); 409 `approval.already_requested` while another waits |
 | GET | `/{id}/running-bill` | readers | → `RunningBill` (by category, by day, lines with `isReturn`, `returnsNet`, package vs actuals, insurance estimate, deposit, estimated balance); guarded + audited |
 | GET | `/{id}/package-status` | readers | → `PackageStatus` |
-| PUT | `/{id}/package` | `billing.ip.manage` | `AssignPackageRequest(packageId?, version)` → 204. A package chosen is asked for (`billing.ip_package`, [a package waits for a second person](#a-package-waits-for-a-second-person)) and the stay keeps billing each service at its own price until it is approved: the request is listed by the approvals inbox for the account (`GET /api/v1/approvals?view=Subject&subjectType=IpAccount&subjectId=…`). Taken off (`null`) at once. 400 `packageId` for a package for out-patient visits only, or one priced for another tariff plan than the stay's; 409 when the account changed since it was read, or `approval.already_requested` while one waits; 422 `billing.final_bill_finalized` once the final bill is finalized |
+| PUT | `/{id}/package` | `billing.ip.manage` | `AssignPackageRequest(packageId?, version)`: a package chosen → **202** `ApprovalRequestDto` (`billing.ip_package`, [a package waits for a second person](#a-package-waits-for-a-second-person)), and the stay keeps billing each service at its own price until it is approved (`IpAccountDetail.pendingPackage` names it meanwhile). Taken off (`null`) at once → 204. 400 `packageId` for a package for out-patient visits only, or one priced for another tariff plan than the stay's; 409 when the account changed since it was read, or `approval.already_requested` while one waits; 422 `billing.final_bill_finalized` once the final bill is finalized |
 | POST | `/{id}/interim-bills` | `billing.ip.manage` | `CreateInterimBillRequest(upTo?)` → 201 `BillDetail`: the services not billed yet up to the end of `upTo` (today when empty). Self-pay, non-package stays only; 422 `billing.interim_insured`, `billing.interim_package`, `billing.ip_account_inactive`, `billing.nothing_to_bill` ([Interim bills](#interim-bills-ipb-05)) |
 | POST | `/{id}/final-bill` | `billing.ip.manage` | → 201 `BillDetail`: draft final bill (or a supplementary bill for late services, which takes no return after a final bill a payer or a package shared). Each call places the stay's returns again, as the services they return stand now and as the final bill's payer and package are; a self-paying stay's final bill takes the returns of what finalized interim bills charged. When returns are all that is left to bill, 201 with the draft that holds them: the [bill of returns](#returns-of-what-an-interim-bill-charged) of what finalized interim bills charged, when a payer or a package shares the final bill, or the draft interim bill of the services they return. 422 `billing.billed_on_interim_bills` when interim bills took every service and no return waits, `billing.nothing_to_bill` when none was charged, `billing.returns_to_credit` when only returns credited on the final bill came after it ([Returns after the bill](#returns-after-the-bill)) |
 | POST | `/{id}/settle` | `billing.ip.manage` | → `SettlementResult` (advance adjusted oldest bill first; unused advance becomes a refund request). Once the discharge has been initiated (422 `billing.discharge_not_initiated` while the account is open, a revoked discharge included) and every draft interim bill is finalized (422 `billing.interim_bill_draft`: the advance pays finalized bills only; a draft bill of returns counts as one); after the final bill, or with nothing for one (`finalBillId` null; `billing.final_bill_missing` while services wait for it) |
-| GET | `/{id}/clearance` | readers | → `ClearanceDto` (`billedOnInterimBills`: interim bills took every service, so no final bill is needed; `returnsToCreditCount` and `returnsToCreditAmount`: returns waiting to be credited on the final bill `finalBillId`, which hold nothing up) |
-| POST | `/{id}/discharge-approval` | `billing.discounts.approve` | `ApproveDischargeWithDuesRequest(reason, version)` → 204. It covers the dues the stay has when it is given (its unbilled services and the patient's due on its bills, as the clearance counts them), kept with it (`ip_accounts.discharge_approved_dues`; audited `billing.discharge_with_dues.approved` with the amount). While the patient is admitted, a save that changes the stay's charges (a service charged, cancelled, returned or priced again) checks it against the dues that save leaves: more than those approved withdraws it (audited `billing.discharge_with_dues.withdrawn`, and the IP desk is told), as a revoked discharge does, and the discharge waits for a new approval given for the dues as they are then. No more leaves it: a day Inpatient reverses and charges again for a cheaper bed in one save, in either order, or a service charged after a payment brought the dues down. An approval given before the amount was kept covers what the stay owed before the change |
+| GET | `/{id}/clearance` | readers | → `ClearanceDto` (`billedOnInterimBills`: interim bills took every service, so no final bill is needed; `returnsToCreditCount` and `returnsToCreditAmount`: returns waiting to be credited on the final bill `finalBillId`, which hold nothing up; `dischargeWithDuesApproved`: an approval to discharge with dues stands and covers what the stay owes, for the `dischargeApprovedDues` it was given for). An approval given for less than the stay has come to owe without a charge changing (a payment reversed as not received, a part-paid bill cancelled) does not clear it: the reason says what it was approved for and what is owed now, and management may approve again (`DischargeWithDuesAmountTests`) |
+| POST | `/{id}/discharge-approval` | `billing.discounts.approve` | `ApproveDischargeWithDuesRequest(reason, version)` → 204. It covers the dues the stay has when it is given (its unbilled services and the patient's due on its bills, as the clearance counts them), kept with it (`ip_accounts.discharge_approved_dues`; audited `billing.discharge_with_dues.approved` with the amount). The amount kept, the check below and the clearance use one measure of what the stay owes: its unbilled services (those a draft bill holds at that draft's patient amount, the rest at their own; a stay at a package counts the package once, never the package and the services it absorbs) and the patient's due on its finalized bills. While the patient is admitted, a save that changes the stay's charges (a service charged, cancelled, returned or priced again) has the approval checked after the save is committed (through the outbox, `billing.discharge_approval_recheck`) against what the stay owes then: more than those approved withdraws it (audited `billing.discharge_with_dues.withdrawn`, and the IP desk is told), as a revoked discharge does, and the discharge waits for a new approval given for the dues as they are then. No more leaves it: a day Inpatient reverses and charges again for a cheaper bed in one save, in either order, a service charged after a payment brought the dues down, or a package stay's final bill drafted when the discharge begins. An approval given before the amount was kept covers any dues, as the clearance takes it |
 
 IP account statuses: `Open`, `DischargeInitiated`, `Discharged`, `Closed`, `Cancelled` (admission cancelled; no new
 advances or packages; leftover services can still be billed; any advance is refunded through the refund flow).
@@ -441,19 +464,26 @@ are in use, a third party asked for still stands behind the patient (a verified 
 audited `billing.ip.plan_changed`. `IpAccountDetail.pendingPlan` holds what waits. One waiting request per stay: while it
 waits, a save asking other payer terms is refused (409).
 
-A stay's bill is split for its payer's own terms (`PayerCoverageService`): the stay's policy when it is the patient's with
-that payer (else the patient's policy with the payer valid today), and only that payer's approved pre-authorisation, under
-the bill's policy when it has one. A stay moved from one insurer to another keeps the first insurer's pre-authorisation on
+A stay's bill is split for its payer's own terms (`PayerCoverageService`), and only that payer's approved
+pre-authorisations for the stay count. The policy is the stay's own when it is the patient's with that payer; else (none
+named, or one of a payer the stay has left) the policy of that payer's newest approval; else the patient's policy with the
+payer valid today. The approval under that policy comes first, however new another is; failing one, the payer's newest
+approval under another of the patient's policies with it (a second policy, or one renewed during the stay) applies under
+its own policy, which the bill and a claim then name, and the running bill says so (`InsuranceEstimate.note`: "The payer's
+approval is under policy …, not the stay's policy …") (`SameInsurerPreAuthTests`). A stay moved from one insurer to another keeps the first insurer's pre-authorisation on
 record, but it neither caps the new insurer's share nor goes on the bill (`preAuthorizationId`, `policyId`), which a claim
 copies with its TPA (`PayerSwitchPreAuthTests`). A final bill prepared for a payer the stay has since left is not
-finalized (422 `billing.final_bill_payer_changed`): prepared again, it is split for the payer the stay has now.
+finalized (422 `billing.final_bill_payer_changed`): prepared again, it is split for the payer the stay has now. The same
+holds for a final bill whose policy or pre-authorisation is no longer the one the stay's terms give (an approval recorded,
+or the stay's policy changed, after it was drafted).
 
 #### A package waits for a second person
 A package bills the services it covers at its own price rather than each at theirs: a concession. Its terms are approved
 by a second person ([`billing.package`](#packages--apiv1billingpackages)), but whether a patient's stay or out-patient bill
 is billed at it is the desk's choice, so that is decided by two people too (`PackageChoiceApprovals`): the desk asks
 (`billing.ip_package` for a stay, `PUT /ip-accounts/{id}/package`; `billing.bill_package` for an OP draft,
-`PUT /bills/{id}/package`, 202), and someone else who holds `billing.discounts.approve` approves. The approver reads the
+`PUT /bills/{id}/package`; each answers 202 with the request; choosing a package needs a `reason`, 5 to 300 characters,
+which the request carries for the approver, else 422 `billing.package_reason`; taking it off needs none), and someone else who holds `billing.discounts.approve` approves. The stay's account names the package waiting (`IpAccountDetail.pendingPackage`). The approver reads the
 package and its price, the package it replaces, what the services come to now at their own prices and at the package
 ("₹X: the package's ₹Y and ₹Z it does not cover, −₹W against their own prices"). Until it is approved nothing changes:
 the stay's or bill's services are billed at their own prices, and the bill (an OP draft, or a stay's final bill) is not
@@ -461,7 +491,11 @@ finalized (422 `billing.package_pending`; withdraw the request to finalize witho
 package is still the one the request replaces (`prices.changed`), that it may still price the stay or bill (in use, its
 use, its plan), and that the stay is admitted and its final bill not finalized, or the OP bill still a draft; then it
 bills it at the package as the desk used to at once (a stay's draft final bill prepared again), audited
-`billing.ip.package_changed` or `billing.bill.package_changed` with both names. Taking a package off, which bills every
+`billing.ip.package_changed` or `billing.bill.package_changed` with both names. Interim bills do not mix with a package
+that waits: while one waits for a stay, no interim bill is drafted or finalized (422 `billing.package_pending`), and a
+package is neither asked for nor approved for a stay that has a finalized interim bill (422 `billing.interim_billed`):
+the package would bill on the final bill the services the interim bill billed already. Cancel the interim bill first, or
+bill the stay item by item (`StayPackageBillingTests`). Taking a package off, which bills every
 service at its own price again, is made at once (`PackageChoiceApprovalTests`).
 
 #### Interim bills (IPB-05)
@@ -516,16 +550,21 @@ A self-paying patient's long stay can be billed in parts, so the family pays as 
 | GET | `/policies/{id}/policy-number` | policies/pre-auth/claims manage | → `PolicyNumberDto` (decrypted; audited) |
 | POST · PUT | `/policies` · `/policies/{id}` | `insurance.policies.manage` | `SavePolicyRequest` → 201 / 204. Changing what a verification vouches for (payer, TPA, number, member, holder, relation, validity, sum insured, co-pay, in use) withdraws it; the card's scan and the notes do not. `PolicyDto.recordedByYou`: the signed-in user recorded those terms (or last changed them) |
 | POST | `/policies/{id}/verify` | `insurance.policies.manage` | `VerifyPolicyRequest` → 204; 403 `insurance.policy_self_verify` to whoever recorded the terms or last changed them: [someone else verifies](#a-third-party-pays-only-on-a-second-persons-word) |
-| GET | `/preauths?status&patientId&admissionId` (paged) · `/preauths/{id}` | pre-auth/claims manage, `ip.manage` | → `PreAuthListItem` / `PreAuthDetail` |
+| GET | `/preauths?status&patientId&admissionId` (paged) · `/preauths/{id}` | pre-auth/claims manage, `ip.manage` | → `PreAuthListItem` / `PreAuthDetail`. The list names a restricted (VIP) patient the user may not open by initials; the detail, and every pre-authorisation action below (create, update, submit, query, answer, approve, reject, enhancements, final approval), follow the restricted-record rule (403 `patient.restricted`, checked before anything is read or changed) and each look or action done is recorded as access to the record ("Viewed pre-authorisation …", "Submitted pre-authorisation …") |
 | POST · PUT | `/preauths` · `/preauths/{id}` | `insurance.preauth.manage` | `SavePreAuthRequest` → 201 / 204 (`{FAC}PA{YY}{SEQ:6}` on submit) |
 | POST | `/preauths/{id}/submit` · `/query` · `/answer` · `/reject` · `/enhancements` | `insurance.preauth.manage` | `PreAuthTextRequest`, `RejectPreAuthRequest`, `RequestEnhancementRequest` → 204 |
 | POST | `/preauths/{id}/approve` · `/enhancements/{enhancementId}/respond` · `/final-approval` | `insurance.preauth.manage` | `ApprovePreAuthRequest`, `RespondEnhancementRequest`, `FinalApprovalRequest`, each with the pre-authorisation's `version` (409 when it changed) → **202** `ApprovalRequestDto` (`insurance.preauth_amount`): [another insurance desk user checks the amount](#insurance-money-waits-for-a-second-person); a refused enhancement → 204 at once. `PreAuthDetail.amountAskedAt` says when one waits |
-| GET | `/claims?status&payerId&patientId` (paged) · `/claims/{id}` | `insurance.claims.manage` | → `ClaimListItem` / `ClaimDetail` (`verifiedCoding`: the coding medical records verified for the bill's admission, or for its visit on any other bill, as claim text; null until verified) |
-| POST | `/claims` | `insurance.claims.manage` | `CreateClaimRequest(billId, …)` → 201 (`{FAC}CL{YY}{SEQ:6}`); codes left empty are the verified coding, procedures included, or else the pre-authorisation's |
+| GET | `/claims?status&payerId&patientId` (paged) · `/claims/{id}` | `insurance.claims.manage` | → `ClaimListItem` / `ClaimDetail` (`verifiedCoding`: the coding medical records verified for the bill's admission, or for its visit on any other bill, as claim text; null until verified); a restricted patient the user may not open is named by initials with the UHID, as in the bills list |
+| POST | `/claims` | `insurance.claims.manage` | `CreateClaimRequest(billId, …)` → 201 (`{FAC}CL{YY}{SEQ:6}`); codes left empty are the verified coding, procedures included, or else the pre-authorisation's. A bill has one live claim: two desks raising one at once are taken one after the other (a per-bill advisory lock), and the second gets 409 `insurance.claim_exists`. The claim takes the bill's policy only when it is the bill's payer's, and the bill's pre-authorisation (with its TPA, codes and documents) only when it is that payer's and under the bill's policy: a stay's bill finalized before its pre-auth was matched to its payer may name the former insurer's, which the claim does not take |
 | PUT | `/claims/{id}/coding` | `insurance.claims.manage` | `UpdateClaimCodingRequest` (ICD / procedure codes as text) → 204 |
 | POST | `/claims/{id}/query` · `/answer` · `/approve` | `insurance.claims.manage` | `ClaimTextRequest`, `ApproveClaimRequest` → 204 |
 | POST | `/claims/{id}/settle` · `/reject` | `insurance.claims.manage` | `SettleClaimRequest` (tranche, deductions with reasons, UTR, the claim's `version`), `RejectClaimRequest(reason, version)` → 204 when the write-off is within `billing.claimWriteOff.approvalAbove`; otherwise **202** `ApprovalRequestDto` (`insurance.claim_writeoff`): the money received is posted at once, the deductions (or the rejection, a full disallowance) wait for [someone who approves insurance write-offs](#insurance-money-waits-for-a-second-person). 409 on a claim changed since it was read. `ClaimDetail` carries `writeOffAskedAt` and `writeOffApprovalAbove` |
 | GET | `/receivables/ageing?asOf` | `insurance.claims.manage` | → `ReceivablesAgeingReport` (0-30 / 31-60 / 61-90 / 90+ by payer) |
+
+**Raising and changing a claim need the patient's record open**, as viewing it does: POST `/claims` (the bill's
+patient), PUT `/claims/{id}/coding`, POST `/query`, `/answer`, `/approve`, `/settle` and `/reject` answer 403
+`patient.restricted` for a restricted record the user may not open, and each change made is recorded in the PHI
+access audit (`patient.accessed`, "Raised insurance claim …", "Recorded the payer's query on insurance claim …").
 
 **A payer's terms change only when two people agree.** A payer's category (whose default plan prices its patients
 while it has no plan of its own), its tariff plan, its default co-pay (the patient's share where the policy states
@@ -541,12 +580,15 @@ for the same terms (409).
 ### Insurance money waits for a second person
 
 MAKER-CHECKER.md slice 12. **A write-off** (`insurance.claim_writeoff`): what the insurer deducts in a settlement, or the
-unpaid claim when it rejects it, is never collected from the insurer. Above `billing.claimWriteOff.approvalAbove` (per
-facility, ₹0 by default, so every write-off) the desk asks and someone else who holds
+unpaid claim when it rejects it, is never collected from the insurer. When the claim's write-offs together go above
+`billing.claimWriteOff.approvalAbove` (per facility, ₹0 by default, so every write-off) — what this one writes off with
+what the claim wrote off before, so deductions split over tranches wait as the whole would — the desk asks and someone
+else who holds
 `insurance.claims.writeoff.approve` (the accountant, the hospital administrator) approves; the insurance desk may not
 approve. In a settlement the money received is posted at once (its payer receipt, its UTR) and only the deductions
 wait, the claim partly settled meanwhile; a rejection changes nothing until approved. The approver reads the claim and
-bill, what the insurer owes before and after, each deduction and its reason, and why it waits. It is made only over the
+bill, what the insurer owes before and after, each deduction and its reason, and why it waits (with what the claim wrote off before, when it
+did). It is made only over the
 claim as it was asked about: a payment, a query or anything else recorded meanwhile makes it stale, and the desk asks
 again. Audited `insurance.claim.written_off` at Warning with both names. **An amount the insurer approved on a
 pre-authorisation** (`insurance.preauth_amount`): the approval, an enhancement approved and the final approval set the
@@ -569,17 +611,19 @@ or a refused enhancement is recorded at once. Audited `insurance.preauth.approve
 | GET/PUT | `/tax-profiles/{practitionerId}` | `doctorfees.payouts.manage` | `SaveDoctorTaxProfileRequest {pan (null keeps, "" removes), nameAsPerPan, certificateNumber, certificateRate, certificateValidFrom, certificateValidTo, version}`: PAN encrypted, shown masked |
 | GET | `/tds/26q/{fy}/{quarter}` · `/file` | `doctorfees.payouts.manage` | Form 26Q check, then the FVU input file (422 `tds_return.problems` until every month with TDS has a 26Q challan) |
 | GET | `/tds/16a/{practitionerId}/{fy}/{quarter}` · `/pdf` | `doctorfees.payouts.manage` | The Form 16A statement to check the TRACES certificate against |
-| POST | `/payouts/{id}/approve` | `doctorfees.payouts.manage` | `PayoutVersionRequest` → 204 (not by its preparer) |
+| POST | `/payouts/{id}/approve` | `doctorfees.payouts.manage` | `PayoutVersionRequest` → 204 (not by its preparer); 422 `doctorfees.payout_other_year` when approved in another financial year than the one it was prepared in (its TDS was worked out with that year's rates and fees, and Form 26Q reports it on the day it is approved): discard it and prepare it again |
 | POST | `/payouts/{id}/pay` | `doctorfees.payouts.manage` | `PayPayoutRequest(reference)` → 204 |
 | DELETE | `/payouts/{id}?version` | `doctorfees.payouts.manage` | → 204 (draft only) |
-| GET | `/statements?practitionerId&from&to` | `doctorfees.payouts.manage` | → `DoctorStatement`: the doctor's fee lines earned in the period (by the IST day each was earned; a cancelled bill adds a negative line dated the day of the cancellation, which the doctor's next payout recovers if the fee was already in a payout), each with its bill, service, billed value, rule and share; the totals earned, reversed, in a payout, paid out and unpaid; and the payouts whose period overlaps it, each with gross, deductions, TDS and net. 400 when `to` is before `from` |
+| GET | `/statements?practitionerId&from&to` | `doctorfees.payouts.manage` | → `DoctorStatement`: the doctor's fee lines earned in the period (by the IST day each was earned; a credit note on the bill (a correction, the payer's credit, returns credited) takes the doctor's share of the lines it credits down pro rata with a negative line ("Credited: …") dated the day it was issued, and a cancelled bill adds one for what stands, dated the day of the cancellation; either is recovered by the doctor's next payout if the fee was already in a payout. A write-off is a bad debt: where fees are earned on the bill (the default trigger) it leaves the fee as it is; where they are earned on payment (`doctorfees.accrual.trigger` = `paid`), the money written off was never collected, so the bill settled by it accrues each line's share of what is left after the write-off, pro rata (₹1,000 written off of a ₹10,000 bill: the share of ₹9,000)), each with its bill, service, billed value, rule and share; the totals earned, reversed, in a payout, paid out and unpaid; and the payouts whose period overlaps it, each with gross, deductions, TDS and net. 400 when `to` is before `from` |
 
-##TDS on doctors' fees follows s.194J and s.206AA (`ProfessionalFeeTds`, rates by financial year): the fees credited to
+TDS on doctors' fees follows s.194J and s.206AA (`ProfessionalFeeTds`, rates by financial year): the fees credited to
 the doctor in the year by the facility are compared with the threshold (₹30,000 to FY 2024-25, ₹50,000 from FY 2025-26);
 the payout that crosses it is taxed on all of the year's untaxed fees (`TdsBasis` records the amount taxed), and
 `TdsRemark` carries the return's reason code (`C` without a PAN, `A` under a certificate). The deductor's TAN and the
 challans are HR's statutory details; Form 16A itself comes from TRACES. See
-[statutory-returns.md](statutory-returns.md#tds-on-doctors-fees-s194j).
+[statutory-returns.md](statutory-returns.md#tds-on-doctors-fees-s194j). The fees credited in a year are the payouts
+approved in it (a payout waiting for approval counts in the year it was prepared, which is the year it must be approved
+in).
 
 ## A sharing rule's terms are approved by a second person
 A sharing rule decides what a doctor earns of each bill line (DFA-01), and so what the hospital pays out. Its terms
@@ -759,12 +803,20 @@ both names.
   `DiscountApproval` for another approver (`billing.discount_self_approval`), who is recorded on the bill
   (`DiscountApprovedBy`, `ApprovedDiscountAmount`). Finalisation still checks the finaliser's own limit, so a discount
   within a cashier's limit and not approved by anyone is refused at finalisation by a colleague with a lower limit, who
-  asks for approval. Free treatment by law is unaffected.
+  asks for approval. Free treatment by law is unaffected. The approval is of the bill as it was asked about: approving a
+  request whose draft changed since (a service added, removed or repriced, its package cover changed, so the discount
+  base or what the discount comes to differs) withdraws it with 422 `billing.discount_bill_changed`, saying what it
+  would come to now; ask again. An approval recorded on the bill lapses when the draft changes after it (a service added
+  or removed, the payer terms, the package, a service's package cover or the free-treatment reason changed):
+  `ApprovedDiscountAmount` goes back to 0 and finalising asks for approval again (`billing.discount_needs_approval`).
 * **Discount limits** (`billing.discount_limit`). Raising a user's limit (a higher percentage, a rupee cap raised or
   taken away, or their limit removed so a higher default applies) is asked for by a holder of `billing.discounts.approve`
   and approved by another, never the user whose limit it is (`billing.discount_limit_own`, which also refuses asking to
   raise one's own). The approver reads "the default (0%) → 20%". Lowering is saved at once. Audited
-  `billing.discount_limit.raised`.
+  `billing.discount_limit.raised`. A user without a limit of their own may work at any facility, so their default is
+  weighed against every facility's `billing.discount.defaultMaxPercent` (each facility's own, else the hospital-wide
+  one), not the approver's: setting a limit is a raise when it is above the lowest of them, and removing one is a raise
+  when the highest gives more (the approver reads "10% → the default (20%)").
 * **Charges cancelled at the desk** (`billing.charge_cancel`). An OT (surgery), procedure, implant (`OT-IMPLANT`,
   `PHARM-IMPL`, or any charge with device details) or bed-day charge always waits; any other waits when its net amount is
   above `billing.chargeCancel.approvalAbove` (₹1,000). A credit (a return) cancelled never waits. Someone else who holds
@@ -815,7 +867,9 @@ services: a company's open credit, an insurer's PPN rates) only when a second pe
   health check-up opens its visit from the company's batch (with the company's order number), not at the desk.
 * Moving a visit or a stay to another kind of payer (cash converted to cashless included) also waits for someone who
   approves discounts (`billing.visit_payer`, `billing.ip_plan`), who reads what the services come to; for a third party,
-  approving checks its standing again.
+  approving checks its standing again. A visit's payer changes only while it has no bill but a cancelled one, its money
+  refunded or not (a `Refunded` bill bills nothing any more): a draft is discarded first (422 `billing.draft_bill_exists`),
+  and a final bill is cancelled first (422 `billing.visit_bill_final`).
 
 ## PM-JAY procedures (HBP)
 AB PM-JAY pays fixed rates for the procedures of its Health Benefit Package master (HBP), which the National Health
@@ -1006,6 +1060,10 @@ the stay moved onto since, say) while that credit stands. A return still on a dr
 a payer whose claim was rejected with nothing recorded against the bill, is cancelled as before. `BillCancellationTests` (in `tests/HyFib.HealthCare360.IntegrationTests`) proves these
 rules end to end.
 
+A bill of a month whose GSTR-1 is filed cannot be cancelled (422 `billing.bill_in_filed_return`): it is corrected with a
+credit note. Bills cancelled after the filing before that refusal (old data) are listed in the GSTR-1 of the month they
+were cancelled in ([GST returns](#gst-returns)).
+
 ## Credit notes are GST credit notes
 A credit note corrects what a bill charged (a wrong rate, a service not given) and, under CGST Act 2017 s.34, lowers
 the taxable value and the GST of the supply with it. A write-off of a due that cannot be recovered is not one: GST was
@@ -1040,6 +1098,9 @@ due on the supply whether or not it was paid, and a write-off reduces no tax.
   line; and its IRN and signed QR code once the portal registered it. A write-off prints as a write-off note, which says
   it is not a GST credit note. On the bill page each note has Print and PDF buttons, and its GST.
 * **Notes issued before** services were named keep no lines and took back no GST; they print and post as they did.
+
+A write-off is no GST credit note (it takes no GST off): it is numbered in its own series, so the credit notes' series
+that GSTR-1 table 13 reports has no numbers taken by write-offs.
 
 ### Payer credit notes
 When a payer (insurer, TPA or corporate) settles less than its share, the settlement records the deduction and the
@@ -1181,9 +1242,12 @@ cancelled or discarded. A return goes where the unit it returns is billed, as th
   (`ReturnCredits.DiscountGivenBack`, `BillTotalsCalculator`): the returned units' share of the sale line's staff line
   discount, and their share of that bill's bill discount, worked out on the value left after that line discount, in
   proportion to what the bill shared its discount out on (its lines that allow a discount, but for a return on it that
-  gave back its own sale's). It is credited at the tariff concession and the GST rate its charge had, not at the plan the
-  stay is on now or the rate the service carries now: it gives back the GST paid, and a return after the bill is credited
-  against its sale's line (a return is credited against lines at its own rate).
+  gave back its own sale's). It is credited at the unit price, the tariff concession and the GST rate its charge had, not
+  at the plan the stay is on now or the rate the service carries now: it gives back what was charged and the GST paid, and
+  a return after the bill is credited against its sale's line (a return is credited against lines at its own rate). A
+  return that names its charge and sends no price of its own (Inpatient's credit of a day already on a finalized bill) is
+  priced at that charge's unit price, so a stay moved from self-pay to a TPA since is credited what the day was charged,
+  not the TPA's price for it (`StayChargeTests`); a price the module sends (the IP pharmacy's) is taken as it is.
   A ₹3,000 injection with ₹100 off its line, paid ₹2,900, is refunded ₹2,900; with 10% off the bill as well, paid ₹2,610
   (₹2,900 less ₹290), it is refunded ₹2,610. Both discounts are shared out over the bill's returns in turn, by service
   date (`ReturnCredits.DiscountsReturned`): each return takes the discount on all that came back with it, rounded, less
@@ -1318,6 +1382,13 @@ is not set, nothing is listed and nothing can be recorded.
   e-invoicing applied has no IRN, and its credit note goes without one. The signed QR code recorded for a credit note
   must say `CRN`, and the invoice's IRN is not cancelled while a credit note with an IRN names it (422
   `einvoice.credited`); the register row of a credit note names its invoice.
+
+A bill cancelled and then refunded in full (`Refunded`) is as cancelled as one that had nothing to refund: the register
+shows it `NotNeeded`, or its IRN to cancel. A bill with returns on it (ward stock sent back: lines with negative
+quantities) is reported with each return netted into the line that charged it (the charge it names, else a line of the
+same service at the same price, SAC and rate), a line that came back whole left out; the lines still add up to the
+bill. A return of the charge it names at another price, a return no line of the bill charged, more coming back than was
+charged, or a line whose whole quantity came back with an amount still charged is a problem the portal would refuse.
 
 ### The portal connection
 A facility can be connected to the IRP (Administration → Integrations → *E-invoice portal (IRP)*, `integrations.irp`
@@ -1495,6 +1566,14 @@ in the finalise response and every time the bill is opened), and the GSTR-1 of t
 under **Late paper entries: amend in this return** (`Gstr1Return.lateEntries`, also a line in its problems). HC360 does
 not build the amendment tables (B2BA, B2CSA); the accountant reports the bill there on the portal.
 
+**Bills cancelled after filing.** The GSTR-1 of a month lists as problems the bills cancelled in it (or cancelled and
+refunded) after their own month's GSTR-1 was recorded as filed (the filing's instant, as for paper bills entered late):
+"… was cancelled on …, after GSTR-1 for … was filed (ARN …) with it as issued." and then how to report it: a B2B
+invoice (the payer has a GSTIN) as a B2BA amendment with its value nil, a B2C one in B2CSA, each with its taxable value
+and GST by rate; a bill with no GST was an exempt supply (table 8), which has no amendment, so its value is taken off
+this return's exempt supplies. A paper bill entered after that filing was never in it and is not listed. The amendment
+itself is not built into the JSON. These are old bills: new cancellations of a bill in a filed return are refused.
+
 ## Contracts for other modules
 
 ### `IChargePoster` (implemented by `ChargeService`)
@@ -1562,7 +1641,11 @@ Source keys in use: `inpatient.bed` / `inpatient.nursing` (`{admissionId}:{yyyy-
   day it was used. Quality fills in the device of an MvPI report from them (`quality.md`).
 * `GetDischargeClearanceAsync(admissionId)` → cleared when every IP charge is on a finalized bill, the final bill exists
   and the patient's share is paid, or management approved discharge with dues (for the discharge under way and the dues
-  it was given for: a revoked discharge withdraws the approval, and so do charges that leave the stay owing more).
+  it was given for: a revoked discharge withdraws the approval, and so do charges that leave the stay owing more; dues
+  grown past it otherwise, a payment reversed or a part-paid bill cancelled, are not covered either).
+* `GetBillStandingAsync(patientId)` → what the patient owes, as the clearance counts it, and whether management approved
+  it: while the patient is admitted, a stay's dues count as approved only while its approval to discharge with dues covers
+  them (no more than the dues it was given for); once the patient has left, the approval has served its purpose.
 
 ### `IPayerDirectory` (implemented by `PayerDirectory`)
 * `GetCoverageAsync(patientId, payerId)` → `PayerCoverageSummary {payerName, policyNumber, validUntil}`, for the patient
@@ -1610,9 +1693,11 @@ Raised:
   again.
 * `BillPaymentReversed` (Billing-internal) — a bill paid in full owes again; under the "paid" trigger its doctors'
   fees are reversed, and accrue again when it is paid.
-* `BillPaid` (Billing-internal) — accrual under the "paid" trigger whichever
-  payment settled the bill (counter, POS, gateway or an advance adjustment) or when the payer covers it all; a credit
-  note or write-off clearing the due is not a payment.
+* `BillPaid` (Billing-internal) — the patient's share of a bill is settled in full, whatever settled it: a payment by
+  any route, an IP or patient advance adjusted, the payer's cover of a bill born settled, or a credit note or write-off
+  clearing the due. Raised on each move to Paid (after `BillFinalized` for a bill born settled), so a bill that owes
+  again and is settled again raises it again. With the "paid" trigger it accrues doctors' fees on what is left of each
+  line after credit notes, returns and write-offs (money written off was never collected).
 
 Handled (all inside the raising transaction; handlers stage changes and never save):
 
@@ -1720,6 +1805,12 @@ only the one that clashed is merely refreshed.
 An exception a person resolved stays resolved; one HC360 cleared opens again if the cause comes back. Accountants
 can record the receipt, try again or resolve it with a note (see the endpoints above); every action that records
 money or closes an exception is audited. The list never shows patients' names, only document numbers and gateway ids.
+
+**A wallet payment kept as an advance.** A payment the gateway says was made from a wallet is cash under the Income-tax
+Act: keeping it as an advance checks s.269ST as at its capture (the bill or admission it was for, the patient's day, the
+payment itself) and refuses with 422 `payments.cash_limit`, saying to refund it from the gateway's dashboard and
+resolve the exception with a note. A wallet payment kept is marked as one on its receipt, so it counts in the
+patient's cash after it.
 
 **Closing the gaps.** `GatewayReconciliationJob` runs where `PlatformOptions.RunsJobs` is set, every 5 minutes:
 - payment links and portal checkouts still waiting (or paid but not recorded) are asked about again: every run for
@@ -1941,6 +2032,11 @@ has open (its version).
 
 Cases are listed under **Chargebacks** on the card and UPI settlements screen (terminal payments) and on the
 reconciliation screen (the gateway's).
+
+A case takes its number in the transaction that saves it, however it is opened: the bank's notice, the gateway's
+dispute webhook or hourly read, a gateway settlement's adjustment (each try at raising a settlement's exceptions is a
+transaction of its own) and a card or UPI settlement report (the import and a rematch save in one). A case that cannot
+be saved gives its number back, so the register has no gap.
 
 ## The Tally day book
 
@@ -2227,6 +2323,7 @@ estimate) or a cancelled bill gives no document and is never sent.
 | `billing.receipt` | `{FAC}RC{YY}{SEQ:7}` | yearly |
 | `billing.refund` | `{FAC}RF{YY}{SEQ:6}` | yearly |
 | `billing.creditnote` | `{FAC}CN{YY}{SEQ:6}` | yearly |
+| `billing.writeoff` | `{FAC}WO{YY}{SEQ:6}` | yearly |
 | `billing.debitnote` | `{FAC}DB{YY}{SEQ:6}` | yearly |
 | `billing.receiptreversal` | `{FAC}RR{YY}{SEQ:6}` | yearly |
 | `billing.refundreversal` | `{FAC}RX{YY}{SEQ:6}` | yearly |
