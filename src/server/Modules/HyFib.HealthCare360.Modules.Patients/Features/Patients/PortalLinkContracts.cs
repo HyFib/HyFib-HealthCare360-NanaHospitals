@@ -27,7 +27,7 @@ public sealed record PortalLinkDto(
     DateTimeOffset? RevokedAt,
     string? RevokedReason);
 
-/// <summary>Why no link can be sent now, by its code (<c>portal.link_sensitive</c>) and in words.</summary>
+/// <summary>Why no link can be sent now, by its code (<c>portal.link_desk_only</c>, <c>portal.link_no_mobile</c>…) and in words.</summary>
 public sealed record PortalLinkRefusal(string Code, string Message);
 
 /// <summary>

@@ -127,12 +127,22 @@ public sealed class AppointmentPaymentService(
             return Error.Rule("payment.unavailable", "Online payment is not available right now. Please pay at the hospital.");
         }
 
+        // An order the booking had before its current one: one it replaced, or one a booking moved here carried (FO-6).
+        ReplacedPaymentOrder? replaced = null;
         if (!string.Equals(appointment.GatewayOrderId, orderId, StringComparison.Ordinal))
         {
-            return Error.Rule("payment.order_mismatch", "This payment does not belong to this appointment.");
+            replaced = OpenReplacedOrders(appointment).FirstOrDefault(o => string.Equals(o.OrderId, orderId, StringComparison.Ordinal));
+            if (replaced is null)
+            {
+                return Error.Rule("payment.order_mismatch", "This payment does not belong to this appointment.");
+            }
         }
 
-        if (!Gateway.VerifySignature($"{orderId}|{paymentId}", signature, appointment.PaymentProvider, appointment.FacilityId))
+        // A carried order was made at the facility of the booking that moved, perhaps another branch with its own gateway
+        // account: it is checked with that account.
+        var provider = replaced?.Provider ?? appointment.PaymentProvider;
+        var facilityId = replaced?.FacilityId ?? appointment.FacilityId;
+        if (!Gateway.VerifySignature($"{orderId}|{paymentId}", signature, provider, facilityId))
         {
             logger.LogWarning("Rejected payment confirmation with an invalid signature for appointment {AppointmentId}", appointment.Id);
             return Error.Forbidden("payment.invalid_signature", "The payment could not be verified. If money was deducted, it will be refunded automatically.");
@@ -142,7 +152,7 @@ public sealed class AppointmentPaymentService(
         var paidAt = time.GetUtcNow();
         try
         {
-            var status = await Gateway.GetStatusAsync(orderId, appointment.PaymentProvider, appointment.FacilityId, ct);
+            var status = await Gateway.GetStatusAsync(orderId, provider, facilityId, ct);
             if (status.Status is not (GatewayPaymentStatus.Captured or GatewayPaymentStatus.Pending))
             {
                 return Error.Rule("payment.not_captured", "The payment has not been completed. Please try again or pay at the hospital.");
@@ -157,7 +167,95 @@ public sealed class AppointmentPaymentService(
             logger.LogInformation(ex, "Could not fetch gateway status for order {OrderId}; relying on the verified signature", orderId);
         }
 
+        if (replaced is not null)
+        {
+            var taken = appointment.TakeReplacedOrderPayment(replaced, paymentId, amount, paidAt, time.GetUtcNow());
+            return taken.IsFailure ? taken.Error! : Result.Success();
+        }
+
         return appointment.MarkPaidOnline(orderId, paymentId, amount, paidAt);
+    }
+
+    /// <summary>
+    /// The booking a payment for <paramref name="appointment"/> goes to now: the booking itself, or, once it was moved
+    /// (rescheduled), the booking it was moved to, following each move. A booking moved before its payment went through
+    /// hands its open orders on with it (FO-6), so the patient who pays the checkout they had open, or comes back to check
+    /// it, pays the booking they have: the portal answers for that booking, never "not this appointment's payment". The
+    /// booking's earlier orders no payment was found on are loaded with it (<see cref="Appointment.ReplacedOrders"/>), for
+    /// <see cref="ConfirmAsync"/> and <see cref="VerifyWithGatewayAsync"/> to find a payment on.
+    /// </summary>
+    public async Task<Appointment> CarrierAsync(Appointment appointment, CancellationToken ct)
+    {
+        var current = appointment;
+        for (var moves = 0; moves < MaxMoves && current.Status == AppointmentStatus.Rescheduled && current.RescheduledToId is { } next; moves++)
+        {
+            var replacement = await db.Set<Appointment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .FirstOrDefaultAsync(a => a.Id == next && a.PatientId == appointment.PatientId, ct);
+            if (replacement is null)
+            {
+                break;
+            }
+
+            current = replacement;
+        }
+
+        await db.Set<ReplacedPaymentOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(o => o.AppointmentId == current.Id && o.GatewayPaymentId == null)
+            .LoadAsync(ct);
+        return current;
+    }
+
+    /// <summary>How many moves <see cref="CarrierAsync"/> follows, against a chain that never ends.</summary>
+    private const int MaxMoves = 20;
+
+    /// <summary>The booking's orders from before its current one that no payment was found on, as loaded (<see cref="CarrierAsync"/>).</summary>
+    private static List<ReplacedPaymentOrder> OpenReplacedOrders(Appointment appointment) =>
+        [.. appointment.ReplacedOrders.Where(o => o.GatewayPaymentId is null)];
+
+    /// <summary>
+    /// Whether money was taken on one of the booking's earlier orders (<see cref="OpenReplacedOrders"/>), recording it
+    /// as the booking's payment if so (<see cref="Appointment.TakeReplacedOrderPayment"/>). Null when none was paid, or the
+    /// gateway could not say.
+    /// </summary>
+    private async Task<Result?> PaidOnEarlierOrderAsync(Appointment appointment, CancellationToken ct)
+    {
+        if (Gateway is null)
+        {
+            return null;
+        }
+
+        foreach (var order in OpenReplacedOrders(appointment))
+        {
+            PaymentStatusResult status;
+            try
+            {
+                status = await Gateway.GetStatusAsync(order.OrderId, order.Provider ?? appointment.PaymentProvider, order.FacilityId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Could not read the status of earlier gateway order {OrderId} of appointment {AppointmentId}", order.OrderId, appointment.Id);
+                continue;
+            }
+
+            if (status is not { Status: GatewayPaymentStatus.Captured, PaymentId: { } paymentId })
+            {
+                continue;
+            }
+
+            var now = time.GetUtcNow();
+            var taken = appointment.TakeReplacedOrderPayment(order, paymentId, status.AmountPaid ?? appointment.FeeAmount, PaidAt(status, now), now);
+            if (taken.IsFailure)
+            {
+                return taken.Error!;
+            }
+
+            if (appointment.PaymentStatus == AppointmentPaymentStatus.PaidOnline)
+            {
+                return Result.Success();
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -179,7 +277,9 @@ public sealed class AppointmentPaymentService(
 
         if (appointment.GatewayOrderId is not { } orderId)
         {
-            return Error.Rule("payment.not_started", "No online payment was started for this appointment.");
+            // A booking moved here before its payment went through has no order of its own yet, but the ones it carried.
+            return await PaidOnEarlierOrderAsync(appointment, ct)
+                   ?? Error.Rule("payment.not_started", "No online payment was started for this appointment.");
         }
 
         PaymentStatusResult status;
@@ -193,9 +293,14 @@ public sealed class AppointmentPaymentService(
             return Error.Rule("payment.gateway_unavailable", "The payment gateway could not be reached. Try again shortly.");
         }
 
-        return status is { Status: GatewayPaymentStatus.Captured, PaymentId: { } paymentId }
-            ? appointment.MarkPaidOnline(orderId, paymentId, status.AmountPaid ?? appointment.FeeAmount, PaidAt(status, time.GetUtcNow()))
-            : Error.Rule("payment.not_captured", "The payment has not been completed. Please try again or pay at the hospital.");
+        if (status is { Status: GatewayPaymentStatus.Captured, PaymentId: { } paymentId })
+        {
+            return appointment.MarkPaidOnline(orderId, paymentId, status.AmountPaid ?? appointment.FeeAmount, PaidAt(status, time.GetUtcNow()));
+        }
+
+        // Not on its current order: perhaps on one it had before (a checkout left open, or carried from a moved booking).
+        return await PaidOnEarlierOrderAsync(appointment, ct)
+               ?? Error.Rule("payment.not_captured", "The payment has not been completed. Please try again or pay at the hospital.");
     }
 
     /// <summary>
@@ -218,7 +323,7 @@ public sealed class AppointmentPaymentService(
         PaymentStatusResult status;
         try
         {
-            status = await Gateway.GetStatusAsync(order.OrderId, order.Provider ?? appointment.PaymentProvider, appointment.FacilityId, ct);
+            status = await Gateway.GetStatusAsync(order.OrderId, order.Provider ?? appointment.PaymentProvider, order.FacilityId, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

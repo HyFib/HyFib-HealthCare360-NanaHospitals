@@ -40,6 +40,10 @@ internal sealed class PatientsSeeder(IOptions<PlatformOptions> options, INumberS
 
         var today = time.Today();
         var now = time.GetUtcNow();
+
+        // The UHIDs, visit numbers and tokens are taken in the transaction that saves what uses them, as everywhere else:
+        // a failed save gives them back rather than leaving a gap in the registers.
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         var patients = new List<Patient>();
         foreach (var d in Demo)
         {
@@ -66,6 +70,11 @@ internal sealed class PatientsSeeder(IOptions<PlatformOptions> options, INumberS
         var doctor = await db.Set<Practitioner>().Where(p => p.DepartmentId == (department == null ? null : department.Id)).FirstOrDefaultAsync(cancellationToken);
         if (department is null)
         {
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             return;
         }
 
@@ -104,5 +113,9 @@ internal sealed class PatientsSeeder(IOptions<PlatformOptions> options, INumberS
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 }

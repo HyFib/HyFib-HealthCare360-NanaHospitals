@@ -13,8 +13,10 @@ namespace HyFib.HealthCare360.Modules.Patients.Services;
 /// given a disconnected number to someone new. So a record on the number is shown once its number is verified
 /// (<see cref="Patient.IsPhoneVerified"/>: a code at the desk, a number change with a code, or the portal itself). Until then
 /// it waits for the account to give the patient's date of birth or UHID (<see cref="UnconfirmedPatientIdsAsync"/>,
-/// <see cref="PortalRecordConfirmationService"/>), which verifies it. Family links are made with a code sent to the
-/// patient's own number and are shown as before.
+/// <see cref="PortalRecordConfirmationService"/>), which verifies it. A family link shows the patient's records once it is in
+/// force (<see cref="PortalFamilyLink.InForce"/>): made with a code sent to the patient's own number, and the family
+/// member's number proved theirs (at the desk by a code sent to it, in the portal by signing in with it). A link whose
+/// number was never proved shows nothing, and reaches nobody.
 /// </para>
 /// </summary>
 public sealed class PortalPatientScope(HospitalDbContext db, ICurrentUser currentUser)
@@ -63,9 +65,16 @@ public sealed class PortalPatientScope(HospitalDbContext db, ICurrentUser curren
     /// </summary>
     internal static IQueryable<Patient> ReachedBy(HospitalDbContext db, string phone)
     {
-        var linked = db.Set<PortalFamilyLink>().Where(l => l.AccountPhone == phone && l.RevokedAt == null).Select(l => l.PatientId);
+        var linked = LinkedBy(db, phone);
         return db.Set<Patient>().Where(p => (p.Phone == phone || linked.Contains(p.Id)) && p.IsActive && p.MergedIntoPatientId == null);
     }
+
+    /// <summary>
+    /// The patients the family links in force give the account of <paramref name="phone"/> (<see cref="PortalFamilyLink.InForce"/>):
+    /// a link whose family member's number was never proved gives it none.
+    /// </summary>
+    internal static IQueryable<Guid> LinkedBy(HospitalDbContext db, string phone) =>
+        db.Set<PortalFamilyLink>().Where(l => l.AccountPhone == phone).Where(PortalFamilyLink.InForce).Select(l => l.PatientId);
 
     /// <summary>
     /// The patients registered with the account's own number whose number is verified, without those it sees through a
@@ -106,7 +115,7 @@ public sealed class PortalPatientScope(HospitalDbContext db, ICurrentUser curren
         }
 
         // Verified as Patient.IsPhoneVerified says: the record's number was verified, and is still the number verified.
-        var linked = db.Set<PortalFamilyLink>().Where(l => l.AccountPhone == phone && l.RevokedAt == null).Select(l => l.PatientId);
+        var linked = LinkedBy(db, phone);
         return _reached = await ReachedBy(db, phone)
             .OrderBy(p => p.Phone == phone ? 0 : 1)
             .ThenBy(p => p.RegisteredAt)
@@ -116,9 +125,10 @@ public sealed class PortalPatientScope(HospitalDbContext db, ICurrentUser curren
     }
 
     /// <summary>
-    /// The records shown to the account: one on its own number once that number is verified, one a family link gives it as
-    /// before; and of those, a record in a protected category only on the patient's own number while no other patient has
-    /// it. The number counts as shared whether or not the other records on it are verified: any of them may be the phone's.
+    /// The records shown to the account: one on its own number once that number is verified, one a family link in force
+    /// gives it (<see cref="Reached.Linked"/>: the family member's number proved, <see cref="PortalFamilyLink.InForce"/>);
+    /// and of those, a record in a protected category only on the patient's own number while no other patient has it. The
+    /// number counts as shared whether or not the other records on it are verified: any of them may be the phone's.
     /// </summary>
     internal static List<Guid> Shown(IReadOnlyList<Reached> reached)
     {
@@ -138,7 +148,10 @@ public sealed class PortalPatientScope(HospitalDbContext db, ICurrentUser curren
     }
 
     /// <param name="OwnNumber">Registered with the account's number.</param>
-    /// <param name="Linked">A family link in force gives the account the record.</param>
+    /// <param name="Linked">
+    /// A family link in force gives the account the record (<see cref="PortalFamilyLink.InForce"/>): one whose family member's
+    /// number was never proved does not count.
+    /// </param>
     /// <param name="Verified">The record's number is verified (<see cref="Patient.IsPhoneVerified"/>).</param>
     internal sealed record Reached(Guid Id, bool OwnNumber, bool Linked, bool Verified, SensitiveCategory Categories);
 

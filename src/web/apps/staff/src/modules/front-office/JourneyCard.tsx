@@ -80,7 +80,7 @@ function JourneyCard({ patientId }: { patientId: string }) {
           {data.surgeriesWithheld && (
             <MessageBar intent="info">
               <MessageBarBody>
-                Operations are not shown: the record is confidential, and you do not hold its category.
+                Operations are not shown: this record is restricted, and only staff allowed to open it can see them.
               </MessageBarBody>
             </MessageBar>
           )}

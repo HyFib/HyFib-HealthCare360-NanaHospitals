@@ -413,7 +413,7 @@ public sealed class PatientRecordApprovals(
             return DeathCertified(serial);
         }
 
-        (p.IsDeceased, p.DeceasedAt) = (asked.Deceased, asked.Deceased ? asked.DeceasedAt : null);
+        p.SetDeceased(asked.Deceased, asked.DeceasedAt);
         var words = $"{Deceased(asked.WasDeceased, asked.WasDeceasedAt)} → {Deceased(p.IsDeceased, p.DeceasedAt)}";
         Audited(request, p, asked.Deceased ? "patient.deceased" : "patient.deceased_cleared", $"Deceased status of {p.Uhid}: {words}",
             new { deceased = p.IsDeceased, deceasedAt = p.DeceasedAt, wasDeceased = asked.WasDeceased, wasDeceasedAt = asked.WasDeceasedAt });

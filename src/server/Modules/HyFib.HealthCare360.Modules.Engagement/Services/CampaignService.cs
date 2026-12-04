@@ -278,6 +278,52 @@ public sealed class CampaignService(HospitalDbContext db, ICurrentUser currentUs
             rows.Count(r => r.OptedOutAt is not null));
     }
 
+    /// <summary>What a campaign message's log says when it could not go before the window closed (FO-8).</summary>
+    public const string ExpiredError =
+        "Not sent: it could not go before the promotional window closed at 21:00, and campaign messages are not sent at night (TRAI).";
+
+    /// <summary>How long after the window closes a message still queued is taken as expired: one being sent then has had its say.</summary>
+    internal static readonly TimeSpan ExpiryGrace = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Whether a campaign message queued at <paramref name="queuedAt"/> can no longer go at <paramref name="now"/>: it lived
+    /// until the window closed that day (<see cref="CampaignSendWindow.TimeLeft"/>), and the outbox dropped it then.
+    /// </summary>
+    internal static bool HasExpired(DateTimeOffset queuedAt, DateTimeOffset now) =>
+        EngagementClock.StartOfDayUtc(EngagementClock.LocalDate(queuedAt)) + CampaignSendWindow.Closes.ToTimeSpan() + ExpiryGrace <= now;
+
+    /// <summary>
+    /// Marks the logs of campaign messages the outbox dropped at the window's close (FO-8) as not sent, with
+    /// <see cref="ExpiredError"/>: left Queued, the campaign's delivery report counted them as still to go, for ever. Up to
+    /// 500 at a time, oldest first; returns how many. The caller's scope saves nothing else.
+    /// </summary>
+    internal async Task<int> ExpireUnsentAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var queuedBefore = now - ExpiryGrace;
+        var rows = await (
+                from r in db.Set<CampaignRecipient>()
+                join l in db.Set<NotificationLog>().IgnoreQueryFilters() on r.NotificationLogId equals l.Id
+                where l.Status == NotificationStatus.Queued && r.CreatedAt < queuedBefore
+                orderby r.CreatedAt
+                select new { Log = l, r.CreatedAt })
+            .Take(500)
+            .ToListAsync(ct);
+        var expired = 0;
+        foreach (var row in rows.Where(r => HasExpired(r.CreatedAt, now)))
+        {
+            row.Log.Status = NotificationStatus.Suppressed;
+            row.Log.Error = ExpiredError;
+            expired++;
+        }
+
+        if (expired > 0)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
+        return expired;
+    }
+
     /// <summary>
     /// Queues the next batch of messages for a sending campaign. Consent is re-evaluated now (not at scheduling), each
     /// patient gets a personal opt-out link, and each message is linked to its notification log for delivery tracking.
@@ -295,6 +341,9 @@ public sealed class CampaignService(HospitalDbContext db, ICurrentUser currentUs
 
         var now = time.GetUtcNow();
         var channel = campaign.Channel == CampaignChannel.WhatsApp ? NotificationChannel.WhatsApp : NotificationChannel.Sms;
+
+        // Not after the window closes today (TRAI): a message the outbox has not sent by then is dropped, not sent at night.
+        var notAfter = CampaignSendWindow.TimeLeft(EngagementClock.ToLocal(now));
         foreach (var patient in batch)
         {
             var token = OpaqueToken.New();
@@ -303,7 +352,7 @@ public sealed class CampaignService(HospitalDbContext db, ICurrentUser currentUs
                 new NotificationRecipient(patient.Phone, null, patient.Id, patient.FullName, LanguageCode(patient.PreferredLanguage)),
                 new Dictionary<string, string> { ["message"] = campaign.Message, ["optout"] = PublicLinks.OptOut(baseUrl, token) },
                 [channel],
-                TimeSpan.FromDays(2),
+                notAfter,
                 campaign.FacilityId);
 
             db.Add(new CampaignRecipient

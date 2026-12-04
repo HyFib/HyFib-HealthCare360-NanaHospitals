@@ -27,6 +27,7 @@ export const dpdpMessages = defineMessages({
     'myPrivacy.consents.inForce': 'In force',
     'myPrivacy.consents.withdrawn': 'Withdrawn on {date}',
     'myPrivacy.consents.expired': 'Ended on {date}',
+    'myPrivacy.consents.startsOn': 'From {date}',
     'myPrivacy.consents.withdraw': 'Withdraw this consent',
     'myPrivacy.consents.withdraw.title': 'Withdraw your consent for {purpose}?',
     'myPrivacy.consents.withdraw.body':
@@ -62,6 +63,7 @@ export const dpdpMessages = defineMessages({
     'myPrivacy.consents.inForce': 'लागू है',
     'myPrivacy.consents.withdrawn': '{date} को वापस ली गई',
     'myPrivacy.consents.expired': '{date} को समाप्त',
+    'myPrivacy.consents.startsOn': '{date} से लागू',
     'myPrivacy.consents.withdraw': 'यह सहमति वापस लें',
     'myPrivacy.consents.withdraw.title': '{purpose} के लिए अपनी सहमति वापस लें?',
     'myPrivacy.consents.withdraw.body':
@@ -97,6 +99,7 @@ export const dpdpMessages = defineMessages({
     'myPrivacy.consents.inForce': 'நடைமுறையில் உள்ளது',
     'myPrivacy.consents.withdrawn': '{date} அன்று திரும்பப் பெறப்பட்டது',
     'myPrivacy.consents.expired': '{date} அன்று முடிந்தது',
+    'myPrivacy.consents.startsOn': '{date} முதல் நடைமுறையில்',
     'myPrivacy.consents.withdraw': 'இந்த ஒப்புதலைத் திரும்பப் பெறுக',
     'myPrivacy.consents.withdraw.title': '{purpose} க்கான உங்கள் ஒப்புதலைத் திரும்பப் பெறவா?',
     'myPrivacy.consents.withdraw.body':

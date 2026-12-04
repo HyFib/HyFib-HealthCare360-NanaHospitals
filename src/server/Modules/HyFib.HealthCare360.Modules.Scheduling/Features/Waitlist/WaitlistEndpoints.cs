@@ -20,12 +20,17 @@ internal static class WaitlistEndpoints
         group.MapPost("/{id:guid}/book", Book).RequirePermission(SchedulingPermissions.AppointmentsBook).WithValidation<BookFromWaitlistRequest>();
     }
 
+    /// <summary>
+    /// The waiting patients. A patient whose chart the user may not open is shown as the appointment list shows them
+    /// (<see cref="AppointmentPrivacy"/>): a restricted record by initials, and no notes.
+    /// </summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query,
         Guid? practitionerId,
         Guid? departmentId,
         WaitlistStatus? status,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         CancellationToken ct)
     {
         var page = query.ToRequest();
@@ -45,10 +50,20 @@ internal static class WaitlistEndpoints
         }
 
         var result = await Project(db, entries).ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result.Map(w => w with { PhoneMasked = Phone.Mask(w.PhoneMasked) }));
+        var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(w => w.PatientId).Distinct()], ct);
+        return TypedResults.Ok(result.Map(w =>
+        {
+            var entry = w with { PhoneMasked = Phone.Mask(w.PhoneMasked) };
+            return withheld.TryGetValue(w.PatientId, out var why) ? AppointmentPrivacy.Mask(entry, why) : entry;
+        }));
     }
 
-    private static async Task<IResult> Add(AddToWaitlistRequest request, WaitlistService waitlist, HospitalDbContext db, CancellationToken ct)
+    /// <summary>
+    /// Adds any patient, a restricted one too: the request comes back as the list shows it (<see cref="AppointmentPrivacy"/>),
+    /// a restricted patient the user may not open by initials and without the request's notes.
+    /// </summary>
+    private static async Task<IResult> Add(
+        AddToWaitlistRequest request, WaitlistService waitlist, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
         var result = await waitlist.AddAsync(
             new WaitlistCommand(
@@ -61,7 +76,10 @@ internal static class WaitlistEndpoints
         }
 
         var dto = await Project(db, db.Set<WaitlistEntry>().AsNoTracking().Where(w => w.Id == result.Value.Id)).FirstAsync(ct);
-        return TypedResults.Created($"/api/v1/scheduling/waitlist/{dto.Id}", dto with { PhoneMasked = Phone.Mask(dto.PhoneMasked) });
+        dto = dto with { PhoneMasked = Phone.Mask(dto.PhoneMasked) };
+        var withheld = await guard.WithheldChartsAsync([dto.PatientId], ct);
+        return TypedResults.Created(
+            $"/api/v1/scheduling/waitlist/{dto.Id}", withheld.TryGetValue(dto.PatientId, out var why) ? AppointmentPrivacy.Mask(dto, why) : dto);
     }
 
     private static async Task<IResult> Cancel(Guid id, WaitlistService waitlist, HospitalDbContext db, CancellationToken ct)
@@ -77,6 +95,7 @@ internal static class WaitlistEndpoints
         IPermissionService permissions,
         ICurrentUser user,
         HospitalDbContext db,
+        PatientAccessGuard guard,
         PatientContactAccess contacts,
         SchedulingSettings settings,
         TimeProvider time,
@@ -116,7 +135,7 @@ internal static class WaitlistEndpoints
                     $"The patient's portal account already holds {upcoming} upcoming online bookings, the most one account may hold. Ask them to cancel one, or book the slot as a desk appointment."),
                 ct)
             : await booking.BookAsync(command, ct);
-        return await AppointmentEndpoints.ToDetailResultAsync(booked, db, contacts, time, created: true, ct);
+        return await AppointmentEndpoints.ToDetailResultAsync(booked, db, guard, contacts, time, created: true, ct);
     }
 
     /// <summary>

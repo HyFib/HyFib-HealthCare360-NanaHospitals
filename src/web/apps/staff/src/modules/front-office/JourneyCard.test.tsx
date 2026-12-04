@@ -86,10 +86,15 @@ describe('the journey card', () => {
     expect(screen.getByRole('heading', { name: 'Lab orders' })).toBeInTheDocument();
   });
 
-  it('says operations are left out of a confidential record the user may not open', async () => {
+  it('says operations are left out of a record the user may not open, without saying why', async () => {
     showCard({ ...JOURNEYS, surgeries: [], surgeriesWithheld: true });
 
-    expect(await screen.findByText(/Operations are not shown: the record is confidential/)).toBeInTheDocument();
+    const notice = await screen.findByText(
+      'Operations are not shown: this record is restricted, and only staff allowed to open it can see them.',
+    );
+    expect(notice).toBeInTheDocument();
+    // The desk is not told the record is in a sensitive category, let alone which (SECURITY.md).
+    expect(notice.textContent).not.toMatch(/categor|confidential/i);
     expect(screen.queryByRole('list', { name: 'Operation OT2600045' })).not.toBeInTheDocument();
   });
 

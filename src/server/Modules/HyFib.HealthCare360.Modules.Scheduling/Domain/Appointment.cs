@@ -352,6 +352,12 @@ public sealed class Appointment : AuditableEntity, IFacilityScoped
     /// <summary>
     /// Moves this booking to <paramref name="replacement"/>: this row keeps its original time with status
     /// Rescheduled; online prepayment moves to the new booking. Other modules see the old booking as cancelled.
+    /// <para>
+    /// A booking not paid yet hands its gateway orders on too (<see cref="CarryOpenOrdersTo"/>): the patient may still pay
+    /// one (a checkout left open on another tab, a UPI request approved late), and that money must pay the booking the patient
+    /// now has, or be refunded as a second payment, never stay on the booking that moved. The orders it had before, which the
+    /// caller loads into <see cref="ReplacedOrders"/>, go with it.
+    /// </para>
     /// </summary>
     public Result MarkRescheduled(Appointment replacement, string? reason, Guid? userId, DateTimeOffset now)
     {
@@ -378,13 +384,48 @@ public sealed class Appointment : AuditableEntity, IFacilityScoped
             replacement.Status = AppointmentStatus.Confirmed;
             replacement.ConfirmedAt = now;
         }
-        else if (PaymentStatus == AppointmentPaymentStatus.PayAtHospital)
+        else
         {
-            replacement.PaymentStatus = AppointmentPaymentStatus.PayAtHospital;
+            CarryOpenOrdersTo(replacement, now);
+            if (PaymentStatus == AppointmentPaymentStatus.PayAtHospital)
+            {
+                replacement.PaymentStatus = AppointmentPaymentStatus.PayAtHospital;
+            }
         }
 
         Raise(new AppointmentCancelled(Id, PatientId, $"Rescheduled to {replacement.Number}"));
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Hands this unpaid booking's gateway orders to <paramref name="replacement"/> as orders it had before its own
+    /// (<see cref="ReplacedOrders"/>): the current one, which this booking no longer names, and each earlier one no payment
+    /// was found on. Billing's webhook, re-check and settlement match then find a payment on any of them under the replacement:
+    /// the replacement's own payment when nothing else paid it, a second payment, refunded, otherwise
+    /// (<see cref="TakeReplacedOrderPayment"/>). An order a payment was already found on stays here, as this booking's history.
+    /// </summary>
+    private void CarryOpenOrdersTo(Appointment replacement, DateTimeOffset now)
+    {
+        if (GatewayOrderId is { } open)
+        {
+            replacement.ReplacedOrders.Add(new ReplacedPaymentOrder
+            {
+                AppointmentId = replacement.Id,
+                FacilityId = FacilityId,
+                Provider = PaymentProvider,
+                OrderId = open,
+                ReplacedAt = now,
+            });
+            GatewayOrderId = null;
+        }
+
+        foreach (var order in ReplacedOrders.Where(o => o.GatewayPaymentId is null).ToList())
+        {
+            // The order's own key is moved first, so the unit of work sees it re-parented, not orphaned.
+            order.AppointmentId = replacement.Id;
+            ReplacedOrders.Remove(order);
+            replacement.ReplacedOrders.Add(order);
+        }
     }
 
     public Result MarkNoShow(DateTimeOffset now)
