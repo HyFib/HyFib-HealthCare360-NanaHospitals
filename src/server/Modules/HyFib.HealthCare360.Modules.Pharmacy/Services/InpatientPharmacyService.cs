@@ -24,6 +24,10 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// read from Inpatient's <see cref="IAdmissionDirectory"/>): however the stay is named (by the ward, by the indent, by the
 /// prescription), a wrong one is refused before anything is stored or charged, and once more under the stay's lock
 /// (<see cref="EncounterLocks"/>), which its discharge or cancellation takes as well.
+/// A medicine issued with no prescription line behind it (an indent with no prescription, a direct issue) that is not already
+/// on the patient's ward chart has had no prescribing check: it gets the allergy and interaction check of a counter sale
+/// (<see cref="IDispensingSafetyCheck"/>), and a blocking finding stops the issue unless the pharmacist gives the clinical
+/// reason, audited at Critical (review finding medication-safety-4).
 /// </summary>
 public sealed class InpatientPharmacyService(
     HospitalDbContext db,
@@ -38,7 +42,9 @@ public sealed class InpatientPharmacyService(
     IApprovals approvals,
     IAuditLogger audit,
     ICurrentUser currentUser,
-    TimeProvider time)
+    TimeProvider time,
+    IDispensingSafetyCheck safetyCheck,
+    IWardMedicines wardMedicines)
 {
     /// <summary>A ward return with a line not restocked (a write-off): one pharmacist asks, another approves.</summary>
     public const string WardReturnKind = "pharmacy.ward_return";
@@ -209,6 +215,37 @@ public sealed class InpatientPharmacyService(
         await realtime.WardIndentChangedAsync(facilityId, indent.Id, indent.Status, ct);
         return new PharmacyDocumentCreated(indent.Id, indent.Number);
     }
+
+    /// <summary>
+    /// The allergy and interaction check of the medicines on an issue that no prescription line carries and that are not on the
+    /// patient's ward chart (an active ward order, or a medicine issued before, matched by item or by generic name): those
+    /// were checked when they went on it. Null when there is none to check; otherwise the clearance, over a blocking finding
+    /// only with the pharmacist's reason.
+    /// </summary>
+    private async Task<Result<SafetyClearance?>> UnprescribedSafetyAsync(Guid patientId, IReadOnlyList<PlannedLine> planned, string? overrideReason, CancellationToken ct)
+    {
+        var unprescribed = planned.Where(p => p.QueueLine is null && p.Item.Type == ItemType.Drug).Select(p => p.Item).ToList();
+        if (unprescribed.Count == 0)
+        {
+            return Result<SafetyClearance?>.Ok(null);
+        }
+
+        var charted = await wardMedicines.ActiveAsync(patientId, ct);
+        var chartedItems = charted.Where(m => m.DrugItemId is not null).Select(m => m.DrugItemId!.Value).ToHashSet();
+        var chartedGenerics = charted.Select(m => GenericKey(m.GenericName)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var toCheck = unprescribed.Where(i => !chartedItems.Contains(i.Id) && (GenericKey(i.GenericName) is not { } key || !chartedGenerics.Contains(key))).ToList();
+        if (toCheck.Count == 0)
+        {
+            return Result<SafetyClearance?>.Ok(null);
+        }
+
+        var dispensed = await PharmacyLookups.DispensedLatelyAsync(db, patientId, exceptPrescriptionId: null, time.GetUtcNow(), ct);
+        var found = await safetyCheck.CheckAsync(new DispensingSafetyRequest(patientId, DispensingSafety.HandedOver(toCheck), Dispensed: dispensed), ct);
+        var cleared = DispensingSafety.Clear(found, overrideReason);
+        return cleared.IsFailure ? cleared.Error! : Result<SafetyClearance?>.Ok(cleared.Value);
+    }
+
+    private static string? GenericKey(string? generic) => string.IsNullOrWhiteSpace(generic) ? null : generic.Trim().ToUpperInvariant();
 
     public async Task<Result> CancelIndentAsync(Guid indentId, string reason, CancellationToken ct)
     {
@@ -397,6 +434,13 @@ public sealed class InpatientPharmacyService(
             planned.Add(new PlannedLine(Guid.CreateVersion7(), input, item, indentLine, queueLine, formOverride));
         }
 
+        // A medicine with no prescription line behind it, not already on the ward chart, gets the allergy and interaction check.
+        var safety = await UnprescribedSafetyAsync(patientId, planned, request.SafetyOverrideReason, ct);
+        if (safety.IsFailure)
+        {
+            return safety.Error!;
+        }
+
         // How long each line's stock must last, and what goes out short-dated with the pharmacist's reason (review finding PH-3).
         var shelfLife = await ShelfLifeAsync(store.Value.Id, planned, entry is not null, request.ShortExpiryReason, ct);
         if (shelfLife.IsFailure)
@@ -544,6 +588,11 @@ public sealed class InpatientPharmacyService(
                 Details = new { issue.Number, reason = shelfLife.Value.Reason, lines = shortDated.Select(l => new { l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity }) },
             });
         }
+        if (safety.Value is { } clearance && PharmacyLookups.SafetyAudit(patientId, nameof(IpIssue), issue.Id, $"Issue {issue.Number}", clearance) is { } safetyAudit)
+        {
+            audit.Add(safetyAudit);
+        }
+
         foreach (var p in planned.Where(p => p.FormOverride is not null && p.QueueLine is not null))
         {
             var (outcome, asPrescribed, handedOver) = p.FormOverride!.Value;

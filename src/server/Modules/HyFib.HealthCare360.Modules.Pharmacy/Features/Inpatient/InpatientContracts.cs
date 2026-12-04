@@ -101,7 +101,8 @@ public sealed record IpIssueRequest(
     Guid? VisitId,
     IReadOnlyList<IpIssueLineInput> Lines,
     bool ConfirmControlledDrugs,
-    string? ShortExpiryReason = null);
+    string? ShortExpiryReason = null,
+    string? SafetyOverrideReason = null);
 
 public sealed record IpIssueCreated(Guid Id, string Number, decimal TotalAmount);
 
