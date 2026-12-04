@@ -43,6 +43,17 @@ async function order(doctorApi, doctorId, admissionId, drug, fields) {
   });
 }
 
+/** The doctor records the patient's penicillin anaphylaxis, as a hospital would on admission. */
+const penicillinAnaphylaxis = (doctor, patient) =>
+  doctor.api.post(`/api/v1/emr/patients/${patient.id}/allergies`, {
+    allergen: 'Penicillin',
+    type: 'Drug',
+    reaction: 'Anaphylaxis',
+    severity: 'Anaphylaxis',
+    onsetDate: null,
+    notes: null,
+  });
+
 const administrations = (db, admissionId) =>
   db.rows(
     `select id, medication_order_id, drug_name, dose, status, is_ad_hoc, scheduled_at, administered_at, recorded_by_name, witness_name
@@ -131,14 +142,7 @@ test('PH-03 medication-safety-4: at the ward screen, an SOS dose of amoxicillin 
 }) => {
   await ensureAccount(api, SECOND_NURSE, instance.password);
   const { doctor, patient, bed, admission } = await arrange(api, db);
-  await doctor.api.post(`/api/v1/emr/patients/${patient.id}/allergies`, {
-    allergen: 'Penicillin',
-    type: 'Drug',
-    reaction: 'Anaphylaxis',
-    severity: 'Anaphylaxis',
-    onsetDate: null,
-    notes: null,
-  });
+  await penicillinAnaphylaxis(doctor, patient);
   const nurse = await marScreen(staff, bed, admission);
   const { response, dialog } = await giveExtraDose(nurse, admission.id, {
     drugName: 'Amoxicillin 500 mg capsule',
@@ -154,12 +158,15 @@ test('PH-03 medication-safety-4: at the ward screen, an SOS dose of amoxicillin 
   await expect(dialog, 'the nurse is told at the screen').toBeVisible();
 });
 
-test('PH-03 medication-safety-4: the IP pharmacy does not supply amoxicillin to a patient with no prescription behind the indent', async ({
+// A ward indent with no prescription behind it is allowed (docs/modules/pharmacy.md: the ward's own order carries it,
+// and the MAR witnesses its doses). What it must not skip is the patient's allergies.
+test('PH-03 medication-safety-4: the IP pharmacy does not supply amoxicillin on a ward indent with no prescription to a patient with penicillin anaphylaxis', async ({
   api,
   staff,
   db,
 }) => {
-  const { patient, admission } = await arrange(api, db);
+  const { doctor, patient, admission } = await arrange(api, db);
+  await penicillinAnaphylaxis(doctor, patient);
   const nurse = await staff('nurse');
   await nurse.goto('/pharmacy/ward-indents');
   await nurse.getByRole('button', { name: 'Raise ward indent' }).click();
@@ -177,7 +184,7 @@ test('PH-03 medication-safety-4: the IP pharmacy does not supply amoxicillin to 
     .click();
   await raise.getByLabel(/^Quantity of Amoxicillin/).fill('10');
   // Refusing the indent itself, or the issue against it, both keep the medicine on the shelf: each is judged by the
-  // server's answer to the screen, never by a pause.
+  // server's answer to the screen, never by a pause. So does a screen that will not issue it without an override.
   const [raised] = await Promise.all([
     nurse.waitForResponse(
       (r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/pharmacy/ward-indents'),
@@ -219,7 +226,10 @@ test('PH-03 medication-safety-4: the IP pharmacy does not supply amoxicillin to 
     { a: admission.id },
   );
   await evidence('issue-without-prescription.json', { steps, issued: issuedRows, charged });
-  expect(issuedRows, 'medicine was issued with no prescription').toHaveLength(0);
+  expect(
+    issuedRows,
+    'amoxicillin was issued to a patient with penicillin anaphylaxis, with no allergy check',
+  ).toHaveLength(0);
   expect(charged).toHaveLength(0);
 });
 
