@@ -131,6 +131,26 @@ public sealed class DiagnosticsMergeTests(HospitalServer server)
         (await portal.GetAsync<List<PortalReportItem>>($"/api/v1/portal/reports?patientId={kept.Id}")).Count.ShouldBe(3);
     }
 
+    [Fact]
+    public async Task Diagnostics_04_the_delta_check_of_the_record_kept_compares_with_the_results_kept_under_its_merged_duplicate()
+    {
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var mrd = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
+        var (kept, _) = await RegisterAsync();
+        var (duplicate, _) = await RegisterAsync();
+
+        // A CRP of 3.2 was resulted and released under the duplicate's UHID, which is merged into the record kept.
+        var earlier = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", duplicate.Id);
+        await ReleaseAsync((await LabVerificationTests.EnterAsync(lab, earlier, new Dictionary<string, string> { ["LAB-CRP"] = "3.2" })).ShouldHaveSingleItem());
+        await MakerChecker.MergeAsync(mrd, await server.SignInAsync(HospitalServer.Users.MrdVerifier), duplicate.Id, kept.Id, "Registered twice at the desk");
+
+        // A CRP of 90 on the record kept is far from it: the delta check holds it, as it would under one UHID.
+        var later = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-CRP", kept.Id);
+        var line = (await LabVerificationTests.EnterAsync(lab, later, new Dictionary<string, string> { ["LAB-CRP"] = "90" })).ShouldHaveSingleItem();
+
+        (line.PreviousValue, line.DeltaExceeded).ShouldBe((3.2m, true));
+    }
+
     private static CreateLabOrderRequest Order(Guid patientId, Guid testId) =>
         new(patientId, null, [testId], OrderPriority.Routine, LabOrderSource.WalkIn, null, null, null);
 
