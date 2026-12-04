@@ -228,7 +228,9 @@ function Get-EnvironmentProblem([string] $Name, [string] $EnvironmentJson, [stri
     catch { return "GitHub's answer about the $Name environment could not be read." }
     $problems = @()
     $rules = @(if ($environment.PSObject.Properties.Name -contains 'protection_rules') { $environment.protection_rules })
-    if (@($rules | Where-Object { $_.type -eq 'required_reviewers' -and @($_.reviewers).Count -gt 0 }).Count -eq 0) { $problems += 'it has no required reviewers' }
+    $reviewers = @($rules | Where-Object { $_.type -eq 'required_reviewers' -and @($_.reviewers).Count -gt 0 })
+    if ($reviewers.Count -eq 0) { $problems += 'it has no required reviewers' }
+    elseif (@($reviewers | Where-Object { $_.PSObject.Properties.Name -contains 'prevent_self_review' -and $_.prevent_self_review -eq $true }).Count -eq 0) { $problems += 'its reviewers may approve a release they started (Prevent self-review is off)' }
     $branchPolicy = if ($environment.PSObject.Properties.Name -contains 'deployment_branch_policy') { $environment.deployment_branch_policy } else { $null }
     if (-not $branchPolicy -or $branchPolicy.custom_branch_policies -ne $true -or $branchPolicy.protected_branches -eq $true) { $problems += 'it does not admit selected tags alone' }
     $admitted = @(if ($policies.PSObject.Properties.Name -contains 'branch_policies') { $policies.branch_policies })

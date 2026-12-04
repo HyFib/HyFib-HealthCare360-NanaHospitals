@@ -55,7 +55,7 @@ internal static class ExternalLinks
 
     // The address or number after "mailto:" or "tel:", without what follows it (a subject, say), and without control or
     // direction characters, which could make the question show another address than the one opened.
-    private static string Target(Uri uri) => Plain(Uri.UnescapeDataString(uri.OriginalString[(uri.Scheme.Length + 1)..].Split('?')[0]));
+    private static string Target(Uri uri) => Plain(Uri.UnescapeDataString(uri.OriginalString[(uri.Scheme.Length + 1)..].Split('?')[0])).Trim();
 
     private static string Plain(string text) =>
         new([.. text.Where(c => char.GetUnicodeCategory(c) is not (System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format))]);

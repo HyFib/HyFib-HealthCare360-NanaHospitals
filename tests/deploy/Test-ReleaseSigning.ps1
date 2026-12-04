@@ -295,13 +295,14 @@ $environmentCheck = @($signerAst.FindAll({ param($node) $node -is [System.Manage
 Assert ($environmentCheck.Count -eq 1) 'Sign-HC360Release.ps1 checks the environment (Get-EnvironmentProblem)'
 if ($environmentCheck.Count -eq 1) {
     . ([scriptblock]::Create($environmentCheck[0].Extent.Text))
-    $kept = '{"can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","reviewers":[{"type":"User"}]}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+    $kept = '{"can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","prevent_self_review":true,"reviewers":[{"type":"User"}]}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
     $tagOnly = '{"branch_policies":[{"name":"v*.*.*","type":"tag"}]}'
     Assert ($null -eq (Get-EnvironmentProblem 'release-signing' $kept $tagOnly)) 'one with a required reviewer, the tag v*.*.* alone, and no administrators'' bypass'
     $made = '{"can_admins_bypass":true,"protection_rules":[],"deployment_branch_policy":null}'
     $problem = Get-EnvironmentProblem 'release-signing' $made '{"branch_policies":[]}'
     Assert ($problem -match 'no required reviewers' -and $problem -match 'selected tags alone' -and $problem -match 'pass its rules by') "never one as GitHub makes it unasked (found: $problem)"
     Assert ($null -ne (Get-EnvironmentProblem 'release-signing' ($kept -replace '"can_admins_bypass":false', '"can_admins_bypass":true') $tagOnly)) 'nor one administrators may pass by'
+    Assert ((Get-EnvironmentProblem 'release-signing' ($kept -replace '"prevent_self_review":true', '"prevent_self_review":false') $tagOnly) -match 'Prevent self-review') 'nor one whose reviewers may approve a release they started'
     Assert ($null -ne (Get-EnvironmentProblem 'release-signing' $kept '{"branch_policies":[{"name":"v*.*.*","type":"tag"},{"name":"main","type":"branch"}]}')) 'nor one that admits a branch too'
     Assert ($null -ne (Get-EnvironmentProblem 'release-signing' $kept '{"branch_policies":[{"name":"*","type":"tag"}]}')) 'nor one that admits any tag'
     Assert ($null -ne (Get-EnvironmentProblem 'release-signing' ($kept -replace '"custom_branch_policies":true', '"custom_branch_policies":false') $tagOnly)) 'nor one open to every branch'
