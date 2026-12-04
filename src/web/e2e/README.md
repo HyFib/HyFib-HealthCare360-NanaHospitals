@@ -74,6 +74,7 @@ From `src/web`:
 
 ```bash
 node e2e/run.mjs <journey> <slot>               # each file of journeys/<journey>, on a fresh instance, twice
+node e2e/run.mjs safety 5 --files roles.e2e.mjs,restricted-lab.e2e.mjs   # some files, comma-separated, twice
 node e2e/run.mjs smoke 0 --runs 1 --files smoke.e2e.mjs --keep   # one file, once; the instance stays up
 node e2e/run.mjs smoke 0 --runs 1 --start 2 --files smoke.e2e.mjs  # that file's second run, added to the first
 ```
