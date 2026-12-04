@@ -6,7 +6,8 @@ namespace HyFib.HealthCare360.Modules.VirtualCare.Services;
 
 /// <summary>
 /// Stores readings and evaluates them (RPM-02/03). Each reading is converted to canonical units, checked for
-/// plausibility and for the device's capabilities, de-duplicated (devices retry after network drops), classified
+/// plausibility and for the device's capabilities, refused when the device measured it before it was assigned to the
+/// patient (<see cref="RpmDevice.MeasuredForCurrentPatient"/>), de-duplicated (devices retry after network drops), classified
 /// against the enrolment's limits, and alerts are raised — all in one transaction. A unique index on
 /// (enrolment, type, measurement time) is the final guard against duplicates from concurrent retries. An alert is saved
 /// under its row version (PostgreSQL's <c>xmin</c>), and the escalation job climbs alerts in the background: a save that
@@ -108,6 +109,14 @@ public sealed class RpmIngestionService(HospitalDbContext db, RpmAlertService al
             if (measuredAt < now - MaxAge)
             {
                 rejected.Add($"{line}: readings older than {MaxAge.TotalDays:0} days are not accepted.");
+                continue;
+            }
+
+            // A store-and-forward device sends what it queued: a reading measured before it was given to this patient
+            // was someone else's.
+            if (device is not null && !device.MeasuredForCurrentPatient(measuredAt))
+            {
+                rejected.Add($"{line}: measured before this device was assigned to the patient, so it is not filed as theirs.");
                 continue;
             }
 

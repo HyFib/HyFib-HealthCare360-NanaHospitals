@@ -82,7 +82,7 @@ export interface StartGuardianConsentRequest {
 // ------------------------------------------------------------------ consent managers
 
 export type ConsentArtefactStatus = 'Active' | 'Withdrawn' | 'Expired';
-export type ConsentWithdrawalSource = 'ConsentManager' | 'Portal' | 'Staff';
+export type ConsentWithdrawalSource = 'ConsentManager' | 'Portal' | 'Staff' | 'Hospital';
 
 export interface ConsentManagerDto {
   id: string;

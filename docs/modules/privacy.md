@@ -181,7 +181,7 @@ Availability`. Data categories: `Identity, Contact, Health, Financial, Governmen
 | GET | `/` | `openOnly, search, page, pageSize` → `PagedResult<BreachListItem {id, breachNumber, title, status, awareAt, reportDueAt, reportOverdue, estimatedAffected, affectedListed, notified, boardInformedAt, reportSubmittedAt, certInType, certInReportDueAt, certInReportedAt, certInReportOverdue}>` |
 | GET | `/{id}` | → `BreachDetail {…, description, occurredFrom, occurredTo, nature[], location, dataCategories[], consequences, mitigation, principalSteps, cause, findings, remediation, principalNotice, boardInformedAt, reportDueAt, extendedUntil, reportSubmittedAt, boardReference, closedAt, closingNote, notifiedAt, withoutContact, missingForReport[], missingForNotice[], version, certInType, certInReportDueAt (awareAt + 6 h), certInReportedAt, certInReference, certInReportOverdue}` |
 | POST | `/` | `SaveBreachRequest {title, description, awareAt, occurredFrom?, occurredTo?, nature[], location?, dataCategories[], estimatedAffected?, consequences?, mitigation?, principalSteps?, cause?, findings?, remediation?, principalNotice? (≤ 320, the SMS), version?, certInType? (a CERT-In Annexure I kind, or none; kept as it was once CERT-In has been told)}` → 201 `{id, breachNumber}`; alerts every holder. `cause` is rule 7(2)(b)(i) (the events and reasons), `findings` rule 7(2)(b)(iii) (any findings about who caused it) |
-| PUT | `/{id}` | same, with `version` |
+| PUT | `/{id}` | same, with `version`. `awareAt` is fixed once the Board or CERT-In has been told (400 on `awareAt`; the same minute is no change) |
 | POST | `/{id}/board-informed` | `{at, reference?}`: the Board was told |
 | POST | `/{id}/extension` | `{until, reference?}`: the Board allowed more time (after the 72 hours) |
 | POST | `/{id}/report-submitted` | `{at, reference?}`: needs the Board told first, and `missingForReport` empty |
@@ -194,7 +194,9 @@ Availability`. Data categories: `Identity, Contact, Health, Financial, Governmen
 | POST | `/{id}/notify` | needs `missingForNotice` empty and the breach not closed → `{queued, withoutContact, alreadyNotified}` |
 
 **The 72-hour clock** starts at `awareAt`. `reportDueAt` = `awareAt` + 72 h, or the extension. `reportOverdue` is
-true until the report is recorded.
+true until the report is recorded. `awareAt` can be corrected while the breach is recorded, and is fixed once the Board
+or CERT-In has been told (`Breach.ChangeAwareAt`): their deadlines run from it and what they were told gives it, so a
+report sent late cannot be made to look on time. The edit form shows it greyed out, saying why.
 
 **Notices.**
 
@@ -285,6 +287,9 @@ withdrawing it ends the earlier ones.
 | `privacy.breach` | `DPB{YY}{SEQ:4}` | group-wide, yearly |
 | `privacy.dpia` | `DPIA{YY}{SEQ:3}` | group-wide, yearly |
 
+Each number is taken in the transaction that saves the request, breach or DPIA it numbers, so a save that fails takes
+no number and the registers have no gaps (`DpiaNumberingTests`).
+
 ## Changes in other modules
 
 - **Platform:**
@@ -320,14 +325,44 @@ the consent manager. The secret is kept encrypted with the data key.
   validUntil, givenByGuardian}}`. The UHID and the mobile number must both match an active patient. The purpose is one
   that needs consent and is not health care: `DataSharing`, `Research`, `SmsWhatsAppUpdates`, `MarketingCommunication`,
   `Photography`.
+- For `DataSharing`, each data item names kinds of records HC360 shares through the FHIR API (`SharingDataItems`),
+  compared by its letters and digits in any case: a kind's name, plural or singular (`visits`, `allergies`, `medicines`,
+  `lab-results`, `scans-and-heart-tests`, `vital-signs`, `documents`, `immunisations`, `clinical-notes`,
+  `counselling-notes`, `procedures`; `visit`, `allergy`, `lab-result`…), another name for the same kind (`encounters`,
+  `medications`, `prescriptions`, `lab-reports`, `vitals`, `immunizations`, `vaccinations`, `vaccination-record`,
+  `counseling-notes`, singular too), a FHIR resource type that is one kind (`AllergyIntolerance`, `MedicationRequest`,
+  `Immunization`, `Procedure`, `Encounter`), or an ABDM health-information type HC360 sends: `Prescription` (medicines),
+  `ImmunizationRecord` (immunisations) and `DiagnosticReport`, which is two kinds (lab results, and scans and heart
+  tests). Any other item is refused, 400 `privacy.cm_items` naming the items and the kinds, never read as the whole
+  record; one naming records HC360 shares only within a wider kind, or not at all, says what to send instead:
+  `discharge-summary` or `DischargeSummary` ("discharge summaries are shared only with the record's other documents: name
+  documents"), `OPConsultation` (visits, clinical notes and medicines), `HealthDocumentRecord` (documents or clinical
+  notes), `WellnessRecord` (vital signs, lab results, or scans and heart tests), `Condition` or `diagnoses` (visits),
+  `Observation` (lab results or vital signs), `DocumentReference` (documents, clinical notes or counselling notes) and
+  `Invoice` (bills are not shared). A narrower kind for discharge summaries alone is a follow-up.
 - `consent.withdrawn`: `{eventId, kind, artefact {id}}`.
 - A withdrawal made at the hospital goes back as `POST {baseUrl}/artefacts/{id}/withdrawal`, signed the same way, and is
   sent again every quarter of an hour until the consent manager answers 2xx (at most 48 tries).
 
 **Honouring an artefact.** An accepted artefact is recorded as the patient's consent of its purpose (`patient_consents`,
-version `cm:{code}`, with the artefact, the consent manager and the data items in its notes; a sharing consent ends on
-the artefact's last day). Every existing check that reads consents therefore honours it: campaigns, update messages,
-record sharing, research. It ends:
+version `cm:{code}`, with the artefact, the consent manager and the data items in its notes), as given when the hospital
+received it. A sharing consent shares the kinds of records its data items name and no others, for the patient's care
+only: treatment, emergency treatment, care management and the patient's own request (`TREAT`, `ETREAT`, `CAREMGT`,
+`PATRQT`; `ConsentManagerService.CarePurposes`), never payment (`HPAYMT`), public health (`PUBHLTH`) or research
+(`HRESCH`), which a consent recorded at the desk may name and an artefact cannot; with every account other care providers
+read with (an artefact names none); and it ends on the artefact's last day. Naming purposes and recipients in the
+protocol is a follow-up. Every existing check that reads consents therefore honours it: campaigns, update messages,
+record sharing, research. An artefact is in force from its `validFrom`, never before: one that starts later is kept
+(`inForce: false`, answered `recorded, in force from …`, shown as "From 9 Dec" on the patient's consents) and becomes the
+patient's consent at the first quarter-hourly round after it starts (`ConsentManagerService.SweepAsync`, audited
+`privacy.cm_consent_started`), unless after it arrived the patient refused that purpose at the hospital, or withdrew it
+there (any consent of it recorded at the hospital withdrawn, or a consent manager's consent of it withdrawn on the
+consents screen, where withdrawing a standing permission withdraws every grant of it): their later word ends it
+(withdrawn at the hospital), and the consent manager is told. A record-sharing consent made from an artefact before
+consents were scoped by their data items (it shared the whole record, for any purpose) is scoped once, at the next round,
+to what its data items name, for the patient's care (audited `privacy.cm_consent_scoped`, with the items dropped because
+they name no kind: the rest is still shared); one none of whose items names a kind is ended by the hospital (withdrawn
+via `Hospital`, "Ended by the hospital, not withdrawn by the patient…"), and the consent manager told. It ends:
 
 - at the consent manager (`consent.withdrawn`), when the patient's consent is revoked here;
 - in the portal or at the desk (`POST /api/v1/portal/privacy/consent-artefacts/{id}/withdraw`,

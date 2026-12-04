@@ -144,7 +144,10 @@ public sealed class RpmEscalationService(
             return false;
         }
 
+        // Pages name the patient as the care team's do; the in-app notices, which the escalation contacts read whoever may
+        // open the record, name a restricted patient only as such, with no reading.
         var patient = await alerts.PatientLabelAsync(alert.PatientId, ct);
+        var (notice, restricted) = (await alerts.NoticeLabelsAsync([alert.PatientId], ct)).GetValueOrDefault(alert.PatientId, ("A monitored patient", false));
         var pageChannels = await alerts.EscalationChannelsAsync(alert.FacilityId, ct);
         var numbers = new HashSet<string>(StringComparer.Ordinal);
         foreach (var member in steps.SelectMany(s => s.Paged).Where(m => numbers.Add(m.Phone!.Trim())))
@@ -156,7 +159,7 @@ public sealed class RpmEscalationService(
         var notices = new List<UserNotification>();
         foreach (var step in steps)
         {
-            var (title, body) = RpmAlertNotices.Escalated(alert, patient, step.Level, minutes);
+            var (title, body) = RpmAlertNotices.Escalated(alert, notice, step.Level, minutes, restricted);
             foreach (var userId in step.InApp)
             {
                 notices.Add(new UserNotification

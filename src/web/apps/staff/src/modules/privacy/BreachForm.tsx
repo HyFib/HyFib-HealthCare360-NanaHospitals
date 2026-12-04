@@ -51,7 +51,7 @@ import {
   breachNatureTerm,
   NOTICE_MAX_LENGTH,
 } from './labels';
-import { listText } from './rules';
+import { awareAtFixedReason, listText } from './rules';
 
 const useStyles = makeStyles({
   form: { display: 'flex', flexDirection: 'column', gap: '16px' },
@@ -90,12 +90,14 @@ function DateTimeField({
   label,
   hint,
   required,
+  disabled,
 }: {
   control: Control<BreachFormValues>;
   name: 'awareAt' | 'occurredFrom' | 'occurredTo';
   label: string;
   hint?: string;
   required?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <Controller
@@ -112,6 +114,7 @@ function DateTimeField({
           <Input
             type="datetime-local"
             value={field.value}
+            disabled={disabled}
             onChange={(_, d) => field.onChange(d.value)}
             onBlur={field.onBlur}
             ref={field.ref}
@@ -203,6 +206,7 @@ export function BreachForm({
   });
   const gaps = formGaps({ description, consequences, mitigation, cause, remediation, principalSteps, principalNotice });
   const noticeLength = principalNotice.length;
+  const awareFixed = mode.kind === 'edit' ? awareAtFixedReason(mode.breach) : null;
 
   const submit = async (values: BreachFormValues) => {
     setBusy(true);
@@ -279,7 +283,8 @@ export function BreachForm({
               name="awareAt"
               label="When the hospital became aware"
               required
-              hint="Hospital time. The 72-hour clock for the Board’s report starts here."
+              disabled={awareFixed !== null}
+              hint={awareFixed ?? 'Hospital time. The 72-hour clock for the Board’s report starts here.'}
             />
             <DateTimeField control={form.control} name="occurredFrom" label="When it started" hint="If known." />
             <DateTimeField control={form.control} name="occurredTo" label="When it ended" hint="If known." />

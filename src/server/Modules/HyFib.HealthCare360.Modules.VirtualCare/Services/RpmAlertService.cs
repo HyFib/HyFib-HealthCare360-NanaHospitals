@@ -1,5 +1,6 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Modules.VirtualCare.Domain;
 using HyFib.HealthCare360.Platform.Identity;
@@ -17,7 +18,12 @@ namespace HyFib.HealthCare360.Modules.VirtualCare.Services;
 /// mobile number) records why, and its in-app notice says so (<see cref="CareTeamPaging"/>). A silent device also nudges
 /// the patient. Critical alerts nobody acknowledges climb further (<see cref="RpmEscalationService"/>).
 /// </summary>
-public sealed class RpmAlertService(HospitalDbContext db, INotificationService notifications, IRealtimePublisher realtime, ILogger<RpmAlertService> logger)
+public sealed class RpmAlertService(
+    HospitalDbContext db,
+    INotificationService notifications,
+    IRealtimePublisher realtime,
+    PatientAccessGuard guard,
+    ILogger<RpmAlertService> logger)
 {
     /// <summary>Facility event after alerts are raised, acknowledged or resolved, so alert queues refresh at once.</summary>
     public const string ChangedEvent = "rpm.alerts.changed";
@@ -116,17 +122,14 @@ public sealed class RpmAlertService(HospitalDbContext db, INotificationService n
             return;
         }
 
-        var patientIds = alerts.Select(a => a.PatientId).Distinct().ToList();
-        var patients = await db.Set<Patient>().AsNoTracking()
-            .Where(p => patientIds.Contains(p.Id))
-            .Select(p => new { p.Id, p.FirstName, p.Uhid })
-            .ToDictionaryAsync(p => p.Id, p => $"{p.FirstName} ({p.Uhid})", ct);
+        var patients = await NoticeLabelsAsync([.. alerts.Select(a => a.PatientId).Distinct()], ct);
 
         foreach (var alert in alerts)
         {
             try
             {
-                var (title, body, severity) = RpmAlertNotices.Raised(alert, patients.GetValueOrDefault(alert.PatientId, "patient"));
+                var (label, restricted) = patients.GetValueOrDefault(alert.PatientId, ("patient", false));
+                var (title, body, severity) = RpmAlertNotices.Raised(alert, label, restricted);
                 var recipients = await AlertHandlersAsync(alert.FacilityId, ct);
                 if (alert.Kind == RpmAlertKind.Threshold)
                 {
@@ -218,7 +221,25 @@ public sealed class RpmAlertService(HospitalDbContext db, INotificationService n
         }
     }
 
-    /// <summary>The patient as pages and notices name them: first name and UHID only (minimum necessary PHI).</summary>
+    /// <summary>
+    /// The patients as the in-app notices name them, which every alert handler of the facility reads, whoever may open the
+    /// record: by first name and UHID; a restricted (VIP) patient, or one merged into a restricted record, only as
+    /// "Restricted patient (UHID)", and their notices carry no reading (<see cref="RpmAlertNotices"/>). The care team's
+    /// pages still name the patient (<see cref="PatientLabelAsync"/>).
+    /// </summary>
+    internal async Task<Dictionary<Guid, (string Label, bool Restricted)>> NoticeLabelsAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken ct)
+    {
+        var restricted = await guard.RestrictedPatientsAsync(patientIds, ct);
+        var patients = await db.Set<Patient>().AsNoTracking()
+            .Where(p => patientIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.FirstName, p.Uhid })
+            .ToListAsync(ct);
+        return patients.ToDictionary(
+            p => p.Id,
+            p => restricted.Contains(p.Id) ? (RpmAlertNotices.RestrictedPatient(p.Uhid), true) : ($"{p.FirstName} ({p.Uhid})", false));
+    }
+
+    /// <summary>The patient as pages name them: first name and UHID only (minimum necessary PHI).</summary>
     internal async Task<string> PatientLabelAsync(Guid patientId, CancellationToken ct)
     {
         var patient = await db.Set<Patient>().AsNoTracking()

@@ -41,9 +41,9 @@ public sealed class DeviceReadingSharingTests(HospitalServer server)
         var key = await doctor.PostAsync<DeviceKeyIssued>("/api/v1/rpm/devices",
             new RegisterDeviceRequest(serial, RpmDeviceType.BpMonitor, "Omron", "HEM-7156", enrollment));
 
-        // The monitor sends a blood pressure and a pulse taken together; a nurse enters the glucose and the ECG patch's
-        // rhythm the patient read out on a call.
-        var measured = Minute(DateTimeOffset.UtcNow.AddHours(-2));
+        // The monitor sends a blood pressure and a pulse taken together (since it was given to the patient: what it measured
+        // before was someone else's); a nurse enters the glucose and the ECG patch's rhythm the patient read out on a call.
+        var measured = Second(DateTimeOffset.UtcNow);
         await PushAsync(key, measured, ("SystolicBp", 150m), ("DiastolicBp", 95m), ("HeartRate", 88m));
         await nurse.PostAsync<IngestResult>($"/api/v1/rpm/enrollments/{enrollment}/readings", new RecordReadingsRequest(
         [
@@ -177,7 +177,7 @@ public sealed class DeviceReadingSharingTests(HospitalServer server)
         var enrollment = await EnrolAsync(doctor, duplicate);
         var key = await doctor.PostAsync<DeviceKeyIssued>("/api/v1/rpm/devices",
             new RegisterDeviceRequest("PO-" + Guid.NewGuid().ToString("N")[..10], RpmDeviceType.PulseOximeter, null, null, enrollment));
-        var measured = Minute(DateTimeOffset.UtcNow.AddHours(-1));
+        var measured = Second(DateTimeOffset.UtcNow);
         await PushAsync(key, measured, ("SpO2", 95m), ("HeartRate", 76m));
 
         await MakerChecker.MergeAsync(
@@ -200,7 +200,7 @@ public sealed class DeviceReadingSharingTests(HospitalServer server)
         }
 
         // The device goes on reporting, now for the surviving record, and everything is shared under its consent.
-        await PushAsync(key, measured.AddMinutes(10), ("SpO2", 96m));
+        await PushAsync(key, measured.AddSeconds(10), ("SpO2", 96m));
         await ShareAsync(frontOffice, kept, [SharedRecordKind.VitalSigns], null, partnerId);
         Matches((await FhirAsync(partner, $"Observation?patient={kept}", null)).Body).Count.ShouldBe(3);
     }
@@ -208,6 +208,9 @@ public sealed class DeviceReadingSharingTests(HospitalServer server)
     private static string Rpm(Guid readingId) => $"rpm-{readingId:D}";
 
     private static DateTimeOffset Minute(DateTimeOffset instant) => new(instant.Ticks - (instant.Ticks % TimeSpan.TicksPerMinute), instant.Offset);
+
+    /// <summary>To the second, as devices time-stamp readings.</summary>
+    private static DateTimeOffset Second(DateTimeOffset instant) => new(instant.Ticks - (instant.Ticks % TimeSpan.TicksPerSecond), instant.Offset);
 
     /// <summary>The day in hospital time, as a FHIR date.</summary>
     private static string Day(DateTimeOffset instant) => instant.ToOffset(Ist).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

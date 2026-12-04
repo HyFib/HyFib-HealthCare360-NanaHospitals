@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Interop.Abdm;
 using HyFib.HealthCare360.Modules.Interop.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using Microsoft.Extensions.Logging;
 
 namespace HyFib.HealthCare360.Modules.Interop.Services;
@@ -34,19 +35,33 @@ public sealed record AbdmReceivedRecordView(AbdmReceivedRecordSummary Record, Js
 /// <item><b>Push</b> (<see cref="ReceiveAsync"/>): the provider posts pages naming the transaction. Each is checked
 /// (a transaction awaiting pages, the consent still granted and not past its erase date, the page within the count
 /// first announced, ECDH on Curve25519), each entry decrypted with the request's key and the provider's, its care context
-/// checked against the artefact, its content read as a FHIR bundle and its MD5 checksum compared. What cannot be read is
-/// kept as an error, so the provider is told.</item>
+/// checked against the artefact, its content read as a FHIR bundle and its MD5 checksum compared. A page of which nothing
+/// decrypts with the transfer's key is refused and not kept, so a page posted by someone who has only the transaction id
+/// neither takes the provider's page's place nor ends the transfer. That does not prove who sent a page: the request's
+/// public key and nonce travel to the provider through the gateway and the consent manager, and whoever sees them on the
+/// way can encrypt for them too. In a page that does decrypt, what cannot be read is kept as an error, so the provider is
+/// told.</item>
 /// <item><b>Notify</b>: when every page has arrived, the private key is dropped and the consent manager told which care
 /// contexts arrived (<c>OK</c>) and which could not be read (<c>ERRORED</c>), <c>TRANSFERRED</c> when any arrived.</item>
+/// <item><b>Close</b> (<see cref="CloseStalledAsync"/>): a transfer still waiting <see cref="TransferDeadline"/> after it was
+/// asked for is closed, as a genuine page can be refused (all of it links, which HC360 does not follow, or all damaged) and
+/// the transfer would otherwise wait for good: what arrived is kept, the private key is dropped, and the consent manager is
+/// told, the care contexts that never arrived as <c>ERRORED</c>. A request the consent manager never answered has no
+/// transaction to report on; its key is dropped.</item>
 /// <item><b>Erase</b> (<see cref="EraseAsync"/>): the records are deleted outright when the patient revokes the
 /// consent, when it expires, and at its erase date (<see cref="AbdmReceivedRecordEraser"/>); none is shown past it.</item>
 /// </list>
+/// Staff ask for, list and open the records under the chart's rule (EHR-07): another provider's record of a restricted
+/// (VIP) patient, or of one in a sensitive category, only for those who may open the chart, for the patient and for the
+/// record kept when it was merged (<see cref="PatientAccessGuard.EnsureCanOpenDocumentsOfRecordKeptAsync"/>), with a
+/// refusal that names no category.
 /// </summary>
 internal sealed class AbdmHealthInformationService(
     HospitalDbContext db,
     AbdmGatewayConfiguration configuration,
     IAbdmGatewayClient gateway,
     IFieldProtector protector,
+    PatientAccessGuard guard,
     IAuditLogger audit,
     TimeProvider time,
     ILogger<AbdmHealthInformationService> log)
@@ -65,9 +80,23 @@ internal sealed class AbdmHealthInformationService(
     /// <summary>A request the consent manager has not answered in this time may be asked again.</summary>
     public static readonly TimeSpan Pending = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// How long a transfer waits for the consent manager's answer and the provider's pages before it is closed
+    /// (<see cref="CloseStalledAsync"/>). A provider sends its pages within minutes of the request.
+    /// </summary>
+    public static readonly TimeSpan TransferDeadline = TimeSpan.FromHours(24);
+
+    /// <summary>The most transfers one round closes.</summary>
+    private const int CloseBatch = 200;
+
     /// <summary>Asks for the records under the patient's granted artefact again, for a doctor.</summary>
     public async Task<Result<Guid>> RequestAsync(Guid patientId, string artefactId, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var artefact = await db.Set<AbdmConsentArtefact>().FirstOrDefaultAsync(a => a.PatientId == patientId && a.ArtefactId == artefactId, ct);
         return artefact is null
             ? Error.NotFound("abdm.artefact_not_found", "No consent of this patient's has that id.")
@@ -238,12 +267,24 @@ internal sealed class AbdmHealthInformationService(
         var careContexts = (JsonSerializer.Deserialize<List<AbdmGatewayMessages.ConsentCareContext>>(artefact.CareContextsJson, AbdmGatewayMessages.Json) ?? [])
             .Select(c => c.CareContextReference).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var privateKey = Convert.FromBase64String(protector.Unprotect(request.PrivateKeyCipher)!);
-        var records = new List<AbdmReceivedRecord>(entries.Count);
+        var read = new List<(AbdmReceivedRecord Record, bool Decrypted)>(entries.Count);
         for (var i = 0; i < entries.Count; i++)
         {
-            records.Add(Read(entries[i], i, page, request, careContexts, privateKey, hipPublicKey, hipNonce));
+            read.Add(Read(entries[i], i, page, request, careContexts, privateKey, hipPublicKey, hipNonce));
         }
 
+        // A page of which nothing decrypts with this transfer's key is refused, and neither takes the page's place (a page is
+        // kept once) nor sets how many pages there are: someone who has the transaction id but not the request's key
+        // material cannot so displace the provider's pages or end the transfer early. The key material itself travels
+        // through the gateway and the consent manager, so this keeps out a guess, not them. A genuine page refused so (all
+        // of it links, or all damaged) leaves the transfer waiting until CloseStalledAsync closes it.
+        if (!read.Exists(r => r.Decrypted))
+        {
+            log.LogWarning("A page for an ABDM transfer was refused: none of its records decrypt with the transfer's key");
+            return Error.Validation("abdm.push_undecryptable", "None of the page's records decrypt with this transfer's key, so the page was not kept.");
+        }
+
+        var records = read.ConvertAll(r => r.Record);
         request.PageCount ??= count;
         db.AddRange(records);
         audit.Add(new AuditEntry(AuditCategories.PhiAccess, Received, $"Records received from {artefact.HipName ?? artefact.HipId ?? "another provider"} through ABDM")
@@ -278,8 +319,13 @@ internal sealed class AbdmHealthInformationService(
     }
 
     /// <summary>The records received for the patient, newest first, while their consents last.</summary>
-    public async Task<IReadOnlyList<AbdmReceivedRecordSummary>> ListAsync(Guid patientId, CancellationToken ct)
+    public async Task<Result<IReadOnlyList<AbdmReceivedRecordSummary>>> ListAsync(Guid patientId, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var now = time.GetUtcNow();
         var rows = await (
             from r in db.Set<AbdmReceivedRecord>().AsNoTracking()
@@ -288,12 +334,17 @@ internal sealed class AbdmHealthInformationService(
             where r.PatientId == patientId && a.Status == Granted && a.DataEraseAt > now
             orderby r.RecordDate descending, r.CreatedAt descending
             select new { r, a.ArtefactId, a.HipName }).Take(200).ToListAsync(ct);
-        return [.. rows.Select(x => Summary(x.r, x.ArtefactId, x.HipName))];
+        return Result<IReadOnlyList<AbdmReceivedRecordSummary>>.Ok([.. rows.Select(x => Summary(x.r, x.ArtefactId, x.HipName))]);
     }
 
     /// <summary>A received record with its bundle, for a doctor; audited as a read of the patient's records.</summary>
     public async Task<Result<AbdmReceivedRecordView>> ReadAsync(Guid patientId, Guid recordId, CancellationToken ct)
     {
+        if ((await guard.EnsureCanOpenDocumentsOfRecordKeptAsync(patientId, ct)).Error is { } denied)
+        {
+            return denied;
+        }
+
         var now = time.GetUtcNow();
         var row = await (
             from r in db.Set<AbdmReceivedRecord>().AsNoTracking()
@@ -375,6 +426,33 @@ internal sealed class AbdmHealthInformationService(
         return erased;
     }
 
+    /// <summary>
+    /// Closes the transfers still waiting <see cref="TransferDeadline"/> after they were asked for; returns how many. Run by
+    /// <see cref="AbdmReceivedRecordEraser"/>. Each is closed under the transfer's lock, as a page is kept (a page arriving
+    /// now waits, then finds the transfer closed), and failed: what arrived is kept and shown, the private key is dropped,
+    /// and the consent manager is told what arrived and, as <c>ERRORED</c>, which care contexts never did.
+    /// </summary>
+    public async Task<int> CloseStalledAsync(CancellationToken ct)
+    {
+        var cutoff = time.GetUtcNow() - TransferDeadline;
+        var stalled = await db.Set<AbdmHealthInformationRequest>().AsNoTracking()
+            .Where(r => (r.Status == AbdmHealthInformationStatus.Sent || r.Status == AbdmHealthInformationStatus.Requested) && r.CreatedAt <= cutoff)
+            .OrderBy(r => r.CreatedAt)
+            .Select(r => new { r.Id, r.ArtefactEntityId })
+            .Take(CloseBatch)
+            .ToListAsync(ct);
+        var closed = 0;
+        foreach (var transfer in stalled)
+        {
+            if (await CloseOneAsync(transfer.Id, transfer.ArtefactEntityId, ct))
+            {
+                closed++;
+            }
+        }
+
+        return closed;
+    }
+
     /// <summary>Erases what was received under artefacts past their erase date; run by <see cref="AbdmReceivedRecordEraser"/>.</summary>
     public async Task<int> EraseExpiredAsync(CancellationToken ct)
     {
@@ -386,7 +464,12 @@ internal sealed class AbdmHealthInformationService(
         return await EraseAsync(due, "the consent's erase date passed", ct);
     }
 
-    private AbdmReceivedRecord Read(
+    /// <summary>
+    /// One entry of a page, as kept: its FHIR bundle, or what is wrong with it. <c>Decrypted</c> says whether its content
+    /// decrypted with the transfer's key (whatever else is wrong with it), which only the provider the request reached can
+    /// make happen; the content of a record with any problem is never kept.
+    /// </summary>
+    private (AbdmReceivedRecord Record, bool Decrypted) Read(
         AbdmGatewayMessages.ReceivedEntry entry, int index, int page, AbdmHealthInformationRequest request,
         HashSet<string> careContexts, byte[] privateKey, string hipPublicKey, string hipNonce)
     {
@@ -399,12 +482,13 @@ internal sealed class AbdmHealthInformationService(
             EntryIndex = index,
         };
 
-        string? problem = null;
+        var decrypted = string.IsNullOrEmpty(entry.Content) ? null : Fidelius.Decrypt(entry.Content, privateKey, request.Nonce, hipPublicKey, hipNonce);
+        string? problem;
         if (record.CareContextReference.Length == 0 || !careContexts.Contains(record.CareContextReference))
         {
             problem = "The record names a care context the patient's consent does not cover.";
         }
-        else if (string.IsNullOrEmpty(entry.Content))
+        else if (decrypted is null)
         {
             problem = entry.Link is { Length: > 0 } ? "The record was sent as a link, which HC360 does not follow." : "The record has no content.";
         }
@@ -412,27 +496,22 @@ internal sealed class AbdmHealthInformationService(
         {
             problem = $"The record is {Clip(media, 60)}, not a FHIR bundle.";
         }
-
-        if (problem is null)
+        else if (decrypted.IsFailure)
         {
-            var decrypted = Fidelius.Decrypt(entry.Content!, privateKey, request.Nonce, hipPublicKey, hipNonce);
-            if (decrypted.IsFailure)
+            problem = decrypted.Error!.Message;
+        }
+        else
+        {
+            problem = ReadBundle(decrypted.Value, record);
+            if (problem is null)
             {
-                problem = decrypted.Error!.Message;
-            }
-            else
-            {
-                problem = ReadBundle(decrypted.Value, record);
-                if (problem is null)
-                {
-                    record.Content = decrypted.Value;
-                    record.ChecksumMatches = string.Equals(entry.Checksum?.Trim(), Md5(decrypted.Value), StringComparison.OrdinalIgnoreCase);
-                }
+                record.Content = decrypted.Value;
+                record.ChecksumMatches = string.Equals(entry.Checksum?.Trim(), Md5(decrypted.Value), StringComparison.OrdinalIgnoreCase);
             }
         }
 
         record.Error = Clip(problem, 500);
-        return record;
+        return (record, decrypted is { IsSuccess: true });
     }
 
     /// <summary>Null when the text is a FHIR bundle, with its title and date taken; else what is wrong.</summary>
@@ -504,6 +583,58 @@ internal sealed class AbdmHealthInformationService(
             return;
         }
 
+        await NotifyAsync(requestId, artefact, transactionId, closedUnfinished: false, now, ct);
+    }
+
+    /// <summary>
+    /// One stalled transfer closed (<see cref="CloseStalledAsync"/>): false when it was no longer waiting once its lock was
+    /// taken (its last page arrived meanwhile).
+    /// </summary>
+    private async Task<bool> CloseOneAsync(Guid requestId, Guid artefactId, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        var now = time.GetUtcNow();
+        string? transactionId;
+        AbdmConsentArtefact artefact;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await LockTransferAsync(artefactId, ct);
+            var request = await db.Set<AbdmHealthInformationRequest>().FirstAsync(r => r.Id == requestId, ct);
+            if (request.Status is not (AbdmHealthInformationStatus.Sent or AbdmHealthInformationStatus.Requested))
+            {
+                return false;
+            }
+
+            var pages = await db.Set<AbdmReceivedRecord>().Where(r => r.RequestEntityId == requestId).Select(r => r.PageNumber).Distinct().CountAsync(ct);
+            var hours = (int)TransferDeadline.TotalHours;
+            transactionId = request.Status == AbdmHealthInformationStatus.Requested ? request.TransactionId : null;
+            End(request, AbdmHealthInformationStatus.Failed, transactionId is null
+                ? $"The consent manager did not pass the request on within {hours} hours."
+                : request.PageCount is { } count
+                    ? $"Only {pages} of the {count} pages the provider announced arrived within {hours} hours."
+                    : $"No page the hospital could read arrived within {hours} hours.");
+            request.CompletedAt = now;
+            artefact = await db.Set<AbdmConsentArtefact>().AsNoTracking().FirstAsync(a => a.Id == artefactId, ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        log.LogWarning("An ABDM transfer that was still waiting {Hours} hours after it was asked for was closed", (int)TransferDeadline.TotalHours);
+        if (transactionId is not null)
+        {
+            await NotifyAsync(requestId, artefact, transactionId, closedUnfinished: true, now, ct);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Tells the consent manager what arrived of a transfer, per care context: <c>OK</c> when every record of it was read,
+    /// <c>ERRORED</c> with what was wrong otherwise; for a transfer closed before every page arrived, the care contexts of the
+    /// consent that never arrived too, <c>ERRORED</c>. <c>TRANSFERRED</c> when any arrived, <c>FAILED</c> when none did.
+    /// </summary>
+    private async Task NotifyAsync(Guid requestId, AbdmConsentArtefact artefact, string transactionId, bool closedUnfinished, DateTimeOffset now, CancellationToken ct)
+    {
         var received = await db.Set<AbdmReceivedRecord>().AsNoTracking().Where(r => r.RequestEntityId == requestId)
             .Select(r => new { r.CareContextReference, r.Error }).ToListAsync(ct);
         var statuses = received
@@ -512,6 +643,16 @@ internal sealed class AbdmHealthInformationService(
                 ? new AbdmGatewayMessages.CareContextStatus(g.Key, "OK", "Received")
                 : new AbdmGatewayMessages.CareContextStatus(g.Key, "ERRORED", g.First(r => r.Error is not null).Error!))
             .ToList();
+        if (closedUnfinished)
+        {
+            var arrived = received.Select(r => r.CareContextReference).ToHashSet(StringComparer.Ordinal);
+            var notReceived = $"Not received within {(int)TransferDeadline.TotalHours} hours of the request.";
+            statuses.AddRange((JsonSerializer.Deserialize<List<AbdmGatewayMessages.ConsentCareContext>>(artefact.CareContextsJson, AbdmGatewayMessages.Json) ?? [])
+                .Select(c => c.CareContextReference).OfType<string>().Distinct(StringComparer.Ordinal)
+                .Where(reference => !arrived.Contains(reference))
+                .Select(reference => new AbdmGatewayMessages.CareContextStatus(reference, "ERRORED", notReceived)));
+        }
+
         var (settings, _, _) = await configuration.ReadAsync(ct);
         var notified = await gateway.NotifyReceivedAsync(new AbdmGatewayMessages.TransferNotify(new AbdmGatewayMessages.TransferNotification(
             artefact.ArtefactId,
