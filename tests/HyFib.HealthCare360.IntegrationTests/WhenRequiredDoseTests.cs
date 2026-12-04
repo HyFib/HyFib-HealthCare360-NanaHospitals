@@ -135,6 +135,27 @@ public sealed class WhenRequiredDoseTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_weekly_order_is_not_given_again_the_next_day_but_is_six_days_on()
+    {
+        // A weekly order has no schedule, so each dose is charted as an extra one; those had no limit, and weekly methotrexate
+        // could be charted every day (medication-safety-3, review of 4 December 2026).
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (_, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var paracetamol = await DrugAsync(doctor, "Paracetamol", "DRG-PCM500");
+        var order = await doctor.PostAsync<MedicationOrderDto>(Orders(stay.Id), WardOrder(paracetamol, minIntervalHours: null) with { Frequency = "Weekly" });
+
+        var first = await nurse.PostAsync<MarEntryDto>(Mar(stay.Id), Dose(order.Id, givenNow: true));
+        await GivenAtAsync(first.Id, DateTimeOffset.UtcNow.AddDays(-1));
+        (await RefusalAsync(nurse, Mar(stay.Id), Dose(order.Id, givenNow: true))).ShouldBe(PrnLimits.LongIntervalCode);
+        (await GivenAsync(order.Id)).ShouldBe(1);
+
+        await GivenAtAsync(first.Id, DateTimeOffset.UtcNow.AddDays(-6).AddMinutes(-5));
+        (await nurse.PostAsync<MarEntryDto>(Mar(stay.Id), Dose(order.Id, givenNow: true))).Status.ShouldBe(MarStatus.Given);
+    }
+
+    [Fact]
     public async Task Two_nurses_charting_a_dose_at_the_same_moment_are_judged_one_after_the_other()
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);

@@ -14,6 +14,72 @@ public sealed class PrnLimitsTests
     private static MedicationOrder Sos(decimal? hours = 6m, int? max = 4) =>
         new() { DrugName = "Paracetamol 650 mg Tablet", Dose = "650 mg", Frequency = "SOS", MinIntervalHours = hours, MaxDosesPer24Hours = max };
 
+    private static MedicationOrder Every(string frequency) =>
+        new() { DrugName = "Methotrexate 7.5 mg Tablet", Dose = "7.5 mg", Frequency = frequency };
+
+    [Theory]
+    [InlineData("Weekly", 168)]
+    [InlineData("once a week", 168)]
+    [InlineData("Alternate days", 48)]
+    [InlineData("QOD", 48)]
+    [InlineData("Q48H", 48)]
+    [InlineData("q72h", 72)]
+    [InlineData("Q3D", 72)]
+    public void A_frequency_longer_than_a_day_has_its_interval(string frequency, int hours) =>
+        DoseSchedule.LongIntervalHours(frequency).ShouldBe(hours);
+
+    [Theory]
+    [InlineData("OD")]
+    [InlineData("Q24H")]
+    [InlineData("Q6H")]
+    [InlineData("As directed")]
+    [InlineData("SOS")]
+    [InlineData("STAT")]
+    public void A_daily_or_shorter_or_unscheduled_frequency_has_none(string frequency) =>
+        DoseSchedule.LongIntervalHours(frequency).ShouldBeNull();
+
+    [Fact]
+    public void A_second_dose_of_a_weekly_order_a_day_later_is_refused_and_says_when_the_next_may_go()
+    {
+        // Weekly methotrexate charted daily is a fatal error: an order given less often than daily has no schedule, so every dose
+        // of it is an extra one, and those had no limit (medication-safety-3).
+        var refused = PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(1));
+
+        refused!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+        refused.Message.ShouldContain("Weekly");
+        refused.Message.ShouldContain("02-12-2026 08:00");
+        refused.Message.ShouldContain("08-12-2026 08:00");
+    }
+
+    [Fact]
+    public void Next_weeks_dose_may_go_a_little_earlier_in_the_day()
+    {
+        PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(7).AddHours(-3)).ShouldBeNull();
+        PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(6)).ShouldBeNull();
+        PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(6).AddMinutes(-1))!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+    }
+
+    [Fact]
+    public void A_weekly_dose_recorded_late_before_one_already_given_is_refused() =>
+        PrnLimits.Refusal(Every("Weekly"), [Morning.AddDays(3)], Morning)!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+
+    [Fact]
+    public void An_alternate_day_order_keeps_three_quarters_of_its_interval()
+    {
+        PrnLimits.Refusal(Every("Alternate days"), [Morning], Morning.AddHours(24))!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+        PrnLimits.Refusal(Every("Alternate days"), [Morning], Morning.AddHours(36)).ShouldBeNull();
+        PrnLimits.Reach(Every("Weekly")).ShouldBe(TimeSpan.FromDays(6));
+    }
+
+    [Theory]
+    [InlineData("OD")]
+    [InlineData("As directed")]
+    public void An_extra_dose_of_a_daily_or_directed_order_is_not_judged_here(string frequency)
+    {
+        PrnLimits.Applies(Every(frequency)).ShouldBeFalse();
+        PrnLimits.Refusal(Every(frequency), [Morning], Morning.AddHours(1)).ShouldBeNull();
+    }
+
     [Fact]
     public void A_dose_sooner_than_the_least_time_between_doses_is_refused_and_says_when_the_next_may_go()
     {

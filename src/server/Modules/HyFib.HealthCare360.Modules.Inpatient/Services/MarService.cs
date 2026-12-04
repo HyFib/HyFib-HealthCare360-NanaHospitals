@@ -662,14 +662,14 @@ public sealed class MarService(
     }
 
     /// <summary>
-    /// Why a dose of a medicine given only when required may not be charted as given at <paramref name="at"/>
-    /// (<see cref="PrnLimits"/>), or null. It runs in the dose's own transaction, under the order's lock
+    /// Why a dose of a medicine given only when required, or of one given less often than daily, may not be charted as given at
+    /// <paramref name="at"/> (<see cref="PrnLimits"/>), or null. It runs in the dose's own transaction, under the order's lock
     /// (<see cref="PrnDoseLocks"/>) held to its commit, so two nurses charting a dose of it at once are judged one after the
     /// other: the second sees the first.
     /// </summary>
     private async Task<Error?> PrnRefusalAsync(MedicationOrder order, Guid? entryId, DateTimeOffset at, CancellationToken ct)
     {
-        if (!DoseSchedule.IsWhenRequired(order.Frequency) || (order.MinIntervalHours is not > 0 && order.MaxDosesPer24Hours is not > 0))
+        if (!PrnLimits.Applies(order))
         {
             return null;
         }
@@ -778,7 +778,8 @@ public sealed class MarService(
                 return stewardshipCheck.Error!;
             }
 
-            // A dose given when required goes no sooner after another, and no more often in 24 hours, than its order says.
+            // A dose given when required goes no sooner after another, and no more often in 24 hours, than its order says; a dose of
+            // an order given less often than daily (weekly, alternate days) no sooner than its interval allows.
             if (order is not null && await PrnRefusalAsync(order, null, request.ScheduledAt ?? now, ct) is { } prn)
             {
                 return prn;
