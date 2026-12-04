@@ -376,8 +376,10 @@ over a batch that does not last, and one named that does not is refused while wh
 `stock.batch_short_expiry`, naming the date). When nothing in the store lasts that long, the issue is not refused: it
 names the batches in date today and the date the supply must last to (422 `ip_issue.short_expiry`), and goes out with the
 pharmacist's reason (`shortExpiryReason`): what lasts first, the rest from those batches, earliest expiry first, and
-only the doses due before they expire: with the line's course to go by, more than that is refused (422
-`ip_issue.short_expiry_exceeds`, saying how much may go now; `WardShelfLifeDays`' sibling `ShortDatedAllowance`). The
+only the doses due before they expire: on an issue against the prescription in the queue, which supplies days of its
+course, more than the course's doses through the expiry is refused (422 `ip_issue.short_expiry_exceeds`, saying how much
+may go now; `ShortDatedAllowance`). An indent, daily or STAT, and a direct issue are not capped, since a first or loading
+dose can be more than a day's average: the refusal and the reason dialog ask for the doses due now only. The
 reason is audited (`pharmacy.ip_issue_short_dated`), kept on each short-dated line (`ip_issue_lines.short_expiry_reason`)
 and printed on the ward slip with the expiry. `WardIndentDetail` gives each line's `minimumShelfLifeDays`, and the IP
 queue's lines their course, so the issue screens suggest what the server takes. The MAR's own expiry check at charting is

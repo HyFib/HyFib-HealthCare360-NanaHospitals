@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
@@ -154,6 +156,52 @@ public sealed class WardIssueShelfLifeTests(HospitalServer server)
         lines.Single(l => l.BatchNumber == endsToday).ShouldSatisfyAllConditions(
             l => l.Quantity.ShouldBe(5m), l => l.ShortExpiryReason.ShouldBe("Doses due now; delivery tomorrow"));
         lines.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A_stat_indent_for_a_prescription_sends_a_first_dose_above_the_daily_average_from_short_dated_stock_with_the_reason()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Gita", "Loading" + Letters(8), isVip: false);
+        var admission = await AdmitAsync(frontOffice, doctor, patient.Id);
+        var store = (await admin.GetAsync<List<StoreDto>>("/api/v1/inventory/stores")).Single(s => s.Code == "IPPH").Id;
+
+        // The only stock is at its last day.
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist, tablets: 10m, storeId: store);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var batch = await db.Set<StockBatch>().IgnoreQueryFilters().SingleAsync(b => b.Id == medicine.Batch.BatchId, Ct);
+            batch.ExpiryDate = today;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // Six tablets over seven days, under one a day on average; the ward wants two now, a loading dose.
+        var draft = await doctor.PostAsync<PrescriptionDto>("/api/v1/clinical/prescriptions", new CreatePrescriptionRequest(
+            patient.Id, EncounterId: null, VisitId: null, AdmissionId: admission.Id, IsInpatient: true, PractitionerId: null, Notes: null, Advice: null,
+            RefillsAllowed: 0,
+            [
+                new PrescriptionItemRequest(
+                    medicine.ItemId, "Own medicine", "Paracetamol", null, "Tablet", Route: "Oral", Dose: "1 tablet", DoseFrequency.OD,
+                    CustomFrequency: null, DosesPerDay: null, 7, Quantity: 6, Instructions: "Two tablets to start", IsControlledDrug: false, ControlledSchedule: null),
+            ]));
+        var signed = (await doctor.PostAsync<SignPrescriptionResult>($"/api/v1/clinical/prescriptions/{draft.Id}/sign",
+            new SignPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: true, ConfirmControlledDrugs: false, draft.Version))).Prescription;
+        var indent = await pharmacist.PostAsync<PharmacyDocumentCreated>("/api/v1/pharmacy/ward-indents", new RaiseWardIndentRequest(
+            patient.Id, admission.Id, admission.VisitId, "Semi-private ward", admission.BedLabel, IndentUrgency.Stat, signed.Id, null,
+            [new WardIndentLineInput(medicine.ItemId, 2m, null)]));
+        var line = (await pharmacist.GetAsync<WardIndentDetail>($"/api/v1/pharmacy/ward-indents/{indent.Id}?storeId={store}")).Lines.ShouldHaveSingleItem();
+
+        // An indent supplies the doses due now: the loading dose is not cut to a day's average; it goes with the reason.
+        var issued = await pharmacist.PostAsync<IpIssueCreated>("/api/v1/pharmacy/ip-issues", new IpIssueRequest(
+            store, indent.Id, null, null, null, null, [new IpIssueLineInput(medicine.ItemId, 2m, null, line.Id, null, null, false)], false,
+            "Loading dose due now; delivery tomorrow"));
+        var sent = (await pharmacist.GetAsync<IpIssueDetail>($"/api/v1/pharmacy/ip-issues/{issued.Id}")).Lines.ShouldHaveSingleItem();
+        (sent.Quantity, sent.ExpiryDate, sent.ShortExpiryReason).ShouldBe((2m, (DateOnly?)today, "Loading dose due now; delivery tomorrow"));
     }
 
     private static string Day(DateOnly date) => HyFib.HealthCare360.Platform.Documents.DocumentFormat.Date(date);

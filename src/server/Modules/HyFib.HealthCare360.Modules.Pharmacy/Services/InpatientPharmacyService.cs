@@ -680,9 +680,11 @@ public sealed class InpatientPharmacyService(
                 continue;
             }
 
-            // Short-dated stock goes out only for the doses due before it expires: with the line's course to go by, more than
-            // that is refused, saying how much may go now.
-            var course = group.Select(p => p.QueueLine).FirstOrDefault(q => q is { DurationDays: > 0, RequestedQuantity: > 0 });
+            // Short-dated stock goes out only for the doses due before it expires. An issue against the prescription in the
+            // queue supplies days of its course, so more than those doses is refused, saying how much may go now. An indent,
+            // daily or STAT, and a direct issue supply the doses due now, a first or loading dose too, which a daily average
+            // would cut short: they go out with the reason, and the pharmacist is asked for those doses only.
+            var course = fromQueue ? group.Select(p => p.QueueLine).FirstOrDefault(q => q is { DurationDays: > 0, RequestedQuantity: > 0 }) : null;
             var lastsThrough = shortDated.Max(b => b.ExpiryDate!.Value);
             var fromLasting = Math.Min(lasting, requested);
             if (course is not null
