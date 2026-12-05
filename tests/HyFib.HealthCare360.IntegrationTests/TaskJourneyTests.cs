@@ -70,7 +70,7 @@ public sealed class TaskJourneyTests(HospitalServer server)
         vitals.Status.ShouldBe(WorkItemStatus.Open);
         vitals.AssigneeRole.ShouldBe("Nurse");
         vitals.DueAt.ShouldNotBeNull();
-        (await nurse.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == vitals.Id);
+        (await AllAsync(nurse, "/api/v1/tasks/queues")).ShouldContain(t => t.Id == vitals.Id);
         (await Journey(admin, reference)).Steps.Select(s => s.TypeCode).ShouldBe([TaskTypes.OpdVitals]);
 
         // The check-in event delivered again opens nothing.
@@ -83,7 +83,7 @@ public sealed class TaskJourneyTests(HospitalServer server)
         var steps = (await Journey(admin, reference)).Steps;
         steps.Select(s => (s.TypeCode, s.Status)).ShouldBe([(TaskTypes.OpdVitals, WorkItemStatus.Done), (TaskTypes.OpdConsultation, WorkItemStatus.Open)]);
         var consultation = await StepAsync(admin, reference, TaskTypes.OpdConsultation);
-        (await doctor.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/mine")).Items.ShouldContain(t => t.Id == consultation.Id,
+        (await AllAsync(doctor, "/api/v1/tasks/mine")).ShouldContain(t => t.Id == consultation.Id,
             "the consultation is the visit's doctor's own");
 
         // Consultation: the prescription signed and the note signed close it; the pharmacists' queue gets the dispensing, and no bill yet.
@@ -110,7 +110,7 @@ public sealed class TaskJourneyTests(HospitalServer server)
             [(TaskTypes.OpdVitals, WorkItemStatus.Done), (TaskTypes.OpdConsultation, WorkItemStatus.Done), (TaskTypes.PharmacyDispense, WorkItemStatus.Open)]);
         var dispense = await StepAsync(admin, reference, TaskTypes.PharmacyDispense);
         dispense.AssigneeRole.ShouldBe("Pharmacist");
-        (await pharmacist.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == dispense.Id);
+        (await AllAsync(pharmacist, "/api/v1/tasks/queues")).ShouldContain(t => t.Id == dispense.Id);
 
         // Dispensing closes it and gives the billing queue "Settle bill".
         var entry = (await pharmacist.GetAsync<PagedResult<QueueListItem>>($"/api/v1/pharmacy/queue?search={signed.Prescription.PrescriptionNumber}")).Items.Single();
@@ -289,11 +289,11 @@ public sealed class TaskJourneyTests(HospitalServer server)
         created.Task.Status.ShouldBe(WorkItemStatus.Open);
         created.Origin.ShouldBe(WorkItemOrigin.Manual);
         created.CanWork.ShouldBeTrue();
-        (await nurse.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == id);
+        (await AllAsync(nurse, "/api/v1/tasks/queues")).ShouldContain(t => t.Id == id);
 
         // A nurse takes it, blocks it with a reason, and the reason is needed.
         await nurse.PostAsync($"/api/v1/tasks/{id}/claim");
-        (await nurse.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/mine")).Items.ShouldContain(t => t.Id == id);
+        (await AllAsync(nurse, "/api/v1/tasks/mine")).ShouldContain(t => t.Id == id);
         await nurse.PostAsync($"/api/v1/tasks/{id}/start");
         using (var noReason = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{id}/block", new BlockTaskRequest(" ")))
         {
@@ -318,7 +318,7 @@ public sealed class TaskJourneyTests(HospitalServer server)
         // Reopened, reassigned to the doctor by the supervisor, cancelled.
         await nurse.PostAsync($"/api/v1/tasks/{id}/reopen", new ReopenTaskRequest("Count was wrong", DateTimeOffset.UtcNow.AddHours(1)));
         await admin.PostAsync($"/api/v1/tasks/{id}/assign", new AssignTaskRequest(doctorId, null, null));
-        (await doctor.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/mine")).Items.ShouldContain(t => t.Id == id);
+        (await AllAsync(doctor, "/api/v1/tasks/mine")).ShouldContain(t => t.Id == id);
         await doctor.PostAsync($"/api/v1/tasks/{id}/cancel", new CancelTaskRequest("Not needed after all"));
 
         var final = await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{id}");
@@ -352,8 +352,8 @@ public sealed class TaskJourneyTests(HospitalServer server)
             read.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         }
 
-        (await pharmacist.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/mine")).Items.ShouldNotContain(t => t.Id == id);
-        (await pharmacist.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldNotContain(t => t.Id == id);
+        (await AllAsync(pharmacist, "/api/v1/tasks/mine")).ShouldNotContain(t => t.Id == id);
+        (await AllAsync(pharmacist, "/api/v1/tasks/queues")).ShouldNotContain(t => t.Id == id);
         using (var start = await pharmacist.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{id}/start"))
         {
             start.StatusCode.ShouldBe(HttpStatusCode.NotFound);
@@ -377,7 +377,7 @@ public sealed class TaskJourneyTests(HospitalServer server)
         }
 
         // The supervisor sees it among everyone's.
-        (await admin.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks")).Items.ShouldContain(t => t.Id == id);
+        (await AllAsync(admin, "/api/v1/tasks")).ShouldContain(t => t.Id == id);
 
         // The assignee acts on their own task.
         await nurse.PostAsync($"/api/v1/tasks/{id}/complete", new CompleteTaskRequest(null));
@@ -493,7 +493,7 @@ public sealed class TaskJourneyTests(HospitalServer server)
         reopened.Task.DueAt.ShouldNotBeNull().ShouldBeGreaterThan(againAt);
         reopened.History.Where(h => h.Action == WorkItemAction.Reopened).ShouldHaveSingleItem().Detail.ShouldBe(DischargeInitiatedTaskHandler.InitiatedAgain);
         (await AdmissionJourney(admin, reference)).Steps.Count(s => s.TypeCode == TaskTypes.IpDischarge).ShouldBe(1);
-        (await nurse.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == task.Id);
+        (await AllAsync(nurse, "/api/v1/tasks/queues")).ShouldContain(t => t.Id == task.Id);
 
         // Late copies of either initiation change nothing: not while the task is open, nor once the nurse has done it.
         await ReplayAsync(new DischargeInitiated(admission.Id, patient.Id, firstAt));
@@ -512,6 +512,36 @@ public sealed class TaskJourneyTests(HospitalServer server)
 
     private async Task<PatientCreated> RegisterAsync(ApiClient frontOffice) =>
         (await FrontOfficeTestKit.RegisterAsync(frontOffice, TestPatients.FirstName("Task"))).Patient;
+
+    /// <summary>
+    /// Every task a list holds, read page by page. The integration tests share one database, so a role's queue also holds
+    /// the open tasks the other tests left: each out-patient visit opens its vital signs for the nurses. A task opened
+    /// just now, and due last, can be several pages past the first. A list that changes while it is read is read again.
+    /// </summary>
+    private static async Task<List<TaskListItem>> AllAsync(ApiClient api, string path)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            List<TaskListItem> all = [];
+            long? total = null;
+            var unchanged = true;
+            for (var page = 1; ; page++)
+            {
+                var result = await api.GetAsync<PagedResult<TaskListItem>>($"{path}?page={page}&pageSize={PageRequest.MaxPageSize}");
+                unchanged &= (total ??= result.TotalCount) == result.TotalCount;
+                all.AddRange(result.Items);
+                if (page >= result.TotalPages)
+                {
+                    break;
+                }
+            }
+
+            if (unchanged || attempt == 3)
+            {
+                return all;
+            }
+        }
+    }
 
     private static Task<SourceJourney> Journey(ApiClient admin, string reference) =>
         admin.GetAsync<SourceJourney>($"/api/v1/tasks/source/{TaskTypes.VisitSource}/{reference}");
