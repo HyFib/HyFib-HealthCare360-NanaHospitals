@@ -18,11 +18,12 @@ public sealed partial class PatientAccessGuardTests
     };
 
     /// <summary>
-    /// Today's endpoints that address a patient's record and do not check: the baseline found on 5 December 2026, not reviewed
-    /// one by one. The walk follows every call, so some reach a patient's record only on the way to what they change; some
-    /// withhold a restricted patient's name by their own check of the record rather than refuse; some may serve such a patient
-    /// by design. Each is to be checked, or moved to <see cref="NeedsNoCheck"/> with why; none is added. The review of
-    /// 4 December 2026 named those marked with its id.
+    /// Today's endpoints that address a patient's record and do not check: the baseline found on 5 December 2026, when this
+    /// test reached main (main's tasks among them, merged that day), not reviewed one by one. The walk follows every call,
+    /// so some reach a patient's record only on the way to what they change; some withhold a restricted patient's name by
+    /// their own check of the record rather than refuse; some may serve such a patient by design. Each is to be checked, or
+    /// moved to <see cref="NeedsNoCheck"/> with why; none is added. The review of 4 December 2026 named those marked with
+    /// its id.
     /// </summary>
     private static readonly string[] Unchecked =
     [
@@ -330,6 +331,16 @@ public sealed partial class PatientAccessGuardTests
         "PUT /api/v1/scheduling/schedules/{id:guid}",
 
         "POST /api/v1/smart/clients/{id:guid}/suspend",
+
+        // Main's tasks (PR #451), merged on 5 December 2026 before this test reached main.
+        "POST /api/v1/tasks/{id:guid}/assign",
+        "POST /api/v1/tasks/{id:guid}/block",
+        "POST /api/v1/tasks/{id:guid}/cancel",
+        "POST /api/v1/tasks/{id:guid}/claim",
+        "POST /api/v1/tasks/{id:guid}/comments",
+        "POST /api/v1/tasks/{id:guid}/complete",
+        "POST /api/v1/tasks/{id:guid}/reopen",
+        "POST /api/v1/tasks/{id:guid}/start",
 
         "POST /api/v1/telehealth/sessions",
         "POST /api/v1/telehealth/sessions/{id:guid}/cancel",
