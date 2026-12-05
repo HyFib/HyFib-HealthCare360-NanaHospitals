@@ -16,8 +16,6 @@ using HyFib.HealthCare360.Modules.Patients.Features.Visits;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
-using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
-using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Modules.Tasks.Domain;
 using HyFib.HealthCare360.Modules.Tasks.Features.Tasks;
 using HyFib.HealthCare360.Modules.Tasks.Services;
@@ -86,9 +84,13 @@ public sealed class TaskJourneyTests(HospitalServer server)
             "the consultation is the visit's doctor's own");
 
         // Consultation: the prescription signed and the note signed close it; the pharmacists' queue gets the dispensing, and no bill yet.
+        // The doctor prescribes a medicine of the test's own: the seeded paracetamol's few tablets are counted on by the other
+        // journeys (OwnMedicine).
+        var medicineName = $"Tsk Paracetamol 500 mg Tablet {Letters(6)}";
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist, tablets: 10m, name: medicineName);
         var encounter = await doctor.PostAsync<EncounterDetail>("/api/v1/emr/encounters", new StartEncounterRequest(
             patient.Id, visit.Id, AdmissionId: null, Type: null, DepartmentId: null, PractitionerId: null, TemplateId: null, ChiefComplaint: null));
-        var drug = (await doctor.GetAsync<List<PrescribableDrug>>("/api/v1/emr/drugs?search=Paracetamol")).Single(d => d.Code == "DRG-PCM500");
+        var drug = (await doctor.GetAsync<List<PrescribableDrug>>($"/api/v1/emr/drugs?search={Uri.EscapeDataString(medicineName)}")).Single();
         var prescription = await doctor.PostAsync<PrescriptionDto>("/api/v1/clinical/prescriptions", new CreatePrescriptionRequest(
             patient.Id, encounter.Id, VisitId: null, AdmissionId: null, IsInpatient: false, PractitionerId: null, Notes: null, Advice: null, RefillsAllowed: 0,
             [
@@ -108,16 +110,14 @@ public sealed class TaskJourneyTests(HospitalServer server)
         (await pharmacist.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == dispense.Id);
 
         // Dispensing closes it and gives the billing queue "Settle bill".
-        var store = (await pharmacist.GetAsync<List<StoreDto>>("/api/v1/inventory/stores?type=Pharmacy")).Single(s => s.Code == "OPPH");
         var entry = (await pharmacist.GetAsync<PagedResult<QueueListItem>>($"/api/v1/pharmacy/queue?search={signed.Prescription.PrescriptionNumber}")).Items.Single();
-        var detail = await pharmacist.GetAsync<QueueEntryDetail>($"/api/v1/pharmacy/queue/{entry.Id}?storeId={store.Id}");
+        var detail = await pharmacist.GetAsync<QueueEntryDetail>($"/api/v1/pharmacy/queue/{entry.Id}?storeId={medicine.StoreId}");
         var line = detail.Lines.Single();
         var quantity = signed.Prescription.Items.Single().Quantity;
-        var batch = (await pharmacist.GetAsync<List<BatchStock>>($"/api/v1/pharmacy/stock/batches?storeId={store.Id}&itemId={drug.Id}"))
-            .Where(b => !b.IsExpired && !b.IsBlocked && b.Available >= quantity).OrderBy(b => b.ExpiryDate).First();
         await pharmacist.PostAsync<PharmacySaleCreated>($"/api/v1/pharmacy/queue/{entry.Id}/dispense", new DispenseRequest(
-            store.Id, [new DispenseLineRequest(line.Id, drug.Id, quantity, BatchId: null, SubstitutionReason: null, PrescriberConsent: false)],
-            CounsellingNotes: null, DiscountPercent: 0m, [new SalePayment(PharmacyPaymentMode.Cash, Math.Round(quantity * batch.Mrp, MidpointRounding.AwayFromZero), Reference: null)],
+            medicine.StoreId, [new DispenseLineRequest(line.Id, medicine.ItemId, quantity, medicine.Batch.BatchId, SubstitutionReason: null, PrescriberConsent: false)],
+            CounsellingNotes: null, DiscountPercent: 0m,
+            [new SalePayment(PharmacyPaymentMode.Cash, Math.Round(quantity * medicine.Batch.Mrp, MidpointRounding.AwayFromZero), Reference: null)],
             ConfirmControlledDrugs: false));
         steps = (await Journey(admin, reference)).Steps;
         steps.Select(s => (s.TypeCode, s.Status)).ShouldBe(
@@ -434,6 +434,8 @@ public sealed class TaskJourneyTests(HospitalServer server)
 
     private static async Task<JourneyStep> StepAsync(ApiClient admin, string reference, string typeCode) =>
         (await Journey(admin, reference)).Steps.Single(s => s.TypeCode == typeCode);
+
+    private static string Letters(int count) => new(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))).ToArray());
 
     /// <summary>An event delivered to the handlers a second time, as a retry or a restore would.</summary>
     private async Task ReplayAsync(IDomainEvent domainEvent)
