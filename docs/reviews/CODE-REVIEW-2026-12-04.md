@@ -107,3 +107,35 @@ The reviewers named these as out of reach. Use them as the scope of the next rev
 - gateway reconciliation and chargebacks
 - the staff React forms and their Zod schemas for lab, registration and scheduling
 - Quartz jobs and backup/restore argument handling
+
+## Still open after the fixes (5 December 2026)
+
+The findings above are fixed on branch `hyfib/kind-archimedes-q5m5h6`, each with a test that fails without its fix. These
+items remain:
+
+- **Double-to-decimal casts in product code.** On the .NET 11 runtime a double converts to the decimal of its exact binary
+  value (`(decimal)101.3` is `101.29999999999999715782905696`); .NET 10 rounded to 15 significant digits. The tests now read
+  their data through `tests/Shared/ExactDecimal.cs`, but 21 product casts remain, for example `ReportBuilding.Round1`,
+  `ReportShaping` (line 134, not rounded at all), `Depreciation`, `DowntimeEndpoints`, `Feedback.Average`. Under .NET 11 a
+  midpoint such as 2.45 would round down instead of up, and a report cell could print 28 digits. The product runs on .NET 10,
+  so nothing is wrong today. Before any move to .NET 11: route these through one helper and add an architecture test that
+  forbids `decimal.op_Explicit(double)`, `Convert.ToDecimal(double)` and `new decimal(double)` in product IL.
+- **A retention run stopped at shutdown never finishes.** `RetentionService.RunAsync` saves its run record at the start and
+  its end time and summary audit at the end, with the job's stopping token. When the host stops mid-run, the final save is
+  cancelled: the run keeps `FinishedAt = null` and has no `privacy.retention.run` audit entry. Each batch removed is still
+  audited, and nothing waits on an unfinished run. EF Core logs the cancelled commit as "An error occurred using a
+  transaction" (event 20205) without the exception; the integration tests show it about one run in three, when a short test
+  ends while the job's start-up run is going. Possible fix: on cancellation, save the end time and "stopped while the
+  server shut down" with `CancellationToken.None`.
+- **A second source of the same log line is unidentified.** One occurrence on 4 December was at 01:47 IST, before the
+  retention job's 02:00 start, so another background job cancelled at shutdown the same way is the likely source. Not traced.
+- **Windows-only tests not run here.** The two LabAgent failures are DPAPI (`ProtectedData`), Windows-only by design. The
+  Desktop tests target Windows and do not build on Linux; the change to `PrinterSetupTests.cs` (one cast replaced with
+  `ExactDecimal.From`) was checked by reading only. CI on Windows is the check for both.
+- **Merge decisions to confirm.** When both records have a data protection nominee, or both have a verified guardian
+  consent, the record kept's stands and the duplicate's stays with the duplicate, with a warning audit
+  (`privacy.records_moved`) for the data protection officer. The keep reasons in each module's `*PatientMergeMap.cs` (166
+  columns) are worth a review by the module owners.
+- **Suites not run in full.** Only the integration test classes touching the changes were run (about 140 tests), plus
+  every .NET unit and architecture test project that builds on Linux. The full integration suite and the staff-app vitest
+  suite were not run here; CI is the check.
