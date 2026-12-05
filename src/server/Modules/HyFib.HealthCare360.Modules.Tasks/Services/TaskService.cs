@@ -11,7 +11,8 @@ namespace HyFib.HealthCare360.Modules.Tasks.Services;
 /// Manual tasks and the actions on any task (TSK-04): create, assign and reassign, start, block, complete, cancel, reopen
 /// and comment. Who may act is decided here, not by the screen: a supervisor (<c>tasks.manage</c>) on any task of the
 /// facility, the assignee on theirs, and a member of the role whose queue holds an unassigned task, who takes it by
-/// starting or claiming it. Anyone else is refused, and a task outside one's reach is not found.
+/// starting or claiming it; a task the system opened is cancelled or reopened by a supervisor only. Anyone else is refused,
+/// and a task outside one's reach is not found.
 /// </summary>
 public sealed class TaskService(
     HospitalDbContext db,
@@ -129,11 +130,17 @@ public sealed class TaskService(
         ChangeAsync(id, Needs.Work, (item, now) => Task.FromResult(item.Complete(currentUser.UserId, now, note)), ct);
 
     public Task<Result> CancelAsync(Guid id, string reason, CancellationToken ct) =>
-        ChangeAsync(id, Needs.Work, (item, now) => Task.FromResult(item.Cancel(reason, currentUser.UserId, now)), ct);
+        ChangeAsync(id, Needs.Work, async (item, now) =>
+            await CanCancelOrReopenAsync(item, ct) ? item.Cancel(reason, currentUser.UserId, now) : SystemOwned(), ct);
 
     public Task<Result> ReopenAsync(Guid id, ReopenTaskRequest request, CancellationToken ct) =>
         ChangeAsync(id, Needs.Work, async (item, now) =>
         {
+            if (!await CanCancelOrReopenAsync(item, ct))
+            {
+                return SystemOwned();
+            }
+
             if (request.DueAt is { } explicitDue && explicitDue < now.AddMinutes(-1))
             {
                 return Error.Field("dueAt", "The due time cannot be in the past.");
@@ -205,6 +212,17 @@ public sealed class TaskService(
     public async Task<bool> CanWorkAsync(WorkItem item, CancellationToken ct) =>
         currentUser.UserId is { } me && await permissions.HasPermissionAsync(me, TasksPermissions.Work, ct)
         && (item.AssigneeUserId == me || (item.AssigneeUserId is null && InQueue(item)) || await CanManageAsync(ct));
+
+    /// <summary>
+    /// Whether the user may cancel or reopen the task: one who may work it and, for a task the system opened, only a
+    /// supervisor. That one closes by itself when the work is recorded; cancelling it takes the step out of the visit's
+    /// end-to-end record and stops its escalation, which is a supervisor's decision.
+    /// </summary>
+    public async Task<bool> CanCancelOrReopenAsync(WorkItem item, CancellationToken ct) =>
+        await CanWorkAsync(item, ct) && (item.Origin == WorkItemOrigin.Manual || await CanManageAsync(ct));
+
+    private static Result SystemOwned() => Error.Forbidden(
+        "task.system_owned", "This task closes by itself when the work is recorded; only a supervisor can cancel or reopen it.");
 
     private async Task<Result> ValidateAssigneeAsync(Guid? userId, string? role, Guid? departmentId, Guid facilityId, CancellationToken ct)
     {

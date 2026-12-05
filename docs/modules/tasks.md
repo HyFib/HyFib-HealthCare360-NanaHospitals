@@ -41,8 +41,11 @@ patient's newest open vitals task is closed; no consultation-concluded event (th
 
 Create, assign or reassign (supervisors), claim (take from a queue), start (also resumes a blocked task), block with a
 reason, complete, cancel with a reason, reopen, and comment. Who may do what: the assignee, a member of the queue an
-unassigned task waits in, and holders of `tasks.manage`. A task the user may not see is answered as not found; one the
-user may see but not work answers 403 `task.not_yours`.
+unassigned task waits in, and holders of `tasks.manage`. A task the system opened is cancelled or reopened by a holder of
+`tasks.manage` only (403 `task.system_owned` for anyone else): it closes by itself when the work is recorded, and
+cancelling it takes the step out of the visit's end-to-end record. A task the user may not see is answered as not found;
+one the user may see but not work answers 403 `task.not_yours`. A task's detail says which actions the user may take
+(`canWork`, `canCancel`, `canReopen`, `canManage`), and the drawer offers only those.
 
 ## Service levels and escalation
 

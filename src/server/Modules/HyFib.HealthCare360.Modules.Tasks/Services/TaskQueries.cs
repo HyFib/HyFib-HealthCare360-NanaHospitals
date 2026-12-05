@@ -167,10 +167,11 @@ public sealed class TaskQueries(
         var names = await db.Set<User>().AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
         string? NameOf(Guid? user) => user is { } key ? names.GetValueOrDefault(key) : null;
 
+        var mayCancelOrReopen = await service.CanCancelOrReopenAsync(item, ct);
         return new TaskDetail(
             ToItem(item, uhid, patientName, NameOf(item.AssigneeUserId), now),
             item.Description, item.BlockedReason, item.CancelReason, item.Origin, item.StartedAt, item.CompletedAt, item.WaitMinutes, item.TurnaroundMinutes,
-            await service.CanWorkAsync(item, ct), await service.CanManageAsync(ct),
+            await service.CanWorkAsync(item, ct), await service.CanManageAsync(ct), item.IsOpen && mayCancelOrReopen, !item.IsOpen && mayCancelOrReopen,
             [.. history.Select(h => new TaskHistoryItem(h.Action, h.At, h.ByUserId, NameOf(h.ByUserId), h.Status, h.Detail))],
             [.. comments.Select(c => new TaskCommentItem(c.Id, c.At, c.ByUserId, NameOf(c.ByUserId), c.Text))],
             item.Version);

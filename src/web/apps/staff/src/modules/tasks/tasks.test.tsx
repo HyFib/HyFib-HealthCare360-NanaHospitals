@@ -71,6 +71,8 @@ const detail = (patch: Partial<TaskDetail> = {}): TaskDetail => ({
   turnaroundMinutes: null,
   canWork: true,
   canManage: false,
+  canCancel: false,
+  canReopen: false,
   history: [
     {
       action: 'Created',
@@ -114,6 +116,19 @@ describe('TaskDrawer', () => {
     await screen.findByText('Patient is in the corridor');
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Complete' })).toBeNull();
+  });
+
+  it('offers cancel and reopen only when the server says the user may', async () => {
+    vi.mocked(api.get).mockResolvedValue(detail({ canCancel: true }));
+    const first = render(wrap(<TaskDrawer taskId="t1" onClose={() => undefined} />));
+    expect(await screen.findByRole('button', { name: 'Cancel task' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull();
+    first.unmount();
+
+    vi.mocked(api.get).mockResolvedValue(detail({ task: task({ status: 'Done' }), canReopen: true }));
+    render(wrap(<TaskDrawer taskId="t1" onClose={() => undefined} />));
+    expect(await screen.findByRole('button', { name: 'Reopen' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel task' })).toBeNull();
   });
 
   it('will not block a task without a reason', async () => {

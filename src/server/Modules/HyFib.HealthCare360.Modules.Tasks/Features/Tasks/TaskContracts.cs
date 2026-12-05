@@ -38,6 +38,8 @@ public sealed record TaskDetail(
     double? TurnaroundMinutes,
     bool CanWork,
     bool CanManage,
+    bool CanCancel,
+    bool CanReopen,
     IReadOnlyList<TaskHistoryItem> History,
     IReadOnlyList<TaskCommentItem> Comments,
     uint Version);

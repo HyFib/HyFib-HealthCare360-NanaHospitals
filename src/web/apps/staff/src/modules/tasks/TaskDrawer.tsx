@@ -48,7 +48,7 @@ const ASKING: Record<Asking, { title: string; label: string; required: boolean; 
 
 /**
  * One task: what it is, who has it, how long it waited, every change to it and the comments on it. The server says what
- * the user may do (canWork, canManage), so the buttons shown are the ones that will be accepted.
+ * the user may do (canWork, canCancel, canReopen, canManage), so the buttons shown are the ones that will be accepted.
  */
 export function TaskDrawer({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const styles = useStyles();
@@ -152,7 +152,7 @@ function TaskActions({ detail }: { detail: TaskDetail }) {
     onError: (error) => notify.error(error, 'Could not change the task'),
   });
 
-  if (!detail.canWork && !detail.canManage) {
+  if (!detail.canWork && !detail.canManage && !detail.canCancel && !detail.canReopen) {
     return null;
   }
   return (
@@ -174,8 +174,8 @@ function TaskActions({ detail }: { detail: TaskDetail }) {
         {detail.canWork && (status === 'InProgress' || status === 'Open') && (
           <Button onClick={() => setAsking('complete')}>Complete</Button>
         )}
-        {detail.canManage && open && <Button onClick={() => setAsking('cancel')}>Cancel task</Button>}
-        {detail.canManage && !open && <Button onClick={() => setAsking('reopen')}>Reopen</Button>}
+        {detail.canCancel && open && <Button onClick={() => setAsking('cancel')}>Cancel task</Button>}
+        {detail.canReopen && !open && <Button onClick={() => setAsking('reopen')}>Reopen</Button>}
       </div>
       {asking && (
         <ReasonDialog

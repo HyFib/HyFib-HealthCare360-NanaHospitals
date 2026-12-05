@@ -182,6 +182,43 @@ public sealed class TaskJourneyTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_task_the_system_opened_is_cancelled_or_reopened_by_a_supervisor_only()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+        var departmentId = (await frontOffice.GetAsync<JsonElement>($"/api/v1/masters/practitioners/{practitionerId}")).GetProperty("departmentId").GetGuid();
+        var patient = await RegisterAsync(frontOffice);
+        var visit = await frontOffice.PostAsync<VisitDetail>("/api/v1/visits", new CreateVisitRequest(
+            patient.Id, VisitType.OutPatient, departmentId, practitionerId, null, PayerType.Self, null, ReferralSource.Self, null, null,
+            false, null, null, TokenPriority.Normal, IssueToken: true, NotifyPatient: false));
+        var vitals = await StepAsync(admin, visit.Id.ToString("D"), TaskTypes.OpdVitals);
+
+        // The nurses may work it, as it waits in their queue, but not cancel it: it closes by itself when the vitals are recorded.
+        var seen = await nurse.GetAsync<TaskDetail>($"/api/v1/tasks/{vitals.Id}");
+        (seen.CanWork, seen.CanCancel, seen.CanReopen).ShouldBe((true, false, false));
+        using (var refused = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{vitals.Id}/cancel", new CancelTaskRequest("Looks like a duplicate")))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        // The supervisor may cancel it and reopen it; the nurse still may not reopen it.
+        (await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{vitals.Id}")).CanCancel.ShouldBeTrue();
+        await admin.PostAsync($"/api/v1/tasks/{vitals.Id}/cancel", new CancelTaskRequest("Vitals taken on paper during the network outage"));
+        var cancelled = await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{vitals.Id}");
+        (cancelled.Task.Status, cancelled.CanCancel, cancelled.CanReopen).ShouldBe((WorkItemStatus.Cancelled, false, true));
+        using (var reopenRefused = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{vitals.Id}/reopen", new ReopenTaskRequest("Not taken yet", null)))
+        {
+            reopenRefused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        await admin.PostAsync($"/api/v1/tasks/{vitals.Id}/reopen", new ReopenTaskRequest("Vitals still to be entered", null));
+        (await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{vitals.Id}")).Task.Status.ShouldBe(WorkItemStatus.Open);
+    }
+
+    [Fact]
     public async Task A_manual_task_runs_from_creation_to_completion_with_history_and_comments()
     {
         var nurse = await server.SignInAsync(Users.Nurse);

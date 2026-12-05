@@ -60,8 +60,12 @@ export interface TaskDetail {
   turnaroundMinutes: number | null;
   /** The signed-in user may start, block and complete it. */
   canWork: boolean;
-  /** The signed-in user may assign, cancel and reopen it. */
+  /** The signed-in user supervises tasks: may assign it to anyone. */
   canManage: boolean;
+  /** The signed-in user may cancel it: anyone who may work a task raised by hand; only a supervisor a task the system opened. */
+  canCancel: boolean;
+  /** The signed-in user may reopen it, by the same rule. */
+  canReopen: boolean;
   history: TaskHistoryItem[];
   comments: TaskCommentItem[];
   version: number;
