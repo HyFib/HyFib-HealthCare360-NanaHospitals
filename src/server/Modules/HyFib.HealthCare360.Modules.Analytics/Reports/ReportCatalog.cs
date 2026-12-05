@@ -129,6 +129,43 @@ internal sealed class ReportCatalog
         new SalesTaxReport(),
         new PurchaseTaxReport(),
 
+        // Pharmacy: MIS (RPT-30 to RPT-43)
+        new SalesByProductConsolidatedReport(),
+        new TopProductsByQuantityReport(),
+        new TopProductsByAmountReport(),
+        new BatchSoldVersusStockReport(),
+        new ProductSoldVersusStockReport(),
+        new SupplierWisePurchaseReport(),
+        new MedicineWiseSupplierPurchaseReport(),
+        new PurchaseAnalysisReport(),
+        new ProductInwardAnalysisReport(),
+        new SalesReturnHsnReport(),
+        new SalesHsnTaxReport(),
+        new ManufacturerWiseReport(),
+        new FreeQuantityDetailsReport(),
+        new PharmacyAuditReport(),
+
+        // Pharmacy: indent (RPT-44 to RPT-47)
+        new IndentReport(),
+        new InterBranchTransferSummaryReport(),
+        new BranchRequisitionStatusReport(),
+        new BranchDispatchStatusReport(),
+
+        // Pharmacy: stock (RPT-48 to RPT-60)
+        new ClosingStockReport(),
+        new StockUpdateHistoryReport(),
+        new StockValuationReport(),
+        new LocationWiseStockReport(),
+        new WarehouseWiseStockReport(),
+        new StockTransactionReport(),
+        new ProductAnalysisReport(),
+        new InventorySurplusReport(),
+        new InventoryDeficitReport(),
+        new ExpiryDistributorWiseReport(),
+        new NonMovingMedicinesReport(),
+        new LowStockSupplierWiseReport(),
+        new ExcessStockSupplierWiseReport(),
+
         // OT, dialysis and blood bank
         new OtUtilisationReport(),
         new OtRegisterReport(),
