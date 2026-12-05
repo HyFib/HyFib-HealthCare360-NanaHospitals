@@ -181,6 +181,8 @@ public sealed class PatientsModule : IModule
         services.AddScoped<DowntimePackService>();
         services.AddScoped<IDowntimePackSource, DowntimePackNumbers>();
         services.AddHostedService<DowntimePackJob>();
+        services.AddScoped<OutpatientVisitCloser>();
+        services.AddHostedService<OutpatientVisitCloserJob>();
         services.AddSingleton(new DowntimeNumberSeries(DowntimeNumberKind.Visit, PatientsNumberSeries.Visit, BackEntryRecord.Visit, "visit"));
     }
 

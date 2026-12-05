@@ -421,7 +421,16 @@ public sealed class VisitService(
     /// needed or overridden, while the facility enforces them (SRS OPW-07): the refusal lists each step still outstanding.
     /// Checked under the visit's lock, which an override of a step takes too.
     /// </summary>
-    public async Task<Result> CompleteAsync(Guid visitId, CancellationToken ct)
+    public async Task<Result> CompleteAsync(Guid visitId, CancellationToken ct) => await CompleteLockedAsync(visitId, automatic: false, ct);
+
+    /// <summary>
+    /// The job's completion of an out-patient visit whose steps are all resolved (<see cref="OutpatientVisitCloser"/>): the
+    /// desk's completion under the same lock, after re-reading the visit and its journey, and only while the doctor is done
+    /// (<see cref="OutpatientVisitCloser.DoctorDone"/>). A visit no longer ready is refused, and the job skips it.
+    /// </summary>
+    internal async Task<Result> CompleteAutomaticallyAsync(Guid visitId, CancellationToken ct) => await CompleteLockedAsync(visitId, automatic: true, ct);
+
+    private async Task<Result> CompleteLockedAsync(Guid visitId, bool automatic, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await EncounterLocks.LockAsync(db, [visitId], ct);
@@ -436,8 +445,25 @@ public sealed class VisitService(
             return InpatientVisitClosesWithTheStay;
         }
 
-        if (visit.Status is VisitStatus.Open or VisitStatus.InProgress
-            && await journey.RefusalAsync(visit, OutpatientGate.CompleteVisit, ct) is { } outstanding)
+        if (automatic)
+        {
+            if (visit.Status != VisitStatus.InProgress || !OutpatientJourneyService.Covers(visit.Type)
+                || !await journey.MandatoryAsync(visit.FacilityId, ct))
+            {
+                return Error.Rule("visit.not_ready", "The visit is not waiting on its steps any more.");
+            }
+
+            var tokenStatus = await db.Set<QueueToken>().AsNoTracking().Where(t => t.VisitId == visit.Id)
+                .Select(t => (TokenStatus?)t.Status).FirstOrDefaultAsync(ct);
+            var steps = await journey.StepsAsync(visit, ct);
+            if (!OutpatientVisitCloser.DoctorDone(tokenStatus, steps)
+                || OutpatientJourneyService.Refusal(visit, steps, OutpatientGate.CompleteVisit) is not null)
+            {
+                return Error.Rule("visit.not_ready", "The visit still has a step outstanding.");
+            }
+        }
+        else if (visit.Status is VisitStatus.Open or VisitStatus.InProgress
+                 && await journey.RefusalAsync(visit, OutpatientGate.CompleteVisit, ct) is { } outstanding)
         {
             return outstanding;
         }
@@ -446,6 +472,18 @@ public sealed class VisitService(
         if (completed.IsFailure)
         {
             return completed;
+        }
+
+        if (automatic)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Data, "patients.visit.completed",
+                $"Visit {visit.VisitNumber} completed automatically once every step was resolved")
+            {
+                PatientId = visit.PatientId,
+                EntityType = nameof(Visit),
+                EntityId = visit.Id.ToString(),
+                Details = new { visit.VisitNumber, automatic = true },
+            });
         }
 
         await db.SaveChangesAsync(ct);
