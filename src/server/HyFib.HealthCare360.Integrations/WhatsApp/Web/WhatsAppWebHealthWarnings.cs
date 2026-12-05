@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Integrations.Domain;
 using HyFib.HealthCare360.Platform.Networking;
 
 namespace HyFib.HealthCare360.Integrations.WhatsApp.Web;
@@ -19,22 +20,34 @@ internal sealed class WhatsAppWebHealthWarnings(
             return [];
         }
 
-        var web = config.Settings?.Web ?? new WhatsAppWebSettings();
+        var acknowledged = await acknowledgements.CurrentAsync(cancellationToken) is not null;
+        var published = acknowledged ? await board.ReadAsync(cancellationToken) : null;
+        return Of(config.Settings?.Web ?? new WhatsAppWebSettings(), acknowledged, published, time.GetUtcNow());
+    }
+
+    /// <summary>
+    /// The warnings while WhatsApp Web is the chosen provider, from what is known: whether an administrator acknowledged the
+    /// current statement of its risks, the status the session's server last published and whether it is still live, and
+    /// the time now. Kept apart from the reads so that each rule is tested on its own.
+    /// </summary>
+    internal static IReadOnlyList<HealthWarning> Of(
+        WhatsAppWebSettings web, bool acknowledged, (WhatsAppWebStatus Status, bool Live)? published, DateTimeOffset now)
+    {
+        if (!acknowledged)
+        {
+            return [new HealthWarning("whatsapp_web.unacknowledged", "warning", WhatsAppWebSender.NotAcknowledged)];
+        }
+
+        if (published is not ({ } status, true))
+        {
+            return
+            [
+                new HealthWarning("whatsapp_web.not_running", "warning",
+                    "WhatsApp Web is the chosen WhatsApp provider, but no server runs its session: WhatsApp messages wait in the outbox. Check that the server that runs the background jobs is running."),
+            ];
+        }
+
         var warnings = new List<HealthWarning>();
-        if (await acknowledgements.CurrentAsync(cancellationToken) is null)
-        {
-            warnings.Add(new HealthWarning("whatsapp_web.unacknowledged", "warning", WhatsAppWebSender.NotAcknowledged));
-            return warnings;
-        }
-
-        var now = time.GetUtcNow();
-        if (await board.ReadAsync(cancellationToken) is not ({ } status, true))
-        {
-            warnings.Add(new HealthWarning("whatsapp_web.not_running", "warning",
-                "WhatsApp Web is the chosen WhatsApp provider, but no server runs its session: WhatsApp messages wait in the outbox. Check that the server that runs the background jobs is running."));
-            return warnings;
-        }
-
         var stuck = now - status.StateSince > web.AlertAfter;
         var message = status.State switch
         {
