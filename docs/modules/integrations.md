@@ -81,6 +81,17 @@ the WHO ICD-API. It also holds the server's PDF renderer, which drives headless 
   provider's cool-down: after 3 in a row its messages wait 30 s, doubling to 5 min, without being tried, while every other
   provider carries on. The outbox handlers name their provider (`IOutboxHandler.Provider`): `sms`, `whatsapp` (template
   messages and STOP/START confirmations), `email` (notifications and scheduled reports), `abdm` (linking and transfers).
+* **Refused for good, or not now.** `SendResult.Rejected` (`Permanent`) is a refusal that trying again cannot change,
+  such as a number not on WhatsApp: the message fails at once (`ProviderRejectedException`). `SendResult.Later`
+  (`RetryAfter`) asks for the message to come back later (`ProviderRetryLaterException`). Waiting is not failing: the
+  message comes back when asked with its tries as they were (so its back-off does not grow) and the reason noted, and
+  a message that waited many times still has every try for a real failure. With `PausesProvider` the wait is the
+  provider's own (WhatsApp Web's pace and daily cap): the outbox tries none of that provider's messages until then,
+  without counting it towards a cool-down, and the message keeps its place in the queue. The hold is kept in memory on
+  the server running the background jobs, so after a restart the first message asks again. Without `PausesProvider`
+  only that message waits. A wait that would end after the message expires ends it at once (*Expired* if it was never
+  tried, else *Failed*), and its notification log shows *Failed*; while it waits, the log stays *Queued*. See
+  [WhatsApp Web](whatsapp-web.md#sending).
 * **Outbox lanes.** Every handler here is on the internet lane, except `LabOrderOutboxHandler`, which only adds the
   order to the analysers' queue in the database: an analyser's order never waits behind SMS and WhatsApp, and is not held
   after a restore. See [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) (Internet outage).

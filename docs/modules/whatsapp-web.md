@@ -91,11 +91,20 @@ Messages reach the provider through the WhatsApp outbox lane like any other prov
   `parameters` and `languageCodes` apply only to the Cloud API. The administrator's test template sends "This is a
   test message from HealthCare360, sent through WhatsApp Web."
 * **What the outbox is told.** Sent: done. A number not on WhatsApp ("Phone number shared via url is invalid"): failed
-  at once and not tried again. Not linked, phone offline, the browser busy, the day's cap reached, or a chat that did
-  not open in time: unreachable for now, tried again with the outbox's back-off (10 seconds up to an hour, given up
-  after seven days), and a provider unreachable three times running cools down. A message waiting for its turn (the
-  pace) or for tomorrow (one number's cap) is tried again when its turn comes, without counting as a failure; its
-  notification log stays *Queued*.
+  at once and not tried again. Not linked, phone offline, the browser busy, or a chat that did not open in time:
+  unreachable for now, tried again with the outbox's back-off (10 seconds up to an hour, given up after seven days),
+  and a provider unreachable three times running cools down.
+* **Waiting is not failing.** A message whose turn has not come (the pace), or that finds the day's cap reached, holds
+  the whole WhatsApp lane: the outbox tries no `whatsapp` message until the wait is over, and the message keeps its
+  place at the front, so messages still go in the order they were queued. A message to a number that has had
+  its day's messages waits alone, for the next day, while the rest go on. None of these waits is a try or counts
+  towards a cool-down: a message that waited many turns still has every try for a real failure. Its notification log
+  stays *Queued*. A wait that would outlast the message (an appointment reminder past its appointment, or seven days)
+  ends it at once, and its log shows *Failed* with the reason.
+* **Where the hold is kept.** The outbox keeps the hold in memory, on the server that sends (the one running the
+  background jobs). After a restart, or on a server taking over the jobs, the first WhatsApp message asks again and is
+  told how long to wait. The hold is on the `whatsapp` outbox provider as a whole: while WhatsApp Web waits, a facility
+  that sends through the Cloud API waits too.
 
 ## Exactly once, as far as a browser allows
 
@@ -187,7 +196,7 @@ work had no account or network access for. Check them after linking, with a test
 | *Phone offline* | The phone must be on and online now and then (WhatsApp unlinks devices whose phone has been away for about two weeks). |
 | *Logged out* | Someone unlinked the device from the phone, or WhatsApp did: press Relink and scan. If it keeps happening, WhatsApp may be restricting the number. |
 | Messages *Failed* with "not on WhatsApp" | The number has no WhatsApp account; nothing more is tried for that message. |
-| Messages wait with "daily cap" | The day's cap was reached; they go the next day. Raising the cap raises the risk of a ban. |
+| Messages wait with "daily cap" | The day's cap was reached; they go the next day, in the order they were queued. Raising the cap raises the risk of a ban. |
 | Sends fail after a WhatsApp update | See *When WhatsApp changes its page*; meanwhile choose the Cloud API or the simulator. |
 | The number was banned | Choose the Cloud API (`meta`) for a number registered with Meta; WhatsApp does not unban on request from HC360. |
 
