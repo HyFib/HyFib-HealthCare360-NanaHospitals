@@ -201,8 +201,10 @@ public sealed class TaskService(
     public async Task<bool> CanSeeAsync(WorkItem item, CancellationToken ct) =>
         (currentUser.UserId is { } me && item.AssigneeUserId == me) || InQueue(item) || await CanManageAsync(ct);
 
+    /// <summary>Whether the user may work the task: holds <c>tasks.work</c> and is its assignee, a member of the queue it waits in unassigned, or a supervisor.</summary>
     public async Task<bool> CanWorkAsync(WorkItem item, CancellationToken ct) =>
-        (currentUser.UserId is { } me && item.AssigneeUserId == me) || (item.AssigneeUserId is null && InQueue(item)) || await CanManageAsync(ct);
+        currentUser.UserId is { } me && await permissions.HasPermissionAsync(me, TasksPermissions.Work, ct)
+        && (item.AssigneeUserId == me || (item.AssigneeUserId is null && InQueue(item)) || await CanManageAsync(ct));
 
     private async Task<Result> ValidateAssigneeAsync(Guid? userId, string? role, Guid? departmentId, Guid facilityId, CancellationToken ct)
     {

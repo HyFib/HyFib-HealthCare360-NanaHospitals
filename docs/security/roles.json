@@ -3,7 +3,7 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 297,
+    "permissions": 298,
     "guardedEndpoints": 1807,
     "approvalKinds": 94
   },
@@ -240,6 +240,7 @@
         "tasks.escalations",
         "tasks.manage",
         "tasks.read",
+        "tasks.work",
         "telehealth.sessions.read",
         "visits.cancel.approve",
         "visits.manage",
@@ -336,6 +337,7 @@
         "scheduling.appointments.read",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "telehealth.consult",
         "telehealth.sessions.manage",
         "telehealth.sessions.read",
@@ -433,6 +435,7 @@
         "scheduling.appointments.read",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "telehealth.sessions.manage",
         "telehealth.sessions.read",
         "visits.manage",
@@ -486,6 +489,7 @@
         "scheduling.schedules.manage",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "telehealth.sessions.manage",
         "telehealth.sessions.read",
         "visits.manage",
@@ -525,6 +529,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 241,
@@ -554,6 +559,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 188,
@@ -583,6 +589,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 213,
@@ -628,6 +635,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 244,
@@ -656,6 +664,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 153,
@@ -685,6 +694,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 164,
@@ -709,6 +719,7 @@
         "radiology.worklist",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 124,
@@ -737,6 +748,7 @@
         "radiology.worklist",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 140,
@@ -759,6 +771,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 111,
@@ -781,6 +794,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 108,
@@ -810,7 +824,8 @@
         "purchase.manage",
         "quality.incidents.report",
         "tasks.create",
-        "tasks.read"
+        "tasks.read",
+        "tasks.work"
       ],
       "endpoints": 198,
       "mfa": "optional",
@@ -833,7 +848,8 @@
         "purchase.payments.manage",
         "quality.incidents.report",
         "tasks.create",
-        "tasks.read"
+        "tasks.read",
+        "tasks.work"
       ],
       "endpoints": 166,
       "mfa": "optional",
@@ -880,6 +896,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 300,
@@ -911,6 +928,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 151,
@@ -935,6 +953,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 118,
@@ -958,6 +977,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 108,
@@ -986,6 +1006,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 130,
@@ -1011,6 +1032,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 130,
@@ -1036,7 +1058,8 @@
         "masters.read",
         "quality.incidents.report",
         "tasks.create",
-        "tasks.read"
+        "tasks.read",
+        "tasks.work"
       ],
       "endpoints": 104,
       "mfa": "optional",
@@ -1060,7 +1083,8 @@
         "masters.read",
         "quality.incidents.report",
         "tasks.create",
-        "tasks.read"
+        "tasks.read",
+        "tasks.work"
       ],
       "endpoints": 114,
       "mfa": "optional",
@@ -1080,7 +1104,8 @@
         "masters.read",
         "quality.incidents.report",
         "tasks.create",
-        "tasks.read"
+        "tasks.read",
+        "tasks.work"
       ],
       "endpoints": 111,
       "mfa": "optional",
@@ -1106,7 +1131,8 @@
         "masters.read",
         "quality.incidents.report",
         "tasks.create",
-        "tasks.read"
+        "tasks.read",
+        "tasks.work"
       ],
       "endpoints": 187,
       "mfa": "required-by-role",
@@ -1140,6 +1166,7 @@
         "scheduling.appointments.read",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 173,
@@ -1188,6 +1215,7 @@
         "quality.risks.manage",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 300,
@@ -1228,6 +1256,7 @@
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
       "endpoints": 261,
@@ -1249,7 +1278,8 @@
         "ot.reports.read",
         "quality.incidents.report",
         "tasks.create",
-        "tasks.read"
+        "tasks.read",
+        "tasks.work"
       ],
       "endpoints": 103,
       "mfa": "optional",
@@ -4766,7 +4796,7 @@
     {
       "name": "tasks.read",
       "area": "Tasks",
-      "description": "See own tasks and the queues of one's roles; start, block, complete and comment on them",
+      "description": "See own tasks and the queues of one's roles",
       "defaultRoles": [
         "Accountant",
         "Billing",
@@ -4800,7 +4830,46 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 5
+    },
+    {
+      "name": "tasks.work",
+      "area": "Tasks",
+      "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment",
+      "defaultRoles": [
+        "Accountant",
+        "Billing",
+        "BiomedicalEngineer",
+        "BloodBankOfficer",
+        "CanteenManager",
+        "Cardiologist",
+        "CardiologyTechnician",
+        "Cashier",
+        "CrmExecutive",
+        "CssdTechnician",
+        "DialysisTechnician",
+        "Dietitian",
+        "Doctor",
+        "FrontOffice",
+        "HospitalAdmin",
+        "HrManager",
+        "InsuranceDesk",
+        "LabTechnician",
+        "MisAnalyst",
+        "MrdOfficer",
+        "Nurse",
+        "OtCoordinator",
+        "Pathologist",
+        "Pharmacist",
+        "Physiotherapist",
+        "PurchaseOfficer",
+        "QualityManager",
+        "Radiographer",
+        "Radiologist",
+        "StoreKeeper"
+      ],
+      "administrative": false,
+      "endpoints": 7
     },
     {
       "name": "telehealth.consult",

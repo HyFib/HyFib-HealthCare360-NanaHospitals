@@ -68,7 +68,7 @@ servers, send nothing twice. Notifications are in-app (category `tasks`, link `/
 | `GET /` (all), `tat`, `source/{module}/{reference}` | `tasks.manage` |
 | `POST /` | `tasks.create` |
 | `POST {id}/assign` | `tasks.manage` |
-| `POST {id}/claim\|start\|block\|complete\|cancel\|reopen\|comments` | `tasks.read` (the service decides who may act) |
+| `POST {id}/claim\|start\|block\|complete\|cancel\|reopen\|comments` | `tasks.work` (the service decides who may act on which task) |
 
 `source/{module}/{reference}` is the end-to-end view of one visit: its tasks in order, with wait and turnaround of each
 step. `tat` gives, per kind and over a date range (at most 366 days), the count, average, median, 90th percentile,
@@ -79,6 +79,7 @@ average wait and number late of the completed tasks.
 | Permission | Default roles | Purpose |
 |---|---|---|
 | `tasks.read` | all staff roles | My tasks and queues; open a task I may see |
+| `tasks.work` | all staff roles | Take, start, block, complete, cancel, reopen and comment on the tasks I may work |
 | `tasks.create` | all staff roles | Raise a task by hand |
 | `tasks.manage` | HospitalAdmin | All tasks, assign anyone's, turnaround, end-to-end view; receives level 1 escalations |
 | `tasks.escalations` | HospitalAdmin | Receives level 2 escalations (an alert, not access) |

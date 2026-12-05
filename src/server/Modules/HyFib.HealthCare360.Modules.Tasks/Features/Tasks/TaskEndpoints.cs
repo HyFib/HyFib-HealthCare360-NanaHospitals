@@ -5,8 +5,9 @@ namespace HyFib.HealthCare360.Modules.Tasks.Features.Tasks;
 
 /// <summary>
 /// /api/v1/tasks: the task lists, the lifecycle actions, the end-to-end view of a visit and the turnaround summary
-/// (TSK-04, TSK-06). Everyone with <c>tasks.read</c> sees their own tasks and their roles' queues; only <c>tasks.manage</c>
-/// sees everyone's, assigns anyone's and reads the supervisors' views. The service checks the same on every action.
+/// (TSK-04, TSK-06). Everyone with <c>tasks.read</c> sees their own tasks and their roles' queues and, with <c>tasks.work</c>,
+/// works them; only <c>tasks.manage</c> sees everyone's, assigns anyone's and reads the supervisors' views. The service
+/// checks the same on every action.
 /// </summary>
 internal static class TaskEndpoints
 {
@@ -60,35 +61,35 @@ internal static class TaskEndpoints
             .RequirePermission(TasksPermissions.Manage);
 
         group.MapPost("/{id:guid}/claim", async (Guid id, TaskService tasks, CancellationToken ct) => (await tasks.ClaimAsync(id, ct)).ToNoContent())
-            .RequirePermission(TasksPermissions.Read);
+            .RequirePermission(TasksPermissions.Work);
 
         group.MapPost("/{id:guid}/start", async (Guid id, TaskService tasks, CancellationToken ct) => (await tasks.StartAsync(id, ct)).ToNoContent())
-            .RequirePermission(TasksPermissions.Read);
+            .RequirePermission(TasksPermissions.Work);
 
         group.MapPost("/{id:guid}/block", async (Guid id, BlockTaskRequest r, TaskService tasks, CancellationToken ct) =>
                 (await tasks.BlockAsync(id, r.Reason, ct)).ToNoContent())
             .WithValidation<BlockTaskRequest>()
-            .RequirePermission(TasksPermissions.Read);
+            .RequirePermission(TasksPermissions.Work);
 
         group.MapPost("/{id:guid}/complete", async (Guid id, CompleteTaskRequest r, TaskService tasks, CancellationToken ct) =>
                 (await tasks.CompleteAsync(id, r.Note, ct)).ToNoContent())
             .WithValidation<CompleteTaskRequest>()
-            .RequirePermission(TasksPermissions.Read);
+            .RequirePermission(TasksPermissions.Work);
 
         group.MapPost("/{id:guid}/cancel", async (Guid id, CancelTaskRequest r, TaskService tasks, CancellationToken ct) =>
                 (await tasks.CancelAsync(id, r.Reason, ct)).ToNoContent())
             .WithValidation<CancelTaskRequest>()
-            .RequirePermission(TasksPermissions.Read);
+            .RequirePermission(TasksPermissions.Work);
 
         group.MapPost("/{id:guid}/reopen", async (Guid id, ReopenTaskRequest r, TaskService tasks, CancellationToken ct) =>
                 (await tasks.ReopenAsync(id, r, ct)).ToNoContent())
             .WithValidation<ReopenTaskRequest>()
-            .RequirePermission(TasksPermissions.Read);
+            .RequirePermission(TasksPermissions.Work);
 
         group.MapPost("/{id:guid}/comments", async (Guid id, CommentTaskRequest r, TaskService tasks, CancellationToken ct) =>
                 (await tasks.CommentAsync(id, r.Text, ct)).ToCreated(commentId => $"/api/v1/tasks/{id}"))
             .WithValidation<CommentTaskRequest>()
-            .RequirePermission(TasksPermissions.Read);
+            .RequirePermission(TasksPermissions.Work);
     }
 
     private static async Task<IResult> Page(TaskQueries queries, TaskFilter filter, PageQuery query, CancellationToken ct) =>

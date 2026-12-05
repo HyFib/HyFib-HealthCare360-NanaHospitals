@@ -66,41 +66,41 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-297 permissions are declared. 1807 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+298 permissions are declared. 1807 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
 | `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1807 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 212 | 1309 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 89 | 538 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 86 | 573 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 44 | 345 | If the user sets it up | Yes |
-| `Billing` | OP/IP billing and charge management | 27 | 241 | If the user sets it up | Yes |
-| `Cashier` | Payments, receipts and day-end closing | 20 | 188 | If the user sets it up | Yes |
-| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 20 | 213 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 36 | 244 | If the user sets it up | Yes |
-| `LabTechnician` | Sample collection, processing and result entry | 19 | 153 | If the user sets it up | Yes |
-| `Pathologist` | Laboratory result verification and sign-off | 20 | 164 | If the user sets it up | Yes |
-| `Radiographer` | Imaging acquisition and modality worklist | 15 | 124 | If the user sets it up | Yes |
-| `Radiologist` | Imaging reporting and sign-off | 19 | 140 | If the user sets it up | Yes |
-| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 13 | 111 | If the user sets it up | Yes |
-| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 13 | 108 | If the user sets it up | Yes |
-| `StoreKeeper` | Stores, stock issues and receipts | 20 | 198 | If the user sets it up | Yes |
-| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 14 | 166 | If the user sets it up | Yes |
-| `MrdOfficer` | Medical records, coding and record requests | 38 | 300 | If the user sets it up | Yes |
-| `OtCoordinator` | Operation theatre scheduling and records | 22 | 151 | If the user sets it up | Yes |
-| `DialysisTechnician` | Dialysis sessions and machines | 15 | 118 | If the user sets it up | Yes |
-| `Physiotherapist` | Physiotherapy assessment and sessions | 14 | 108 | If the user sets it up | Yes |
-| `BloodBankOfficer` | Blood donors, inventory and issue | 19 | 130 | If the user sets it up | Yes |
-| `Dietitian` | Diet orders and meal planning | 16 | 130 | If the user sets it up | Yes |
-| `CanteenManager` | Canteen menu and sales | 16 | 104 | If the user sets it up | Yes |
-| `CssdTechnician` | Sterilisation cycles and instrument sets | 15 | 114 | If the user sets it up | Yes |
-| `BiomedicalEngineer` | Assets, maintenance and calibration | 11 | 111 | If the user sets it up | Yes |
-| `HrManager` | Employees, attendance, leave and payroll | 17 | 187 | Required (role) | Yes |
-| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 25 | 173 | Required (administers) | Yes |
-| `QualityManager` | Incidents, risk register and quality indicators | 39 | 300 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 31 | 261 | Required (role) | Yes |
-| `MisAnalyst` | MIS reports and BI dashboards | 12 | 103 | If the user sets it up | Yes |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 213 | 1309 | Required (role) | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 538 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 87 | 573 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 345 | If the user sets it up | Yes |
+| `Billing` | OP/IP billing and charge management | 28 | 241 | If the user sets it up | Yes |
+| `Cashier` | Payments, receipts and day-end closing | 21 | 188 | If the user sets it up | Yes |
+| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 21 | 213 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 37 | 244 | If the user sets it up | Yes |
+| `LabTechnician` | Sample collection, processing and result entry | 20 | 153 | If the user sets it up | Yes |
+| `Pathologist` | Laboratory result verification and sign-off | 21 | 164 | If the user sets it up | Yes |
+| `Radiographer` | Imaging acquisition and modality worklist | 16 | 124 | If the user sets it up | Yes |
+| `Radiologist` | Imaging reporting and sign-off | 20 | 140 | If the user sets it up | Yes |
+| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 14 | 111 | If the user sets it up | Yes |
+| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 14 | 108 | If the user sets it up | Yes |
+| `StoreKeeper` | Stores, stock issues and receipts | 21 | 198 | If the user sets it up | Yes |
+| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 166 | If the user sets it up | Yes |
+| `MrdOfficer` | Medical records, coding and record requests | 39 | 300 | If the user sets it up | Yes |
+| `OtCoordinator` | Operation theatre scheduling and records | 23 | 151 | If the user sets it up | Yes |
+| `DialysisTechnician` | Dialysis sessions and machines | 16 | 118 | If the user sets it up | Yes |
+| `Physiotherapist` | Physiotherapy assessment and sessions | 15 | 108 | If the user sets it up | Yes |
+| `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 130 | If the user sets it up | Yes |
+| `Dietitian` | Diet orders and meal planning | 17 | 130 | If the user sets it up | Yes |
+| `CanteenManager` | Canteen menu and sales | 17 | 104 | If the user sets it up | Yes |
+| `CssdTechnician` | Sterilisation cycles and instrument sets | 16 | 114 | If the user sets it up | Yes |
+| `BiomedicalEngineer` | Assets, maintenance and calibration | 12 | 111 | If the user sets it up | Yes |
+| `HrManager` | Employees, attendance, leave and payroll | 18 | 187 | Required (role) | Yes |
+| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 26 | 173 | Required (administers) | Yes |
+| `QualityManager` | Incidents, risk register and quality indicators | 40 | 300 | Required (administers) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 32 | 261 | Required (role) | Yes |
+| `MisAnalyst` | MIS reports and BI dashboards | 13 | 103 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 61 | If the user sets it up | No, always in use |
 
 ### What each role may do on a new installation
@@ -110,7 +110,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (212 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (213 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -160,14 +160,14 @@ Each permission is listed with its name, by the area that declares it.
 | Radiology | View and export the monthly PCPNDT Form F register for the Appropriate Authority (`radiology.form_f.register`) |
 | Remote Monitoring | Be told when a critical remote monitoring alert goes unacknowledged past the head of department (`rpm.alerts.escalation`); Enrol patients, set thresholds, register devices and record readings (`rpm.manage`) |
 | Scheduling | Book appointments and add patients to a doctor's waitlist (`scheduling.appointments.book`); Confirm, reschedule, cancel, check in and mark no-shows; overbook full slots (`scheduling.appointments.manage`); View appointment calendars, slots and waitlists (`scheduling.appointments.read`); Set up doctor OPD sessions, leave, blocks and extra sessions (`scheduling.schedules.manage`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); Receive the alert when a task is long overdue (escalation level 2) (`tasks.escalations`); Supervise tasks: see everyone's, assign and reassign anyone's, end-to-end and turnaround views; receives overdue alerts (`tasks.manage`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); Receive the alert when a task is long overdue (escalation level 2) (`tasks.escalations`); Supervise tasks: see everyone's, assign and reassign anyone's, end-to-end and turnaround views; receives overdue alerts (`tasks.manage`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Telehealth | View video consultations, their participants and chat (`telehealth.sessions.read`) |
 | Visits | Show the queue display board (kiosk/TV) (`queue.display`); Call, start and complete queue tokens (`queue.manage`); Approve cancelling a visit the doctor has started, asked for by someone else (a doctor approves only the visits they treat) (`visits.cancel.approve`); Create, cancel and complete visits (`visits.manage`); View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (89 permissions)</summary>
+<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (90 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -200,14 +200,14 @@ Each permission is listed with its name, by the area that declares it.
 | Radiology | View radiology images from PACS, in HC360 and in the PACS viewer (`radiology.images.view`); View imaging studies and released radiology reports (`radiology.studies.read`) |
 | Remote Monitoring | Receive, acknowledge and resolve remote monitoring alerts (`rpm.alerts.manage`); Enrol patients, set thresholds, register devices and record readings (`rpm.manage`); View monitored patients, readings, trends and alerts (`rpm.read`) |
 | Scheduling | Book appointments and add patients to a doctor's waitlist (`scheduling.appointments.book`); View appointment calendars, slots and waitlists (`scheduling.appointments.read`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Telehealth | Run video consultations (admit patients, start, end, record consent) (`telehealth.consult`); Create and cancel video consultations and resend join links (`telehealth.sessions.manage`); View video consultations, their participants and chat (`telehealth.sessions.read`) |
 | Visits | Call, start and complete queue tokens (`queue.manage`); Approve cancelling a visit the doctor has started, asked for by someone else (a doctor approves only the visits they treat) (`visits.cancel.approve`); Create, cancel and complete visits (`visits.manage`); View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Nurse</strong>: Nursing care, vitals, ward operations (86 permissions)</summary>
+<summary><strong>Nurse</strong>: Nursing care, vitals, ward operations (87 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -247,14 +247,14 @@ Each permission is listed with its name, by the area that declares it.
 | Radiology | View imaging studies and released radiology reports (`radiology.studies.read`) |
 | Remote Monitoring | Receive, acknowledge and resolve remote monitoring alerts (`rpm.alerts.manage`); Enrol patients, set thresholds, register devices and record readings (`rpm.manage`); View monitored patients, readings, trends and alerts (`rpm.read`) |
 | Scheduling | Book appointments and add patients to a doctor's waitlist (`scheduling.appointments.book`); Confirm, reschedule, cancel, check in and mark no-shows; overbook full slots (`scheduling.appointments.manage`); View appointment calendars, slots and waitlists (`scheduling.appointments.read`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Telehealth | Create and cancel video consultations and resend join links (`telehealth.sessions.manage`); View video consultations, their participants and chat (`telehealth.sessions.read`) |
 | Visits | Call, start and complete queue tokens (`queue.manage`); Create, cancel and complete visits (`visits.manage`); View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>FrontOffice</strong>: Registration, visits, queue and enquiries (44 permissions)</summary>
+<summary><strong>FrontOffice</strong>: Registration, visits, queue and enquiries (45 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -278,14 +278,14 @@ Each permission is listed with its name, by the area that declares it.
 | Privacy | Record privacy requests and nominees for patients at the desk (`privacy.requests.log`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Scheduling | Book appointments and add patients to a doctor's waitlist (`scheduling.appointments.book`); Confirm, reschedule, cancel, check in and mark no-shows; overbook full slots (`scheduling.appointments.manage`); View appointment calendars, slots and waitlists (`scheduling.appointments.read`); Set up doctor OPD sessions, leave, blocks and extra sessions (`scheduling.schedules.manage`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Telehealth | Create and cancel video consultations and resend join links (`telehealth.sessions.manage`); View video consultations, their participants and chat (`telehealth.sessions.read`) |
 | Visits | Show the queue display board (kiosk/TV) (`queue.display`); Call, start and complete queue tokens (`queue.manage`); Create, cancel and complete visits (`visits.manage`); View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Billing</strong>: OP/IP billing and charge management (27 permissions)</summary>
+<summary><strong>Billing</strong>: OP/IP billing and charge management (28 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -300,13 +300,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Cashier</strong>: Payments, receipts and day-end closing (20 permissions)</summary>
+<summary><strong>Cashier</strong>: Payments, receipts and day-end closing (21 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -319,13 +319,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>InsuranceDesk</strong>: Insurance verification, pre-authorisation and claims (20 permissions)</summary>
+<summary><strong>InsuranceDesk</strong>: Insurance verification, pre-authorisation and claims (21 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -338,13 +338,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (36 permissions)</summary>
+<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (37 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -362,13 +362,13 @@ Each permission is listed with its name, by the area that declares it.
 | Patients | Search and view patient demographics (`patients.read`) |
 | Pharmacy | Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre (`pharmacy.adr.manage`); Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Dispense prescriptions (FEFO batches, substitution, counselling) (`pharmacy.dispense`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Issue medicines to admitted patients, accept ward returns, and approve another pharmacist's ward return not restocked (`pharmacy.ip.issue`); Count the narcotic drugs at a change of shift, and witness another's count (`pharmacy.ndps.count`); View the e-prescription queue and pharmacy stock (`pharmacy.queue.read`); Authorise, approve and reject prescription refills (`pharmacy.refills`); View and export the Schedule H/H1/X and narcotic registers (`pharmacy.registers`); Sales returns and same-day invoice cancellation (a cancellation, and a return paying money out or writing stock off, waits for someone who approves refunds) (`pharmacy.returns`); Counter sales, GST invoices and collection of dues (`pharmacy.sales`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>LabTechnician</strong>: Sample collection, processing and result entry (19 permissions)</summary>
+<summary><strong>LabTechnician</strong>: Sample collection, processing and result entry (20 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -381,13 +381,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Pathologist</strong>: Laboratory result verification and sign-off (20 permissions)</summary>
+<summary><strong>Pathologist</strong>: Laboratory result verification and sign-off (21 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -400,13 +400,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Radiographer</strong>: Imaging acquisition and modality worklist (15 permissions)</summary>
+<summary><strong>Radiographer</strong>: Imaging acquisition and modality worklist (16 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -418,13 +418,13 @@ Each permission is listed with its name, by the area that declares it.
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Radiology | Record the woman's PCPNDT Form F details and declaration before an ultrasound in pregnancy (`radiology.form_f.record`); View radiology images from PACS, in HC360 and in the PACS viewer (`radiology.images.view`); View imaging studies and released radiology reports (`radiology.studies.read`); Schedule and perform imaging studies; modality worklist and PACS reconciliation (`radiology.worklist`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Radiologist</strong>: Imaging reporting and sign-off (19 permissions)</summary>
+<summary><strong>Radiologist</strong>: Imaging reporting and sign-off (20 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -436,13 +436,13 @@ Each permission is listed with its name, by the area that declares it.
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Radiology | Record the woman's PCPNDT Form F details and declaration before an ultrasound in pregnancy (`radiology.form_f.record`); View and export the monthly PCPNDT Form F register for the Appropriate Authority (`radiology.form_f.register`); Complete PCPNDT Form F with the result and the performing doctor's declaration (`radiology.form_f.sign`); View radiology images from PACS, in HC360 and in the PACS viewer (`radiology.images.view`); Sign off, release and add addenda to radiology reports; manage templates (`radiology.reports.verify`); Write radiology reports (`radiology.reports.write`); View imaging studies and released radiology reports (`radiology.studies.read`); Schedule and perform imaging studies; modality worklist and PACS reconciliation (`radiology.worklist`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>CardiologyTechnician</strong>: ECG/Echo/TMT acquisition (13 permissions)</summary>
+<summary><strong>CardiologyTechnician</strong>: ECG/Echo/TMT acquisition (14 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -454,13 +454,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Cardiologist</strong>: Cardiology reporting and sign-off (give cardiologists the Doctor role as well) (13 permissions)</summary>
+<summary><strong>Cardiologist</strong>: Cardiology reporting and sign-off (give cardiologists the Doctor role as well) (14 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -472,13 +472,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>StoreKeeper</strong>: Stores, stock issues and receipts (20 permissions)</summary>
+<summary><strong>StoreKeeper</strong>: Stores, stock issues and receipts (21 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -491,12 +491,12 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Purchase | Receive goods against vendor invoices (GRN) (`purchase.grn.receive`); Vendors, purchase requisitions and purchase orders (`purchase.manage`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 
 </details>
 
 <details>
-<summary><strong>PurchaseOfficer</strong>: Purchase requisitions, orders and vendors (14 permissions)</summary>
+<summary><strong>PurchaseOfficer</strong>: Purchase requisitions, orders and vendors (15 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -508,12 +508,12 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Purchase | Check goods receipts against the supplier's invoice and post them into stock (not your own) (`purchase.grn.approve`); Vendors, purchase requisitions and purchase orders (`purchase.manage`); Record payments to suppliers against purchase invoices and set suppliers' opening balances (`purchase.payments.manage`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 
 </details>
 
 <details>
-<summary><strong>MrdOfficer</strong>: Medical records, coding and record requests (38 permissions)</summary>
+<summary><strong>MrdOfficer</strong>: Medical records, coding and record requests (39 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -531,14 +531,14 @@ Each permission is listed with its name, by the area that declares it.
 | Patients | See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Issue downtime UHID, visit, bill and receipt blocks for paper work, follow their entry and return them (`patients.downtime`); Approve a change someone else asked for to a patient's name, sex, date of birth, ABHA, Aadhaar or deceased status (`patients.identity.approve`); Merge duplicate patient records (`patients.merge`); Search and view patient demographics (`patients.read`); Open the clinical record of patients in the HIV category (`patients.sensitive.hiv`); Open the clinical record of patients in the mental health category (`patients.sensitive.mental_health`); Open the clinical record of patients in the termination-of-pregnancy (MTP) category (`patients.sensitive.mtp`); Open the clinical record of patients in the sexual-violence category (`patients.sensitive.sexual_violence`) |
 | Privacy | Record privacy requests and nominees for patients at the desk (`privacy.requests.log`); Verify requesters, answer privacy requests, and correct or erase data for them (`privacy.requests.manage`); View patients' privacy requests (access, correction, erasure, grievance) (`privacy.requests.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Termination of pregnancy | View termination of pregnancy cases (confidential under the MTP Act) (`mtp.read`); View and export the MTP admission register (Form III) and the monthly report (Form II) (`mtp.register`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>OtCoordinator</strong>: Operation theatre scheduling and records (22 permissions)</summary>
+<summary><strong>OtCoordinator</strong>: Operation theatre scheduling and records (23 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -552,13 +552,13 @@ Each permission is listed with its name, by the area that declares it.
 | Operation Theatre | Book, schedule, postpone and cancel surgeries (`ot.bookings.manage`); Record the pre-operative and WHO surgical safety checklists (`ot.checklists.record`); OT in-charge: approve a correction of an implant or consumable line after the operation has started (its charge and stock follow) (`ot.materials.approve`); Record implants and consumables used in surgery (billed to the patient) (`ot.materials.record`); View theatres, the OT calendar and surgery records (`ot.read`); View OT utilisation reports (`ot.reports.read`); Add and edit operation theatres (`ot.theatres.manage`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>DialysisTechnician</strong>: Dialysis sessions and machines (15 permissions)</summary>
+<summary><strong>DialysisTechnician</strong>: Dialysis sessions and machines (16 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -570,13 +570,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Physiotherapist</strong>: Physiotherapy assessment and sessions (14 permissions)</summary>
+<summary><strong>Physiotherapist</strong>: Physiotherapy assessment and sessions (15 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -588,13 +588,13 @@ Each permission is listed with its name, by the area that declares it.
 | Patients | Search and view patient demographics (`patients.read`) |
 | Physiotherapy | View physiotherapy referrals, plans and sessions (`physio.read`); Refer patients to physiotherapy and cancel referrals (`physio.referrals.manage`); Assess patients, plan treatment and record sessions (`physio.treatment.manage`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>BloodBankOfficer</strong>: Blood donors, inventory and issue (19 permissions)</summary>
+<summary><strong>BloodBankOfficer</strong>: Blood donors, inventory and issue (20 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -606,13 +606,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Dietitian</strong>: Diet orders and meal planning (16 permissions)</summary>
+<summary><strong>Dietitian</strong>: Diet orders and meal planning (17 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -625,13 +625,13 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>CanteenManager</strong>: Canteen menu and sales (16 permissions)</summary>
+<summary><strong>CanteenManager</strong>: Canteen menu and sales (17 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -642,12 +642,12 @@ Each permission is listed with its name, by the area that declares it.
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 
 </details>
 
 <details>
-<summary><strong>CssdTechnician</strong>: Sterilisation cycles and instrument sets (15 permissions)</summary>
+<summary><strong>CssdTechnician</strong>: Sterilisation cycles and instrument sets (16 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -658,12 +658,12 @@ Each permission is listed with its name, by the area that declares it.
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 
 </details>
 
 <details>
-<summary><strong>BiomedicalEngineer</strong>: Assets, maintenance and calibration (11 permissions)</summary>
+<summary><strong>BiomedicalEngineer</strong>: Assets, maintenance and calibration (12 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -673,12 +673,12 @@ Each permission is listed with its name, by the area that declares it.
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 
 </details>
 
 <details>
-<summary><strong>HrManager</strong>: Employees, attendance, leave and payroll (17 permissions)</summary>
+<summary><strong>HrManager</strong>: Employees, attendance, leave and payroll (18 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -688,12 +688,12 @@ Each permission is listed with its name, by the area that declares it.
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 
 </details>
 
 <details>
-<summary><strong>CrmExecutive</strong>: Leads, follow-ups, campaigns and feedback (25 permissions)</summary>
+<summary><strong>CrmExecutive</strong>: Leads, follow-ups, campaigns and feedback (26 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -708,13 +708,13 @@ Each permission is listed with its name, by the area that declares it.
 | Patients | See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Search and view patient demographics (`patients.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Scheduling | Book appointments and add patients to a doctor's waitlist (`scheduling.appointments.book`); Confirm, reschedule, cancel, check in and mark no-shows; overbook full slots (`scheduling.appointments.manage`); View appointment calendars, slots and waitlists (`scheduling.appointments.read`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>QualityManager</strong>: Incidents, risk register and quality indicators (39 permissions)</summary>
+<summary><strong>QualityManager</strong>: Incidents, risk register and quality indicators (40 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -734,13 +734,13 @@ Each permission is listed with its name, by the area that declares it.
 | Pharmacy | Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre (`pharmacy.adr.manage`) |
 | Privacy | Record personal data breaches, report them to the Board and notify the people affected (`privacy.breaches.manage`); Record privacy requests and nominees for patients at the desk (`privacy.requests.log`); Verify requesters, answer privacy requests, and correct or erase data for them (`privacy.requests.manage`); View patients' privacy requests (access, correction, erasure, grievance) (`privacy.requests.read`); Keep the Significant Data Fiduciary records: the Data Protection Officer, impact assessments and data audits (`privacy.sdf.manage`) |
 | Quality | Keep the NABH audit checklists, schedule internal audits and close them (`quality.audits.manage`); Plan corrective/preventive actions and verify their effectiveness (`quality.capa.manage`); Record downtime of HC360 and drills of the downtime procedure, and sign off the back-entry of paper records (`quality.downtime.manage`); Record central lines, urinary catheters and ventilation put in and taken out (device days for infection surveillance) (`quality.hai.devices`); Review possible hospital-acquired infections against the NHSN definitions and see the HAI rates; receive positive-culture alerts (`quality.hai.manage`); Approve closing a sentinel or never event, and re-grading one out of sentinel, asked for by someone else (never one's own report) (`quality.incidents.approve`); Review, grade and investigate incidents; receive sentinel-event alerts; report device adverse events to MvPI (`quality.incidents.manage`); Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`); Define quality indicators and record their values (`quality.indicators.manage`); Maintain the risk register (`quality.risks.manage`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>Accountant</strong>: Accounts hand-off, doctor fees and Tally (31 permissions)</summary>
+<summary><strong>Accountant</strong>: Accounts hand-off, doctor fees and Tally (32 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -757,13 +757,13 @@ Each permission is listed with its name, by the area that declares it.
 | Patients | Search and view patient demographics (`patients.read`) |
 | Purchase | Record payments to suppliers against purchase invoices and set suppliers' opening balances (`purchase.payments.manage`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |
 
 </details>
 
 <details>
-<summary><strong>MisAnalyst</strong>: MIS reports and BI dashboards (12 permissions)</summary>
+<summary><strong>MisAnalyst</strong>: MIS reports and BI dashboards (13 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -774,7 +774,7 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Operation Theatre | View OT utilisation reports (`ot.reports.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
-| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles; start, block, complete and comment on them (`tasks.read`) |
+| Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 
 </details>
 

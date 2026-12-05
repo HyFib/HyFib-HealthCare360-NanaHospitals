@@ -31,6 +31,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Billing": [
@@ -60,6 +61,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "BiomedicalEngineer": [
@@ -73,7 +75,8 @@
       "masters.read",
       "quality.incidents.report",
       "tasks.create",
-      "tasks.read"
+      "tasks.read",
+      "tasks.work"
     ],
     "BloodBankOfficer": [
       "bloodbank.crossmatch.perform",
@@ -94,6 +97,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "CanteenManager": [
@@ -112,7 +116,8 @@
       "masters.read",
       "quality.incidents.report",
       "tasks.create",
-      "tasks.read"
+      "tasks.read",
+      "tasks.work"
     ],
     "Cardiologist": [
       "cardiology.reports.verify",
@@ -127,6 +132,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "CardiologyTechnician": [
@@ -142,6 +148,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Cashier": [
@@ -164,6 +171,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "CrmExecutive": [
@@ -191,6 +199,7 @@
       "scheduling.appointments.read",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "CssdTechnician": [
@@ -208,7 +217,8 @@
       "masters.read",
       "quality.incidents.report",
       "tasks.create",
-      "tasks.read"
+      "tasks.read",
+      "tasks.work"
     ],
     "DialysisTechnician": [
       "clinical.flags.read",
@@ -225,6 +235,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Dietitian": [
@@ -243,6 +254,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Doctor": [
@@ -329,6 +341,7 @@
       "scheduling.appointments.read",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "telehealth.consult",
       "telehealth.sessions.manage",
       "telehealth.sessions.read",
@@ -377,6 +390,7 @@
       "scheduling.schedules.manage",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "telehealth.sessions.manage",
       "telehealth.sessions.read",
       "visits.manage",
@@ -591,6 +605,7 @@
       "tasks.escalations",
       "tasks.manage",
       "tasks.read",
+      "tasks.work",
       "telehealth.sessions.read",
       "visits.cancel.approve",
       "visits.manage",
@@ -613,7 +628,8 @@
       "masters.read",
       "quality.incidents.report",
       "tasks.create",
-      "tasks.read"
+      "tasks.read",
+      "tasks.work"
     ],
     "InsuranceDesk": [
       "billing.charges.read",
@@ -635,6 +651,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "LabTechnician": [
@@ -656,6 +673,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "MisAnalyst": [
@@ -670,7 +688,8 @@
       "ot.reports.read",
       "quality.incidents.report",
       "tasks.create",
-      "tasks.read"
+      "tasks.read",
+      "tasks.work"
     ],
     "MrdOfficer": [
       "abdm.export",
@@ -710,6 +729,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Nurse": [
@@ -795,6 +815,7 @@
       "scheduling.appointments.read",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "telehealth.sessions.manage",
       "telehealth.sessions.read",
       "visits.manage",
@@ -822,6 +843,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Pathologist": [
@@ -844,6 +866,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Patient": [
@@ -885,6 +908,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Physiotherapist": [
@@ -901,6 +925,7 @@
       "quality.incidents.report",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "PurchaseOfficer": [
@@ -917,7 +942,8 @@
       "purchase.payments.manage",
       "quality.incidents.report",
       "tasks.create",
-      "tasks.read"
+      "tasks.read",
+      "tasks.work"
     ],
     "QualityManager": [
       "admin.audit.read",
@@ -958,6 +984,7 @@
       "quality.risks.manage",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Radiographer": [
@@ -975,6 +1002,7 @@
       "radiology.worklist",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "Radiologist": [
@@ -996,6 +1024,7 @@
       "radiology.worklist",
       "tasks.create",
       "tasks.read",
+      "tasks.work",
       "visits.read"
     ],
     "StoreKeeper": [
@@ -1018,7 +1047,8 @@
       "purchase.manage",
       "quality.incidents.report",
       "tasks.create",
-      "tasks.read"
+      "tasks.read",
+      "tasks.work"
     ],
     "SuperAdmin": [
       "*"
@@ -2738,13 +2768,13 @@
     "POST /api/v1/smart/clients/{id:guid}/suspend fhir.clients.manage",
     "POST /api/v1/tasks tasks.create",
     "POST /api/v1/tasks/{id:guid}/assign tasks.manage",
-    "POST /api/v1/tasks/{id:guid}/block tasks.read",
-    "POST /api/v1/tasks/{id:guid}/cancel tasks.read",
-    "POST /api/v1/tasks/{id:guid}/claim tasks.read",
-    "POST /api/v1/tasks/{id:guid}/comments tasks.read",
-    "POST /api/v1/tasks/{id:guid}/complete tasks.read",
-    "POST /api/v1/tasks/{id:guid}/reopen tasks.read",
-    "POST /api/v1/tasks/{id:guid}/start tasks.read",
+    "POST /api/v1/tasks/{id:guid}/block tasks.work",
+    "POST /api/v1/tasks/{id:guid}/cancel tasks.work",
+    "POST /api/v1/tasks/{id:guid}/claim tasks.work",
+    "POST /api/v1/tasks/{id:guid}/comments tasks.work",
+    "POST /api/v1/tasks/{id:guid}/complete tasks.work",
+    "POST /api/v1/tasks/{id:guid}/reopen tasks.work",
+    "POST /api/v1/tasks/{id:guid}/start tasks.work",
     "POST /api/v1/telehealth/sessions telehealth.sessions.manage",
     "POST /api/v1/telehealth/sessions/{id:guid}/cancel telehealth.sessions.manage",
     "POST /api/v1/telehealth/sessions/{id:guid}/end telehealth.consult",
