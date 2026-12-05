@@ -113,6 +113,7 @@ internal sealed class PharmacySaleItemConfiguration : IEntityTypeConfiguration<P
         b.Property(x => x.BatchNumber).HasMaxLength(40);
         b.Property(x => x.Quantity).IsQuantity();
         b.Property(x => x.UnitMrp).IsUnitRate();
+        b.Property(x => x.UnitCost).HasPrecision(18, 4);
         b.Property(x => x.GstRate).IsPercent();
         b.Property(x => x.ReturnedQuantity).IsQuantity();
         b.Property(x => x.PrescribedDrugName).HasMaxLength(200);

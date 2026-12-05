@@ -48,6 +48,7 @@ internal sealed class ItemConfiguration : IEntityTypeConfiguration<Item>
         b.Property(x => x.PackSize).HasMaxLength(60);
         b.Property(x => x.BaseUnit).HasMaxLength(16);
         b.Property(x => x.PurchaseUnit).HasMaxLength(16);
+        b.Property(x => x.Uqc).HasMaxLength(3);
         b.Property(x => x.PurchaseUnitFactor).IsQuantity();
         b.Property(x => x.HsnCode).HasMaxLength(8);
         b.Property(x => x.GstRate).IsPercent();

@@ -36,7 +36,9 @@ internal sealed class ReportCatalog
     public IEnumerable<ReportDefinition> VisibleTo(ReportActor actor) => All.Where(r => CanRead(r.Descriptor, actor));
 
     public static bool CanRead(ReportDescriptor report, ReportActor actor) =>
-        actor.HasAny(report.Permissions) && (!report.ContainsPatientIdentifiers || actor.Has(AnalyticsPermissions.ClinicalRead));
+        actor.HasAny(report.Permissions)
+        && (!report.ContainsPatientIdentifiers || actor.Has(AnalyticsPermissions.ClinicalRead)
+            || (report.PatientPermission is { } patientPermission && actor.Has(patientPermission)));
 
     public static string CategoryLabel(ReportCategory category) => category switch
     {
@@ -50,6 +52,13 @@ internal sealed class ReportCatalog
         ReportCategory.Experience => "Patient experience",
         ReportCategory.People => "People",
         ReportCategory.Statutory => "Tax, payroll and claims",
+        ReportCategory.Purchase => "Pharmacy: purchase",
+        ReportCategory.Sales => "Pharmacy: sales",
+        ReportCategory.Margin => "Pharmacy: margin",
+        ReportCategory.Tax => "Pharmacy: tax",
+        ReportCategory.Mis => "Pharmacy: MIS",
+        ReportCategory.Indent => "Pharmacy: indent",
+        ReportCategory.Stock => "Pharmacy: stock",
         _ => category.ToString(),
     };
 
@@ -92,6 +101,33 @@ internal sealed class ReportCatalog
         new NearExpiryStockReport(),
         new DeadStockReport(),
         new PurchaseVsConsumptionReport(),
+
+        // Pharmacy: purchase
+        new PurchaseRegisterReport(),
+        new PurchaseReturnRegisterReport(),
+        new ConsolidatedPurchaseListReport(),
+        new SupplierPaymentReport(),
+        new SupplierLedgerReport(),
+        new GoodsReceiptRegisterReport(),
+        new DetailedPurchaseReport(),
+
+        // Pharmacy: sales
+        new SalesRegisterReport(),
+        new SalesReturnRegisterReport(),
+        new SalesCollectionReport(),
+        new SalesByProductReport(),
+        new ScheduleHRegisterReport(),
+        new SalesPatientWiseReport(),
+        new DetailedSalesReport(),
+
+        // Pharmacy: margin (the day-wise view is "Pharmacy sales and margin", in the stores section above)
+        new SalesMarginByProductReport(),
+        new PurchaseMarginByInvoiceReport(),
+
+        // Pharmacy: tax
+        new GstReport(),
+        new SalesTaxReport(),
+        new PurchaseTaxReport(),
 
         // OT, dialysis and blood bank
         new OtUtilisationReport(),

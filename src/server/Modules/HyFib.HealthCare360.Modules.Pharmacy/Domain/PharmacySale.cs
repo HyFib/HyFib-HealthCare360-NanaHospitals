@@ -369,6 +369,14 @@ public sealed class PharmacySaleItem : Entity
     /// <summary>MRP per unit sold (GST inclusive).</summary>
     public decimal UnitMrp { get; set; }
 
+    /// <summary>
+    /// What one unit sold cost the hospital (the batch's purchase rate, excluding GST, on the day of sale). A batch's rate is
+    /// re-averaged whenever more of it is received, so the cost of what was sold is kept on the line: the margin reports
+    /// value the goods sold at this, and a later receipt never moves the margin of an earlier sale. Null on lines sold
+    /// before it was kept; the reports then use the batch's rate.
+    /// </summary>
+    public decimal? UnitCost { get; set; }
+
     public decimal GstRate { get; set; }
     public decimal GrossAmount { get; private set; }
     public decimal DiscountAmount { get; private set; }
