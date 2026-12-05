@@ -63,15 +63,18 @@ internal static class MvpiEndpoints
         return opened.IsFailure ? opened.Error!.ToProblem() : TypedResults.Ok(await mvpi.DtoAsync(report, ct));
     }
 
-    private static async Task<IResult> Document(Guid id, MvpiService mvpi, MvpiAccess access, DocumentAssets assets, CancellationToken ct)
+    private static async Task<IResult> Document(
+        Guid id, [AsParameters] DocumentChoice choice, MvpiService mvpi, MvpiAccess access, DocumentAssets assets, DocumentPrinter printer, CancellationToken ct)
     {
-        var (document, problem) = await BuildAsync(id, "Printed", mvpi, access, assets, ct);
+        var (document, problem) = await BuildAsync(id, "Printed", choice, mvpi, access, assets, printer, ct);
         return problem ?? TypedResults.Ok(document!.ToDto());
     }
 
-    private static async Task<IResult> Pdf(Guid id, MvpiService mvpi, MvpiAccess access, DocumentAssets assets, IPdfRenderer renderer, CancellationToken ct)
+    private static async Task<IResult> Pdf(
+        Guid id, [AsParameters] DocumentChoice choice, MvpiService mvpi, MvpiAccess access, DocumentAssets assets, DocumentPrinter printer,
+        IPdfRenderer renderer, CancellationToken ct)
     {
-        var (document, problem) = await BuildAsync(id, "Downloaded as a PDF", mvpi, access, assets, ct);
+        var (document, problem) = await BuildAsync(id, "Downloaded as a PDF", choice, mvpi, access, assets, printer, ct);
         return problem ?? await document!.ToPdfAsync(renderer, ct);
     }
 
@@ -139,7 +142,7 @@ internal static class MvpiEndpoints
     }
 
     private static async Task<(PrintableDocument? Document, IResult? Problem)> BuildAsync(
-        Guid id, string how, MvpiService mvpi, MvpiAccess access, DocumentAssets assets, CancellationToken ct)
+        Guid id, string how, DocumentChoice choice, MvpiService mvpi, MvpiAccess access, DocumentAssets assets, DocumentPrinter printer, CancellationToken ct)
     {
         if (await mvpi.FindAsync(id, ct) is not { } report)
         {
@@ -152,7 +155,9 @@ internal static class MvpiEndpoints
             return (null, opened.Error!.ToProblem());
         }
 
-        return (MvpiDocument.Build(await mvpi.DtoAsync(report, ct), await assets.LetterheadAsync(report.FacilityId, ct)), null);
+        return await printer.PrintOrProblemAsync(PrintTemplateCatalog.MvpiReport, report.FacilityId, choice,
+            async token => MvpiDocument.Build(
+                await mvpi.DtoAsync(report, token), await assets.LetterheadAsync(report.FacilityId, PrintTemplateCatalog.MvpiReport, token)), ct);
     }
 }
 

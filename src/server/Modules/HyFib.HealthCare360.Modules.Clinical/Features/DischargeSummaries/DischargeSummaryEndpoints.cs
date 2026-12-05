@@ -66,17 +66,22 @@ internal static class DischargeSummaryEndpoints
     /// The A4 summary as the staff app prints it: the same document as the PDF and the patient's copy. A draft prints
     /// with "DRAFT — not signed" at the top and at the foot of every page.
     /// </summary>
-    private static async Task<IResult> Document(Guid id, DischargeSummaryService summaries, ClinicalAccess access, DocumentAssets assets, CancellationToken ct)
+    private static async Task<IResult> Document(
+        Guid id, [AsParameters] DocumentChoice choice, DischargeSummaryService summaries, ClinicalAccess access, DocumentAssets assets,
+        DocumentPrinter printer, CancellationToken ct)
     {
         var (print, problem) = await OpenAsync(id, "Printed discharge summary", summaries, access, ct);
-        return problem ?? TypedResults.Ok((await DischargeSummaryDocument.BuildAsync(print!, assets, DocumentText.English, ct)).ToDto());
+        return problem ?? (await printer.PrintOrProblemAsync(PrintTemplateCatalog.DischargeSummary, print!.Letterhead?.FacilityId, choice,
+            token => DischargeSummaryDocument.BuildAsync(print, assets, DocumentText.English, token), ct)).ToDocumentResult();
     }
 
-    private static async Task<IResult> Pdf(Guid id, DischargeSummaryService summaries, ClinicalAccess access, DocumentAssets assets, IPdfRenderer renderer,
-        CancellationToken ct)
+    private static async Task<IResult> Pdf(
+        Guid id, [AsParameters] DocumentChoice choice, DischargeSummaryService summaries, ClinicalAccess access, DocumentAssets assets,
+        DocumentPrinter printer, IPdfRenderer renderer, CancellationToken ct)
     {
         var (print, problem) = await OpenAsync(id, "Downloaded discharge summary as a PDF", summaries, access, ct);
-        return problem ?? await (await DischargeSummaryDocument.BuildAsync(print!, assets, DocumentText.English, ct)).ToPdfAsync(renderer, ct);
+        return problem ?? await (await printer.PrintOrProblemAsync(PrintTemplateCatalog.DischargeSummary, print!.Letterhead?.FacilityId, choice,
+            token => DischargeSummaryDocument.BuildAsync(print, assets, DocumentText.English, token), ct)).ToPdfResultAsync(renderer, ct);
     }
 
     // Every way of printing a summary applies the same rules: the restricted-record guard and an entry in the PHI access

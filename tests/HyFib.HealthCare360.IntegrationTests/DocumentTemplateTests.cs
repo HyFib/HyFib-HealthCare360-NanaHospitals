@@ -235,6 +235,66 @@ public sealed class DocumentTemplateTests(HospitalServer server)
             template with { HiddenSections = [PrintTemplateCatalog.SectionHsnSac] }), HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task A_document_no_register_keeps_prints_with_the_variant_and_copy_chosen_and_its_own_types_default_before_its_kinds()
+    {
+        // The rate list: one of the documents that printed with no template before (TPL-06), now with a type of its own.
+        const string path = "/api/v1/billing/rate-list/document";
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var choices = await billing.GetAsync<DocumentTemplateChoices>($"/api/v1/print/templates/{PrintTemplateCatalog.RateList}");
+        choices.Registered.ShouldBeFalse();
+        choices.Variants.Where(v => v.IsDefault).ShouldHaveSingleItem().DocumentType.ShouldBe(
+            PrintTemplateCatalog.Other, "the rate list prints with the other documents template until it has one of its own");
+
+        var created = await admin.PostAsync<DocumentTemplateDetail>($"{Base}/{PrintTemplateCatalog.RateList}/variants", new CreateDocumentTemplateRequest(
+            "Notice board " + tag, ForThisFacility: true,
+            PrintTemplate.Default with { FooterText = $"Displayed as the law asks {tag}", Copies = 2, CopyLabels = ["Notice board", "File"] }));
+        var version = created.Variant.Version;
+        try
+        {
+            var chosen = (await billing.GetAsync<PrintableDocumentDto>($"{path}?template={created.Variant.Id}")).Html;
+            chosen.ShouldContain($"Displayed as the law asks {tag}");
+            chosen.ShouldContain("<div class=\"tpl-copy-label\">Notice board</div>", Case.Sensitive);
+            chosen.ShouldContain("<div class=\"tpl-copy-label\">File</div>", Case.Sensitive);
+            var one = (await billing.GetAsync<PrintableDocumentDto>($"{path}?template={created.Variant.Id}&copy=2")).Html;
+            one.ShouldContain("<div class=\"tpl-copy-label\">File</div>", Case.Sensitive);
+            one.ShouldNotContain("<div class=\"tpl-copy-label\">Notice board</div>", Case.Sensitive);
+            (await billing.GetAsync<PrintableDocumentDto>(path)).Html.ShouldNotContain(tag, Case.Sensitive, "not chosen, not the default");
+
+            // A variant of other documents, one that does not exist, or a copy the template does not have cannot be chosen.
+            var labReports = (await billing.GetAsync<DocumentTemplateChoices>($"/api/v1/print/templates/{PrintTemplateCatalog.LabReport}")).Variants[0].Id;
+            foreach (var (query, status) in new[]
+            {
+                ($"template={labReports}", HttpStatusCode.UnprocessableEntity),
+                ($"template={Guid.NewGuid()}", HttpStatusCode.NotFound),
+                ($"template={created.Variant.Id}&copy=3", HttpStatusCode.UnprocessableEntity),
+            })
+            {
+                using var refused = await billing.SendRawAsync(HttpMethod.Get, $"{path}?{query}");
+                refused.StatusCode.ShouldBe(status, query);
+            }
+
+            // Its own type's default comes before its kind's: on the printed list and on the PDF.
+            version = (await admin.PostAsync<DocumentTemplateDetail>($"{Base}/variants/{created.Variant.Id}/default",
+                new ChangeDocumentTemplateRequest(version))).Variant.Version;
+            (await billing.GetAsync<PrintableDocumentDto>(path)).Html.ShouldContain($"Displayed as the law asks {tag}");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/billing/rate-list/pdf?copy=1");
+            request.Headers.Add(TestPdfRenderer.Header, TestPdfRenderer.Made);
+            using var pdf = await billing.Http.SendAsync(request, TestContext.Current.CancellationToken);
+            pdf.StatusCode.ShouldBe(HttpStatusCode.OK);
+            var page = TestPdfRenderer.PageOf(await pdf.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+            page.ShouldContain($"Displayed as the law asks {tag}");
+            page.ShouldContain("<div class=\"tpl-copy-label\">Notice board</div>", Case.Sensitive);
+            page.ShouldNotContain("<div class=\"tpl-copy-label\">File</div>", Case.Sensitive);
+        }
+        finally
+        {
+            await admin.PostAsync<DocumentTemplateDetail>($"{Base}/variants/{created.Variant.Id}/deactivate", new ChangeDocumentTemplateRequest(version));
+        }
+    }
+
     private static async Task RefusedAsync(ApiClient admin, string type, PrintTemplate template, string field)
     {
         using var response = await admin.SendRawAsync(HttpMethod.Post, $"{Base}/{type}/variants",

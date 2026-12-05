@@ -29,10 +29,10 @@ internal static class RateListDocument
 
         """;
 
-    /// <summary>The rate list under the facility's letterhead, as its "other documents" template says.</summary>
+    /// <summary>The rate list under the facility's letterhead, as its rate list template says (TPL-07): its own, else "other documents".</summary>
     public static async Task<PrintableDocument> BuildAsync(
         Guid facilityId, RateList rates, string? language, DocumentAssets assets, CancellationToken cancellationToken) =>
-        Build(rates, await assets.LetterheadAsync(facilityId, PrintTemplateCatalog.Other, cancellationToken), language);
+        Build(rates, await assets.LetterheadAsync(facilityId, PrintTemplateCatalog.RateList, cancellationToken), language);
 
     public static PrintableDocument Build(RateList rates, DocumentLetterhead letterhead, string? language)
     {

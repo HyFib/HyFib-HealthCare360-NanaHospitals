@@ -123,18 +123,22 @@ internal static class PrescriptionEndpoints
     }
 
     /// <summary>The A5 prescription as the staff app prints it: the same document as the PDF and the patient's copy.</summary>
-    private static async Task<IResult> Document(Guid id, PrescriptionService prescriptions, PrescriptionPrintBuilder builder, ClinicalAccess access,
-        PrescriptionFinalCopies finalCopies, DocumentAssets assets, CancellationToken ct)
+    private static async Task<IResult> Document(Guid id, [AsParameters] DocumentChoice choice, PrescriptionService prescriptions,
+        PrescriptionPrintBuilder builder, ClinicalAccess access, PrescriptionFinalCopies finalCopies, DocumentAssets assets, DocumentPrinter printer,
+        CancellationToken ct)
     {
         var (model, problem) = await OpenAsync(id, n => $"Printed prescription {n}", prescriptions, builder, access, finalCopies, ct);
-        return problem ?? TypedResults.Ok((await PrescriptionDocument.BuildAsync(model!, assets, ct)).ToDto());
+        return problem ?? (await printer.PrintOrProblemAsync(PrintTemplateCatalog.Prescription, model!.Letterhead?.FacilityId, choice,
+            token => PrescriptionDocument.BuildAsync(model, assets, token), ct)).ToDocumentResult();
     }
 
-    private static async Task<IResult> Pdf(Guid id, PrescriptionService prescriptions, PrescriptionPrintBuilder builder, ClinicalAccess access,
-        PrescriptionFinalCopies finalCopies, DocumentAssets assets, IPdfRenderer renderer, CancellationToken ct)
+    private static async Task<IResult> Pdf(Guid id, [AsParameters] DocumentChoice choice, PrescriptionService prescriptions,
+        PrescriptionPrintBuilder builder, ClinicalAccess access, PrescriptionFinalCopies finalCopies, DocumentAssets assets, DocumentPrinter printer,
+        IPdfRenderer renderer, CancellationToken ct)
     {
         var (model, problem) = await OpenAsync(id, n => $"Downloaded prescription {n} as a PDF", prescriptions, builder, access, finalCopies, ct);
-        return problem ?? await (await PrescriptionDocument.BuildAsync(model!, assets, ct)).ToPdfAsync(renderer, ct);
+        return problem ?? await (await printer.PrintOrProblemAsync(PrintTemplateCatalog.Prescription, model!.Letterhead?.FacilityId, choice,
+            token => PrescriptionDocument.BuildAsync(model, assets, token), ct)).ToPdfResultAsync(renderer, ct);
     }
 
     /// <summary>

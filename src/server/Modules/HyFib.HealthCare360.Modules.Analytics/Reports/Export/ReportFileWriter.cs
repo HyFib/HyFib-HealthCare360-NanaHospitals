@@ -5,9 +5,9 @@ namespace HyFib.HealthCare360.Modules.Analytics.Reports.Export;
 
 /// <summary>
 /// Writes a report as a file in the format asked for: Excel and CSV in memory (<see cref="ReportExporter"/>), PDF from
-/// the report's printable layout (<see cref="ReportPdf"/>) under the facility's letterhead, by the server's PDF
-/// renderer. The export endpoint and scheduled e-mails both write through it, so a downloaded and an e-mailed file of
-/// the same report are the same.
+/// the report's printable layout (<see cref="ReportPdf"/>) under the facility's letterhead, as its report PDFs template
+/// says (TPL-06: its own, else the "other documents" one), by the server's PDF renderer. The export endpoint and
+/// scheduled e-mails both write through it, so a downloaded and an e-mailed file of the same report are the same.
 /// </summary>
 internal sealed class ReportFileWriter(DocumentAssets assets, IPdfRenderer renderer)
 {
@@ -19,7 +19,7 @@ internal sealed class ReportFileWriter(DocumentAssets assets, IPdfRenderer rende
             return ReportExporter.Export(document, format);
         }
 
-        var letterhead = await assets.LetterheadAsync(document.FacilityId, ct);
+        var letterhead = await assets.LetterheadAsync(document.FacilityId, PrintTemplateCatalog.MisReport, ct);
         return await PdfAsync(document, ReportPdf.Letterhead(letterhead, document), renderer, ct);
     }
 

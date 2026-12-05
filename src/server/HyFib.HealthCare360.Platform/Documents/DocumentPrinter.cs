@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Http;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace HyFib.HealthCare360.Platform.Documents;
@@ -84,6 +86,17 @@ public sealed class DocumentPrinter(
 
         var document = await BuildAsync(resolved.Value, build, cancellationToken);
         return document with { Copies = DocumentCopies.Labels(copies.Value, CopyStatus.Unregistered, resolved.Value.Template) };
+    }
+
+    /// <summary>
+    /// <see cref="PrintAsync"/> as a document endpoint answers (TPL-04, TPL-06): the document built with the template and
+    /// copies chosen, or the problem to answer with instead.
+    /// </summary>
+    public async Task<(PrintableDocument? Document, IResult? Problem)> PrintOrProblemAsync(
+        string documentType, Guid? facilityId, DocumentChoice? choice, Func<CancellationToken, Task<PrintableDocument>> build, CancellationToken cancellationToken)
+    {
+        var printed = await PrintAsync(documentType, facilityId, choice, build, cancellationToken);
+        return printed.IsFailure ? (null, printed.Error!.ToProblem()) : (printed.Value, null);
     }
 
     /// <summary>

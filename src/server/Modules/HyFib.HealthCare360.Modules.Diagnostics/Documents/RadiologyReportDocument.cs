@@ -37,7 +37,8 @@ internal static class RadiologyReportDocument
                 StatusBanner(view.Status, text),
                 [text["doc.radiology.note"]],
                 Styles,
-                text),
+                text,
+                PrintTemplateCatalog.RadiologyReport),
             cancellationToken);
     }
 

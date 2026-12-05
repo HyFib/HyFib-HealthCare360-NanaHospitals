@@ -216,8 +216,9 @@ public sealed class LabReportDocumentTests
         var files = Substitute.For<IFileStore>();
         files.ReadAsync(logo, Arg.Any<CancellationToken>())
             .Returns(Result<(StoredFile File, byte[] Content)>.Ok((new StoredFile { ContentType = "image/png" }, [1, 2, 3])));
+        // A lab report asks for the lab reports template, which is the reports one until lab reports have their own (TPL-07).
         var templates = Substitute.For<IPrintTemplates>();
-        templates.GetAsync(PrintTemplateCatalog.Report, facility, Arg.Any<CancellationToken>())
+        templates.GetAsync(PrintTemplateCatalog.LabReport, facility, Arg.Any<CancellationToken>())
             .Returns(PrintTemplate.Default with { ShowLogo = false, ClosingNote = "Read the results with the clinical findings." });
         var report = Report() with { Letterhead = Report().Letterhead with { LogoFileId = logo, FacilityId = facility } };
 
