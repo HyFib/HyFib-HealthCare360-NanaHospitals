@@ -217,6 +217,7 @@ public sealed class DocumentTemplateTests
         DocumentCopies.Labels(DocumentCopies.Choose(OpBills, PrintTemplate.Default, "supplier").Value, CopyStatus.Original, PrintTemplate.Default)
             .ShouldBe(["DUPLICATE FOR SUPPLIER"]);
         DocumentCopies.Choose(PharmacyInvoices, PrintTemplate.Default, "all").Value.Count.ShouldBe(3);
+        DocumentCopies.Labels(both, CopyStatus.Unregistered, PrintTemplate.Default).ShouldBe([null, null], "an estimate is no copy of a tax invoice");
 
         var refused = DocumentCopies.Choose(OpBills, PrintTemplate.Default, "transporter");
         refused.IsFailure.ShouldBeTrue("services have no transporter's copy");

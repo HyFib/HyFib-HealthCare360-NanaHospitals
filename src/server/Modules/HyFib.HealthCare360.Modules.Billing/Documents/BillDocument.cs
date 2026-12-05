@@ -55,9 +55,37 @@ internal static class BillDocument
 
         """;
 
-    /// <summary>The bill under the letterhead of the facility that issued it, as its bills template says (HMS-04).</summary>
+    /// <summary>
+    /// The bill under the letterhead of the facility that issued it, as the template of its type says (HMS-04, TPL-07): its
+    /// own type's, else the bills template.
+    /// </summary>
     public static async Task<PrintableDocument> BuildAsync(BillDetail bill, DocumentAssets assets, DocumentText text, CancellationToken cancellationToken) =>
-        Build(bill, await assets.LetterheadAsync(bill.FacilityId, PrintTemplateCatalog.Bill, cancellationToken), text);
+        Build(bill, await assets.LetterheadAsync(bill.FacilityId, DocumentType(bill), cancellationToken), text);
+
+    /// <summary>The type the bill prints as (TPL-07): an OP bill, an IP final bill, or an IP interim bill.</summary>
+    public static string DocumentType(BillDetail bill) => bill.Type == BillType.InPatient
+        ? bill.IsFinalBill ? PrintTemplateCatalog.IpBill : PrintTemplateCatalog.InterimBill
+        : PrintTemplateCatalog.OpBill;
+
+    /// <summary>
+    /// The bill as staff print or download it (TPL-03, TPL-04): with the template and copies chosen. A finalized bill goes
+    /// through the issued-document register, so its first print is the original and every later one a marked reprint with
+    /// the original's template; a draft is an estimate, which no register keeps; a cancelled bill prints again as a reprint
+    /// once issued, and else unmarked.
+    /// </summary>
+    public static Task<Result<PrintableDocument>> PrintAsync(
+        BillDetail bill, DocumentChoice? choice, DocumentPrinter printer, DocumentAssets assets, CancellationToken cancellationToken)
+    {
+        Task<PrintableDocument> Build(CancellationToken ct) => BuildAsync(bill, assets, DocumentText.English, ct);
+        if (bill.Status == BillStatus.Draft || bill.BillNumber is not { } number)
+        {
+            return printer.PrintAsync(DocumentType(bill), bill.FacilityId, choice, Build, cancellationToken);
+        }
+
+        var issue = new DocumentIssue(DocumentType(bill), bill.Id, number, bill.FacilityId,
+            CanIssue: bill.Status is not (BillStatus.Cancelled or BillStatus.Refunded), PatientId: bill.PatientId);
+        return printer.IssueAsync(issue, choice, Build, cancellationToken);
+    }
 
     public static PrintableDocument Build(BillDetail bill, DocumentLetterhead letterhead, DocumentText? text = null)
     {

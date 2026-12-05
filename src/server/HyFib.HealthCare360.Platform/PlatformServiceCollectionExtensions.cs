@@ -312,6 +312,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<IPrintTemplates>(sp => sp.GetRequiredService<DocumentTemplates>());
         services.AddScoped<PrintTemplates>();
         services.AddScoped<DocumentAssets>();
+        services.AddScoped<DocumentPrinter>();
         services.AddScoped<ISettingsService, SettingsService>();
 
         // A change that loosens a control, or changes where money, patients' data or alerts go, waits for a second administrator.

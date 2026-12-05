@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.Platform.Documents;
@@ -17,6 +18,7 @@ public sealed record CopyChoice(string Key, string Label)
 }
 
 /// <summary>Whether a print is the original of a registered document, a reprint of one, or of a document not registered.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CopyStatus>))]
 public enum CopyStatus
 {
     /// <summary>Not a financial document: no original, no reprints.</summary>
@@ -112,8 +114,14 @@ public static class DocumentCopies
     {
         if (copy.Purpose is { } purpose)
         {
-            // A copy the law names keeps its name on the original; a reprint says what it is for, under the reprint word.
-            return status == CopyStatus.Reprint ? $"{template.Watermark} {purpose}" : copy.Label;
+            // A copy the law names keeps its name on the original; a reprint says what it is for, under the reprint word. A
+            // print that is not issued (an estimate, a bill cancelled before it was printed) is no copy of a tax invoice.
+            return status switch
+            {
+                CopyStatus.Original => copy.Label,
+                CopyStatus.Reprint => $"{template.Watermark} {purpose}",
+                _ => null,
+            };
         }
 
         return status switch
