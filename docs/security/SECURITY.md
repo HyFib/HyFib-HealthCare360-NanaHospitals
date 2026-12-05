@@ -464,6 +464,12 @@ and grants nothing.
     someone who may open restricted records. A merge with a restricted record is asked for, and approved, only by
     someone who may open it (403 `patient.restricted`); an approver who may not leaves the request waiting for one who
     may.
+  - A staff endpoint that opens or changes a patient's record, by the patient's id or the record's, checks that the user
+    may open it (`PatientAccessGuard`), in its handler or in an endpoint filter around it, before it answers or changes
+    anything: a lab result is entered, verified, reopened or called about only by a user its result sheet opens for, and a
+    data-principal request is started, verified, assigned, noted, corrected or closed only by one who may open its patient's
+    record. `PatientAccessGuardTests` fails a new endpoint that does not, and lists today's endpoints that do not as a
+    baseline to work down, not reviewed one by one.
 - **Sensitive categories** (HIV, mental health, termination of pregnancy, sexual violence; HIV/AIDS Act 2017, Mental
   Healthcare Act 2017, MTP Act s.5A, Bharatiya Nyaya Sanhita 2023 s.72 and POCSO Act 2012 s.23):
   - An HIV (B20–B24, Z21), mental-illness (F20–F69), medical-abortion (O04) or sexual-abuse (T74.2, T76.2, Y05, Z04.4)

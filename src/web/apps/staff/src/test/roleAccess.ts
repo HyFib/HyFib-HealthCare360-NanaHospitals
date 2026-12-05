@@ -2,8 +2,6 @@ import { hasPermission, type AuthUser } from '@hc360/core';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { vi } from 'vitest';
 import { moduleManifests } from '@/lib/moduleRegistry';
 import type { WardDto } from '@/modules/inpatient/api';
@@ -17,6 +15,7 @@ import { SHELL_SCREEN_ANSWERS } from './accessibility/fixtures/shell';
 import { fakeServer, openScreen, STAFF_USER, stubBrowserApis } from './appScreen';
 import type { FakeAnswers } from './fakeApi';
 import { RECORD_ID, WARD_ID } from './roleAccessIds';
+import { access, reads, ruleFor, writes, type Rule } from './serverRoutes';
 
 // Every built-in role sees the menu links its permissions allow (manifests), and the record screens those links open
 // (a bill from the bills list, a chart from the charts list). A screen the role can reach must be one it can use:
@@ -33,57 +32,7 @@ import { RECORD_ID, WARD_ID } from './roleAccessIds';
 // check a part of the screens each, so they run side by side; each mocks the realtime connection and the charts away
 // (jsdom has no canvas to draw on).
 
-interface ServerAccess {
-  roles: Record<string, string[]>;
-  /**
-   * "/api/v1/emr/templates/{id:guid} clinical.emr.read|clinical.templates.manage": every comma part must be held; "-" for a
-   * route that asks for no permission (any signed-in user, or anyone).
-   */
-  reads: string[];
-  /** "POST /api/v1/mrd/records/{id:guid}/complete mrd.records", as for reads. */
-  writes: string[];
-  /** Each kind of change a second person approves ("purchase.grn"), with the permission its approver holds. */
-  approvals: Record<string, string>;
-}
-
-/** The rule of a route that asks for no permission (StaffAccessFixtureTests.NoPermission). */
-const NO_PERMISSION = '-';
-
-export const access = JSON.parse(readFileSync(join(import.meta.dirname, 'serverAccess.json'), 'utf8')) as ServerAccess;
-
-interface Rule {
-  segments: string[];
-  rules: string[][];
-}
-
-const rule = (path: string, rules: string): Rule => ({
-  segments: path.split('/'),
-  rules: rules === NO_PERMISSION ? [] : rules.split(',').map((r) => r.split('|')),
-});
-
-export const reads = access.reads.map((line) => {
-  const [path, rules] = line.split(' ');
-  return rule(path!, rules!);
-});
-
-export const writes = new Map<string, Rule[]>();
-for (const line of access.writes) {
-  const [method, path, rules] = line.split(' ');
-  writes.set(method!, [...(writes.get(method!) ?? []), rule(path!, rules!)]);
-}
-
-/** The server's rule for a path among `rules`; a literal segment beats a {parameter}. */
-export function ruleFor(rules: readonly Rule[], path: string) {
-  const parts = path.replace(/\/$/, '').split('/');
-  const literal = (segments: string[]) => segments.filter((s) => !s.startsWith('{')).length;
-  return rules
-    .filter(
-      (r) =>
-        r.segments.length === parts.length &&
-        r.segments.every((s, i) => s === parts[i] || (s.startsWith('{') && s.endsWith('}'))),
-    )
-    .sort((a, b) => literal(b.segments) - literal(a.segments))[0];
-}
+export { access, reads, ruleFor, writes };
 
 /** No role may use a route the server does not have. */
 const allowed = (found: Rule | undefined, permissions: readonly string[]) =>

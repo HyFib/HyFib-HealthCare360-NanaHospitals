@@ -109,6 +109,55 @@ export function DispensingSafetyReview({
 }
 
 /**
+ * What the allergy and interaction check found for a medicine that would reach an in-patient with no doctor's order: a dose
+ * typed in on the medication chart, or a medicine on an indent or issue with no prescription that is not on the ward chart
+ * (`medication.order_required`). What stops it cannot be gone over here, with a reason or without: the doctor writes the
+ * order over the alert, with the clinical reason, and it is given or issued against that order (review finding
+ * medication-safety-4). Warnings ask for nothing.
+ */
+export function UnorderedMedicineReview({
+  alerts,
+  then,
+}: {
+  alerts: readonly DispensingAlert[];
+  /** What to do once the doctor has written the order, in words: "then chart the dose against it". */
+  then: string;
+}) {
+  const styles = useStyles();
+  const { blocking, warnings } = splitAlerts(alerts);
+  if (alerts.length === 0) {
+    return null;
+  }
+  return (
+    <div className={styles.root} aria-live="polite">
+      {blocking.length > 0 && (
+        <MessageBar intent="error" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>The allergy and interaction check stops this</MessageBarTitle>
+            <AlertList alerts={blocking} />
+            <Text block>
+              No doctor has ordered it for the patient, so it cannot go over this. Ask the doctor to write the order,
+              with the clinical reason for going ahead, {then}.
+            </Text>
+          </MessageBarBody>
+        </MessageBar>
+      )}
+      {warnings.length > 0 && (
+        <MessageBar intent="warning" layout="multiline">
+          <MessageBarBody>
+            <MessageBarTitle>
+              {warnings.length === 1 ? 'A warning' : `${warnings.length} warnings`} from the allergy and interaction
+              check
+            </MessageBarTitle>
+            <AlertList alerts={warnings} />
+          </MessageBarBody>
+        </MessageBar>
+      )}
+    </div>
+  );
+}
+
+/**
  * What the check found, after the hand-over: the findings gone ahead over with the pharmacist's reason, and the warnings,
  * for the pharmacist to counsel the patient on. Nothing when it found nothing.
  */

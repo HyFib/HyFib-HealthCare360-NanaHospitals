@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Modules.Patients.Domain;
+using System.Net;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Modules.Billing.Domain;
@@ -247,6 +249,32 @@ public sealed class AuditedChangeTests(HospitalServer server)
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
             (await db.Set<DialysisSession>().IgnoreQueryFilters().SingleAsync(s => s.Id == mine.Id, Ct)).PatientId.ShouldBe(second);
         }
+    }
+
+    [Fact]
+    public async Task Platform_integrity_2_a_merge_is_approved_when_the_duplicates_dialysis_session_of_the_same_shift_is_already_completed()
+    {
+        var facility = (await (await server.SignInAsync(HospitalServer.Users.FrontOffice)).GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId!.Value;
+        var (duplicate, kept) = (await RegisterAsync("Duplicate"), await RegisterAsync("Kept"));
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(400 + Random.Shared.Next(300));
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var done = Session(facility, duplicate, day);
+            done.Status = DialysisSessionStatus.Completed;
+            db.AddRange(done, Session(facility, kept, day));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var maker = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
+        var checker = await server.SignInAsync(HospitalServer.Users.MrdVerifier);
+        var asked = await maker.PostAsync<ApprovalRequestDto>($"/api/v1/patients/{duplicate}/merge", new MergePatientRequest(kept, "Registered twice"));
+        using var approved = await checker.SendRawAsync(HttpMethod.Post, $"/api/v1/approvals/{asked.Id}/approve", new ApproveRequest(null, asked.Version));
+
+        approved.StatusCode.ShouldBe(HttpStatusCode.OK, "the approval must not crash on the dialysis slot's unique index: " + await approved.Content.ReadAsStringAsync(Ct));
+        await using var check = server.Services.CreateAsyncScope();
+        (await check.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Patient>().IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.Id == duplicate).Select(p => p.MergedIntoPatientId).SingleAsync(Ct)).ShouldBe(kept);
     }
 
     private async Task AddAsync(params object[] rows)

@@ -33,7 +33,7 @@ for every facility).
 | Kind | Name | Types (key: documents) | Paper | Register |
 |---|---|---|---|---|
 | `bill` | Bills | `bill.op` OP bills · `bill.ip` IP final bills · `bill.interim` IP interim and running bills · `credit-note` credit notes and sales returns | A4 or Letter | every type |
-| `receipt` | Receipts and refund vouchers | `receipt.payment` payment, advance and settlement receipts · `receipt.refund` refund vouchers | per counter (80 mm, A4, A5); vouchers A4 or Letter | every type |
+| `receipt` | Receipts and refund vouchers | `receipt.payment` payment, advance and settlement receipts, and the A4 receipt of an online payment a patient downloads from the portal (made by the server) · `receipt.refund` refund vouchers | per counter (80 mm, A4, A5); vouchers A4 or Letter | every type |
 | `sales-invoice` | Pharmacy and canteen bills | `invoice.pharmacy` pharmacy sales invoices | 80 mm | `invoice.pharmacy` |
 | `report` | Reports | `report.lab` · `report.radiology` · `report.cardiology` · `report.checkup` (health check-up reports) | A4 or Letter | no |
 | `prescription` | Prescriptions | (none: prescriptions print as the kind) | A5, A4 or Letter | no |

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   directionsText,
@@ -9,7 +11,124 @@ import {
   parseStrengthMg,
   quantityToDispense,
   quantityUnit,
+  type DoseAmount,
 } from './dosing';
+
+/**
+ * The server's readings of doses, strengths and frequencies, which DoseReadingTests writes beside the server's routes
+ * (src/test/doseReadings.json): the quantity shown while the doctor types is the one the server will work out only if
+ * both read the text alike.
+ */
+interface ServerReadings {
+  doses: Record<string, DoseAmount | null>;
+  strengths: Record<string, number[]>;
+  frequencies: Record<string, number | null>;
+}
+
+const server = JSON.parse(
+  readFileSync(join(import.meta.dirname, '..', '..', 'test', 'doseReadings.json'), 'utf8'),
+) as ServerReadings;
+
+const MOST = 5000;
+
+/** In thousands, with `separator` between the groups: 1 500 000. */
+function grouped(value: number, separator: string): string {
+  return String(value).replace(/\B(?=(\d{3})+$)/g, separator);
+}
+
+/** In the Indian way: the last three digits, then pairs (15,00,000). */
+function inLakhs(value: number): string {
+  const digits = String(value);
+  if (digits.length <= 3) {
+    return digits;
+  }
+  return `${digits.slice(0, -3).replace(/\B(?=(\d{2})+$)/g, ',')},${digits.slice(-3)}`;
+}
+
+/** The ways a whole number of milligrams (or tablets) is written in India, as the server's DoseReadingTests has them. */
+const WRITTEN_FORMS: Record<string, (n: number) => [string, DoseAmount]> = {
+  mg: (n) => [`${n} mg`, { value: n, unit: 'mg' }],
+  'mg with no space': (n) => [`${n}mg`, { value: n, unit: 'mg' }],
+  'mg grouped with a comma': (n) => [`${grouped(n, ',')} mg`, { value: n, unit: 'mg' }],
+  'mg grouped with a space': (n) => [`${grouped(n, ' ')} mg`, { value: n, unit: 'mg' }],
+  'mg grouped with a no-break space': (n) => [`${grouped(n, '\u00a0')} mg`, { value: n, unit: 'mg' }],
+  'mg grouped with a narrow no-break space': (n) => [`${grouped(n, '\u202f')} mg`, { value: n, unit: 'mg' }],
+  g: (n) => [`${n / 1000} g`, { value: n, unit: 'mg' }],
+  gm: (n) => [`${n / 1000} gm`, { value: n, unit: 'mg' }],
+  mcg: (n) => [`${n * 1000} mcg`, { value: n, unit: 'mg' }],
+  'mcg grouped in thousands': (n) => [`${grouped(n * 1000, ',')} mcg`, { value: n, unit: 'mg' }],
+  'mcg grouped in lakhs': (n) => [`${inLakhs(n * 1000)} mcg`, { value: n, unit: 'mg' }],
+  'mcg grouped with spaces': (n) => [`${grouped(n * 1000, ' ')} mcg`, { value: n, unit: 'mg' }],
+  'µg with the micro sign': (n) => [`${n * 1000} \u00b5g`, { value: n, unit: 'mg' }],
+  'μg with the Greek mu': (n) => [`${n * 1000} \u03bcg`, { value: n, unit: 'mg' }],
+  tab: (n) => [`${n} tab`, { value: n, unit: 'count' }],
+  'tablets grouped with a comma': (n) => [`${grouped(n, ',')} tablets`, { value: n, unit: 'count' }],
+};
+
+function sameReading(read: DoseAmount | null, expected: DoseAmount | null): boolean {
+  return read === null || expected === null
+    ? read === expected
+    : read.unit === expected.unit &&
+        Math.abs(read.value - expected.value) <= 1e-9 * Math.max(1, Math.abs(expected.value));
+}
+
+// A dose is read exactly or not at all (review medication-safety-1): "1,500 mg" was read as one tablet, "1 000 mg" as one
+// tablet, "15 mg/kg" as 15 mg and "500 मिलीग्राम" (milligrams in Hindi) as 500 tablets, so the quantity shown was not the
+// one the server works out.
+describe('reading a dose exactly or not at all, as the server does', () => {
+  it.each(Object.keys(WRITTEN_FORMS))('reads every whole number to 5000 written as %s', (form) => {
+    const misread: string[] = [];
+    for (let n = 1; n <= MOST; n++) {
+      const [text, expected] = WRITTEN_FORMS[form]!(n);
+      const read = parseDose(text);
+      if (!sameReading(read, expected)) {
+        misread.push(`'${text}' read as ${JSON.stringify(read)}`);
+      }
+    }
+    expect(misread.slice(0, 5), `${misread.length} of ${MOST} misread`).toEqual([]);
+  });
+
+  it.each([',', ' '])('reads no number grouped with "%s" where no thousands end', (separator) => {
+    const read: string[] = [];
+    for (let n = 10; n <= MOST; n++) {
+      const digits = String(n);
+      for (let at = 1; at < digits.length; at++) {
+        if (digits.length - at === 3) {
+          continue; // "1,500" and "1 500": a group of thousands
+        }
+        const text = `${digits.slice(0, at)}${separator}${digits.slice(at)} mg`;
+        if (parseDose(text) !== null) {
+          read.push(text);
+        }
+      }
+    }
+    expect(read.slice(0, 5), `${read.length} read`).toEqual([]);
+  });
+
+  it.each(['mg/kg', 'mg / kg', 'mg per kg', 'mcg/kg', 'mg/kg/day'])('reads no dose in %s as a flat dose', (unit) => {
+    const read = Array.from({ length: MOST }, (_, i) => `${i + 1} ${unit}`).filter((text) => parseDose(text) !== null);
+    expect(read.slice(0, 5), `${read.length} read`).toEqual([]);
+  });
+
+  it.each(Object.entries(server.doses))('reads the dose %j as the server does', (dose, reading) => {
+    expect(sameReading(parseDose(dose), reading), `read as ${JSON.stringify(parseDose(dose))}`).toBe(true);
+  });
+
+  it.each(Object.entries(server.strengths))('reads the strength %j as the server does', (strength, mg) => {
+    const read = parseStrengthMg(strength);
+    expect(read.length, `read as ${JSON.stringify(read)}`).toBe(mg.length);
+    read.forEach((value, i) => expect(value).toBeCloseTo(mg[i]!, 9));
+  });
+
+  it.each(Object.entries(server.frequencies))('reads the frequency %j as the server does', (frequency, perDay) => {
+    const read = parseCustomFrequency(frequency);
+    if (perDay === null) {
+      expect(read).toBeNull();
+    } else {
+      expect(read).toBeCloseTo(perDay, 9);
+    }
+  });
+});
 
 describe('parseDose', () => {
   it.each([

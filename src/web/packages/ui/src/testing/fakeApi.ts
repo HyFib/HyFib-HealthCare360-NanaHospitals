@@ -8,7 +8,10 @@ export interface FakeRequest {
   body: unknown;
 }
 
-/** A JSON body (null for 204 No Content), a Response, or a function of the request that returns either. */
+/**
+ * A JSON body (null for 204 No Content), a Response, or a function of the request that returns either or a promise of
+ * either: the server's answer held until the test lets it go, to show what a screen does in the meantime.
+ */
 export type FakeAnswer = unknown;
 
 export type FakeAnswers = Record<string, FakeAnswer>;
@@ -56,7 +59,7 @@ export function createFakeFetch(answers: FakeAnswers) {
     requests.push(request);
     let answer = answerFor(method, url.pathname);
     if (typeof answer === 'function') {
-      answer = (answer as (request: FakeRequest) => unknown)(request);
+      answer = await (answer as (request: FakeRequest) => unknown)(request);
     }
     if (answer === undefined) {
       unanswered.push(`${method} ${url.pathname}${url.search}`);

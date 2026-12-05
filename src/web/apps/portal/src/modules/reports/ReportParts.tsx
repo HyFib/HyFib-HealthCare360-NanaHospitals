@@ -1,4 +1,4 @@
-import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
+import { makeStyles, mergeClasses, tokens, useId } from '@fluentui/react-components';
 import { ShieldCheckmarkRegular } from '@fluentui/react-icons';
 import { QRCodeSVG } from 'qrcode.react';
 import type { ReactNode } from 'react';
@@ -75,19 +75,28 @@ const useStyles = makeStyles({
 });
 
 /** A titled white card; the building block of every report page. */
+/** A card of a page. `labelled`: the card is a region named by its title, for a part of the page found by name. */
 export function ReportCard({
   title,
   children,
   className,
+  labelled = false,
 }: {
   title?: ReactNode;
   children: ReactNode;
   className?: string;
+  labelled?: boolean;
 }) {
   const styles = useStyles();
+  const headingId = useId('card-title');
+  const named = labelled && Boolean(title);
   return (
-    <section className={mergeClasses(styles.card, className)}>
-      {title && <h2 className={styles.cardTitle}>{title}</h2>}
+    <section className={mergeClasses(styles.card, className)} aria-labelledby={named ? headingId : undefined}>
+      {title && (
+        <h2 id={named ? headingId : undefined} className={styles.cardTitle}>
+          {title}
+        </h2>
+      )}
       {children}
     </section>
   );

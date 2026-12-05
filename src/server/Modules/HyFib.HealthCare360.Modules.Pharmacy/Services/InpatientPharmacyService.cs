@@ -219,10 +219,11 @@ public sealed class InpatientPharmacyService(
     /// <summary>
     /// The allergy and interaction check of the medicines on an issue that no prescription line carries and that are not on the
     /// patient's ward chart (an active ward order, or a medicine issued before, matched by item or by generic name): those
-    /// were checked when they went on it. Null when there is none to check; otherwise the clearance, over a blocking finding
-    /// only with the pharmacist's reason.
+    /// were checked when they went on it. Null when there is none to check; otherwise the clearance, with the warnings it
+    /// found. A blocking finding refuses the issue (<see cref="UnorderedMedicine"/>): no doctor ordered the medicine, so no
+    /// reason of the pharmacist's lets it go; the doctor writes the order over the alert, and it is issued against that.
     /// </summary>
-    private async Task<Result<SafetyClearance?>> UnprescribedSafetyAsync(Guid patientId, IReadOnlyList<PlannedLine> planned, string? overrideReason, CancellationToken ct)
+    private async Task<Result<SafetyClearance?>> UnprescribedSafetyAsync(Guid patientId, IReadOnlyList<PlannedLine> planned, CancellationToken ct)
     {
         var unprescribed = planned.Where(p => p.QueueLine is null && p.Item.Type == ItemType.Drug).Select(p => p.Item).ToList();
         if (unprescribed.Count == 0)
@@ -241,8 +242,7 @@ public sealed class InpatientPharmacyService(
 
         var dispensed = await PharmacyLookups.DispensedLatelyAsync(db, patientId, exceptPrescriptionId: null, time.GetUtcNow(), ct);
         var found = await safetyCheck.CheckAsync(new DispensingSafetyRequest(patientId, DispensingSafety.HandedOver(toCheck), Dispensed: dispensed), ct);
-        var cleared = DispensingSafety.Clear(found, overrideReason);
-        return cleared.IsFailure ? cleared.Error! : Result<SafetyClearance?>.Ok(cleared.Value);
+        return found.IsBlocked ? UnorderedMedicine.Refusal(found) : Result<SafetyClearance?>.Ok(new SafetyClearance(found, null));
     }
 
     private static string? GenericKey(string? generic) => string.IsNullOrWhiteSpace(generic) ? null : generic.Trim().ToUpperInvariant();
@@ -435,7 +435,7 @@ public sealed class InpatientPharmacyService(
         }
 
         // A medicine with no prescription line behind it, not already on the ward chart, gets the allergy and interaction check.
-        var safety = await UnprescribedSafetyAsync(patientId, planned, request.SafetyOverrideReason, ct);
+        var safety = await UnprescribedSafetyAsync(patientId, planned, ct);
         if (safety.IsFailure)
         {
             return safety.Error!;
@@ -513,7 +513,7 @@ public sealed class InpatientPharmacyService(
         };
         var reference = new StockReference(PharmacyStockReferences.IpIssue, issue.Id, issue.Number);
         var issued = await stock.IssueAsync(
-            new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference, shelfLife.Value.Demands), ct);
+            new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference, shelfLife.Value.Demands, KeepExpiryOrder: true), ct);
         if (issued.IsFailure)
         {
             return issued.Error!;
@@ -709,7 +709,7 @@ public sealed class InpatientPharmacyService(
                     }
                 }
 
-                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days)));
+                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days, p.Input.LaterBatchReason)));
                 continue;
             }
 
@@ -719,7 +719,7 @@ public sealed class InpatientPharmacyService(
             if (shortDated.Count == 0)
             {
                 // Simply not enough: the stock refuses it, as any shortage.
-                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days)));
+                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days, p.Input.LaterBatchReason)));
                 continue;
             }
 
@@ -759,7 +759,7 @@ public sealed class InpatientPharmacyService(
                         lastingLeft = Math.Max(lastingLeft - p.Input.Quantity, 0m);
                     }
 
-                    demands.Add(new StockDemand(itemId, p.Input.Quantity, batchId, p.Key, lasts ? days : 0));
+                    demands.Add(new StockDemand(itemId, p.Input.Quantity, batchId, p.Key, lasts ? days : 0, p.Input.LaterBatchReason));
                 }
             }
 

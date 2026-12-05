@@ -380,6 +380,10 @@ public sealed class HaiService(
         var raised = 0;
         foreach (var r in results)
         {
+            // A culture stays under the record it was ordered for when that record is merged into another (Diagnostics keeps
+            // it as issued), while the patient's devices, operations and cases move to the record kept (review
+            // platform-integrity-1): it is matched, and its case raised, on the record the patient is kept under now.
+            var patientId = await KeptUnderAsync(r.PatientId, ct);
             var eventDay = QualityClock.LocalDate(r.Collected).DayNumber;
             var types = r.SpecimenType switch
             {
@@ -395,7 +399,7 @@ public sealed class HaiService(
                 if (HaiCriteria.DeviceFor(type) is { } device)
                 {
                     var episodes = await db.Set<DeviceEpisode>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                        .Where(e => e.PatientId == r.PatientId && e.Device == device && e.InsertedAt <= r.Collected)
+                        .Where(e => e.PatientId == patientId && e.Device == device && e.InsertedAt <= r.Collected)
                         .ToListAsync(ct);
                     var episode = episodes.Select(e => (Episode: e, Span: DeviceDays.Span(e)))
                         .Where(x => x.Span.LastDay is null || x.Span.LastDay >= eventDay - 1)
@@ -404,19 +408,19 @@ public sealed class HaiService(
                         .FirstOrDefault();
                     if (episode is not null)
                     {
-                        row = NewAlertCase(r.FacilityId, type, r.PatientId, episode.AdmissionId, r.Id, r.Organism, r.TestName, r.Collected);
+                        row = NewAlertCase(r.FacilityId, type, patientId, episode.AdmissionId, r.Id, r.Organism, r.TestName, r.Collected);
                         row.DeviceEpisodeId = episode.Id;
                     }
                 }
                 else if (facts.Available)
                 {
-                    var operation = (await facts.PatientSurgeriesAsync(r.PatientId, r.Collected.AddDays(-HaiCriteria.SsiImplantWindowDays), ct))
+                    var operation = (await facts.PatientSurgeriesAsync(patientId, r.Collected.AddDays(-HaiCriteria.SsiImplantWindowDays), ct))
                         .Where(o => o.CompletedAt <= r.Collected)
                         .OrderByDescending(o => o.CompletedAt)
                         .FirstOrDefault();
                     if (operation is not null)
                     {
-                        row = NewAlertCase(r.FacilityId, type, r.PatientId, operation.AdmissionId, r.Id, r.Organism, r.TestName, r.Collected);
+                        row = NewAlertCase(r.FacilityId, type, patientId, operation.AdmissionId, r.Id, r.Organism, r.TestName, r.Collected);
                         row.SurgeryBookingId = operation.BookingId;
                         row.SurgeryReference = $"{operation.BookingNumber} {operation.ProcedureName}";
                         row.OperatedOn = QualityClock.LocalDate(operation.StartedAt);
@@ -534,6 +538,28 @@ public sealed class HaiService(
         var ids = patientIds.Distinct().ToList();
         return await db.Set<Patient>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(p => ids.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.IsVip ? "Restricted record" : p.Uhid, ct);
+    }
+
+    /// <summary>
+    /// The record a patient is kept under now: the patient's own, or the record it was merged into, following a later merge
+    /// of that record too, at most <see cref="MergedRecords.MaxMerges"/> merges on (a longer chain is a loop in the data).
+    /// </summary>
+    private async Task<Guid> KeptUnderAsync(Guid patientId, CancellationToken ct)
+    {
+        var kept = patientId;
+        for (var merges = 0; merges < MergedRecords.MaxMerges; merges++)
+        {
+            var into = await db.Set<Patient>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .Where(p => p.Id == kept).Select(p => p.MergedIntoPatientId).FirstOrDefaultAsync(ct);
+            if (into is not { } next)
+            {
+                break;
+            }
+
+            kept = next;
+        }
+
+        return kept;
     }
 
     private Task<Guid?> CurrentAdmissionAsync(Guid patientId, CancellationToken ct) =>

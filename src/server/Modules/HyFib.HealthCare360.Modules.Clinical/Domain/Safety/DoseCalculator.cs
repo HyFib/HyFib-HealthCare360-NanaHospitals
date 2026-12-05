@@ -23,36 +23,58 @@ public sealed record DoseAmount(decimal Value, AmountUnit Unit);
 /// Parses the dose, frequency and strength text doctors write ("1 tab", "500 mg", "½", "1-0-1", "8 hourly",
 /// "400 mg + 325 mg", "250 mg/5 ml") into numbers for quantity calculation and the maximum-dose check.
 /// Anything ambiguous returns null rather than guessing — the caller then asks for the value or reports that the
-/// dose could not be verified.
+/// dose could not be verified. A dose is read exactly or not at all (review medication-safety-1).
 /// </summary>
 public static partial class DoseCalculator
 {
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     /// <summary>
-    /// A number (with optional thousands grouping, "1,500"), an optional fraction denominator ("1/2") and an optional unit.
+    /// A dose: its number, a denominator ("1/2"), its unit, and the rest of the text. The number is plain, or grouped in
+    /// thousands with commas (1,500,000) or with spaces (1 500; also the no-break and narrow no-break spaces word processors
+    /// put in), or in lakhs with commas (15,00,000), with decimals after a point. A comma or space anywhere else is not a
+    /// group's end, so the number stops before it and the rest begins with a digit (<see cref="ChangesTheAmount"/>). The
+    /// digits are 0 to 9: a number in other digits ("५०० mg") is not read, as decimal.Parse cannot read it. The unit is every
+    /// letter after the number, in any script, so that a unit the reader does not know ("500 मिलीग्राम") is read as one it
+    /// does not know, not as a number of tablets.
     /// </summary>
-    [GeneratedRegex(@"^(?<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*/\s*(?<den>\d+))?\s*(?<unit>[a-zµ]+)?")]
+    [GeneratedRegex(@"^(?<num>" + Number + @")(?:\s*/\s*(?<den>[0-9]+))?\s*(?<unit>[\p{L}\p{M}]+)?(?<rest>.*)$", RegexOptions.Singleline)]
     private static partial Regex DosePattern();
 
-    /// <summary>
-    /// Text after the dose that changes what the number means: a per-unit ("mg/kg", "mg per kg", "500 mg/5 ml"), a
-    /// range ("1-2 tabs", "1 to 2 tabs"), a multiplier ("2 x 500 mg") or more digits ("1,50 mg"). Such a dose is not read
-    /// at all, because reading only its start ("15 mg" of "15 mg/kg") lets an overdose pass the maximum-dose check.
-    /// </summary>
-    [GeneratedRegex(@"^\s*(?:[/,.\-–\d]|per\b|x\s*\d|to\s*\d)")]
-    private static partial Regex AmbiguousRemainder();
+    /// <summary>A dose's number, as <see cref="DosePattern"/> reads it.</summary>
+    private const string Number =
+        @"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3}|[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+|[0-9]+)(?:\.[0-9]+)?";
 
-    [GeneratedRegex(@"^\s*(\d+(?:\.\d+)?)(\s*-\s*\d+(?:\.\d+)?){1,3}\s*$")]
+    /// <summary>
+    /// A dose of a mass per kilogram of body weight ("15 mg/kg", "15 mg per kg", "100 mcg/kg", "15 mg/kg/dose"), and the rest
+    /// of the text.
+    /// </summary>
+    [GeneratedRegex(@"^(?<num>" + Number + @")\s*(?<unit>mg|mcg|µg|μg|gm|g)\s*(?:/|per\b)\s*kg\b(?:\s*(?:/|per\b)\s*dose\b)?(?<rest>.*)$", RegexOptions.Singleline)]
+    private static partial Regex DosePerKgPattern();
+
+    /// <summary>
+    /// What may not follow a dose's number, because it changes the amount the number says: another number ("1 1/2 tab",
+    /// "1-2 tab", "500 mg x 2", the "500" of "15,00 mg"), a rate or a dose by weight ("mg/kg", "mg per kg", "mg/day"), a
+    /// sum or a product, or a fraction or multiple in words ("1 and a half", "1 lakh IU"). Words that leave the amount as
+    /// it is ("1 tab twice a day", "500 mg SR") may follow.
+    /// </summary>
+    [GeneratedRegex(@"[\d/+×*]|\b(?:per|kg|half|quarter|thousand|lakhs?|lacs?|million|crores?)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex ChangesTheAmount();
+
+    [GeneratedRegex(@"^\s*([0-9]+(?:\.[0-9]+)?)(\s*-\s*[0-9]+(?:\.[0-9]+)?){1,3}\s*$")]
     private static partial Regex TimesOfDayPattern();
 
-    [GeneratedRegex(@"(?:q\s*|every\s*)?(\d{1,2})\s*(?:st|nd|rd|th)?\s*(?:h|hr|hrs|hour|hours|hourly)\b")]
+    [GeneratedRegex(@"(?:q\s*|every\s*)?([0-9]{1,2})\s*(?:st|nd|rd|th)?\s*(?:h|hr|hrs|hour|hours|hourly)\b")]
     private static partial Regex HourlyPattern();
 
-    [GeneratedRegex(@"(?<num>\d+(?:\.\d+)?)\s*(?<unit>mg|mcg|µg|gm|g|iu|%)?")]
+    /// <summary>
+    /// A number of a strength and its unit: a mass, IU, a percentage, or any other word ("units"), which is not read as a
+    /// mass (<see cref="ParseStrengthMg"/>).
+    /// </summary>
+    [GeneratedRegex(@"(?<num>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>(?:mg|mcg|µg|μg|gm|g|iu)(?![\p{L}\p{M}])|%|[\p{L}\p{M}]+)?")]
     private static partial Regex StrengthPart();
 
-    [GeneratedRegex(@"(?<num>\d+(?:\.\d+)?)\s*(?<unit>mg|mcg|µg|gm|g)\s*(?:/|per)\s*(?<vol>\d+(?:\.\d+)?)?\s*ml")]
+    [GeneratedRegex(@"(?<num>[0-9]+(?:\.[0-9]+)?)\s*(?<unit>mg|mcg|µg|μg|gm|g)\s*(?:/|per)\s*(?<vol>[0-9]+(?:\.[0-9]+)?)?\s*ml")]
     private static partial Regex ConcentrationPart();
 
     public static DoseAmount? ParseDose(string? dose)
@@ -64,18 +86,12 @@ public static partial class DoseCalculator
 
         var text = ReplaceVulgarFractions(dose.Trim().ToLowerInvariant());
         var match = DosePattern().Match(text);
-        if (!match.Success)
+        if (!match.Success || ChangesTheAmount().IsMatch(match.Groups["unit"].Value + match.Groups["rest"].Value))
         {
             return null;
         }
 
-        var unitText = match.Groups["unit"].Success ? match.Groups["unit"].Value : string.Empty;
-        if (AmbiguousRemainder().IsMatch(text[match.Length..]) || unitText is "x" or "to")
-        {
-            return null;
-        }
-
-        var value = decimal.Parse(match.Groups["num"].Value.Replace(",", string.Empty, StringComparison.Ordinal), Invariant);
+        var value = decimal.Parse(WithoutGroupSeparators(match.Groups["num"].Value), Invariant);
         if (match.Groups["den"].Success)
         {
             var denominator = decimal.Parse(match.Groups["den"].Value, Invariant);
@@ -87,16 +103,40 @@ public static partial class DoseCalculator
             value /= denominator;
         }
 
-        return unitText switch
+        var unit = match.Groups["unit"].Success ? match.Groups["unit"].Value : string.Empty;
+        return unit switch
         {
             "mg" => new DoseAmount(value, AmountUnit.Mg),
             "g" or "gm" or "gram" or "grams" => new DoseAmount(value * 1000m, AmountUnit.Mg),
-            "mcg" or "µg" or "microgram" or "micrograms" => new DoseAmount(value / 1000m, AmountUnit.Mg),
+            "mcg" or "µg" or "μg" or "microgram" or "micrograms" => new DoseAmount(value / 1000m, AmountUnit.Mg),
             "ml" => new DoseAmount(value, AmountUnit.Ml),
             "" or "tab" or "tabs" or "tablet" or "tablets" or "cap" or "caps" or "capsule" or "capsules" or "sachet" or "sachets"
                 or "supp" or "suppository" or "suppositories" or "lozenge" or "lozenges" or "no" or "nos" => new DoseAmount(value, AmountUnit.Count),
             _ => new DoseAmount(value, AmountUnit.Other),
         };
+    }
+
+    /// <summary>
+    /// A dose per kilogram of body weight, in mg per kg ("15 mg/kg" and "15 mg/kg/dose" → 15, "100 mcg/kg" → 0.1), which
+    /// <see cref="ParseDose"/> does not read: the caller works it out from the patient's weight. Null for any other dose,
+    /// and when the text goes on to change the amount (<see cref="ChangesTheAmount"/>): "15 mg/kg/day" is a daily total,
+    /// not a dose, and "15 mg/kg/hr" a rate.
+    /// </summary>
+    public static DoseAmount? ParseDosePerKg(string? dose)
+    {
+        if (string.IsNullOrWhiteSpace(dose))
+        {
+            return null;
+        }
+
+        var match = DosePerKgPattern().Match(dose.Trim().ToLowerInvariant());
+        if (!match.Success || ChangesTheAmount().IsMatch(match.Groups["rest"].Value))
+        {
+            return null;
+        }
+
+        var value = decimal.Parse(WithoutGroupSeparators(match.Groups["num"].Value), Invariant);
+        return new DoseAmount(ToMg(value, match.Groups["unit"].Value), AmountUnit.Mg);
     }
 
     /// <summary>
@@ -209,6 +249,11 @@ public static partial class DoseCalculator
         }
 
         var value = ReplaceVulgarFractions(text.Trim().ToLowerInvariant());
+        if (HasOtherDigits(value))
+        {
+            return null;
+        }
+
         if (TimesOfDayPattern().IsMatch(value))
         {
             var total = value.Split('-').Sum(part => decimal.Parse(part.Trim(), Invariant));
@@ -235,7 +280,10 @@ public static partial class DoseCalculator
         };
     }
 
-    /// <summary>Per-unit strengths in mg, in label order ("400 mg + 325 mg" → 400, 325). Empty for liquids, IU or percentages.</summary>
+    /// <summary>
+    /// Per-unit strengths in mg, in label order ("400 mg + 325 mg" → 400, 325). Empty for liquids, IU or percentages, for a
+    /// unit that is not a mass ("5000 units"), and for digits other than 0 to 9: none is read as milligrams.
+    /// </summary>
     public static IReadOnlyList<decimal> ParseStrengthMg(string? strength)
     {
         if (string.IsNullOrWhiteSpace(strength))
@@ -244,7 +292,7 @@ public static partial class DoseCalculator
         }
 
         var text = strength.ToLowerInvariant();
-        if (ConcentrationPart().IsMatch(text) || text.Contains("ml", StringComparison.Ordinal))
+        if (HasOtherDigits(text) || ConcentrationPart().IsMatch(text) || text.Contains("ml", StringComparison.Ordinal))
         {
             return [];
         }
@@ -252,7 +300,7 @@ public static partial class DoseCalculator
         var parts = StrengthPart().Matches(text)
             .Select(m => (Value: decimal.Parse(m.Groups["num"].Value, Invariant), Unit: m.Groups["unit"].Success ? m.Groups["unit"].Value : null))
             .ToList();
-        if (parts.Count == 0 || parts.Any(p => p.Unit is "iu" or "%"))
+        if (parts.Count == 0 || parts.Any(p => p.Unit is not (null or "mg" or "mcg" or "µg" or "μg" or "gm" or "g")))
         {
             return [];
         }
@@ -268,10 +316,10 @@ public static partial class DoseCalculator
         return result;
     }
 
-    /// <summary>Concentrations in mg per ml ("250 mg/5 ml" → 50).</summary>
+    /// <summary>Concentrations in mg per ml ("250 mg/5 ml" → 50); none in digits other than 0 to 9.</summary>
     public static IReadOnlyList<decimal> ParseConcentrationMgPerMl(string? strength)
     {
-        if (string.IsNullOrWhiteSpace(strength))
+        if (string.IsNullOrWhiteSpace(strength) || HasOtherDigits(strength))
         {
             return [];
         }
@@ -327,9 +375,19 @@ public static partial class DoseCalculator
     public static decimal ToMg(decimal value, string unit) => unit switch
     {
         "g" or "gm" => value * 1000m,
-        "mcg" or "µg" => value / 1000m,
+        "mcg" or "µg" or "μg" => value / 1000m,
         _ => value,
     };
+
+    /// <summary>
+    /// Whether <paramref name="text"/> has a digit other than 0 to 9 ("५००"): such a number is not read, as decimal.Parse
+    /// cannot read it, and reading the digits around it alone would read another number ("1 ५०० mg" as 1 mg).
+    /// </summary>
+    private static bool HasOtherDigits(string text) => text.Any(c => char.IsDigit(c) && !char.IsAsciiDigit(c));
+
+    /// <summary>A number's digits and decimal point, without the commas and spaces that group its thousands.</summary>
+    private static string WithoutGroupSeparators(string number) =>
+        new([.. number.Where(c => c is not (',' or ' ' or '\u00a0' or '\u202f'))]);
 
     private static string ReplaceVulgarFractions(string text) =>
         text.Replace("1½", "1.5", StringComparison.Ordinal)

@@ -62,7 +62,7 @@ public sealed class MortuaryTests(HospitalServer server)
         (await BirthsAndDeathsTests.RefusalAsync(nurse, HttpMethod.Post, $"/api/v1/mortuary/bodies/{unknown.Id}/release",
             new ReleaseBodyRequest(ReleaseTo.BodyDonation, "Anatomy department", null, null, null, false, null, unknown.Version))).ShouldBe("mortuary.mlc_donation");
 
-        using (var noSlipYet = await nurse.SendRawAsync(HttpMethod.Get, $"/api/v1/mortuary/bodies/{body.Id}/slip"))
+        using (var noSlipYet = await nurse.SendRawAsync(HttpMethod.Get, $"/api/v1/mortuary/bodies/{body.Id}/slip/document"))
         {
             noSlipYet.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         }
@@ -76,7 +76,7 @@ public sealed class MortuaryTests(HospitalServer server)
         (released.Status, released.ReleasedTo, released.SlotCode).ShouldBe((BodyStatus.Released, ReleaseTo.Relatives, $"A{tag}"));
         (await nurse.GetAsync<List<MortuarySlotDto>>("/api/v1/mortuary/slots")).Single(s => s.Id == a.Id).BodyId.ShouldBeNull();
 
-        var slip = await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip");
+        var slip = await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip/document");
         slip.Html.ShouldContain("Suresh Kumar (Son)");
         slip.Html.ShouldContain("Gold chain, watch");
 

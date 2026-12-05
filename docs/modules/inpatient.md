@@ -502,6 +502,17 @@ characters). An override is audited at Critical
 doctor's notice to countersign it say so. The order form runs the check when the order is first sent and shows what it
 finds with the prescription's safety review: the reason for a blocking alert, and a tick that the warnings were read.
 
+**A medicine typed in with no order** (review medication-safety-4; SRS revision 2.5). An extra dose the ward types in on
+the chart with no order behind it (`POST /admissions/{admissionId}/mar` with a drug name and no `medicationOrderId`),
+given now or charted for later, gets the check a ward order gets: the patient's active allergies, interactions and
+duplicate therapy with their current medicines, the maximum dose (no route check: a typed medicine has no dosage form).
+A blocking alert refuses it with 422 `medication.order_required`, every alert in `data`, blocking ones first, and no
+reason lets the ward go over it: nobody ordered the medicine (`UnorderedMedicine`). The doctor writes the order over the
+alert, where `overrideReason` is asked for and audited, and the dose is given against that order. The chart's extra-dose
+dialog shows the alerts, says to ask the doctor for the order, and offers no way over them. An extra dose of an order
+was checked when the order was written. The pharmacy's issue of a medicine no doctor ordered is checked the same way
+([pharmacy.md](pharmacy.md), *A medicine no doctor ordered*).
+
 **Antimicrobial stewardship of a ward order.** A ward order of a restricted antibiotic (WHO AWaRe plus
 `ams.restricted.extra`, kept by Clinical; see its Antimicrobial stewardship section) raises the stewardship request a
 prescription line of it raises (`IAntimicrobialStewardship.RequestForWardOrderAsync`, in the order's own save; audited as
@@ -525,12 +536,18 @@ recorded with its time. An extra dose is judged when it is recorded as given, wh
 on the chart for later at a time the nurse picks and recorded as given afterwards (the staff app's "Given earlier"), it
 is judged at that moment, so the two steps cannot date it back either.
 
-These bounds, and the refusal, apply only to a restricted antibiotic: a chart line with a stewardship request of its own,
-or whose medicine is on the restricted list (`IAntimicrobialStewardship.CoversAsync`). Every other medicine, an Access
-antibiotic such as amoxicillin among them, is recorded as it always was, at the time the nurse gives: a dose given early
-in a round and charted later with its true time, an emergency dose given before the verbal order was entered, and a dose
-back-entered from paper after a downtime with the time on the paper, before its order was entered (put on the chart for
-later at that time, then recorded; see [downtime.md](downtime.md), Recover), are all accepted as before.
+The refusal applies only to a restricted antibiotic: a chart line with a stewardship request of its own, or whose
+medicine is on the restricted list (`IAntimicrobialStewardship.CoversAsync`). The bounds on a dose of a slot hold for
+every medicine, an Access antibiotic such as amoxicillin among them (review medication-safety-6; SRS revision 2.5): one
+charted as given more than the grace period before its slot is refused with 422 `mar.too_early` ("This dose is due at
+…: it can be charted as given from …. If the patient needs it sooner, ask the doctor."), and one dated before its order
+was written with 400 on `administeredAt` (`MedicationAdministration.Record`, `MarRules.TooEarly`). A dose given early in
+a round is charted with its true time inside the grace period; a ward whose rounds start earlier has a longer one set.
+An extra dose is not bounded so: an emergency dose given before the verbal order was entered, and a dose back-entered
+from paper after a downtime with the time on the paper, before its order was entered (put on the chart for later at
+that time, then recorded; see [downtime.md](downtime.md), Recover), are accepted as before, within the limits of its
+order (*Medicines given only when required*, *Orders given less often than daily*) and, for a medicine typed in with no
+order, its safety check (*A medicine typed in with no order*).
 
 It also holds by patient and antibiotic, whatever the chart line: the pharmacy's issue of a restricted antibiotic
 (indent or direct issue), a dose against a line the pharmacy made for a medicine issued with no order ("As directed"), and
@@ -591,7 +608,8 @@ carries its prescription, so the pharmacy issues it for the prescription's own l
 *In-patient pharmacy*).
 
 Frequencies understood: OD/QD/Daily, BD/BID, TDS/TID, QID/QDS, HS/Nocte, `1-0-1`-style patterns (3 or 4 parts,
-fractions allowed), `Q4H`/`6 hourly`…, STAT (one dose), SOS/PRN/"As directed" (never auto-scheduled).
+fractions allowed), `Q4H`/`6 hourly`…, STAT (one dose), SOS/PRN/"As directed" (never auto-scheduled), and intervals
+beyond a day ("weekly", "alternate days", `Q48H`: charted only when given, *Orders given less often than daily*).
 
 **Medicines given only when required** (SOS, PRN, "as needed", "as required"; not "as directed"; review MAR-1). The order
 says the least time between doses (`minIntervalHours`, 30 minutes to 72 hours) and may say the most doses in 24 hours
@@ -612,6 +630,20 @@ recorded as before. The check runs in the dose's transaction under the order's a
 nurses charting a dose at once are judged one after the other. `MedicationOrderDto` carries `minIntervalHours`,
 `maxDosesPer24Hours` and `limits` ("at least 6 hours apart, at most 4 doses in 24 hours"). A line charted before these
 were asked for has no limits and is not judged; a dose with no order is witnessed, as before.
+
+**Orders given less often than daily** (review medication-safety-3; SRS revision 2.5). An order whose frequency names an
+interval the round does not schedule (`DoseInterval`) is charted only when given, every dose as an extra one, and no
+dose of it is charted as given that would break the interval, after another or before one already given (a dose
+recorded late): given now, or charted for later and recorded as given then, it is refused with 422
+`mar.interval_too_soon`, the message saying when the last went, when the next may, and that a dose sooner is the
+doctor's change to the order. So weekly methotrexate cannot be charted daily. An interval in hours beyond a day
+("Q48H", "every 72 hours", "36 hourly") is kept to the minute. One in days, weeks or months, or so many doses a week, is
+so many doses on any so many days running, counted in days in India: "alternate days", "every other day", "Q2D" 1 on
+any 2; "every 3 days" 1 on any 3; "weekly", "once a week", "every Monday" 1 on any 7; "twice weekly", "Mon, Thu" 2 on
+any 7; "thrice weekly" 3 on any 7; "fortnightly" 1 on any 14; "monthly" 1 on any 28, the shortest month. Such a dose is
+due on its day, not to the hour: this Wednesday's at 9 am follows last Wednesday's at 9 pm. A frequency the round
+schedules ("BD", "Q24H", "1-0-1"), STAT, "as directed", and words that name no interval beyond a day ("8 am and 4 pm")
+have none. The check runs with the limits above, under the order's advisory lock (`PrnLimits`, `PrnDoseLocks`).
 
 **No dose from an expired batch** (review PH-3, the MAR half; the pharmacy's issue is checked on its side). A dose
 charted as given, an extra dose given now or a dose on the round recorded as given, is refused with 422
@@ -693,7 +725,7 @@ waived: before a day is reversed the module reads billing's state of its charges
 and a waived day is neither reversed nor charged again, whatever its bed class turns out to be.
 
 ## Settings, numbers, notifications, jobs, seed
-* Settings: `inpatient.bedDayPolicy` (`MidnightCensus` | `CalendarDay`), `inpatient.marGraceMinutes` (5–240, default 30), `inpatient.verbalOrderCountersignHours` (1–72, default 24; lengthening either waits for a second administrator, SettingGuard). The bed board, the round and the downtime sheet also read Clinical's `clinical.pews.enabled` for each stay's facility (off by default; clinical.md, *Early warning scores*).
+* Settings: `inpatient.bedDayPolicy` (`MidnightCensus` | `CalendarDay`), `inpatient.marGraceMinutes` (5–240, default 30: a dose due shows overdue after it, and a dose of a slot is not charted as given more than it before its time), `inpatient.verbalOrderCountersignHours` (1–72, default 24; lengthening either waits for a second administrator, SettingGuard). The bed board, the round and the downtime sheet also read Clinical's `clinical.pews.enabled` for each stay's facility (off by default; clinical.md, *Early warning scores*).
 * Number series: `admission` → `{FAC}IP{YY}{SEQ:6}`, yearly reset.
 * Notifications (platform templates, by SMS and on WhatsApp once each WhatsApp template is switched on; in the patient's
   language): `admission.admitted` {name, ward, bed, doctor}; `discharge.completed` {name} (SMS, and on WhatsApp text only);

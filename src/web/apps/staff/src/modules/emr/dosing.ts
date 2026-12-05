@@ -118,24 +118,45 @@ const COUNT_UNITS = new Set([
   'nos',
 ]);
 
-/** "1 tab" → 1 count, "500 mg" → 500 mg, "1 g" → 1000 mg, "½" → 0.5 count, "5 ml" → 5 ml. Null when unreadable. */
+/**
+ * A dose's number: plain, grouped in thousands with commas (1,500,000) or with spaces (1 500; also the no-break and
+ * narrow no-break spaces word processors put in), or in lakhs with commas (15,00,000), with decimals after a point; the
+ * digits 0 to 9 only. As the server's DoseCalculator reads it.
+ */
+const NUMBER = String.raw`(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3}|[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+|[0-9]+)(?:\.[0-9]+)?`;
+
+/** A dose: its number, a denominator ("1/2"), its unit (every letter after the number, in any script) and the rest. */
+const DOSE = new RegExp(String.raw`^(${NUMBER})(?:\s*\/\s*([0-9]+))?\s*([\p{L}\p{M}]+)?(.*)$`, 'su');
+
+/**
+ * What may not follow a dose's number, because it changes the amount the number says: another number (in any digits), a
+ * rate or a dose by weight ("mg/kg", "mg per kg", "mg/day"), a sum or a product, or a fraction or multiple in words.
+ */
+const CHANGES_THE_AMOUNT = /[\p{Nd}/+×*]|\b(?:per|kg|half|quarter|thousand|lakhs?|lacs?|million|crores?)\b/u;
+
+/** A digit other than 0 to 9 ("५००"): such a number is not read, nor are the digits around it alone ("1 ५०० mg"). */
+const OTHER_DIGIT = /(?![0-9])\p{Nd}/u;
+
+/** A number's digits and decimal point, without the commas and spaces that group its thousands. */
+function withoutGroupSeparators(number: string): string {
+  return number.replace(/[, \u00a0\u202f]/g, '');
+}
+
+/**
+ * "1 tab" → 1 count, "500 mg" → 500 mg, "1,500 mg" → 1500 mg, "1 g" → 1000 mg, "½" → 0.5 count, "5 ml" → 5 ml, as the
+ * server reads it: exactly or not at all (review medication-safety-1). Null when unreadable, or when the text goes on to
+ * change the amount ("1 1/2 tab", "15 mg/kg"); a unit it does not know ("500 मिलीग्राम") is "other", not a count.
+ */
 export function parseDose(dose: string | null | undefined): DoseAmount | null {
   if (!dose || !dose.trim()) {
     return null;
   }
   const text = replaceVulgarFractions(dose.trim().toLowerCase());
-  // A number (with optional thousands grouping, "1,500"), an optional fraction denominator and an optional unit.
-  const match = /^(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s*\/\s*(\d+))?\s*([a-zµ]+)?/.exec(text);
-  if (!match) {
+  const match = DOSE.exec(text);
+  if (!match || CHANGES_THE_AMOUNT.test((match[3] ?? '') + (match[4] ?? ''))) {
     return null;
   }
-  // Text after the dose that changes what the number means ("mg/kg", "1-2 tabs", "2 x 500 mg", "1,50 mg") makes the
-  // dose unreadable, as on the server: reading only its start would understate it.
-  const rest = text.slice(match[0].length);
-  if (/^\s*(?:[/,.\-–\d]|per\b|x\s*\d|to\s*\d)/.test(rest) || match[3] === 'x' || match[3] === 'to') {
-    return null;
-  }
-  let value = Number(match[1]!.replaceAll(',', ''));
+  let value = Number(withoutGroupSeparators(match[1]!));
   if (match[2] !== undefined) {
     const denominator = Number(match[2]);
     if (denominator === 0) {
@@ -154,6 +175,7 @@ export function parseDose(dose: string | null | undefined): DoseAmount | null {
       return { value: value * 1000, unit: 'mg' };
     case 'mcg':
     case 'µg':
+    case 'μg':
     case 'microgram':
     case 'micrograms':
       return { value: value / 1000, unit: 'mg' };
@@ -170,6 +192,9 @@ export function parseCustomFrequency(text: string | null | undefined): number | 
     return null;
   }
   const value = replaceVulgarFractions(text.trim().toLowerCase());
+  if (OTHER_DIGIT.test(value)) {
+    return null;
+  }
   if (/^\s*(\d+(?:\.\d+)?)(\s*-\s*\d+(?:\.\d+)?){1,3}\s*$/.test(value)) {
     const total = value.split('-').reduce((sum, part) => sum + Number(part.trim()), 0);
     return total > 0 ? total : null;
@@ -321,26 +346,34 @@ function toMg(value: number, unit: string): number {
   if (unit === 'g' || unit === 'gm') {
     return value * 1000;
   }
-  if (unit === 'mcg' || unit === 'µg') {
+  if (unit === 'mcg' || unit === 'µg' || unit === 'μg') {
     return value / 1000;
   }
   return value;
 }
 
-/** Per-unit strengths in mg ("400 mg + 325 mg" → [400, 325]); empty for liquids, IU and percentages. */
+const MASS_UNITS = new Set(['mg', 'mcg', 'µg', 'μg', 'gm', 'g']);
+
+/** A number of a strength and its unit: a mass, IU, a percentage, or any other word ("units"), which is not a mass. */
+const STRENGTH_PART = /([0-9]+(?:\.[0-9]+)?)\s*((?:mg|mcg|µg|μg|gm|g|iu)(?![\p{L}\p{M}])|%|[\p{L}\p{M}]+)?/gu;
+
+/**
+ * Per-unit strengths in mg ("400 mg + 325 mg" → [400, 325]), as the server reads them. Empty for liquids, IU or
+ * percentages, for a unit that is not a mass ("5000 units"), and for digits other than 0 to 9: none is read as mg.
+ */
 export function parseStrengthMg(strength: string | null | undefined): number[] {
   if (!strength || !strength.trim()) {
     return [];
   }
   const text = strength.toLowerCase();
-  if (text.includes('ml')) {
+  if (OTHER_DIGIT.test(text) || text.includes('ml')) {
     return [];
   }
-  const parts = [...text.matchAll(/(\d+(?:\.\d+)?)\s*(mg|mcg|µg|gm|g|iu|%)?/g)].map((m) => ({
+  const parts = [...text.matchAll(STRENGTH_PART)].map((m) => ({
     value: Number(m[1]),
     unit: m[2] ?? null,
   }));
-  if (parts.length === 0 || parts.some((p) => p.unit === 'iu' || p.unit === '%')) {
+  if (parts.length === 0 || parts.some((p) => p.unit !== null && !MASS_UNITS.has(p.unit))) {
     return [];
   }
   return parts.map((part, index) => {

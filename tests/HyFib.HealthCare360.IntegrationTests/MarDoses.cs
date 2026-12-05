@@ -7,8 +7,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// A dose on the round brought to its round now, for a test that gives it now. The chart puts an order's doses up to a day
-/// ahead, and a dose on the round is charted as given no sooner than an hour before it is due (<see cref="MarRules.EarlyWindow"/>):
-/// without this, whether the next dose may be given would depend on the time of day the test runs.
+/// ahead, and a dose on the round is charted as given no sooner than the ward's grace period before it is due (30 minutes,
+/// <see cref="MarRules.DefaultGrace"/>): without this, whether the next dose may be given would depend on the time of day the
+/// test runs.
 /// </summary>
 internal static class MarDoses
 {

@@ -299,6 +299,29 @@ public sealed class StoreControlsTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Authz_privacy_01_the_recall_trace_shows_a_restricted_patient_as_restricted_and_with_a_masked_phone()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var store = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var op = await StoreAsync(store, "OPPH");
+        var item = await MedicineAsync(store, DrugSchedule.Otc);
+        var batchNumber = $"B{Letters(8)}";
+        await ReceiveAsync(store, op, item, 20m, 10m, batchNumber);
+        var vip = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", "Restricted" + Letters(8), isVip: true);
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        await admin.PostAsync<PharmacySaleCreated>("/api/v1/pharmacy/sales/counter", new CounterSaleRequest(
+            op, vip.Id, null, null, null, [new CounterSaleLine(item, 3m, null)], 0m, [new SalePayment(PharmacyPaymentMode.Cash, 60m, null)], false));
+
+        var trace = await pharmacist.GetAsync<RecallTrace>($"/api/v1/pharmacy/recalls/trace?itemId={item}&batchNumber={batchNumber}");
+
+        var row = trace.Patients.Single(p => p.PatientId == vip.Id);
+        // Named as the fix of authz-privacy-01 names a restricted record in the trace, as the work lists do (7d8cef96).
+        row.PatientName.ShouldBe("Restricted patient");
+        (row.Phone ?? "").ShouldNotMatch(@"\d{8,}", "a reader without patients.contact.read sees the number masked");
+    }
+
+    [Fact]
     public async Task A_debit_note_posts_and_reaches_tally_only_once_someone_else_approves_it()
     {
         var store = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);

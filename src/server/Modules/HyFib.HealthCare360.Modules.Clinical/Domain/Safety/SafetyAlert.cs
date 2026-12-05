@@ -82,12 +82,20 @@ public sealed record SafetyInteractionRule(string DrugA, string DrugB, Interacti
 
 public sealed record SafetyDoseLimit(string GenericName, decimal MaxDailyDoseMg, string? Route);
 
+/// <summary>The weight last recorded for the patient, and the day (India's date) it was recorded.</summary>
+public sealed record PatientWeight(decimal Kg, DateOnly RecordedOn);
+
+/// <summary>
+/// What the checks are run on. <paramref name="Weight"/> is the patient's last recorded weight, from which a dose per
+/// kilogram is worked out (review medication-safety-1); none when no weight is recorded, or no patient is known.
+/// </summary>
 public sealed record SafetyCheckInput(
     IReadOnlyList<SafetyDrug> Items,
     IReadOnlyList<SafetyDrug> CurrentMedications,
     IReadOnlyList<SafetyAllergy> Allergies,
     IReadOnlyList<SafetyInteractionRule> Interactions,
-    IReadOnlyList<SafetyDoseLimit> DoseLimits);
+    IReadOnlyList<SafetyDoseLimit> DoseLimits,
+    PatientWeight? Weight = null);
 
 public sealed record SafetyCheckResult(IReadOnlyList<SafetyAlert> Alerts)
 {

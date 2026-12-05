@@ -1,0 +1,324 @@
+{
+  "doses": {
+    ".5 mg": null,
+    "0.25 mg": {
+      "value": 0.25,
+      "unit": "mg"
+    },
+    "0.5 g": {
+      "value": 500,
+      "unit": "mg"
+    },
+    "0.5 ml": {
+      "value": 0.5,
+      "unit": "ml"
+    },
+    "1": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 + 1 tab": null,
+    "1 ,500 mg": null,
+    "1 000 mg": {
+      "value": 1000,
+      "unit": "mg"
+    },
+    "1 1/2 tab": null,
+    "1 ampoule": {
+      "value": 1,
+      "unit": "other"
+    },
+    "1 and a half tab": null,
+    "1 cap": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 capsule": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 g": {
+      "value": 1000,
+      "unit": "mg"
+    },
+    "1 lakh IU": null,
+    "1 or 2 tabs": null,
+    "1 sachet": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 tab": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 tab - twice a day": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 tab after food": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 tab twice a day": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 tab, 2 times a day": null,
+    "1 tablet": {
+      "value": 1,
+      "unit": "count"
+    },
+    "1 to 2 tabs": null,
+    "1 vial": {
+      "value": 1,
+      "unit": "other"
+    },
+    "1 गोली": {
+      "value": 1,
+      "unit": "other"
+    },
+    "1 ५०० mg": null,
+    "1, 500 mg": null,
+    "1,500 mg": {
+      "value": 1500,
+      "unit": "mg"
+    },
+    "1,500 mg stat": {
+      "value": 1500,
+      "unit": "mg"
+    },
+    "1,5000 mg": null,
+    "1-2 tab": null,
+    "1/2 tab": {
+      "value": 0.5,
+      "unit": "count"
+    },
+    "10 mg/m2": null,
+    "10 ml": {
+      "value": 10,
+      "unit": "ml"
+    },
+    "10 tab": {
+      "value": 10,
+      "unit": "count"
+    },
+    "100 mcg": {
+      "value": 0.1,
+      "unit": "mg"
+    },
+    "100 mg/kg": null,
+    "100 μl": {
+      "value": 100,
+      "unit": "other"
+    },
+    "1000 mg": {
+      "value": 1000,
+      "unit": "mg"
+    },
+    "120 mg": {
+      "value": 120,
+      "unit": "mg"
+    },
+    "15 mg": {
+      "value": 15,
+      "unit": "mg"
+    },
+    "15 mg/kg": null,
+    "15 mg/kg/day": null,
+    "150 mg": {
+      "value": 150,
+      "unit": "mg"
+    },
+    "1500 mg": {
+      "value": 1500,
+      "unit": "mg"
+    },
+    "2 capsules": {
+      "value": 2,
+      "unit": "count"
+    },
+    "2 mg": {
+      "value": 2,
+      "unit": "mg"
+    },
+    "2 ml": {
+      "value": 2,
+      "unit": "ml"
+    },
+    "2 puffs": {
+      "value": 2,
+      "unit": "other"
+    },
+    "2 tab": {
+      "value": 2,
+      "unit": "count"
+    },
+    "2 tablets": {
+      "value": 2,
+      "unit": "count"
+    },
+    "2 thousand IU": null,
+    "2 étuis": {
+      "value": 2,
+      "unit": "other"
+    },
+    "2000 ml": {
+      "value": 2000,
+      "unit": "ml"
+    },
+    "21.8 g": {
+      "value": 21800,
+      "unit": "mg"
+    },
+    "250 mcg": {
+      "value": 0.25,
+      "unit": "mg"
+    },
+    "300 mg CR": {
+      "value": 300,
+      "unit": "mg"
+    },
+    "4 IU": {
+      "value": 4,
+      "unit": "other"
+    },
+    "4 mg": {
+      "value": 4,
+      "unit": "mg"
+    },
+    "40 mg": {
+      "value": 40,
+      "unit": "mg"
+    },
+    "5 mg per hour": null,
+    "5 ml": {
+      "value": 5,
+      "unit": "ml"
+    },
+    "500 mg": {
+      "value": 500,
+      "unit": "mg"
+    },
+    "500 mg SR": {
+      "value": 500,
+      "unit": "mg"
+    },
+    "500 mg x 2": null,
+    "500 mg × 2": null,
+    "500 mg/day": null,
+    "500 ml": {
+      "value": 500,
+      "unit": "ml"
+    },
+    "500 मिलीग्राम": {
+      "value": 500,
+      "unit": "other"
+    },
+    "500 மில்லிகிராம்": {
+      "value": 500,
+      "unit": "other"
+    },
+    "5000 IU": {
+      "value": 5000,
+      "unit": "other"
+    },
+    "500mg": {
+      "value": 500,
+      "unit": "mg"
+    },
+    "6 IU": {
+      "value": 6,
+      "unit": "other"
+    },
+    "60000 IU": {
+      "value": 60000,
+      "unit": "other"
+    },
+    "650 mg": {
+      "value": 650,
+      "unit": "mg"
+    },
+    "7.5 mg": {
+      "value": 7.5,
+      "unit": "mg"
+    },
+    "8 units": {
+      "value": 8,
+      "unit": "other"
+    },
+    "As directed": null,
+    "½ tab": {
+      "value": 0.5,
+      "unit": "count"
+    },
+    "५०० mg": null
+  },
+  "strengths": {
+    "1 g": [
+      1000
+    ],
+    "1 ५०० mg": [],
+    "1% w/w": [],
+    "100 mcg": [
+      0.1
+    ],
+    "100 mcg/dose": [
+      0.1
+    ],
+    "100 mg + 0.5 mg": [
+      100,
+      0.5
+    ],
+    "100 µg": [
+      0.1
+    ],
+    "100 μg": [
+      0.1
+    ],
+    "100 μl": [],
+    "21.8 g": [
+      21800
+    ],
+    "250 mg/5 ml": [],
+    "40 IU/ml": [],
+    "40 U": [],
+    "400 mg + 325 mg": [
+      400,
+      325
+    ],
+    "400/325 mg": [
+      400,
+      325
+    ],
+    "5% + 0.9%": [],
+    "500": [
+      500
+    ],
+    "500 mg": [
+      500
+    ],
+    "500 मिलीग्राम": [],
+    "5000 units": [],
+    "60000 IU": [],
+    "५०० mg": []
+  },
+  "frequencies": {
+    "0-0-1": 1,
+    "1-0-1": 2,
+    "1-0-1 after food": null,
+    "1-1-1-1": 4,
+    "2-0-2": 4,
+    "8 hourly": 3,
+    "alternate day": 0.5,
+    "as directed": null,
+    "every 12 hours": 2,
+    "every other day": 0.5,
+    "once a week": 0.1428571428571428571428571429,
+    "once daily": 1,
+    "q6h": 4,
+    "thrice weekly": 0.4285714285714285714285714286,
+    "twice a day": 2,
+    "twice weekly": 0.2857142857142857142857142857,
+    "१-०-१": null
+  }
+}

@@ -358,9 +358,10 @@ public static class SettingGuard
             "Hours after a sterilizer cycle within which its biological indicator is read (48 if not set, at most 168 for ethylene oxide BIs). A BI still unread past it no longer counts as the sterilizer's BI test, so the loads without a BI of their own after it are held, and CSSD is told to read it.",
             48m, v => Math.Clamp(v, 1m, 168m), v => Count(v, "hour"), Whole: true),
 
-        // MarService.GraceSetting: 5 to 240 minutes, the default (30, MarRules.DefaultGrace) for any other.
+        // MarService.GraceSetting: 5 to 240 minutes, the default (30, MarRules.DefaultGrace) for any other. Longer, a dose shows
+        // overdue later, and a dose on the round may be charted as given that much earlier.
         ["inpatient.marGraceMinutes"] = new SettingLimit("Grace before a dose shows overdue",
-            "Minutes after a dose's scheduled time before the medication chart shows it overdue to the nurses.",
+            "Minutes after a dose's scheduled time before the medication chart shows it overdue to the nurses, and before it from which a dose on the round may be charted as given.",
             30m, v => v is >= 5m and <= 240m ? v : 30m, v => Count(v, "minute"), Whole: true),
 
         // VirtualCareSettings.AlertEscalationMinutesKey (the VirtualCare module): kept to 5 to 240 minutes, 15 if not set

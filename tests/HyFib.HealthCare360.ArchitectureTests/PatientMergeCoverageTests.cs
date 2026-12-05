@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Privacy.Domain;
+using HyFib.HealthCare360.Modules.Privacy.Services;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Modules;
@@ -69,6 +71,23 @@ public sealed class PatientMergeCoverageTests
             .Select(r => $"{Name(r)}: {r.MovedBy!.Name}")
             .ToList();
         problems.ShouldBeEmpty("The type said to move these never names the entity");
+    }
+
+    /// <summary>
+    /// A patient's data summary (DPDP Act 2023 s11) counts the records of a table the merge keeps on the duplicate for the
+    /// records merged into the patient too (<see cref="PersonalDataSource.KeptAsIssued"/>), so the record kept's summary still
+    /// shows them. Before, only the Diagnostics tables were counted so, while the merge keeps others on the duplicate.
+    /// </summary>
+    [Fact]
+    public void Every_counted_table_the_merge_keeps_on_the_duplicate_is_counted_across_the_merge_by_the_data_summary()
+    {
+        var kept = Rules.Value.Where(r => r.KeptBecause is not null).Select(r => (r.Entity, r.Property)).ToHashSet();
+        PersonalDataCatalogue.Sources
+            .Where(s => s.Counted && !s.KeptAsIssued
+                && PersonalDataInventory.Resolve(Model.Value, s) is { } found && kept.Contains((found.Entity.ClrType, found.Patient.Name)))
+            .Select(s => $"{s.Table}.{s.Column}")
+            .Order(StringComparer.Ordinal)
+            .ShouldBeEmpty("A merge keeps these on the duplicate: mark them KeptAsIssued in PersonalDataCatalogue, so the record kept's data summary counts them");
     }
 
 

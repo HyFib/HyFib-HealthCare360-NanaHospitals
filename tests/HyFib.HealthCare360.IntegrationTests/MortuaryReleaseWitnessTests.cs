@@ -55,7 +55,7 @@ public sealed class MortuaryReleaseWitnessTests(HospitalServer server)
         (released.Status, released.PoliceClearance, released.ReleaseWitnessName).ShouldBe((BodyStatus.Released, clearance.Summary, witness.Name));
         released.Clearance.ShouldBe(clearance);
         released.ReleasedByName.ShouldNotBe(witness.Name);
-        var slip = await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip");
+        var slip = await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip/document");
         slip.Html.ShouldContain("Release witnessed by");
         slip.Html.ShouldContain(witness.Name);
         var audit = await AuditAsync(body.Id);

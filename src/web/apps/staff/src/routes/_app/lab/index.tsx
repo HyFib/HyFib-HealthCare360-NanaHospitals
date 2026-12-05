@@ -16,6 +16,7 @@ import { ErrorState, KpiCard, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Can, usePermission } from '@/lib/permissions';
+import { NoAccess } from '@/modules/admin/NoAccess';
 import { LAB_PERMISSIONS, labQueries } from '@/modules/lab/api';
 import { eqasQueries } from '@/modules/lab/eqas';
 import { QcOutcomeBadge } from '@/modules/lab/badges';
@@ -27,8 +28,18 @@ import { CriticalResultsWidget } from '@/modules/lab/widgets';
 import { worklistCounts } from '@/modules/lab/worklist';
 
 export const Route = createFileRoute('/_app/lab/')({
-  component: LabDashboard,
+  component: LabOverview,
 });
+
+/** Who may open the overview: whom the menu offers it to ("Lab overview" in the lab's manifest). */
+const OVERVIEW_PERMISSIONS = [
+  LAB_PERMISSIONS.read,
+  LAB_PERMISSIONS.collect,
+  LAB_PERMISSIONS.receive,
+  LAB_PERMISSIONS.enter,
+  LAB_PERMISSIONS.verify,
+  LAB_PERMISSIONS.qc,
+];
 
 const useStyles = makeStyles({
   kpis: { display: 'grid', gap: '12px', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' },
@@ -52,6 +63,24 @@ const useStyles = makeStyles({
   red: { color: tokens.colorPaletteRedForeground1 },
   green: { color: tokens.colorPaletteGreenForeground1 },
 });
+
+/**
+ * A user holding none of the overview's permissions, at its address, is refused as on the other screens, and the
+ * overview, which follows the lab's live updates, is not opened: the server would refuse to send them (functional
+ * review N4).
+ */
+function LabOverview() {
+  const canOpen = usePermission(OVERVIEW_PERMISSIONS);
+  if (!canOpen) {
+    return (
+      <Page>
+        <PageHeader title="Laboratory" />
+        <NoAccess what="the laboratory" />
+      </Page>
+    );
+  }
+  return <LabDashboard />;
+}
 
 /** The laboratory at a glance: what to collect, what is on the benches, critical values, turnaround and QC. */
 function LabDashboard() {

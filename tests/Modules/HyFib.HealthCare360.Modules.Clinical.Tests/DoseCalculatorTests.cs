@@ -114,4 +114,18 @@ public sealed class DoseCalculatorTests
     [InlineData("300 mg", "500 mg", DoseFrequency.BD)]
     public void Quantity_is_not_guessed(string dose, string strength, DoseFrequency frequency) =>
         DoseCalculator.QuantityToDispense(dose, strength, frequency, null, null, 5).ShouldBeNull();
+
+    [Theory]
+    [InlineData("1,500 mg")]
+    [InlineData("1 000 mg")]
+    public void Medication_safety_1_a_grouped_number_is_not_read_as_one_tablet(string dose)
+    {
+        var parsed = DoseCalculator.ParseDose(dose);
+        (parsed is null || parsed == new DoseAmount(1000m * (dose.StartsWith("1,5") ? 1.5m : 1m), AmountUnit.Mg)).ShouldBeTrue(
+            $"'{dose}' was read as {parsed} (a silent 1 tablet), not as unreadable or as its real mg amount.");
+    }
+
+    [Fact]
+    public void Medication_safety_1_a_weight_based_dose_is_not_read_as_a_flat_mg_dose() =>
+        DoseCalculator.ParseDose("15 mg/kg").ShouldBeNull();
 }

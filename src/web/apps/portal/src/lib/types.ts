@@ -913,6 +913,35 @@ export interface ReceiptSummary {
   receivedAt: string;
 }
 
+/**
+ * A receipt as the patient sees it in the portal (PP-02, SRS revision 2.4): the money received, when and how, what it
+ * paid for, and for an online payment the gateway's payment id. Never the counter, the cashier or the receipt's note.
+ * Source: Modules.Billing/Features/Portal/PortalReceipts.cs.
+ */
+export interface PortalReceipt {
+  id: string;
+  /** From the same series as the counter's receipts. */
+  receiptNumber: string;
+  purpose: ReceiptPurpose;
+  patientId: string;
+  patientName: string | null;
+  amount: number;
+  /** How it was paid, as the bill's receipts say it ("Cash", "Upi + Card", "PaymentGateway"). */
+  modes: string;
+  /** Paid on the payment gateway, from the portal. */
+  paidOnline: boolean;
+  /** The gateway's payment id of an online payment: the reference the patient's bank and the gateway's e-mail show. */
+  paymentReference: string | null;
+  receivedAt: string;
+  billId: string | null;
+  billNumber: string | null;
+  /** For an appointment's prepayment, the booking it was paid for (it moves with a rescheduled booking). */
+  appointmentId: string | null;
+  appointmentNumber: string | null;
+  /** What a reversal took back as money not received (a chargeback, say). */
+  reversedAmount: number;
+}
+
 export type RefundPurpose = 'Bill' | 'Deposit' | 'Advance';
 export type RefundMode =
   'Cash' | 'Card' | 'Upi' | 'NetBanking' | 'Cheque' | 'PaymentGateway' | 'Insurance' | 'Wallet' | 'Advance';

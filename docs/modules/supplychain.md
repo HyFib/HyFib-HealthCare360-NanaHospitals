@@ -533,6 +533,12 @@ the pricing's waits beside it in Approvals. A new item's pricing applies at once
   the earliest receipt, then batch number. Expired, blocked and empty batches are never allocated, but the expiry
   day itself is usable. An optional minimum shelf life skips batches that expire before a course ends. A
   scanned batch is used first.
+* **Expiry order of a batch named** (`StockIssueRequest.KeepExpiryOrder`, PH-01): the pharmacy's dispensing, counter
+  sales and issues to the ward ask for it. Once the whole issue is taken, a batch a line names is refused while another
+  usable batch of the item in the store, lasting the line's shelf life, expires earlier and still has stock (422
+  `stock.expiry_order`, every such batch with the earliest batch before it). A line with a `LaterBatchReason` goes, and
+  the reason is audited against the batch given (`stock.later_batch_issued`). Indents and transfers between stores do
+  not ask for it.
 * **Invariants**: `0 ≤ quantity_reserved ≤ quantity_on_hand` on every batch, enforced in the domain and by the check
   constraint `ck_stock_batches_quantities`. A batch is identified by (store, item, batch number, expiry, MRP, supplier).
 * **Concurrency**: movements of one item in one store are serialised with a transaction-scoped
@@ -544,9 +550,10 @@ the pricing's waits beside it in Approvals. A new item's pricing applies at once
   one batch for more than is on hand, never take the batch below zero, what succeeded is exactly what left it, and the
   ledger's balances follow one another.
 * **Error codes**: `stock.insufficient` (with `{itemName, available, requested}`), `stock.batch_expired`,
-  `stock.batch_short_expiry`, `stock.batch_blocked`, `stock.batch_not_found`, `stock.wrong_batch`,
-  `stock.invalid_quantity`, `stock.no_lines`, `stock.same_store`, `stock.no_store`, `stock.store_ambiguous`,
-  `store.inactive`. Goods receipt: `grn.order_line_mismatch`, `grn.rate_above_order`, `grn.no_rate_variance`, `grn.rate_variance_raiser`, `grn.no_order`.
+  `stock.batch_short_expiry`, `stock.expiry_order` (with the batches), `stock.batch_blocked`, `stock.batch_not_found`,
+  `stock.wrong_batch`, `stock.invalid_quantity`, `stock.no_lines`, `stock.same_store`, `stock.no_store`,
+  `stock.store_ambiguous`, `store.inactive`. Goods receipt: `grn.order_line_mismatch`, `grn.rate_above_order`,
+  `grn.no_rate_variance`, `grn.rate_variance_raiser`, `grn.no_order`.
 * The ledger (`stock_ledger`) is append-only and is itself the audit trail: who, when, movement type, document
   (`reference_module`, id, number), batch, cost and MRP.
 
@@ -563,7 +570,7 @@ because the advisory locks need a transaction; without one it throws `InvalidOpe
 | `GetBatchesAsync(storeId, itemId, includeEmpty)` | Batches in FEFO order (`BatchStock`: available, reserved, expired/blocked flags, days to expiry) |
 | `GetAvailableAsync(storeId, itemIds)` | Quantity FEFO could issue now, per item |
 | `PlanAsync(storeId, itemId, qty, options)` | FEFO preview, no locks and no changes |
-| `IssueAsync(StockIssueRequest)` | Outward movement (Issue, Sale, Dispense, Consumption, TransferOut): scanned batch or FEFO, optional partial, shelf-life rule, consumes the document's own reservations first → `StockIssueResult` (movements per batch with MRP, cost, GST rate, ledger id, `RequiresRegister`; shortfalls) |
+| `IssueAsync(StockIssueRequest)` | Outward movement (Issue, Sale, Dispense, Consumption, TransferOut): scanned batch or FEFO, optional partial, shelf-life rule, optional expiry order of a batch named (`KeepExpiryOrder`, with each line's `LaterBatchReason`), consumes the document's own reservations first → `StockIssueResult` (movements per batch with MRP, cost, GST rate, ledger id, `RequiresRegister`; shortfalls) |
 | `ReceiveAsync(StockReceipt, movement, reference, counterpartStoreId)` | Inward (Grn, TransferIn, Opening, Return): tops up the matching batch (same lot, expiry, MRP and supplier) or creates it. A cold-chain item received into a store while an excursion is open on one of its units is held under that excursion; an empty batch whose cold-chain holds are all decided and none keeps it (a discard written off) is no longer held for the stock coming in |
 | `ReturnToBatchAsync(batchId, qty, Return/TransferIn, reference, counterpart)` | Put stock back into the batch it came from (held under an open excursion as above) |
 | `AdjustBatchAsync(batchId, delta, Adjustment/ExpiryWriteOff, reference)` | Approved correction |

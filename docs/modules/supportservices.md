@@ -466,7 +466,7 @@ with who released it and who witnessed.
 | GET | `/bodies/{id}` | `mortuary.manage` | → `BodyDto` (a patient's body through the patient access guard) |
 | POST | `/bodies/{id}/release` | `mortuary.manage` | `ReleaseBodyRequest{to, receivedBy, relationship?, idProof?, clearance?{station, caseNumber, officerName, officerNumber, date}, belongingsHandedOver, notes?, version, witnessConfirmationId?, tag{tagNumber, uhid?, name?, ageYears?}}`; 400 for a clearance part or tag part missing or a placeholder; 422 `mortuary.released`, `mortuary.unidentified`, `mortuary.mlc_donation`, `mortuary.mccd_missing`, `mortuary.mccd_unconfirmed`, `mortuary.tag_mismatch`, `mortuary.witness_required`, `mortuary.witness_is_releaser`, `witness.confirmation_unusable` |
 | GET | `/bodies/{id}/release-check` | `mortuary.manage` | → `ReleaseCheckDto{mccdRequiredFor[], clearanceRequiredFor[], medicoLegal, mccd?{serialNumber, settled, words}, billStatus?, duesAmount?, duesApproved}`: what the release dialog shows before the body goes |
-| GET | `/bodies/{id}/slip` | `mortuary.manage` | → the release slip (`PrintableDocumentDto`), audited for a patient |
+| GET | `/bodies/{id}/slip/document` | `mortuary.manage` | → the release slip (`PrintableDocumentDto`), audited for a patient |
 
 Not built: embalming, the post-mortem itself, freezer temperature logging, and mortuary charges.
 

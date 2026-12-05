@@ -794,13 +794,17 @@ one). See [Chargebacks](#chargebacks) for what happens behind them.
 
 All of them answer 422 `billing.dispute_closed` for a case won or lost, and 409 when someone changed it meanwhile.
 
-### Patient portal — `/api/v1/portal/bills`, `/api/v1/portal/refunds` (`patients.portal`, own/linked patients only)
+### Patient portal — `/api/v1/portal/bills`, `/api/v1/portal/receipts`, `/api/v1/portal/refunds` (`patients.portal`, own/linked patients only)
 | Method | Path | Request → response |
 |---|---|---|
 | GET | `/` · `/{id}` | → `PortalBillListItem[]` / `PortalBillDetail` (lines with `isReturn`, the bill's own `refunds`, no staff names or internal codes) |
 | GET | `/{id}/pdf` | → `application/pdf` `bill-<number>.pdf`: the same [printed bill](#the-printed-bill) the counter prints, for the bills listed above only (finalized, part-paid, paid, refunded); audited ("Downloaded bill … as a PDF (patient portal)"); 503 `pdf.unavailable` when the server cannot make PDFs |
 | POST | `/{id}/pay` | → `PortalPaymentOrder` (gateway checkout / link) |
 | POST | `/{id}/payments/{orderId}/verify` | → `PortalPaymentStatus` |
+| GET | `/api/v1/portal/receipts?patientId=` | → `PortalReceipt[]`, newest first: the online payments (`Source` `PaymentGateway`) of the patients the account sees, or of the one asked for (403 `portal.patient_denied` for anyone else): `receiptNumber` (the counter's series), `purpose`, `amount`, `modes`, `paidOnline`, `paymentReference` (the gateway's payment id), `receivedAt`, the bill or the appointment it paid for, `reversedAmount`. Never the counter, the cashier or the receipt's note. Payer settlements are never listed (PP-02, SRS revision 2.4) |
+| GET | `/api/v1/portal/receipts?appointmentId=` | → the receipt of the appointment's prepayment: the advance paid for it, or the payment it carries from a booking that was moved. 404 for no such appointment; 403 `portal.patient_denied` for another patient's |
+| GET | `/api/v1/portal/receipts/{id}` | → `PortalReceipt`, for any receipt but a payer settlement, of a patient the number reaches; 403 `portal.patient_denied` otherwise, 404 when there is none |
+| GET | `/api/v1/portal/receipts/{id}/pdf` | → `application/pdf` `receipt-<number>.pdf`: the receipt under the letterhead of the facility's default payment receipt (`receipt.payment`, [Print templates](print-templates.md)), with the patient, UHID, what it paid for, the amount in figures and, unless the template leaves it out, in words, each way it was paid with its reference (the gateway's payment id for an online payment) and any part reversed; labels in the patient's language. Audited ("Downloaded receipt … as a PDF (patient portal)"); 403 and 404 as above; 503 `pdf.unavailable` when the server cannot make PDFs |
 | GET | `/api/v1/portal/refunds?patientId=` | → `PortalRefund[]`, newest first, of the patients the account sees (or of the one asked for; 403 `portal.patient_denied` for anyone else): number, bill number, purpose, amount, `stage`, `requestedAt`, `sentAt`, `mode`, `reference`, `creditedAt` |
 
 Where a refund stands, for the patient (`PortalRefunds.StageOf`, first match):

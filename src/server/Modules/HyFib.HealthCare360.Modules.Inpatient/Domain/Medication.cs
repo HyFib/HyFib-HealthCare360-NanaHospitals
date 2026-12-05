@@ -416,7 +416,13 @@ public sealed class MedicationAdministration : AuditableEntity, IFacilityScoped
 
     public bool IsOverdue(DateTimeOffset now, TimeSpan grace) => MarRules.IsOverdue(Status, ScheduledAt, now, grace);
 
-    public Result Record(MarOutcome outcome, Guid? userId, string? userName, bool requiresWitness, DateTimeOffset now)
+    /// <summary>
+    /// Records what the nurse did with the dose. A dose on the round charted as given is not dated before its order was
+    /// written (<paramref name="orderedAt"/>, when known), nor more than the ward's grace period before it is due
+    /// (<paramref name="grace"/>: <c>inpatient.marGraceMinutes</c>; <see cref="MarRules.TooEarly"/>).
+    /// </summary>
+    public Result Record(
+        MarOutcome outcome, Guid? userId, string? userName, bool requiresWitness, DateTimeOffset now, TimeSpan grace, DateTimeOffset? orderedAt = null)
     {
         // A dose cancelled when its order stopped (or the patient was discharged) is never given afterwards.
         if (Status == MarStatus.Cancelled)
@@ -431,9 +437,18 @@ public sealed class MedicationAdministration : AuditableEntity, IFacilityScoped
             return check;
         }
 
-        if (outcome.Status == MarStatus.Given && !IsAdHoc && MarRules.TooEarly(ScheduledAt, outcome.AdministeredAt ?? now) is { } early)
+        if (outcome.Status == MarStatus.Given && !IsAdHoc)
         {
-            return early;
+            var givenAt = outcome.AdministeredAt ?? now;
+            if (orderedAt is { } ordered && givenAt < ordered)
+            {
+                return Error.Field("administeredAt", "The dose cannot be given before it was ordered.");
+            }
+
+            if (MarRules.TooEarly(ScheduledAt, givenAt, grace) is { } early)
+            {
+                return early;
+            }
         }
 
         Status = outcome.Status;
@@ -473,7 +488,10 @@ public sealed record MarWitness(Guid UserId, string Name);
 /// </summary>
 public static class MarRules
 {
-    /// <summary>Default window after the scheduled time before a due dose shows as overdue (setting <c>inpatient.marGraceMinutes</c>).</summary>
+    /// <summary>
+    /// The default grace period either side of a dose's time (setting <c>inpatient.marGraceMinutes</c>, 5 to 240 minutes): after
+    /// it, a due dose shows overdue; before it, a dose on the round is not charted as given (<see cref="TooEarly"/>).
+    /// </summary>
     public static readonly TimeSpan DefaultGrace = TimeSpan.FromMinutes(30);
 
     /// <summary>How far ahead an order's doses are on the chart: a day.</summary>
@@ -482,18 +500,16 @@ public static class MarRules
     private static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// How long before its round a dose on the round may be charted as given: an hour, the window for doses not time-critical
-    /// (ISMP). Earlier, it would be given twice as close to the last as ordered (medication-safety-6, review of 4 December 2026).
-    /// </summary>
-    public static readonly TimeSpan EarlyWindow = TimeSpan.FromHours(1);
-
-    /// <summary>
     /// Why a dose on the round due at <paramref name="scheduledAt"/> may not be charted as given at <paramref name="givenAt"/>:
-    /// more than <see cref="EarlyWindow"/> before it. Null when it may.
+    /// more than the ward's grace period (<paramref name="grace"/>: <c>inpatient.marGraceMinutes</c>, 30 minutes unless the
+    /// hospital sets 5 to 240) before it, whatever the medicine. Earlier, it would be given closer to the last dose than ordered:
+    /// an 8 pm dose charted as given at 7:50 am was medication-safety-6 (review of 4 December 2026; SRS revision 2.5). A dose
+    /// given early in a round is charted with its true time inside the grace period, and a ward whose rounds start earlier has
+    /// a longer one set. Null when it may.
     /// </summary>
-    public static Error? TooEarly(DateTimeOffset scheduledAt, DateTimeOffset givenAt)
+    public static Error? TooEarly(DateTimeOffset scheduledAt, DateTimeOffset givenAt, TimeSpan grace)
     {
-        var from = scheduledAt - EarlyWindow;
+        var from = scheduledAt - grace;
         if (givenAt >= from)
         {
             return null;

@@ -35,8 +35,12 @@ public sealed class PrescriptionSafetyCheckerTests
     private static SafetyCheckResult Check(
         IReadOnlyList<SafetyDrug> items,
         IReadOnlyList<SafetyAllergy>? allergies = null,
-        IReadOnlyList<SafetyDrug>? current = null) =>
-        PrescriptionSafetyChecker.Check(new SafetyCheckInput(items, current ?? [], allergies ?? [], Rules, Limits));
+        IReadOnlyList<SafetyDrug>? current = null,
+        PatientWeight? weight = null) =>
+        PrescriptionSafetyChecker.Check(new SafetyCheckInput(items, current ?? [], allergies ?? [], Rules, Limits, weight));
+
+    /// <summary>A child's weight, recorded on 5 December 2026.</summary>
+    private static readonly PatientWeight TwentyKilograms = new(20m, new DateOnly(2026, 12, 5));
 
     private static SafetyAllergy DrugAllergy(string allergen, AllergySeverity severity = AllergySeverity.Moderate) =>
         new(allergen, AllergyType.Drug, severity, "rash");
@@ -352,4 +356,87 @@ public sealed class PrescriptionSafetyCheckerTests
     [InlineData("", DosageFormKind.Unknown)]
     public void The_dosage_forms_of_the_drug_master_are_read_as_they_are_given(string form, DosageFormKind kind) =>
         DosageForms.Classify(form).ShouldBe(kind);
+
+    [Fact]
+    public void Medication_safety_1_a_grouped_dose_over_the_maximum_is_not_passed_without_an_alert() =>
+        Check([Drug("Tab. Paracetamol 500 mg", "Paracetamol", "500 mg", "1,500 mg", DoseFrequency.QID)])
+            .Alerts.ShouldContain(a => a.Kind == SafetyAlertKind.MaxDose || a.Kind == SafetyAlertKind.DoseUnverified);
+
+    [Fact]
+    public void Medication_safety_1_a_dose_per_kilogram_is_worked_out_from_the_patients_weight()
+    {
+        // 100 mg/kg four times a day for a 20 kg child is 8000 mg a day: twice paracetamol's maximum.
+        var result = Check([Drug("Paracetamol syrup", "Paracetamol", "250 mg/5 ml", "100 mg/kg", DoseFrequency.QID)], weight: TwentyKilograms);
+
+        var maxDose = result.Alerts.ShouldHaveSingleItem();
+        maxDose.Kind.ShouldBe(SafetyAlertKind.MaxDose);
+        maxDose.IsBlocking.ShouldBeTrue();
+        maxDose.Message.ShouldContain("8000 mg/day");
+        maxDose.Detail.ShouldBe("Paracetamol syrup: 8000 mg/day (100 mg/kg × 20 kg, weighed on 5 Dec 2026)");
+    }
+
+    [Fact]
+    public void Medication_safety_1_a_dose_per_kilogram_within_the_maximum_for_the_patients_weight_passes() =>
+        // 15 mg/kg four times a day for a 20 kg child is 1200 mg a day.
+        Check([Drug("Paracetamol syrup", "Paracetamol", "250 mg/5 ml", "15 mg/kg/dose", DoseFrequency.QID)], weight: TwentyKilograms)
+            .Alerts.ShouldBeEmpty();
+
+    [Fact]
+    public void Medication_safety_1_a_dose_per_kilogram_with_no_weight_recorded_is_not_verified_and_asks_for_the_weight()
+    {
+        var alert = Check([Drug("Paracetamol syrup", "Paracetamol", "250 mg/5 ml", "15 mg/kg", DoseFrequency.QID)]).Alerts.ShouldHaveSingleItem();
+
+        alert.Kind.ShouldBe(SafetyAlertKind.DoseUnverified);
+        alert.Message.ShouldContain("written per kilogram, and no weight is recorded for the patient");
+        alert.Detail.ShouldBe("Record the patient's weight with their vitals, then check again.");
+    }
+
+    [Theory]
+    [InlineData("30 mg/kg/day")]
+    [InlineData("15 mg/kg x 2")]
+    public void Medication_safety_1_a_daily_total_per_kilogram_is_not_verified_even_with_a_weight(string dose)
+    {
+        var alert = Check([Drug("Paracetamol syrup", "Paracetamol", "250 mg/5 ml", dose, DoseFrequency.TDS)], weight: TwentyKilograms)
+            .Alerts.ShouldHaveSingleItem();
+
+        alert.Kind.ShouldBe(SafetyAlertKind.DoseUnverified);
+        alert.Message.ShouldNotContain("no weight is recorded");
+    }
+
+    [Fact]
+    public void Medication_safety_1_a_dose_per_kilogram_of_a_combination_is_not_verified() =>
+        // "15 mg/kg" of ibuprofen and paracetamol together says the dose of neither.
+        Check([Drug("Combiflam syrup", "Ibuprofen + Paracetamol", "100 mg + 162.5 mg", "15 mg/kg", DoseFrequency.TDS)], weight: TwentyKilograms)
+            .Alerts.Where(a => a.Kind == SafetyAlertKind.DoseUnverified).Count().ShouldBe(2);
+
+    [Fact]
+    public void Medication_safety_1_a_current_dose_per_kilogram_counts_towards_the_daily_total()
+    {
+        // 50 mg/kg three times a day for 20 kg is 3000 mg a day, and 500 mg three times a day more makes 4500.
+        var result = Check([Drug("Crocin 500", "Paracetamol", "500 mg", "1 tab", DoseFrequency.TDS)],
+            current: [Drug("Paracetamol syrup", "Paracetamol", "250 mg/5 ml", "50 mg/kg", DoseFrequency.TDS, current: true)],
+            weight: TwentyKilograms);
+
+        var maxDose = result.Alerts.Single(a => a.Kind == SafetyAlertKind.MaxDose);
+        maxDose.Message.ShouldContain("4500 mg/day");
+        maxDose.Detail.ShouldNotBeNull().ShouldContain("3000 mg/day (50 mg/kg × 20 kg, weighed on 5 Dec 2026)");
+    }
+
+    [Fact]
+    public void Medication_safety_2_a_sos_line_with_only_a_minimum_interval_is_checked_against_the_maximum_daily_dose()
+    {
+        var item = new PrescriptionItem
+        {
+            DrugName = "Tab. Paracetamol 500 mg",
+            GenericName = "Paracetamol",
+            Strength = "500 mg",
+            Route = "Oral",
+            Dose = "1000 mg",
+            Frequency = DoseFrequency.SOS,
+            MinIntervalHours = 2,
+            DosesPerDay = null,
+        };
+
+        Check([PrescriptionSafetyService.ToSafetyDrug(item)]).Alerts.ShouldContain(a => a.Kind == SafetyAlertKind.MaxDose && a.IsBlocking);
+    }
 }
