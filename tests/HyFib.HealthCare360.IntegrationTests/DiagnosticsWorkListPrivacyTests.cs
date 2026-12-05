@@ -198,7 +198,9 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
         alert.ShouldNotBeNull("The bench was not alerted at all.");
         alert.Body!.ShouldNotContain(name);
         alert.Body!.ShouldNotContain(vip.Uhid);
-        alert.Body!.ShouldNotContain("600");
+        // The reading as a number: "600" is also inside this year's UHIDs (NH26000…), and the alert names the patient the
+        // analyser sent, whose record is not restricted.
+        alert.Body!.ShouldNotMatch(@"\b600\b");
     }
 
     [Fact]
