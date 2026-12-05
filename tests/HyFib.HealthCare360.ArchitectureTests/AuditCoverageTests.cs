@@ -43,6 +43,7 @@ public sealed class AuditCoverageTests
         ["AnalyserChannel"] = "A channel an analyser sends that no test maps, as its messages show it (counted on each); ignoring one is audited (IgnoredAnalyserChannel).",
         ["WifiSample"] = "A sample of the Server Node's Wi-Fi link, kept 30 days for the health dashboard.",
         ["BackupRun"] = "The backup history; each backup's outcome and every recovery key action is audited (backup.*).",
+        ["BackupWitnessReport"] = "What a lab PC's backup witness found in its copy of the backups, a machine's report written once and kept 30 days; it names no patient.",
         ["SeededGrant"] = "The seeder's note of default grants it applied; the grants are audited as role.permissions_changed.",
         ["RolePermission"] = "A role's permissions: role.created and role.permissions_changed list each one given or taken back, at start-up too.",
 

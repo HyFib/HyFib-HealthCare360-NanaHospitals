@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 299,
-    "guardedEndpoints": 1827,
+    "guardedEndpoints": 1828,
     "approvalKinds": 94
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1827,
+      "endpoints": 1828,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -1336,7 +1336,7 @@
       "description": "Run backups and see which recovery key opens each",
       "defaultRoles": [],
       "administrative": true,
-      "endpoints": 6
+      "endpoints": 7
     },
     {
       "name": "admin.devices.manage",

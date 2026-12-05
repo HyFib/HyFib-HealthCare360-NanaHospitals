@@ -382,11 +382,11 @@ Invoke-Section 'Storage' 'System disk type' {
     if ($others.Count -gt 0) {
         $list = ($others | ForEach-Object { "disk $($_.Number), $($_.Model): $($_.MediaType) on $($_.BusType), $($_.SizeGB) GB" }) -join '; '
         Add-Check 'Storage' 'Second disk for backup copies' $list 'A second disk or a NAS share (-SecondaryBackupDir)' 'Pass' `
-            'A disk inside the server survives the other disk failing, not a theft or a fire: keep a copy away from it too (a NAS elsewhere, or a USB disk taken off site).'
+            'A disk inside the server survives the other disk failing, not a theft or a fire: keep a copy away from it too (a NAS elsewhere, a USB disk taken off site, or a folder OneDrive syncs to another PC: -SyncedBackupDir).'
     }
     else {
         Add-Check 'Storage' 'Second disk for backup copies' 'Only the system disk' 'A second disk or a NAS share (-SecondaryBackupDir)' 'Warn' `
-            'Give Install-HC360Server.ps1 -SecondaryBackupDir a NAS share or a USB disk: the installer refuses to finish without one, unless -NoSecondaryBackup acknowledges that the only backups are on the disk they protect (System health then reports it as critical).'
+            'Give Install-HC360Server.ps1 -SecondaryBackupDir a NAS share or a USB disk, or -SyncedBackupDir a folder the OneDrive client syncs (DEPLOYMENT.md section 8): the installer refuses to finish without one, unless -NoSecondaryBackup acknowledges that the only backups are on the disk they protect (System health then reports it as critical).'
     }
 
     $unhealthy = @($facts.Disks | Where-Object { $_.Health -and $_.Health -ne 'Healthy' })

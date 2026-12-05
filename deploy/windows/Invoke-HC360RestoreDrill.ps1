@@ -8,7 +8,12 @@
 .DESCRIPTION
     Run it on a clean spare Windows machine where PostgreSQL and HC360 are installed as for new hardware (DEPLOYMENT.md
     section 8, "To restore after a disk failure", step 1), with the USB disk or NAS folder of the backups attached. It
-    never touches the live server.
+    never touches the live server. Where the backups' second copy is the hospital's OneDrive folder (SRS BKS-01), give it
+    a backup in that folder's layout instead: in a copy of the OneDrive folder synced to the spare machine, or written out
+    of the lab PC's vault ("HC360LabAgent.exe vault-restore", DEPLOYMENT.md section 8, "Backups in the hospital's OneDrive
+    folder"). For a backup in that layout (db\<backup>.hc360bak, with db\manifests\<backup>.manifest.json) it first
+    checks every file the manifest names, and every document its document lists name in files\, against the size and
+    SHA-256 the server wrote it with: a file missing or different fails the drill before anything is restored.
 
     1. Checks the backup in its folder, every document included ("backup verify").
     2. Restores it with Restore-HC360.ps1, as after a disk failure.
@@ -32,6 +37,10 @@
 .EXAMPLE
     .\Invoke-HC360RestoreDrill.ps1 -BackupFile E:\HC360-Backups\hc360-20270115-013000-scheduled.hc360bak -ReferenceFile E:\drill-reference.json
     On the spare machine: the drill, from the USB disk.
+
+.EXAMPLE
+    .\Invoke-HC360RestoreDrill.ps1 -BackupFile D:\HC360-Restore\db\hc360-20270115-013000-scheduled.hc360bak -ReferenceFile E:\drill-reference.json
+    On the spare machine: the drill, from a backup the lab PC's agent wrote out of its vault into D:\HC360-Restore.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Drill')]
 param(
@@ -125,6 +134,83 @@ function Test-RowCountsFail($Comparison) {
     return @($Comparison | Where-Object { $_.Status -eq 'missing' -or $_.Status -eq 'more than the live server' }).Count -gt 0
 }
 
+# The manifest of a backup in a synced folder's layout (SRS BKS-03): db\manifests\<backup>.manifest.json beside the
+# archive in db\. The OneDrive folder has it, and so do the lab PC's copy of it and a backup its agent wrote out of its
+# vault (HC360LabAgent.exe vault-restore). $null for a backup in a USB disk's or NAS share's folder, which has none.
+function Get-BackupSetManifestPath([string] $Archive) {
+    $folder = Split-Path -Parent $Archive
+    $path = Join-Path (Join-Path $folder 'manifests') ([System.IO.Path]::GetFileNameWithoutExtension($Archive) + '.manifest.json')
+    if ((Split-Path -Leaf $folder) -eq 'db' -and (Test-Path -LiteralPath $path -PathType Leaf)) { return $path }
+    return $null
+}
+
+# A file a manifest or a document list names, from the synced folder's top with '/' (db/..., files/blobs/...), as a path
+# under $Root; $null for anything else (a path that is absolute, has '\', ':', '.' or '..', or is empty), which the drill
+# never reads.
+function Resolve-BackupSetPath([string] $Root, [string] $Relative) {
+    if ([string]::IsNullOrEmpty($Relative) -or $Relative.Contains('\') -or $Relative.Contains(':') -or $Relative.StartsWith('/')) { return $null }
+    $parts = $Relative.Split('/')
+    foreach ($part in $parts) { if ($part -eq '' -or $part -eq '.' -or $part -eq '..') { return $null } }
+    return [System.IO.Path]::Combine([string[]] (@($Root) + $parts))
+}
+
+# What is wrong with one file of a backup set against the size and SHA-256 the server wrote it with; $null when nothing.
+function Test-BackupSetFile([string] $Root, $Entry) {
+    $path = Resolve-BackupSetPath $Root ([string] $Entry.path)
+    if (-not $path) { return "'$($Entry.path)' is not a path in the backup's folder: the manifest is not one HC360 wrote." }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return "$($Entry.path) is not in this copy." }
+    $length = (Get-Item -LiteralPath $path).Length
+    if ($length -ne [long] $Entry.size) { return "$($Entry.path) holds $length bytes, not the $($Entry.size) the server wrote." }
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne [string] $Entry.sha256) { return "$($Entry.path) is not what the server wrote: its SHA-256 differs." }
+    return $null
+}
+
+# Checks a backup in a synced folder's layout against its manifest: every file the manifest names (the archive and its
+# list of documents), and every document its document lists name in files\, must have the size and SHA-256 the server
+# wrote it with. A copy without files\ (a lab PC that syncs db\ alone) is reported as holding no documents: the restore
+# needs them from another copy, in a files\ folder beside db\. $null when the backup has no manifest beside it.
+function Test-BackupSetCopy([string] $Archive) {
+    $manifestPath = Get-BackupSetManifestPath $Archive
+    if (-not $manifestPath) { return $null }
+    $id = [System.IO.Path]::GetFileNameWithoutExtension($Archive)
+    $root = Split-Path -Parent (Split-Path -Parent $Archive)
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $result = [pscustomobject]@{ Manifest = $manifestPath; BackupId = $id; Files = 0; Bytes = 0L; Documents = 0; DocumentsHere = $true; Problems = $problems }
+    try {
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ($manifest.backupId -ne $id) { $problems.Add("$manifestPath is the manifest of $($manifest.backupId), not of $id."); return $result }
+
+        $entries = [System.Collections.Generic.List[object]]::new()
+        foreach ($file in @($manifest.files)) { $entries.Add($file) }
+        $lists = @($manifest.documentLists)
+        if ($lists.Count -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $root 'files') -PathType Container)) {
+            $result.DocumentsHere = $false
+            $problems.Add("This copy holds none of the backup's $($manifest.documents) documents: there is no files folder beside db. Copy the OneDrive folder's files folder there, or restore from a copy that has it.")
+            $lists = @()
+        }
+
+        foreach ($list in $lists) {
+            $entries.Add($list)
+            if ($null -ne (Test-BackupSetFile $root $list)) { continue }
+            foreach ($document in @((Get-Content -LiteralPath (Resolve-BackupSetPath $root ([string] $list.path)) -Raw | ConvertFrom-Json).files)) {
+                $entries.Add($document)
+                $result.Documents++
+            }
+        }
+
+        foreach ($entry in $entries) {
+            $result.Files++
+            $result.Bytes += [long] $entry.size
+            if ($null -ne ($problem = Test-BackupSetFile $root $entry)) { $problems.Add($problem) }
+        }
+    }
+    catch {
+        # A manifest or list that does not read, or lacks what HC360 writes in it, is no record of the copy.
+        $problems.Add("The manifest or a list of documents beside $Archive is not one HC360 wrote: $($_.Exception.Message)")
+    }
+    return $result
+}
+
 $pgBin = Get-ChildItem (Join-Path $env:ProgramFiles 'PostgreSQL') -Directory -ErrorAction SilentlyContinue |
     Sort-Object { [int]($_.Name -replace '\D', '') } -Descending | ForEach-Object { Join-Path $_.FullName 'bin' } |
     Where-Object { Test-Path (Join-Path $_ 'psql.exe') } | Select-Object -First 1
@@ -183,6 +269,14 @@ function Invoke-ServerCli([string[]] $Arguments) {
 }
 
 $failures = @()
+# A backup in a synced folder's layout is first checked against the manifest the server wrote with it, file by file:
+# the OneDrive folder's copy, the lab PC's, or one the lab agent wrote out of its vault.
+$copy = $null
+if (Get-BackupSetManifestPath $BackupFile) {
+    $copy = Measure-Step 'Check the copy against its manifest' { Test-BackupSetCopy $BackupFile }
+    if ($copy.Problems.Count -gt 0) { $failures += "the copy is not as the server wrote it ($($copy.Problems.Count) problem(s)): $($copy.Problems[0])" }
+}
+
 $verify = Measure-Step 'Check the backup in its folder' { Invoke-ServerCli @('backup', 'verify', '--in', $BackupFile) }
 if ($verify.ExitCode -ne 0) { $failures += "backup verify failed (exit code $($verify.ExitCode))" }
 
@@ -226,6 +320,10 @@ $report = [ordered]@{
     folderBytes  = (Get-ChildItem -LiteralPath $backup.DirectoryName -Recurse -File | Measure-Object Length -Sum).Sum
     stepsSeconds = $steps
     totalSeconds = [math]::Round(($steps.Values | Measure-Object -Sum).Sum, 1)
+    copy         = $(if ($copy) {
+            [ordered]@{ manifest = $copy.Manifest; files = $copy.Files; bytes = $copy.Bytes; documents = $copy.Documents; documentsHere = $copy.DocumentsHere
+                problems = @($copy.Problems | Select-Object -First 50) }
+        })
     documents    = $documents
     rowCounts    = $counts
     comparedWith = $ReferenceFile
@@ -240,6 +338,10 @@ $text.Add("HC360 restore drill, $($report.drillAt), on $($report.machine)")
 $text.Add("Backup: $($report.backup) ($([math]::Round($report.backupBytes / 1MB, 1)) MB; its folder $([math]::Round($report.folderBytes / 1GB, 2)) GB)")
 foreach ($name in $steps.Keys) { $text.Add(("  {0,-34} {1,8:N1} s" -f $name, $steps[$name])) }
 $text.Add(("  {0,-34} {1,8:N1} s" -f 'In all', $report.totalSeconds))
+if ($copy) {
+    $text.Add("Copy: $($copy.Files) files ($($copy.Documents) of them documents, $([math]::Round($copy.Bytes / 1GB, 2)) GB) checked against $($copy.Manifest); $($copy.Problems.Count) not as the server wrote them")
+    foreach ($problem in @($copy.Problems | Select-Object -First 10)) { $text.Add("  $problem") }
+}
 if ($documents) {
     $text.Add("Documents: $($documents.Checked) checked; $($documents.Missing) missing; $($documents.Unreadable) unreadable; $($documents.NotAsSaved) not as saved; $($documents.WithoutHash) without a recorded hash")
 }

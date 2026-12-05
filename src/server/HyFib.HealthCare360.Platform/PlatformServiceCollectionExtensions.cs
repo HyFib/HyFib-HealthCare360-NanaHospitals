@@ -383,6 +383,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<BackupService>();
         services.AddScoped<IPreMigrationBackup>(sp => sp.GetRequiredService<BackupService>());
         services.AddScoped<BackupUpkeep>();
+        services.AddScoped<BackupCloudCheck>();
         services.AddScoped<BackupRestoreTest>();
         services.AddSingleton<RecoveryKeyStore>();
         services.AddScoped<RecoveryKeyService>();
@@ -502,6 +503,14 @@ public static class PlatformServiceCollectionExtensions
                     quartz.ScheduleJob<BackupUpkeepJob>(trigger => trigger
                         .WithIdentity("backup-upkeep")
                         .WithCronSchedule(options.Backup.UpkeepSchedule, cron => cron.InTimeZone(ResolveTimeZone(options.TimeZone))));
+
+                    // A second copy in a synced folder: whether OneDrive holds the newest backup, asked of Microsoft Graph (SRS BKS-02).
+                    if (BackupCloudCheck.IsConfigured(options))
+                    {
+                        quartz.ScheduleJob<BackupCloudCheckJob>(trigger => trigger
+                            .WithIdentity("backup-cloud-check")
+                            .WithCronSchedule(BackupCloudCheckJob.Schedule, cron => cron.InTimeZone(TimeZoneInfo.Utc)));
+                    }
                 }
 
                 // Every quarter of an hour, whether nightly backups are on or not: a backup taken by hand goes off site too.
@@ -581,6 +590,7 @@ public static class PlatformServiceCollectionExtensions
         FeatureEndpoints.Map(endpoints);
         SystemEndpoints.Map(endpoints);
         BackupEndpoints.Map(endpoints);
+        BackupWitnessEndpoints.Map(endpoints);
         DesktopUpdateEndpoints.Map(endpoints);
         // A connection lasts only as long as the access token it opened with: the client reconnects with a fresh one,
         // which a signed-out or revoked session cannot get.

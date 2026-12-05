@@ -317,6 +317,69 @@ The other features of that branch, on this design:
   taken before an update is still format 2 with nothing else in it (F17): it is restored by the version updated from,
   on the same machine, whose ledger and CA the update does not touch.
 
+### 5.8 A folder the OneDrive client syncs (added with SRS BKS-01 to BKS-07)
+
+Nana Hospitals has no USB disk or NAS. Its second copy is a folder the OneDrive client syncs on the server, which OneDrive
+on the lab PC brings down (DEPLOYMENT.md section 8, "Backups in the hospital's OneDrive folder").
+`Backup:SecondaryKind` `SyncedFolder` makes the second copy such a folder (`BackupSecondary`):
+
+```
+<Backup:SecondaryDirectory>\                     the folder OneDrive syncs
+  db\
+    hc360-store.json                             store marker (F13)
+    hc360-20270114-013000-scheduled.hc360bak     archive, as in 5.1
+    hc360-20270114-013000-scheduled.refs         its blob list (5.3)
+    manifests\hc360-20270114-013000-scheduled.manifest.json
+                                                 the backup's own files, and the lists naming its documents
+    latest.json                                  the newest manifest's path and SHA-256
+    erasure-ledger.log                           the ledger's copy, replaced whole as an erasure is made
+    number-series-high-water-mark.json           the mark's copy, replaced at most every 15 minutes
+  files\
+    blobs\ab\cd\abcd…(64 hex).blob               one stored document file, as in 5.1
+    lists\<SHA-256>.json                         up to 10,000 documents; shared by consecutive backups
+<Backup:SyncedFolder:StagingDirectory>\          outside the synced folder, on its volume
+  hc360-store.lock                               held while writing or sweeping (F12)
+  …                                              every file is written here, then renamed into place
+```
+
+- **Atomic placement** (`BackupSecondary.Place`). OneDrive uploads whatever appears in the folder, as soon as it
+  appears: a file still being written would be uploaded cut short, and the lab PC would get it so. Every file is
+  written in the staging folder, flushed, and renamed into the folder: on one volume a rename the client cannot catch
+  half done. Nothing in the folder is written in place; the folder is not probed (a probe file would be uploaded); a
+  document already there is not copied again. The installer refuses a staging folder on another volume or inside the
+  synced folder, and a synced folder that holds or is inside HC360's data or backup folder (keys).
+- **Manifests** (`BackupSetManifests`, BKS-03). After each copy to the folder, and the night's catch-up, each backup there
+  without a manifest gets one, oldest first: every file the backup needs, its path, size, SHA-256 and the QuickXorHash
+  OneDrive keeps of each. A backup's own files are in the manifest; its documents (over a million after a few years,
+  most needed by every backup) are in document lists, written once under their own SHA-256 and named by every manifest
+  that needs all of them, so each manifest stays small and a lab PC that syncs only `db\` still verifies the backups'
+  own files. A list is written before the manifest naming it, a manifest after every file it names, `latest.json` last;
+  each is placed whole and never changed. Manifests of backups retention removed go, then lists no manifest names.
+  Nothing in them is secret (names, sizes and hashes of files already encrypted); a key is never placed there
+  (`BackupSecondary.KeysRefusal`).
+- **Retention** (`Backup:SyncedFolder:Retention`): grandfather-father-son as in 5.7, with counts of its own, 7 daily,
+  4 weekly, 3 monthly (at most 63 days), because OneDrive's storage is paid for and every removed file sits in its
+  recycle bin, against that storage, for up to 93 days. The privacy notice counts `LongestDays` + `CloudRecycleDays`
+  (156 days by default; `BackupRetention.DaysAsync`, BKS-07).
+- **Evidence it left the server** (BKS-02). The folder is on the server's own disk, so a copy there proves nothing
+  until something off the machine has it. The cloud check (`BackupCloudCheck`, every half hour) asks Microsoft Graph
+  whether OneDrive holds every file of the newest manifest, of the same size and QuickXorHash, confirming at most
+  `CloudConfirmBatch` files a pass and never asking again about a file confirmed. The lab PC's witness (BKS-04, in the
+  lab agent) reads `latest.json`, trusts only the manifest of the SHA-256 it names, checks every file of the newest
+  backup it can (size and SHA-256, each file read once while it does not change, never a file OneDrive has not
+  downloaded), copies the newest whole backup into a vault outside OneDrive (each file once, under its SHA-256), and
+  reports what it found with the lab agent's device credential (`POST /api/v1/devices/backup-witness`). The server
+  answers with how long the vault may keep a backup, its own `RetentionDays` (BKS-07). System health
+  (`SystemHealthSyncedBackups`) raises `backup.cloud_unconfirmed` and `backup.lab_copy_stale` (a warning while the other
+  shows a recent copy, critical once neither does), and `backup.synced_no_evidence` while neither is set up.
+- **What it does not protect against.** OneDrive passes on a deletion or an encryption on the server as faithfully as
+  a backup. The vault, outside OneDrive, keeps what it held; OneDrive's recycle bin, Restore your OneDrive, a Microsoft
+  365 retention policy and, above all, the off-site bucket's Object Lock (5.6) are the copies ransomware on the server
+  cannot rewrite (DEPLOYMENT.md says which does what).
+- **Restore** (BKS-06). A copy of the folder, or the vault's `vault-restore` output (laid out as the folder), is
+  restored as a backup on a disk: `db\` holds the archive and the sidecars, `files\blobs\` the documents.
+  `Invoke-HC360RestoreDrill.ps1` first checks the copy against its manifest.
+
 ---
 
 ## 6. Decisions (agreed 2026-11-14)

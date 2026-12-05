@@ -195,11 +195,23 @@ function New-PrimaryRecord([string] $SystemIdentifier, [int] $Timeline, [string]
 }
 
 # Writes the record to $Path, under a temporary name first so HC360 never reads half of it; straight to its name where a
-# share does not let the server rename (an append-only share).
-function Write-PrimaryRecord([string] $Path, [string] $Json) {
+# share does not let the server rename (an append-only share). With $StagingFolder (the backups' second copy is a folder
+# the OneDrive client syncs, SRS BKS-02) the temporary file is written there, outside the synced folder and on its drive,
+# and moved in whole, so the OneDrive client never uploads half of it; it is never written straight to its name there.
+function Write-PrimaryRecord([string] $Path, [string] $Json, [string] $StagingFolder) {
     $folder = Split-Path -Parent $Path
     if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Force -Path $folder | Out-Null }
     $encoding = New-Object System.Text.UTF8Encoding $false
+    if ($StagingFolder) {
+        if (-not (Test-Path -LiteralPath $StagingFolder)) { New-Item -ItemType Directory -Force -Path $StagingFolder | Out-Null }
+        $temp = Join-Path $StagingFolder "$(Split-Path -Leaf $Path).$([guid]::NewGuid().ToString('N')).staging"
+        try {
+            [System.IO.File]::WriteAllText($temp, $Json, $encoding)
+            Move-Item -LiteralPath $temp -Destination $Path -Force
+        }
+        finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+        return
+    }
     $temp = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
     try {
         [System.IO.File]::WriteAllText($temp, $Json, $encoding)
@@ -209,6 +221,17 @@ function Write-PrimaryRecord([string] $Path, [string] $Json) {
         Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
         [System.IO.File]::WriteAllText($Path, $Json, $encoding)
     }
+}
+
+# The staging folder of the backups' second copy when it is a folder the OneDrive client syncs
+# (HealthCare360:Backup:SecondaryKind SyncedFolder): HealthCare360:Backup:SyncedFolder:StagingDirectory, by default
+# backup-staging in HC360's data folder. $null for a disk or NAS share.
+function Get-SyncedStagingFolder($Settings, [string] $DataDirectory) {
+    $kind = Find-Setting $Settings 'HealthCare360:Backup:SecondaryKind'
+    if (-not $kind -or "$($kind.Value)" -ne 'SyncedFolder') { return $null }
+    $staging = Find-Setting $Settings 'HealthCare360:Backup:SyncedFolder:StagingDirectory'
+    if ($staging -and "$($staging.Value)".Trim()) { return "$($staging.Value)".Trim() }
+    return (Join-Path $DataDirectory 'backup-staging')
 }
 
 # Whether something accepts a TCP connection at $HostName:$Port within $TimeoutMilliseconds: false when the connection is
@@ -332,18 +355,21 @@ Write-Step "Recording that $($env:COMPUTERNAME) is the primary from timeline $ti
 $localRecord = Join-Path $DataDirectory "config\$RecordFile"
 Write-PrimaryRecord $localRecord $record
 Write-Host "    $localRecord"
-if (-not $SecondaryBackupDir) {
-    # PostgreSQL is promoted by now: a settings file that cannot be read must not stop the record here.
-    try {
-        $setting = Find-Setting (Read-SettingsFile (Join-Path $DataDirectory 'config\hc360.settings.json')) 'HealthCare360:Backup:SecondaryDirectory'
+$stagingFolder = $null
+# PostgreSQL is promoted by now: a settings file that cannot be read must not stop the record here.
+try {
+    $settings = Read-SettingsFile (Join-Path $DataDirectory 'config\hc360.settings.json')
+    if (-not $SecondaryBackupDir) {
+        $setting = Find-Setting $settings 'HealthCare360:Backup:SecondaryDirectory'
         if ($setting -and $setting.Value) { $SecondaryBackupDir = [string] $setting.Value }
     }
-    catch { Write-Warning "HC360's settings could not be read: $($_.Exception.Message) Give the backups' second copy with -SecondaryBackupDir, and run this again with -RecordOnly." }
+    $stagingFolder = Get-SyncedStagingFolder $settings $DataDirectory
 }
+catch { Write-Warning "HC360's settings could not be read: $($_.Exception.Message) Give the backups' second copy with -SecondaryBackupDir, and run this again with -RecordOnly." }
 $shared = $false
 if ($SecondaryBackupDir) {
     try {
-        Write-PrimaryRecord (Join-Path $SecondaryBackupDir $RecordFile) $record
+        Write-PrimaryRecord (Join-Path $SecondaryBackupDir $RecordFile) $record $stagingFolder
         Write-Host "    $(Join-Path $SecondaryBackupDir $RecordFile), where the old primary finds it"
         $shared = $true
     }

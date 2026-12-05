@@ -66,11 +66,11 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-299 permissions are declared. 1827 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+299 permissions are declared. 1828 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1827 | Required (role) | No, always in use |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1828 | Required (role) | No, always in use |
 | `HospitalAdmin` | Hospital administration, masters, users and reports | 214 | 1320 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 541 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 87 | 575 | If the user sets it up | Yes |
@@ -793,7 +793,7 @@ Only the Super Administrator has them on a new installation, until an administra
 
 | Permission | Area | What it allows | Endpoints |
 |---|---|---|---:|
-| `admin.backups.manage` | Administration | Run backups and see which recovery key opens each | 6 |
+| `admin.backups.manage` | Administration | Run backups and see which recovery key opens each | 7 |
 | `admin.integrations.manage` | Administration | Configure integrations and credentials | 15 |
 | `admin.roles.manage` | Administration | Create roles and assign permissions | 4 |
 | `admin.system.manage` | Administration | Change the server's database password and keys, make backup recovery keys, sign everybody out, and set how long the audit trail is kept and purge it (with a second person) | 15 |

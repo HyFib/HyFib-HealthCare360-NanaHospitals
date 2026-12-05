@@ -12,7 +12,8 @@ namespace HyFib.HealthCare360.Platform.Numbering;
 /// reads every series' counter as it starts and every minute after, writes the mark when one changed, and once more as the
 /// server stops, so that a mark read after a restore misses at most the last minute's numbers (which the margin covers,
 /// <see cref="NumberSeriesHighWater.Margin"/>). It only reads the counters: a write that fails is logged, once until it
-/// works again, and tried again a minute later, while numbers are issued as before.
+/// works again, and tried again a minute later, while numbers are issued as before. The copy in a synced folder is replaced
+/// less often (<see cref="NumberSeriesHighWaterMark.Record"/>), and as the server stops.
 /// </summary>
 internal sealed class NumberSeriesHighWaterJob(
     IServiceScopeFactory scopes,
@@ -49,12 +50,15 @@ internal sealed class NumberSeriesHighWaterJob(
         await base.StopAsync(cancellationToken);
         if (options.Value.RunsJobs)
         {
-            await RecordAsync(cancellationToken);
+            await RecordAsync(cancellationToken, final: true);
         }
     }
 
-    /// <summary>Reads every counter and records them; true when the mark was written. Never throws but for cancellation.</summary>
-    internal async Task<bool> RecordAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads every counter and records them, the copy in a synced folder too when <paramref name="final"/>; true when the
+    /// mark was written. Never throws but for cancellation.
+    /// </summary>
+    internal async Task<bool> RecordAsync(CancellationToken cancellationToken, bool final = false)
     {
         try
         {
@@ -68,7 +72,7 @@ internal sealed class NumberSeriesHighWaterJob(
                 return false;
             }
 
-            var written = mark.Record(database, await NumberSeriesHighWater.ReadCountersAsync(db, cancellationToken), time.GetUtcNow());
+            var written = mark.Record(database, await NumberSeriesHighWater.ReadCountersAsync(db, cancellationToken), time.GetUtcNow(), final);
             if (_failing)
             {
                 logger.LogInformation("The number series' high-water mark is written to {Path} again", mark.Path);

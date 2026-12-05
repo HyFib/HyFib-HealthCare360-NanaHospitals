@@ -178,16 +178,22 @@ database, and moves each series past it as it starts.
   number, with the reset and format, and the file says when it was written and which database it was taken from (by the
   id of the hospital's first facility). It is `numbering/number-series-high-water-mark.json` in the data folder (the
   folder the servers share, with several), with a copy beside the backups' second copy
-  (`HealthCare360:Backup:SecondaryDirectory`), which is what outlives the server's own disk. A write that fails is
-  logged and tried again a minute later; numbers are issued as before meanwhile. The mark never goes back with the
-  database: a database restored while the server runs leaves the higher counters in the mark until the next start.
+  (`HealthCare360:Backup:SecondaryDirectory`), which is what outlives the server's own disk. When the second copy is the
+  hospital's OneDrive folder (DEPLOYMENT.md section 8, "Backups in the hospital's OneDrive folder"), the copy is in its
+  `db\` folder beside the backups, and is replaced whole at most every 15 minutes
+  (`HealthCare360:Backup:SyncedFolder:SidecarRefreshMinutes`) and as the server stops, not every minute: each write is a
+  new version for OneDrive to upload and for the lab PC to download. A write that fails is logged and tried again a
+  minute later; numbers are issued as before meanwhile. The mark never goes back with the database: a database restored
+  while the server runs leaves the higher counters in the mark until the next start.
 * **Its seal.** The file is sealed with the audit seal key, which every backup carries and a restore puts back. A file
   written by anyone without the key, or by another installation (a training server sharing the backup share), is not
   used, so nobody who can write the folder can make the numbers jump.
 * **At every start**, before the server takes requests, the newest mark of the two copies is compared with the
   database. Each series behind it moves past the last number the mark records in the period the series counts in now
   (this year, this month, this day, or ever), **plus 100**: room for the numbers issued after the mark was last written,
-  at most a minute's worth before a power cut. So the next number leaves a gap of about 100.
+  at most a minute's worth before a power cut. So the next number leaves a gap of about 100. When the newest is the copy
+  in the OneDrive folder, which may be up to 16 minutes behind (15 between writes, and the minute before), the margin is
+  100 for each of those minutes, 1600 (`NumberSeriesHighWater.MarginFor`): a wider gap, never a number issued twice.
   - A yearly series restored to last year whose mark has numbers of this year moves into this year.
   - Numbers the mark has only in an earlier period move nothing: the series starts again from 1 anyway.
   - A series the restored database lacks (its first number came after the backup) is made again, with the mark's format
