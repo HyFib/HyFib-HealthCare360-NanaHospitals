@@ -79,7 +79,7 @@ internal sealed class TaskEscalationMonitor(
     TimeProvider time)
 {
     private const long EscalationLockKey = 4_247_511;
-    private const int BatchSize = 200;
+    internal const int BatchSize = 200;
 
     public async Task<int> EscalateOverdueAsync(CancellationToken ct)
     {
@@ -92,21 +92,25 @@ internal sealed class TaskEscalationMonitor(
                 return 0;
             }
 
-            var overdue = await db.Set<WorkItem>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-                .Where(t => (t.Status == WorkItemStatus.Open || t.Status == WorkItemStatus.InProgress || t.Status == WorkItemStatus.Blocked)
-                            && t.DueAt < now && t.EscalationLevel < 2)
-                .OrderBy(t => t.DueAt)
-                .Take(BatchSize)
-                .ToListAsync(ct);
+            // The batch holds only the tasks whose next level is due (EscalationRules.LevelFor): late and not raised yet, or
+            // raised once and late by more than its facility's grace. Tasks still within their grace would otherwise fill it
+            // run after run, and hold back newer late tasks, in their facility or another, for as long as the grace lasts.
             var graces = new Dictionary<Guid, int>();
-            foreach (var item in overdue)
+            List<WorkItem> due = [];
+            foreach (var facilityId in await Overdue(now).Select(t => t.FacilityId).Distinct().ToListAsync(ct))
             {
-                if (!graces.TryGetValue(item.FacilityId, out var grace))
-                {
-                    graces[item.FacilityId] = grace = await settings.Level2GraceMinutesAsync(item.FacilityId, ct);
-                }
+                var grace = graces[facilityId] = await settings.Level2GraceMinutesAsync(facilityId, ct);
+                var level2Before = now.AddMinutes(-grace);
+                due.AddRange(await Overdue(now)
+                    .Where(t => t.FacilityId == facilityId && (t.EscalationLevel == 0 || t.DueAt <= level2Before))
+                    .OrderBy(t => t.DueAt)
+                    .Take(BatchSize)
+                    .ToListAsync(ct));
+            }
 
-                if (EscalationRules.NextLevel(item, now, grace) is { } level && item.Escalate(level, now))
+            foreach (var item in due.OrderBy(t => t.DueAt).Take(BatchSize))
+            {
+                if (EscalationRules.NextLevel(item, now, graces[item.FacilityId]) is { } level && item.Escalate(level, now))
                 {
                     escalated.Add((item, level));
                     TasksRealtime.ChangedAfterCommit(outbox, item);
@@ -130,6 +134,12 @@ internal sealed class TaskEscalationMonitor(
 
         return escalated.Count;
     }
+
+    /// <summary>The open tasks past their due time and not yet at the top level, in every facility.</summary>
+    private IQueryable<WorkItem> Overdue(DateTimeOffset now) =>
+        db.Set<WorkItem>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(t => (t.Status == WorkItemStatus.Open || t.Status == WorkItemStatus.InProgress || t.Status == WorkItemStatus.Blocked)
+                        && t.DueAt < now && t.EscalationLevel < 2);
 
     private async Task NotifyAsync(WorkItem item, int level, CancellationToken ct)
     {

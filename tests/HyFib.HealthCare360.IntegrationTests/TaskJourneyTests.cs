@@ -26,6 +26,7 @@ using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -427,6 +428,43 @@ public sealed class TaskJourneyTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task Late_tasks_still_within_their_grace_do_not_hold_back_a_newer_late_task()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var nurseId = (await nurse.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+        var facilityId = (await admin.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("facilityId").GetGuid();
+        await using var dayOfGrace = await GraceAsync(facilityId, minutes: 24 * 60);
+
+        // A full batch of tasks told about at level 1, late by ten minutes and so a day from level 2; and, later than all of
+        // them, a task late by a minute that nobody has been told about yet.
+        var backlog = await LateTasksAsync(facilityId, TaskEscalationMonitor.BatchSize, late: TimeSpan.FromMinutes(10), level: 1);
+        try
+        {
+            var id = await admin.PostAsync<Guid>("/api/v1/tasks", new CreateTaskRequest(
+                "Escalation probe behind a backlog", null, WorkItemPriority.Urgent, nurseId, null, null, null, DateTimeOffset.UtcNow.AddHours(1)));
+            await SetDueAsync(id, DateTimeOffset.UtcNow.AddMinutes(-1));
+
+            // The newer task is raised (within a few runs, should other tests have left older late tasks due a level), and the
+            // backlog waits out its grace at level 1.
+            for (var run = 0; run < 3 && await LevelAsync(id) == 0; run++)
+            {
+                await EscalateAsync();
+            }
+
+            (await LevelAsync(id)).ShouldBe(1, "a backlog waiting for level 2 must not keep a late task from level 1");
+            await using var scope = server.Services.CreateAsyncScope();
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<WorkItem>().IgnoreQueryFilters()
+                .CountAsync(t => backlog.Contains(t.Id) && t.EscalationLevel == 1, Ct)).ShouldBe(backlog.Count);
+            await nurse.PostAsync($"/api/v1/tasks/{id}/complete", new CompleteTaskRequest(null));
+        }
+        finally
+        {
+            await CloseAsync(backlog);
+        }
+    }
+
+    [Fact]
     public async Task A_discharge_revoked_and_initiated_again_reopens_its_task_and_a_late_copy_of_an_initiation_changes_nothing()
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
@@ -487,6 +525,54 @@ public sealed class TaskJourneyTests(HospitalServer server)
     private static async Task<JourneyStep> DischargeTaskAsync(ApiClient admin, string reference) =>
         (await AdmissionJourney(admin, reference)).Steps.Single(s => s.TypeCode == TaskTypes.IpDischarge);
 
+    /// <summary>Open tasks of the facility's, late by <paramref name="late"/> and raised to <paramref name="level"/>, written straight to the database.</summary>
+    private async Task<List<Guid>> LateTasksAsync(Guid facilityId, int count, TimeSpan late, int level)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var items = Enumerable.Range(0, count).Select(i => new WorkItem
+        {
+            FacilityId = facilityId,
+            Title = "Escalation backlog",
+            Status = WorkItemStatus.Open,
+            Origin = WorkItemOrigin.Manual,
+            AssigneeRole = "Nurse",
+            OpenedAt = now - late - TimeSpan.FromHours(1),
+            DueAt = now - late - TimeSpan.FromSeconds(i),
+            EscalationLevel = level,
+            EscalatedAt = level > 0 ? now - late : null,
+        }).ToList();
+        db.AddRange(items);
+        await db.SaveChangesAsync(Ct);
+        return [.. items.Select(t => t.Id)];
+    }
+
+    /// <summary>Tasks written for a test closed, so no later run of the escalation finds them.</summary>
+    private async Task CloseAsync(List<Guid> ids)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var now = DateTimeOffset.UtcNow;
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<WorkItem>().IgnoreQueryFilters()
+            .Where(t => ids.Contains(t.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, WorkItemStatus.Done).SetProperty(t => t.CompletedAt, now), Ct);
+    }
+
+    /// <summary>The facility's grace before level 2 set to <paramref name="minutes"/>, and removed afterwards.</summary>
+    private async Task<IAsyncDisposable> GraceAsync(Guid facilityId, int minutes)
+    {
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().SetAsync(TaskSettings.Level2Key, minutes, facilityId, cancellationToken: Ct);
+        }
+
+        return new Restore(async () =>
+        {
+            await using var scope = server.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().RemoveAsync(TaskSettings.Level2Key, facilityId, Ct);
+        });
+    }
+
     private static string Letters(int count) => new(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))).ToArray());
 
     /// <summary>An event delivered to the handlers a second time, as a retry or a restore would.</summary>
@@ -524,5 +610,10 @@ public sealed class TaskJourneyTests(HospitalServer server)
         await using var scope = server.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<UserNotification>().IgnoreQueryFilters()
             .CountAsync(n => n.UserId == userId && n.Category == "tasks" && n.Link!.Contains(taskId.ToString()), Ct);
+    }
+
+    private sealed class Restore(Func<Task> restore) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await restore();
     }
 }
