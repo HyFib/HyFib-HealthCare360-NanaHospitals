@@ -62,6 +62,20 @@ describe('printServerDocument', () => {
     expect(api.get).toHaveBeenCalledWith('/api/v1/lab/reports/r1/document');
     expect(printPrintableDocument).toHaveBeenCalledWith(printable);
   });
+
+  it('asks for the template and the copy chosen (TPL-04)', async () => {
+    vi.mocked(api.get).mockResolvedValue(printable);
+
+    await printServerDocument({ path: REPORT, choice: { template: 'v2', copy: 'all' } });
+    await printServerDocument({ path: REPORT, choice: { copy: 'supplier' } });
+    await printServerDocument({ path: REPORT, choice: {} });
+
+    expect(vi.mocked(api.get).mock.calls.map((call) => call[0])).toEqual([
+      '/api/v1/lab/reports/r1/document?template=v2&copy=all',
+      '/api/v1/lab/reports/r1/document?copy=supplier',
+      '/api/v1/lab/reports/r1/document',
+    ]);
+  });
 });
 
 describe('downloadServerPdf', () => {
@@ -94,6 +108,17 @@ describe('downloadServerPdf', () => {
 
     await expect(downloadServerPdf(REPORT)).rejects.toThrow('The answer was not a PDF.');
     expect(saveFile).not.toHaveBeenCalled();
+  });
+
+  it('downloads the PDF of the template and copy chosen (TPL-04)', async () => {
+    const blob = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+    vi.mocked(api.download).mockResolvedValue({ blob, fileName: 'bill.pdf', headers: new Headers() });
+
+    await downloadServerPdf({ path: '/api/v1/billing/bills/b1', choice: { template: 'v2', copy: 'recipient' } });
+
+    expect(api.download).toHaveBeenCalledWith('/api/v1/billing/bills/b1/pdf?template=v2&copy=recipient', {
+      timeoutMs: 120_000,
+    });
   });
 });
 

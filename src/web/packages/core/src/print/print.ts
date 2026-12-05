@@ -1,6 +1,13 @@
 import { bridge, type PageSize, type PrintHtmlRequest, type PrintOutcome } from '../bridge/bridge';
 import { escapeHtml } from './escape';
-import { closingNoteHtml, LETTERHEAD_STYLES, stationeryMarginMm, type PrintTemplate } from './letterhead';
+import {
+  closingNoteHtml,
+  LETTERHEAD_STYLES,
+  stationeryMarginMm,
+  templateMarginsMm,
+  textScale,
+  type PrintTemplate,
+} from './letterhead';
 import { loadPrinterSetup, printerFor, roleForPageSize } from './printers';
 
 export type PrintOptions = Omit<PrintHtmlRequest, 'html'>;
@@ -144,8 +151,8 @@ export interface PrintDocumentOptions {
   pageSize?: PageSize;
   styles?: string;
   /**
-   * How this kind of document is printed (`templateFor`): on A4 and A5, room for pre-printed stationery; on any paper,
-   * the closing note at the end.
+   * How this kind of document is printed (`templateFor`): on A4 and A5, the template's margins and room for pre-printed
+   * stationery; on any paper, its text size, and its closing note and footer at the end.
    */
   template?: PrintTemplate;
 }
@@ -158,7 +165,7 @@ export function printDocument(body: string, options: PrintDocumentOptions): stri
 <style>
 @page { size: ${page.size}; margin: ${pageMargin(pageSize, page.margin, options.template)}; }
 * { box-sizing: border-box; }
-body { font-family: "Segoe UI", system-ui, sans-serif; color: #111; font-size: ${page.fontSize}; margin: 0; }
+body { font-family: "Segoe UI", system-ui, sans-serif; color: #111; font-size: ${fontSize(page.fontSize, options.template)}; margin: 0; }
 h1, h2, h3 { margin: 0 0 4px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 3px 4px; vertical-align: top; }
@@ -174,8 +181,18 @@ ${options.styles ?? ''}
 
 function pageMargin(pageSize: PageSize, margin: string, template: PrintTemplate | undefined): string {
   const space = stationeryMarginMm(template);
-  if ((pageSize !== 'A4' && pageSize !== 'A5') || (space.top === 0 && space.bottom === 0)) {
+  const own = templateMarginsMm(template);
+  const usual = space.top === 0 && space.bottom === 0 && own.top === null && own.side === null && own.bottom === null;
+  if ((pageSize !== 'A4' && pageSize !== 'A5') || usual) {
     return margin;
   }
-  return `${DOCUMENT_MARGIN_MM + space.top}mm ${DOCUMENT_MARGIN_MM}mm ${DOCUMENT_MARGIN_MM + space.bottom}mm`;
+  const top = (own.top ?? DOCUMENT_MARGIN_MM) + space.top;
+  const bottom = (own.bottom ?? DOCUMENT_MARGIN_MM) + space.bottom;
+  return `${top}mm ${own.side ?? DOCUMENT_MARGIN_MM}mm ${bottom}mm`;
+}
+
+/** The page's text size, scaled as the template's text size is to the house style's 10 pt. */
+function fontSize(base: string, template: PrintTemplate | undefined): string {
+  const scale = textScale(template);
+  return scale === 1 ? base : `calc(${base} * ${scale})`;
 }

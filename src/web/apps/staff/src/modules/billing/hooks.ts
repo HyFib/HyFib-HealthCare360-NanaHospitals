@@ -3,7 +3,7 @@ import { useNotify } from '@hc360/ui';
 import { useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { api } from '@/lib/api';
-import { printServerDocument } from '@/lib/documents';
+import { printServerDocument, type DocumentChoice } from '@/lib/documents';
 import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
 import { billDocument, billingQueries, type BillDetail, type ReceiptDto, type RefundDto } from './api';
@@ -64,7 +64,8 @@ export function useAttemptKey(): [string, () => void] {
 
 /**
  * Print helpers bound to this counter's printer settings; failures become a toast, never a lost payment. The A4 bill
- * comes from the server (the same document as its PDF); the 80 mm bill and the receipts are built here.
+ * comes from the server (the same document as its PDF), with the template and copy chosen, if any (TPL-04); the 80 mm
+ * bill and the receipts are built here.
  */
 export function useBillingPrint() {
   const letterhead = useLetterhead();
@@ -72,9 +73,9 @@ export function useBillingPrint() {
   const notify = useNotify();
 
   const printBill = useCallback(
-    (bill: BillDetail, format: PrintFormat = 'A4') =>
+    (bill: BillDetail, format: PrintFormat = 'A4', choice?: DocumentChoice) =>
       (format === 'A4'
-        ? printServerDocument(billDocument(bill.id))
+        ? printServerDocument(choice ? { path: billDocument(bill.id), choice } : billDocument(bill.id))
         : sendToPrinter(buildCounterBillHtml(bill, letterhead), format)
       ).catch((error: unknown) => notify.error(error, 'Printing failed')),
     [letterhead, notify],
