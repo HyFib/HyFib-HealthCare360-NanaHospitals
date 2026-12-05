@@ -172,7 +172,10 @@ public enum RecipientStatus
     Pending = 0,
     Sent,
 
-    /// <summary>Not sent: the file was purged or the schedule deleted before delivery.</summary>
+    /// <summary>
+    /// Not sent: the file was purged or the schedule deleted before delivery, or an earlier try stopped while it was sending
+    /// and the e-mail may have gone (it is not sent again).
+    /// </summary>
     Cancelled,
 }
 

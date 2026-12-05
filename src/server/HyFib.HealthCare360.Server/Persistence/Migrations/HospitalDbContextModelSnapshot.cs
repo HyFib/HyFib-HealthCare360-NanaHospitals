@@ -52220,6 +52220,27 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("outbox_messages", "platform");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Platform.Messaging.OutboxSend", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.HasKey("MessageId")
+                        .HasName("pk_outbox_sends");
+
+                    b.ToTable("outbox_sends", "platform");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Platform.Networking.AlertIncident", b =>
                 {
                     b.Property<Guid>("Id")
