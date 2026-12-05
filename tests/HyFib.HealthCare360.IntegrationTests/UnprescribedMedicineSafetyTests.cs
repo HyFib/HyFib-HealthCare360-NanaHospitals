@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Flags;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
@@ -26,15 +27,19 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// A medicine that reaches an in-patient with no prescription or ward order behind it gets an allergy check (review finding
 /// medication-safety-4, 4 December 2026): a medicine a nurse types in as an extra dose on the MAR, and one the IP pharmacy
 /// issues on an indent with no prescription or directly. A patient with penicillin anaphylaxis is not charted or issued
-/// amoxicillin unless a clinical reason is given, audited at Critical. A medicine already on the ward chart (a doctor's order,
-/// checked when it was written) is issued without being checked again.
+/// amoxicillin, whatever reason the ward or the pharmacy gives: nobody ordered it. The doctor writes the order over the alert,
+/// where the reason is asked for and audited, and the medicine goes against that order (SRS revision 2.4). A medicine already
+/// on the ward chart (a doctor's order, checked when it was written) is issued without being checked again.
 /// </summary>
 public sealed class UnprescribedMedicineSafetyTests(HospitalServer server)
 {
+    /// <summary>The refusal of a medicine no doctor ordered, over a blocking alert: no reason lets it go.</summary>
+    private const string OrderRequired = "medication.order_required";
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task A_typed_extra_dose_a_blocking_allergy_stops_is_charted_only_with_a_reason_audited_at_critical()
+    public async Task A_typed_extra_dose_a_blocking_allergy_stops_is_refused_with_or_without_a_reason()
     {
         var (patientId, stay, nurse, _, _) = await AllergicPatientAsync();
         var mar = $"/api/v1/nursing/admissions/{stay.Id}/mar";
@@ -43,26 +48,18 @@ public sealed class UnprescribedMedicineSafetyTests(HospitalServer server)
 
         // Typed in with no order, it is refused with the allergy, and nothing is charted.
         var refused = await RefusalAsync(nurse, mar, amoxicillin);
-        refused.Code.ShouldBe("medication.safety_block");
+        refused.Code.ShouldBe(OrderRequired);
         refused.Data.EnumerateArray().ShouldContain(a => a.GetProperty("kind").GetString() == "ClassAllergy" && a.GetProperty("isBlocking").GetBoolean());
         (await DosesAsync(stay.Id)).ShouldBe(0);
 
-        using (var tooShort = await nurse.SendRawAsync(HttpMethod.Post, mar, amoxicillin with { OverrideReason = "Needed" }))
-        {
-            tooShort.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        }
-
-        // With the clinical reason it is charted as given (witnessed, as a dose with no order always is), and the override is
-        // audited at Critical with what was found.
+        // Witnessed and with a clinical reason, it is refused the same: no reason lets the ward go over the alert.
         await server.SignInAsync(Users.SecondNurse);
         nurse = server.FromOwnAddress(nurse);
         const string reason = "Consultant confirmed by phone: tolerated amoxicillin in October under observation";
-        var given = await nurse.PostAsync<MarEntryDto>(mar, amoxicillin with { OverrideReason = reason, WitnessConfirmationId = await WitnessAsync(nurse, patientId) });
-        given.Status.ShouldBe(MarStatus.Given);
-        var audit = await AuditAsync("medication.safety_override", given.Id);
-        audit.Severity.ShouldBe(AuditSeverity.Critical);
-        audit.Summary.ShouldNotBeNull().ShouldContain(reason);
-        audit.Details.ShouldNotBeNull().ShouldContain("ClassAllergy");
+        var withReason = WithField(amoxicillin with { WitnessConfirmationId = await WitnessAsync(nurse, patientId) }, "overrideReason", reason);
+        (await RefusalAsync(nurse, mar, withReason)).Code.ShouldBe(OrderRequired);
+        (await DosesAsync(stay.Id)).ShouldBe(0, "nothing is charted");
+        (await AuditCountAsync("medication.safety_override", patientId)).ShouldBe(0, "no override is recorded: there was none");
 
         // A typed medicine the patient is not allergic to is charted as before.
         (await nurse.PostAsync<MarEntryDto>(mar, amoxicillin with
@@ -74,9 +71,10 @@ public sealed class UnprescribedMedicineSafetyTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_direct_or_unprescribed_indent_issue_a_blocking_allergy_stops_goes_only_with_the_pharmacists_reason()
+    public async Task A_direct_or_unprescribed_indent_issue_a_blocking_allergy_stops_is_refused_until_a_doctor_orders_it()
     {
         var (patientId, stay, nurse, pharmacist, store) = await AllergicPatientAsync();
+        var doctor = await server.SignInAsync(Users.Doctor);
         var storeKeeper = await server.SignInAsync(Users.HospitalAdmin);
         var amoxicillin = await MedicineAsync(storeKeeper, "Amoxicillin 500 mg Capsule", "Amoxicillin");
         await ReceiveAsync(storeKeeper, store, amoxicillin, 30m);
@@ -85,23 +83,28 @@ public sealed class UnprescribedMedicineSafetyTests(HospitalServer server)
         var direct = new IpIssueRequest(store, null, null, patientId, stay.Id, stay.VisitId,
             [new IpIssueLineInput(amoxicillin, 3m, null, null, null, null, false)], ConfirmControlledDrugs: false);
         var refused = await RefusalAsync(pharmacist, "/api/v1/pharmacy/ip-issues", direct);
-        refused.Code.ShouldBe(DispensingSafety.BlockCode);
+        refused.Code.ShouldBe(OrderRequired);
         refused.Data.EnumerateArray().ShouldContain(a => a.GetProperty("kind").GetString() == "ClassAllergy");
 
-        // So is an issue on a ward indent raised with no prescription.
+        // So is an issue on a ward indent raised with no prescription, and with the pharmacist's clinical reason as well.
         var indent = await nurse.PostAsync<PharmacyDocumentCreated>("/api/v1/pharmacy/ward-indents", new RaiseWardIndentRequest(
             patientId, stay.Id, stay.VisitId, "General ward (men)", stay.BedLabel, IndentUrgency.Stat, null, null, [new WardIndentLineInput(amoxicillin, 3m, null)]));
         var line = (await pharmacist.GetAsync<WardIndentDetail>($"/api/v1/pharmacy/ward-indents/{indent.Id}?storeId={store}")).Lines.ShouldHaveSingleItem();
         var onIndent = new IpIssueRequest(store, indent.Id, null, patientId, stay.Id, stay.VisitId,
             [new IpIssueLineInput(amoxicillin, 3m, null, line.Id, null, null, false)], ConfirmControlledDrugs: false);
-        (await RefusalAsync(pharmacist, "/api/v1/pharmacy/ip-issues", onIndent)).Code.ShouldBe(DispensingSafety.BlockCode);
-
-        // With the pharmacist's clinical reason it is issued, and the override is audited at Critical.
+        (await RefusalAsync(pharmacist, "/api/v1/pharmacy/ip-issues", onIndent)).Code.ShouldBe(OrderRequired);
         const string reason = "Duty doctor reviewed the allergy and ordered it in writing; observed first dose";
-        var issued = await pharmacist.PostAsync<IpIssueCreated>("/api/v1/pharmacy/ip-issues", onIndent with { SafetyOverrideReason = reason });
-        var audit = await AuditAsync("pharmacy.safety_override", issued.Id);
-        audit.Severity.ShouldBe(AuditSeverity.Critical);
-        audit.Summary.ShouldNotBeNull().ShouldContain(reason);
+        (await RefusalAsync(pharmacist, "/api/v1/pharmacy/ip-issues", WithField(onIndent, "safetyOverrideReason", reason))).Code.ShouldBe(OrderRequired);
+        (await AuditCountAsync("pharmacy.safety_override", patientId)).ShouldBe(0, "no override is recorded: there was none");
+
+        // Once the doctor orders it on the ward over the allergy, with the reason, the indent is issued with none asked.
+        await doctor.PostAsync<MedicationOrderDto>($"/api/v1/nursing/admissions/{stay.Id}/medication-orders", new AddMedicationOrderRequest(
+            DrugItemId: amoxicillin, DrugName: "Cap. Amoxicillin 500 mg", GenericName: "Amoxicillin", Strength: "500 mg", Dose: "1 capsule", Route: "Oral",
+            Frequency: "TDS", DurationDays: 3, StartAt: null, Instructions: null, IsControlledDrug: false, OrderedByPractitionerId: null)
+        {
+            OverrideReason = "Skin test negative today; first dose under observation with adrenaline ready",
+        });
+        await pharmacist.PostAsync<IpIssueCreated>("/api/v1/pharmacy/ip-issues", onIndent);
     }
 
     [Fact]
@@ -175,11 +178,19 @@ public sealed class UnprescribedMedicineSafetyTests(HospitalServer server)
             .CountAsync(m => m.AdmissionId == admissionId, Ct);
     }
 
-    private async Task<AuditEvent> AuditAsync(string action, Guid entityId)
+    private async Task<int> AuditCountAsync(string action, Guid patientId)
     {
         await using var scope = server.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AuditEvent>().AsNoTracking()
-            .SingleAsync(a => a.Action == action && a.EntityId == entityId.ToString(), Ct);
+            .CountAsync(a => a.Action == action && a.PatientId == patientId, Ct);
+    }
+
+    /// <summary>The request as the screen sends it, with one more field: one the API does not take is not read.</summary>
+    private static JsonObject WithField(object request, string name, string value)
+    {
+        var json = JsonSerializer.SerializeToNode(request, ApiClient.Json)!.AsObject();
+        json[name] = value;
+        return json;
     }
 
     private static async Task<(string? Code, JsonElement Data)> RefusalAsync(ApiClient api, string path, object body)

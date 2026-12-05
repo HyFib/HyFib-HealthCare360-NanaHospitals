@@ -803,29 +803,18 @@ public sealed class MarService(
         }
 
         // A medicine typed in with no order behind it has had no prescribing safety check: it gets the one a ward order gets
-        // (the patient's allergies, interactions and duplicates with their current medicines, the maximum dose), and a
-        // blocking alert stops it unless a clinical reason is given, audited at Critical. An extra dose of an order was checked
-        // when the order was written.
+        // (the patient's allergies, interactions and duplicates with their current medicines, the maximum dose). A blocking
+        // alert refuses it, and no reason lets the ward go over it: nobody ordered it. The doctor writes the order over the
+        // alert, where the reason is asked for and audited, and the dose is given against that order (SRS revision 2.4). An
+        // extra dose of an order was checked when the order was written.
         var entryId = Guid.CreateVersion7();
-        MedicationSafetyResult? overridden = null;
         if (order is null)
         {
             var safety = AdHocSafety(await safetyCheck.CheckAsync(admission.PatientId, new WardMedicine(entryId, null, request.DrugName!.Trim(), null, null,
                 Clean(request.Route), request.Dose.Trim(), "STAT"), null, ct));
-            var overrideReason = Clean(request.OverrideReason);
             if (safety.IsBlocked)
             {
-                if (overrideReason is null)
-                {
-                    return SafetyBlock(safety);
-                }
-
-                if (overrideReason.Length < 10)
-                {
-                    return Error.Field("overrideReason", "Give the clinical reason for giving it anyway (at least 10 characters).");
-                }
-
-                overridden = safety;
+                return UnorderedMedicine.Refusal(safety);
             }
         }
 
@@ -871,11 +860,6 @@ public sealed class MarService(
             }
         }
 
-        if (overridden is not null)
-        {
-            audit.Add(AdHocOverrideAudit(entry, overridden, Clean(request.OverrideReason)!));
-        }
-
         await db.SaveChangesAsync(ct);
         if (given is not null)
         {
@@ -891,26 +875,6 @@ public sealed class MarService(
     /// </summary>
     private static MedicationSafetyResult AdHocSafety(MedicationSafetyResult safety) =>
         new([.. safety.Alerts.Where(a => a.Kind != "Route")]);
-
-    /// <summary>A medicine typed in on the MAR over a blocking safety alert, audited at Critical as a ward order's override is.</summary>
-    private static AuditEntry AdHocOverrideAudit(MedicationAdministration entry, MedicationSafetyResult safety, string reason)
-    {
-        var summary = $"Extra dose of {entry.DrugName} {entry.Dose} with no order: {reason}";
-        return new(AuditCategories.Clinical, "medication.safety_override", summary.Length <= 1000 ? summary : summary[..999] + "…")
-        {
-            PatientId = entry.PatientId,
-            EntityType = nameof(MedicationAdministration),
-            EntityId = entry.Id.ToString(),
-            Severity = AuditSeverity.Critical,
-            Details = new
-            {
-                entry.AdmissionId,
-                OverrideReason = reason,
-                Overridden = safety.Alerts.Where(a => a.IsBlocking).ToList(),
-                Alerts = safety.Alerts,
-            },
-        };
-    }
 
     /// <summary>
     /// The second nurse who witnessed the dose, from their confirmation at this screen; none when none was sent. The

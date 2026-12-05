@@ -147,8 +147,7 @@ public sealed record AddAdHocDoseRequest(
     string? Reason,
     string? BatchNumber,
     Guid? WitnessConfirmationId,
-    string? Notes,
-    string? OverrideReason = null);
+    string? Notes);
 
 /// <summary>
 /// A dose as given, held, refused or missed. <paramref name="WitnessConfirmationId"/>: for a dose that is witnessed, a second
