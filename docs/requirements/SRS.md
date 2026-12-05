@@ -4,11 +4,31 @@
 |---|---|
 | Product | HyFib HealthCare360 (HC360) — Hospital Information & Management System |
 | Customer | Nana Hospitals |
-| Document revision | **2.3 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
+| Document revision | **2.4 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
 | Status | Baseline for implementation |
 | Owner | HyFib Product Engineering |
 
 ---
+
+## Revision 2.4 (5 December 2026) — a medicine is checked on every path to the patient
+
+HyFib decided on 5 December 2026 how three medication defects that the end-to-end test and the code review of 4 December
+found are closed (docs/reviews/FUNCTIONAL-E2E-2026-12-04.md, docs/reviews/CODE-REVIEW-2026-12-04.md):
+
+* **No dose is charted before its slot's grace period (PH-03; medication-safety-6).** A dose of a slot on the medication
+  chart, of any medicine, is recorded as given no earlier than the ward's grace period before its slot
+  (`inpatient.marGraceMinutes`: 30 minutes, or 5 to 240 as the hospital sets it); earlier is refused. An extra dose, and
+  a dose written up from paper after a downtime, are not bounded this way. Until then only a restricted antibiotic was
+  bounded, so an 8 pm dose of anything else could be charted as given at 7:50 am.
+* **A medicine with no prescription is checked as a prescription is (ERX-02, PH-03; medication-safety-4).** A dose the
+  ward gives with no order, and a ward indent or direct issue with no prescription, pass the allergy and interaction
+  checks of ERX-02. When one blocks, the dose or the issue is refused, and the doctor writes an order over the alert,
+  where the reason is asked for and audited. Until then these paths had no check, and amoxicillin was charted and issued
+  for a patient with a recorded penicillin anaphylaxis.
+* **An extra dose keeps to its order's interval (PH-03; medication-safety-3).** An extra dose of an order whose
+  frequency names an interval the ward round does not schedule (weekly, alternate days, every 72 hours) is refused
+  within that interval, as the limits of a medicine given only when required already refuse; the doctor changes the
+  order instead. Until then weekly methotrexate could be charted every day.
 
 ## Revision 2.3 (5 December 2026) — receipts for online payments, and batches in expiry order
 
@@ -296,7 +316,7 @@ Priority uses MoSCoW. "Must" items make up the release-1 scope.
 |---|---|---|
 | PH-01 | The OP pharmacy queue receives e-prescriptions; the pharmacist dispenses with batch/expiry selection (FEFO, which the server checks for every batch the screen names; a later batch needs the pharmacist's reason, audited), substitution (with doctor consent) and counselling notes. | Must |
 | PH-02 | OP counter sales (with or without prescription as the schedule allows), GST invoice, returns; batches in expiry order as in PH-01. | Must |
-| PH-03 | IP pharmacy: ward indents, patient-wise issue to the IP account (batches in expiry order as in PH-01), returns from wards, and a medication administration record (MAR) feed. | Must |
+| PH-03 | IP pharmacy: ward indents, patient-wise issue to the IP account (batches in expiry order as in PH-01; an indent or issue with no prescription checked as in ERX-02), returns from wards, and a medication administration record (MAR) feed (no dose charted before its slot's grace period; a dose with no order checked as in ERX-02; an extra dose kept to its order's interval). | Must |
 | PH-04 | Stock per pharmacy store, reorder levels, near-expiry and expired stock reports, stock transfer. | Must |
 | PH-05 | Prescription refills for chronic patients, with reminders. | Should |
 | PH-06 | Schedule H/H1/X registers, narcotics balance tracking. | Must |
