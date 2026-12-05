@@ -12,6 +12,9 @@ _Added on 5 December 2026:_ the hospital answered both questions under "Next ste
 runs after them are in "5 December 2026: the two decisions, built and proved", at the end. Each statement here that
 the section supersedes is marked where it stands.
 
+_Added later on 5 December 2026:_ the five new defects (N1, N2, N4, N5 and N7) and the code review's defects that these
+journeys reproduce are fixed. [FIXES-2026-12-05.md](FIXES-2026-12-05.md) says how.
+
 Claude only: 5 agents each wrote and ran one journey. The session read every spec and every failure, and rewrote the
 tests that were weak or that drove the step under test through the API. 3 more agents, independent of them, then tried
 to refute every failure: one reproduced the new defects on an instance of its own, one looked for flaws in the tests,
