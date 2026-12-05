@@ -9,7 +9,8 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 /// every facility (the patient takes them all: signed prescriptions, and what the ward gives that no prescription carries,
 /// <see cref="IWardMedicines"/>), and the configurable interaction and dose tables. A prescription is also checked for its
 /// prescriber: one whose medical council registration has lapsed today, as HR records it (<see cref="IRegistrationStanding"/>),
-/// gets a blocking alert (<see cref="PrescriberRegistrationCheck"/>).
+/// gets a blocking alert (<see cref="PrescriberRegistrationCheck"/>). A dose per kilogram is worked out from the patient's last
+/// recorded weight (<see cref="LastWeightAsync"/>).
 /// </summary>
 public sealed class PrescriptionSafetyService(
     HospitalDbContext db, TimeProvider time, IEnumerable<IWardMedicines> wardMedicines, IRegistrationStanding registrations)
@@ -67,7 +68,22 @@ public sealed class PrescriptionSafetyService(
             .Select(l => new SafetyDoseLimit(l.GenericName, l.MaxDailyDoseMg, l.Route))
             .ToListAsync(ct);
         var current = await CurrentMedicationsAsync(patientId, excludePrescriptionIds, ct);
-        return new SafetyCheckInput(items, current, allergies, interactions, limits);
+        return new SafetyCheckInput(items, current, allergies, interactions, limits, await LastWeightAsync(patientId, ct));
+    }
+
+    /// <summary>
+    /// The weight last recorded with the patient's vitals, at any facility, and its day (India's date); null when none is.
+    /// A reading marked entered in error is not the patient's weight. A dose per kilogram is worked out from it.
+    /// </summary>
+    public async Task<PatientWeight?> LastWeightAsync(Guid patientId, CancellationToken ct)
+    {
+        var last = await db.Set<VitalSigns>().AsNoTracking()
+            .Where(v => v.PatientId == patientId && v.WeightKg > 0 && !v.IsEnteredInError)
+            // Two readings taken at the same time: the one entered later.
+            .OrderByDescending(v => v.RecordedAt).ThenByDescending(v => v.CreatedAt)
+            .Select(v => new { Kg = v.WeightKg!.Value, v.RecordedAt })
+            .FirstOrDefaultAsync(ct);
+        return last is null ? null : new PatientWeight(last.Kg, ClinicalClock.LocalDate(last.RecordedAt));
     }
 
     /// <summary>The hospital's active drug-interaction table, as the checks read it.</summary>

@@ -139,6 +139,67 @@ public sealed class DoseReadingTests
     }
 
     /// <summary>
+    /// A dose per kilogram is read as its number of mg per kg, in each way it is written, for the check to multiply by the
+    /// patient's weight (<see cref="DoseCalculator.ParseDosePerKg"/>).
+    /// </summary>
+    [Theory]
+    [InlineData("{0} mg/kg", "1")]
+    [InlineData("{0}mg/kg", "1")]
+    [InlineData("{0} mg / kg", "1")]
+    [InlineData("{0} mg per kg", "1")]
+    [InlineData("{0} MG/KG", "1")]
+    [InlineData("{0:#,0} mg/kg", "1")]
+    [InlineData("{0} mg/kg/dose", "1")]
+    [InlineData("{0} mg/kg per dose", "1")]
+    [InlineData("{0} mg/kg bd", "1")]
+    [InlineData("{0} mcg/kg", "0.001")]
+    [InlineData("{0} \u00b5g/kg", "0.001")]
+    [InlineData("{0} g/kg", "1000")]
+    public void Every_whole_number_to_5000_per_kilogram_is_read_in_mg_per_kg(string format, string mgPerUnit)
+    {
+        var misread = new List<string>();
+        for (var n = 1; n <= Most; n++)
+        {
+            var text = string.Format(Invariant, format, n);
+            var expected = new DoseAmount(n * decimal.Parse(mgPerUnit, Invariant), AmountUnit.Mg);
+            var read = DoseCalculator.ParseDosePerKg(text);
+            if (read != expected)
+            {
+                misread.Add($"'{text}' read as {Describe(read)}, not {Describe(expected)}");
+            }
+        }
+
+        misread.ShouldBeEmpty($"{misread.Count} of {Most} misread, first: {string.Join("; ", misread.Take(5))}");
+    }
+
+    /// <summary>
+    /// A daily total or a rate per kilogram is not a dose ("15 mg/kg/day" is given in parts the text does not say), and a
+    /// dose by anything but a mass per kilogram is not one per kilogram: neither is read as a dose per kilogram.
+    /// </summary>
+    [Theory]
+    [InlineData("{0} mg/kg/day")]
+    [InlineData("{0} mg/kg per day")]
+    [InlineData("{0} mg/kg/24 h")]
+    [InlineData("{0} mg/kg/hr")]
+    [InlineData("{0} mcg/kg/min")]
+    [InlineData("{0} mg/kg x 2")]
+    [InlineData("{0} mg/kg/doses")]
+    [InlineData("{0} mg")]
+    [InlineData("{0} tab")]
+    [InlineData("{0} ml/kg")]
+    [InlineData("{0} units/kg")]
+    [InlineData("{0} mg/m2")]
+    public void A_dose_that_is_not_one_per_kilogram_is_not_read_as_one(string format)
+    {
+        var read = Enumerable.Range(1, Most)
+            .Select(n => string.Format(Invariant, format, n))
+            .Where(text => DoseCalculator.ParseDosePerKg(text) is not null)
+            .ToList();
+
+        read.ShouldBeEmpty($"{read.Count} read per kilogram, first: {string.Join("; ", read.Take(5))}");
+    }
+
+    /// <summary>
     /// Text after the dose that changes its amount: another number, a fraction, a sum, a product or a rate; and a number in
     /// digits other than 0 to 9, which the reader cannot read.
     /// </summary>

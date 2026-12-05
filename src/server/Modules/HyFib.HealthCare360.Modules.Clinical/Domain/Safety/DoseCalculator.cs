@@ -46,6 +46,13 @@ public static partial class DoseCalculator
         @"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3}|[0-9]{1,3}(?:[ \u00a0\u202f][0-9]{3})+|[0-9]+)(?:\.[0-9]+)?";
 
     /// <summary>
+    /// A dose of a mass per kilogram of body weight ("15 mg/kg", "15 mg per kg", "100 mcg/kg", "15 mg/kg/dose"), and the rest
+    /// of the text.
+    /// </summary>
+    [GeneratedRegex(@"^(?<num>" + Number + @")\s*(?<unit>mg|mcg|µg|μg|gm|g)\s*(?:/|per\b)\s*kg\b(?:\s*(?:/|per\b)\s*dose\b)?(?<rest>.*)$", RegexOptions.Singleline)]
+    private static partial Regex DosePerKgPattern();
+
+    /// <summary>
     /// What may not follow a dose's number, because it changes the amount the number says: another number ("1 1/2 tab",
     /// "1-2 tab", "500 mg x 2", the "500" of "15,00 mg"), a rate or a dose by weight ("mg/kg", "mg per kg", "mg/day"), a
     /// sum or a product, or a fraction or multiple in words ("1 and a half", "1 lakh IU"). Words that leave the amount as
@@ -107,6 +114,29 @@ public static partial class DoseCalculator
                 or "supp" or "suppository" or "suppositories" or "lozenge" or "lozenges" or "no" or "nos" => new DoseAmount(value, AmountUnit.Count),
             _ => new DoseAmount(value, AmountUnit.Other),
         };
+    }
+
+    /// <summary>
+    /// A dose per kilogram of body weight, in mg per kg ("15 mg/kg" and "15 mg/kg/dose" → 15, "100 mcg/kg" → 0.1), which
+    /// <see cref="ParseDose"/> does not read: the caller works it out from the patient's weight. Null for any other dose,
+    /// and when the text goes on to change the amount (<see cref="ChangesTheAmount"/>): "15 mg/kg/day" is a daily total,
+    /// not a dose, and "15 mg/kg/hr" a rate.
+    /// </summary>
+    public static DoseAmount? ParseDosePerKg(string? dose)
+    {
+        if (string.IsNullOrWhiteSpace(dose))
+        {
+            return null;
+        }
+
+        var match = DosePerKgPattern().Match(dose.Trim().ToLowerInvariant());
+        if (!match.Success || ChangesTheAmount().IsMatch(match.Groups["rest"].Value))
+        {
+            return null;
+        }
+
+        var value = decimal.Parse(WithoutGroupSeparators(match.Groups["num"].Value), Invariant);
+        return new DoseAmount(ToMg(value, match.Groups["unit"].Value), AmountUnit.Mg);
     }
 
     /// <summary>

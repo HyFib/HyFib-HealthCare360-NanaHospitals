@@ -13,7 +13,7 @@ public static class PrescriptionSafetyChecker
         alerts.AddRange(AllergyCheck.Run(input.Items, input.Allergies));
         alerts.AddRange(InteractionCheck.Run(input.Items, input.CurrentMedications, input.Interactions));
         alerts.AddRange(DuplicateTherapyCheck.Run(input.Items, input.CurrentMedications));
-        alerts.AddRange(DoseCheck.Run(input.Items, input.CurrentMedications, input.DoseLimits));
+        alerts.AddRange(DoseCheck.Run(input.Items, input.CurrentMedications, input.DoseLimits, input.Weight));
         alerts.AddRange(RouteCheck.Run(input.Items));
         // The line's own schedule, as the prescription shows it (H1 unless the drug master says X): most H1 medicines are
         // antibiotics (ceftriaxone, meropenem, anti-TB drugs), not narcotics or psychotropics.
