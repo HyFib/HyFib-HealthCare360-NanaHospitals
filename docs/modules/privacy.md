@@ -139,11 +139,14 @@ The summary is built from `PersonalDataCatalogue`:
 - Supporting tables are listed but not counted.
 - A counted table must have an index on its patient column.
 - Records deleted in the application are not counted; all facilities are.
-- After a merge of duplicate records, every module moves the duplicate's records to the record kept, except Diagnostics,
-  which keeps lab orders, samples, results, reports, scans, Form F, heart tests and call logs under the UHID they were
-  issued with ([diagnostics.md](diagnostics.md), *Merged patient records*). Those tables are marked `KeptAsIssued`, and
-  *Tests and reports* counts them for the patient and for every record merged into it (`MergedRecords`, Patients): a
-  duplicate of a duplicate too, at most 10 merges back. Only the records whoever reads the summary may see are counted:
+- After a merge of duplicate records, each module's merge map says which of the duplicate's records move to the record
+  kept and which stay on the duplicate. Diagnostics keeps lab orders, samples, results, reports, scans, Form F, heart tests
+  and call logs under the UHID they were issued with ([diagnostics.md](diagnostics.md), *Merged patient records*); other
+  modules keep a record of what happened to that UHID as it happened: the audit trail, emergency (break-the-glass) access,
+  the messages sent and the WhatsApp opt-ins, the paper UHID, portal links and the portal account, ABDM links and
+  transfers, AI use and breach notices. Every counted table a merge keeps is marked `KeptAsIssued`
+  (`PatientMergeCoverageTests` fails for one that is not), and the summary counts it for the patient and for every record
+  merged into it (`MergedRecords`, Patients): a duplicate of a duplicate too, at most 10 merges back. Only the records whoever reads the summary may see are counted:
   staff, the duplicates whose clinical record they may open (a restricted or sensitive-category duplicate is left out for
   a user who may not open it); the portal, those it shows with the patient (a duplicate in a protected category only on
   the patient's own number, while no other patient has it). The snapshot kept with a completed access request counts them
