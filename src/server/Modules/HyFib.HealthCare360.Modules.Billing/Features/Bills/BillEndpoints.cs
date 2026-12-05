@@ -182,7 +182,7 @@ internal static class BillEndpoints
         IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
     {
         var (detail, problem) = await OpenAsync(id, number => $"Printed bill {number}", db, guard, audit, time, einvoices, ct);
-        return problem ?? (await BillDocument.PrintAsync(detail!, choice, printer, assets, ct)).ToHttpResult(document => TypedResults.Ok(document.ToDto()));
+        return problem ?? (await BillDocument.PrintAsync(detail!, choice, printer, db, assets, ct)).ToHttpResult(document => TypedResults.Ok(document.ToDto()));
     }
 
     private static async Task<IResult> Pdf(
@@ -195,7 +195,7 @@ internal static class BillEndpoints
             return problem;
         }
 
-        var printed = await BillDocument.PrintAsync(detail!, choice, printer, assets, ct);
+        var printed = await BillDocument.PrintAsync(detail!, choice, printer, db, assets, ct);
         return printed.IsFailure ? printed.Error!.ToProblem() : await printed.Value.ToPdfAsync(renderer, ct);
     }
 

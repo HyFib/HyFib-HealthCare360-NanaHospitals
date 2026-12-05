@@ -444,6 +444,97 @@ public sealed class BillDocumentTests
         CreditNoteDocument.Build(bill, waiting, recipient, Letterhead).ToHtml().ShouldNotContain("class=\"einvoice-due");
     }
 
+    [Fact]
+    public void A_tax_invoice_names_its_recipient_the_place_of_supply_and_that_no_tax_is_payable_on_reverse_charge()
+    {
+        // To the patient: the state recorded as the place of supply; the patient is named above.
+        var toPatient = Render(Taxed());
+        toPatient.ShouldContain("<div class=\"box grid recipient\">");
+        toPatient.ShouldContain("<div>State: Tamil Nadu (33)</div>", Case.Sensitive);
+        toPatient.ShouldContain("<div>Place of supply: Tamil Nadu (33)</div>", Case.Sensitive);
+        toPatient.ShouldContain("<div>Tax payable on reverse charge: No</div>", Case.Sensitive);
+        toPatient.ShouldNotContain("Billed to");
+
+        // To a payer registered for GST: its name, GSTIN and address, and the state of its GSTIN.
+        var payer = new BillRecipient("Malabar Traders Ltd", "27AAACH7409R1ZB", "4/12 FC Road, Pune 411004");
+        var bill = Taxed() with { PayerType = PayerType.Corporate, PayerName = "Malabar Traders Ltd", PlaceOfSupply = "27" };
+        var toPayer = BillDocument.Build(bill, Letterhead, recipient: payer).ToHtml();
+        toPayer.ShouldContain("<div>Billed to: <b>Malabar Traders Ltd</b></div>", Case.Sensitive);
+        toPayer.ShouldContain("<div>GSTIN: <b>27AAACH7409R1ZB</b></div>", Case.Sensitive);
+        toPayer.ShouldContain("<div>4/12 FC Road, Pune 411004</div>", Case.Sensitive);
+        toPayer.ShouldContain("<div>State: Maharashtra (27)</div>", Case.Sensitive);
+        toPayer.ShouldContain("<div>Place of supply: Maharashtra (27)</div>", Case.Sensitive);
+
+        // A bill of supply names a registered recipient but carries no place of supply; to the patient, nothing more.
+        var exemptToPayer = BillDocument.Build(Bill() with { PayerType = PayerType.Corporate }, Letterhead, recipient: payer).ToHtml();
+        exemptToPayer.ShouldContain("<div>Billed to: <b>Malabar Traders Ltd</b></div>", Case.Sensitive);
+        exemptToPayer.ShouldNotContain("reverse charge");
+        exemptToPayer.ShouldNotContain("Place of supply");
+        Render(Bill()).ShouldNotContain("class=\"box grid recipient\"");
+
+        // An estimate is no invoice.
+        Render(Taxed() with { Status = BillStatus.Draft, BillNumber = null }).ShouldNotContain("class=\"box grid recipient\"");
+
+        var hindi = BillDocument.Build(Taxed(), Letterhead, DocumentText.Hindi).ToHtml();
+        hindi.ShouldContain("<div>रिवर्स चार्ज पर देय कर: नहीं</div>", Case.Sensitive);
+        hindi.ShouldContain("<div>आपूर्ति का स्थान: Tamil Nadu (33)</div>", Case.Sensitive);
+    }
+
+    [Fact]
+    public void Taxed_and_exempt_lines_to_a_recipient_not_registered_for_gst_make_an_invoice_cum_bill_of_supply()
+    {
+        var taxed = Taxed();
+        var mixed = taxed with { Lines = [taxed.Lines[0], Line()] };
+        var payer = new BillRecipient("Malabar Traders Ltd", "27AAACH7409R1ZB", null);
+
+        BillDocument.Title(mixed).ShouldBe("Invoice-cum-bill of supply");
+        BillDocument.Title(mixed with { Type = BillType.InPatient, IsFinalBill = true }).ShouldBe("Invoice-cum-bill of supply · IP final bill");
+        BillDocument.Title(mixed, DocumentText.Hindi).ShouldBe("बीजक-सह-आपूर्ति बिल (Invoice-cum-bill of supply)");
+        BillDocument.Title(mixed, recipient: payer).ShouldBe("Tax invoice", "a registered recipient gets a tax invoice and the exempt lines on it");
+        BillDocument.Title(taxed).ShouldBe("Tax invoice", "every line taxed");
+        BillDocument.Title(Bill()).ShouldBe("Bill of supply", "every line exempt");
+
+        var html = Render(mixed);
+        html.ShouldContain("<div class=\"h-title\">Invoice-cum-bill of supply</div>", Case.Sensitive);
+        html.ShouldContain("This is a computer-generated invoice-cum-bill of supply.", Case.Sensitive);
+        html.ShouldContain("<h3>GST summary</h3>", Case.Sensitive);
+    }
+
+    [Fact]
+    public void A_template_leaves_out_the_optional_sections_it_hides_but_never_what_the_law_asks_of_an_invoice()
+    {
+        var bill = Taxed() with { Notes = "Collect the reports on Monday", Package = null };
+        var full = Render(bill);
+        full.ShouldContain("<h3>Payments received</h3>", Case.Sensitive);
+        full.ShouldContain("Payable by patient: Rupees", Case.Sensitive);
+        full.ShouldContain("<div>Tariff: General</div>", Case.Sensitive);
+        full.ShouldContain("Collect the reports on Monday", Case.Sensitive);
+        full.ShouldContain("<div class=\"sign\">", Case.Sensitive);
+
+        // Every section hidden, the statutory ones too: a template saved through the API cannot hide those, and the bill
+        // prints them whatever a template says.
+        var everything = new[]
+        {
+            PrintTemplateCatalog.SectionPayments, PrintTemplateCatalog.SectionAmountInWords, PrintTemplateCatalog.SectionTariff,
+            PrintTemplateCatalog.SectionNotes, PrintTemplateCatalog.SectionSignatureLines, PrintTemplateCatalog.SectionTaxIds,
+            PrintTemplateCatalog.SectionRecipient, PrintTemplateCatalog.SectionHsnSac, PrintTemplateCatalog.SectionTaxBreakup,
+            PrintTemplateCatalog.SectionDeviceDetails,
+        };
+        var letterhead = Letterhead with { Template = PrintTemplate.Default with { HiddenSections = everything } };
+        var html = BillDocument.Build(bill, letterhead).ToHtml();
+
+        html.ShouldNotContain("<h3>Payments received</h3>", Case.Sensitive);
+        html.ShouldNotContain("Payable by patient: Rupees", Case.Sensitive);
+        html.ShouldNotContain("<div>Tariff: General</div>", Case.Sensitive);
+        html.ShouldNotContain("Collect the reports on Monday", Case.Sensitive);
+        html.ShouldNotContain("<div class=\"sign\">", Case.Sensitive);
+        html.ShouldContain("GSTIN 27AAACN1234F1Z5 · PAN AAACN1234F", Case.Sensitive);
+        html.ShouldContain("<div>Place of supply: Tamil Nadu (33)</div>", Case.Sensitive);
+        html.ShouldContain("<th>SAC</th>", Case.Sensitive);
+        html.ShouldContain("<h3>GST summary</h3>", Case.Sensitive);
+        html.ShouldContain("This is a computer-generated tax invoice.", Case.Sensitive);
+    }
+
     private static EInvoiceStamp Stamp() =>
         new(new string('b', 64), "112610087654321", Created.AddMinutes(10), "eyJ.e30.c2ln", "data:image/svg+xml;base64,PHN2Zy8+");
 
