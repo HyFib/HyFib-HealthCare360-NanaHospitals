@@ -190,7 +190,12 @@ test('PP-01, SEC-06: an unknown mobile is answered as a known one is, creates no
     expect(knownAsked.status).toBe(200);
     expect(Object.keys(asked.body).sort()).toEqual(Object.keys(knownAsked.body).sort());
     expect(asked.body.maskedPhone.replace(/\d/g, 'd')).toBe(knownAsked.body.maskedPhone.replace(/\d/g, 'd'));
-    expect(new Date(asked.body.expiresAt) - new Date(started) < 5 * 60_000 + 5_000).toBe(true);
+    // The code lasts five minutes from when the server made it, for a number it does not know as for one it does. It is
+    // timed from the challenge the server recorded: timed from before the page loaded, a slow browser ate the margin.
+    const lifetime = (a) => new Date(a.body.expiresAt).getTime() - new Date(a.challenge.created_at).getTime();
+    expect(Math.abs(lifetime(asked) - 5 * 60_000), 'the code lasts five minutes').toBeLessThan(1_000);
+    expect(Math.abs(lifetime(knownAsked) - 5 * 60_000)).toBeLessThan(1_000);
+    expect(new Date(asked.challenge.created_at).getTime()).toBeGreaterThanOrEqual(new Date(started).getTime());
     await expect(page.getByRole('heading', { name: 'Enter the code' })).toBeVisible();
     await expect(other.getByRole('heading', { name: 'Enter the code' })).toBeVisible();
     await expect(page.getByText('not registered')).toHaveCount(0);
