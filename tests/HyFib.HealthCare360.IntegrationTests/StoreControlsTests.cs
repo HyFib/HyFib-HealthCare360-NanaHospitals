@@ -299,7 +299,7 @@ public sealed class StoreControlsTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task Authz_privacy_01_the_recall_trace_shows_a_restricted_patient_by_initials_and_with_a_masked_phone()
+    public async Task Authz_privacy_01_the_recall_trace_shows_a_restricted_patient_as_restricted_and_with_a_masked_phone()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var store = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
@@ -316,7 +316,8 @@ public sealed class StoreControlsTests(HospitalServer server)
         var trace = await pharmacist.GetAsync<RecallTrace>($"/api/v1/pharmacy/recalls/trace?itemId={item}&batchNumber={batchNumber}");
 
         var row = trace.Patients.Single(p => p.PatientId == vip.Id);
-        row.PatientName.ShouldBe(PatientNames.Restricted(vip.FullName));
+        // Named as the fix of authz-privacy-01 names a restricted record in the trace, as the work lists do (7d8cef96).
+        row.PatientName.ShouldBe("Restricted patient");
         (row.Phone ?? "").ShouldNotMatch(@"\d{8,}", "a reader without patients.contact.read sees the number masked");
     }
 

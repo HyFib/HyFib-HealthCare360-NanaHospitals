@@ -227,7 +227,8 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
 
         alert.ShouldNotBeNull("The pathologist was not alerted at all.");
         alert.Body!.ShouldNotContain(name);
-        alert.Body!.ShouldNotContain(vip.Uhid);
+        // Named as the fix of diagnostics-02 names a restricted record to those who may not open it: by UHID alone (2df12b4e).
+        alert.Body!.ShouldStartWith($"Restricted patient ({vip.Uhid})");
         alert.Body!.ShouldNotContain("7.2");
     }
 
