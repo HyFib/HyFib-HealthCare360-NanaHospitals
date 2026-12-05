@@ -49,7 +49,39 @@ of their own, traced in TRACEABILITY.md under *Revision 2.3*.
 
 <!-- stream F: RPT- requirements go in this subsection only -->
 
-(Requirements RPT-01 onwards are added with the work.)
+| ID | Requirement | Priority |
+|---|---|---|
+| RPT-01 | The pharmacist, the front office and the hospital administrator shall be able to open and download (Excel, CSV and PDF) every pharmacy, front-office and MIS report in the system, through the permission `analytics.pharmacy.read`; the accountant keeps the non-patient ones through `analytics.finance.read`; no other role may. | Must |
+| RPT-02 | A report that lists patients (the Schedule H register and patient-wise sales) shall need its own permission (`analytics.pharmacy.patients.read`), name a restricted or VIP patient by initials and withhold the address, be audited for the report and for each patient it lists, and never be scheduled. | Must |
+| RPT-03 | A Purchase report shall list each posted supplier invoice in the period with supplier, GSTIN, gross, discount, taxable value, CGST, SGST, IGST, round off and total, by facility, store and supplier. | Must |
+| RPT-04 | A Purchase return report shall list each posted debit note in the period with the supplier invoice it is against, the reason, taxable value, CGST, SGST, IGST and total. | Must |
+| RPT-05 | A Consolidated Purchase List shall total what was bought item by item: quantity, free quantity, average rate, taxable value, GST and value, by item and manufacturer. | Must |
+| RPT-06 | Payments to suppliers shall be recorded (date, mode, reference, amount) against purchase invoices, the part not set against an invoice staying as an advance, and a Supplier Payment report shall list them with the invoices they settled. | Must |
+| RPT-07 | A Supplier Ledger report shall show, for each supplier, the balance brought forward, purchase invoices, purchase returns, payable adjustments and payments in date order with a running balance owed; purchases less returns shall equal the ledger's purchase movement. | Must |
+| RPT-08 | A Receipt report shall list every goods receipt in the period whatever its state, with purchase order, supplier invoice, lines, quantity received, quantity free, taxable value and total. | Must |
+| RPT-09 | A Detailed Purchase report shall list each goods receipt line with invoice, item, manufacturer, HSN, batch, expiry, quantity, free quantity, rate, MRP, discount, taxable value, CGST, SGST, IGST and total. | Must |
+| RPT-10 | A Sales report shall list each pharmacy invoice in the period (cancelled ones left out) with gross, discount, taxable value, CGST, SGST, IGST, round off, net, returned, collected and due; net less returned shall equal collected plus due. | Must |
+| RPT-11 | A Sales return report shall list each return with the invoice it is against, the reason, taxable value, tax, the refund, how much was set against what was due and how the rest was paid back. | Must |
+| RPT-12 | A Sales Collection report shall total what the pharmacy counters took by day or by cashier: cash, card, UPI, refunds, net collected and credit given. | Must |
+| RPT-13 | A Sales report product wise shall total sales by item and batch: quantity sold, returned and net, discount, taxable value, CGST, SGST, IGST and net value, by item and manufacturer. | Must |
+| RPT-14 | A Detailed Sales report shall list each invoice line with item, manufacturer, HSN, batch, expiry, quantity, MRP, discount, taxable value, tax, net value and what was returned. | Must |
+| RPT-15 | A Schedule H register report shall carry for every Schedule H supply the record Rule 65 of the Drugs and Cosmetics Rules 1945 asks for: date, patient name and address, prescriber name, registration number and address, prescription, drug, batch, expiry and quantity; the Pharmacy screen, its CSV and the report shall read one query. | Must |
+| RPT-16 | A Sales - Sales Return Patient Wise report shall total what each registered patient bought and gave back in the period, with counter customers as one row. | Must |
+| RPT-17 | Margin reports shall give the gross margin of what was sold day by day (the existing Pharmacy sales and margin report) and item by item and batch by batch, as net sales less the cost fixed when it was sold, so that a later change of a batch's rate does not move it. | Must |
+| RPT-18 | A Purchase Margin by Invoice report shall show for each supplier invoice what the goods cost against their MRP with the GST taken out, the expected margin and margin %. | Must |
+| RPT-19 | A Sales Tax report shall give the outward supplies (invoices less credit notes) by invoice, by GST rate and by HSN code with its unit, with taxable value, CGST, SGST and IGST. | Must |
+| RPT-20 | A Purchase Tax report shall give the inward supplies (supplier invoices less debit notes) by invoice, by GST rate and by HSN code with its unit. | Must |
+| RPT-21 | A GST report shall set the tax charged on sales against the tax paid on purchases by GST rate or by HSN code and give the net GST payable or to carry forward. | Must |
+| RPT-22 | An item shall carry its GST unit quantity code (UQC), defaulted from its base unit until set, which the HSN summaries and the GST return use instead of a blanket NOS. | Must |
+| RPT-23 | A pharmacy invoice line shall keep the unit cost of the goods sold when it was sold, for the margin reports. | Must |
+| RPT-24 | A supplier's opening balance (what was owed when the books began in HC360) shall be saved and shall open the supplier ledger. | Must |
+| RPT-25 | The report screens shall let the user choose a supplier, an item and a manufacturer, searched by name, as inputs of the pharmacy reports. | Must |
+| RPT-26 | The reports shall agree with each other and with the transactions: purchases less returns with the supplier ledger, sales less returns with collections plus what is due, the GST by invoice, rate and HSN with the invoice lines, and margin with net sales less cost. | Must |
+| RPT-27 | Every money figure of a report shall be rounded to the paisa, a totals row shall sum what is printed, and Excel, CSV and PDF shall carry the same figures as the screen. | Must |
+| RPT-28 | The Schedule H register's CSV on the Pharmacy screen shall carry the same Rule 65 columns as the report and withhold a restricted patient's address. | Must |
+| RPT-29 | A page of the module documentation shall map each of the 51 reports the hospital asked for to its report id, inputs, columns and data, marking those built in the second part (MIS, indent and stock). | Should |
+
+The MIS, indent and stock reports, numbered from the thirtieth requirement, follow with the second part of this enhancement.
 
 ### 2.3.G Task assignment and tracking across the journey
 

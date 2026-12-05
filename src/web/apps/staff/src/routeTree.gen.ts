@@ -180,6 +180,7 @@ import { Route as AppPrivacyRetentionRouteImport } from './routes/_app/privacy/r
 import { Route as AppPrivacySdfRouteImport } from './routes/_app/privacy/sdf'
 import { Route as AppPrivacySettingsRouteImport } from './routes/_app/privacy/settings'
 import { Route as AppPurchaseIndexRouteImport } from './routes/_app/purchase/index'
+import { Route as AppPurchasePaymentsRouteImport } from './routes/_app/purchase/payments'
 import { Route as AppPurchaseVendorsRouteImport } from './routes/_app/purchase/vendors'
 import { Route as AppQualityIndexRouteImport } from './routes/_app/quality/index'
 import { Route as AppQualityAuditsRouteImport } from './routes/_app/quality/audits'
@@ -1223,6 +1224,11 @@ const AppPrivacySettingsRoute = AppPrivacySettingsRouteImport.update({
 const AppPurchaseIndexRoute = AppPurchaseIndexRouteImport.update({
   id: '/purchase/',
   path: '/purchase/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPurchasePaymentsRoute = AppPurchasePaymentsRouteImport.update({
+  id: '/purchase/payments',
+  path: '/purchase/payments',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPurchaseVendorsRoute = AppPurchaseVendorsRouteImport.update({
@@ -2324,6 +2330,7 @@ export interface FileRoutesByFullPath {
   '/privacy/retention': typeof AppPrivacyRetentionRoute
   '/privacy/sdf': typeof AppPrivacySdfRoute
   '/privacy/settings': typeof AppPrivacySettingsRoute
+  '/purchase/payments': typeof AppPurchasePaymentsRoute
   '/purchase/vendors': typeof AppPurchaseVendorsRoute
   '/quality/audits': typeof AppQualityAuditsRoute
   '/quality/downtime': typeof AppQualityDowntimeRoute
@@ -2676,6 +2683,7 @@ export interface FileRoutesByTo {
   '/privacy/retention': typeof AppPrivacyRetentionRoute
   '/privacy/sdf': typeof AppPrivacySdfRoute
   '/privacy/settings': typeof AppPrivacySettingsRoute
+  '/purchase/payments': typeof AppPurchasePaymentsRoute
   '/purchase/vendors': typeof AppPurchaseVendorsRoute
   '/quality/audits': typeof AppQualityAuditsRoute
   '/quality/downtime': typeof AppQualityDowntimeRoute
@@ -3030,6 +3038,7 @@ export interface FileRoutesById {
   '/_app/privacy/retention': typeof AppPrivacyRetentionRoute
   '/_app/privacy/sdf': typeof AppPrivacySdfRoute
   '/_app/privacy/settings': typeof AppPrivacySettingsRoute
+  '/_app/purchase/payments': typeof AppPurchasePaymentsRoute
   '/_app/purchase/vendors': typeof AppPurchaseVendorsRoute
   '/_app/quality/audits': typeof AppQualityAuditsRoute
   '/_app/quality/downtime': typeof AppQualityDowntimeRoute
@@ -3384,6 +3393,7 @@ export interface FileRouteTypes {
     | '/privacy/retention'
     | '/privacy/sdf'
     | '/privacy/settings'
+    | '/purchase/payments'
     | '/purchase/vendors'
     | '/quality/audits'
     | '/quality/downtime'
@@ -3736,6 +3746,7 @@ export interface FileRouteTypes {
     | '/privacy/retention'
     | '/privacy/sdf'
     | '/privacy/settings'
+    | '/purchase/payments'
     | '/purchase/vendors'
     | '/quality/audits'
     | '/quality/downtime'
@@ -4089,6 +4100,7 @@ export interface FileRouteTypes {
     | '/_app/privacy/retention'
     | '/_app/privacy/sdf'
     | '/_app/privacy/settings'
+    | '/_app/purchase/payments'
     | '/_app/purchase/vendors'
     | '/_app/quality/audits'
     | '/_app/quality/downtime'
@@ -5513,6 +5525,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPurchaseIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/purchase/payments': {
+      id: '/_app/purchase/payments'
+      path: '/purchase/payments'
+      fullPath: '/purchase/payments'
+      preLoaderRoute: typeof AppPurchasePaymentsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/purchase/vendors': {
       id: '/_app/purchase/vendors'
       path: '/purchase/vendors'
@@ -6908,6 +6927,7 @@ interface AppRouteChildren {
   AppPrivacyRetentionRoute: typeof AppPrivacyRetentionRoute
   AppPrivacySdfRoute: typeof AppPrivacySdfRoute
   AppPrivacySettingsRoute: typeof AppPrivacySettingsRoute
+  AppPurchasePaymentsRoute: typeof AppPurchasePaymentsRoute
   AppPurchaseVendorsRoute: typeof AppPurchaseVendorsRoute
   AppQualityAuditsRoute: typeof AppQualityAuditsRoute
   AppQualityDowntimeRoute: typeof AppQualityDowntimeRoute
@@ -7259,6 +7279,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPrivacyRetentionRoute: AppPrivacyRetentionRoute,
   AppPrivacySdfRoute: AppPrivacySdfRoute,
   AppPrivacySettingsRoute: AppPrivacySettingsRoute,
+  AppPurchasePaymentsRoute: AppPurchasePaymentsRoute,
   AppPurchaseVendorsRoute: AppPurchaseVendorsRoute,
   AppQualityAuditsRoute: AppQualityAuditsRoute,
   AppQualityDowntimeRoute: AppQualityDowntimeRoute,

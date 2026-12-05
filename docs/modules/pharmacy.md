@@ -414,8 +414,8 @@ the indent's words as given.
 |---|---|---|---|
 | GET | `/registers/controlled?page&storeId&itemId&schedule&from&to` | `pharmacy.registers` | → paged `ControlledRegisterRow` (Schedule H1/X and NDPS; per item and store in posting order: movement, quantity in/out, running balance, batch/expiry, patient name/UHID/address, prescriber and registration number, prescription and document number, recorded by, remarks); each page read is audited (`pharmacy.register.viewed`), and a restricted patient the reader may not open is named by the initials without the address |
 | GET | `/registers/controlled/export?…` | `pharmacy.registers` | → CSV (UTF-8 BOM, IST times, formula-injection-safe cells), every name and address in full (the register the inspector is given); the export is audited |
-| GET | `/registers/schedule-h?page&storeId&from&to` | `pharmacy.registers` | → paged `ScheduleHRegisterRow` (Schedule H supplies from sales and IP issues, with patient, prescriber and prescription; H1 lines are in the controlled register); each page read audited, a restricted patient by the initials as above |
-| GET | `/registers/schedule-h/export?…` | `pharmacy.registers` | → CSV, audited |
+| GET | `/registers/schedule-h?page&storeId&from&to` | `pharmacy.registers` | → paged `ScheduleHRegisterRow` (Schedule H supplies from sales and IP issues, with patient and address, prescriber with registration number and address, prescription number and date, drug, batch, expiry and quantity, as Rule 65 of the Drugs and Cosmetics Rules 1945 asks; H1 lines are in the controlled register); each page read audited, a restricted patient by the initials and without the address as above. The Analytics report `schedule-h-register` reads the same query (`ScheduleHRegisterQuery`), see [pharmacy-reports.md](pharmacy-reports.md) |
+| GET | `/registers/schedule-h/export?…` | `pharmacy.registers` | → CSV with the same columns, audited |
 
 The controlled-drug register holds exactly one line per stock-ledger movement (unique `ledger_entry_id`). Pharmacy
 documents write their own lines with the patient and prescriber. A line is dated as its stock moved: at its stock-ledger

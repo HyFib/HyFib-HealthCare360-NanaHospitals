@@ -154,3 +154,6 @@ public sealed class ExportReportRequestValidator : AbstractValidator<ExportRepor
         RuleFor(x => x.Parameters).Must(p => p is null || p.Count <= 30).WithMessage("Too many report inputs.");
     }
 }
+
+/// <summary>A look-up choice whose value is text (a manufacturer's name) rather than an id.</summary>
+public sealed record TextLookupItem(string Id, string Code, string Name);

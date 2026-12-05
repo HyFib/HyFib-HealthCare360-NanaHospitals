@@ -54,6 +54,7 @@ internal static class PharmacyLookups
             ExpiryDate = moved.ExpiryDate,
             Quantity = moved.Quantity,
             UnitMrp = moved.Mrp,
+            UnitCost = moved.UnitCost,
 
             // GST in force on the day of sale (the item master), not the rate on the purchase invoice.
             GstRate = item.GstRate,

@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 294,
-    "guardedEndpoints": 1800,
+    "permissions": 297,
+    "guardedEndpoints": 1807,
     "approvalKinds": 94
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1800,
+      "endpoints": 1807,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -54,6 +54,8 @@
         "analytics.finance.read",
         "analytics.kpi_targets.manage",
         "analytics.mis.read",
+        "analytics.pharmacy.patients.read",
+        "analytics.pharmacy.read",
         "analytics.schedules.manage",
         "assets.maintenance",
         "assets.manage",
@@ -214,6 +216,7 @@
         "purchase.grn.approve",
         "purchase.grn.receive",
         "purchase.manage",
+        "purchase.payments.manage",
         "quality.audits.manage",
         "quality.capa.manage",
         "quality.downtime.manage",
@@ -242,7 +245,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1302,
+      "endpoints": 1309,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -435,7 +438,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 572,
+      "endpoints": 573,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -445,6 +448,8 @@
       "defaultPermissions": [
         "ai.assistant.use",
         "ambulance.dispatch",
+        "analytics.pharmacy.patients.read",
+        "analytics.pharmacy.read",
         "beds.manage",
         "billing.op.create",
         "billing.payments.collect",
@@ -486,7 +491,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 333,
+      "endpoints": 345,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -588,6 +593,8 @@
       "name": "Pharmacist",
       "description": "OP/IP pharmacy dispensing and pharmacy stock",
       "defaultPermissions": [
+        "analytics.pharmacy.patients.read",
+        "analytics.pharmacy.read",
         "billing.einvoice",
         "clinical.ams.read",
         "clinical.drug_safety.approve",
@@ -623,7 +630,7 @@
         "tasks.read",
         "visits.read"
       ],
-      "endpoints": 231,
+      "endpoints": 244,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -805,7 +812,7 @@
         "tasks.create",
         "tasks.read"
       ],
-      "endpoints": 194,
+      "endpoints": 198,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -823,11 +830,12 @@
         "masters.read",
         "purchase.grn.approve",
         "purchase.manage",
+        "purchase.payments.manage",
         "quality.incidents.report",
         "tasks.create",
         "tasks.read"
       ],
-      "endpoints": 159,
+      "endpoints": 166,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1216,12 +1224,13 @@
         "masters.prices.approve",
         "masters.read",
         "patients.read",
+        "purchase.payments.manage",
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
         "visits.read"
       ],
-      "endpoints": 253,
+      "endpoints": 261,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1532,6 +1541,30 @@
         "Accountant",
         "HospitalAdmin",
         "MisAnalyst"
+      ],
+      "administrative": false,
+      "endpoints": 12
+    },
+    {
+      "name": "analytics.pharmacy.patients.read",
+      "area": "Analytics",
+      "description": "View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited)",
+      "defaultRoles": [
+        "FrontOffice",
+        "HospitalAdmin",
+        "Pharmacist"
+      ],
+      "administrative": false,
+      "endpoints": 12
+    },
+    {
+      "name": "analytics.pharmacy.read",
+      "area": "Analytics",
+      "description": "View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports",
+      "defaultRoles": [
+        "FrontOffice",
+        "HospitalAdmin",
+        "Pharmacist"
       ],
       "administrative": false,
       "endpoints": 12
@@ -3192,7 +3225,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 19
+      "endpoints": 20
     },
     {
       "name": "inventory.drug_class.approve",
@@ -3214,7 +3247,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 17
+      "endpoints": 18
     },
     {
       "name": "inventory.indents.raise",
@@ -3227,7 +3260,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 13
     },
     {
       "name": "inventory.items.manage",
@@ -3239,7 +3272,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 18
+      "endpoints": 19
     },
     {
       "name": "inventory.recall.release",
@@ -3263,7 +3296,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 30
+      "endpoints": 31
     },
     {
       "name": "inventory.transfers",
@@ -3275,7 +3308,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 14
+      "endpoints": 15
     },
     {
       "name": "lab.masters.manage",
@@ -4275,7 +4308,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 16
+      "endpoints": 19
     },
     {
       "name": "purchase.grn.approve",
@@ -4297,7 +4330,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 28
+      "endpoints": 29
     },
     {
       "name": "purchase.manage",
@@ -4309,7 +4342,19 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 37
+      "endpoints": 41
+    },
+    {
+      "name": "purchase.payments.manage",
+      "area": "Purchase",
+      "description": "Record payments to suppliers against purchase invoices and set suppliers' opening balances",
+      "defaultRoles": [
+        "Accountant",
+        "HospitalAdmin",
+        "PurchaseOfficer"
+      ],
+      "administrative": false,
+      "endpoints": 8
     },
     {
       "name": "quality.audits.manage",

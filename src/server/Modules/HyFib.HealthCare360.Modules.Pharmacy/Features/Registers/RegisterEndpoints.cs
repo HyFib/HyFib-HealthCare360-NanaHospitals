@@ -45,7 +45,12 @@ public sealed record ScheduleHRegisterRow(
     string ItemName,
     string BatchNumber,
     decimal Quantity,
-    Guid? PatientId = null);
+    Guid? PatientId = null,
+    string? PatientAddress = null,
+    string? PrescriberRegistrationNumber = null,
+    string? PrescriberAddress = null,
+    DateOnly? PrescriptionDate = null,
+    DateOnly? ExpiryDate = null);
 
 /// <summary>
 /// Minimal RFC 4180 CSV for register exports. Cells that a spreadsheet would treat as formulas are prefixed with
@@ -164,7 +169,11 @@ internal static class RegisterEndpoints
         var shown = rows.Skip(page.Skip).Take(page.Take).ToList();
         await ViewedAsync(audit, "Schedule H register", range, page.Page, shown.Count, ct);
         var hidden = await PharmacyPrivacy.HiddenAsync(guard, shown.Select(r => r.PatientId), ct);
-        shown = [.. shown.Select(r => r with { PatientName = PharmacyPrivacy.OptionalName(r.PatientName, r.PatientId, hidden) })];
+        shown = [.. shown.Select(r => r with
+        {
+            PatientName = PharmacyPrivacy.OptionalName(r.PatientName, r.PatientId, hidden),
+            PatientAddress = r.PatientId is { } id && hidden.Contains(id) ? null : r.PatientAddress,
+        })];
         return TypedResults.Ok(new PagedResult<ScheduleHRegisterRow>(shown, page.Page, page.Take, rows.Count));
     }
 
@@ -184,10 +193,12 @@ internal static class RegisterEndpoints
             Severity = AuditSeverity.Warning,
         }, ct);
 
+        // Rule 65: the date of supply, the patient's and the prescriber's name and address, the drug, batch and quantity.
         var lines = rows.Select(r => Csv.Row(
-                Csv.Time(r.IssuedAt), r.DocumentNumber, r.Source, r.PatientName, r.PrescriberName, r.PrescriptionNumber, r.ItemName, r.BatchNumber,
-                Csv.Number(r.Quantity)))
-            .Prepend(Csv.Row("Date/time", "Document", "Source", "Patient", "Prescriber", "Prescription", "Drug", "Batch", "Quantity"));
+                Csv.Time(r.IssuedAt), r.DocumentNumber, r.Source, r.PatientName, r.PatientAddress, r.PrescriberName, r.PrescriberRegistrationNumber,
+                r.PrescriberAddress, r.PrescriptionNumber, Csv.Date(r.PrescriptionDate), r.ItemName, r.BatchNumber, Csv.Date(r.ExpiryDate), Csv.Number(r.Quantity)))
+            .Prepend(Csv.Row("Date/time", "Document", "Source", "Patient", "Patient address", "Prescriber", "Prescriber reg. no.", "Prescriber address",
+                "Prescription", "Prescription date", "Drug", "Batch", "Expiry", "Quantity"));
         return TypedResults.File(Csv.Build(lines), "text/csv; charset=utf-8", string.Create(CultureInfo.InvariantCulture, $"schedule-h-register-{range.From:yyyyMMdd}-{range.To:yyyyMMdd}.csv"));
     }
 
@@ -223,28 +234,27 @@ internal static class RegisterEndpoints
                 r.Remarks, r.PatientId));
     }
 
-    /// <summary>Schedule H medicines handed out at the counters and to the wards in the period (Rule 65: record of H sales).</summary>
+    /// <summary>
+    /// Schedule H medicines handed out at the counters and to the wards in the period (Rule 65: record of H sales), with the
+    /// patient's address and where the prescriber practises (<see cref="ScheduleHRegisterQuery"/>, which the Schedule H report shares).
+    /// </summary>
     private static async Task<List<ScheduleHRegisterRow>> ScheduleHRowsAsync(HospitalDbContext db, Guid? storeId, (DateOnly From, DateOnly To) range, CancellationToken ct)
     {
         var (start, end) = HospitalClock.Range(range.From, range.To);
-        var sold = await (
-                from i in db.Set<PharmacySaleItem>().AsNoTracking()
-                join s in db.Set<PharmacySale>() on i.PharmacySaleId equals s.Id
-                where i.Schedule == DrugSchedule.H && s.Status != SaleStatus.Cancelled && s.SoldAt >= start && s.SoldAt < end
-                      && (storeId == null || s.StoreId == storeId)
-                select new ScheduleHRegisterRow(s.SoldAt, s.InvoiceNumber, "Pharmacy sale", s.CustomerName, s.PrescriberName, s.PrescriptionNumber,
-                    i.ItemName, i.BatchNumber, i.Quantity - i.ReturnedQuantity, s.PatientId))
-            .Take(20_000)
-            .ToListAsync(ct);
-        var issued = await (
-                from l in db.Set<IpIssueLine>().AsNoTracking()
-                join i in db.Set<IpIssue>() on l.IpIssueId equals i.Id
-                join p in db.Set<Patient>() on i.PatientId equals p.Id
-                where l.Schedule == DrugSchedule.H && i.IssuedAt >= start && i.IssuedAt < end && (storeId == null || i.StoreId == storeId)
-                select new ScheduleHRegisterRow(i.IssuedAt, i.Number, "IP issue", p.FullName, null, null, l.ItemName, l.BatchNumber, l.Quantity - l.ReturnedQuantity, (Guid?)i.PatientId))
-            .Take(20_000)
-            .ToListAsync(ct);
-        return sold.Concat(issued).Where(r => r.Quantity > 0).OrderBy(r => r.IssuedAt).ToList();
+        var sold = await ScheduleHRegisterQuery.Sales(db, start, end, storeId).Take(20_000).ToListAsync(ct);
+        var issued = await ScheduleHRegisterQuery.WardIssues(db, start, end, storeId).Take(20_000).ToListAsync(ct);
+        var lines = sold.Concat(issued).OrderBy(r => r.IssuedAt).ToList();
+        var addresses = await ScheduleHRegisterQuery.PatientAddressesAsync(db, lines.Select(l => l.PatientId), ct);
+        var practices = await ScheduleHRegisterQuery.FacilityAddressesAsync(db, lines.Select(l => l.FacilityId), ct);
+        return lines
+            .Select(l => new ScheduleHRegisterRow(
+                l.IssuedAt, l.DocumentNumber, l.Source, l.PatientName, l.PrescriberName, l.PrescriptionNumber, l.ItemName, l.BatchNumber, l.Quantity, l.PatientId,
+                l.PatientId is { } patient ? addresses.GetValueOrDefault(patient) : null,
+                l.PrescriberRegistrationNumber,
+                l.PrescriberName is null ? null : practices.GetValueOrDefault(l.FacilityId),
+                l.PrescriptionDate,
+                l.ExpiryDate))
+            .ToList();
     }
 
     private static (DateOnly From, DateOnly To) Range(DateOnly? from, DateOnly? to, TimeProvider time)
