@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 290,
-    "guardedEndpoints": 1798,
+    "guardedEndpoints": 1803,
     "approvalKinds": 94
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1798,
+      "endpoints": 1803,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -238,7 +238,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1300,
+      "endpoints": 1305,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1046,7 +1046,7 @@
         "masters.read",
         "quality.incidents.report"
       ],
-      "endpoints": 189,
+      "endpoints": 194,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -2850,7 +2850,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 23
+      "endpoints": 28
     },
     {
       "name": "hr.self",

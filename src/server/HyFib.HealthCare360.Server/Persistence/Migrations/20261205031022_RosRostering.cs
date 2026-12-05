@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -79,6 +80,30 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("pk_roster_periods", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "roster_rotation_patterns",
+                schema: "hr",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    facility_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    name = table.Column<string>(type: "character varying(120)", maxLength: 120, nullable: false),
+                    steps = table.Column<List<string>>(type: "text[]", nullable: false),
+                    is_active = table.Column<bool>(type: "boolean", nullable: false),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    updated_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    is_deleted = table.Column<bool>(type: "boolean", nullable: false),
+                    deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    deleted_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_roster_rotation_patterns", x => x.id);
                 });
 
             migrationBuilder.CreateTable(
@@ -251,6 +276,18 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 filter: "is_deleted = false");
 
             migrationBuilder.CreateIndex(
+                name: "ix_roster_rotation_patterns_facility_id",
+                schema: "hr",
+                table: "roster_rotation_patterns",
+                column: "facility_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_rotation_patterns_is_deleted",
+                schema: "hr",
+                table: "roster_rotation_patterns",
+                column: "is_deleted");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_roster_rule_sets_facility_id",
                 schema: "hr",
                 table: "roster_rule_sets",
@@ -297,6 +334,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "roster_revision_changes",
+                schema: "hr");
+
+            migrationBuilder.DropTable(
+                name: "roster_rotation_patterns",
                 schema: "hr");
 
             migrationBuilder.DropTable(

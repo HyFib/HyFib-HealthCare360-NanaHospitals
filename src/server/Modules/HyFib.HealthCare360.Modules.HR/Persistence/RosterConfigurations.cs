@@ -58,3 +58,12 @@ internal sealed class CoverageMinimumConfiguration : IEntityTypeConfiguration<Co
         b.HasIndex(x => new { x.FacilityId, x.DepartmentId, x.ShiftId, x.Category }).IsUnique().HasFilter(HrSchema.NotDeleted);
     }
 }
+
+internal sealed class RotationPatternConfiguration : IEntityTypeConfiguration<RotationPattern>
+{
+    public void Configure(EntityTypeBuilder<RotationPattern> b)
+    {
+        b.ToTable("roster_rotation_patterns", HrSchema.Name);
+        b.Property(x => x.Name).HasMaxLength(120);
+    }
+}
