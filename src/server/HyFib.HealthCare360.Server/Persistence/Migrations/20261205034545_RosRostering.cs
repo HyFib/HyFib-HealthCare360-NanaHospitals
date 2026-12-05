@@ -139,6 +139,43 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "roster_swap_requests",
+                schema: "hr",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    facility_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    kind = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    requester_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    requester_entry_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    requester_date = table.Column<DateOnly>(type: "date", nullable: false),
+                    requester_duty = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                    colleague_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    colleague_entry_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    colleague_date = table.Column<DateOnly>(type: "date", nullable: true),
+                    colleague_duty = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    requested_shift_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    requested_duty = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                    reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
+                    status = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    approval_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    responded_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    response_note = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    updated_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    is_deleted = table.Column<bool>(type: "boolean", nullable: false),
+                    deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    deleted_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_roster_swap_requests", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "roster_revisions",
                 schema: "hr",
                 columns: table => new
@@ -309,6 +346,42 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 table: "roster_rule_sets",
                 column: "is_deleted");
 
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_swap_requests_colleague_entry_id",
+                schema: "hr",
+                table: "roster_swap_requests",
+                column: "colleague_entry_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_swap_requests_colleague_id_created_at",
+                schema: "hr",
+                table: "roster_swap_requests",
+                columns: new[] { "colleague_id", "created_at" });
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_swap_requests_facility_id",
+                schema: "hr",
+                table: "roster_swap_requests",
+                column: "facility_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_swap_requests_is_deleted",
+                schema: "hr",
+                table: "roster_swap_requests",
+                column: "is_deleted");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_swap_requests_requester_entry_id",
+                schema: "hr",
+                table: "roster_swap_requests",
+                column: "requester_entry_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_swap_requests_requester_id_created_at",
+                schema: "hr",
+                table: "roster_swap_requests",
+                columns: new[] { "requester_id", "created_at" });
+
             migrationBuilder.AddForeignKey(
                 name: "fk_roster_entries_roster_period_period_id",
                 schema: "hr",
@@ -342,6 +415,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "roster_rule_sets",
+                schema: "hr");
+
+            migrationBuilder.DropTable(
+                name: "roster_swap_requests",
                 schema: "hr");
 
             migrationBuilder.DropTable(

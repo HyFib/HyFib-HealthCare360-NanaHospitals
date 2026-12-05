@@ -66,41 +66,41 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-290 permissions are declared. 1803 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+290 permissions are declared. 1810 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1803 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1305 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 525 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 84 | 559 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 40 | 320 | If the user sets it up | Yes |
-| `Billing` | OP/IP billing and charge management | 25 | 228 | If the user sets it up | Yes |
-| `Cashier` | Payments, receipts and day-end closing | 18 | 175 | If the user sets it up | Yes |
-| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 18 | 200 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 32 | 218 | If the user sets it up | Yes |
-| `LabTechnician` | Sample collection, processing and result entry | 17 | 140 | If the user sets it up | Yes |
-| `Pathologist` | Laboratory result verification and sign-off | 18 | 151 | If the user sets it up | Yes |
-| `Radiographer` | Imaging acquisition and modality worklist | 13 | 111 | If the user sets it up | Yes |
-| `Radiologist` | Imaging reporting and sign-off | 17 | 127 | If the user sets it up | Yes |
-| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 11 | 98 | If the user sets it up | Yes |
-| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 11 | 95 | If the user sets it up | Yes |
-| `StoreKeeper` | Stores, stock issues and receipts | 18 | 181 | If the user sets it up | Yes |
-| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 11 | 146 | If the user sets it up | Yes |
-| `MrdOfficer` | Medical records, coding and record requests | 36 | 287 | If the user sets it up | Yes |
-| `OtCoordinator` | Operation theatre scheduling and records | 20 | 138 | If the user sets it up | Yes |
-| `DialysisTechnician` | Dialysis sessions and machines | 13 | 105 | If the user sets it up | Yes |
-| `Physiotherapist` | Physiotherapy assessment and sessions | 12 | 95 | If the user sets it up | Yes |
-| `BloodBankOfficer` | Blood donors, inventory and issue | 17 | 117 | If the user sets it up | Yes |
-| `Dietitian` | Diet orders and meal planning | 14 | 117 | If the user sets it up | Yes |
-| `CanteenManager` | Canteen menu and sales | 14 | 91 | If the user sets it up | Yes |
-| `CssdTechnician` | Sterilisation cycles and instrument sets | 13 | 101 | If the user sets it up | Yes |
-| `BiomedicalEngineer` | Assets, maintenance and calibration | 9 | 98 | If the user sets it up | Yes |
-| `HrManager` | Employees, attendance, leave and payroll | 15 | 194 | Required (role) | Yes |
-| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 160 | Required (administers) | Yes |
-| `QualityManager` | Incidents, risk register and quality indicators | 37 | 287 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 240 | Required (role) | Yes |
-| `MisAnalyst` | MIS reports and BI dashboards | 10 | 90 | If the user sets it up | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1810 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1312 | Required (role) | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 531 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 84 | 565 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 40 | 326 | If the user sets it up | Yes |
+| `Billing` | OP/IP billing and charge management | 25 | 234 | If the user sets it up | Yes |
+| `Cashier` | Payments, receipts and day-end closing | 18 | 181 | If the user sets it up | Yes |
+| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 18 | 206 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 32 | 224 | If the user sets it up | Yes |
+| `LabTechnician` | Sample collection, processing and result entry | 17 | 146 | If the user sets it up | Yes |
+| `Pathologist` | Laboratory result verification and sign-off | 18 | 157 | If the user sets it up | Yes |
+| `Radiographer` | Imaging acquisition and modality worklist | 13 | 117 | If the user sets it up | Yes |
+| `Radiologist` | Imaging reporting and sign-off | 17 | 133 | If the user sets it up | Yes |
+| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 11 | 104 | If the user sets it up | Yes |
+| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 11 | 101 | If the user sets it up | Yes |
+| `StoreKeeper` | Stores, stock issues and receipts | 18 | 187 | If the user sets it up | Yes |
+| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 11 | 152 | If the user sets it up | Yes |
+| `MrdOfficer` | Medical records, coding and record requests | 36 | 293 | If the user sets it up | Yes |
+| `OtCoordinator` | Operation theatre scheduling and records | 20 | 144 | If the user sets it up | Yes |
+| `DialysisTechnician` | Dialysis sessions and machines | 13 | 111 | If the user sets it up | Yes |
+| `Physiotherapist` | Physiotherapy assessment and sessions | 12 | 101 | If the user sets it up | Yes |
+| `BloodBankOfficer` | Blood donors, inventory and issue | 17 | 123 | If the user sets it up | Yes |
+| `Dietitian` | Diet orders and meal planning | 14 | 123 | If the user sets it up | Yes |
+| `CanteenManager` | Canteen menu and sales | 14 | 97 | If the user sets it up | Yes |
+| `CssdTechnician` | Sterilisation cycles and instrument sets | 13 | 107 | If the user sets it up | Yes |
+| `BiomedicalEngineer` | Assets, maintenance and calibration | 9 | 104 | If the user sets it up | Yes |
+| `HrManager` | Employees, attendance, leave and payroll | 15 | 201 | Required (role) | Yes |
+| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 166 | Required (administers) | Yes |
+| `QualityManager` | Incidents, risk register and quality indicators | 37 | 293 | Required (administers) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 246 | Required (role) | Yes |
+| `MisAnalyst` | MIS reports and BI dashboards | 10 | 96 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 61 | If the user sets it up | No, always in use |
 
 ### What each role may do on a new installation

@@ -67,3 +67,21 @@ internal sealed class RotationPatternConfiguration : IEntityTypeConfiguration<Ro
         b.Property(x => x.Name).HasMaxLength(120);
     }
 }
+
+internal sealed class RosterSwapRequestConfiguration : IEntityTypeConfiguration<RosterSwapRequest>
+{
+    public void Configure(EntityTypeBuilder<RosterSwapRequest> b)
+    {
+        b.ToTable("roster_swap_requests", HrSchema.Name);
+        b.Property(x => x.RequesterDuty).HasMaxLength(200);
+        b.Property(x => x.ColleagueDuty).HasMaxLength(200);
+        b.Property(x => x.RequestedDuty).HasMaxLength(200);
+        b.Property(x => x.Reason).HasMaxLength(RosterSwapRequest.MaxReason);
+        b.Property(x => x.ResponseNote).HasMaxLength(RosterSwapRequest.MaxReason);
+        b.Ignore(x => x.Dates);
+        b.HasIndex(x => x.RequesterEntryId);
+        b.HasIndex(x => x.ColleagueEntryId);
+        b.HasIndex(x => new { x.RequesterId, x.CreatedAt });
+        b.HasIndex(x => new { x.ColleagueId, x.CreatedAt });
+    }
+}

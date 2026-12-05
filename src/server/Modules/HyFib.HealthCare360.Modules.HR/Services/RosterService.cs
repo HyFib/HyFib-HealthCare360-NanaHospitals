@@ -43,7 +43,11 @@ public sealed class RosterService(
     /// <param name="checkVersions">
     /// The planner's own changes: each entry replaced must be one the grid showed, at the version it showed (REL-04).
     /// </param>
-    public async Task<Result<RosterSaveResult>> SaveAsync(SaveRosterRequest request, bool checkVersions, CancellationToken ct)
+    public Task<Result<RosterSaveResult>> SaveAsync(SaveRosterRequest request, bool checkVersions, CancellationToken ct) =>
+        SaveAsync(request, checkVersions, RosterRevisionKind.Changed, ct);
+
+    /// <param name="revisionKind">What a change to a published period is recorded as: a planner's change, or an approved swap.</param>
+    internal async Task<Result<RosterSaveResult>> SaveAsync(SaveRosterRequest request, bool checkVersions, RosterRevisionKind revisionKind, CancellationToken ct)
     {
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         if (currentUser.FacilityId is { } facilityId)
@@ -118,7 +122,7 @@ public sealed class RosterService(
             audit.Add(entry);
         }
 
-        var revisions = RecordRevisions(plan, published, request.ChangeReason, binding);
+        var revisions = RecordRevisions(plan, published, request.ChangeReason, binding, revisionKind);
         await db.SaveChangesAsync(ct);
         if (transaction is not null)
         {
@@ -255,7 +259,7 @@ public sealed class RosterService(
 
     /// <summary>One revision per published period the save changes, listing each cell before and after.</summary>
     private List<(RosterRevision Revision, RosterPeriod Period)> RecordRevisions(
-        Plan plan, IReadOnlyList<RosterPeriod> published, string? reason, IReadOnlyList<RosterConflictDto> binding)
+        Plan plan, IReadOnlyList<RosterPeriod> published, string? reason, IReadOnlyList<RosterConflictDto> binding, RosterRevisionKind kind)
     {
         List<(RosterRevision, RosterPeriod)> revisions = [];
         if (published.Count == 0)
@@ -300,7 +304,7 @@ public sealed class RosterService(
                 FacilityId = period.FacilityId,
                 PeriodId = period.Id,
                 Number = period.RevisionCount,
-                Kind = RosterRevisionKind.Changed,
+                Kind = kind,
                 Reason = Fit(reason!.Trim(), 1000),
                 ChangedBy = currentUser.UserId,
                 ChangedByName = ChangedByName,
@@ -334,7 +338,8 @@ public sealed class RosterService(
 
             var lines = string.Join("; ", employee.Select(x => $"{x.Change.Date:dd MMM}: {x.Change.Before ?? "nothing"} → {x.Change.After ?? "nothing"}"));
             var reasons = string.Join(" ", employee.Select(x => x.Revision.Reason).Distinct());
-            await notifications.NotifyUsersAsync([userId], "Your roster changed", Fit($"{lines}. Reason: {reasons}", 1000), "/hr/me/roster", "hr", "info", ct);
+            var title = employee.Any(x => x.Revision.Kind == RosterRevisionKind.Swap) ? "Your roster swap was approved" : "Your roster changed";
+            await notifications.NotifyUsersAsync([userId], title, Fit($"{lines}. Reason: {reasons}", 1000), "/hr/me/roster", "hr", "info", ct);
         }
     }
 

@@ -23204,6 +23204,149 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("roster_rule_sets", "hr");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.RosterSwapRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_id");
+
+                    b.Property<DateOnly?>("ColleagueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("colleague_date");
+
+                    b.Property<string>("ColleagueDuty")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("colleague_duty");
+
+                    b.Property<Guid?>("ColleagueEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colleague_entry_id");
+
+                    b.Property<Guid?>("ColleagueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("colleague_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RequestedDuty")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("requested_duty");
+
+                    b.Property<Guid?>("RequestedShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_shift_id");
+
+                    b.Property<DateOnly>("RequesterDate")
+                        .HasColumnType("date")
+                        .HasColumnName("requester_date");
+
+                    b.Property<string>("RequesterDuty")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("requester_duty");
+
+                    b.Property<Guid>("RequesterEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requester_entry_id");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requester_id");
+
+                    b.Property<DateTimeOffset?>("RespondedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("responded_at");
+
+                    b.Property<string>("ResponseNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("response_note");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_roster_swap_requests");
+
+                    b.HasIndex("ColleagueEntryId")
+                        .HasDatabaseName("ix_roster_swap_requests_colleague_entry_id");
+
+                    b.HasIndex("FacilityId")
+                        .HasDatabaseName("ix_roster_swap_requests_facility_id");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_roster_swap_requests_is_deleted");
+
+                    b.HasIndex("RequesterEntryId")
+                        .HasDatabaseName("ix_roster_swap_requests_requester_entry_id");
+
+                    b.HasIndex("ColleagueId", "CreatedAt")
+                        .HasDatabaseName("ix_roster_swap_requests_colleague_id_created_at");
+
+                    b.HasIndex("RequesterId", "CreatedAt")
+                        .HasDatabaseName("ix_roster_swap_requests_requester_id_created_at");
+
+                    b.ToTable("roster_swap_requests", "hr");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.RotationPattern", b =>
                 {
                     b.Property<Guid>("Id")
