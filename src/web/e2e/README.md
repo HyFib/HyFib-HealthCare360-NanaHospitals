@@ -135,6 +135,7 @@ importing `test` and `expect` from `lib/fixtures.mjs`:
 | `capturePdf(page, fn)`            | The PDF `fn` made the app fetch or download, with its text                                                                                                           |
 | `evidence(name, data)`            | Attaches data to the test's report                                                                                                                                   |
 | `istAt`, `istDate`, `uniquePhone` | Hospital times and dates, and a fictional mobile number no other test uses                                                                                           |
+| `inDaytime(clock)`                | The hospital's day for a test that books for today: from 18:00 it moves the clock to 10:00 the next morning                                                          |
 
 ### Arranging and judging
 
@@ -153,6 +154,10 @@ importing `test` and `expect` from `lib/fixtures.mjs`:
   patients: register one, or use `uniquePhone()`. Never rely on another test's patient.
 - `clock.moveTo` never goes back. Put the scenarios that move the clock last in their file, or in a file of their own.
   A move of more than ten minutes ends staff sessions as it would at a hospital, so sign in again with `staff(role)`.
+- A test that books for today needs room left in the hospital's day, which late in the evening it has not. Start it
+  with `inDaytime(clock)`, before anyone signs in, and every other test in its file too, so that each finds the clock in
+  the day. A helper that works out a time reads the hospital's clock (`clock.now()`, or the `Date` of the server's
+  answer), never the machine's.
 - A staff account may hold three sessions at once, and a fourth sign-in ends the oldest. Each `staff()` and `api()` call
   is one session.
 - The seed starts the day with patients at each stage (registered, waiting, admitted). Read what you need from the

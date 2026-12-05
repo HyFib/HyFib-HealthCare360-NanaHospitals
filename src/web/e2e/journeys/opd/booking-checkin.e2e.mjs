@@ -1,4 +1,4 @@
-import { evidence, expect, test } from '../../lib/fixtures.mjs';
+import { evidence, expect, inDaytime, test } from '../../lib/fixtures.mjs';
 import { doctorOf, freeSlotToday, registerPatientApi } from './helpers.mjs';
 
 // PMS-03: a patient booked at the desk for today is checked in straight from the booking confirmation. The check-in is
@@ -9,7 +9,9 @@ test('PMS-03: "Check in now" on the booking confirmation checks the patient in: 
   staff,
   api,
   db,
+  clock,
 }) => {
+  await inDaytime(clock);
   const frontoffice = await api('frontoffice');
   const doctor = await doctorOf(db);
   await freeSlotToday(api, doctor);

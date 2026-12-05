@@ -43,6 +43,19 @@ export function istAt(from, days, hhmm) {
   return new Date(date.getTime() + (h * 60 + m) * 60_000 - INDIA_OFFSET_MS);
 }
 
+/**
+ * Moves the hospital's clock to 10:00 the next morning when it is evening there (18:00 or later), and returns the
+ * hospital's time. A test that books for today needs room left in the hospital's day, which late in the evening it has
+ * not: the doctor's sessions are over, and an extra session holds few slots before midnight. Call it first, before the
+ * test signs anyone in, as a move of hours signs out every session.
+ */
+export async function inDaytime(clock) {
+  const now = await clock.now();
+  if (now.getTime() < istAt(now, 0, '18:00').getTime()) return now;
+  await clock.moveTo(istAt(now, 1, '10:00'));
+  return clock.now();
+}
+
 /** A mobile number of the fictional 90000 series no other test uses (the load tests' series; README.md, "Data"). */
 export function uniquePhone() {
   const digits = (BigInt(`0x${randomUUID().replace(/-/g, '')}`) % 100000n).toString().padStart(5, '0');

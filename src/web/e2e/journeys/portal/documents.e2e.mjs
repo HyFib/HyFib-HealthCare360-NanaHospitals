@@ -1,4 +1,4 @@
-import { capturePdf, evidence, expect, istDate, test } from '../../lib/fixtures.mjs';
+import { capturePdf, evidence, expect, inDaytime, istDate, test } from '../../lib/fixtures.mjs';
 import { ensureStaff } from '../../lib/setup.mjs';
 import {
   arrangeSeenPatient,
@@ -27,7 +27,9 @@ test('PP-02: the patient sees a released lab report and a signed prescription, a
   api,
   patient,
   db,
+  clock,
 }) => {
+  await inDaytime(clock);
   const { person, ids, values, consult } = await arrangeSeenPatient(api, db);
   const page = await patient(person.phone);
   await confirmWithUhid(page, person.uhid);
@@ -107,7 +109,9 @@ test("PP-02: a patient cannot reach another patient's documents or appointments 
   api,
   patient,
   db,
+  clock,
 }) => {
+  await inDaytime(clock);
   const mine = await arrangeSeenPatient(api, db);
   const theirs = await arrangeSeenPatient(api, db);
   const page = await patient(mine.person.phone);
@@ -198,7 +202,8 @@ test("PP-03, PMS-03, PP-02: a patient books for today on the portal, the front o
   db,
   clock,
 }) => {
-  const started = await clock.now();
+  // Online booking closes 30 minutes before a time, so the patient books a slot at least 45 minutes ahead, today.
+  const started = await inDaytime(clock);
   const frontoffice = await api('frontoffice');
   const person = await registerPatientApi(frontoffice);
   await ensureTrainingGateway(api);

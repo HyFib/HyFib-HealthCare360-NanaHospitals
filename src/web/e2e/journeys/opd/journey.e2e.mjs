@@ -1,4 +1,13 @@
-import { capturePdf, capturePrint, evidence, expect, istDate, test, uniquePhone } from '../../lib/fixtures.mjs';
+import {
+  capturePdf,
+  capturePrint,
+  evidence,
+  expect,
+  inDaytime,
+  istDate,
+  test,
+  uniquePhone,
+} from '../../lib/fixtures.mjs';
 import { ensureStaff } from '../../lib/setup.mjs';
 import { clockLabel, doctorOf, ensurePortalAddress, freeSlotToday, randomName } from './helpers.mjs';
 import { decodePdfQr, decodeQrImage, qrSources } from './qr.mjs';
@@ -25,7 +34,7 @@ test('OPD journey: register, appointment, check-in, consultation, bill, lab, pha
   instance,
 }) => {
   test.setTimeout(14 * 60_000);
-  const since = await clock.now();
+  const since = await inDaytime(clock);
   const sinceMinus = new Date(since.getTime() - 5_000);
   const phone = uniquePhone();
   const first = randomName(7);
@@ -750,7 +759,7 @@ test('OPD journey: register, appointment, check-in, consultation, bill, lab, pha
         { drug, store: store.id },
       );
     const before = stock();
-    const courseEnds = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+    const courseEnds = istDate(new Date((await clock.now()).getTime() + 3 * 86_400_000));
     // FEFO: the batch that expires first is drawn first, and the next one takes what it cannot give.
     const expected = new Map();
     let toGive = 9;

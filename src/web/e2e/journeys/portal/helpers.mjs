@@ -221,28 +221,39 @@ export async function doctorOf(db) {
 }
 
 /**
- * The doctor's first free in-person slot today after `lead` minutes. When the seed has none left (evening, a day off),
- * the hospital administrator adds an extra OPD session for the rest of the day, as the desk would ask them to.
+ * The doctor's first free in-person slot today after `lead` minutes, on the hospital's clock: the time its answer is
+ * dated with, which a test may have moved. When the seed has none left (evening, a day off), the hospital administrator
+ * adds an extra OPD session for the rest of the day, as the desk would ask them to. A session cannot run past 23:59, so
+ * late in the evening there may be no room for one: a test that books for today first moves the clock into the day
+ * (`inDaytime`).
  */
 export async function freeSlotToday(api, doctor, lead = 2) {
+  const frontoffice = await api('frontoffice');
+  const path = `/api/v1/scheduling/slots?practitionerId=${doctor.id}&mode=InPerson&includeFull=false`;
   const find = async () => {
-    const frontoffice = await api('frontoffice');
-    const availability = await frontoffice.get(
-      `/api/v1/scheduling/slots?practitionerId=${doctor.id}&mode=InPerson&includeFull=false`,
-    );
-    const earliest = Date.now() + lead * 60_000;
-    return availability
+    const response = await frontoffice.fetch('GET', path);
+    if (!response.ok())
+      throw new Error(`GET ${path} answered ${response.status()}: ${(await response.text()).slice(0, 500)}`);
+    const now = new Date(response.headers().date);
+    const earliest = now.getTime() + lead * 60_000;
+    const slot = (await response.json())
       .flatMap((a) => a.slots)
       .filter((s) => s.available > 0 && new Date(s.startsAt).getTime() > earliest)
       .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt))[0];
+    return { slot, now };
   };
-  const slot = await find();
+  const { slot, now } = await find();
   if (slot) return slot;
-  const admin = await api('hospitaladmin');
-  const now = new Date();
   const today = istDate(now);
   const ist = new Date(now.getTime() + 330 * 60_000);
   const startMinute = Math.ceil((ist.getUTCHours() * 60 + ist.getUTCMinutes() + lead + 1) / 5) * 5;
+  if (startMinute + 5 > 23 * 60 + 59) {
+    throw new Error(
+      `No slot ${lead} minutes ahead fits in the hospital's day: it is ${ist.toISOString().slice(11, 16)} there. ` +
+        'A test that books for today moves the clock into the day first (inDaytime).',
+    );
+  }
+  const admin = await api('hospitaladmin');
   const hh = String(Math.floor(startMinute / 60)).padStart(2, '0');
   const mm = String(startMinute % 60).padStart(2, '0');
   await admin.post('/api/v1/scheduling/exceptions', {
@@ -261,7 +272,9 @@ export async function freeSlotToday(api, doctor, lead = 2) {
     room: null,
     version: null,
   });
-  return find();
+  const added = (await find()).slot;
+  if (!added) throw new Error(`The extra session from ${hh}:${mm} has no free slot ${lead} minutes ahead.`);
+  return added;
 }
 
 /** Books today's slot for the patient and checks them in through the API (arranging a patient who is waiting). */
