@@ -16,6 +16,7 @@ import type { NotificationLogDto, NotificationTemplateDto } from '@/modules/admi
 import type { AlertDrill } from '@/modules/admin/alertDrillsApi';
 import type { AlertReport } from '@/modules/admin/alertIncidentsApi';
 import type { SimulatorRecordsView } from '@/modules/admin/simulatorRecordsApi';
+import type { SyncedBackupStatus } from '@/modules/admin/syncedBackupsApi';
 import { FACILITY_ID, paged, STAFF_USER, type FakeAnswers, type FakeRequest } from '../fakeApi';
 
 // Administration: users (one locked with two-step verification, so every row action shows), roles, the audit log,
@@ -422,6 +423,55 @@ const RECOVERY_KEY: RecoveryKeyStatus = {
   custodians: null,
 };
 
+// The second copy in the OneDrive folder, which OneDrive is not yet shown to hold, and the lab PC's copy, one backup behind
+// with a file left online-only.
+const SYNCED: SyncedBackupStatus = {
+  folder: 'D:\\OneDrive - Nana Hospitals\\HC360-Backups',
+  stagingFolder: 'D:\\HC360\\BackupStaging',
+  retentionDaily: 7,
+  retentionWeekly: 4,
+  retentionMonthly: 3,
+  latestManifest: {
+    backupId: 'hc360-20261024-020000-scheduled',
+    writtenAt: hoursAgo(2.9),
+    sha256: '3c9a0f1e2d3b4a5968778695a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5',
+    files: 18_210,
+    bytes: 6.2 * 1024 ** 3,
+    documents: 18_204,
+  },
+  cloud: {
+    configured: true,
+    path: 'HC360-Backups',
+    backupId: 'hc360-20261024-020000-scheduled',
+    confirmedAt: null,
+    checkedAt: hoursAgo(0.4),
+    problem: '2 of its files are not in OneDrive yet.',
+  },
+  witnesses: [
+    {
+      deviceId: id('bw01'),
+      deviceName: 'Lab PC',
+      receivedAt: hoursAgo(0.6),
+      databaseOnly: true,
+      newestBackupId: 'hc360-20261024-020000-scheduled',
+      verifiedBackupId: 'hc360-20261023-020000-scheduled',
+      verifiedBackupStartedAt: hoursAgo(27.2),
+      manifestMatches: true,
+      verifiedAt: hoursAgo(20),
+      filesVerified: 3,
+      bytesVerified: 1.1 * 1024 ** 3,
+      notDownloaded: 1,
+      problems: [
+        'Backup hc360-20261024-020000-scheduled is not whole on this PC: 1 are online-only (set the folder to "Always keep on this device").',
+      ],
+      vaultBytes: 7.6 * 1024 ** 3,
+      vaultQuotaBytes: 120 * 1024 ** 3,
+      vaultSets: 7,
+    },
+  ],
+  findings: [],
+};
+
 // ---------------------------------------------------------------------------------------------------- integrations
 
 const integration = (
@@ -760,6 +810,7 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/admin/system/alert-drills': ALERT_DRILLS,
   'GET /api/v1/admin/system/alerts': ALERTS,
   'GET /api/v1/admin/backups/recovery-key': RECOVERY_KEY,
+  'GET /api/v1/admin/backups/synced': SYNCED,
   'GET /api/v1/admin/integrations': INTEGRATIONS,
   'GET /api/v1/admin/notification-templates': TEMPLATES,
   'GET /api/v1/admin/notification-logs': paged(NOTIFICATION_LOGS),
