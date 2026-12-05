@@ -1,0 +1,27 @@
+--- a/src/server/Modules/HyFib.HealthCare360.Modules.Inpatient/Domain/Medication.cs
++++ b/src/server/Modules/HyFib.HealthCare360.Modules.Inpatient/Domain/Medication.cs
+@@ -437,18 +437,13 @@
+             return check;
+         }
+ 
+-        if (outcome.Status == MarStatus.Given && !IsAdHoc)
++        // The revert matrix's hand patch for 4bff9a30: main's rule, an hour before the round whatever the ward's grace period,
++        // and no check of the order's time.
++        _ = grace;
++        _ = orderedAt;
++        if (outcome.Status == MarStatus.Given && !IsAdHoc && MarRules.TooEarly(ScheduledAt, outcome.AdministeredAt ?? now, TimeSpan.FromHours(1)) is { } early)
+         {
+-            var givenAt = outcome.AdministeredAt ?? now;
+-            if (orderedAt is { } ordered && givenAt < ordered)
+-            {
+-                return Error.Field("administeredAt", "The dose cannot be given before it was ordered.");
+-            }
+-
+-            if (MarRules.TooEarly(ScheduledAt, givenAt, grace) is { } early)
+-            {
+-                return early;
+-            }
++            return early;
+         }
+ 
+         Status = outcome.Status;
