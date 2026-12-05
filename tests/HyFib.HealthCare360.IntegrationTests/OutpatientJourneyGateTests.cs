@@ -422,7 +422,7 @@ public sealed class OutpatientJourneyGateTests(HospitalServer server)
     }
 
     /// <summary>The consultant the doctor account belongs to, and their department: whom the desk checks walk-ins in to.</summary>
-    private static async Task<Consultant> DoctorAsync(ApiClient frontOffice, ApiClient doctor)
+    internal static async Task<Consultant> DoctorAsync(ApiClient frontOffice, ApiClient doctor)
     {
         var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
         var departmentId = (await frontOffice.GetAsync<JsonElement>($"/api/v1/masters/practitioners/{practitionerId}")).GetProperty("departmentId").GetGuid();
@@ -430,20 +430,20 @@ public sealed class OutpatientJourneyGateTests(HospitalServer server)
     }
 
     /// <summary>A walk-in the front desk registers as one, to the consultant, with a queue token.</summary>
-    private static CreateVisitRequest WalkIn(Guid patientId, Consultant consultant, TokenPriority priority = TokenPriority.Normal) => new(
+    internal static CreateVisitRequest WalkIn(Guid patientId, Consultant consultant, TokenPriority priority = TokenPriority.Normal) => new(
         patientId, VisitType.OutPatient, consultant.DepartmentId, consultant.PractitionerId, null, PayerType.Self, null, ReferralSource.Self, null,
         "Fever and body ache", false, null, null, priority, IssueToken: true, NotifyPatient: false, Origin: VisitOrigin.WalkIn);
 
-    private static StartEncounterRequest Start(VisitDetail visit) =>
+    internal static StartEncounterRequest Start(VisitDetail visit) =>
         new(visit.PatientId, visit.Id, AdmissionId: null, Type: null, DepartmentId: null, PractitionerId: null, TemplateId: null, ChiefComplaint: null);
 
     /// <summary>A normal set of vital signs, taken for the visit.</summary>
-    private static RecordVitalsRequest Vitals(Guid visitId) => new(
+    internal static RecordVitalsRequest Vitals(Guid visitId) => new(
         null, null, 37.8m, TemperatureUnit.Celsius, 92, 18, 124, 80, 98, false, null, null, null, null, GlucoseTiming.Random, null, null,
         Consciousness.Alert, SpO2Scale.Scale1, VisitId: visitId);
 
     /// <summary>One tablet a day for three days, from an encounter (or, with none, off any visit).</summary>
-    private static CreatePrescriptionRequest Prescription(Guid patientId, Guid? encounterId, PrescribableDrug drug) => new(
+    internal static CreatePrescriptionRequest Prescription(Guid patientId, Guid? encounterId, PrescribableDrug drug) => new(
         patientId, encounterId, VisitId: null, AdmissionId: null, IsInpatient: false, PractitionerId: null, Notes: null, Advice: "Plenty of fluids", RefillsAllowed: 0,
         [
             new PrescriptionItemRequest(
@@ -451,7 +451,7 @@ public sealed class OutpatientJourneyGateTests(HospitalServer server)
                 CustomFrequency: null, DosesPerDay: null, 3, Quantity: null, Instructions: "After food", drug.IsControlled, drug.ControlledSchedule),
         ]);
 
-    private static async Task<PrescriptionDto> SignAsync(ApiClient doctor, PrescriptionDto draft)
+    internal static async Task<PrescriptionDto> SignAsync(ApiClient doctor, PrescriptionDto draft)
     {
         var signed = await doctor.PostAsync<SignPrescriptionResult>($"{Prescriptions}/{draft.Id}/sign",
             new SignPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: false, ConfirmControlledDrugs: false, draft.Version));
@@ -466,7 +466,7 @@ public sealed class OutpatientJourneyGateTests(HospitalServer server)
     /// The pharmacist dispenses the whole prescription from the test's own batch; the patient pays <paramref name="paidNow"/>
     /// in cash and the rest is left due on the invoice.
     /// </summary>
-    private static async Task<PharmacySaleCreated> DispenseAsync(ApiClient pharmacist, OwnMedicine medicine, PrescriptionDto prescription, decimal paidNow)
+    internal static async Task<PharmacySaleCreated> DispenseAsync(ApiClient pharmacist, OwnMedicine medicine, PrescriptionDto prescription, decimal paidNow)
     {
         var waiting = await QueueEntryAsync(pharmacist, prescription.PrescriptionNumber);
         var entry = await pharmacist.GetAsync<QueueEntryDetail>($"/api/v1/pharmacy/queue/{waiting.Id}?storeId={medicine.StoreId}");
@@ -483,7 +483,7 @@ public sealed class OutpatientJourneyGateTests(HospitalServer server)
     }
 
     /// <summary>Billing bills the visit's charges (the registration fee and the consultation), finalizes the bill and takes it in cash.</summary>
-    private static async Task BillAndCollectAsync(ApiClient billing, Guid visitId)
+    internal static async Task BillAndCollectAsync(ApiClient billing, Guid visitId)
     {
         var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(visitId, PatientId: null, ChargeIds: null));
         var bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
@@ -546,9 +546,9 @@ public sealed class OutpatientJourneyGateTests(HospitalServer server)
             .FirstAsync(Ct);
     }
 
-    private static string Letters(int count) => new(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))).ToArray());
+    internal static string Letters(int count) => new(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))).ToArray());
 
-    private sealed record Consultant(Guid PractitionerId, Guid DepartmentId);
+    internal sealed record Consultant(Guid PractitionerId, Guid DepartmentId);
 
     private sealed record Refusal(HttpStatusCode Status, string? Code, string Outstanding, string Fields);
 
