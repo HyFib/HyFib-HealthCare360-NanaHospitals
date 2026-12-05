@@ -529,7 +529,7 @@ internal sealed class BackupService(
 
             var secondaryCopied = false;
             string? disk = null;
-            if (options.Value.Backup.SecondaryDirectory is { Length: > 0 } secondary)
+            if (BackupSecondary.Of(options.Value.Backup, directories) is { } secondary)
             {
                 (secondaryCopied, var note, disk) = await CopyToSecondaryAsync(store, target, sha256, index ?? [], secondary, referencesKey, ct);
                 if (note is not null)
@@ -635,11 +635,14 @@ internal sealed class BackupService(
     /// Copies a finished backup to the secondary directory (<see cref="BackupStore.CopyArchiveAsync"/>): the documents it
     /// needs that are not there yet (from the primary folder, hashed again as they are copied), then its list, then the
     /// archive, hashed as it is read and under a temporary name until complete. Then the archives there that retention no
-    /// longer keeps, and the documents none of the remaining ones needs, are removed.
+    /// longer keeps, and the documents none of the remaining ones needs, are removed. In a synced folder every file is
+    /// written in the staging folder and moved in whole, and its own retention applies (<see cref="BackupSecondary"/>); one
+    /// that would put the keys in OneDrive is refused.
     /// </summary>
     /// <returns>Whether it was copied, the backup's note about it, and the id of the disk it went to (<see cref="BackupDisk"/>).</returns>
     private async Task<(bool Copied, string? Note, string? Disk)> CopyToSecondaryAsync(
-        BackupStore primary, string archive, string sha256, IReadOnlyList<BackupIndexedDocument> index, string secondary, byte[] referencesKey, CancellationToken ct)
+        BackupStore primary, string archive, string sha256, IReadOnlyList<BackupIndexedDocument> index, BackupSecondaryTarget secondary, byte[] referencesKey,
+        CancellationToken ct)
     {
         BackupStore? store = null;
         BackupStoreLock? held = null;
@@ -648,7 +651,12 @@ internal sealed class BackupService(
             var outcome = await CopyToSecondary(
                 async () =>
                 {
-                    store = BackupStore.Open(secondary, keys.Fingerprint, referencesKey, time, options.Value.Backup.SecondaryAppendOnly);
+                    if (BackupSecondary.KeysRefusal(secondary, directories) is { } refusal)
+                    {
+                        throw new IOException(refusal);
+                    }
+
+                    store = BackupStore.OpenSecondary(secondary, keys.Fingerprint, referencesKey, time, options.Value.Backup.SecondaryAppendOnly);
                     held = store.Lock();
                     var ids = index.Select(d => d.BlobId).Distinct(StringComparer.Ordinal).ToList();
 
@@ -660,12 +668,12 @@ internal sealed class BackupService(
                 },
                 () => store!.AppendOnly
                     ? throw new UnauthorizedAccessException(AppendOnlyReason(store.Generation!))
-                    : store.Prune(held!, options.Value.Backup.Retention, Zone, referencesKey),
-                secondary,
+                    : store.Prune(held!, BackupSecondary.RetentionOf(options.Value.Backup), Zone, referencesKey),
+                secondary.Root,
                 logger);
 
             // Each disk is given an id on its first copy, so swapped disks are told apart.
-            var disk = outcome.Copied ? BackupDisk.Identify(secondary, time.GetUtcNow(), logger) : null;
+            var disk = outcome.Copied ? BackupDisk.Identify(secondary.StoreDirectory, time.GetUtcNow(), logger, secondary.StagingDirectory) : null;
             var note = store is not null && FileSystemNote(store.Directory) is { } fileSystem ? Join(outcome.Note, fileSystem) : outcome.Note;
             return (outcome.Copied, note, disk);
         }

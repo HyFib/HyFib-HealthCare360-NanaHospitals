@@ -446,8 +446,22 @@ public sealed class BackupOptions
 
     public string? Directory { get; set; }
 
-    /// <summary>Secondary copy target (USB drive or NAS share).</summary>
+    /// <summary>
+    /// Secondary copy target: a USB drive or NAS share (<see cref="SecondaryKind"/> <c>Disk</c>), or the folder the OneDrive
+    /// client syncs on this server (<c>SyncedFolder</c>, <see cref="SyncedFolder"/>).
+    /// </summary>
     public string? SecondaryDirectory { get; set; }
+
+    /// <summary>
+    /// What <see cref="SecondaryDirectory"/> is (SRS BKS-01): a disk or NAS share HC360 writes like any folder (default), or
+    /// a folder the OneDrive client syncs, which HC360 writes only by moving finished files in from
+    /// <see cref="SyncedFolderOptions.StagingDirectory"/> (<see cref="Jobs.BackupSecondary"/>), so the client never uploads a
+    /// file half written.
+    /// </summary>
+    public BackupSecondaryKind SecondaryKind { get; set; } = BackupSecondaryKind.Disk;
+
+    /// <summary>The synced folder's settings, read when <see cref="SecondaryKind"/> is <c>SyncedFolder</c>.</summary>
+    public SyncedFolderOptions SyncedFolder { get; set; } = new();
 
     /// <summary>
     /// The secondary directory is an append-only or WORM share: HC360 may add files there but not delete or rename them,
@@ -513,6 +527,81 @@ public sealed class BackupOptions
 
     /// <summary>pg_restore, used to verify each backup. By default the one next to pg_dump.</summary>
     public string? PgRestorePath { get; set; }
+}
+
+/// <summary>What the backups' secondary directory is (<see cref="BackupOptions.SecondaryKind"/>).</summary>
+public enum BackupSecondaryKind
+{
+    /// <summary>A USB disk or a NAS share.</summary>
+    Disk = 0,
+
+    /// <summary>A folder the OneDrive client syncs on this server, and on the lab PC that witnesses the copy (SRS BKS-01).</summary>
+    SyncedFolder,
+}
+
+/// <summary>
+/// The backups' second copy in a folder the OneDrive client syncs (<see cref="BackupOptions.SecondaryKind"/>
+/// <c>SyncedFolder</c>, SRS BKS-01 to BKS-07). Sync is not backup: OneDrive passes on a deletion, a file cut short or a file
+/// ransomware encrypted as faithfully as a good one. So HC360 writes each file under a temporary name in
+/// <see cref="StagingDirectory"/> and moves it in whole; rewrites nothing in the folder; keeps its lock out of it; writes a
+/// manifest of every file of each backup (with the SHA-256 and the QuickXorHash OneDrive gives) and checks that the copy
+/// reached OneDrive (<see cref="CloudPath"/>) and the lab PC (the lab agent's witness) before System health counts it.
+/// The folder holds <c>db\</c> (the backups, their lists and manifests, <c>latest.json</c> and the sidecars) and
+/// <c>files\</c> (the stored documents), so a lab PC with a small disk can sync <c>db\</c> alone.
+/// </summary>
+public sealed class SyncedFolderOptions
+{
+    public const string Section = PlatformOptions.SectionName + ":Backup:SyncedFolder";
+
+    /// <summary>The fewest minutes between two refreshes of a sidecar in the folder (<see cref="SidecarRefreshMinutes"/>).</summary>
+    public const int MinSidecarRefreshMinutes = 15;
+
+    /// <summary>
+    /// Where each file is written before it is moved into the synced folder: on the same volume as the folder, so the move is
+    /// a rename, and outside the OneDrive folder. Default <c>backup-staging</c> in the data directory, which must then be on
+    /// the folder's volume; the installer sets it otherwise.
+    /// </summary>
+    public string? StagingDirectory { get; set; }
+
+    /// <summary>
+    /// Which backups the synced folder keeps, grandfather-father-son (<see cref="Jobs.BackupRetention"/>): fewer than the
+    /// server keeps (7 daily, 4 weekly and 3 monthly by default), as OneDrive's space and the lab PC's disk are smaller.
+    /// </summary>
+    public BackupRetentionOptions Retention { get; set; } = new() { Daily = 7, Weekly = 4, Monthly = 3 };
+
+    /// <summary>
+    /// How often, at most, the sidecars in the folder (the number series' high-water mark) are replaced when they changed:
+    /// every 15 minutes by default, and not more often, so OneDrive does not upload a new version every minute. The mark
+    /// read from the folder after a disaster is therefore up to this old, and start-up moves the series past it by a margin
+    /// that covers it.
+    /// </summary>
+    public int SidecarRefreshMinutes { get; set; } = MinSidecarRefreshMinutes;
+
+    /// <summary>
+    /// Where the synced folder is in the OneDrive, as Microsoft Graph names it (<c>HC360-Backups</c>, or
+    /// <c>Backups/HC360</c>): with the document copy's app registration (<see cref="Files.OneDrive.DocumentCopyOptions"/>),
+    /// HC360 then compares each backup's files with what OneDrive holds. Empty:
+    /// no such check, and the lab witness alone shows the copy left the server.
+    /// </summary>
+    public string? CloudPath { get; set; }
+
+    /// <summary>The OneDrive's drive ID (Graph's <c>b!…</c>); by default the document copy's (<see cref="Files.OneDrive.DocumentCopyOptions.DriveId"/>).</summary>
+    public string? CloudDriveId { get; set; }
+
+    /// <summary>How many hours after a backup OneDrive must hold all of its files before System health warns (default 12; <c>backup.cloud_unconfirmed</c>).</summary>
+    public int CloudConfirmHours { get; set; } = 12;
+
+    /// <summary>The most files asked of Microsoft Graph in one pass of the cloud check (default 2000): a first backup with every document takes several passes.</summary>
+    public int CloudConfirmBatch { get; set; } = 2000;
+
+    /// <summary>How many hours old the newest backup the lab PC verified may be before System health warns (default 36; <c>backup.lab_copy_stale</c>).</summary>
+    public int LabCopyStaleHours { get; set; } = 36;
+
+    /// <summary>
+    /// How many days OneDrive keeps a deleted file in its recycle bins (93 for work or school accounts), which the privacy
+    /// notice counts as part of how long a backup is kept (<see cref="Jobs.BackupRetention.DaysAsync"/>).
+    /// </summary>
+    public int CloudRecycleDays { get; set; } = 93;
 }
 
 /// <summary>

@@ -224,12 +224,13 @@ internal sealed class WalArchiveService(
 
         var status = PointInTimeRecovery.Load(directories);
         status = await SealAsync(archive.Folder, PointInTimeRecovery.WalFolder(directories.Backups, archive.Cluster.SystemIdentifier), status, ct);
-        if (options.Value.Backup.SecondaryDirectory is { Length: > 0 } secondary)
+        var secondary = BackupSecondary.Of(options.Value.Backup, directories);
+        if (secondary is not null)
         {
             status = Copy(secondary, archive.Cluster.SystemIdentifier, status);
         }
 
-        RemoveExpired(archive.Cluster.SystemIdentifier, options.Value.Backup.SecondaryDirectory);
+        RemoveExpired(archive.Cluster.SystemIdentifier, secondary?.Root);
 
         // Only this job's own fields: the base backup job may have recorded its own meanwhile.
         PointInTimeRecovery.Update(directories, saved => saved with
@@ -303,22 +304,32 @@ internal sealed class WalArchiveService(
     }
 
     /// <summary>
-    /// Copies the encrypted WAL and the base backups not yet in <paramref name="secondary"/> there, each under a temporary
-    /// name first, so a copy cut short by an unplugged disk never passes for a whole one.
+    /// Copies the encrypted WAL and the base backups not yet in <paramref name="secondary"/> there, each straight to its name
+    /// on a disk (a copy cut short is shorter, and copied again), or in a synced folder written in its staging folder and
+    /// moved in whole, so the OneDrive client never uploads a file cut short.
     /// </summary>
-    internal PointInTimeRecoveryStatus Copy(string secondary, string systemIdentifier, PointInTimeRecoveryStatus status)
+    internal PointInTimeRecoveryStatus Copy(string secondary, string systemIdentifier, PointInTimeRecoveryStatus status) =>
+        Copy(BackupSecondary.Disk(secondary), systemIdentifier, status);
+
+    /// <inheritdoc cref="Copy(string, string, PointInTimeRecoveryStatus)"/>
+    internal PointInTimeRecoveryStatus Copy(BackupSecondaryTarget secondary, string systemIdentifier, PointInTimeRecoveryStatus status)
     {
         try
         {
-            CopyMissing(PointInTimeRecovery.WalFolder(directories.Backups, systemIdentifier), PointInTimeRecovery.WalFolder(secondary, systemIdentifier),
-                "*" + WalArchive.FileExtension);
-            CopyMissing(PointInTimeRecovery.BaseBackupFolder(directories.Backups, systemIdentifier), PointInTimeRecovery.BaseBackupFolder(secondary, systemIdentifier),
-                "*" + BaseBackupArchive.FileExtension);
+            if (BackupSecondary.KeysRefusal(secondary, directories) is { } refusal)
+            {
+                throw new IOException(refusal);
+            }
+
+            CopyMissing(PointInTimeRecovery.WalFolder(directories.Backups, systemIdentifier), PointInTimeRecovery.WalFolder(secondary.Root, systemIdentifier),
+                "*" + WalArchive.FileExtension, secondary.StagingDirectory);
+            CopyMissing(PointInTimeRecovery.BaseBackupFolder(directories.Backups, systemIdentifier), PointInTimeRecovery.BaseBackupFolder(secondary.Root, systemIdentifier),
+                "*" + BaseBackupArchive.FileExtension, secondary.StagingDirectory);
             return status with { CopiedAt = time.GetUtcNow(), CopyFailingSince = null, CopyError = null };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Could not copy the encrypted WAL and base backups to {Directory}", secondary);
+            logger.LogWarning(ex, "Could not copy the encrypted WAL and base backups to {Directory}", secondary.Root);
             return status with { CopyFailingSince = status.CopyFailingSince ?? time.GetUtcNow(), CopyError = ex.Message };
         }
     }
@@ -369,9 +380,10 @@ internal sealed class WalArchiveService(
     /// <summary>
     /// Copies each file of <paramref name="from"/> that <paramref name="to"/> does not hold whole. Straight to its own name,
     /// as the nightly backups' copies are: a share that lets the server add files but not delete them refuses a rename too.
-    /// One cut short (the disk unplugged mid-copy) is shorter than the file, and is copied again.
+    /// One cut short (the disk unplugged mid-copy) is shorter than the file, and is copied again. With
+    /// <paramref name="staging"/> (a synced folder) each is written there first and moved in whole.
     /// </summary>
-    private static void CopyMissing(string from, string to, string pattern)
+    private static void CopyMissing(string from, string to, string pattern, string? staging)
     {
         if (!Directory.Exists(from))
         {
@@ -387,7 +399,14 @@ internal sealed class WalArchiveService(
             }
 
             Directory.CreateDirectory(to);
-            File.Copy(file, target, overwrite: true);
+            if (staging is null)
+            {
+                File.Copy(file, target, overwrite: true);
+            }
+            else
+            {
+                BackupSecondary.PlaceFile(staging, file, target, replace: true);
+            }
         }
     }
 

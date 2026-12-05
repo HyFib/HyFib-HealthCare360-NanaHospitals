@@ -296,7 +296,7 @@ internal static class SystemHealthBackups
     }
 
     /// <summary>The drive ("C:") or share ("\\server\share") a full Windows path is on; null for any other path. Device paths (\\?\C:\, \\.\C:\) count as their drive.</summary>
-    private static string? VolumeRoot(string path, out string? uncHost)
+    internal static string? VolumeRoot(string path, out string? uncHost)
     {
         uncHost = null;
         if (path.Length >= 4 && path[0] is '\\' or '/' && path[1] is '\\' or '/' && path[2] is '?' or '.' && path[3] is '\\' or '/')

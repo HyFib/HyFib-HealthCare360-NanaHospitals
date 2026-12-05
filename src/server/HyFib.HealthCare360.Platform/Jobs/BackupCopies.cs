@@ -39,7 +39,8 @@ internal static partial class BackupDisk
     /// The id of the disk <paramref name="directory"/> is on, from its marker, which is written now when it has none. Null
     /// when the marker cannot be read or written, or does not hold an id HC360 gave: one damaged or edited is left as it is.
     /// </summary>
-    public static string? Identify(string directory, DateTimeOffset now, ILogger logger)
+    /// <param name="staging">For a synced folder, the staging folder the marker is written in before it is moved into place.</param>
+    public static string? Identify(string directory, DateTimeOffset now, ILogger logger, string? staging = null)
     {
         var path = Path.Combine(directory, MarkerFileName);
         try
@@ -49,8 +50,16 @@ internal static partial class BackupDisk
                 var marker = new Marker(Convert.ToHexString(RandomNumberGenerator.GetBytes(4)), now);
                 try
                 {
-                    using var created = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    JsonSerializer.Serialize(created, marker, Json);
+                    if (staging is not null)
+                    {
+                        BackupSecondary.Place(staging, path, JsonSerializer.SerializeToUtf8Bytes(marker, Json), replace: false);
+                    }
+                    else
+                    {
+                        using var created = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        JsonSerializer.Serialize(created, marker, Json);
+                    }
+
                     logger.LogInformation("The backup disk at {Directory} was given the id {Disk}", directory, marker.DiskId);
                     return marker.DiskId;
                 }

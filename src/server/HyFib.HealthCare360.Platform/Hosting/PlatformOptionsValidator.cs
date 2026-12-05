@@ -54,6 +54,7 @@ public sealed class PlatformOptionsValidator(IHostEnvironment environment) : IVa
         problems.AddRange(PartitionProblems(options.Partitions));
         problems.AddRange(options.RateLimits.Problems());
         problems.AddRange(options.DocumentCopy.Problems());
+        problems.AddRange(Jobs.BackupSecondary.Problems(options));
         return problems;
     }
 

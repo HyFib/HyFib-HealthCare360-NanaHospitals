@@ -132,6 +132,33 @@ public sealed class WalArchiveTests : IDisposable
     }
 
     [Fact]
+    public async Task To_a_synced_folder_each_encrypted_file_is_moved_in_whole_from_the_staging_folder()
+    {
+        // SRS BKS-01: the OneDrive client never sees a WAL file or base backup half copied.
+        var synced = Path.Combine(_root, "OneDrive - Nana Hospitals", "HC360-Backups");
+        var staging = Path.Combine(_root, "staging");
+        _options.Backup.SecondaryDirectory = synced;
+        _options.Backup.SecondaryKind = BackupSecondaryKind.SyncedFolder;
+        _options.Backup.SyncedFolder.StagingDirectory = staging;
+        Plain("000000010000000000000042", RandomNumberGenerator.GetBytes(8192));
+        Plain("000000010000000000000043", RandomNumberGenerator.GetBytes(8192));
+        var service = Service();
+        using var watch = new SyncedFolderWatch(synced);
+
+        var status = await service.SealAsync(_archive, _sealed, new PointInTimeRecoveryStatus(), TestContext.Current.CancellationToken);
+        status = service.Copy(BackupSecondary.Of(_options)!, SystemId, status);
+        status = service.Copy(BackupSecondary.Of(_options)!, SystemId, status);
+
+        var seen = await watch.DrainAsync(TestContext.Current.CancellationToken);
+        SyncedFolderWatch.RewrittenFiles(seen).ShouldBeEmpty("a copy already there is not written again");
+        SyncedFolderWatch.WorkingFiles(seen).ShouldBeEmpty("nothing is written under a temporary name in the synced folder");
+        Directory.EnumerateFiles(PointInTimeRecovery.WalFolder(synced, SystemId)).Select(Path.GetFileName).Order(StringComparer.Ordinal)
+            .ShouldBe(["000000010000000000000042.hc360wal", "000000010000000000000043.hc360wal"]);
+        Directory.EnumerateFiles(staging).ShouldBeEmpty("each file staged was moved in");
+        (status.CopiedAt, status.CopyFailingSince).ShouldBe((Now, null));
+    }
+
+    [Fact]
     public async Task A_file_archived_again_with_the_same_bytes_counts_as_archived_and_one_with_other_bytes_is_kept_aside()
     {
         var content = RandomNumberGenerator.GetBytes(8192);

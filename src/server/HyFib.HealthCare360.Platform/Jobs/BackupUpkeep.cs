@@ -64,7 +64,7 @@ internal sealed class BackupUpkeep(
         await BackupService.Gate.WaitAsync(ct);
         try
         {
-            if (Settings.SecondaryDirectory is { Length: > 0 } secondary && Directory.Exists(directories.Backups))
+            if (BackupSecondary.Of(Settings, directories) is { } secondary && Directory.Exists(directories.Backups))
             {
                 await using var db = await contexts.CreateDbContextAsync(ct);
                 var names = BackupFile.In(directories.Backups).Select(f => Path.GetFileName(f.Path)).ToList();
@@ -88,13 +88,13 @@ internal sealed class BackupUpkeep(
     /// <summary>The copies on the second disk or NAS read back, as the class says, until <paramref name="until"/>.</summary>
     public async Task CheckAsync(DateTimeOffset until, CancellationToken ct)
     {
-        if (Settings.SecondaryDirectory is not { Length: > 0 } secondary || !Directory.Exists(secondary))
+        if (BackupSecondary.Of(Settings, directories) is not { } secondary || !Directory.Exists(secondary.StoreDirectory))
         {
             return;
         }
 
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var names = BackupFile.In(secondary).Select(f => Path.GetFileName(f.Path)).ToList();
+        var names = BackupFile.In(secondary.StoreDirectory).Select(f => Path.GetFileName(f.Path)).ToList();
         var runs = await db.Set<BackupRun>()
             .Where(r => r.Status == BackupStatus.Succeeded && r.FileName != null && names.Contains(r.FileName))
             .ToListAsync(ct);
@@ -102,7 +102,7 @@ internal sealed class BackupUpkeep(
         var checkedDocuments = await CheckDocumentsAsync(secondary, runs, token => db.SaveChangesAsync(token), until, ct);
         if (checkedCopies > 0 || checkedDocuments > 0)
         {
-            logger.LogInformation("Read back {Copies} backup copies and {Documents} document copies in {Directory}", checkedCopies, checkedDocuments, secondary);
+            logger.LogInformation("Read back {Copies} backup copies and {Documents} document copies in {Directory}", checkedCopies, checkedDocuments, secondary.Root);
         }
     }
 
@@ -113,7 +113,11 @@ internal sealed class BackupUpkeep(
     /// its archive hashes to the SHA-256 its backup was verified with and every document its list names is on the disk.
     /// </summary>
     /// <returns>How many copies were read back.</returns>
-    internal async Task<int> CheckCopiesAsync(string secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, DateTimeOffset until,
+    internal Task<int> CheckCopiesAsync(string secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, DateTimeOffset until,
+        CancellationToken ct) => CheckCopiesAsync(BackupSecondary.Disk(secondary), runs, save, until, ct);
+
+    /// <inheritdoc cref="CheckCopiesAsync(string, IReadOnlyList{BackupRun}, Func{CancellationToken, Task}, DateTimeOffset, CancellationToken)"/>
+    internal async Task<int> CheckCopiesAsync(BackupSecondaryTarget secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, DateTimeOffset until,
         CancellationToken ct)
     {
         var now = time.GetUtcNow();
@@ -123,18 +127,18 @@ internal sealed class BackupUpkeep(
             BackupStore store;
             try
             {
-                store = BackupStore.Open(secondary, keys.Fingerprint, key, time, Settings.SecondaryAppendOnly);
+                store = BackupStore.OpenSecondary(secondary, keys.Fingerprint, key, time, Settings.SecondaryAppendOnly);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                logger.LogWarning(ex, "The backup copies in {Directory} could not be read back", secondary);
+                logger.LogWarning(ex, "The backup copies in {Directory} could not be read back", secondary.Root);
                 return 0;
             }
 
-            var disk = BackupDisk.Identify(secondary, now, logger);
+            var disk = BackupDisk.Identify(secondary.StoreDirectory, now, logger, secondary.StagingDirectory);
             var every = TimeSpan.FromDays(Math.Max(Settings.CopyCheckDays, 1)) - NightlyMargin;
             var due = runs
-                .Where(r => r is { FileName: not null, Sha256: not null } && File.Exists(Path.Combine(secondary, r.FileName)))
+                .Where(r => r is { FileName: not null, Sha256: not null } && File.Exists(Path.Combine(secondary.StoreDirectory, r.FileName)))
                 .Select(r => (Run: r, Copy: BackupCopies.Read(r.SecondaryCopies).FirstOrDefault(c => c.Disk == disk)))
                 .Where(d => d.Copy?.CheckedAt is not { } checkedAt || now - checkedAt >= every)
                 .OrderBy(d => d.Copy?.CheckedAt ?? DateTimeOffset.MinValue)
@@ -152,7 +156,7 @@ internal sealed class BackupUpkeep(
                     break;
                 }
 
-                var path = Path.Combine(secondary, run.FileName!);
+                var path = Path.Combine(secondary.StoreDirectory, run.FileName!);
                 string? problem;
                 try
                 {
@@ -205,10 +209,11 @@ internal sealed class BackupUpkeep(
 
         try
         {
-            // Held, so no backup's retention or copy changes the folder meanwhile.
-            using (store.Lock())
+            // Held, so no backup's retention or copy changes the folder meanwhile. In a synced folder the copy is written in the
+            // staging folder and moved over the damaged one.
+            using (var held = store.Lock())
             {
-                File.Copy(own, path, overwrite: true);
+                await store.ReplaceArchiveAsync(held, own, run.FileName!, ct);
             }
 
             if (string.Equals(await BackupStore.HashFileAsync(path, ct), run.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -293,8 +298,12 @@ internal sealed class BackupUpkeep(
     /// document is flagged, saved with <paramref name="save"/>.
     /// </summary>
     /// <returns>How many copies were read back.</returns>
-    internal async Task<int> CheckDocumentsAsync(string secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, DateTimeOffset until,
-        CancellationToken ct)
+    internal Task<int> CheckDocumentsAsync(string secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, DateTimeOffset until,
+        CancellationToken ct) => CheckDocumentsAsync(BackupSecondary.Disk(secondary), runs, save, until, ct);
+
+    /// <inheritdoc cref="CheckDocumentsAsync(string, IReadOnlyList{BackupRun}, Func{CancellationToken, Task}, DateTimeOffset, CancellationToken)"/>
+    internal async Task<int> CheckDocumentsAsync(BackupSecondaryTarget secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save,
+        DateTimeOffset until, CancellationToken ct)
     {
         var key = BackupService.ReferencesKeyOf(keys);
         try
@@ -302,11 +311,11 @@ internal sealed class BackupUpkeep(
             BackupStore store;
             try
             {
-                store = BackupStore.Open(secondary, keys.Fingerprint, key, time, Settings.SecondaryAppendOnly);
+                store = BackupStore.OpenSecondary(secondary, keys.Fingerprint, key, time, Settings.SecondaryAppendOnly);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                logger.LogWarning(ex, "The document copies in {Directory} could not be read back", secondary);
+                logger.LogWarning(ex, "The document copies in {Directory} could not be read back", secondary.Root);
                 return 0;
             }
 
@@ -350,7 +359,7 @@ internal sealed class BackupUpkeep(
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Taken away, failing to read, or held by another backup: the next round of nights reads them again.
-                logger.LogWarning(ex, "The document copies in {Directory} could not all be read back", secondary);
+                logger.LogWarning(ex, "The document copies in {Directory} could not all be read back", secondary.Root);
             }
 
             return count;
@@ -385,7 +394,7 @@ internal sealed class BackupUpkeep(
 
         logger.LogError("{Count} documents in {Directory} no longer read back as written, and the server has no good copy of them", lost.Count, store.Directory);
         var now = time.GetUtcNow();
-        var disk = BackupDisk.Identify(store.Directory, now, logger);
+        var disk = BackupDisk.Identify(store.Directory, now, logger, store.StagingDirectory);
         foreach (var run in runs.Where(r => r.FileName is not null && File.Exists(Path.Combine(store.Directory, r.FileName))))
         {
             IReadOnlyList<string>? ids;
@@ -459,16 +468,26 @@ internal sealed class BackupUpkeep(
     /// each on its run with <paramref name="save"/>; nothing when the disk or share is not there.
     /// </summary>
     /// <returns>How many backups were copied.</returns>
-    internal async Task<int> CatchUpCopiesAsync(string secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, CancellationToken ct)
+    internal Task<int> CatchUpCopiesAsync(string secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, CancellationToken ct) =>
+        CatchUpCopiesAsync(BackupSecondary.Disk(secondary), runs, save, ct);
+
+    /// <inheritdoc cref="CatchUpCopiesAsync(string, IReadOnlyList{BackupRun}, Func{CancellationToken, Task}, CancellationToken)"/>
+    internal async Task<int> CatchUpCopiesAsync(BackupSecondaryTarget secondary, IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, CancellationToken ct)
     {
+        if (BackupSecondary.KeysRefusal(secondary, directories) is { } refusal)
+        {
+            logger.LogError("No backup is copied to {Directory}: {Refusal}", secondary.Root, refusal);
+            return 0;
+        }
+
         try
         {
-            Directory.CreateDirectory(secondary);
+            Directory.CreateDirectory(secondary.StoreDirectory);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Still away: System health says so of the newest backup's copy (BackupCopies).
-            logger.LogDebug(ex, "The secondary backup directory {Directory} is not there", secondary);
+            logger.LogDebug(ex, "The secondary backup directory {Directory} is not there", secondary.Root);
             return 0;
         }
 
@@ -481,20 +500,20 @@ internal sealed class BackupUpkeep(
             try
             {
                 server = BackupStore.Open(directories.Backups, keys.Fingerprint, key, time);
-                target = BackupStore.Open(secondary, keys.Fingerprint, key, time, Settings.SecondaryAppendOnly);
+                target = BackupStore.OpenSecondary(secondary, keys.Fingerprint, key, time, Settings.SecondaryAppendOnly);
                 held = target.Lock();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                logger.LogWarning(ex, "The backups {Directory} missed could not be copied there", secondary);
+                logger.LogWarning(ex, "The backups {Directory} missed could not be copied there", secondary.Root);
                 return 0;
             }
 
             var now = time.GetUtcNow();
-            var present = BackupFile.In(secondary);
+            var present = BackupFile.In(secondary.StoreDirectory);
             string? disk = null;
             var missing = runs
-                .Where(r => r is { Status: BackupStatus.Succeeded, FileName: not null, Sha256: not null } && !File.Exists(Path.Combine(secondary, r.FileName)))
+                .Where(r => r is { Status: BackupStatus.Succeeded, FileName: not null, Sha256: not null } && !File.Exists(Path.Combine(secondary.StoreDirectory, r.FileName)))
                 .Select(r => (Run: r, File: BackupFile.From(Path.Combine(directories.Backups, r.FileName!))))
                 .Where(m => m.File is not null && File.Exists(m.File.Path))
                 .ToList();
@@ -502,8 +521,8 @@ internal sealed class BackupUpkeep(
             // Only what retention keeps there, once copied: what it would remove at once is not copied, night after night. An
             // append-only share keeps each file for its own retention, at least the daily backups' days, so only the daily
             // backups are copied there.
-            var retention = target.AppendOnly ? new BackupRetentionOptions { Daily = Settings.Retention.Daily, Weekly = 0, Monthly = 0 } : Settings.Retention;
-            var removed = BackupRetention.ToRemove([.. present, .. missing.Select(m => m.File! with { Path = Path.Combine(secondary, Path.GetFileName(m.File.Path)) })],
+            var retention = target.AppendOnly ? new BackupRetentionOptions { Daily = Settings.Retention.Daily, Weekly = 0, Monthly = 0 } : BackupSecondary.RetentionOf(Settings);
+            var removed = BackupRetention.ToRemove([.. present, .. missing.Select(m => m.File! with { Path = Path.Combine(secondary.StoreDirectory, Path.GetFileName(m.File.Path)) })],
                 retention, Zone, now).Select(f => Path.GetFileName(f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var due = missing
                 .Where(m => !removed.Contains(m.Run.FileName!))
@@ -534,35 +553,35 @@ internal sealed class BackupUpkeep(
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // Taken away again in the middle, or full: the next night goes on.
-                    logger.LogWarning(ex, "Backup {File} could not be copied to {Directory}, which was back", run.FileName, secondary);
+                    logger.LogWarning(ex, "Backup {File} could not be copied to {Directory}, which was back", run.FileName, secondary.Root);
                     break;
                 }
 
                 if (problem is not null)
                 {
-                    logger.LogError("Backup {File} was not copied to {Directory}: {Problem}", run.FileName, secondary, problem);
+                    logger.LogError("Backup {File} was not copied to {Directory}: {Problem}", run.FileName, secondary.Root, problem);
                     continue;
                 }
 
-                disk ??= BackupDisk.Identify(secondary, now, logger);
+                disk ??= BackupDisk.Identify(secondary.StoreDirectory, now, logger, secondary.StagingDirectory);
                 run.SecondaryCopied = true;
                 run.SecondaryCopies = BackupCopies.With(run.SecondaryCopies, new BackupCopy(disk, time.GetUtcNow()));
                 run.Error = CopiedLater(run.Error, now, Zone);
                 await save(CancellationToken.None);
                 copied++;
-                logger.LogInformation("Backup {File}, missed while {Directory} was away, was copied there with its documents and checked", run.FileName, secondary);
+                logger.LogInformation("Backup {File}, missed while {Directory} was away, was copied there with its documents and checked", run.FileName, secondary.Root);
             }
 
             if (!target.AppendOnly)
             {
                 try
                 {
-                    Prune(target, held, key);
+                    Prune(target, held, key, BackupSecondary.RetentionOf(Settings));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // A share that refuses deletes keeps them for its own retention (DEPLOYMENT.md section 8).
-                    logger.LogInformation("Older backup copies in {Directory} were not removed: {Reason}", secondary, ex.Message);
+                    logger.LogInformation("Older backup copies in {Directory} were not removed: {Reason}", secondary.Root, ex.Message);
                 }
             }
 
@@ -592,7 +611,7 @@ internal sealed class BackupUpkeep(
         {
             var store = BackupStore.Open(directories.Backups, keys.Fingerprint, key, time);
             using var held = store.Lock();
-            Prune(store, held, key);
+            Prune(store, held, key, Settings.Retention);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -605,10 +624,10 @@ internal sealed class BackupUpkeep(
         }
     }
 
-    /// <summary>The archives retention no longer keeps in <paramref name="store"/>, and the documents no remaining one needs.</summary>
-    private void Prune(BackupStore store, BackupStoreLock held, byte[] key)
+    /// <summary>The archives <paramref name="retention"/> no longer keeps in <paramref name="store"/>, and the documents no remaining one needs.</summary>
+    private void Prune(BackupStore store, BackupStoreLock held, byte[] key, BackupRetentionOptions retention)
     {
-        if (store.Prune(held, Settings.Retention, Zone, key).SweepSkipped is { } skipped)
+        if (store.Prune(held, retention, Zone, key).SweepSkipped is { } skipped)
         {
             logger.LogWarning("Unused documents were not removed from {Directory}: {Reason}", store.Directory, skipped);
         }
