@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Platform.Contracts;
@@ -39,7 +40,7 @@ public sealed class ChargeCancelRuleTests
     [InlineData(0, false)]
     public void Any_other_charge_waits_only_above_the_hospitals_amount(double net, bool waits)
     {
-        var charge = TestData.Charge((decimal)net, category: ServiceCategory.Laboratory);
+        var charge = TestData.Charge(ExactDecimal.From(net), category: ServiceCategory.Laboratory);
 
         ChargeService.CancelNeedsApproval(charge, approvalAbove: 1_000m).ShouldBe(waits);
     }

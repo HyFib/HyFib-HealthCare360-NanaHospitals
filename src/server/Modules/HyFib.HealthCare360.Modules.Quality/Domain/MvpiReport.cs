@@ -355,6 +355,18 @@ public sealed class MvpiReport : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>Records that the report was sent to MvPI, on what day and by whom; it cannot change after.</summary>
+    /// <summary>
+    /// The patient's duplicate record <paramref name="duplicateId"/> was merged into <paramref name="keptId"/>: the report
+    /// follows the patient. What it says of them (initials, age, sex) stays as it was reported.
+    /// </summary>
+    public void FollowMerge(Guid duplicateId, Guid keptId)
+    {
+        if (PatientId == duplicateId)
+        {
+            PatientId = keptId;
+        }
+    }
+
     public Result Submit(DateOnly submittedOn, Guid? by, string byName, string? reference, DateOnly today)
     {
         if (Status == MvpiReportStatus.Submitted)

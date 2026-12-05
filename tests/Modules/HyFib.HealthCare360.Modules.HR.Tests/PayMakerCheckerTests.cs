@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Modules.HR.Services;
@@ -47,7 +48,7 @@ public sealed class PayMakerCheckerTests
     [InlineData(1.5, true)]
     [InlineData(0.5, true)]
     [InlineData(-2, false)]
-    public void A_leave_credit_waits_and_a_debit_does_not(decimal days, bool waits) => LeaveAdjustmentRule.Waits(days).ShouldBe(waits);
+    public void A_leave_credit_waits_and_a_debit_does_not(double days, bool waits) => LeaveAdjustmentRule.Waits(ExactDecimal.From(days)).ShouldBe(waits);
 
     [Fact]
     public void Payment_details_read_with_the_last_four_digits_only()

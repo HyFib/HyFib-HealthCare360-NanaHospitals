@@ -24,7 +24,7 @@ namespace HyFib.HealthCare360.Modules.Diagnostics.Services;
 /// another value or another reading of it for a verified test or for a test the message gave already) is stored among
 /// the unmatched results (<see cref="UnmatchedLabResult"/>) for a lab user to assign or discard, and the message is
 /// acknowledged: the analyser neither sends it for ever nor loses it. One the analyser flagged critical alerts whoever
-/// assigns them, once (<see cref="CriticalValueNotifier.AlertUnmatchedAfterCommit"/>). The same reading sent again
+/// assigns them, once (<see cref="CriticalValueNotifier.AlertUnmatchedAfterCommitAsync"/>). The same reading sent again
 /// (after a lost acknowledgement) changes nothing. Verified results are never overwritten; a rerun needs the result to
 /// be reopened first.</item>
 /// <item>A result the analyser withdraws (posted in error, deleted) stops counting: its value on a test not yet verified
@@ -619,7 +619,7 @@ internal sealed partial class InstrumentResultSink(
         db.AddRange(added);
 
         // A critical value on no test reaches no pathologist: whoever matches results is told, in this transaction.
-        critical.AlertUnmatchedAfterCommit(instrument, added);
+        await critical.AlertUnmatchedAfterCommitAsync(instrument, added, ct);
         return new KeptAside(added.Count, discarded);
     }
 

@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Platform.Contracts;
@@ -32,7 +33,7 @@ public sealed class TallyGstTests
     [InlineData(0.25, "Output CGST @ 0.125%", "Output SGST @ 0.125%", "Output IGST @ 0.25%")]
     public void Each_tax_has_a_ledger_named_by_its_own_rate(double rate, string cgst, string sgst, string igst)
     {
-        var gstRate = (decimal)rate;
+        var gstRate = ExactDecimal.From(rate);
 
         (Ledgers.OutputCgstAt(gstRate), Ledgers.OutputSgstAt(gstRate), Ledgers.OutputIgstAt(gstRate)).ShouldBe((cgst, sgst, igst));
         Ledgers.InputCgstAt(gstRate).ShouldBe(cgst.Replace("Output", "Input", StringComparison.Ordinal));

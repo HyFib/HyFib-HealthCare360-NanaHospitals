@@ -1,5 +1,7 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
+using HyFib.HealthCare360.Modules.Clinical.Services;
+using HyFib.HealthCare360.Platform.Contracts;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Tests;
 
@@ -198,6 +200,54 @@ public sealed class PrescriptionSafetyCheckerTests
 
         alert.Kind.ShouldBe(SafetyAlertKind.DoseUnverified);
         alert.IsBlocking.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_thousands_separated_overdose_is_blocked()
+    {
+        // "1,500 mg" QID is 6000 mg/day; it used to be read as 1 tablet of 500 mg (2000 mg/day) and passed.
+        Check([Drug("Paracetamol 500", "Paracetamol", "500 mg", "1,500 mg", DoseFrequency.QID)])
+            .Alerts.Single(a => a.Kind == SafetyAlertKind.MaxDose).Message.ShouldContain("6000 mg/day");
+    }
+
+    [Fact]
+    public void A_weight_based_dose_is_reported_unverified_not_passed()
+    {
+        // "15 mg/kg" used to be read as 15 mg, so a 60 kg patient's 3600 mg/day passed as 60 mg/day.
+        var alert = Check([Drug("Paracetamol 500", "Paracetamol", "500 mg", "15 mg/kg", DoseFrequency.QID)]).Alerts.ShouldHaveSingleItem();
+
+        alert.Kind.ShouldBe(SafetyAlertKind.DoseUnverified);
+    }
+
+    [Fact]
+    public void An_sos_line_with_only_a_least_interval_is_checked_against_the_maximum_daily_dose()
+    {
+        // Paracetamol 1 g "SOS, at least 2 h apart" may be given 12 times a day: 12 g, three times the maximum. It used to be
+        // reported unverified, because the check never read the least interval (medication-safety-2).
+        var often = Drug("Dolo 1000", "Paracetamol", "1000 mg", "1 tab", DoseFrequency.SOS) with { MinIntervalHours = 2m };
+        var alert = Check([often]).Alerts.ShouldHaveSingleItem();
+        alert.Kind.ShouldBe(SafetyAlertKind.MaxDose);
+        alert.IsBlocking.ShouldBeTrue();
+        alert.Message.ShouldContain("12000 mg/day");
+
+        Check([often with { MinIntervalHours = 6m }]).Alerts.ShouldBeEmpty();
+        Check([often with { DosesPerDay = 3m }]).Alerts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void An_sos_ward_order_is_counted_at_the_most_its_limits_allow()
+    {
+        var ward = new WardMedicine(Guid.CreateVersion7(), null, "Dolo 1000", "Paracetamol", "1000 mg", "Oral", "1 tab", "SOS", MinIntervalHours: 2m);
+        var alert = Check([PrescriptionSafetyService.ToSafetyDrug(ward)]).Alerts.ShouldHaveSingleItem();
+        alert.Kind.ShouldBe(SafetyAlertKind.MaxDose);
+
+        // "At most 3 in 24 hours" keeps it at 3 g.
+        Check([PrescriptionSafetyService.ToSafetyDrug(ward with { MaxDosesPer24Hours = 3 })]).Alerts.ShouldBeEmpty();
+
+        // Already on the chart, it counts towards a new paracetamol line's total.
+        var current = PrescriptionSafetyService.ToSafetyDrug(ward with { MinIntervalHours = 6m }, isCurrent: true);
+        Check([Drug("Calpol 500", "Paracetamol", "500 mg", "1 tab", DoseFrequency.TDS)], current: [current]).Alerts
+            .ShouldContain(a => a.Kind == SafetyAlertKind.MaxDose && a.IsBlocking && a.Message.Contains("5500 mg/day"));
     }
 
     [Fact]

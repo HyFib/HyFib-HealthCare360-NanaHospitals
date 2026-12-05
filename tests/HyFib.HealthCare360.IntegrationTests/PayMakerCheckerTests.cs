@@ -188,15 +188,20 @@ public sealed class PayMakerCheckerTests(HospitalServer server)
             (await TheatreCases.RefusalAsync(manager, HttpMethod.Get, $"/api/v1/hr/payroll/runs/{run}/bank-transfer.csv", null))
                 .ShouldBe((HttpStatusCode.UnprocessableEntity, PayrollService.BankDetailsNotFixedCode));
 
-            // Reopened and approved again, it pays the account in force now.
-            await manager.PostAsync($"/api/v1/hr/payroll/runs/{run}/reopen", new ReopenPayrollRequest("Account changed"));
+            // Its bank file was exported, so the bank may be paying it: it is reopened only once the bank has confirmed it will not
+            // process that file (finance-02, review of 4 December 2026), else the corrected payroll would be paid on top of it.
+            (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, $"/api/v1/hr/payroll/runs/{run}/reopen", new ReopenPayrollRequest("Account changed")))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, PayrollRun.BankFileExportedCode));
+
+            // Recalled from the bank, reopened and approved again, it pays the account in force now.
+            await manager.PostAsync($"/api/v1/hr/payroll/runs/{run}/reopen", new ReopenPayrollRequest("Account changed", BankFileRecalled: true));
             await manager.PostAsync($"/api/v1/hr/payroll/runs/{run}/approve");
             (await BankFileAsync(manager, run)).Split("\r\n").Single(l => l.StartsWith(employee.EmployeeCode + ",", StringComparison.Ordinal))
                 .ShouldContain(",444455556666,IDIB000A123,");
         }
         finally
         {
-            using (await manager.SendRawAsync(HttpMethod.Post, $"/api/v1/hr/payroll/runs/{run}/reopen", new ReopenPayrollRequest("Test over")))
+            using (await manager.SendRawAsync(HttpMethod.Post, $"/api/v1/hr/payroll/runs/{run}/reopen", new ReopenPayrollRequest("Test over", BankFileRecalled: true)))
             {
             }
 

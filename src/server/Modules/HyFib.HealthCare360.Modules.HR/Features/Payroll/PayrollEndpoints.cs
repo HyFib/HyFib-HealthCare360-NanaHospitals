@@ -24,7 +24,7 @@ internal static class PayrollEndpoints
         group.MapPost("/runs/{id:guid}/approve", async (Guid id, PayrollService payroll, CancellationToken ct) => (await payroll.ApproveAsync(id, ct)).ToNoContent())
             .RequirePermission(HRPermissions.PayrollApprove);
         group.MapPost("/runs/{id:guid}/reopen", async (Guid id, ReopenPayrollRequest r, PayrollService payroll, CancellationToken ct) =>
-                (await payroll.ReopenAsync(id, r.Reason, ct)).ToNoContent())
+                (await payroll.ReopenAsync(id, r.Reason, r.BankFileRecalled, ct)).ToNoContent())
             .RequirePermission(HRPermissions.PayrollApprove).WithValidation<ReopenPayrollRequest>();
         group.MapPost("/runs/{id:guid}/mark-paid", async (Guid id, MarkPayrollPaidRequest r, PayrollService payroll, CancellationToken ct) =>
                 (await payroll.MarkPaidAsync(id, r, ct)).ToNoContent())
@@ -179,5 +179,5 @@ internal static class PayrollEndpoints
 
     private static PayrollRunDto ToDto(PayrollRun r, int errors) => new(
         r.Id, r.Year, r.Month, r.Status, r.EmployeeCount, r.TotalGross, r.TotalDeductions, r.TotalNet, r.ProcessedAt, r.ApprovedAt, r.PaidOn,
-        r.PaymentReference, r.LockedAt, r.Notes, errors, r.Version);
+        r.PaymentReference, r.LockedAt, r.Notes, errors, r.Version, r.BankFileExportedAt);
 }

@@ -21,8 +21,16 @@ internal sealed record PatientSnapshot(
     bool IsActive,
     bool IsDeceased,
     Guid? MergedIntoPatientId,
-    string? PreferredLanguage = null)
+    string? PreferredLanguage = null,
+    bool IsRestricted = false,
+    bool IsConfidential = false)
 {
+    /// <summary>
+    /// A record whose name and values an alert sent to everyone holding a permission must not carry: a restricted (VIP) one, or
+    /// one in a sensitive category (HIV, mental health, MTP). Whoever may open it sees them on the result itself.
+    /// </summary>
+    public bool IsGuarded => IsRestricted || IsConfidential;
+
     public string? AgeOn(DateOnly onDate) => DateOfBirth is { } dob ? Age.Format(dob, onDate) : null;
 
     /// <summary>"34Y / M" as printed on labels and report headers.</summary>
@@ -101,7 +109,7 @@ internal sealed class DiagnosticsLookups(HospitalDbContext db, ISettingsService 
             .Where(p => list.Contains(p.Id))
             .Select(p => new PatientSnapshot(
                 p.Id, p.Uhid, p.FullName, p.FirstName, p.MiddleName, p.LastName, p.Gender, p.DateOfBirth, p.Phone, p.Email, p.IsActive,
-                p.IsDeceased, p.MergedIntoPatientId, p.PreferredLanguage))
+                p.IsDeceased, p.MergedIntoPatientId, p.PreferredLanguage, p.IsVip, p.SensitiveCategories != SensitiveCategory.None))
             .ToDictionaryAsync(p => p.Id, ct);
     }
 

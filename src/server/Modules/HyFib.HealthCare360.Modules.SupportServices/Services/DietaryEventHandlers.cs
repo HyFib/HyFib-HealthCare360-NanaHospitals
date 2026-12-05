@@ -1,9 +1,11 @@
 using System.Linq.Expressions;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.SupportServices.Domain.Ambulance;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Canteen;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Cssd;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
+using HyFib.HealthCare360.Modules.SupportServices.Domain.Mortuary;
 using HyFib.HealthCare360.Platform.Messaging;
 
 namespace HyFib.HealthCare360.Modules.SupportServices.Services;
@@ -176,6 +178,11 @@ internal sealed class SupportServicesPatientsMergedHandler(HospitalDbContext db)
         await RepointAsync<PlannedMeal>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<SetIssue>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<CanteenSale>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
+
+        // The ambulance's trips and the mortuary's body record are the patient's (review of 4 December 2026): a death the
+        // merge carries to the record kept (MergeCarryOver) has its body there too.
+        await RepointAsync<AmbulanceTrip>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
+        await RepointAsync<BodyRecord>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
     }
 
     private async Task RepointAsync<T>(Expression<Func<T, bool>> predicate, Action<T> repoint, CancellationToken ct)

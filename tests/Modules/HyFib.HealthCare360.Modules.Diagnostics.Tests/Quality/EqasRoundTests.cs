@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Quality;
 
 namespace HyFib.HealthCare360.Modules.Diagnostics.Tests.Quality;
@@ -16,8 +17,8 @@ public sealed class EqasRoundTests
     [InlineData(90, 100, 4, -2.50)]
     [InlineData(100.333, 100, 0.1, 3.33)]
     [InlineData(99.995, 100, 1, -0.01)]
-    public void The_z_score_is_the_distance_from_the_assigned_value_in_its_sds(decimal reported, decimal assigned, decimal sd, decimal z) =>
-        EqasRound.Z(reported, assigned, sd).ShouldBe(z);
+    public void The_z_score_is_the_distance_from_the_assigned_value_in_its_sds(double reported, double assigned, double sd, double z) =>
+        EqasRound.Z(ExactDecimal.From(reported), ExactDecimal.From(assigned), ExactDecimal.From(sd)).ShouldBe(ExactDecimal.From(z));
 
     [Theory]
     [InlineData(0, EqasPerformance.Acceptable)]
@@ -27,7 +28,7 @@ public sealed class EqasRoundTests
     [InlineData(-3.00, EqasPerformance.Warning)]
     [InlineData(3.01, EqasPerformance.Unacceptable)]
     [InlineData(-4.5, EqasPerformance.Unacceptable)]
-    public void Above_two_sds_warns_and_above_three_is_unacceptable(decimal z, EqasPerformance band) => EqasRound.Judge(z).ShouldBe(band);
+    public void Above_two_sds_warns_and_above_three_is_unacceptable(double z, EqasPerformance band) => EqasRound.Judge(ExactDecimal.From(z)).ShouldBe(band);
 
     [Fact]
     public void An_unacceptable_round_is_accepted_only_once_its_corrective_action_is_linked()

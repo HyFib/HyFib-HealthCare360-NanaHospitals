@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Common;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
+using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Mtp;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Physiotherapy;
 using HyFib.HealthCare360.Platform.Messaging;
@@ -17,7 +18,7 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// dialysis profiles deactivated and the sessions cancelled (<see cref="RecordsMovedAction"/>): what an unmerge would
 /// have to put back.
 /// </summary>
-internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger audit) : IDomainEventHandler<PatientsMerged>
+internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger audit) : IDomainEventHandler<PatientsMerged>, IPatientMergeClashes
 {
     public const string RecordsMovedAction = "specialtycare.records_moved";
 
@@ -25,6 +26,29 @@ internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger aud
 
     private static readonly DialysisSessionStatus[] ActiveSessionStatuses =
         [DialysisSessionStatus.Scheduled, DialysisSessionStatus.InProgress, DialysisSessionStatus.Completed];
+
+    /// <summary>Sessions that were held, or are being held: neither can be cancelled to make room for the other.</summary>
+    private static readonly DialysisSessionStatus[] HeldSessionStatuses = [DialysisSessionStatus.InProgress, DialysisSessionStatus.Completed];
+
+    /// <summary>
+    /// A session held under each record in the same shift: one person cannot have had both, so one is recorded against the
+    /// wrong patient, and only the dialysis unit can say which. The merge waits until it is corrected.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ClashesAsync(Guid duplicateId, Guid keptId, CancellationToken ct)
+    {
+        var held = HeldSessionStatuses;
+        var pairs = await (
+                from s in db.Set<DialysisSession>().IgnoreQueryFilters().AsNoTracking()
+                join t in db.Set<DialysisSession>().IgnoreQueryFilters().AsNoTracking()
+                    on new { s.ScheduledDate, s.Shift } equals new { t.ScheduledDate, t.Shift }
+                where s.PatientId == duplicateId && t.PatientId == keptId && !s.IsDeleted && !t.IsDeleted
+                      && held.Contains(s.Status) && held.Contains(t.Status)
+                orderby s.ScheduledDate
+                select new { Duplicate = s.SessionNumber, Kept = t.SessionNumber, s.ScheduledDate, s.Shift })
+            .ToListAsync(ct);
+        return [.. pairs.Select(p =>
+            $"dialysis sessions {p.Duplicate} and {p.Kept} were both held on {p.ScheduledDate.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} ({p.Shift} shift)")];
+    }
 
     public async Task HandleAsync(PatientsMerged domainEvent, CancellationToken cancellationToken)
     {
@@ -46,12 +70,19 @@ internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger aud
                         && !db.Set<DialysisPatientProfile>().IgnoreQueryFilters().Any(t => t.PatientId == target && t.FacilityId == p.FacilityId)),
             p => p.PatientId, target, ct);
 
-        // Two bookings of the same shift would violate the one-session-per-shift rule; cancel the duplicate's.
+        // Two bookings of the same shift would violate the one-session-per-shift rule: cancel the duplicate's booking, or the
+        // kept record's when the session was held under the duplicate (platform-integrity-2). Two sessions held in one shift
+        // the merge cannot settle: ClashesAsync made it wait before anything moved.
         var activeStatuses = ActiveSessionStatuses;
+        var heldStatuses = HeldSessionStatuses;
         var cancelled = await IdsAsync(db.Set<DialysisSession>().IgnoreQueryFilters()
-            .Where(s => s.PatientId == source && s.Status == DialysisSessionStatus.Scheduled
+            .Where(s => s.PatientId == source && s.Status == DialysisSessionStatus.Scheduled && !s.IsDeleted
                         && db.Set<DialysisSession>().IgnoreQueryFilters().Any(t => t.PatientId == target && t.ScheduledDate == s.ScheduledDate
-                                                                                   && t.Shift == s.Shift && activeStatuses.Contains(t.Status))), ct);
+                                                                                   && t.Shift == s.Shift && !t.IsDeleted && activeStatuses.Contains(t.Status))), ct);
+        cancelled.AddRange(await IdsAsync(db.Set<DialysisSession>().IgnoreQueryFilters()
+            .Where(t => t.PatientId == target && t.Status == DialysisSessionStatus.Scheduled && !t.IsDeleted
+                        && db.Set<DialysisSession>().IgnoreQueryFilters().Any(s => s.PatientId == source && s.ScheduledDate == t.ScheduledDate
+                                                                                   && s.Shift == t.Shift && !s.IsDeleted && heldStatuses.Contains(s.Status))), ct));
         await db.Set<DialysisSession>().IgnoreQueryFilters()
             .Where(s => cancelled.Contains(s.Id))
             .ExecuteUpdateAsync(s => s
@@ -73,7 +104,10 @@ internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger aud
         await RepointAsync<BloodRequest>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<CrossMatch>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<BloodIssue>(x => x.PatientId, source, target, moved, ct);
+        await RepointAsync<Transfusion>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<TransfusionReaction>(x => x.PatientId, source, target, moved, ct);
+        // The MTP register's entry keeps its serial number; the case goes to the record kept, as its confidentiality does (R-4).
+        await RepointAsync<MtpCase>(x => x.PatientId, source, target, moved, ct);
         var replacementDonations = await MoveAsync(db.Set<Donation>().IgnoreQueryFilters().Where(d => d.ReplacementForPatientId == source),
             d => d.ReplacementForPatientId, (Guid?)target, ct);
 
@@ -88,7 +122,7 @@ internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger aud
         }
 
         audit.Add(new AuditEntry(AuditCategories.Data, RecordsMovedAction,
-            $"Merge moved {moved.Values.Sum(ids => ids.Count) + replacementDonations.Count} operation theatre, dialysis, physiotherapy and blood bank " +
+            $"Merge moved {moved.Values.Sum(ids => ids.Count) + replacementDonations.Count} operation theatre, dialysis, physiotherapy, blood bank and MTP " +
             $"record(s) to the surviving record and cancelled {cancelled.Count} duplicate dialysis booking(s)")
         {
             PatientId = target,

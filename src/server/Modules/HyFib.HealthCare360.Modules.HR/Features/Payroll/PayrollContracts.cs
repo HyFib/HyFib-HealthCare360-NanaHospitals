@@ -104,7 +104,8 @@ public sealed record PayrollRunDto(
     DateTimeOffset? LockedAt,
     string? Notes,
     int PayslipsWithErrors,
-    uint Version);
+    uint Version,
+    DateTimeOffset? BankFileExportedAt = null);
 
 public sealed record CreatePayrollRunRequest(int Year, int Month, string? Notes);
 
@@ -112,7 +113,8 @@ public sealed record PayrollProcessResult(int Payslips, int Skipped, int Payslip
 
 public sealed record MarkPayrollPaidRequest(DateOnly PaidOn, string Reference);
 
-public sealed record ReopenPayrollRequest(string Reason);
+/// <param name="BankFileRecalled">The payroll's bank file was exported and the bank has confirmed it will not process it.</param>
+public sealed record ReopenPayrollRequest(string Reason, bool BankFileRecalled = false);
 
 public sealed record PayrollInputDto(
     Guid Id,

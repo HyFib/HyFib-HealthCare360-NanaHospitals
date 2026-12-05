@@ -170,7 +170,7 @@ public sealed class StatutoryReturnsTests(HospitalServer server)
         settlement.Statement.NetPayable.ShouldBe(4_000m + 583m - 8_400m - 500m);
 
         // Leave the month open again, as it was found, for any test that revises salaries later.
-        await manager.PostAsync($"/api/v1/hr/payroll/runs/{run}/reopen", new ReopenPayrollRequest("Statutory returns test done; reopened for other tests."));
+        await manager.PostAsync($"/api/v1/hr/payroll/runs/{run}/reopen", new ReopenPayrollRequest("Statutory returns test done; reopened for other tests.", BankFileRecalled: true));
     }
 
     // ---------------------------------------------------------------------- steps

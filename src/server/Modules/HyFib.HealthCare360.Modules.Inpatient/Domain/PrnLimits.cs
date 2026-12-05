@@ -8,12 +8,16 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Domain;
 /// the patient needs it; the order says how soon it may go: no dose is charted as given sooner than the order's least time
 /// between doses after another, or before one already given (a dose recorded late), and no more doses in any 24 hours than
 /// the order allows. An order without limits (one charted before they were asked for), a scheduled, STAT or "as directed"
-/// order, and a dose with no order are not judged here.
+/// order, and a dose with no order are not judged here. An order given less often than daily (weekly, alternate days, Q48H;
+/// <see cref="DoseSchedule.LongIntervalHours"/>) has no schedule either, so every dose of it is charted as an extra one: no dose
+/// of it goes sooner than <see cref="LongIntervalGap"/> after another (medication-safety-3, review of 4 December 2026), so
+/// weekly methotrexate cannot be charted daily.
 /// </summary>
 public static class PrnLimits
 {
     public const string TooSoonCode = "mar.prn_too_soon";
     public const string DailyMaximumCode = "mar.prn_daily_maximum";
+    public const string LongIntervalCode = "mar.interval_too_soon";
 
     private static readonly TimeSpan Day = TimeSpan.FromHours(24);
 
@@ -25,7 +29,24 @@ public static class PrnLimits
     /// between doses when that is longer (a 48-hourly order is judged against a dose given 30 hours before).
     /// </summary>
     public static TimeSpan Reach(MedicationOrder order) =>
-        order.MinIntervalHours is { } hours && hours > 24m ? TimeSpan.FromMinutes((double)Math.Ceiling(hours * 60m)) : Day;
+        LongIntervalGap(order) is { } gap && gap > Day ? gap
+        : order.MinIntervalHours is { } hours && hours > 24m ? TimeSpan.FromMinutes((double)Math.Ceiling(hours * 60m)) : Day;
+
+    /// <summary>Whether a dose of <paramref name="order"/> is judged here at all: a when-required order with limits, or one given less often than daily.</summary>
+    public static bool Applies(MedicationOrder order) =>
+        DoseSchedule.IsWhenRequired(order.Frequency)
+            ? order.MinIntervalHours is > 0 || order.MaxDosesPer24Hours is > 0
+            : LongIntervalGap(order) is not null;
+
+    /// <summary>
+    /// The least time between two doses of an order given less often than daily, or null: six days for a weekly one, so this
+    /// week's dose may go a little earlier in the day than last week's, and three quarters of the interval for the rest (36
+    /// hours for alternate days).
+    /// </summary>
+    public static TimeSpan? LongIntervalGap(MedicationOrder order) =>
+        DoseSchedule.IsWhenRequired(order.Frequency) || DoseSchedule.LongIntervalHours(order.Frequency) is not { } hours
+            ? null
+            : hours == 168m ? TimeSpan.FromDays(6) : TimeSpan.FromMinutes((double)Math.Round(hours * 60m * 0.75m));
 
     /// <summary>
     /// Why a dose of <paramref name="order"/> given at <paramref name="at"/> is refused, against the doses of it already
@@ -35,7 +56,7 @@ public static class PrnLimits
     {
         if (!DoseSchedule.IsWhenRequired(order.Frequency))
         {
-            return null;
+            return LongIntervalGap(order) is { } gap ? LongIntervalTooSoon(order, gap, given, at) : null;
         }
 
         if (order.MinIntervalHours is > 0 && TooSoon(order, order.MinIntervalHours.Value, given, at) is { } tooSoon)
@@ -106,6 +127,26 @@ public static class PrnLimits
             return Error.Rule(DailyMaximumCode,
                 $"{order.DrugName} is given at most {Doses(most)} in 24 hours, and {Doses(before.Count)} were given in the 24 hours to {Local(at)}. "
                 + $"The next may be given from {Local(before[before.Count - most] + Day)}.");
+        }
+
+        return null;
+    }
+
+    private static Error? LongIntervalTooSoon(MedicationOrder order, TimeSpan gap, IReadOnlyCollection<DateTimeOffset> given, DateTimeOffset at)
+    {
+        var frequency = order.Frequency.Trim();
+        if (given.Where(g => g > at && g - at < gap).Select(g => (DateTimeOffset?)g).Min() is { } later)
+        {
+            return Error.Rule(LongIntervalCode,
+                $"{order.DrugName} is ordered {frequency} and was given at {Local(later)}, too soon after {Local(at)}. "
+                + "For another dose, ask the doctor to change the order.");
+        }
+
+        if (given.Where(g => g <= at && at - g < gap).Select(g => (DateTimeOffset?)g).Max() is { } last)
+        {
+            return Error.Rule(LongIntervalCode,
+                $"{order.DrugName} is ordered {frequency} and was last given at {Local(last)}: its next dose may be given from {Local(last + gap)}. "
+                + "For an earlier dose, ask the doctor to change the order.");
         }
 
         return null;

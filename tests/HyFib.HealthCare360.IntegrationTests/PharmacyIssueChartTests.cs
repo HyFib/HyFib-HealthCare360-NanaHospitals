@@ -48,6 +48,7 @@ public sealed class PharmacyIssueChartTests(HospitalServer server)
             Frequency: "STAT", DurationDays: 1, StartAt: null, Instructions: null, IsControlledDrug: false, OrderedByPractitionerId: doctorId,
             Mode: MedicationOrderMode.Verbal, ReadBack: true));
         var dose = (await nurse.GetAsync<List<MarEntryDto>>($"/api/v1/nursing/admissions/{admission.Id}/mar")).Single(e => e.MedicationOrderId == stat.Id);
+        dose = dose with { Version = await MarDoses.DueNowAsync(server, dose.Id) };
         (await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/mar/{dose.Id}/record",
             new RecordAdministrationRequest(MarStatus.Given, null, null, null, null, null, dose.Version))).Status.ShouldBe(MarStatus.Given);
 

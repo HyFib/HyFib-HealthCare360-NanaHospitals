@@ -246,9 +246,13 @@ internal sealed class ScheduledReportEmailHandler(
     NotificationTemplateRenderer renderer,
     IFieldProtector protector,
     TimeProvider time,
-    ILogger<ScheduledReportEmailHandler> logger) : IOutboxHandler
+    ILogger<ScheduledReportEmailHandler> logger,
+    OutboxSendOnce sends) : IOutboxHandler
 {
     public const string MessageType = "analytics.report.email";
+
+    internal const string InterruptedWhileSending =
+        "Not sent again: an earlier try stopped while it was sending, and the e-mail may have gone. Download the file from the delivery history if it did not arrive.";
     public const string TemplateKey = "analytics.scheduled_report";
 
     public string Type => MessageType;
@@ -286,6 +290,22 @@ internal sealed class ScheduledReportEmailHandler(
             body += "<p>The file is too large to attach. Download it in HC360 under Analytics → Scheduled e-mails.</p>";
         }
 
+        // At most once (platform-integrity-4): the e-mail carries the report's file, and its outcome is saved with the
+        // message, so a run interrupted after the mail server took it, or whose commit failed, would send it again.
+        switch (await sends.BeginAsync(message.Id, cancellationToken))
+        {
+            case OutboxSendStart.AlreadySent:
+                recipient.RecordAttempt(true, null, time.GetUtcNow());
+                await db.SaveChangesAsync(cancellationToken);
+                return;
+            case OutboxSendStart.Interrupted:
+                recipient.Status = RecipientStatus.Cancelled;
+                recipient.LastError = InterruptedWhileSending;
+                await db.SaveChangesAsync(cancellationToken);
+                logger.LogWarning("Scheduled report e-mail {RecipientId} not sent again: an earlier try stopped while sending", recipient.Id);
+                return;
+        }
+
         var result = await email.SendAsync(
             new EmailMessage(
                 recipient.Email,
@@ -294,6 +314,7 @@ internal sealed class ScheduledReportEmailHandler(
                 attach ? [new EmailAttachment(delivery.FileName ?? "report", content, delivery.ContentType ?? "application/octet-stream")] : null,
                 $"analytics-{recipient.Id:N}"),
             cancellationToken);
+        await sends.EndAsync(message.Id, result.Success);
 
         recipient.RecordAttempt(result.Success, result.Error, time.GetUtcNow());
         await db.SaveChangesAsync(cancellationToken);

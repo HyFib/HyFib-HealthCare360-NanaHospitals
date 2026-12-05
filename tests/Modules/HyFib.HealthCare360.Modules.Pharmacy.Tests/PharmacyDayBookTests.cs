@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Platform.Contracts;
@@ -273,10 +274,10 @@ public sealed class PharmacyDayBookTests
     public void A_full_return_of_a_rounded_invoice_carries_its_round_off_and_leaves_nothing_against_the_account(
         double lineAmount, double invoiceAmount, double roundOff)
     {
-        var line = (decimal)lineAmount;
-        var paid = (decimal)invoiceAmount;
+        var line = ExactDecimal.From(lineAmount);
+        var paid = ExactDecimal.From(invoiceAmount);
         var sale = Sale("NHPH260000099", line, 1, 12m, new SalePayment(PaymentMode.Cash, paid, null));
-        sale.RoundOff.ShouldBe((decimal)roundOff);
+        sale.RoundOff.ShouldBe(ExactDecimal.From(roundOff));
         var plan = sale.PlanReturn([new ReturnInput(sale.Items[0].Id, 1, true)], Today).Value;
         var returnedAt = Now.AddHours(1);
         foreach (var l in plan.Lines)
@@ -300,7 +301,7 @@ public sealed class PharmacyDayBookTests
         var credit = PharmacyDayBook.Invoices(Today, [], [saleReturn], new Dictionary<Guid, PharmacySale> { [sale.Id] = sale }).Returns.ShouldHaveSingleItem();
 
         credit.ShouldSatisfyAllConditions(
-            c => c.RoundOff.ShouldBe((decimal)roundOff, "the invoice's round-off, back with the return"),
+            c => c.RoundOff.ShouldBe(ExactDecimal.From(roundOff), "the invoice's round-off, back with the return"),
             c => c.Tax.Sum(t => t.Total).ShouldBe(line, "the line at its own share, its GST as charged"),
             c => c.Total.ShouldBe(paid),
             c => c.PaidBack.Sum(p => p.Amount).ShouldBe(paid),

@@ -146,5 +146,12 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db) : IDomainEvent
         {
             line.PatientId = target;
         }
+
+        // An adverse drug reaction is the patient's, whichever UHID it was reported under (review of 4 December 2026); the
+        // report sent to PvPI keeps the details it was sent with.
+        foreach (var report in await db.Set<AdrReport>().IgnoreQueryFilters(facility).Where(x => x.PatientId == source).ToListAsync(cancellationToken))
+        {
+            report.PatientId = target;
+        }
     }
 }

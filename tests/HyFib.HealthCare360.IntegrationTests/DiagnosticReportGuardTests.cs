@@ -1,7 +1,9 @@
 using System.Net;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Cardiology;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Imaging;
+using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.Cardiology;
+using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.Radiology;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Auditing;
@@ -64,6 +66,40 @@ public sealed class DiagnosticReportGuardTests(HospitalServer server)
             .ShouldBe(HttpStatusCode.Forbidden);
         var ecgNow = await admin.GetAsync<CardiologyStudyDetail>($"/api/v1/cardiology/studies/{ecg}");
         (ecgNow.Status, ecgNow.Report).ShouldBe((CardiologyStudyStatus.Acquired, (CardiologyReportDto?)null));
+    }
+
+    [Fact]
+    public async Task A_restricted_records_lab_results_are_entered_verified_and_reopened_only_by_those_who_may_open_the_record()
+    {
+        // The sheet was refused to the bench, yet entering, verifying and reopening its results was not, and each answered
+        // with the result (diagnostics-03, review of 4 December 2026).
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var vip = await RegisterAsync(admin, vip: true);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS", vip);
+        Guid resultId;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            resultId = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<LabResult>().IgnoreQueryFilters()
+                .Where(r => r.SampleId == tube.Id).Select(r => r.Id).SingleAsync(Ct);
+        }
+
+        (await StatusAsync(lab, HttpMethod.Get, $"/api/v1/lab/samples/{tube.Id}/results", null)).ShouldBe(HttpStatusCode.Forbidden);
+        var entry = new EnterResultsRequest([new ResultEntry(resultId, "92", null, null, null, null)]);
+        (await StatusAsync(lab, HttpMethod.Post, "/api/v1/lab/results", entry)).ShouldBe(HttpStatusCode.Forbidden);
+
+        // Whoever may open it enters the value; the pathologist who may not neither verifies nor reopens it.
+        await admin.PostAsync<object>("/api/v1/lab/results", entry);
+        var sheet = await admin.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results");
+        var line = sheet.Lines.Single(r => r.ResultId == resultId);
+        line.Value.ShouldBe("92");
+        (await StatusAsync(pathologist, HttpMethod.Post, "/api/v1/lab/results/verify",
+            new VerifyResultsRequest([new VerifiedResult(resultId, line.Version)], null, null, Release: false))).ShouldBe(HttpStatusCode.Forbidden);
+        (await StatusAsync(pathologist, HttpMethod.Post, $"/api/v1/lab/results/{resultId}/reopen", new ReopenResultRequest("Haemolysed sample")))
+            .ShouldBe(HttpStatusCode.Forbidden);
+        (await admin.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results")).Lines.Single(r => r.ResultId == resultId).Version
+            .ShouldBe(line.Version, "refused, nothing changed");
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.HR.Domain;
 
 namespace HyFib.HealthCare360.Modules.HR.Tests;
@@ -40,7 +41,7 @@ public sealed class LeaveRulesTests
     [InlineData(LeaveSession.SecondHalf, LeaveSession.FirstHalf, 0)]
     public void Single_day_sessions(LeaveSession from, LeaveSession to, double expected)
     {
-        Count(Monday, from, Monday, to).ShouldBe((decimal)expected);
+        Count(Monday, from, Monday, to).ShouldBe(ExactDecimal.From(expected));
     }
 
     [Fact]
@@ -78,7 +79,7 @@ public sealed class LeaveRulesTests
     [InlineData("2027-01-01", 12, 0)]
     public void New_joiners_get_a_pro_rated_quota_rounded_down_to_half_days(string joined, double quota, double expected)
     {
-        LeaveEntitlement.ProratedCredit((decimal)quota, DateOnly.Parse(joined, System.Globalization.CultureInfo.InvariantCulture), 2026).ShouldBe((decimal)expected);
+        LeaveEntitlement.ProratedCredit(ExactDecimal.From(quota), DateOnly.Parse(joined, System.Globalization.CultureInfo.InvariantCulture), 2026).ShouldBe(ExactDecimal.From(expected));
     }
 
     [Fact]
@@ -93,7 +94,7 @@ public sealed class LeaveRulesTests
     [InlineData(-3, 45, 0)]
     [InlineData(10, 0, 0)]
     public void Carry_forward_is_capped_and_never_negative(double closing, double cap, double expected) =>
-        LeaveEntitlement.CarryForward((decimal)closing, (decimal)cap).ShouldBe((decimal)expected);
+        LeaveEntitlement.CarryForward(ExactDecimal.From(closing), ExactDecimal.From(cap)).ShouldBe(ExactDecimal.From(expected));
 
     [Fact]
     public void Pending_requests_reserve_their_days()
@@ -106,5 +107,5 @@ public sealed class LeaveRulesTests
     [InlineData(6.4, 6)]
     [InlineData(7, 7)]
     public void Rounds_down_to_half_days(double value, double expected) =>
-        LeaveEntitlement.RoundDownToHalf((decimal)value).ShouldBe((decimal)expected);
+        LeaveEntitlement.RoundDownToHalf(ExactDecimal.From(value)).ShouldBe(ExactDecimal.From(expected));
 }

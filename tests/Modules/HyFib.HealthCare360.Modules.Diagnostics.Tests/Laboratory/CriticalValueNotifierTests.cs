@@ -51,6 +51,48 @@ public sealed class CriticalValueNotifierTests
     }
 
     [Fact]
+    public void For_a_restricted_patients_sample_the_alert_carries_neither_the_value_nor_the_sample_patient()
+    {
+        // Everyone who assigns unmatched results was told a VIP's value, and a mismatch named the sample's patient (diagnostics-01).
+        var mismatch = Kept("HH", reason: UnmatchedResultReason.PatientMismatch);
+        mismatch.Detail = "EM360 sent the UHID NH26000042 (Ravi Kumar), not the sample's patient Anil Mehta (NH26000007).";
+
+        var alert = CriticalValueNotifier.UnmatchedAlert(Em360, mismatch, restricted: true).ShouldNotBeNull();
+
+        alert.Body.ShouldNotContain("7.1");
+        alert.Body.ShouldNotContain("Anil Mehta");
+        alert.Body.ShouldNotContain("NH26000007");
+        alert.Body.ShouldContain("not the sample's patient, whose record is restricted.");
+        alert.Body.ShouldContain("for sample 000000999");
+        CriticalValueNotifier.UnmatchedAlert(Em360, mismatch).ShouldNotBeNull().Body.ShouldContain("Anil Mehta (NH26000007)");
+    }
+
+    private static PatientSnapshot Patient(bool restricted = false, bool confidential = false) => new(
+        Guid.CreateVersion7(), "NH26000007", "Anil Mehta", "Anil", null, "Mehta", HyFib.HealthCare360.SharedKernel.Gender.Male, null, null, null,
+        IsActive: true, IsDeceased: false, MergedIntoPatientId: null, IsRestricted: restricted, IsConfidential: confidential);
+
+    private static readonly CriticalAlert Cd4 = new(DiagnosticKind.Laboratory, Guid.CreateVersion7(), Guid.CreateVersion7(), null, "CD4 count", "45 cells/µL",
+        "/lab/results/1");
+
+    [Fact]
+    public void An_alert_to_every_holder_of_the_permission_names_no_restricted_patient_and_no_guarded_value()
+    {
+        // Critical-alert holders were told a VIP's or an HIV patient's name with the test and the value (diagnostics-02).
+        var (title, body) = CriticalValueNotifier.StaffWords(Cd4, Patient(restricted: true));
+        title.ShouldBe("Critical value");
+        body.ShouldBe("Restricted patient (NH26000007): a critical result. Open it to see the test and the value.");
+
+        var confidential = CriticalValueNotifier.StaffWords(Cd4, Patient(confidential: true)).Body;
+        confidential.ShouldStartWith("Anil Mehta (NH26000007): a critical result.");
+        confidential.ShouldNotContain("CD4");
+        confidential.ShouldNotContain("45");
+
+        // Any other patient, and the ordering doctor's own alert, keep the test and the value.
+        CriticalValueNotifier.StaffWords(Cd4, Patient()).Body.ShouldBe("Anil Mehta (NH26000007): CD4 count 45 cells/µL");
+        CriticalValueNotifier.Words(Cd4, Patient(restricted: true)).Body.ShouldBe("Anil Mehta (NH26000007): CD4 count 45 cells/µL");
+    }
+
+    [Fact]
     public void Without_a_sample_id_the_alert_says_so_and_finds_the_result_by_its_channel()
     {
         var alert = CriticalValueNotifier.UnmatchedAlert(Em360, Kept("LL", barcode: null)).ShouldNotBeNull();

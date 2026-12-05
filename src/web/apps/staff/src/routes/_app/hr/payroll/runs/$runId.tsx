@@ -422,12 +422,20 @@ function RunView({ run }: { run: PayrollRunDto }) {
       <ReasonDialog
         open={pending === 'reopen'}
         title="Reopen this payroll?"
-        description="It goes back to Processed so that corrections can be made. Employees stop seeing these payslips until it is approved again."
-        label="Reason"
-        confirmLabel="Reopen"
+        description={
+          run.bankFileExportedAt
+            ? 'Its bank file has been exported, so the bank may already be paying it. Reopen it only once the bank has confirmed it will not process that file: reopening records that you said so. It goes back to Processed so that corrections can be made.'
+            : 'It goes back to Processed so that corrections can be made. Employees stop seeing these payslips until it is approved again.'
+        }
+        label={run.bankFileExportedAt ? 'Reason, and how the bank confirmed the file was recalled' : 'Reason'}
+        confirmLabel={run.bankFileExportedAt ? 'The bank recalled the file: reopen' : 'Reopen'}
         busy={busy}
         onConfirm={(reason) =>
-          void act('reopen the payroll', () => hrApi.reopenRun(run.id, reason), 'Payroll reopened')
+          void act(
+            'reopen the payroll',
+            () => hrApi.reopenRun(run.id, reason, Boolean(run.bankFileExportedAt)),
+            'Payroll reopened',
+          )
         }
         onCancel={() => setPending(null)}
       />

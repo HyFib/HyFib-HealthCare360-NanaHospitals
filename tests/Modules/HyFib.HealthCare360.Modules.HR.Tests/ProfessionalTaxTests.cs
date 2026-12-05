@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.HR.Domain;
 
 namespace HyFib.HealthCare360.Modules.HR.Tests;
@@ -22,7 +23,7 @@ public sealed class ProfessionalTaxTests
     [InlineData(25_000, 2, 300)]
     [InlineData(10_000, 2, 0)]
     public void Karnataka_is_monthly_with_a_february_top_up(double gross, int month, double expected) =>
-        ProfessionalTaxCalculator.Compute(Karnataka, month, (decimal)gross).ShouldBe((decimal)expected);
+        ProfessionalTaxCalculator.Compute(Karnataka, month, ExactDecimal.From(gross)).ShouldBe(ExactDecimal.From(expected));
 
     [Fact]
     public void Tamil_nadu_charges_nothing_outside_its_collection_months()
@@ -38,8 +39,8 @@ public sealed class ProfessionalTaxTests
     [InlineData(20_000, 0)]
     public void Tamil_nadu_uses_half_yearly_income_in_collection_months(double halfYearIncome, double expected)
     {
-        ProfessionalTaxCalculator.Compute(TamilNadu, 9, 10_000, (decimal)halfYearIncome).ShouldBe((decimal)expected);
-        ProfessionalTaxCalculator.Compute(TamilNadu, 3, 10_000, (decimal)halfYearIncome).ShouldBe((decimal)expected);
+        ProfessionalTaxCalculator.Compute(TamilNadu, 9, 10_000, ExactDecimal.From(halfYearIncome)).ShouldBe(ExactDecimal.From(expected));
+        ProfessionalTaxCalculator.Compute(TamilNadu, 3, 10_000, ExactDecimal.From(halfYearIncome)).ShouldBe(ExactDecimal.From(expected));
     }
 
     [Fact]

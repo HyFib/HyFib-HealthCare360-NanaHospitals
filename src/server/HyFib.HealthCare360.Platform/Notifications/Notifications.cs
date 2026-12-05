@@ -82,6 +82,15 @@ public sealed class UserNotification : Entity
     public string Severity { get; set; } = "info";
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
+
+    /// <summary>
+    /// The outbox message whose handler made it, when one did, and which of its handler's alerts it is
+    /// (<see cref="SourceSequence"/>): unique per user, so that a message delivered again alerts no one twice
+    /// (platform-integrity-4, review of 4 December 2026).
+    /// </summary>
+    public Guid? SourceMessageId { get; set; }
+
+    public int? SourceSequence { get; set; }
 }
 
 /// <summary>Delivery record for outbound patient/staff messages (recipient stored masked).</summary>
@@ -98,6 +107,13 @@ public sealed class NotificationLog : Entity
     public string? Error { get; set; }
     public DateTimeOffset? SentAt { get; set; }
     public DateTimeOffset? DeliveredAt { get; set; }
+
+    /// <summary>
+    /// When a try to send it began, committed before the provider is called and cleared with the try's outcome
+    /// (<see cref="NotificationDeliveryHandler"/>). One found set was interrupted while sending: the message may have gone,
+    /// so it is not sent again (platform-integrity-4, review of 4 December 2026).
+    /// </summary>
+    public DateTimeOffset? SendingAt { get; set; }
 }
 
 /// <summary>Messages queued earlier, found by their notification log ids.</summary>
@@ -159,7 +175,13 @@ internal sealed class UserNotificationConfiguration : IEntityTypeConfiguration<U
         b.Property(x => x.Category).HasMaxLength(32);
         b.Property(x => x.Severity).HasMaxLength(16);
         b.HasIndex(x => new { x.UserId, x.ReadAt, x.CreatedAt });
+        b.HasIndex(x => new { x.UserId, x.SourceMessageId, x.SourceSequence })
+            .IsUnique()
+            .HasFilter("source_message_id IS NOT NULL")
+            .HasDatabaseName(UserNotificationConfiguration.OncePerMessage);
     }
+
+    internal const string OncePerMessage = "ux_user_notifications_source_message";
 }
 
 internal sealed class NotificationLogConfiguration : IEntityTypeConfiguration<NotificationLog>
@@ -311,7 +333,11 @@ internal sealed class NotificationService(
     public async Task NotifyUsersAsync(IEnumerable<Guid> userIds, string title, string? body, string? link, string category, string severity = "info", CancellationToken cancellationToken = default)
     {
         var now = time.GetUtcNow();
-        var notifications = userIds.Distinct().Select(id => new UserNotification
+        // Made by an outbox handler: committed at once, not with the message, so a run of the message again would alert
+        // everyone a second time. It alerts only those its earlier run did not.
+        var source = OutboxDeliveryContext.Next();
+        var users = userIds.Distinct().ToList();
+        var notifications = users.Select(id => new UserNotification
         {
             UserId = id,
             Title = Truncate(title, 200)!,
@@ -320,6 +346,8 @@ internal sealed class NotificationService(
             Category = category,
             Severity = severity,
             CreatedAt = now,
+            SourceMessageId = source?.MessageId,
+            SourceSequence = source?.Sequence,
         }).ToList();
 
         if (notifications.Count == 0)
@@ -332,6 +360,20 @@ internal sealed class NotificationService(
             // Telling people in the app is bookkeeping: it goes on while saving is paused (StandbyMode), and an alert of it
             // among the messages.
             using var bookkeeping = context.CommitLocally();
+            if (source is { } from)
+            {
+                // The message is locked to this run while its handler runs, so no other run adds them meanwhile.
+                var alerted = await context.Set<UserNotification>().AsNoTracking()
+                    .Where(n => users.Contains(n.UserId) && n.SourceMessageId == from.MessageId && n.SourceSequence == from.Sequence)
+                    .Select(n => n.UserId)
+                    .ToListAsync(cancellationToken);
+                notifications.RemoveAll(n => alerted.Contains(n.UserId));
+                if (notifications.Count == 0)
+                {
+                    return;
+                }
+            }
+
             context.AddRange(notifications);
             await context.SaveChangesAsync(cancellationToken);
         }
@@ -631,10 +673,18 @@ internal static class TemplateSwitch
 }
 
 /// <summary>Outbox handlers that render templates and call the configured channel provider.</summary>
+/// <param name="contexts">
+/// For the log's sending mark and outcome, each committed at once on a connection of its own; none for a handler made by hand
+/// (tests), which then commits them on <paramref name="db"/>, outside any outbox transaction.
+/// </param>
 internal abstract class NotificationDeliveryHandler(
-    HospitalDbContext db, NotificationTemplateRenderer renderer, IEnumerable<INotificationDocumentSource> documents, TimeProvider time, ILogger logger)
+    HospitalDbContext db, NotificationTemplateRenderer renderer, IEnumerable<INotificationDocumentSource> documents, TimeProvider time, ILogger logger,
+    IDbContextFactory<HospitalDbContext>? contexts = null)
     : IOutboxHandler
 {
+    internal const string InterruptedWhileSending =
+        "Not sent again: an earlier try stopped while it was sending, and the message may have gone. Send it again by hand if it did not arrive.";
+
     // A document that can't be made (the PDF browser restarting, say) is tried this many times before a message that
     // can go without it is sent without it: the patient still hears that the report is ready.
     private const int DocumentAttempts = 3;
@@ -653,6 +703,14 @@ internal abstract class NotificationDeliveryHandler(
     {
         var delivery = message.Read<NotificationDelivery>();
         var log = await db.Set<NotificationLog>().FirstOrDefaultAsync(l => l.Id == delivery.LogId, cancellationToken);
+        if (log is { Status: NotificationStatus.Sent or NotificationStatus.Delivered })
+        {
+            // Sent, its outcome committed, but its message is delivered again (the outbox's commit failed, or the server stopped,
+            // after the send): it is not sent twice.
+            logger.LogInformation("Notification {TemplateKey} via {Channel} not sent again: it was sent", delivery.TemplateKey, delivery.Channel);
+            return;
+        }
+
         if (log is { Status: NotificationStatus.Suppressed })
         {
             // Withdrawn before it went (NotificationLogs.WithdrawAsync): a server's network cable back before the alert of
@@ -708,15 +766,27 @@ internal abstract class NotificationDeliveryHandler(
 
         var (file, missing) = await DocumentAsync(delivery, rendered.Template, message.Attempts, cancellationToken);
 
+        // At most once (platform-integrity-4): the try is marked before the provider is called, committed at once, and a run
+        // that finds a mark not cleared was interrupted after it may have sent the message. It is not sent again.
+        if (log is not null && !await TakeForSendingAsync(log, cancellationToken))
+        {
+            await EndInterruptedAsync(log, cancellationToken);
+            logger.LogWarning("Notification {TemplateKey} via {Channel} not sent again: an earlier try stopped while sending", delivery.TemplateKey, delivery.Channel);
+            return;
+        }
+
         var result = await SendAsync(delivery, rendered, file, cancellationToken);
         if (log is not null)
         {
-            log.Status = result.Success ? NotificationStatus.Sent : NotificationStatus.Failed;
-            log.ProviderMessageId = result.ProviderMessageId;
-            // Providers quote the recipient back in their errors (Twilio: "The 'To' number +91… is not valid").
-            log.Error = SensitiveText.RedactOrNull(result.Error) ?? missing;
-            log.SentAt = result.Success ? time.GetUtcNow() : null;
-            await db.SaveChangesAsync(cancellationToken);
+            // Committed at once, not with the message, and whatever the token says: a timeout or a stop right after the send
+            // must not lose that it went.
+            await RecordOutcomeAsync(
+                log,
+                result.Success ? NotificationStatus.Sent : NotificationStatus.Failed,
+                result.ProviderMessageId,
+                // Providers quote the recipient back in their errors (Twilio: "The 'To' number +91… is not valid").
+                SensitiveText.RedactOrNull(result.Error) ?? missing,
+                result.Success ? time.GetUtcNow() : null);
         }
 
         if (!result.Success)
@@ -727,6 +797,86 @@ internal abstract class NotificationDeliveryHandler(
             var error = result.Error ?? "Delivery failed.";
             throw result.ProviderUnreachable ? new ProviderUnreachableException(error) : new InvalidOperationException(error);
         }
+    }
+
+    /// <summary>Marks the log as being sent, committed at once; false when a try began before and recorded no outcome.</summary>
+    private async Task<bool> TakeForSendingAsync(NotificationLog log, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var taken = await OnOwnConnectionAsync(
+            own => own.Set<NotificationLog>()
+                .Where(l => l.Id == log.Id && l.CreatedAt == log.CreatedAt && l.SendingAt == null
+                            && (l.Status == NotificationStatus.Queued || l.Status == NotificationStatus.Failed))
+                .ExecuteUpdateAsync(u => u.SetProperty(l => l.SendingAt, now), ct),
+            ct);
+        if (taken == 1)
+        {
+            Accept(log, l => l.SendingAt = now);
+        }
+
+        return taken == 1;
+    }
+
+    /// <summary>An interrupted try's log, marked failed and left marked, so that no later run sends it.</summary>
+    private async Task EndInterruptedAsync(NotificationLog log, CancellationToken ct)
+    {
+        var ended = await OnOwnConnectionAsync(
+            own => own.Set<NotificationLog>()
+                .Where(l => l.Id == log.Id && l.CreatedAt == log.CreatedAt && l.SendingAt != null
+                            && (l.Status == NotificationStatus.Queued || l.Status == NotificationStatus.Failed))
+                .ExecuteUpdateAsync(u => u.SetProperty(l => l.Status, NotificationStatus.Failed).SetProperty(l => l.Error, InterruptedWhileSending), ct),
+            ct);
+        if (ended == 1)
+        {
+            Accept(log, l =>
+            {
+                l.Status = NotificationStatus.Failed;
+                l.Error = InterruptedWhileSending;
+            });
+        }
+    }
+
+    private async Task RecordOutcomeAsync(NotificationLog log, NotificationStatus status, string? providerMessageId, string? error, DateTimeOffset? sentAt)
+    {
+        await OnOwnConnectionAsync(
+            own => own.Set<NotificationLog>()
+                .Where(l => l.Id == log.Id && l.CreatedAt == log.CreatedAt)
+                .ExecuteUpdateAsync(
+                    u => u.SetProperty(l => l.Status, status)
+                        .SetProperty(l => l.ProviderMessageId, providerMessageId)
+                        .SetProperty(l => l.Error, error)
+                        .SetProperty(l => l.SentAt, sentAt)
+                        .SetProperty(l => l.SendingAt, (DateTimeOffset?)null),
+                    CancellationToken.None),
+            CancellationToken.None);
+        Accept(log, l =>
+        {
+            l.Status = status;
+            l.ProviderMessageId = providerMessageId;
+            l.Error = error;
+            l.SentAt = sentAt;
+            l.SendingAt = null;
+        });
+    }
+
+    /// <summary>The tracked log brought in line with what was committed, so that the message's own save writes none of it again.</summary>
+    private void Accept(NotificationLog log, Action<NotificationLog> committed)
+    {
+        committed(log);
+        db.Entry(log).State = EntityState.Unchanged;
+    }
+
+    private async Task<int> OnOwnConnectionAsync(Func<HospitalDbContext, Task<int>> update, CancellationToken ct)
+    {
+        if (contexts is null)
+        {
+            return await update(db);
+        }
+
+        await using var own = await contexts.CreateDbContextAsync(ct);
+        // Bookkeeping, as the outbox's own: it goes on while saving is paused (StandbyMode).
+        using var bookkeeping = own.CommitLocally();
+        return await update(own);
     }
 
     /// <summary>
@@ -808,8 +958,8 @@ internal abstract class NotificationDeliveryHandler(
 /// <param name="numberChecks">The modules' checks of messages to patients' numbers; none for a handler made by hand (tests).</param>
 internal sealed class SmsDeliveryHandler(
     HospitalDbContext db, NotificationTemplateRenderer renderer, IEnumerable<INotificationDocumentSource> documents, ISmsSender sms, TimeProvider time,
-    ILogger<SmsDeliveryHandler> logger, IEnumerable<IPatientNumberCheck>? numberChecks = null)
-    : NotificationDeliveryHandler(db, renderer, documents, time, logger)
+    ILogger<SmsDeliveryHandler> logger, IEnumerable<IPatientNumberCheck>? numberChecks = null, IDbContextFactory<HospitalDbContext>? contexts = null)
+    : NotificationDeliveryHandler(db, renderer, documents, time, logger, contexts)
 {
     public override string Type => NotificationService.SmsType;
 
@@ -826,8 +976,9 @@ internal sealed class SmsDeliveryHandler(
 /// <param name="numberChecks">The modules' checks of messages to patients' numbers; none for a handler made by hand (tests).</param>
 internal sealed class WhatsAppDeliveryHandler(
     HospitalDbContext db, NotificationTemplateRenderer renderer, IEnumerable<INotificationDocumentSource> documents, IWhatsAppSender whatsApp,
-    TimeProvider time, ILogger<WhatsAppDeliveryHandler> logger, IEnumerable<IPatientNumberCheck>? numberChecks = null)
-    : NotificationDeliveryHandler(db, renderer, documents, time, logger)
+    TimeProvider time, ILogger<WhatsAppDeliveryHandler> logger, IEnumerable<IPatientNumberCheck>? numberChecks = null,
+    IDbContextFactory<HospitalDbContext>? contexts = null)
+    : NotificationDeliveryHandler(db, renderer, documents, time, logger, contexts)
 {
     public override string Type => NotificationService.WhatsAppType;
 
@@ -882,8 +1033,8 @@ internal sealed class WhatsAppDeliveryHandler(
 
 internal sealed class EmailDeliveryHandler(
     HospitalDbContext db, NotificationTemplateRenderer renderer, IEnumerable<INotificationDocumentSource> documents, IEmailSender email, TimeProvider time,
-    ILogger<EmailDeliveryHandler> logger)
-    : NotificationDeliveryHandler(db, renderer, documents, time, logger)
+    ILogger<EmailDeliveryHandler> logger, IDbContextFactory<HospitalDbContext>? contexts = null)
+    : NotificationDeliveryHandler(db, renderer, documents, time, logger, contexts)
 {
     public override string Type => NotificationService.EmailType;
 

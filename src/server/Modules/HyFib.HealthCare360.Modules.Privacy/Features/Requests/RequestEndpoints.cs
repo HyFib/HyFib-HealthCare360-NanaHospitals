@@ -7,7 +7,9 @@ namespace HyFib.HealthCare360.Modules.Privacy.Features.Requests;
 /// <summary>
 /// /api/v1/privacy: the grievance officer's queue of data-principal requests (DPDP Act s11 to s13), requests recorded at
 /// the desk, and nominees. Opening a request, its data summary or its erasure assessment is patient-record access: it
-/// is audited, and a restricted record needs the usual permission or break-the-glass.
+/// is audited, and a restricted record needs the usual permission or break-the-glass. Acting on a request (start, verify,
+/// assign, notes, corrections, close) needs the same (<see cref="ForThoseWhoMayOpen"/>; authz-privacy-03, review of
+/// 4 December 2026): each shows or changes the restricted patient's request.
 /// </summary>
 internal static class RequestEndpoints
 {
@@ -24,22 +26,27 @@ internal static class RequestEndpoints
         group.MapPost("/requests", Create).RequirePermission(PrivacyPermissions.RequestsLog).WithValidation<CreateDataRequestRequest>();
         group.MapPost("/requests/{id:guid}/start", async (Guid id, DataRequestService requests, CancellationToken ct) =>
                 (await requests.StartAsync(id, ct)).ToNoContent())
-            .RequirePermission(PrivacyPermissions.RequestsManage);
+            .RequirePermission(PrivacyPermissions.RequestsManage)
+            .AddEndpointFilter(ForThoseWhoMayOpen);
         group.MapPost("/requests/{id:guid}/verify", async (Guid id, VerifyIdentityRequest r, DataRequestService requests, CancellationToken ct) =>
                 (await requests.VerifyIdentityAsync(id, r, ct)).ToNoContent())
             .RequirePermission(PrivacyPermissions.RequestsManage)
+            .AddEndpointFilter(ForThoseWhoMayOpen)
             .WithValidation<VerifyIdentityRequest>();
         group.MapPost("/requests/{id:guid}/assign", async (Guid id, AssignDataRequestRequest r, DataRequestService requests, CancellationToken ct) =>
                 (await requests.AssignAsync(id, r.UserId, ct)).ToNoContent())
             .RequirePermission(PrivacyPermissions.RequestsManage)
+            .AddEndpointFilter(ForThoseWhoMayOpen)
             .WithValidation<AssignDataRequestRequest>();
         group.MapPost("/requests/{id:guid}/notes", async (Guid id, DataRequestNoteRequest r, DataRequestService requests, CancellationToken ct) =>
                 (await requests.AddNoteAsync(id, r.Text, ct)).ToNoContent())
             .RequirePermission(PrivacyPermissions.RequestsManage)
+            .AddEndpointFilter(ForThoseWhoMayOpen)
             .WithValidation<DataRequestNoteRequest>();
         group.MapPost("/requests/{id:guid}/corrections", async (Guid id, DecideCorrectionsRequest r, DataRequestService requests, CancellationToken ct) =>
                 (await requests.DecideCorrectionsAsync(id, r, ct)).ToNoContent())
             .RequirePermission(PrivacyPermissions.RequestsManage)
+            .AddEndpointFilter(ForThoseWhoMayOpen)
             .WithValidation<DecideCorrectionsRequest>();
         group.MapGet("/requests/{id:guid}/summary", Summary).RequirePermission(PrivacyPermissions.RequestsRead);
         group.MapGet("/requests/{id:guid}/erasure", Assess).RequirePermission(PrivacyPermissions.RequestsRead);
@@ -47,6 +54,7 @@ internal static class RequestEndpoints
         group.MapPost("/requests/{id:guid}/close", async (Guid id, CloseDataRequestRequest r, DataRequestService requests, CancellationToken ct) =>
                 (await requests.CloseAsync(id, r, ct)).ToNoContent())
             .RequirePermission(PrivacyPermissions.RequestsManage)
+            .AddEndpointFilter(ForThoseWhoMayOpen)
             .WithValidation<CloseDataRequestRequest>();
 
         group.MapGet("/patients/{patientId:guid}/nominee", GetNominee)
@@ -54,6 +62,27 @@ internal static class RequestEndpoints
         group.MapPut("/patients/{patientId:guid}/nominee", SaveNominee).RequirePermission(PrivacyPermissions.RequestsLog).WithValidation<SaveNomineeRequest>()
             .FirstSaveCreates();
         group.MapDelete("/patients/{patientId:guid}/nominee", RemoveNominee).RequirePermission(PrivacyPermissions.RequestsLog);
+    }
+
+    /// <summary>
+    /// Lets the call on request <c>{id}</c> through only for those who may open its patient's record, and the record kept when
+    /// it was merged, as <see cref="Get"/> does; a request with no patient record, or none, is left to the call itself.
+    /// </summary>
+    private static async ValueTask<object?> ForThoseWhoMayOpen(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (http.Request.RouteValues["id"] is string raw && Guid.TryParse(raw, out var id))
+        {
+            var db = http.RequestServices.GetRequiredService<HospitalDbContext>();
+            var patientId = await db.Set<DataRequest>().AsNoTracking().Where(r => r.Id == id).Select(r => r.PatientId).FirstOrDefaultAsync(http.RequestAborted);
+            if (patientId is { } patient
+                && await http.RequestServices.GetRequiredService<PatientAccessGuard>().EnsureCanOpenRecordKeptAsync(patient, http.RequestAborted) is { IsFailure: true } denied)
+            {
+                return denied.Error!.ToProblem();
+            }
+        }
+
+        return await next(context);
     }
 
     private static async Task<IResult> List(

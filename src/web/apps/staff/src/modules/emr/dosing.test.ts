@@ -23,6 +23,8 @@ describe('parseDose', () => {
     ['5 ml', { value: 5, unit: 'ml' }],
     ['2 puffs', { value: 2, unit: 'other' }],
     ['1/2 tab', { value: 0.5, unit: 'count' }],
+    ['1,500 mg', { value: 1500, unit: 'mg' }],
+    ['1 tab after food', { value: 1, unit: 'count' }],
   ])('%s', (input, expected) => {
     expect(parseDose(input)).toEqual(expected);
   });
@@ -32,6 +34,13 @@ describe('parseDose', () => {
     expect(parseDose('as directed')).toBeNull();
     expect(parseDose('1/0 tab')).toBeNull();
   });
+
+  it.each(['15 mg/kg', '15 mg per kg', '500 mg/5 ml', '1-2 tabs', '1 to 2 tabs', '2 x 500 mg', '1,50 mg'])(
+    'returns null for %s rather than reading only its start',
+    (input) => {
+      expect(parseDose(input)).toBeNull();
+    },
+  );
 });
 
 describe('frequency', () => {

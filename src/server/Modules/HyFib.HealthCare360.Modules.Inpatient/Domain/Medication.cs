@@ -431,6 +431,11 @@ public sealed class MedicationAdministration : AuditableEntity, IFacilityScoped
             return check;
         }
 
+        if (outcome.Status == MarStatus.Given && !IsAdHoc && MarRules.TooEarly(ScheduledAt, outcome.AdministeredAt ?? now) is { } early)
+        {
+            return early;
+        }
+
         Status = outcome.Status;
         AdministeredAt = outcome.Status == MarStatus.Given ? outcome.AdministeredAt ?? now : null;
         RecordedAt = now;
@@ -475,6 +480,29 @@ public static class MarRules
     public static readonly TimeSpan ChartAhead = TimeSpan.FromHours(24);
 
     private static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How long before its round a dose on the round may be charted as given: an hour, the window for doses not time-critical
+    /// (ISMP). Earlier, it would be given twice as close to the last as ordered (medication-safety-6, review of 4 December 2026).
+    /// </summary>
+    public static readonly TimeSpan EarlyWindow = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Why a dose on the round due at <paramref name="scheduledAt"/> may not be charted as given at <paramref name="givenAt"/>:
+    /// more than <see cref="EarlyWindow"/> before it. Null when it may.
+    /// </summary>
+    public static Error? TooEarly(DateTimeOffset scheduledAt, DateTimeOffset givenAt)
+    {
+        var from = scheduledAt - EarlyWindow;
+        if (givenAt >= from)
+        {
+            return null;
+        }
+
+        static string Local(DateTimeOffset at) => IndiaClock.ToLocal(at).ToString("dd-MM-yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        return Error.Rule("mar.too_early",
+            $"This dose is due at {Local(scheduledAt)}: it can be charted as given from {Local(from)}. If the patient needs it sooner, ask the doctor.");
+    }
 
     public static bool IsOverdue(MarStatus status, DateTimeOffset scheduledAt, DateTimeOffset now, TimeSpan grace) =>
         status == MarStatus.Due && now > scheduledAt + grace;

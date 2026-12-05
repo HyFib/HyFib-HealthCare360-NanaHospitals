@@ -325,7 +325,10 @@ public sealed class PatientRecordApprovals(
                 $"{p.Uhid}'s identity changed after this was asked for ({PatientIdentity.Describe(asked.Before, now, p.IsVip)}), so nothing was changed. Ask again.");
         }
 
-        // Asked for when nobody else had the number; checked again now, as the desk checks it.
+        // Asked for when nobody else had the number; checked again now, as the desk checks it, under the registration's locks of
+        // the numbers, so a registration or an edit linking one at this moment waits or is seen (platform-integrity-3).
+        await FrontDeskLocks.AcquireAsync(db, FrontDeskLocks.Registration(null, null, null,
+            asked.AbhaNumberChanged ? asked.Identifiers.AbhaNumberIndex : null, asked.AadhaarChanged ? asked.Identifiers.AadhaarIndex : null), ct);
         if (asked.AbhaNumberChanged && asked.Identifiers.AbhaNumberIndex is { } abha
             && await db.Set<Patient>().Where(x => x.Id != p.Id && x.AbhaNumberIndex == abha).Select(x => x.Uhid).FirstOrDefaultAsync(ct) is { } abhaHolder)
         {

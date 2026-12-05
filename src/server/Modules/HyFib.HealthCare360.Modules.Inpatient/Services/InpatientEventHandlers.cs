@@ -70,6 +70,8 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db) : IDomainEvent
         await RepointAsync<ShiftHandover>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<IntakeOutputEntry>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<NursingAssessment>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
+        // Falls, pressure injuries and the like: the patient's safety history follows them (review of 4 December 2026).
+        await RepointAsync<NursingSafetyEvent>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<MedicationOrder>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<MedicationAdministration>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<ConsultantVisit>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);

@@ -39,6 +39,15 @@ internal sealed class LabResultService(
     /// </summary>
     public const string SeparateVerifierSetting = "lab.separateVerifier";
 
+    /// <summary>The patients whose results these are: whose records a user entering, verifying or reopening them must be able to open.</summary>
+    public async Task<IReadOnlyList<Guid>> PatientsOfAsync(IEnumerable<Guid> resultIds, CancellationToken ct)
+    {
+        var ids = resultIds.Distinct().ToList();
+        return ids.Count == 0
+            ? []
+            : await db.Set<LabResult>().AsNoTracking().Where(r => ids.Contains(r.Id)).Select(r => r.PatientId).Distinct().ToListAsync(ct);
+    }
+
     public async Task<Result<ResultSheet>> SheetAsync(Guid sampleId, CancellationToken ct)
     {
         var tube = await db.Set<LabSample>().AsNoTracking().FirstOrDefaultAsync(s => s.Id == sampleId, ct);

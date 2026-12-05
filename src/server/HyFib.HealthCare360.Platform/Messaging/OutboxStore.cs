@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -55,6 +56,17 @@ internal sealed class OutboxStore(IServiceScopeFactory scopes) : IOutboxStore
 {
     private const string BeforeHandler = "outbox_handler";
 
+    /// <summary>
+    /// How long the transaction holding a message may sit idle, while its handler calls a provider, before PostgreSQL ends it
+    /// (platform-integrity-4, review of 4 December 2026). Set on the transaction, so that the database's own setting can
+    /// neither end it while a handler is still within <see cref="OutboxDispatcher.HandlerTimeout"/> (another server would
+    /// take the message and deliver it again) nor leave a hung server holding the message's lock for ever.
+    /// </summary>
+    internal static readonly TimeSpan IdleInTransactionBound = OutboxDispatcher.HandlerTimeout * 4;
+
+    internal static readonly string IdleInTransactionBoundSql =
+        string.Create(CultureInfo.InvariantCulture, $"SET LOCAL idle_in_transaction_session_timeout = '{IdleInTransactionBound.TotalMilliseconds:0}ms'");
+
     public async Task<IReadOnlyCollection<string>> DueTypesAsync(DateTimeOffset now, DateTimeOffset? queuedAfter, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -77,6 +89,7 @@ internal sealed class OutboxStore(IServiceScopeFactory scopes) : IOutboxStore
             // IT's alert of it among the messages. A handler's own change of patient data, if any, commits with it.
             db.CommitLocally();
             transaction = await db.Database.BeginTransactionAsync(ct);
+            await db.Database.ExecuteSqlRawAsync(IdleInTransactionBoundSql, ct);
             var wanted = types.ToArray();
             var after = queuedAfter ?? DateTimeOffset.MinValue;
             var taken = await db.Set<OutboxMessage>()

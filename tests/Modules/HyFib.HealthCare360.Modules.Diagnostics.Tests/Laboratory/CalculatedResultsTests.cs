@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
@@ -298,8 +299,9 @@ public sealed class CalculatedResultsTests
     [Theory]
     [InlineData(101.3)]
     [InlineData(1013)]
-    public void A_barometric_pressure_that_is_not_in_mmhg_leaves_the_gradient_for_a_person(decimal pressure)
+    public void A_barometric_pressure_that_is_not_in_mmhg_leaves_the_gradient_for_a_person(double pressureLiteral)
     {
+        var pressure = ExactDecimal.From(pressureLiteral);
         var tube = Abg(("ABG-PO2", "90.0"), ("ABG-PCO2", "40.0"), ("ABG-FIO2", "21"));
 
         Fill(tube, "ABG-AAGRAD", pressure).ShouldBeOfType<CalculationStep.NotCalculated>().Why.ShouldBe(

@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory.Rules;
 using HyFib.HealthCare360.SharedKernel;
@@ -150,8 +151,8 @@ public sealed class ReferenceRangeSelectorTests
     {
         var range = ReferenceRangeSelector.Select(SeededRanges("HB"), gender, Years(30), decimals: 1)!;
 
-        range.Low.ShouldBe((decimal)low);
-        range.High.ShouldBe((decimal)high);
+        range.Low.ShouldBe(ExactDecimal.From(low));
+        range.High.ShouldBe(ExactDecimal.From(high));
         range.Text.ShouldBeNull();
         ReferenceRangeSelector.ReadsBothSexes(SeededRanges("HB"), gender, Years(30)).ShouldBeFalse();
     }
@@ -172,8 +173,8 @@ public sealed class ReferenceRangeSelectorTests
     {
         var range = ReferenceRangeSelector.Select(SeededRanges("HB"), gender, Years(ageYears))!;
 
-        range.Low.ShouldBe((decimal)low);
-        range.High.ShouldBe((decimal)high);
+        range.Low.ShouldBe(ExactDecimal.From(low));
+        range.High.ShouldBe(ExactDecimal.From(high));
         range.CriticalLow.ShouldBe(7.0m);
     }
 

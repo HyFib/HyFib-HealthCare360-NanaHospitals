@@ -12,6 +12,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Modules.Interop.Domain;
 using HyFib.HealthCare360.Modules.Interop.Services;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Privacy.Domain;
 using HyFib.HealthCare360.Modules.Privacy.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
@@ -197,6 +198,63 @@ public sealed class AuditedChangeTests(HospitalServer server)
             (await db.Set<DialysisSession>().IgnoreQueryFilters().SingleAsync(s => s.Id == clash, Ct)).Status.ShouldBe(DialysisSessionStatus.Cancelled);
             (await db.Set<PhysioReferral>().IgnoreQueryFilters().SingleAsync(r => r.Id == referral, Ct)).PatientId.ShouldBe(kept);
         }
+    }
+
+    [Fact]
+    public async Task A_merge_cancels_the_kept_records_booking_of_a_shift_held_under_the_duplicate_and_waits_when_both_were_held()
+    {
+        // Two sessions in one shift once merged failed the merge on ux_dialysis_sessions_patient_slot with a 500 when the
+        // duplicate's was held, not just booked (platform-integrity-2, review of 4 December 2026).
+        var facility = (await (await server.SignInAsync(HospitalServer.Users.FrontOffice)).GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId!.Value;
+        var mrd = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
+        var verifier = await server.SignInAsync(HospitalServer.Users.MrdVerifier);
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30 - Random.Shared.Next(300));
+
+        // Held under the duplicate, booked under the kept record: the kept record's booking is cancelled, the session moves.
+        var (duplicate, kept) = (await RegisterAsync("Duplicate"), await RegisterAsync("Kept"));
+        DialysisSession heldSession = Session(facility, duplicate, day), booking = Session(facility, kept, day);
+        heldSession.Status = DialysisSessionStatus.Completed;
+        await AddAsync(heldSession, booking);
+        await MakerChecker.MergeAsync(mrd, verifier, duplicate, kept, "Registered twice");
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var sessions = await db.Set<DialysisSession>().IgnoreQueryFilters().AsNoTracking().Where(s => s.Id == heldSession.Id || s.Id == booking.Id).ToListAsync(Ct);
+            sessions.Single(s => s.Id == heldSession.Id).ShouldSatisfyAllConditions(
+                s => s.PatientId.ShouldBe(kept), s => s.Status.ShouldBe(DialysisSessionStatus.Completed));
+            sessions.Single(s => s.Id == booking.Id).ShouldSatisfyAllConditions(
+                s => s.Status.ShouldBe(DialysisSessionStatus.Cancelled), s => s.CancelReason.ShouldBe(PatientMergeHandler.DuplicateBookingReason));
+        }
+
+        // Held under both: one is recorded against the wrong patient, which only the unit can correct. The merge waits, nothing moved.
+        var (second, other) = (await RegisterAsync("Duplicate"), await RegisterAsync("Kept"));
+        DialysisSession mine = Session(facility, second, day), theirs = Session(facility, other, day);
+        (mine.Status, theirs.Status) = (DialysisSessionStatus.Completed, DialysisSessionStatus.Completed);
+        await AddAsync(mine, theirs);
+        var asked = await mrd.PostAsync<ApprovalRequestDto>($"/api/v1/patients/{second}/merge", new MergePatientRequest(other, "Registered twice"));
+        using (var refused = await verifier.SendRawAsync(HttpMethod.Post, $"/api/v1/approvals/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
+        {
+            var body = await refused.Content.ReadAsStringAsync(Ct);
+            refused.StatusCode.ShouldBe(System.Net.HttpStatusCode.Conflict, body);
+            var problem = System.Text.Json.JsonDocument.Parse(body).RootElement;
+            problem.GetProperty("code").GetString().ShouldBe(PatientRegistrationService.MergeClashesCode);
+            problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain(mine.SessionNumber);
+        }
+
+        (await mrd.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}")).Status.ShouldBe(Platform.Approvals.ApprovalStatus.Pending);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            (await db.Set<DialysisSession>().IgnoreQueryFilters().SingleAsync(s => s.Id == mine.Id, Ct)).PatientId.ShouldBe(second);
+        }
+    }
+
+    private async Task AddAsync(params object[] rows)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        db.AddRange(rows);
+        await db.SaveChangesAsync(Ct);
     }
 
     [Fact]

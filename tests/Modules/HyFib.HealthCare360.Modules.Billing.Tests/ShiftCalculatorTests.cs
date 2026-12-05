@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 
 namespace HyFib.HealthCare360.Modules.Billing.Tests;
@@ -70,7 +71,7 @@ public sealed class ShiftCalculatorTests
     [InlineData(-10, -5, true)]
     public void Only_a_shortage_beyond_the_tolerance_waits_for_a_supervisor_and_an_excess_never_does(double variance, double tolerance, bool waits)
     {
-        ShiftCalculator.ShortageNeedsSupervisor((decimal)variance, (decimal)tolerance).ShouldBe(waits);
+        ShiftCalculator.ShortageNeedsSupervisor(ExactDecimal.From(variance), ExactDecimal.From(tolerance)).ShouldBe(waits);
     }
 
     [Fact]

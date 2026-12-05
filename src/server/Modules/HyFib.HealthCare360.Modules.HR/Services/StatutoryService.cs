@@ -672,6 +672,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         var valueDate = run.Value.PaidOn ?? time.LocalToday();
         var text = BankUploadFiles.Build(format, rows, profile?.SalaryDebitAccount, valueDate);
 
+        await PayrollBankFiles.RecordExportAsync(db, run.Value.Id, time.GetUtcNow(), ct);
         await AuditFileAsync("payroll.bank_file_exported", run.Value,
             $"Salary bank file ({format}) for {run.Value.Month:00}/{run.Value.Year} exported: {rows.Count} payee(s), ₹{Money.FormatInr(rows.Sum(r => r.Amount))}", ct);
         var extension = format == BankFileFormat.Sbi ? "txt" : "csv";

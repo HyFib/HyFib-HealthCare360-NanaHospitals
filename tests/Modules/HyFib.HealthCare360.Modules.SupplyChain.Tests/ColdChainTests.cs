@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.ColdChain;
 
 namespace HyFib.HealthCare360.Modules.SupplyChain.Tests;
@@ -25,7 +26,7 @@ public sealed class ColdChainTests
     [InlineData(1.9, true)]
     [InlineData(-0.5, true)]
     public void A_reading_is_out_of_range_beyond_the_units_limits_at_one_decimal(double celsius, bool outOfRange) =>
-        At(Fridge(), 0, (decimal)celsius).OutOfRange.ShouldBe(outOfRange);
+        At(Fridge(), 0, ExactDecimal.From(celsius)).OutOfRange.ShouldBe(outOfRange);
 
     [Fact]
     public void An_excursion_opens_once_widens_and_closes_at_the_first_reading_back_in_range()

@@ -55,6 +55,12 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
     public string? ReopenReason { get; set; }
 
     /// <summary>
+    /// When its bank file was first exported, since it was last approved: from then on the bank may be paying it, so it is not
+    /// reopened unless the reopening says the file was recalled (<see cref="Reopen"/>; finance-02, review of 4 December 2026).
+    /// </summary>
+    public DateTimeOffset? BankFileExportedAt { get; set; }
+
+    /// <summary>
     /// When the payslips' payment details (mode, account, IFSC) were fixed from the employees' details in force: at approval.
     /// The bank file pays these, never the employees' details as they are at export (maker-checker slice 11). Null before
     /// approval, after a reopening, and for a payroll approved before payment details were fixed (its bank file is refused
@@ -143,18 +149,33 @@ public sealed class PayrollRun : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
-    /// <summary>Sends an approved payroll back for corrections (before any money moves).</summary>
-    public Result Reopen(string reason)
+    /// <summary>
+    /// Sends an approved payroll back for corrections, before any money moves: once its bank file is exported, only when
+    /// <paramref name="bankFileRecalled"/> says the bank was told not to process it, else the corrected payroll would be paid
+    /// again on top of the file already with the bank.
+    /// </summary>
+    /// <summary>Code of the refusal to reopen a payroll whose bank file was exported and not said to be recalled.</summary>
+    public const string BankFileExportedCode = "payroll.bank_file_exported";
+
+    public Result Reopen(string reason, bool bankFileRecalled = false)
     {
         if (Status != PayrollRunStatus.Approved)
         {
             return Error.Rule("payroll.not_reopenable", "Only an approved payroll that has not been paid can be reopened.");
         }
 
+        if (BankFileExportedAt is { } exported && !bankFileRecalled)
+        {
+            return Error.Rule(BankFileExportedCode,
+                $"The bank file of this payroll was exported on {exported.ToOffset(TimeSpan.FromHours(5.5)).ToString("dd MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)}: "
+                + "the bank may already be paying it. Reopen it only once the bank has confirmed it will not process that file, and say so.");
+        }
+
         Status = PayrollRunStatus.Processed;
         ApprovedByUserId = null;
         ApprovedAt = null;
         BankDetailsFixedAt = null;
+        BankFileExportedAt = null;
         ReopenReason = reason.Trim();
         return Result.Success();
     }

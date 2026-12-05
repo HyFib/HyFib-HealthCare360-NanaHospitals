@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Analytics.Domain;
 using HyFib.HealthCare360.Modules.Analytics.Services;
 
@@ -14,7 +15,7 @@ public sealed class KpiTargetMathTests
     [InlineData(3_000, 1, 98.63)]
     [InlineData(3_000, 0, 0)]
     public void A_monthly_target_is_prorated_at_twelve_months_a_year(double monthly, int days, double expected) =>
-        KpiTargetMath.Prorate((decimal)monthly, days).ShouldBe((decimal)expected);
+        KpiTargetMath.Prorate(ExactDecimal.From(monthly), days).ShouldBe(ExactDecimal.From(expected));
 
     [Fact]
     public void Counts_and_money_are_prorated_and_rates_are_compared_as_they_are()
@@ -33,7 +34,7 @@ public sealed class KpiTargetMathTests
     [InlineData(80, "Red")]
     [InlineData(10, "Red")]
     public void Where_higher_is_better_the_value_is_green_at_or_above_amber_and_red_at_or_below_red(double value, string expected) =>
-        KpiTargetMath.Status((decimal)value, new KpiTargetBand(95m, 90m, 80m), higherIsBetter: true).ShouldBe(Enum.Parse<KpiStatus>(expected));
+        KpiTargetMath.Status(ExactDecimal.From(value), new KpiTargetBand(95m, 90m, 80m), higherIsBetter: true).ShouldBe(Enum.Parse<KpiStatus>(expected));
 
     [Theory]
     [InlineData(4.8, "Green")]
@@ -42,7 +43,7 @@ public sealed class KpiTargetMathTests
     [InlineData(6, "Red")]
     [InlineData(9, "Red")]
     public void Where_lower_is_better_the_value_is_green_at_or_below_amber_and_red_at_or_above_red(double value, string expected) =>
-        KpiTargetMath.Status((decimal)value, new KpiTargetBand(4m, 5m, 6m), higherIsBetter: false).ShouldBe(Enum.Parse<KpiStatus>(expected));
+        KpiTargetMath.Status(ExactDecimal.From(value), new KpiTargetBand(4m, 5m, 6m), higherIsBetter: false).ShouldBe(Enum.Parse<KpiStatus>(expected));
 
     [Fact]
     public void A_kpi_without_a_figure_has_no_status() =>

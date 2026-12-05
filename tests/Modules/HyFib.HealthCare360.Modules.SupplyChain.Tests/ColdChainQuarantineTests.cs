@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.ColdChain;
 
 namespace HyFib.HealthCare360.Modules.SupplyChain.Tests;
@@ -393,10 +394,10 @@ public sealed class ColdChainQuarantineTests
         double first, double second, double late, bool worse)
     {
         var unit = Fridge();
-        var excursion = unit.Record(TemperatureReading.For(unit, Start, (decimal)first, TemperatureSource.Logger, Start), null).ShouldNotBeNull();
-        unit.Record(TemperatureReading.For(unit, Start.AddMinutes(10), (decimal)second, TemperatureSource.Logger, Start), excursion);
+        var excursion = unit.Record(TemperatureReading.For(unit, Start, ExactDecimal.From(first), TemperatureSource.Logger, Start), null).ShouldNotBeNull();
+        unit.Record(TemperatureReading.For(unit, Start.AddMinutes(10), ExactDecimal.From(second), TemperatureSource.Logger, Start), excursion);
 
-        excursion.IsWorsenedBy(TemperatureReading.For(unit, Start.AddMinutes(5), (decimal)late, TemperatureSource.Logger, Start)).ShouldBe(worse);
+        excursion.IsWorsenedBy(TemperatureReading.For(unit, Start.AddMinutes(5), ExactDecimal.From(late), TemperatureSource.Logger, Start)).ShouldBe(worse);
     }
 
     [Fact]

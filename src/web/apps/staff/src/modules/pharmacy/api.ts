@@ -534,6 +534,11 @@ export interface IpIssueRequest {
    * lasts that long (review finding PH-3); without it the server refuses with `ip_issue.short_expiry`.
    */
   shortExpiryReason?: string | null;
+  /**
+   * The pharmacist's clinical reason for issuing a medicine the allergy and interaction check stops: one with no prescription
+   * line behind it that is not on the patient's ward chart (`pharmacy.safety_block`, the findings in `data`). Audited at Critical.
+   */
+  safetyOverrideReason?: string | null;
 }
 
 export interface IpIssueCreated {

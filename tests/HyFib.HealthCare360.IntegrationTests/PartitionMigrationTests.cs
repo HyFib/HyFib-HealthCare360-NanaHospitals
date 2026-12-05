@@ -146,8 +146,10 @@ public sealed class PartitionMigrationTests(HospitalServer server)
         var thisMonth = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
         var expected = await SeedAsync(database.ConnectionString, thisMonth);
 
-        // The audit trail's keyed seal came after these migrations; this version of HC360 reads and writes it.
+        // The audit trail's keyed seal and the message log's mark of a send under way came after these migrations; this
+        // version of HC360 reads and writes them.
         await ExecuteAsync(database.ConnectionString, "ALTER TABLE audit.audit_events ADD COLUMN IF NOT EXISTS mac character varying(64)");
+        await ExecuteAsync(database.ConnectionString, "ALTER TABLE platform.notification_logs ADD COLUMN IF NOT EXISTS sending_at timestamp with time zone");
         (await Chain(db).SealPendingAsync(Ct)).ShouldBe(expected.Count(r => r.Table == "audit.audit_events"));
         await ExecuteAsync(database.ConnectionString,
             "INSERT INTO audit.audit_events (occurred_at, category, action, severity) VALUES (now(), 'security', 'it.unsealed', 'Info')");
