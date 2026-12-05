@@ -689,7 +689,8 @@ export const erApi = {
     api.post<EmergencyCase>(`${base}/cases/${id}/mlc/examination`, input),
   forwardReport: (id: string, forwardedAt: string, investigatingOfficer: string, version: number) =>
     api.post<EmergencyCase>(`${base}/cases/${id}/mlc/report`, { forwardedAt, investigatingOfficer, version }),
-  mlcDocument: (id: string) => `${base}/cases/${id}/mlc/document`,
+  /** The police intimation, as a path for documents.ts (which adds /document). */
+  mlcDocument: (id: string) => `${base}/cases/${id}/mlc`,
   /** Puts the patient in a bay, or moves them to another (409 `er.bay_taken` for a bay with a patient in it). */
   assignBay: (id: string, bayId: string, version: number) =>
     api.put<EmergencyCase>(`${base}/cases/${id}/bay`, { bayId, version }),
