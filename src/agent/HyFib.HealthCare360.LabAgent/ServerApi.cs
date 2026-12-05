@@ -57,6 +57,29 @@ internal sealed class ServerApi(Uri baseUri, ServerTrust trust) : IDisposable
     }
 
     /// <summary>
+    /// Sends the backup witness's report (SRS BKS-04) with the device's credential; false when the server no longer knows
+    /// the agent. Throws HttpRequestException when the server cannot be reached or refuses the report.
+    /// </summary>
+    public async Task<bool> ReportBackupWitnessAsync(Guid deviceId, string secret, BackupWitnessReport report, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, AgentProtocol.BackupWitnessPath) { Content = JsonContent.Create(report, options: Json) };
+        request.Headers.Add(AgentProtocol.DeviceIdHeader, deviceId.ToString());
+        request.Headers.Add(AgentProtocol.DeviceKeyHeader, secret);
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            return false;
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(await ProblemAsync(response, cancellationToken), null, response.StatusCode);
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// The hospital CA rollover's next step for this agent (<see cref="HospitalCaFollow.CheckAsync"/>): hold the next CA the
     /// server prepared, on the word of the CA it pins, or switch to it once the server did. Asked over the pinned connection;
     /// null when there is nothing to do.

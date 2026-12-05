@@ -13,6 +13,9 @@ internal static class AgentProtocol
     public const string HeartbeatPath = "api/v1/integrations/lab/agent/heartbeat";
     public const string RelayPath = "api/v1/integrations/lab/agent/relay/{code}";
 
+    /// <summary>Where the backup witness reports (the server's <c>BackupWitnessProtocol.ReportPath</c>), with the same device credential.</summary>
+    public const string BackupWitnessPath = "api/v1/devices/backup-witness";
+
     public const string DeviceIdHeader = "X-Device-Id";
     public const string DeviceKeyHeader = "X-Device-Key";
 
@@ -44,3 +47,31 @@ internal sealed record Assignment(string Code, string? Name, string Protocol, Se
 
 /// <summary>A COM port's settings, named as System.IO.Ports names them.</summary>
 internal sealed record SerialSettings(string PortName, int BaudRate, int DataBits, string Parity, string StopBits, string Handshake, bool DtrEnable, bool RtsEnable);
+
+/// <summary>
+/// What the backup witness found in its last pass (SRS BKS-04), as the server's <c>BackupWitnessReportRequest</c> reads it:
+/// the newest backup it saw, the newest it holds whole in its vault and the manifest it checked it against, the files it
+/// needs that are online-only on this PC, its problems, and the vault's use.
+/// </summary>
+internal sealed record BackupWitnessReport(
+    bool DatabaseOnly,
+    string? NewestBackupId,
+    string? VerifiedBackupId,
+    string? VerifiedManifestSha256,
+    DateTimeOffset? VerifiedAt,
+    int FilesVerified,
+    long BytesVerified,
+    int NotDownloaded,
+    IReadOnlyList<string> Problems,
+    long VaultBytes,
+    long VaultQuotaBytes,
+    int VaultSets,
+    string? AgentVersion)
+{
+    /// <summary>The most problems one report lists, each at most <see cref="MaxProblemLength"/> characters, as the server takes them.</summary>
+    public const int MaxProblems = 50;
+
+    public const int MaxProblemLength = 500;
+
+    public const int MaxVersionLength = 50;
+}
