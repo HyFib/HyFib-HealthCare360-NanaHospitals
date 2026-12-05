@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Messaging;
@@ -12,8 +13,9 @@ namespace HyFib.HealthCare360.Platform.Tests;
 
 /// <summary>
 /// The outbox through an internet outage. Alerts that stay inside the hospital never wait behind SMS and WhatsApp; a
-/// provider that does not answer cools down alone; a failed message's next try is counted from when it failed; each
-/// message's outcome is committed on its own; and held messages wait, while still expiring, until they are released.
+/// provider that does not answer cools down alone; a failed message's next try is counted from when it failed; a wait a
+/// provider asks for is not a try, and one that is the provider's holds its messages in their order; each message's
+/// outcome is committed on its own; and held messages wait, while still expiring, until they are released.
 /// </summary>
 public sealed class OutboxDispatcherTests
 {
@@ -222,34 +224,176 @@ public sealed class OutboxDispatcherTests
     }
 
     /// <summary>
-    /// SRS WAW-04: a provider that paces itself says when each message may go; the message comes back then, not after the
-    /// usual back-off, and waiting its turn is no sign of a provider that cannot be reached.
+    /// SRS WAW-04: a wait of the message's own (one number has had its messages for the day) moves only that message's
+    /// next try, to when the provider said. Waiting is not a failed try: its attempts stay as they were, and it is no sign
+    /// of a provider that cannot be reached.
     /// </summary>
     [Fact]
-    public async Task A_message_its_provider_asks_to_wait_comes_back_when_asked_without_cooling_the_provider_down()
+    public async Task A_message_its_provider_asks_to_wait_comes_back_when_asked_without_counting_as_a_try()
     {
         var wait = TimeSpan.FromSeconds(47);
         var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp)
         {
-            Behaviour = (_, _) => throw new ProviderRetryLaterException("This one waits its turn.", wait, unreachable: false),
+            Behaviour = (_, _) => throw new ProviderRetryLaterException("This number has had its messages for today.", wait, unreachable: false),
         };
         using var outbox = new TestOutbox(whatsApp);
         var messages = Enumerable.Range(0, 5).Select(i => outbox.Table.Add(whatsApp.Type, Start - TimeSpan.FromMinutes(5 - i))).ToList();
 
         await outbox.Dispatcher.DispatchOnceAsync(Ct);
 
-        messages.ShouldAllBe(m => outbox.Table.Committed(m.Id).Status == OutboxStatus.Pending && outbox.Table.Committed(m.Id).NextAttemptAt == Start + wait);
+        whatsApp.Seen.Count.ShouldBe(5);
+        messages.Select(m => outbox.Table.Committed(m.Id)).ShouldAllBe(m =>
+            m.Status == OutboxStatus.Pending && m.NextAttemptAt == Start + wait && m.Attempts == 0 && m.LastError == "This number has had its messages for today.");
         outbox.Dispatcher.CoolDowns.CoolingUntil(OutboxProviders.WhatsApp, Start).ShouldBeNull();
     }
 
-    /// <summary>SRS WAW-04: a daily cap reached is a provider that cannot take more for now, and cools down as one.</summary>
+    /// <summary>
+    /// SRS WAW-04: a provider that paces itself, or whose daily cap is reached, holds all of its messages until its wait
+    /// is over. The message that asked keeps its place in the queue, and the others are not even taken, so a backlog
+    /// costs one try per turn, not a try of every waiting message (each rendering its template and making its document).
+    /// </summary>
     [Fact]
-    public async Task A_provider_that_asks_to_wait_because_it_cannot_take_more_counts_towards_its_cool_down()
+    public async Task A_provider_that_asks_for_all_its_messages_to_wait_is_held_and_the_message_keeps_its_place()
     {
-        var tomorrow = TimeSpan.FromHours(9);
+        var wait = TimeSpan.FromSeconds(47);
         var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp)
         {
-            Behaviour = (_, _) => throw new ProviderRetryLaterException("The day's cap is reached.", tomorrow, unreachable: true),
+            Behaviour = (_, _) => throw new ProviderRetryLaterException("WhatsApp Web sends one message at a time.", wait, unreachable: false, pausesProvider: true),
+        };
+        var sms = new Handler(Sms, OutboxLane.Internet, OutboxProviders.Sms);
+        using var outbox = new TestOutbox(whatsApp, sms);
+        var first = outbox.Table.Add(whatsApp.Type, Start - TimeSpan.FromMinutes(2));
+        var second = outbox.Table.Add(whatsApp.Type, Start - TimeSpan.FromMinutes(1));
+        var text = outbox.Table.Add(Sms, Start);
+
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+
+        whatsApp.Seen.ShouldBe([first.Id]);
+        outbox.Table.Committed(first.Id).ShouldSatisfyAllConditions(
+            m => m.Status.ShouldBe(OutboxStatus.Pending),
+            m => m.NextAttemptAt.ShouldBe(first.NextAttemptAt),
+            m => m.Attempts.ShouldBe(0),
+            m => m.LastError.ShouldBe("WhatsApp Web sends one message at a time."));
+        outbox.Table.Committed(second.Id).ShouldSatisfyAllConditions(
+            m => m.NextAttemptAt.ShouldBe(second.NextAttemptAt),
+            m => m.Attempts.ShouldBe(0),
+            m => m.LastError.ShouldBeNull());
+        outbox.Dispatcher.CoolDowns.CoolingUntil(OutboxProviders.WhatsApp, Start).ShouldBe(Start + wait);
+        outbox.Table.Committed(text.Id).Status.ShouldBe(OutboxStatus.Succeeded, "Only the provider that asked waits.");
+
+        // Nothing of the provider is tried before the wait is over, and then the message that waited goes first.
+        outbox.Clock.Advance(wait - TimeSpan.FromSeconds(1));
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        whatsApp.Seen.Count.ShouldBe(1);
+
+        whatsApp.Behaviour = null;
+        outbox.Clock.Advance(TimeSpan.FromSeconds(1));
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+        whatsApp.Seen.ShouldBe([first.Id, first.Id, second.Id]);
+        outbox.Table.Committed(first.Id).ShouldSatisfyAllConditions(
+            m => m.Status.ShouldBe(OutboxStatus.Succeeded),
+            m => m.Attempts.ShouldBe(1));
+    }
+
+    /// <summary>The hold is kept in memory: after a restart the first message tried simply asks the provider again.</summary>
+    [Fact]
+    public async Task A_provider_held_before_a_restart_is_asked_again_after_it()
+    {
+        var wait = TimeSpan.FromSeconds(47);
+        var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp)
+        {
+            Behaviour = (_, _) => throw new ProviderRetryLaterException("WhatsApp Web sends one message at a time.", wait, unreachable: false, pausesProvider: true),
+        };
+        using var outbox = new TestOutbox(whatsApp);
+        var message = outbox.Table.Add(whatsApp.Type, Start);
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+
+        using var restarted = outbox.NewDispatcher();
+        await restarted.DispatchOnceAsync(Ct);
+
+        whatsApp.Seen.ShouldBe([message.Id, message.Id]);
+        outbox.Table.Committed(message.Id).ShouldSatisfyAllConditions(
+            m => m.Status.ShouldBe(OutboxStatus.Pending),
+            m => m.Attempts.ShouldBe(0));
+        restarted.CoolDowns.CoolingUntil(OutboxProviders.WhatsApp, Start).ShouldBe(Start + wait);
+    }
+
+    /// <summary>
+    /// SRS WAW-04: a wait that would take the message past its expiry (a reply in WhatsApp's 24-hour window, when the day's
+    /// cap is reached) ends it now, as its expiry would: Expired, as it was never tried.
+    /// </summary>
+    [Fact]
+    public async Task A_message_whose_wait_would_outlast_it_ends_now_as_expired_when_it_was_never_tried()
+    {
+        var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp)
+        {
+            Behaviour = (_, _) => throw new ProviderRetryLaterException("WhatsApp Web has sent its 200 messages for today.", TimeSpan.FromHours(9), unreachable: false, pausesProvider: true),
+        };
+        using var outbox = new TestOutbox(whatsApp);
+        var reply = outbox.Table.Add(whatsApp.Type, Start, lifetime: TimeSpan.FromHours(2));
+
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+
+        outbox.Table.Committed(reply.Id).ShouldSatisfyAllConditions(
+            m => m.Status.ShouldBe(OutboxStatus.Expired),
+            m => m.ProcessedAt.ShouldBe(Start),
+            m => m.Attempts.ShouldBe(0),
+            m => m.LastError.ShouldBe("WhatsApp Web has sent its 200 messages for today."));
+    }
+
+    /// <summary>
+    /// SRS WAW-04: waits do not use up the tries that decide what a message gives up. A notification whose document cannot
+    /// be made is tried again, not sent without the document, however many turns it waited first (the notification
+    /// handlers send without the document only on the third try: NotificationDeliveryHandler's DocumentAttempts).
+    /// </summary>
+    [Fact]
+    public async Task A_message_that_waited_many_turns_still_has_all_its_tries_before_it_goes_without_its_document()
+    {
+        var wait = TimeSpan.FromSeconds(40);
+        var turns = 0;
+        var withoutDocument = false;
+        var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp);
+        whatsApp.Behaviour = (message, _) =>
+        {
+            if (++turns <= 5)
+            {
+                throw new ProviderRetryLaterException("WhatsApp Web sends one message at a time.", wait, unreachable: false, pausesProvider: true);
+            }
+
+            // As the notification handlers: the document that cannot be made fails the try, until the third goes without it.
+            if (message.Attempts + 1 >= 3)
+            {
+                withoutDocument = true;
+                return Task.CompletedTask;
+            }
+
+            throw new PdfRenderException("Making the PDF took too long.");
+        };
+        using var outbox = new TestOutbox(whatsApp);
+        var report = outbox.Table.Add(whatsApp.Type, Start);
+
+        for (var turn = 0; turn < 6; turn++)
+        {
+            await outbox.Dispatcher.DispatchOnceAsync(Ct);
+            outbox.Clock.Advance(wait);
+        }
+
+        turns.ShouldBe(6);
+        withoutDocument.ShouldBeFalse();
+        outbox.Table.Committed(report.Id).ShouldSatisfyAllConditions(
+            m => m.Status.ShouldBe(OutboxStatus.Pending),
+            m => m.Attempts.ShouldBe(1),
+            m => m.LastError.ShouldBe("Making the PDF took too long."));
+    }
+
+    /// <summary>A wait for want of an answer still counts towards the provider's cool-down, without counting as a try.</summary>
+    [Fact]
+    public async Task A_wait_for_want_of_an_answer_counts_towards_the_cool_down_and_not_as_a_try()
+    {
+        var later = TimeSpan.FromMinutes(10);
+        var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp)
+        {
+            Behaviour = (_, _) => throw new ProviderRetryLaterException("No answer: try again in ten minutes.", later, unreachable: true),
         };
         using var outbox = new TestOutbox(whatsApp);
         var messages = Enumerable.Range(0, 4).Select(i => outbox.Table.Add(whatsApp.Type, Start - TimeSpan.FromMinutes(4 - i))).ToList();
@@ -257,7 +401,7 @@ public sealed class OutboxDispatcherTests
         await outbox.Dispatcher.DispatchOnceAsync(Ct);
 
         whatsApp.Seen.Count.ShouldBe(OutboxCoolDowns.FailuresBeforeCoolDown);
-        messages.Take(3).ShouldAllBe(m => outbox.Table.Committed(m.Id).NextAttemptAt == Start + tomorrow);
+        messages.Take(3).Select(m => outbox.Table.Committed(m.Id)).ShouldAllBe(m => m.NextAttemptAt == Start + later && m.Attempts == 0);
         outbox.Dispatcher.CoolDowns.CoolingUntil(OutboxProviders.WhatsApp, Start).ShouldBe(Start + OutboxCoolDowns.FirstCoolDown);
     }
 
@@ -266,7 +410,9 @@ public sealed class OutboxDispatcherTests
     {
         SendResult.Rejected("Not on WhatsApp.").ToException("x").ShouldBeOfType<ProviderRejectedException>().Message.ShouldBe("Not on WhatsApp.");
         var later = SendResult.Later("Waits.", TimeSpan.FromSeconds(40)).ToException("x").ShouldBeOfType<ProviderRetryLaterException>();
-        (later.RetryAfter, later.Unreachable).ShouldBe((TimeSpan.FromSeconds(40), false));
+        (later.RetryAfter, later.Unreachable, later.PausesProvider).ShouldBe((TimeSpan.FromSeconds(40), false, false));
+        var paced = SendResult.Later("Its turn comes in 40 s.", TimeSpan.FromSeconds(40), pausesProvider: true).ToException("x").ShouldBeOfType<ProviderRetryLaterException>();
+        (paced.RetryAfter, paced.Unreachable, paced.PausesProvider).ShouldBe((TimeSpan.FromSeconds(40), false, true));
         SendResult.Later("Cap.", TimeSpan.FromHours(1), unreachable: true).ToException("x").ShouldBeOfType<ProviderRetryLaterException>().Unreachable.ShouldBeTrue();
         SendResult.Unreachable("No answer.").ToException("x").ShouldBeOfType<ProviderUnreachableException>();
         SendResult.Fail("Refused.").ToException("x").ShouldBeOfType<InvalidOperationException>().Message.ShouldBe("Refused.");

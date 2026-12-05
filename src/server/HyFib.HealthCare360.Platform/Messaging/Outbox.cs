@@ -219,6 +219,10 @@ internal sealed record OutboxProvider(string Name, OutboxLane Lane, IReadOnlyLis
 /// <item>After <see cref="OutboxCoolDowns.FailuresBeforeCoolDown"/> connection failures or timeouts in a row, a provider's
 /// messages wait out a cool-down without being tried (<see cref="OutboxCoolDowns"/>).</item>
 /// <item>A failed message's next try is counted from when the try failed (<see cref="OutboxRetryPolicy"/>).</item>
+/// <item>A provider may ask for a message to wait (<see cref="ProviderRetryLaterException"/>): that is not a failed try, so
+/// the message's attempts and back-off stay as they were (<see cref="Wait"/>). A wait that is the provider's own (it paces
+/// itself, or its daily cap was reached) holds all of its messages until it is over, and the message keeps its place in
+/// the queue; a wait of the message's own moves only its next try.</item>
 /// <item>While outgoing messages are held after a restore (<see cref="OutboxHold"/>), the internet lane sends none of those
 /// queued before the hold began; those queued since go as ever.</item>
 /// <item>Once a minute, every waiting message whose time is up is ended, held or not (<see cref="ExpireIfDue"/>).</item>
@@ -518,8 +522,7 @@ public sealed class OutboxDispatcher : BackgroundService
     internal static void Fail(OutboxMessage message, DateTimeOffset now, string error, bool permanent, TimeSpan jitter)
     {
         message.Attempts++;
-        error = SensitiveText.Redact(error);
-        message.LastError = error.Length > 2000 ? error[..2000] : error;
+        Note(message, error);
         var next = now + OutboxRetryPolicy.WaitAfter(message.Attempts) + jitter;
         if (permanent || next >= OutboxRetryPolicy.ExpiryOf(message))
         {
@@ -537,14 +540,15 @@ public sealed class OutboxDispatcher : BackgroundService
 
     private static void Record(OutboxMessage message, DeliveryFailure? failure, DateTimeOffset at)
     {
+        if (failure is { Permanent: false, RetryAfter: { } wait })
+        {
+            Wait(message, at, failure.Error, wait, keepPlace: failure.PausesProvider);
+            return;
+        }
+
         if (failure is not null)
         {
             Fail(message, at, failure.Error, failure.Permanent);
-            if (failure.RetryAfter is { } wait)
-            {
-                RetryAfter(message, at, wait);
-            }
-
             return;
         }
 
@@ -555,25 +559,36 @@ public sealed class OutboxDispatcher : BackgroundService
     }
 
     /// <summary>
-    /// Moves a failed try's next attempt to when its provider asked for it (<see cref="ProviderRetryLaterException"/>: it
-    /// paces itself, or a daily cap was reached) instead of the usual back-off, within the message's lifetime.
+    /// Records a try its provider asked to wait (<see cref="ProviderRetryLaterException"/>). Waiting is not failing: the
+    /// attempts stay as they were, so the back-off does not grow, and neither do the counts that decide what a message
+    /// gives up (a notification's document is tried 3 times before it goes without it). A wait that would take the message
+    /// past its expiry ends it now, as <see cref="ExpireIfDue"/> would: Expired when it was never tried, else Failed.
+    /// Otherwise the next try comes after the wait; or, when the wait is the provider's (<paramref name="keepPlace"/>: the
+    /// provider is held meanwhile, <see cref="OutboxCoolDowns.HoldUntil"/>), the message keeps its place in the queue, to
+    /// go first when the provider takes messages again.
     /// </summary>
-    internal static void RetryAfter(OutboxMessage message, DateTimeOffset now, TimeSpan wait)
+    internal static void Wait(OutboxMessage message, DateTimeOffset now, string reason, TimeSpan wait, bool keepPlace)
     {
-        if (message.Status == OutboxStatus.Failed)
-        {
-            return;
-        }
-
+        Note(message, reason);
         var next = now + (wait < TimeSpan.Zero ? TimeSpan.Zero : wait);
         if (next >= OutboxRetryPolicy.ExpiryOf(message))
         {
-            message.Status = OutboxStatus.Failed;
+            message.Status = message.Attempts == 0 ? OutboxStatus.Expired : OutboxStatus.Failed;
             message.ProcessedAt = now;
             return;
         }
 
-        message.NextAttemptAt = next;
+        if (!keepPlace)
+        {
+            message.NextAttemptAt = next;
+        }
+    }
+
+    /// <summary>Keeps why the last try did not deliver the message, without personal details, within the column's 2000 characters.</summary>
+    private static void Note(OutboxMessage message, string error)
+    {
+        error = SensitiveText.Redact(error);
+        message.LastError = error.Length > 2000 ? error[..2000] : error;
     }
 
     /// <summary>Delivers the provider's due messages one at a time, until none is due, the provider cools down, or the hold comes on.</summary>
@@ -624,7 +639,7 @@ public sealed class OutboxDispatcher : BackgroundService
         {
             // Not a fault: the provider paces itself, or one of its caps was reached, and said when to come back.
             _logger.LogInformation("Outbox message {MessageId} ({Type}) waits {Wait} at its provider's request: {Reason}", message.Id, message.Type, ex.RetryAfter, ex.Message);
-            return new DeliveryFailure(ex.Message, ex.Unreachable, Permanent: false, ex.RetryAfter);
+            return new DeliveryFailure(ex.Message, ex.Unreachable, Permanent: false, ex.RetryAfter, ex.PausesProvider);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
@@ -635,9 +650,18 @@ public sealed class OutboxDispatcher : BackgroundService
         }
     }
 
-    /// <summary>Counts the delivery towards its provider's cool-down.</summary>
+    /// <summary>
+    /// Counts the delivery towards its provider's cool-down; or holds the provider when it asked for all of its messages to
+    /// wait (it paces itself, or its daily cap was reached), which is an answer, not a failure.
+    /// </summary>
     private void Count(OutboxProvider provider, DeliveryFailure? failure, DateTimeOffset at)
     {
+        if (failure is { PausesProvider: true, RetryAfter: { } wait })
+        {
+            CoolDowns.HoldUntil(provider.Name, at + wait);
+            return;
+        }
+
         if (failure is not { Unreachable: true })
         {
             CoolDowns.Answered(provider.Name);
@@ -670,8 +694,8 @@ public sealed class OutboxDispatcher : BackgroundService
 
     /// <summary>
     /// Why a delivery failed; whether for want of an answer from its provider (<see cref="OutboxFailures.IsUnreachable"/>);
-    /// whether the provider refused it for good (<see cref="ProviderRejectedException"/>); and when the provider asked for
-    /// the next try (<see cref="ProviderRetryLaterException"/>).
+    /// whether the provider refused it for good (<see cref="ProviderRejectedException"/>); when the provider asked for the
+    /// next try (<see cref="ProviderRetryLaterException"/>), and whether that wait is the provider's own.
     /// </summary>
-    private sealed record DeliveryFailure(string Error, bool Unreachable, bool Permanent = false, TimeSpan? RetryAfter = null);
+    private sealed record DeliveryFailure(string Error, bool Unreachable, bool Permanent = false, TimeSpan? RetryAfter = null, bool PausesProvider = false);
 }

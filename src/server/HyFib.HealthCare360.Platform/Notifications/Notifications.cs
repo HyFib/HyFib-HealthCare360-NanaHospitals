@@ -709,20 +709,24 @@ internal abstract class NotificationDeliveryHandler(
         var (file, missing) = await DocumentAsync(delivery, rendered.Template, message.Attempts, cancellationToken);
 
         var result = await SendAsync(delivery, rendered, file, cancellationToken);
+        var now = time.GetUtcNow();
+
+        // A message its provider asked to wait (it paces itself, or a cap was reached) is still queued, unless the wait
+        // takes it past its expiry: the outbox then ends it without coming back here, so the log says now that it failed.
+        var waits = result is { Success: false, Permanent: false, RetryAfter: { } wait } && now + wait < OutboxRetryPolicy.ExpiryOf(message);
         if (log is not null)
         {
-            // A message its provider asked to wait (it paces itself, or a daily cap was reached) is still queued.
-            log.Status = result.Success ? NotificationStatus.Sent : result.RetryAfter is null ? NotificationStatus.Failed : NotificationStatus.Queued;
+            log.Status = result.Success ? NotificationStatus.Sent : waits ? NotificationStatus.Queued : NotificationStatus.Failed;
             log.ProviderMessageId = result.ProviderMessageId;
             // Providers quote the recipient back in their errors (Twilio: "The 'To' number +91… is not valid").
             log.Error = SensitiveText.RedactOrNull(result.Error) ?? missing;
-            log.SentAt = result.Success ? time.GetUtcNow() : null;
+            log.SentAt = result.Success ? now : null;
             await db.SaveChangesAsync(cancellationToken);
         }
 
         if (!result.Success)
         {
-            if (result.RetryAfter is null)
+            if (!waits)
             {
                 logger.LogWarning("Notification {TemplateKey} via {Channel} failed: {Error}", delivery.TemplateKey, delivery.Channel, result.Error);
             }

@@ -83,25 +83,57 @@ public sealed class OutboxRetryPolicyTests
         keptFailing.ProcessedAt.ShouldBe(expires);
     }
 
-    /// <summary>SRS WAW-04: a provider's own "come back later" replaces the back-off, within the message's lifetime.</summary>
+    /// <summary>
+    /// SRS WAW-04: a provider's "come back later" is not a failed try. It neither counts as an attempt nor grows the
+    /// back-off, so a message paced twenty times still comes back when asked; one whose wait is the provider's keeps its
+    /// place in the queue (the provider is held meanwhile).
+    /// </summary>
     [Fact]
-    public void A_try_its_provider_asked_to_wait_comes_back_then_unless_the_message_has_expired_by_then()
+    public void A_wait_its_provider_asked_for_is_not_a_failed_try()
     {
         var expires = Queued + TimeSpan.FromHours(10);
         var paced = Message(expiresAt: expires);
-        OutboxDispatcher.Fail(paced, Queued, "This one waits its turn.", permanent: false, TimeSpan.Zero);
-        OutboxDispatcher.RetryAfter(paced, Queued, TimeSpan.FromSeconds(45));
-        (paced.Status, paced.NextAttemptAt).ShouldBe((OutboxStatus.Pending, Queued + TimeSpan.FromSeconds(45)));
+        var now = Queued;
+        for (var turn = 0; turn < 20; turn++)
+        {
+            OutboxDispatcher.Wait(paced, now, "This one waits its turn for +919876543210.", TimeSpan.FromSeconds(45), keepPlace: false);
+            (paced.Status, paced.Attempts, paced.NextAttemptAt).ShouldBe((OutboxStatus.Pending, 0, now + TimeSpan.FromSeconds(45)));
+            now = paced.NextAttemptAt;
+        }
 
-        var capped = Message(expiresAt: expires);
-        OutboxDispatcher.Fail(capped, Queued, "The day's cap is reached.", permanent: false, TimeSpan.Zero);
-        OutboxDispatcher.RetryAfter(capped, Queued, TimeSpan.FromHours(11));
-        (capped.Status, capped.ProcessedAt, capped.LastError).ShouldBe((OutboxStatus.Failed, Queued, "The day's cap is reached."));
+        paced.LastError.ShouldBe("This one waits its turn for ******3210.");
 
-        var refused = Message(expiresAt: expires);
-        OutboxDispatcher.Fail(refused, Queued, "Not on WhatsApp.", permanent: true, TimeSpan.Zero);
-        OutboxDispatcher.RetryAfter(refused, Queued, TimeSpan.FromSeconds(45));
-        refused.Status.ShouldBe(OutboxStatus.Failed);
+        var first = Message(expiresAt: expires);
+        OutboxDispatcher.Wait(first, Queued + TimeSpan.FromMinutes(3), "WhatsApp Web sends one message at a time.", TimeSpan.FromSeconds(40), keepPlace: true);
+        (first.Status, first.Attempts, first.NextAttemptAt, first.LastError).ShouldBe(
+            (OutboxStatus.Pending, 0, Queued, "WhatsApp Web sends one message at a time."));
+
+        // One that failed before keeps its count, and with it its back-off, as they were.
+        var failedOnce = Message(expiresAt: expires);
+        OutboxDispatcher.Fail(failedOnce, Queued, "No route to host", permanent: false, TimeSpan.Zero);
+        OutboxDispatcher.Wait(failedOnce, Queued + TimeSpan.FromMinutes(1), "Waits its turn.", TimeSpan.FromSeconds(30), keepPlace: false);
+        (failedOnce.Attempts, failedOnce.NextAttemptAt).ShouldBe((1, Queued + TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(30)));
+    }
+
+    /// <summary>SRS WAW-04: a wait past the message's expiry ends it now, as its expiry would.</summary>
+    [Fact]
+    public void A_wait_that_would_outlast_the_message_ends_it_as_expired_if_never_tried_else_as_failed()
+    {
+        var expires = Queued + TimeSpan.FromHours(10);
+        var neverTried = Message(expiresAt: expires);
+        OutboxDispatcher.Wait(neverTried, Queued, "The day's cap is reached.", TimeSpan.FromHours(11), keepPlace: true);
+        (neverTried.Status, neverTried.ProcessedAt, neverTried.Attempts, neverTried.LastError).ShouldBe(
+            (OutboxStatus.Expired, Queued, 0, "The day's cap is reached."));
+
+        var failedBefore = Message(expiresAt: expires);
+        OutboxDispatcher.Fail(failedBefore, Queued, "No route to host", permanent: false, TimeSpan.Zero);
+        OutboxDispatcher.Wait(failedBefore, Queued + TimeSpan.FromMinutes(1), "The day's cap is reached.", TimeSpan.FromHours(10), keepPlace: false);
+        (failedBefore.Status, failedBefore.ProcessedAt, failedBefore.Attempts).ShouldBe((OutboxStatus.Failed, Queued + TimeSpan.FromMinutes(1), 1));
+
+        // Coming back exactly when it expires is too late, as for a failed try.
+        var atExpiry = Message(expiresAt: expires);
+        OutboxDispatcher.Wait(atExpiry, Queued, "Later.", TimeSpan.FromHours(10), keepPlace: false);
+        atExpiry.Status.ShouldBe(OutboxStatus.Expired);
     }
 
     [Fact]

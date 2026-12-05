@@ -65,8 +65,9 @@ public sealed class ProviderRejectedException : InvalidOperationException
 
 /// <summary>
 /// Thrown by an outbox handler when its provider asked for the message to wait (<see cref="Integrations.SendResult.RetryAfter"/>):
-/// the next try comes after <see cref="RetryAfter"/> instead of the usual back-off. It counts towards the provider's
-/// cool-down only when <see cref="Unreachable"/>.
+/// not a failed try, so the message's attempts and back-off stay as they were, and its next try comes after
+/// <see cref="RetryAfter"/>. With <see cref="PausesProvider"/> the wait is the provider's: all of its messages wait, and
+/// this one keeps its place. Otherwise the wait counts towards the provider's cool-down only when <see cref="Unreachable"/>.
 /// </summary>
 public sealed class ProviderRetryLaterException : InvalidOperationException
 {
@@ -84,16 +85,20 @@ public sealed class ProviderRetryLaterException : InvalidOperationException
     {
     }
 
-    public ProviderRetryLaterException(string message, TimeSpan retryAfter, bool unreachable)
+    public ProviderRetryLaterException(string message, TimeSpan retryAfter, bool unreachable, bool pausesProvider = false)
         : base(message)
     {
         RetryAfter = retryAfter;
         Unreachable = unreachable;
+        PausesProvider = pausesProvider;
     }
 
     public TimeSpan RetryAfter { get; }
 
     public bool Unreachable { get; }
+
+    /// <summary>The wait is the provider's (<see cref="Integrations.SendResult.PausesProvider"/>): it paces itself, or its daily cap was reached.</summary>
+    public bool PausesProvider { get; }
 }
 
 /// <summary>Turns a provider's failed <see cref="Integrations.SendResult"/> into the exception an outbox handler throws.</summary>
@@ -110,7 +115,7 @@ public static class SendFailures
         return result switch
         {
             { Permanent: true } => new ProviderRejectedException(error),
-            { RetryAfter: { } wait } => new ProviderRetryLaterException(error, wait, result.ProviderUnreachable),
+            { RetryAfter: { } wait } => new ProviderRetryLaterException(error, wait, result.ProviderUnreachable, result.PausesProvider),
             { ProviderUnreachable: true } => new ProviderUnreachableException(error),
             _ => new InvalidOperationException(error),
         };
@@ -155,8 +160,9 @@ internal static class OutboxFailures
 /// <see cref="FailuresBeforeCoolDown"/> in a row its messages wait out a cool-down, <see cref="FirstCoolDown"/> doubling
 /// to <see cref="LongestCoolDown"/>, without the dispatcher spending any time on them, and the other providers carry on.
 /// The first message tried after a cool-down shows whether the provider answers again: it starts the next, longer cool-down
-/// if not. An answer of any kind, or a failure of the message's own, ends the run. Kept in memory: a restart starts
-/// afresh, and each server of several keeps its own.
+/// if not. An answer of any kind, or a failure of the message's own, ends the run. A provider that asks for all of its
+/// messages to wait (<see cref="HoldUntil"/>) is held the same way, without that counting as a failure. Kept in memory: a
+/// restart starts afresh, and each server of several keeps its own.
 /// </summary>
 internal sealed class OutboxCoolDowns
 {
@@ -178,6 +184,16 @@ internal sealed class OutboxCoolDowns
 
     /// <summary>The provider answered, or the delivery failed for a reason of its own: its run of failures ends.</summary>
     public void Answered(string provider) => _runs.TryRemove(provider, out _);
+
+    /// <summary>
+    /// The provider asked for all of its messages to wait until <paramref name="until"/> (<see cref="ProviderRetryLaterException.PausesProvider"/>:
+    /// it paces itself, or its daily cap was reached). That is an answer, not a failure: its run of failures ends, and none of
+    /// its messages is tried before then, so a backlog costs one try per turn instead of a try of every waiting message.
+    /// The hold is kept on this server only, as the cool-downs are: the dispatcher runs on the server that runs the
+    /// background jobs (with several servers, the holder of the jobs lease), and after a restart, or on the server that
+    /// takes the lease over, the first message tried simply asks the provider again.
+    /// </summary>
+    public void HoldUntil(string provider, DateTimeOffset until) => _runs[provider] = new Run(0, 0, until);
 
     /// <summary>A delivery to the provider got no answer. Returns when the cool-down this failure starts ends, if it starts one.</summary>
     public DateTimeOffset? Unreachable(string provider, DateTimeOffset now)

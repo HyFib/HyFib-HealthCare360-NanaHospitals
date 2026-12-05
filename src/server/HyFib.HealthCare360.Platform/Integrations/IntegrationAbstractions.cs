@@ -19,10 +19,18 @@ public sealed record SendResult(bool Success, string? ProviderMessageId = null, 
     public bool Permanent { get; init; }
 
     /// <summary>
-    /// The provider asked for the message to wait this long before its next try (it paces itself, or a daily cap was
-    /// reached). The outbox tries it again then, not after its usual back-off (<see cref="Messaging.ProviderRetryLaterException"/>).
+    /// The provider asked for the message to wait this long before its next try (it paces itself, or a cap was reached).
+    /// Waiting is not a failed try: the outbox tries the message again then, not after its usual back-off, and its
+    /// attempts stay as they were (<see cref="Messaging.ProviderRetryLaterException"/>).
     /// </summary>
     public TimeSpan? RetryAfter { get; init; }
+
+    /// <summary>
+    /// The wait (<see cref="RetryAfter"/>) is the provider's, not only this message's: it paces itself, or its daily cap was
+    /// reached. The outbox then holds all of the provider's messages until the wait is over, and this one keeps its place in
+    /// the queue, so that one message is tried per turn rather than every waiting message each time.
+    /// </summary>
+    public bool PausesProvider { get; init; }
 
     public static SendResult Ok(string? providerMessageId = null) => new(true, providerMessageId);
 
@@ -34,9 +42,12 @@ public sealed record SendResult(bool Success, string? ProviderMessageId = null, 
     /// <summary>A refusal that trying again cannot change (<see cref="Permanent"/>).</summary>
     public static SendResult Rejected(string error) => new(false, null, error) { Permanent = true };
 
-    /// <summary>Not now: try again after <paramref name="retryAfter"/> (<see cref="RetryAfter"/>).</summary>
-    public static SendResult Later(string error, TimeSpan retryAfter, bool unreachable = false) =>
-        new(false, null, error) { RetryAfter = retryAfter, ProviderUnreachable = unreachable };
+    /// <summary>
+    /// Not now: try again after <paramref name="retryAfter"/> (<see cref="RetryAfter"/>); with <paramref name="pausesProvider"/>,
+    /// the provider's other messages wait as long (<see cref="PausesProvider"/>).
+    /// </summary>
+    public static SendResult Later(string error, TimeSpan retryAfter, bool unreachable = false, bool pausesProvider = false) =>
+        new(false, null, error) { RetryAfter = retryAfter, ProviderUnreachable = unreachable, PausesProvider = pausesProvider };
 }
 
 // ---------- SMS ----------
