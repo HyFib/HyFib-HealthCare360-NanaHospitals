@@ -19,6 +19,17 @@ public enum VisitStatus
     Cancelled,
 }
 
+/// <summary>
+/// How the patient came to an out-patient visit (SRS OPW-01): checked in from an appointment, or registered as a walk-in by
+/// the front desk, who says so. A visit checked in before the journey's steps were mandatory, or a teleconsultation started
+/// without an appointment, has none.
+/// </summary>
+public enum VisitOrigin
+{
+    Appointment = 0,
+    WalkIn,
+}
+
 public enum ReferralSource
 {
     Self = 0,
@@ -45,6 +56,10 @@ public sealed class Visit : AuditableEntity, IFacilityScoped
     public Guid? DepartmentId { get; set; }
     public Guid? PractitionerId { get; set; }
     public Guid? AppointmentId { get; set; }
+
+    /// <summary>From an appointment, or a walk-in the front desk registered as one (<see cref="VisitOrigin"/>); null when not recorded.</summary>
+    public VisitOrigin? Origin { get; set; }
+
     public DateTimeOffset VisitedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
 

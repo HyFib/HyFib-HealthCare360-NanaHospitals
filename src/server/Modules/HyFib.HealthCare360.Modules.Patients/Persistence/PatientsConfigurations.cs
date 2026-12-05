@@ -167,6 +167,24 @@ internal sealed class QueueTokenConfiguration : IEntityTypeConfiguration<QueueTo
     }
 }
 
+internal sealed class VisitJourneyOverrideConfiguration : IEntityTypeConfiguration<VisitJourneyOverride>
+{
+    /// <summary>A step of a visit is let go once: the second of two at the same moment is refused.</summary>
+    public const string OnePerStep = "ux_visit_journey_overrides_visit_step";
+
+    public void Configure(EntityTypeBuilder<VisitJourneyOverride> b)
+    {
+        b.ToTable("visit_journey_overrides", PatientsSchema.Name);
+        b.Property(x => x.HoldCode).HasMaxLength(64);
+        b.Property(x => x.Pending).HasMaxLength(500);
+        b.Property(x => x.Reason).HasMaxLength(500);
+        b.HasOne<Visit>().WithMany().HasForeignKey(x => x.VisitId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.VisitId, x.Step }).IsUnique().HasDatabaseName(OnePerStep);
+        b.HasIndex(x => x.PatientId);
+    }
+}
+
 internal sealed class EnquiryConfiguration : IEntityTypeConfiguration<Enquiry>
 {
     public void Configure(EntityTypeBuilder<Enquiry> b)

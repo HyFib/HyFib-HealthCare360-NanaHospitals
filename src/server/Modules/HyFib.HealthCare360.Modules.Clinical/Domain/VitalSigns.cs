@@ -23,6 +23,14 @@ public sealed class VitalSigns : AuditableEntity
 {
     public Guid PatientId { get; set; }
     public Guid? EncounterId { get; set; }
+
+    /// <summary>
+    /// The visit the set was taken for, from the visit the vitals screen was opened on (or the encounter's): an out-patient
+    /// visit's vitals step is done by a set of its own (SRS OPW-02). Null for sets taken outside a visit, and for those taken
+    /// before sets named one.
+    /// </summary>
+    public Guid? VisitId { get; set; }
+
     public Guid? FacilityId { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
     public Guid? RecordedByUserId { get; set; }
@@ -129,13 +137,18 @@ public sealed class VitalSigns : AuditableEntity
     /// <summary>
     /// Tells the other modules a set of vital signs was taken, with its early warning score (NEWS2, PEWS or MEWS; null
     /// when nothing the chart reads was measured), and the NEWS2 fields when the chart is NEWS2: the ward escalates a score
-    /// that calls for an urgent review or an emergency response. Call once, before saving.
+    /// that calls for an urgent review or an emergency response. A set taken for a visit also resolves the visit's vitals
+    /// (<see cref="VisitVitalsResolved"/>). Call once, before saving.
     /// </summary>
     public void MarkRecorded(EarlyWarningScore? score)
     {
         var news2 = score is { Chart: EarlyWarningChart.News2 } ? score : null;
         Raise(new VitalSignsRecorded(Id, PatientId, FacilityId, RecordedAt, RecordedByUserId, news2?.Total, news2?.Parts.Any(p => p.Points == 3) ?? false,
             news2?.IsComplete ?? false, news2?.Summary, score?.ToResult()));
+        if (VisitId is { } visitId && FacilityId is { } facilityId)
+        {
+            Raise(new VisitVitalsResolved(visitId, PatientId, facilityId, Id, null, RecordedByUserId, RecordedAt));
+        }
     }
 
     public VitalReading ToReading() => new(

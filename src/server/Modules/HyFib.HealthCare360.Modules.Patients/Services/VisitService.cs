@@ -23,7 +23,8 @@ public sealed class VisitService(
     IVisitClinicalWork clinicalWork,
     IAuditLogger audit,
     TimeProvider time,
-    DowntimeNumberService downtimeNumbers)
+    DowntimeNumberService downtimeNumbers,
+    OutpatientJourneyService journey)
 {
     /// <summary>
     /// The queue token's message: by SMS, and on WhatsApp once the hospital switches its WhatsApp template on (it is
@@ -86,6 +87,15 @@ public sealed class VisitService(
             }
         }
 
+        // Every out-patient visit says how the patient came (SRS OPW-01): from an appointment, which names it, or as a walk-in
+        // the front desk registers as one. Walk-ins are welcome; they are only never assumed. A visit entered from paper keeps
+        // what the paper says.
+        var origin = request.AppointmentId is null ? request.Origin : VisitOrigin.Appointment;
+        if (request.Type == VisitType.OutPatient && origin is null && request.Paper is null && await journey.MandatoryAsync(facilityId, ct))
+        {
+            return Error.Field("origin", "Check the patient in from their appointment, or register them as a walk-in.");
+        }
+
         Department? department = null;
         if (request.DepartmentId is { } departmentId)
         {
@@ -135,6 +145,7 @@ public sealed class VisitService(
             DepartmentId = request.DepartmentId,
             PractitionerId = request.PractitionerId,
             AppointmentId = request.AppointmentId,
+            Origin = origin,
             VisitedAt = now,
             IsFollowUp = previous is not null,
             IsFreeFollowUp = previous is not null,
@@ -405,8 +416,15 @@ public sealed class VisitService(
 
     private static string Fit(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
 
+    /// <summary>
+    /// Completes the visit at the desk. An out-patient visit is completed only once every step of its journey is done, not
+    /// needed or overridden, while the facility enforces them (SRS OPW-07): the refusal lists each step still outstanding.
+    /// Checked under the visit's lock, which an override of a step takes too.
+    /// </summary>
     public async Task<Result> CompleteAsync(Guid visitId, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await EncounterLocks.LockAsync(db, [visitId], ct);
         var visit = await db.Set<Visit>().FirstOrDefaultAsync(v => v.Id == visitId, ct);
         if (visit is null)
         {
@@ -418,6 +436,12 @@ public sealed class VisitService(
             return InpatientVisitClosesWithTheStay;
         }
 
+        if (visit.Status is VisitStatus.Open or VisitStatus.InProgress
+            && await journey.RefusalAsync(visit, OutpatientGate.CompleteVisit, ct) is { } outstanding)
+        {
+            return outstanding;
+        }
+
         var completed = await CompleteWithTokenAsync(visit, time.GetUtcNow(), ct);
         if (completed.IsFailure)
         {
@@ -425,6 +449,7 @@ public sealed class VisitService(
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         if (completed.Value is { } token)
         {
             await PublishQueueChangeAsync(token, ct);
@@ -531,30 +556,53 @@ public sealed class VisitService(
         return Error.Conflict("queue.busy", "The queue is changing quickly. Please try again.");
     }
 
+    /// <summary>
+    /// The doctor starts the token, and with it the consultation: refused while the visit's vital signs are not recorded and
+    /// no exception stands (SRS OPW-03), where the facility enforces the out-patient steps.
+    /// </summary>
     public Task<Result<QueueTokenDto>> StartAsync(Guid tokenId, CancellationToken ct) =>
         UpdateTokenAsync(tokenId, async (token, now) =>
         {
+            var visit = await db.Set<Visit>().FirstOrDefaultAsync(v => v.Id == token.VisitId, ct);
+            if (visit is { Status: VisitStatus.Open } && await journey.RefusalAsync(visit, OutpatientGate.StartConsultation, ct) is { } held)
+            {
+                return held;
+            }
+
             var result = token.Start(now);
             if (result.IsSuccess)
             {
-                var visit = await db.Set<Visit>().FirstOrDefaultAsync(v => v.Id == token.VisitId, ct);
                 visit?.Start();
             }
 
             return result;
         }, ct);
 
+    /// <summary>
+    /// The doctor finishes the token. An out-patient visit closes with it, except where the facility enforces the out-patient
+    /// steps: there the finish is refused until the consultation has its outcome (SRS OPW-04), and the visit closes only once
+    /// nothing else is outstanding; otherwise it stays in progress for the pharmacy and the bills, and the desk completes it.
+    /// </summary>
     public Task<Result<QueueTokenDto>> FinishAsync(Guid tokenId, CancellationToken ct) =>
         UpdateTokenAsync(tokenId, async (token, now) =>
         {
-            var result = token.Finish(now);
-            if (result.IsSuccess)
+            var visit = await db.Set<Visit>().FirstOrDefaultAsync(v => v.Id == token.VisitId, ct);
+            IReadOnlyList<JourneyStep>? steps = null;
+            if (visit is { Status: VisitStatus.Open or VisitStatus.InProgress } && OutpatientJourneyService.Covers(visit.Type)
+                && await journey.MandatoryAsync(visit.FacilityId, ct))
             {
-                var visit = await db.Set<Visit>().FirstOrDefaultAsync(v => v.Id == token.VisitId, ct);
-                if (visit is { Type: VisitType.OutPatient })
+                steps = await journey.StepsAsync(visit, ct);
+                if (OutpatientJourneyService.Refusal(visit, steps, OutpatientGate.ConcludeConsultation) is { } held)
                 {
-                    visit.Complete(now);
+                    return held;
                 }
+            }
+
+            var result = token.Finish(now);
+            if (result.IsSuccess && visit is { Type: VisitType.OutPatient }
+                && (steps is null || OutpatientJourneyService.Refusal(visit, steps, OutpatientGate.CompleteVisit) is null))
+            {
+                visit.Complete(now);
             }
 
             return result;
@@ -617,7 +665,7 @@ public sealed class VisitService(
     internal static VisitDetail ToDetail(Visit v, QueueToken? token) => new(
         v.Id, v.VisitNumber, v.PatientId, v.Type, v.Status, v.DepartmentId, v.PractitionerId, v.AppointmentId, v.VisitedAt, v.CompletedAt,
         v.IsFollowUp, v.IsFreeFollowUp, v.PreviousVisitId, v.PayerType, v.PayerId, v.ReferralSource, v.ReferredBy, v.ChiefComplaint, v.IsMlc,
-        v.MlcNumber, v.Notes, v.CancelReason, token is null ? null : ToDto(token), v.Version);
+        v.MlcNumber, v.Notes, v.CancelReason, token is null ? null : ToDto(token), v.Version, v.Origin);
 }
 
 /// <summary>What the desk asked: cancel this visit, for this reason.</summary>

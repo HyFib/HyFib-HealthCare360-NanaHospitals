@@ -67,7 +67,8 @@ public sealed record VisitDetail(
     string? Notes,
     string? CancelReason,
     QueueTokenDto? Token,
-    uint Version);
+    uint Version,
+    VisitOrigin? Origin = null);
 
 public sealed record QueueTokenDto(
     Guid Id,
@@ -104,9 +105,57 @@ public sealed record CreateVisitRequest(
     TokenPriority Priority,
     bool IssueToken = true,
     bool NotifyPatient = true,
-    Features.Downtime.PaperNumber? Paper = null);
+    Features.Downtime.PaperNumber? Paper = null,
+    VisitOrigin? Origin = null);
 
 public sealed record CancelVisitRequest(string Reason);
+
+/// <summary>
+/// An out-patient visit's journey (SRS OPW-09): each step in order with where it stands, who did it and when, and what is
+/// still outstanding. <paramref name="Covered"/> is false for a visit the journey does not cover (an admission, the ER, a
+/// health checkup); <paramref name="Mandatory"/> says whether the facility enforces the steps (the journey is shown either way).
+/// </summary>
+/// <param name="CurrentStep">The first step still pending, the one each screen shows the visit at; null when none is.</param>
+public sealed record VisitJourneyDto(
+    Guid VisitId,
+    string VisitNumber,
+    Guid PatientId,
+    VisitType Type,
+    VisitStatus Status,
+    bool Covered,
+    bool Mandatory,
+    OutpatientStep? CurrentStep,
+    IReadOnlyList<VisitJourneyStepDto> Steps,
+    IReadOnlyList<VisitJourneyHoldDto> Outstanding);
+
+/// <summary>A step of the journey: done, pending, overridden or not applicable, by whom and when.</summary>
+public sealed record VisitJourneyStepDto(
+    OutpatientStep Step,
+    OutpatientStepStatus Status,
+    string Summary,
+    string? HoldCode,
+    Guid? ByUserId,
+    string? ByName,
+    DateTimeOffset? At,
+    VisitJourneyOverrideDto? Override);
+
+/// <summary>A pending step let go: what was pending, the reason, who let it go and when.</summary>
+public sealed record VisitJourneyOverrideDto(string HoldCode, string Pending, string Reason, Guid ByUserId, string? ByName, DateTimeOffset At);
+
+/// <summary>A step still outstanding, as a refusal lists it.</summary>
+public sealed record VisitJourneyHoldDto(OutpatientStep Step, string Code, string Message);
+
+/// <summary>Let a pending step of the visit go, for this reason (<see cref="PatientsPermissions.VisitsJourneyOverride"/>).</summary>
+public sealed record OverrideJourneyStepRequest(OutpatientStep Step, string Reason);
+
+public sealed class OverrideJourneyStepRequestValidator : AbstractValidator<OverrideJourneyStepRequest>
+{
+    public OverrideJourneyStepRequestValidator()
+    {
+        RuleFor(x => x.Step).IsInEnum().NotEqual(OutpatientStep.CheckIn).WithMessage("The check-in is never overridden: the visit is checked in.");
+        RuleFor(x => x.Reason).NotEmpty().MinimumLength(10).WithMessage("Give the reason in a sentence.").SafeText(500);
+    }
+}
 
 public sealed class CreateVisitRequestValidator : AbstractValidator<CreateVisitRequest>
 {
@@ -124,6 +173,11 @@ public sealed class CreateVisitRequestValidator : AbstractValidator<CreateVisitR
         RuleFor(x => x.ChiefComplaint).SafeText(500);
         RuleFor(x => x.MlcNumber).MaximumLength(64);
         RuleFor(x => x.Notes).SafeText(1000);
+        RuleFor(x => x.Origin).IsInEnum();
+        RuleFor(x => x.Origin).NotEqual(VisitOrigin.Appointment).When(x => x.AppointmentId is null)
+            .WithMessage("Check the patient in from their appointment, or register them as a walk-in.");
+        RuleFor(x => x.Origin).NotEqual(VisitOrigin.WalkIn).When(x => x.AppointmentId is not null)
+            .WithMessage("A patient checked in from an appointment is not a walk-in.");
     }
 }
 
