@@ -27,7 +27,7 @@ line) is set in **Hospital setup → Facilities and letterhead**.
 | Key | Name | Covers | Paper | Pre-printed |
 |---|---|---|---|---|
 | `bill` | Bills | Tax invoices and bills of supply (A4, made by the server), the 80 mm counter bill and the IP running bill | fixed | yes (A4) |
-| `receipt` | Receipts and refund vouchers | Payment and advance receipts, on 80 mm or A4 as each counter is set up, and refund vouchers | per counter | yes (A4) |
+| `receipt` | Receipts and refund vouchers | Payment and advance receipts, on 80 mm or A4 as each counter is set up, the A4 receipt a patient downloads from the portal (made by the server), and refund vouchers | per counter | yes (A4) |
 | `sales-invoice` | Pharmacy and canteen bills | The 80 mm bills of the pharmacy and canteen counters | 80 mm | no |
 | `report` | Reports | Laboratory, radiology, cardiology and health check-up reports (made by the server) | A4 | yes |
 | `prescription` | Prescriptions | Prescriptions (made by the server) | A5 or A4 | yes |

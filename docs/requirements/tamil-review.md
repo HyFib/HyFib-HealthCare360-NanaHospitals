@@ -553,3 +553,31 @@ Tamil are typed by the hospital in its service master and are not in this list. 
 | 57 | `doc.rates.note.multiplier` | For a patient in a room, the procedures, surgery, nursing and doctors' visits listed below cost their rate times the room's multiplier. The nursing and visit charges in this table already include it. | ஒரு அறையில் உள்ள நோயாளிக்கு, கீழே உள்ள சிகிச்சை முறைகள், அறுவை சிகிச்சை, செவிலியர் சேவை மற்றும் மருத்துவர் வருகைகளின் கட்டணம், அவற்றின் விலையை அந்த அறையின் பெருக்கியால் பெருக்கிய தொகையாகும். இந்த அட்டவணையில் உள்ள செவிலியர் மற்றும் வருகைக் கட்டணங்களில் இது ஏற்கெனவே சேர்க்கப்பட்டுள்ளது. | |
 | 58 | `doc.rates.note.emergency_fee` | A doctor's own consultation fee, where they have one, is charged in place of the emergency consultation. | மருத்துவருக்குத் தனி ஆலோசனைக் கட்டணம் இருந்தால், அவசர ஆலோசனைக்குப் பதிலாக அதுவே வசூலிக்கப்படும். | |
 | 59 | `doc.rates.note.packages` | A package covers the services its terms include, up to their limits; other services are charged at the rates in this list. | பேக்கேஜில் அதன் விதிகளில் உள்ள சேவைகள் அவற்றின் வரம்பு வரை அடங்கும்; பிற சேவைகளுக்கு இந்தப் பட்டியலில் உள்ள கட்டணங்கள் பொருந்தும். | |
+
+## The receipt (downloaded from the patient portal)
+
+The receipt a patient downloads from the portal for money paid online (PP-02, SRS revision 2.3): an appointment's
+prepayment, or a bill paid online. Its labels are in the language the patient reads the portal in; the receipt number,
+amounts, the UHID and the payment ID print as they are. It reuses the bill's words for the patient, the date, the mode of
+payment and the amount (rows 1, 3 and the `doc.bill.*` rows above), and the amount in words stays in English, as on the
+bill. Please check especially "முன்பணம்" (*advance*, as on the bill), "கட்டண அடையாள எண்" (*payment ID*, the gateway's reference the patient's bank also shows) and row 15 (the line a patient reads when part of a payment never reached the
+hospital).
+
+| # | Key | English | Tamil | OK? |
+|---|---|---|---|---|
+| 1 | `doc.receipt.title` | Receipt | ரசீது | |
+| 2 | `doc.receipt.number` | Receipt no. | ரசீது எண் | |
+| 3 | `doc.receipt.footer_number` | Receipt {number} | ரசீது {number} | |
+| 4 | `doc.receipt.for` | For | எதற்காக | |
+| 5 | `doc.receipt.for.advance_appointment` | Advance for appointment {number} | சந்திப்பு {number} க்கான முன்பணம் | |
+| 6 | `doc.receipt.for.advance` | Advance | முன்பணம் | |
+| 7 | `doc.receipt.for.deposit` | In-patient deposit | உள்நோயாளி வைப்புத்தொகை | |
+| 8 | `doc.receipt.for.bill` | Payment of bill {number} | பில் {number} க்கான கட்டணம் | |
+| 9 | `doc.receipt.for.payment` | Payment | கட்டணம் | |
+| 10 | `doc.receipt.amount_received` | Amount received | பெறப்பட்ட தொகை | |
+| 11 | `doc.receipt.amount_words` | Received (in words): {words} | பெறப்பட்டது (எழுத்தில்): {words} | |
+| 12 | `doc.receipt.paid_by` | Paid by | செலுத்திய விவரம் | |
+| 13 | `doc.receipt.reference` | Reference | குறிப்பு எண் | |
+| 14 | `doc.receipt.payment_id` | Payment ID {id} | கட்டண அடையாள எண் {id} | |
+| 15 | `doc.receipt.reversed` | {amount} of this payment was not received and was reversed. | இந்தக் கட்டணத்தில் {amount} பெறப்படவில்லை; அது திரும்பப் பெறப்பட்டது. | |
+| 16 | `doc.receipt.computer_generated` | This is a computer-generated receipt. | இது கணினியால் உருவாக்கப்பட்ட ரசீது ஆகும். | |

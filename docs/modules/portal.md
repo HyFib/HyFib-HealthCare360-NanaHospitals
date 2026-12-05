@@ -169,12 +169,12 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | `/link/{token}` | no | A link to the portal sent to the patient's registered number: the hospital and the number masked, "Send code", then the sign-in page's code step |
 | `/home` | yes | Greeting; video consultation ready to join; records on this number waiting to be confirmed ("Confirm details"); quick actions; next appointment; amount due; recent reports and prescriptions. An account that sees nobody yet gets the confirm step here instead, when records on its number wait |
 | `/doctors`, `/doctors/{practitionerId}` | no | Find a doctor and book. The list takes `?q=`, `?specialtyId=`, `?facilityId=`, `?language=` and `?video=true`. The doctor page takes `?mode=video`, `?branch=`, `?reschedule={appointmentId}` and `?slot=`. Choosing a time while signed out goes to sign-in and returns to the same time |
-| `/appointments`, `/appointments/{id}` | yes | Upcoming and past, waiting list, pay, reschedule, cancel, join video |
+| `/appointments`, `/appointments/{id}` | yes | Upcoming and past, waiting list, pay, reschedule, cancel, join video; for an appointment paid online, its *Payment receipt* with the gateway's payment ID and Download PDF (PP-02) |
 | `/video`, `/video/{sessionId}` | yes | Video consultations: device check, waiting room, call, chat, audio-only |
 | `/telehealth/{sessionId}?t={joinToken}` | no | The SMS or WhatsApp join link (guest join) |
 | `/reports`, `/reports/{lab\|radiology\|cardiology}/{id}` | yes | Lab values with ranges and flags in plain words, and radiology and cardiology text. Download PDF (the hospital's official copy) or print |
 | `/prescriptions`, `/prescriptions/{id}` | yes | Prescriptions with verification QR code; Download PDF or print; refill requests. Where the hospital requires the doctor's DSC (ERX-04) and the prescription has no valid one yet, it shows no print, PDF or QR code and says, in English and Hindi, that the doctor has not digitally signed it yet; a PDF the server refuses for that reason is worded by its code in the patient's language |
-| `/bills`, `/bills/{id}` | yes | Bills, amount due, online payment; Download PDF or print a bill; receipts (print); refunds, where each stands and the reference to trace it by |
+| `/bills`, `/bills/{id}` | yes | Bills, amount due, online payment; Download PDF or print a bill; a bill's receipts (print); *Online payments*: the receipt of every payment made in the portal, an appointment's prepayment included, with what it paid for, the gateway's payment ID and Download PDF (PP-02); refunds, where each stands and the reference to trace it by |
 | `/records`, `/records/discharge/{id}`, `/records/request` | yes | Health summary, discharge summaries (Download PDF or print), request a copy of records |
 | `/my-feedback`, `/my-feedback/{formId}` | yes | Feedback forms and the patient's feedback with complaint status |
 | `/profile`, `/profile/preferences` | yes | Details, family, language, SMS and WhatsApp choices, sign out. "Messages on WhatsApp" records the number's WhatsApp opt-in (or opt-out, as a STOP would), and lifts a STOP the number sent; it can be changed only when signed in with the patient's own number, and is shown read-only, with the reason, to a family member on another number. Health offers and updates are switched on only by the patient, signed in with a verified number that is theirs alone (FO-5); from a number the family shares or a family link they can be switched off, and switching one on shows the server's refusal (`portal.consent_patient_only`) |
@@ -223,6 +223,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | Reports | `GET /api/v1/portal/reports?patientId=`, `GET /api/v1/portal/reports/{lab\|radiology\|cardiology}/{id}`, `GET …/{id}/pdf` (the id is the lab report id, or the scan or heart test's study id). The reports of a duplicate record merged into the patient are listed and opened as the patient's, with the UHID and name they were issued under; one in a protected category only on the patient's own number while no other patient has it ([diagnostics.md](diagnostics.md), *Merged patient records*) |
 | Prescriptions | `GET /api/v1/portal/prescriptions?patientId=`, `GET …/{id}`, `GET …/{id}/pdf`, `GET /api/v1/portal/refills`, `POST /api/v1/portal/refills` |
 | Bills | `GET /api/v1/portal/bills?patientId=`, `GET …/{id}` (with the bill's own `refunds`), `GET …/{id}/pdf`, `POST …/{id}/pay`, `POST …/{id}/payments/{orderRowId}/verify` |
+| Receipts | `GET /api/v1/portal/receipts?patientId=` → `PortalReceipt[]`, newest first: the online payments (receipts of the payment gateway) of every patient the account sees, or of the one asked for; `?appointmentId=` instead gives the receipt of that appointment's prepayment, which follows a rescheduled booking; `GET …/{id}` (any receipt but an insurer's settlement); `GET …/{id}/pdf` (see [billing.md](billing.md)). 403 `portal.patient_denied` for a patient the number does not reach, by id too |
 | Refunds | `GET /api/v1/portal/refunds?patientId=` → `PortalRefund[]`, newest first: `refundNumber`, `billNumber`, `purpose` (`Bill`, `Deposit`, `Advance`), `amount`, `stage`, `requestedAt`, `sentAt`, `mode`, `reference`, `creditedAt`; without `patientId`, every patient the account sees; 403 `portal.patient_denied` for anyone else |
 | Records | `GET /api/v1/portal/health-records?patientId=`, `GET /api/v1/portal/discharge-summaries/{id}`, `GET …/{id}/pdf`, `POST /api/v1/portal/record-requests` |
 | Feedback | `GET /api/v1/portal/feedback/forms`, `GET /api/v1/portal/feedback?patientId=`, `POST /api/v1/portal/feedback` |
@@ -348,8 +349,13 @@ audio-only, switch cameras, or drop to audio when the connection is poor. The sc
   failures show the usual error message. An answer that is not a PDF is never saved.
 * **Print.** Every document can also be printed from the page itself, in the language the patient is reading. Reports
   and prescriptions carry their verification QR code. Next to the buttons, one line explains the difference.
-* **Documents without a server PDF.** Receipts and the privacy data summary are printed from the page, and "Save as PDF"
-  in the print dialog gives a PDF. The data summary can also be downloaded as a self-contained HTML file, marked with
+* **The receipt of an online payment** (PP-02, SRS revision 2.3): on the appointment's page (*Payment receipt*) and
+  under Bills (*Online payments*), with the receipt number from the counter's series, what it paid for, the gateway's
+  payment ID and the hospital's PDF of the receipt, in the language chosen in the portal. Just after the gateway
+  confirms a payment the server writes the receipt next, so the appointment's page asks again every 3 seconds, for half
+  a minute, until it is there.
+* **Documents without a server PDF.** A bill's receipts on the bill's page and the privacy data summary are printed
+  from the page, and "Save as PDF" in the print dialog gives a PDF. The data summary can also be downloaded as a self-contained HTML file, marked with
   the language it is in.
 
 Every value in a page template is escaped. The QR code SVG is the only markup accepted, and it is checked first.
@@ -483,8 +489,8 @@ the record's preferred language, else English.
 
 ## Known gaps (server follow-ups)
 
-* **No server PDF for receipts or the privacy data summary.** They are printed from the page (*Documents without a
-  server PDF*, above).
+* **No server PDF on a bill's page for its receipts, or for the privacy data summary.** They are printed from the page
+  (*Documents without a server PDF*, above); the receipt of an online payment has one.
 * **Hindi and Tamil review.** The server's Hindi and Tamil were written by the development team and await native
   speakers' review ([../requirements/hindi-review.md](../requirements/hindi-review.md),
   [../requirements/tamil-review.md](../requirements/tamil-review.md)).
