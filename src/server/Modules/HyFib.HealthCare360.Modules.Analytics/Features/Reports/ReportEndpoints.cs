@@ -253,7 +253,7 @@ internal static class ReportEndpoints
 
         if (string.Equals(kind, "manufacturers", StringComparison.OrdinalIgnoreCase))
         {
-            return await ManufacturersAsync(search, facilityId, scope.Value.FacilityId, contexts, ct);
+            return await ManufacturersAsync(search, scope.Value.FacilityId, contexts, ct);
         }
 
         if (!LookupKinds.Contains(kind))
@@ -273,9 +273,8 @@ internal static class ReportEndpoints
     /// The manufacturers named on the item master (free text there), as look-up choices whose id is the name itself; the
     /// reports filter items by that name.
     /// </summary>
-    private static async Task<IResult> ManufacturersAsync(string? search, string? facilityId, Guid? facility, ReportingDbContextFactory contexts, CancellationToken ct)
+    private static async Task<IResult> ManufacturersAsync(string? search, Guid? facility, ReportingDbContextFactory contexts, CancellationToken ct)
     {
-        _ = facilityId;
         var like = string.IsNullOrWhiteSpace(search) ? null : search.Trim()[..Math.Min(search.Trim().Length, 60)].ToLikePattern();
         var found = await contexts.RunAsync(facility, "the manufacturer look-up", db =>
             db.Set<Item>().Where(i => i.IsActive && i.Manufacturer != null && i.Manufacturer != string.Empty && i.Manufacturer.Length <= 60
