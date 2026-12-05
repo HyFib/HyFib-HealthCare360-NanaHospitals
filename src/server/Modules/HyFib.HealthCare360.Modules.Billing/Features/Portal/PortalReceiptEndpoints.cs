@@ -10,7 +10,7 @@ using HyFib.HealthCare360.Platform.Localization;
 namespace HyFib.HealthCare360.Modules.Billing.Features.Portal;
 
 /// <summary>
-/// /api/v1/portal/receipts — the receipts of the patients linked to the signed-in mobile number (PP-02, SRS revision 2.3):
+/// /api/v1/portal/receipts — the receipts of the patients linked to the signed-in mobile number (PP-02, SRS revision 2.4):
 /// their online payments, newest first (an appointment's prepayment, which no bill shows, and a bill paid online); the
 /// receipts of one appointment, which follow a rescheduled booking; one receipt; and the hospital's PDF of it. A receipt
 /// of a bill is shown on the bill's page as well. Payer settlements are the insurer's money and are never shown, and a

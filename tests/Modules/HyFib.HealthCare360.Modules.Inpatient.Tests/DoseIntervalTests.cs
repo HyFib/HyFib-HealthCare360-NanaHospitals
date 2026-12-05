@@ -4,7 +4,7 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Tests;
 
 /// <summary>
 /// How an order's frequency names an interval the ward round does not schedule, as doctors write it (review
-/// medication-safety-3; SRS revision 2.4): every so many hours beyond a day, or so many doses on so many days running. An
+/// medication-safety-3; SRS revision 2.5): every so many hours beyond a day, or so many doses on so many days running. An
 /// order with one keeps its doses to it (<see cref="PrnLimits"/>, judged in <c>PrnLimitsTests</c>); weekly methotrexate charted
 /// every day was the defect.
 /// </summary>

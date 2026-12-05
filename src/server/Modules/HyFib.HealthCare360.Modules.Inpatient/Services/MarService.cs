@@ -807,7 +807,7 @@ public sealed class MarService(
         // A medicine typed in with no order behind it has had no prescribing safety check: it gets the one a ward order gets
         // (the patient's allergies, interactions and duplicates with their current medicines, the maximum dose). A blocking
         // alert refuses it, and no reason lets the ward go over it: nobody ordered it. The doctor writes the order over the
-        // alert, where the reason is asked for and audited, and the dose is given against that order (SRS revision 2.4). An
+        // alert, where the reason is asked for and audited, and the dose is given against that order (SRS revision 2.5). An
         // extra dose of an order was checked when the order was written.
         var entryId = Guid.CreateVersion7();
         if (order is null)

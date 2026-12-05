@@ -15,7 +15,7 @@
  * chart; a medicine on an indent or issue with no prescription that is not on the ward chart) gets the same check, and what
  * stops it is refused with no way over it (`medication.order_required`, every finding in `data`): the doctor writes the
  * order over the alert, with the clinical reason, and it is given or issued against that order (review finding
- * medication-safety-4; SRS revision 2.4).
+ * medication-safety-4; SRS revision 2.5).
  */
 
 /** The refusal of a hand-over the allergy and interaction check stops. */

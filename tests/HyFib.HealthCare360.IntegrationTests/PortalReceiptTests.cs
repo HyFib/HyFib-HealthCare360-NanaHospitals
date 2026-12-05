@@ -19,7 +19,7 @@ using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// PP-02 (SRS revision 2.3): the receipt for money a patient paid online before any bill, an appointment's prepayment,
+/// PP-02 (SRS revision 2.4): the receipt for money a patient paid online before any bill, an appointment's prepayment,
 /// which until then the portal never showed (it showed receipts only inside a bill). The patient finds it on the
 /// appointment's page, also once the booking was moved, and under Bills among their online payments, and downloads the
 /// hospital's PDF of it: the same receipt number series as the counter, with the gateway's payment reference. A receipt of

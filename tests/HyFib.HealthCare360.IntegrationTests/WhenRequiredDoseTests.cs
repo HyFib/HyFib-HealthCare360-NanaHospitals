@@ -151,7 +151,7 @@ public sealed class WhenRequiredDoseTests(HospitalServer server)
         (await RefusalAsync(nurse, Mar(stay.Id), Dose(order.Id, givenNow: true))).ShouldBe(PrnLimits.LongIntervalCode);
         (await GivenAsync(order.Id)).ShouldBe(1);
 
-        // A weekly dose is due on its day, a week on (SRS revision 2.4): six days on is the day before it.
+        // A weekly dose is due on its day, a week on (SRS revision 2.5): six days on is the day before it.
         await GivenAtAsync(first.Id, DateTimeOffset.UtcNow.AddDays(-7));
         (await nurse.PostAsync<MarEntryDto>(Mar(stay.Id), Dose(order.Id, givenNow: true))).Status.ShouldBe(MarStatus.Given);
     }

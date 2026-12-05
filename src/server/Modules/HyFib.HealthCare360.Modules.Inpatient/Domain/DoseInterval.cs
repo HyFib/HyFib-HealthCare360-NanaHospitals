@@ -5,7 +5,7 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Domain;
 
 /// <summary>
 /// How often a medicine may be given when its order's frequency names an interval that the ward round does not schedule
-/// (review medication-safety-3; SRS revision 2.4), as the doctor writes it in words. An order of one is charted only when
+/// (review medication-safety-3; SRS revision 2.5), as the doctor writes it in words. An order of one is charted only when
 /// given, and a dose that would break the interval is refused (<see cref="PrnLimits"/>).
 /// <list type="bullet">
 /// <item>Every so many hours, more than a day ("Q48H", "every 72 hours", "36 hourly"): no two doses closer together than

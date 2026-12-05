@@ -349,7 +349,7 @@ audio-only, switch cameras, or drop to audio when the connection is poor. The sc
   failures show the usual error message. An answer that is not a PDF is never saved.
 * **Print.** Every document can also be printed from the page itself, in the language the patient is reading. Reports
   and prescriptions carry their verification QR code. Next to the buttons, one line explains the difference.
-* **The receipt of an online payment** (PP-02, SRS revision 2.3): on the appointment's page (*Payment receipt*) and
+* **The receipt of an online payment** (PP-02, SRS revision 2.4): on the appointment's page (*Payment receipt*) and
   under Bills (*Online payments*), with the receipt number from the counter's series, what it paid for, the gateway's
   payment ID and the hospital's PDF of the receipt, in the language chosen in the portal. Just after the gateway
   confirms a payment the server writes the receipt next, so the appointment's page asks again every 3 seconds, for half

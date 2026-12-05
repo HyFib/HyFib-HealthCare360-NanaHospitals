@@ -502,7 +502,7 @@ characters). An override is audited at Critical
 doctor's notice to countersign it say so. The order form runs the check when the order is first sent and shows what it
 finds with the prescription's safety review: the reason for a blocking alert, and a tick that the warnings were read.
 
-**A medicine typed in with no order** (review medication-safety-4; SRS revision 2.4). An extra dose the ward types in on
+**A medicine typed in with no order** (review medication-safety-4; SRS revision 2.5). An extra dose the ward types in on
 the chart with no order behind it (`POST /admissions/{admissionId}/mar` with a drug name and no `medicationOrderId`),
 given now or charted for later, gets the check a ward order gets: the patient's active allergies, interactions and
 duplicate therapy with their current medicines, the maximum dose (no route check: a typed medicine has no dosage form).
@@ -538,7 +538,7 @@ is judged at that moment, so the two steps cannot date it back either.
 
 The refusal applies only to a restricted antibiotic: a chart line with a stewardship request of its own, or whose
 medicine is on the restricted list (`IAntimicrobialStewardship.CoversAsync`). The bounds on a dose of a slot hold for
-every medicine, an Access antibiotic such as amoxicillin among them (review medication-safety-6; SRS revision 2.4): one
+every medicine, an Access antibiotic such as amoxicillin among them (review medication-safety-6; SRS revision 2.5): one
 charted as given more than the grace period before its slot is refused with 422 `mar.too_early` ("This dose is due at
 …: it can be charted as given from …. If the patient needs it sooner, ask the doctor."), and one dated before its order
 was written with 400 on `administeredAt` (`MedicationAdministration.Record`, `MarRules.TooEarly`). A dose given early in
@@ -631,7 +631,7 @@ nurses charting a dose at once are judged one after the other. `MedicationOrderD
 `maxDosesPer24Hours` and `limits` ("at least 6 hours apart, at most 4 doses in 24 hours"). A line charted before these
 were asked for has no limits and is not judged; a dose with no order is witnessed, as before.
 
-**Orders given less often than daily** (review medication-safety-3; SRS revision 2.4). An order whose frequency names an
+**Orders given less often than daily** (review medication-safety-3; SRS revision 2.5). An order whose frequency names an
 interval the round does not schedule (`DoseInterval`) is charted only when given, every dose as an extra one, and no
 dose of it is charted as given that would break the interval, after another or before one already given (a dose
 recorded late): given now, or charted for later and recorded as given then, it is refused with 422

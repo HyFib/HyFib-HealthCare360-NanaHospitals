@@ -4,7 +4,7 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Tests;
 
 /// <summary>
 /// A dose of a slot the chart made, of any medicine, is not charted as given more than the ward's grace period before the slot,
-/// or before its order was written (review medication-safety-6; SRS revision 2.4): an 8 pm dose charted as given at 7:50 am was
+/// or before its order was written (review medication-safety-6; SRS revision 2.5): an 8 pm dose charted as given at 7:50 am was
 /// the defect. A dose given early in a round is charted with its true time inside the grace period, and late as late as it
 /// was given. An extra dose, and a dose held, refused or missed, are not bounded this way.
 /// </summary>

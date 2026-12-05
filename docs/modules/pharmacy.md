@@ -73,7 +73,7 @@ Dispensing rules. OP entries only; IP prescriptions are issued to the ward. The 
 * **Partial supply**: each line dispenses up to its remaining quantity (`queue.over_dispense`). The entry stays
   *PartiallyDispensed* until every line is done.
 * **FEFO** or a scanned batch, with a minimum shelf life of min(course days, 30), so medicine never expires mid-course.
-* **Batches in expiry order** (PH-01 to PH-03, SRS revision 2.3). On a dispensing, a counter sale and an issue to the
+* **Batches in expiry order** (PH-01 to PH-03, SRS revision 2.4). On a dispensing, a counter sale and an issue to the
   ward, a batch the screen names (scanned, picked, or the screen's own first-expiry-first-out plan, which names every
   batch it takes) is refused while another usable batch of the medicine in the store expires earlier and still has stock
   once the whole hand-over is taken, judged by the line's shelf-life rule: an earlier batch that does not last the
@@ -383,7 +383,7 @@ charge it again; more than is left (a replacement ampoule) is the indent's own. 
 prescription and its doctor. A medicine the prescription does not carry is issued on the indent alone, and the MAR
 charts it on the chart's line of that drug, if any (`docs/modules/inpatient.md`, *What the pharmacy issues*).
 
-**A medicine no doctor ordered** (review medication-safety-4; SRS revision 2.4). A medicine on an issue that no
+**A medicine no doctor ordered** (review medication-safety-4; SRS revision 2.5). A medicine on an issue that no
 prescription line carries (on an indent with no prescription line behind it, or a direct issue) and that is not on the
 patient's ward chart (an active ward order, or a medicine issued before, matched by drug item or by generic name;
 `IWardMedicines`) gets the allergy and interaction check a prescription gets when it is handed over: against the

@@ -94,7 +94,7 @@ public sealed class MedicationTests
         // Nor by a time written as given hours before it, whenever it is recorded.
         Due(At(25, 21)).Record(Given() with { AdministeredAt = At(25, 15) }, null, null, false, At(25, 22), Grace).Error!.Code.ShouldBe("mar.too_early");
 
-        // The bound is the ward's grace period, 30 minutes unless the hospital sets another (SRS revision 2.4): 45 minutes early
+        // The bound is the ward's grace period, 30 minutes unless the hospital sets another (SRS revision 2.5): 45 minutes early
         // is refused, 30 is charted, and a ward with an hour's grace charts it 45 minutes early.
         Due(At(25, 21)).Record(Given(), null, null, false, At(25, 20, 15), Grace).Error!.Code.ShouldBe("mar.too_early");
         Due(At(25, 21)).Record(Given(), null, null, false, At(25, 20, 30), Grace).IsSuccess.ShouldBeTrue();

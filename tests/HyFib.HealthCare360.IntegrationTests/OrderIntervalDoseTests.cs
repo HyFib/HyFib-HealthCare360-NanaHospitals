@@ -13,7 +13,7 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// An order whose frequency names an interval the ward round does not schedule keeps its doses to it (review
-/// medication-safety-3; SRS revision 2.4). Its doses are charted only when given, from the extra-dose dialog; a dose that
+/// medication-safety-3; SRS revision 2.5). Its doses are charted only when given, from the extra-dose dialog; a dose that
 /// would break the interval is refused, given now or charted for later and recorded as given then, the message saying when
 /// the next may go, and two nurses at once are judged one after the other. An interval in days is counted in days in India,
 /// so a weekly dose is due on its day, not to the hour. Weekly methotrexate charted every day was the defect.

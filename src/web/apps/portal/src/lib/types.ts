@@ -914,7 +914,7 @@ export interface ReceiptSummary {
 }
 
 /**
- * A receipt as the patient sees it in the portal (PP-02, SRS revision 2.3): the money received, when and how, what it
+ * A receipt as the patient sees it in the portal (PP-02, SRS revision 2.4): the money received, when and how, what it
  * paid for, and for an online payment the gateway's payment id. Never the counter, the cashier or the receipt's note.
  * Source: Modules.Billing/Features/Portal/PortalReceipts.cs.
  */

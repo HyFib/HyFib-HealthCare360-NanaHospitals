@@ -123,7 +123,7 @@ public interface IWardMedicines
 }
 
 /// <summary>
-/// A medicine that reaches an in-patient with no doctor's order behind it (review medication-safety-4; SRS revision 2.4): an
+/// A medicine that reaches an in-patient with no doctor's order behind it (review medication-safety-4; SRS revision 2.5): an
 /// extra dose the ward types in on the medication chart with no order, and a medicine the IP pharmacy issues on an indent with
 /// no prescription, or directly, that is not on the patient's ward chart. It passes the safety checks of a doctor's order, and
 /// a blocking finding refuses it: no reason lets the ward or the pharmacy go over the alert, as nobody prescribed it. The

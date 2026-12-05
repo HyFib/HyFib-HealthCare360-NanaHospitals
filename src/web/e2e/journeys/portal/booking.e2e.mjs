@@ -134,7 +134,7 @@ test('PP-03: a patient books a slot with a doctor and pays online, and the hospi
     await expect(page.getByRole('heading', { name: doctor.display_name })).toBeVisible();
     await expect(page.getByText('Paid online').first()).toBeVisible();
     await expect(page.getByText(appointment.number).first()).toBeVisible();
-    // PP-02 (SRS revision 2.3): the receipt of money paid online before any bill, on the appointment's page, from the
+    // PP-02 (SRS revision 2.4): the receipt of money paid online before any bill, on the appointment's page, from the
     // counter's receipt number series and with the gateway's payment reference.
     const advance = db.one(
       `select receipt_id, receipt_number, gateway_payment_id from billing.patient_advances where appointment_id = :'id'`,

@@ -28,7 +28,7 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// medication-safety-4, 4 December 2026): a medicine a nurse types in as an extra dose on the MAR, and one the IP pharmacy
 /// issues on an indent with no prescription or directly. A patient with penicillin anaphylaxis is not charted or issued
 /// amoxicillin, whatever reason the ward or the pharmacy gives: nobody ordered it. The doctor writes the order over the alert,
-/// where the reason is asked for and audited, and the medicine goes against that order (SRS revision 2.4). A medicine already
+/// where the reason is asked for and audited, and the medicine goes against that order (SRS revision 2.5). A medicine already
 /// on the ward chart (a doctor's order, checked when it was written) is issued without being checked again.
 /// </summary>
 public sealed class UnprescribedMedicineSafetyTests(HospitalServer server)

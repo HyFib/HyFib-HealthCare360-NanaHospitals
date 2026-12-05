@@ -13,7 +13,7 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Domain;
 /// <item>An order given less often than daily, whose frequency names an interval the round does not schedule: weekly, alternate
 /// days, twice weekly, every 72 hours (<see cref="DoseInterval"/>). Every dose of it is charted as an extra one, and none is
 /// charted as given that would break the interval, after another or before one already given: a dose sooner is the doctor's
-/// change to the order (medication-safety-3, review of 4 December 2026; SRS revision 2.4), so weekly methotrexate cannot be
+/// change to the order (medication-safety-3, review of 4 December 2026; SRS revision 2.5), so weekly methotrexate cannot be
 /// charted daily. An interval in hours is kept to the minute; one in days, weeks or months as so many doses on any so many days
 /// running in India, so a dose is due on its day, not to the hour.</item>
 /// </list>

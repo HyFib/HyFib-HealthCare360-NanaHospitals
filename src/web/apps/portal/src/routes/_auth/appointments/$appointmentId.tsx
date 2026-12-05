@@ -332,7 +332,7 @@ function AppointmentDetail({ appointment, back }: { appointment: PortalAppointme
   );
 }
 
-/** PP-02 (SRS revision 2.3): the receipt of the money paid online for this appointment, and the hospital's PDF of it. */
+/** PP-02 (SRS revision 2.4): the receipt of the money paid online for this appointment, and the hospital's PDF of it. */
 function AppointmentReceipts({ appointment }: { appointment: PortalAppointment }) {
   const t = useT();
   const { profile } = useActiveProfile();

@@ -373,7 +373,7 @@ with each test's evidence, the screens of failed tests, and the server's errors.
 
 The hospital answered both questions under "Next steps" yes. The portal now gives a receipt for an online payment
 (N6), and the server checks the expiry order of the batches the screens name (see "Planted bugs"). Both decisions are
-in the SRS, revision 2.3 (PP-02, PH-01), and in the module docs (`94e7cfd6`). Each was built test-first: the new tests
+in the SRS, revision 2.4 (PP-02, PH-01), and in the module docs (`94e7cfd6`). Each was built test-first: the new tests
 failed before the code that makes them pass. The product code is now as at `15df6c18`; the commits after it change
 only tests and this report.
 

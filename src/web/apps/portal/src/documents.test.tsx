@@ -357,7 +357,7 @@ const APPOINTMENT: PortalAppointment = {
   canPay: false,
 };
 
-/** An appointment's prepayment: money paid online before any bill (PP-02, SRS revision 2.3). */
+/** An appointment's prepayment: money paid online before any bill (PP-02, SRS revision 2.4). */
 const RECEIPT: PortalReceipt = {
   id: RECEIPT_ID,
   receiptNumber: 'NHRC2600000042',
@@ -657,7 +657,7 @@ describe('Download PDF', () => {
   });
 });
 
-describe('the receipt of an online payment (PP-02, SRS revision 2.3)', () => {
+describe('the receipt of an online payment (PP-02, SRS revision 2.4)', () => {
   const receiptLists = () => calls.filter((call) => call.method === 'GET' && call.path === '/api/v1/portal/receipts');
 
   it("is on the appointment's page, with the gateway's payment id and the hospital's PDF", async () => {

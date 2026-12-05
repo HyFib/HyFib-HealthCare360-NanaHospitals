@@ -15,7 +15,7 @@ const useStyles = makeStyles({
 });
 
 /**
- * Receipts the patient can keep (PP-02, SRS revision 2.3): the amount, what it paid for, when and how, the receipt
+ * Receipts the patient can keep (PP-02, SRS revision 2.4): the amount, what it paid for, when and how, the receipt
  * number (the counter's series) and, for an online payment, the gateway's payment id their bank also shows. Each has
  * the hospital's PDF of the receipt. On the bills page each names its appointment or bill; on the appointment's page
  * that would repeat the page (`showFor`).

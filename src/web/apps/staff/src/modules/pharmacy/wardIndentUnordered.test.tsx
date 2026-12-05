@@ -10,7 +10,7 @@ import { RECORD_ID } from '@/test/roleAccessIds';
 import type { DispensingAlert } from './dispensingSafety';
 
 // A ward indent of a medicine no doctor has ordered for the patient (no prescription line behind it, not on the ward chart),
-// which the allergy and interaction check stops (review finding medication-safety-4; SRS revision 2.4). No reason of the
+// which the allergy and interaction check stops (review finding medication-safety-4; SRS revision 2.5). No reason of the
 // pharmacist's lets it go (422 medication.order_required): the screen shows what stops it and asks for the doctor's order,
 // and once the doctor has written it the same issue goes. No reason is ever sent.
 

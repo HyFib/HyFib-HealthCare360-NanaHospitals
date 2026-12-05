@@ -503,7 +503,7 @@ public static class MarRules
     /// Why a dose on the round due at <paramref name="scheduledAt"/> may not be charted as given at <paramref name="givenAt"/>:
     /// more than the ward's grace period (<paramref name="grace"/>: <c>inpatient.marGraceMinutes</c>, 30 minutes unless the
     /// hospital sets 5 to 240) before it, whatever the medicine. Earlier, it would be given closer to the last dose than ordered:
-    /// an 8 pm dose charted as given at 7:50 am was medication-safety-6 (review of 4 December 2026; SRS revision 2.4). A dose
+    /// an 8 pm dose charted as given at 7:50 am was medication-safety-6 (review of 4 December 2026; SRS revision 2.5). A dose
     /// given early in a round is charted with its true time inside the grace period, and a ward whose rounds start earlier has
     /// a longer one set. Null when it may.
     /// </summary>

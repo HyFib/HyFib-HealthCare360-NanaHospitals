@@ -319,7 +319,7 @@ describe('an extra dose of a controlled drug given now', () => {
     await userEvent.click(record);
 
     // What stops it, once, and the way on: the doctor writes the order over the alert (review finding medication-safety-4;
-    // SRS revision 2.4). No reason is asked for, none was sent, and the dose cannot be sent again as it is.
+    // SRS revision 2.5). No reason is asked for, none was sent, and the dose cannot be sent again as it is.
     expect(await screen.findByText(/ANAPHYLAXIS to penicillins/)).toBeInTheDocument();
     expect(screen.getByText(/Ask the doctor to write the order/)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /clinical reason/i })).not.toBeInTheDocument();

@@ -16,7 +16,7 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// A dose of a slot on the medication chart, of any medicine, is charted as given no earlier than the ward's grace period
-/// before the slot, nor before its order was written (review medication-safety-6; SRS revision 2.4): earlier is refused
+/// before the slot, nor before its order was written (review medication-safety-6; SRS revision 2.5): earlier is refused
 /// (422 <c>mar.too_early</c>, saying when the dose is due and from when it can be charted; before the order, 400 on the time),
 /// and the dose stays due. The hospital's setting (<c>inpatient.marGraceMinutes</c>) moves the bound. An extra dose keeps its
 /// own path. Paracetamol, which no stewardship covers, charted as given twelve hours before its slot was the defect. Slots are

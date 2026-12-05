@@ -127,7 +127,7 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         (await ExtraDoseRefusalAsync(nurse, admission.Id, order.Id, dose: "500 mg")).ShouldBeNull();
 
         // Given early in the round and charted with its true time: more than the grace period before its slot is refused, as for
-        // every medicine (medication-safety-6; SRS revision 2.4); within it, the dose goes.
+        // every medicine (medication-safety-6; SRS revision 2.5); within it, the dose goes.
         var later = await MoveDoseAsync(nurse, admission.Id, doses[1].Id, DateTimeOffset.UtcNow.AddMinutes(45));
         (await RecordAsync(nurse, later, DateTimeOffset.UtcNow)).Code.ShouldBe("mar.too_early");
         var soon = await MoveDoseAsync(nurse, admission.Id, doses[1].Id, DateTimeOffset.UtcNow.AddMinutes(20));
@@ -143,7 +143,7 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         order.Stewardship.ShouldBeNull();
 
         // A dose given early in a round and charted with its true time: more than the grace period before its slot it is refused,
-        // as a restricted antibiotic's is (medication-safety-6; SRS revision 2.4); within it, it is charted.
+        // as a restricted antibiotic's is (medication-safety-6; SRS revision 2.5); within it, it is charted.
         var doses = await DueDosesAsync(nurse, admission.Id, order.Id);
         var later = await MoveDoseAsync(nurse, admission.Id, doses[0].Id, DateTimeOffset.UtcNow.AddMinutes(45));
         (await RecordAsync(nurse, later, DateTimeOffset.UtcNow)).Code.ShouldBe("mar.too_early");

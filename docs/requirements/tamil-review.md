@@ -556,7 +556,7 @@ Tamil are typed by the hospital in its service master and are not in this list. 
 
 ## The receipt (downloaded from the patient portal)
 
-The receipt a patient downloads from the portal for money paid online (PP-02, SRS revision 2.3): an appointment's
+The receipt a patient downloads from the portal for money paid online (PP-02, SRS revision 2.4): an appointment's
 prepayment, or a bill paid online. Its labels are in the language the patient reads the portal in; the receipt number,
 amounts, the UHID and the payment ID print as they are. It reuses the bill's words for the patient, the date, the mode of
 payment and the amount (rows 1, 3 and the `doc.bill.*` rows above), and the amount in words stays in English, as on the

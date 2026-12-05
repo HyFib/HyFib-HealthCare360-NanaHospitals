@@ -22,7 +22,7 @@ internal sealed record ReceiptDocumentSource(
     IReadOnlyList<ReceiptDocumentLine> Lines);
 
 /// <summary>
-/// The receipt a patient downloads from the portal (PP-02, SRS revision 2.3): the hospital's letterhead as its receipts
+/// The receipt a patient downloads from the portal (PP-02, SRS revision 2.4): the hospital's letterhead as its receipts
 /// template sets it, the receipt number from the counter's series and the time the money was received, the patient and
 /// UHID, what it paid for (an appointment's prepayment, a bill, an in-patient deposit), the amount in figures and words,
 /// and each way it was paid with its reference (the gateway's payment id for an online payment). Its labels are in the

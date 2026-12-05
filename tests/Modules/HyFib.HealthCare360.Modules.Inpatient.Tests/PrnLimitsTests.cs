@@ -6,7 +6,7 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Tests;
 /// <summary>
 /// A medicine ordered only when required (SOS, PRN) is given no sooner than its order's least time between doses, and no more
 /// often in 24 hours than its order allows (MAR-1, review of 2 December 2026). An order given less often than daily keeps its
-/// interval exactly (medication-safety-3, review of 4 December 2026; SRS revision 2.4). An order without limits, a scheduled
+/// interval exactly (medication-safety-3, review of 4 December 2026; SRS revision 2.5). An order without limits, a scheduled
 /// one and a dose with no order are not judged here.
 /// </summary>
 public sealed class PrnLimitsTests

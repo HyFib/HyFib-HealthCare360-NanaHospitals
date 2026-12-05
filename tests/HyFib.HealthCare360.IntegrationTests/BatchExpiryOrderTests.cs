@@ -24,7 +24,7 @@ using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// The server keeps batches in expiry order (PH-01 to PH-03, SRS revision 2.3). On a counter sale, an OP dispensing and an
+/// The server keeps batches in expiry order (PH-01 to PH-03, SRS revision 2.4). On a counter sale, an OP dispensing and an
 /// issue to the ward, a batch the screen names is refused while a usable batch of the medicine in the store expires earlier
 /// and has stock the issue leaves behind (422 <c>stock.expiry_order</c>, naming it), judged by the line's shelf-life rule.
 /// With the pharmacist's reason the later batch goes, and the reason is audited. Before this, the server took any batch the
