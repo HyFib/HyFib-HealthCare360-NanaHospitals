@@ -346,7 +346,7 @@ public sealed class HospitalServer : IAsyncLifetime
             // step of the out-patient journey in order: the hospital-wide rule that the steps are mandatory is off, except for
             // the facilities OutpatientJourneyGateTests and OutpatientJourneyTests turn it on for (on by default, as it ships).
             await scope.ServiceProvider.GetRequiredService<ISettingsService>().SetAsync(
-                Platform.Contracts.OutpatientJourneyRules.Setting, false, cancellationToken: ct);
+                HyFib.HealthCare360.Platform.Contracts.OutpatientJourneyRules.Setting, false, cancellationToken: ct);
 
             var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
             var desktop = new Device
