@@ -12,12 +12,31 @@ public sealed record SendResult(bool Success, string? ProviderMessageId = null, 
     /// </summary>
     public bool ProviderUnreachable { get; init; }
 
+    /// <summary>
+    /// The provider refused this message for good (the number is not on WhatsApp, say): trying again cannot help, so the
+    /// outbox ends it as failed at once (<see cref="Messaging.ProviderRejectedException"/>).
+    /// </summary>
+    public bool Permanent { get; init; }
+
+    /// <summary>
+    /// The provider asked for the message to wait this long before its next try (it paces itself, or a daily cap was
+    /// reached). The outbox tries it again then, not after its usual back-off (<see cref="Messaging.ProviderRetryLaterException"/>).
+    /// </summary>
+    public TimeSpan? RetryAfter { get; init; }
+
     public static SendResult Ok(string? providerMessageId = null) => new(true, providerMessageId);
 
     public static SendResult Fail(string error) => new(false, null, error);
 
     /// <summary>A failure for want of an answer (<see cref="ProviderUnreachable"/>).</summary>
     public static SendResult Unreachable(string error) => new(false, null, error) { ProviderUnreachable = true };
+
+    /// <summary>A refusal that trying again cannot change (<see cref="Permanent"/>).</summary>
+    public static SendResult Rejected(string error) => new(false, null, error) { Permanent = true };
+
+    /// <summary>Not now: try again after <paramref name="retryAfter"/> (<see cref="RetryAfter"/>).</summary>
+    public static SendResult Later(string error, TimeSpan retryAfter, bool unreachable = false) =>
+        new(false, null, error) { RetryAfter = retryAfter, ProviderUnreachable = unreachable };
 }
 
 // ---------- SMS ----------

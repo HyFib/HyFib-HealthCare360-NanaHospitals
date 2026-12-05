@@ -37,6 +37,8 @@ public sealed class AuditCoverageTests
         ["OutboxMessage"] = "A message waiting to be sent; the change that queued it is audited, the delivery is in the message log.",
         ["ServerNode"] = "Each server's live System health report, rewritten every minute.",
         ["LabGatewayNode"] = "Each server's live analyser and worklist status, rewritten within seconds.",
+        ["WhatsAppWebStatus"] = "The WhatsApp Web session's live state and QR code, rewritten every half minute; linking, logging out and the risk acknowledgement are audited (WhatsAppWebCommand, WhatsAppWebAcknowledgement).",
+        ["WhatsAppWebSend"] = "The WhatsApp Web provider's send ledger (keyed hashes, encrypted number), rewritten as a send goes; the message itself is in the notification log.",
         ["LabOrderDownload"] = "An order queued for an analyser until it connects (barcode and channel codes); the lab order is audited.",
         ["AnalyserChannel"] = "A channel an analyser sends that no test maps, as its messages show it (counted on each); ignoring one is audited (IgnoredAnalyserChannel).",
         ["WifiSample"] = "A sample of the Server Node's Wi-Fi link, kept 30 days for the health dashboard.",

@@ -539,7 +539,12 @@ public sealed class OutboxDispatcher : BackgroundService
     {
         if (failure is not null)
         {
-            Fail(message, at, failure.Error, permanent: false);
+            Fail(message, at, failure.Error, failure.Permanent);
+            if (failure.RetryAfter is { } wait)
+            {
+                RetryAfter(message, at, wait);
+            }
+
             return;
         }
 
@@ -547,6 +552,28 @@ public sealed class OutboxDispatcher : BackgroundService
         message.ProcessedAt = at;
         message.Attempts++;
         message.LastError = null;
+    }
+
+    /// <summary>
+    /// Moves a failed try's next attempt to when its provider asked for it (<see cref="ProviderRetryLaterException"/>: it
+    /// paces itself, or a daily cap was reached) instead of the usual back-off, within the message's lifetime.
+    /// </summary>
+    internal static void RetryAfter(OutboxMessage message, DateTimeOffset now, TimeSpan wait)
+    {
+        if (message.Status == OutboxStatus.Failed)
+        {
+            return;
+        }
+
+        var next = now + (wait < TimeSpan.Zero ? TimeSpan.Zero : wait);
+        if (next >= OutboxRetryPolicy.ExpiryOf(message))
+        {
+            message.Status = OutboxStatus.Failed;
+            message.ProcessedAt = now;
+            return;
+        }
+
+        message.NextAttemptAt = next;
     }
 
     /// <summary>Delivers the provider's due messages one at a time, until none is due, the provider cools down, or the hold comes on.</summary>
@@ -593,12 +620,18 @@ public sealed class OutboxDispatcher : BackgroundService
             await handler.HandleAsync(message, timeout.Token);
             return null;
         }
+        catch (ProviderRetryLaterException ex)
+        {
+            // Not a fault: the provider paces itself, or one of its caps was reached, and said when to come back.
+            _logger.LogInformation("Outbox message {MessageId} ({Type}) waits {Wait} at its provider's request: {Reason}", message.Id, message.Type, ex.RetryAfter, ex.Message);
+            return new DeliveryFailure(ex.Message, ex.Unreachable, Permanent: false, ex.RetryAfter);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "Outbox message {MessageId} ({Type}) failed on attempt {Attempt}", message.Id, message.Type, message.Attempts + 1);
             return ex is OperationCanceledException && limit.IsCancellationRequested
                 ? new DeliveryFailure(string.Create(CultureInfo.InvariantCulture, $"The delivery did not finish within {HandlerTimeout.TotalSeconds:0} s."), Unreachable: true)
-                : new DeliveryFailure(ex.Message, OutboxFailures.IsUnreachable(ex));
+                : new DeliveryFailure(ex.Message, OutboxFailures.IsUnreachable(ex), ex is ProviderRejectedException);
         }
     }
 
@@ -635,6 +668,10 @@ public sealed class OutboxDispatcher : BackgroundService
         return await OutboxHolds.ReadAsync(scope.ServiceProvider.GetRequiredService<ISettingsService>(), cancellationToken);
     }
 
-    /// <summary>Why a delivery failed, and whether for want of an answer from its provider (<see cref="OutboxFailures.IsUnreachable"/>).</summary>
-    private sealed record DeliveryFailure(string Error, bool Unreachable);
+    /// <summary>
+    /// Why a delivery failed; whether for want of an answer from its provider (<see cref="OutboxFailures.IsUnreachable"/>);
+    /// whether the provider refused it for good (<see cref="ProviderRejectedException"/>); and when the provider asked for
+    /// the next try (<see cref="ProviderRetryLaterException"/>).
+    /// </summary>
+    private sealed record DeliveryFailure(string Error, bool Unreachable, bool Permanent = false, TimeSpan? RetryAfter = null);
 }

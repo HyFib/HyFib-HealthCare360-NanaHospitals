@@ -711,7 +711,8 @@ internal abstract class NotificationDeliveryHandler(
         var result = await SendAsync(delivery, rendered, file, cancellationToken);
         if (log is not null)
         {
-            log.Status = result.Success ? NotificationStatus.Sent : NotificationStatus.Failed;
+            // A message its provider asked to wait (it paces itself, or a daily cap was reached) is still queued.
+            log.Status = result.Success ? NotificationStatus.Sent : result.RetryAfter is null ? NotificationStatus.Failed : NotificationStatus.Queued;
             log.ProviderMessageId = result.ProviderMessageId;
             // Providers quote the recipient back in their errors (Twilio: "The 'To' number +91… is not valid").
             log.Error = SensitiveText.RedactOrNull(result.Error) ?? missing;
@@ -721,11 +722,14 @@ internal abstract class NotificationDeliveryHandler(
 
         if (!result.Success)
         {
-            logger.LogWarning("Notification {TemplateKey} via {Channel} failed: {Error}", delivery.TemplateKey, delivery.Channel, result.Error);
+            if (result.RetryAfter is null)
+            {
+                logger.LogWarning("Notification {TemplateKey} via {Channel} failed: {Error}", delivery.TemplateKey, delivery.Channel, result.Error);
+            }
 
-            // A provider that did not answer is told apart from one that refused, so the outbox can let it cool down.
-            var error = result.Error ?? "Delivery failed.";
-            throw result.ProviderUnreachable ? new ProviderUnreachableException(error) : new InvalidOperationException(error);
+            // What the failure means decides what the outbox does: a provider that did not answer cools down, one that
+            // refused for good is not tried again, one that asked to wait is tried when it said.
+            throw result.ToException("Delivery failed.");
         }
     }
 

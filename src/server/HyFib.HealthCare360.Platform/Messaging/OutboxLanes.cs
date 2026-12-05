@@ -42,6 +42,81 @@ public sealed class ProviderUnreachableException : InvalidOperationException
     }
 }
 
+/// <summary>
+/// Thrown by an outbox handler when its provider refused the message for good (<see cref="Integrations.SendResult.Permanent"/>):
+/// the message ends as failed at once instead of being tried again for days.
+/// </summary>
+public sealed class ProviderRejectedException : InvalidOperationException
+{
+    public ProviderRejectedException()
+    {
+    }
+
+    public ProviderRejectedException(string message)
+        : base(message)
+    {
+    }
+
+    public ProviderRejectedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>
+/// Thrown by an outbox handler when its provider asked for the message to wait (<see cref="Integrations.SendResult.RetryAfter"/>):
+/// the next try comes after <see cref="RetryAfter"/> instead of the usual back-off. It counts towards the provider's
+/// cool-down only when <see cref="Unreachable"/>.
+/// </summary>
+public sealed class ProviderRetryLaterException : InvalidOperationException
+{
+    public ProviderRetryLaterException()
+    {
+    }
+
+    public ProviderRetryLaterException(string message)
+        : base(message)
+    {
+    }
+
+    public ProviderRetryLaterException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    public ProviderRetryLaterException(string message, TimeSpan retryAfter, bool unreachable)
+        : base(message)
+    {
+        RetryAfter = retryAfter;
+        Unreachable = unreachable;
+    }
+
+    public TimeSpan RetryAfter { get; }
+
+    public bool Unreachable { get; }
+}
+
+/// <summary>Turns a provider's failed <see cref="Integrations.SendResult"/> into the exception an outbox handler throws.</summary>
+public static class SendFailures
+{
+    /// <summary>
+    /// The exception that tells the outbox what the failure means: tried again when the provider asked, never again, after
+    /// a cool-down (no answer), or after the usual back-off.
+    /// </summary>
+    public static InvalidOperationException ToException(this Integrations.SendResult result, string fallback)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var error = result.Error ?? fallback;
+        return result switch
+        {
+            { Permanent: true } => new ProviderRejectedException(error),
+            { RetryAfter: { } wait } => new ProviderRetryLaterException(error, wait, result.ProviderUnreachable),
+            { ProviderUnreachable: true } => new ProviderUnreachableException(error),
+            _ => new InvalidOperationException(error),
+        };
+    }
+}
+
 /// <summary>Tells a failed delivery whose provider could not be reached from one the provider answered.</summary>
 internal static class OutboxFailures
 {
@@ -56,6 +131,8 @@ internal static class OutboxFailures
         {
             switch (current)
             {
+                case ProviderRetryLaterException later:
+                    return later.Unreachable;
                 case ProviderUnreachableException or TimeoutException or SocketException or OperationCanceledException:
                     return true;
                 case HttpRequestException { StatusCode: null, HttpRequestError: var error } when NoAnswer(error):

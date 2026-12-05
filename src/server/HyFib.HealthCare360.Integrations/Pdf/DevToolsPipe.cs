@@ -17,8 +17,11 @@ internal sealed class DevToolsPipe : IDisposable
     // A PDF arrives in chunks (IO.read), so no single message comes near this.
     private const int MaxMessageBytes = 32 * 1024 * 1024;
 
-    private readonly AnonymousPipeServerStream _toBrowser = new(PipeDirection.Out, HandleInheritability.Inheritable);
-    private readonly AnonymousPipeServerStream _fromBrowser = new(PipeDirection.In, HandleInheritability.Inheritable);
+    private readonly AnonymousPipeServerStream? _toPipe;
+    private readonly AnonymousPipeServerStream? _fromPipe;
+    private readonly Stream _toBrowser;
+    private readonly Stream _fromBrowser;
+    private readonly string _name;
     private readonly Lock _writeLock = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly ConcurrentDictionary<int, (string? SessionId, Action<string, JsonElement> Handler)> _listeners = new();
@@ -26,15 +29,46 @@ internal sealed class DevToolsPipe : IDisposable
     private int _nextId;
     private int _nextListener;
 
+    public DevToolsPipe()
+        : this("PDF browser")
+    {
+    }
+
+    /// <summary>A pair of anonymous pipes whose browser ends the browser inherits (Windows).</summary>
+    /// <param name="name">What the browser is called in errors.</param>
+    public DevToolsPipe(string name)
+    {
+        _name = name;
+        _toPipe = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+        _fromPipe = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        _toBrowser = _toPipe;
+        _fromBrowser = _fromPipe;
+    }
+
+    /// <summary>
+    /// The browser's standard input and output, which a shell made its descriptors 3 and 4 (Linux and macOS, where the
+    /// browser takes no handles on its command line).
+    /// </summary>
+    public DevToolsPipe(Stream toBrowser, Stream fromBrowser, string name)
+    {
+        _name = name;
+        _toBrowser = toBrowser;
+        _fromBrowser = fromBrowser;
+    }
+
     /// <summary>The switches that give the browser its ends of the pipes.</summary>
-    public IReadOnlyList<string> BrowserArguments =>
-    [
-        "--remote-debugging-pipe",
-        $"--remote-debugging-io-pipes={_toBrowser.GetClientHandleAsString()},{_fromBrowser.GetClientHandleAsString()}",
-    ];
+    public IReadOnlyList<string> BrowserArguments => _toPipe is null || _fromPipe is null
+        ? ["--remote-debugging-pipe"]
+        :
+        [
+            "--remote-debugging-pipe",
+            $"--remote-debugging-io-pipes={_toPipe.GetClientHandleAsString()},{_fromPipe.GetClientHandleAsString()}",
+        ];
 
     /// <summary>The browser's ends of the pipes, which it must inherit for <see cref="BrowserArguments"/> to work.</summary>
-    public IReadOnlyCollection<SafeHandle> BrowserHandles => [_toBrowser.ClientSafePipeHandle, _fromBrowser.ClientSafePipeHandle];
+    public IReadOnlyCollection<SafeHandle> BrowserHandles => _toPipe is null || _fromPipe is null
+        ? []
+        : [_toPipe.ClientSafePipeHandle, _fromPipe.ClientSafePipeHandle];
 
     /// <summary>Completes when the browser closes its end (it exited or crashed).</summary>
     public Task Closed => _closed.Task;
@@ -45,11 +79,11 @@ internal sealed class DevToolsPipe : IDisposable
     /// </summary>
     public void Start()
     {
-        _toBrowser.DisposeLocalCopyOfClientHandle();
-        _fromBrowser.DisposeLocalCopyOfClientHandle();
+        _toPipe?.DisposeLocalCopyOfClientHandle();
+        _fromPipe?.DisposeLocalCopyOfClientHandle();
 
         // Anonymous pipes have no overlapped I/O on Windows, so reads block: give them a thread of their own.
-        var reader = new Thread(ReadLoop) { IsBackground = true, Name = "HC360 PDF browser" };
+        var reader = new Thread(ReadLoop) { IsBackground = true, Name = $"HC360 {_name}" };
         reader.Start();
     }
 
@@ -92,7 +126,7 @@ internal sealed class DevToolsPipe : IDisposable
     {
         _toBrowser.Dispose();
         _fromBrowser.Dispose();
-        Fail(new DevToolsException("The PDF browser connection was closed."));
+        Fail(new DevToolsException($"The {_name} connection was closed."));
     }
 
     // A whole message and its terminator in one go: writes from several renders must not interleave. A pipe write only
@@ -109,7 +143,7 @@ internal sealed class DevToolsPipe : IDisposable
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
-                throw new DevToolsException("The PDF browser is not running.", ex);
+                throw new DevToolsException($"The {_name} is not running.", ex);
             }
         }
     }
@@ -139,17 +173,17 @@ internal sealed class DevToolsPipe : IDisposable
 
                 if (message.WrittenCount + chunk.Length > MaxMessageBytes)
                 {
-                    throw new DevToolsException("The PDF browser sent a message that is too large.");
+                    throw new DevToolsException($"The {_name} sent a message that is too large.");
                 }
 
                 message.Write(chunk);
             }
 
-            Fail(new DevToolsException("The PDF browser stopped."));
+            Fail(new DevToolsException($"The {_name} stopped."));
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or DevToolsException or JsonException)
         {
-            Fail(ex as DevToolsException ?? new DevToolsException("The PDF browser connection failed.", ex));
+            Fail(ex as DevToolsException ?? new DevToolsException($"The {_name} connection failed.", ex));
         }
     }
 
@@ -167,7 +201,7 @@ internal sealed class DevToolsPipe : IDisposable
             if (root.TryGetProperty("error", out var error))
             {
                 var text = error.TryGetProperty("message", out var m) ? m.GetString() : error.GetRawText();
-                reply.TrySetException(new DevToolsException($"The PDF browser refused a command: {text}"));
+                reply.TrySetException(new DevToolsException($"The {_name} refused a command: {text}"));
             }
             else
             {
