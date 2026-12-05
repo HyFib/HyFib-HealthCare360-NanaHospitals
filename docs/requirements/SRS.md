@@ -55,7 +55,21 @@ of their own, traced in TRACEABILITY.md under *Revision 2.3*.
 
 <!-- stream G: TSK- requirements go in this subsection only -->
 
-(Requirements TSK-01 onwards are added with the work.)
+The hospital asked for "task assignment tracking modules to track end to end operation in the application". The Tasks
+module keeps one list of work for the hospital, so that every step of a patient's visit has an owner, a due time and a
+record of how long it took.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| TSK-01 | Keep a task (work item) for each step of work: its kind, title, priority, status (open, in progress, blocked, done, cancelled), the person or role queue it is with, department, optional patient, the record that caused it, due time, start and completion times and escalation level. Every change adds a history line saying who did what and when, and tasks carry comments. | Must |
+| TSK-02 | Open and close the outpatient journey's tasks by themselves from what staff already record: a visit opening gives "Record vitals" to the nurse queue; vitals recorded closes it and gives "Consultation" to the visit's doctor; the consultation concluded or a prescription signed closes it and, when there is a prescription, gives "Dispense" to the pharmacist queue; dispensing closes it and gives "Settle bill" to the cashier queue; the bill settled closes it; a cancelled visit cancels what is open. A discharge in progress has its own task. An event delivered twice opens and closes nothing twice. | Must |
+| TSK-03 | Let staff raise a task by hand and work it: create, assign or reassign, take from a queue, start, block with a reason, complete, cancel with a reason, reopen and comment. Only the assignee, the members of the queue it waits in, and supervisors may work a task, and a task a user may not see is not found. | Must |
+| TSK-04 | Give each kind of task a service level in minutes, from facility settings with defaults, and a due time from it. An overdue task is escalated by a periodic job: level 1 tells the assignee (or the queue's members) and the supervisors, level 2 tells the hospital administrator, each once, by an in-app notification. | Must |
+| TSK-05 | Offer the task lists and actions through the API, each endpoint with its permission: my tasks, my queues, all tasks (supervisors), filters by status, kind, department, patient and overdue, a task's detail with its history and comments, and the lifecycle actions. A patient's name and number are shown only to those who may open the patient's chart, and opening a task about a patient is audited. | Must |
+| TSK-06 | Show a visit's tasks end to end, in order, with the wait and turnaround of each step; and summarise turnaround by kind of task over a date range (count, average, median, 90th percentile, average wait, late). | Should |
+| TSK-07 | Push a task's change to the people it concerns as it happens, without sending the patient's details over the realtime connection. | Should |
+| TSK-08 | Give staff a Tasks screen: my tasks, my queues and (for supervisors) all tasks, a detail drawer with history and comments and the actions the user may take, a form to raise a task, a turnaround screen, and a count of the user's open tasks beside the menu entry. | Must |
+| TSK-09 | List the personal data held in tasks in the privacy catalogue, so that a patient's access and erasure requests cover it. | Must |
 
 ## Revision 2.2 (25 November 2026) — no disk encryption
 

@@ -212,6 +212,8 @@ import { Route as AppSetupPrintTemplatesRouteImport } from './routes/_app/setup/
 import { Route as AppSetupServicesRouteImport } from './routes/_app/setup/services'
 import { Route as AppSetupSpecialtiesRouteImport } from './routes/_app/setup/specialties'
 import { Route as AppSmartAuthorizeRouteImport } from './routes/_app/smart/authorize'
+import { Route as AppTasksIndexRouteImport } from './routes/_app/tasks/index'
+import { Route as AppTasksTurnaroundRouteImport } from './routes/_app/tasks/turnaround'
 import { Route as AppTelehealthIndexRouteImport } from './routes/_app/telehealth/index'
 import { Route as AppTelehealthSessionIdRouteImport } from './routes/_app/telehealth/$sessionId'
 import { Route as AppWorkstationPrintersRouteImport } from './routes/_app/workstation/printers'
@@ -1383,6 +1385,16 @@ const AppSmartAuthorizeRoute = AppSmartAuthorizeRouteImport.update({
   path: '/smart/authorize',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTasksIndexRoute = AppTasksIndexRouteImport.update({
+  id: '/tasks/',
+  path: '/tasks/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTasksTurnaroundRoute = AppTasksTurnaroundRouteImport.update({
+  id: '/tasks/turnaround',
+  path: '/tasks/turnaround',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppTelehealthIndexRoute = AppTelehealthIndexRouteImport.update({
   id: '/telehealth/',
   path: '/telehealth/',
@@ -2340,6 +2352,7 @@ export interface FileRoutesByFullPath {
   '/setup/services': typeof AppSetupServicesRoute
   '/setup/specialties': typeof AppSetupSpecialtiesRoute
   '/smart/authorize': typeof AppSmartAuthorizeRoute
+  '/tasks/turnaround': typeof AppTasksTurnaroundRoute
   '/telehealth/$sessionId': typeof AppTelehealthSessionIdRoute
   '/workstation/printers': typeof AppWorkstationPrintersRoute
   '/ambulance/': typeof AppAmbulanceIndexRoute
@@ -2383,6 +2396,7 @@ export interface FileRoutesByFullPath {
   '/radiology/': typeof AppRadiologyIndexRoute
   '/rpm/': typeof AppRpmIndexRoute
   '/scheduling/': typeof AppSchedulingIndexRoute
+  '/tasks/': typeof AppTasksIndexRoute
   '/telehealth/': typeof AppTelehealthIndexRoute
   '/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
@@ -2690,6 +2704,7 @@ export interface FileRoutesByTo {
   '/setup/services': typeof AppSetupServicesRoute
   '/setup/specialties': typeof AppSetupSpecialtiesRoute
   '/smart/authorize': typeof AppSmartAuthorizeRoute
+  '/tasks/turnaround': typeof AppTasksTurnaroundRoute
   '/telehealth/$sessionId': typeof AppTelehealthSessionIdRoute
   '/workstation/printers': typeof AppWorkstationPrintersRoute
   '/ambulance': typeof AppAmbulanceIndexRoute
@@ -2733,6 +2748,7 @@ export interface FileRoutesByTo {
   '/radiology': typeof AppRadiologyIndexRoute
   '/rpm': typeof AppRpmIndexRoute
   '/scheduling': typeof AppSchedulingIndexRoute
+  '/tasks': typeof AppTasksIndexRoute
   '/telehealth': typeof AppTelehealthIndexRoute
   '/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
@@ -3042,6 +3058,7 @@ export interface FileRoutesById {
   '/_app/setup/services': typeof AppSetupServicesRoute
   '/_app/setup/specialties': typeof AppSetupSpecialtiesRoute
   '/_app/smart/authorize': typeof AppSmartAuthorizeRoute
+  '/_app/tasks/turnaround': typeof AppTasksTurnaroundRoute
   '/_app/telehealth/$sessionId': typeof AppTelehealthSessionIdRoute
   '/_app/workstation/printers': typeof AppWorkstationPrintersRoute
   '/_app/ambulance/': typeof AppAmbulanceIndexRoute
@@ -3085,6 +3102,7 @@ export interface FileRoutesById {
   '/_app/radiology/': typeof AppRadiologyIndexRoute
   '/_app/rpm/': typeof AppRpmIndexRoute
   '/_app/scheduling/': typeof AppSchedulingIndexRoute
+  '/_app/tasks/': typeof AppTasksIndexRoute
   '/_app/telehealth/': typeof AppTelehealthIndexRoute
   '/_app/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/_app/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
@@ -3394,6 +3412,7 @@ export interface FileRouteTypes {
     | '/setup/services'
     | '/setup/specialties'
     | '/smart/authorize'
+    | '/tasks/turnaround'
     | '/telehealth/$sessionId'
     | '/workstation/printers'
     | '/ambulance/'
@@ -3437,6 +3456,7 @@ export interface FileRouteTypes {
     | '/radiology/'
     | '/rpm/'
     | '/scheduling/'
+    | '/tasks/'
     | '/telehealth/'
     | '/admin/integrations/inbound'
     | '/admin/integrations/logs'
@@ -3744,6 +3764,7 @@ export interface FileRouteTypes {
     | '/setup/services'
     | '/setup/specialties'
     | '/smart/authorize'
+    | '/tasks/turnaround'
     | '/telehealth/$sessionId'
     | '/workstation/printers'
     | '/ambulance'
@@ -3787,6 +3808,7 @@ export interface FileRouteTypes {
     | '/radiology'
     | '/rpm'
     | '/scheduling'
+    | '/tasks'
     | '/telehealth'
     | '/admin/integrations/inbound'
     | '/admin/integrations/logs'
@@ -4095,6 +4117,7 @@ export interface FileRouteTypes {
     | '/_app/setup/services'
     | '/_app/setup/specialties'
     | '/_app/smart/authorize'
+    | '/_app/tasks/turnaround'
     | '/_app/telehealth/$sessionId'
     | '/_app/workstation/printers'
     | '/_app/ambulance/'
@@ -4138,6 +4161,7 @@ export interface FileRouteTypes {
     | '/_app/radiology/'
     | '/_app/rpm/'
     | '/_app/scheduling/'
+    | '/_app/tasks/'
     | '/_app/telehealth/'
     | '/_app/admin/integrations/inbound'
     | '/_app/admin/integrations/logs'
@@ -5713,6 +5737,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSmartAuthorizeRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/tasks/': {
+      id: '/_app/tasks/'
+      path: '/tasks'
+      fullPath: '/tasks/'
+      preLoaderRoute: typeof AppTasksIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/tasks/turnaround': {
+      id: '/_app/tasks/turnaround'
+      path: '/tasks/turnaround'
+      fullPath: '/tasks/turnaround'
+      preLoaderRoute: typeof AppTasksTurnaroundRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/telehealth/': {
       id: '/_app/telehealth/'
       path: '/telehealth'
@@ -6898,6 +6936,7 @@ interface AppRouteChildren {
   AppSetupServicesRoute: typeof AppSetupServicesRoute
   AppSetupSpecialtiesRoute: typeof AppSetupSpecialtiesRoute
   AppSmartAuthorizeRoute: typeof AppSmartAuthorizeRoute
+  AppTasksTurnaroundRoute: typeof AppTasksTurnaroundRoute
   AppTelehealthSessionIdRoute: typeof AppTelehealthSessionIdRoute
   AppWorkstationPrintersRoute: typeof AppWorkstationPrintersRoute
   AppAmbulanceIndexRoute: typeof AppAmbulanceIndexRoute
@@ -6941,6 +6980,7 @@ interface AppRouteChildren {
   AppRadiologyIndexRoute: typeof AppRadiologyIndexRoute
   AppRpmIndexRoute: typeof AppRpmIndexRoute
   AppSchedulingIndexRoute: typeof AppSchedulingIndexRoute
+  AppTasksIndexRoute: typeof AppTasksIndexRoute
   AppTelehealthIndexRoute: typeof AppTelehealthIndexRoute
   AppAdminIntegrationsInboundRoute: typeof AppAdminIntegrationsInboundRoute
   AppAdminIntegrationsLogsRoute: typeof AppAdminIntegrationsLogsRoute
@@ -7247,6 +7287,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSetupServicesRoute: AppSetupServicesRoute,
   AppSetupSpecialtiesRoute: AppSetupSpecialtiesRoute,
   AppSmartAuthorizeRoute: AppSmartAuthorizeRoute,
+  AppTasksTurnaroundRoute: AppTasksTurnaroundRoute,
   AppTelehealthSessionIdRoute: AppTelehealthSessionIdRoute,
   AppWorkstationPrintersRoute: AppWorkstationPrintersRoute,
   AppAmbulanceIndexRoute: AppAmbulanceIndexRoute,
@@ -7290,6 +7331,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppRadiologyIndexRoute: AppRadiologyIndexRoute,
   AppRpmIndexRoute: AppRpmIndexRoute,
   AppSchedulingIndexRoute: AppSchedulingIndexRoute,
+  AppTasksIndexRoute: AppTasksIndexRoute,
   AppTelehealthIndexRoute: AppTelehealthIndexRoute,
   AppAdminIntegrationsInboundRoute: AppAdminIntegrationsInboundRoute,
   AppAdminIntegrationsLogsRoute: AppAdminIntegrationsLogsRoute,
