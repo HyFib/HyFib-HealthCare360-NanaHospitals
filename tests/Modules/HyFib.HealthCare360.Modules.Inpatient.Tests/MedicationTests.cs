@@ -8,6 +8,9 @@ public sealed class MedicationTests
 {
     private static DateTimeOffset At(int day, int hour, int minute = 0) => IndiaClock.AtLocal(new DateOnly(2026, 9, day), new TimeOnly(hour, minute));
 
+    /// <summary>The ward's grace period when the hospital sets none (<c>inpatient.marGraceMinutes</c>).</summary>
+    private static readonly TimeSpan Grace = MarRules.DefaultGrace;
+
     [Theory]
     [InlineData("OD", "09:00")]
     [InlineData("BD", "09:00,21:00")]
@@ -72,7 +75,7 @@ public sealed class MedicationTests
         var dose = Due(At(25, 9));
         var nurse = Guid.NewGuid();
 
-        dose.Record(Given(), nurse, "Sr. Anitha", requiresWitness: false, At(25, 9, 10)).IsSuccess.ShouldBeTrue();
+        dose.Record(Given(), nurse, "Sr. Anitha", requiresWitness: false, At(25, 9, 10), Grace).IsSuccess.ShouldBeTrue();
 
         dose.Status.ShouldBe(MarStatus.Given);
         dose.AdministeredAt.ShouldBe(At(25, 9, 10));
@@ -81,29 +84,33 @@ public sealed class MedicationTests
     }
 
     [Fact]
-    public void A_dose_on_the_round_is_not_charted_as_given_more_than_an_hour_before_it_is_due()
+    public void A_dose_on_the_round_is_not_charted_as_given_more_than_the_grace_period_before_it_is_due()
     {
         // A 21:00 dose charted as given at 14:00 was accepted, hours before its round (medication-safety-6).
-        var early = Due(At(25, 21)).Record(Given(), null, null, requiresWitness: false, At(25, 14));
+        var early = Due(At(25, 21)).Record(Given(), null, null, requiresWitness: false, At(25, 14), Grace);
         early.Error!.Code.ShouldBe("mar.too_early");
-        early.Error.Message.ShouldContain("25-09-2026 20:00");
+        early.Error.Message.ShouldContain("it can be charted as given from 25-09-2026 20:30");
 
         // Nor by a time written as given hours before it, whenever it is recorded.
-        Due(At(25, 21)).Record(Given() with { AdministeredAt = At(25, 15) }, null, null, false, At(25, 22)).Error!.Code.ShouldBe("mar.too_early");
+        Due(At(25, 21)).Record(Given() with { AdministeredAt = At(25, 15) }, null, null, false, At(25, 22), Grace).Error!.Code.ShouldBe("mar.too_early");
 
-        Due(At(25, 21)).Record(Given(), null, null, false, At(25, 20)).IsSuccess.ShouldBeTrue();
-        Due(At(25, 21)).Record(Given(), null, null, false, At(26, 1)).IsSuccess.ShouldBeTrue("a late dose is charted as given");
+        // The bound is the ward's grace period, 30 minutes unless the hospital sets another (SRS revision 2.4): 45 minutes early
+        // is refused, 30 is charted, and a ward with an hour's grace charts it 45 minutes early.
+        Due(At(25, 21)).Record(Given(), null, null, false, At(25, 20, 15), Grace).Error!.Code.ShouldBe("mar.too_early");
+        Due(At(25, 21)).Record(Given(), null, null, false, At(25, 20, 30), Grace).IsSuccess.ShouldBeTrue();
+        Due(At(25, 21)).Record(Given(), null, null, false, At(25, 20, 15), TimeSpan.FromHours(1)).IsSuccess.ShouldBeTrue();
+        Due(At(25, 21)).Record(Given(), null, null, false, At(26, 1), Grace).IsSuccess.ShouldBeTrue("a late dose is charted as given");
     }
 
     [Fact]
     public void A_dose_on_the_round_may_be_held_ahead_and_an_extra_dose_is_not_judged_by_a_round()
     {
-        Due(At(25, 21)).Record(new MarOutcome(MarStatus.Held, null, "NPO from midnight for surgery", null, null, null), null, null, false, At(25, 14))
+        Due(At(25, 21)).Record(new MarOutcome(MarStatus.Held, null, "NPO from midnight for surgery", null, null, null), null, null, false, At(25, 14), Grace)
             .IsSuccess.ShouldBeTrue();
 
         var extra = Due(At(25, 21));
         extra.IsAdHoc = true;
-        extra.Record(Given(), null, null, false, At(25, 14)).IsSuccess.ShouldBeTrue();
+        extra.Record(Given(), null, null, false, At(25, 14), Grace).IsSuccess.ShouldBeTrue();
     }
 
     [Theory]
@@ -114,8 +121,8 @@ public sealed class MedicationTests
     {
         var dose = Due(At(25, 9));
 
-        dose.Record(new MarOutcome(outcome, null, " ", null, null, null), null, null, false, At(25, 9)).Error!.Code.ShouldBe("mar.reason_required");
-        dose.Record(new MarOutcome(outcome, null, "NPO for surgery", null, null, null), null, null, false, At(25, 9)).IsSuccess.ShouldBeTrue();
+        dose.Record(new MarOutcome(outcome, null, " ", null, null, null), null, null, false, At(25, 9), Grace).Error!.Code.ShouldBe("mar.reason_required");
+        dose.Record(new MarOutcome(outcome, null, "NPO for surgery", null, null, null), null, null, false, At(25, 9), Grace).IsSuccess.ShouldBeTrue();
         dose.AdministeredAt.ShouldBeNull();
         dose.Reason.ShouldBe("NPO for surgery");
     }
@@ -125,9 +132,9 @@ public sealed class MedicationTests
     {
         var dose = Due(At(25, 9));
 
-        dose.Record(Given(), null, null, requiresWitness: true, At(25, 9)).Error!.Code.ShouldBe("mar.witness_required");
+        dose.Record(Given(), null, null, requiresWitness: true, At(25, 9), Grace).Error!.Code.ShouldBe("mar.witness_required");
         var witness = new MarWitness(Guid.Parse("01923a4b-0000-7000-8000-0000000000a7"), "Sr. Mary");
-        dose.Record(Given() with { Witness = witness }, null, null, requiresWitness: true, At(25, 9)).IsSuccess.ShouldBeTrue();
+        dose.Record(Given() with { Witness = witness }, null, null, requiresWitness: true, At(25, 9), Grace).IsSuccess.ShouldBeTrue();
         (dose.WitnessUserId, dose.WitnessName).ShouldBe((witness.UserId, "Sr. Mary"));
     }
 
@@ -135,18 +142,18 @@ public sealed class MedicationTests
     public void A_dose_is_recorded_only_once()
     {
         var dose = Due(At(25, 9));
-        dose.Record(Given(), null, null, false, At(25, 9));
+        dose.Record(Given(), null, null, false, At(25, 9), Grace);
 
-        dose.Record(Given(), null, null, false, At(25, 9, 5)).Error!.Code.ShouldBe("mar.already_recorded");
+        dose.Record(Given(), null, null, false, At(25, 9, 5), Grace).Error!.Code.ShouldBe("mar.already_recorded");
     }
 
     [Fact]
     public void Administration_cannot_be_documented_in_the_future() =>
-        Due(At(25, 9)).Record(Given() with { AdministeredAt = At(25, 11) }, null, null, false, At(25, 9)).Error!.Code.ShouldBe("mar.future");
+        Due(At(25, 9)).Record(Given() with { AdministeredAt = At(25, 11) }, null, null, false, At(25, 9), Grace).Error!.Code.ShouldBe("mar.future");
 
     [Fact]
     public void Due_and_cancelled_are_not_outcomes() =>
-        Due(At(25, 9)).Record(new MarOutcome(MarStatus.Cancelled, null, "x", null, null, null), null, null, false, At(25, 9)).Error!.Code.ShouldBe("mar.invalid_outcome");
+        Due(At(25, 9)).Record(new MarOutcome(MarStatus.Cancelled, null, "x", null, null, null), null, null, false, At(25, 9), Grace).Error!.Code.ShouldBe("mar.invalid_outcome");
 
     [Fact]
     public void A_due_dose_is_overdue_after_the_grace_period()
@@ -156,7 +163,7 @@ public sealed class MedicationTests
 
         dose.IsOverdue(At(25, 9, 30), grace).ShouldBeFalse();
         dose.IsOverdue(At(25, 9, 31), grace).ShouldBeTrue();
-        dose.Record(Given(), null, null, false, At(25, 9, 45));
+        dose.Record(Given(), null, null, false, At(25, 9, 45), Grace);
         dose.IsOverdue(At(25, 12), grace).ShouldBeFalse();
     }
 
@@ -165,7 +172,7 @@ public sealed class MedicationTests
     {
         var order = new MedicationOrder { Status = MedicationOrderStatus.Active, Frequency = "BD" };
         var given = Due(At(25, 9));
-        given.Record(Given(), null, null, false, At(25, 9));
+        given.Record(Given(), null, null, false, At(25, 9), Grace);
         var pending = Due(At(25, 21));
 
         order.Stop(null, "Course completed", At(25, 12)).IsSuccess.ShouldBeTrue();
@@ -296,7 +303,7 @@ public sealed class MedicationTests
         // recorded as given.
         MarService.ToDto(dose, At(25, 9, 40), MarRules.DefaultGrace, order).HeldBecause.ShouldBe("medication.not_active");
         dose.CancelIfDue("Medication order stopped");
-        dose.Record(Given(), Guid.NewGuid(), "Sr. Anitha", requiresWitness: false, At(25, 9, 40)).Error!.Code.ShouldBe("mar.cancelled");
+        dose.Record(Given(), Guid.NewGuid(), "Sr. Anitha", requiresWitness: false, At(25, 9, 40), Grace).Error!.Code.ShouldBe("mar.cancelled");
         (dose.Status, dose.Reason, dose.AdministeredAt).ShouldBe((MarStatus.Cancelled, "Medication order stopped", (DateTimeOffset?)null));
     }
 
@@ -371,6 +378,6 @@ public sealed class MedicationTests
     {
         var dose = Due(At(25, 20));
 
-        dose.Record(Given(), Guid.NewGuid(), "Sr. Anitha", requiresWitness: false, At(25, 8, 5)).IsFailure.ShouldBeTrue();
+        dose.Record(Given(), Guid.NewGuid(), "Sr. Anitha", requiresWitness: false, At(25, 8, 5), Grace).IsFailure.ShouldBeTrue();
     }
 }

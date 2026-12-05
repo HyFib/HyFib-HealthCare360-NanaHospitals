@@ -588,6 +588,7 @@ public sealed class MarService(
         }
 
         var now = time.GetUtcNow();
+        var grace = await GraceAsync(entry.FacilityId, ct);
 
         // A dose charted as given is checked and saved in one transaction, the stewardship requests it relies on read FOR SHARE,
         // so a rejection, a stop or a withdrawal recorded at that moment is read by the check or recorded after the dose.
@@ -597,8 +598,7 @@ public sealed class MarService(
             // A restricted antibiotic past its first 24 hours, rejected, or no longer approved, is not charted as given, at a time
             // the server bounds: a slot's own time less the grace, or now for an extra dose put on the chart for later. Other
             // medicines are not checked.
-            var stewardshipCheck = await WardStewardshipGate.CheckRecordAsync(
-                stewardship, entry, order, request.AdministeredAt, await GraceAsync(entry.FacilityId, ct), now, ct);
+            var stewardshipCheck = await WardStewardshipGate.CheckRecordAsync(stewardship, entry, order, request.AdministeredAt, grace, now, ct);
             if (stewardshipCheck.IsFailure)
             {
                 return stewardshipCheck.Error!;
@@ -624,9 +624,11 @@ public sealed class MarService(
             return witness.Error!;
         }
 
+        // A dose on the round is not charted as given before its order was written, nor more than the ward's grace period before
+        // it is due, whatever the medicine (medication-safety-6).
         var recorded = entry.Record(
             new MarOutcome(request.Outcome, request.AdministeredAt, request.Reason, request.BatchNumber, witness.Value, request.Notes),
-            currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now);
+            currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now, grace, order?.CreatedAt);
         if (recorded.IsFailure)
         {
             return recorded.Error!;
@@ -640,7 +642,7 @@ public sealed class MarService(
                 await given.CommitAsync(ct);
             }
 
-            return ToDto(entry, now, await GraceAsync(entry.FacilityId, ct), order);
+            return ToDto(entry, now, grace, order);
         }
 
         // A dose recorded as missed is an error of omission (NCC MERP): it goes to the incident register in the same save.
@@ -658,7 +660,7 @@ public sealed class MarService(
         }
 
         await transaction.CommitAsync(ct);
-        return ToDto(entry, now, await GraceAsync(entry.FacilityId, ct), order);
+        return ToDto(entry, now, grace, order);
     }
 
     /// <summary>
@@ -853,7 +855,7 @@ public sealed class MarService(
             // A dose with no order behind it is always witnessed: nobody prescribed it, so the second nurse is the only check.
             var recorded = entry.Record(
                 new MarOutcome(MarStatus.Given, entry.ScheduledAt, request.Reason, request.BatchNumber, witness.Value, request.Notes),
-                currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now);
+                currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now, await GraceAsync(admission.FacilityId, ct), order?.CreatedAt);
             if (recorded.IsFailure)
             {
                 return recorded.Error!;
