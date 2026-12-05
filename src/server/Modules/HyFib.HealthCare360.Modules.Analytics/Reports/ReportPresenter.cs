@@ -59,6 +59,14 @@ internal sealed class ReportPresenter(HospitalDbContext db, IOptions<PlatformOpt
 
                     break;
 
+                case ReportParameterKind.Manufacturer:
+                    if (args.Text(parameter.Key) is { } manufacturer)
+                    {
+                        filters.Add(new(parameter.Label, manufacturer));
+                    }
+
+                    break;
+
                 default:
                     if (args.GuidOf(parameter.Key) is { } id)
                     {
@@ -194,6 +202,8 @@ internal sealed class ReportPresenter(HospitalDbContext db, IOptions<PlatformOpt
         ReportParameterKind.Ward => await db.Set<Ward>().IgnoreQueryFilters().Where(x => x.Id == id).Select(x => x.Name).FirstOrDefaultAsync(ct),
         ReportParameterKind.Store => await db.Set<Store>().IgnoreQueryFilters().Where(x => x.Id == id).Select(x => x.Name).FirstOrDefaultAsync(ct),
         ReportParameterKind.Theatre => await db.Set<Theatre>().IgnoreQueryFilters().Where(x => x.Id == id).Select(x => x.Code + " · " + x.Name).FirstOrDefaultAsync(ct),
+        ReportParameterKind.Vendor => await db.Set<Vendor>().IgnoreQueryFilters().Where(x => x.Id == id).Select(x => x.Name).FirstOrDefaultAsync(ct),
+        ReportParameterKind.Item => await db.Set<Item>().IgnoreQueryFilters().Where(x => x.Id == id).Select(x => x.Name).FirstOrDefaultAsync(ct),
         _ => null,
     };
 }

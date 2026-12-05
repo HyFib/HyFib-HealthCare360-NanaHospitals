@@ -15,6 +15,9 @@ internal static class VisitEndpoints
         group.MapPost("/", Create).RequirePermission(PatientsPermissions.VisitsManage).WithValidation<CreateVisitRequest>();
         group.MapPost("/{id:guid}/cancel", Cancel).RequirePermission(PatientsPermissions.VisitsManage).WithValidation<CancelVisitRequest>();
         group.MapPost("/{id:guid}/complete", Complete).RequirePermission(PatientsPermissions.VisitsManage);
+        group.MapGet("/{id:guid}/journey", Journey).RequirePermission(PatientsPermissions.VisitsRead);
+        group.MapPost("/{id:guid}/journey/overrides", OverrideStep)
+            .RequirePermission(PatientsPermissions.VisitsJourneyOverride).WithValidation<OverrideJourneyStepRequest>();
 
         app.MapGet("/api/v1/patients/{patientId:guid}/visits", ForPatient)
             .WithTags("Visits")
@@ -182,6 +185,49 @@ internal static class VisitEndpoints
 
     private static async Task<IResult> Complete(Guid id, VisitService visits, CancellationToken ct) =>
         (await visits.CompleteAsync(id, ct)).ToNoContent();
+
+    /// <summary>
+    /// The visit's out-patient journey (SRS OPW-09): each step with where it stands, who did it and when, and what is still
+    /// outstanding. Opened as the patient's record is and recorded as access to it.
+    /// </summary>
+    private static async Task<IResult> Journey(
+        Guid id, HospitalDbContext db, PatientAccessGuard guard, OutpatientJourneyService journey, IAuditLogger audit, CancellationToken ct)
+    {
+        var visit = await db.Set<Visit>().AsNoTracking().FirstOrDefaultAsync(v => v.Id == id, ct);
+        if (visit is null)
+        {
+            return Error.NotFound(nameof(Visit), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(visit.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        var dto = await journey.JourneyAsync(visit, ct);
+        await audit.PatientRecordAccessedAsync(visit.PatientId, $"Viewed the journey of visit {visit.VisitNumber}", ct);
+        return TypedResults.Ok(dto);
+    }
+
+    /// <summary>Lets a pending step of the visit go with a reason (SRS OPW-08); the journey as it then stands.</summary>
+    private static async Task<IResult> OverrideStep(
+        Guid id, OverrideJourneyStepRequest request, HospitalDbContext db, PatientAccessGuard guard, OutpatientJourneyService journey, CancellationToken ct)
+    {
+        var patientId = await db.Set<Visit>().AsNoTracking().Where(v => v.Id == id).Select(v => (Guid?)v.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is null)
+        {
+            return Error.NotFound(nameof(Visit), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(patientId.Value, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
+        return (await journey.OverrideAsync(id, request.Step, request.Reason, ct)).ToOk();
+    }
 
     /// <summary>The patient's visits, opened as the patient's record is and recorded as access to it.</summary>
     private static async Task<IResult> ForPatient(

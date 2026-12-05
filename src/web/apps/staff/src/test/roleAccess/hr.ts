@@ -3,6 +3,9 @@ import type {
   AttendanceSummaryRow,
   AttendanceTerminalReading,
   BiometricDeviceDto,
+  ColleagueDutyDto,
+  CoverageDayDto,
+  CoverageMinimumDto,
   CredentialDto,
   DesignationDto,
   EmployeeDetail,
@@ -21,7 +24,14 @@ import type {
   ProfessionalTaxScheduleDto,
   PunchDto,
   RegularisationDto,
+  RosterBoardRowDto,
   RosterEntryDto,
+  RosterPeriodDto,
+  RosterPeriodReview,
+  RosterRevisionDto,
+  RosterRulesDto,
+  RosterSwapDto,
+  RotationPatternDto,
   SalaryComponentDto,
   SalaryStructureDto,
   ShiftDto,
@@ -75,6 +85,7 @@ const shift = (
   breakMinutes: 30,
   graceMinutes: 10,
   isNightShift: false,
+  allowsOpd: true,
   halfDayMinutes: 240,
   fullDayMinutes: 420,
   overtimeThresholdMinutes: 30,
@@ -112,6 +123,7 @@ const SHIFTS: ShiftDto[] = [
     startTime: '20:00:00',
     endTime: '08:00:00',
     isNightShift: true,
+    allowsOpd: false,
     durationMinutes: 720,
     fullDayMinutes: 660,
     color: '#3B3A39',
@@ -302,6 +314,182 @@ const ROSTER: RosterEntryDto[] = [0, 1, 2, 3, 4, 5].map((day) => ({
   notes: null,
   version: 1,
 }));
+
+// Roster periods (ROS-01..08): this month's nursing roster in draft, the whole facility's published; the board's rows; a
+// coverage gap; the rules; a rotation; a swap waiting for HR and the requests of Dr. Meera Iyer (self-service).
+const monthStart = `${today.slice(0, 7)}-01`;
+const monthEnd = new Date(year, month, 0).toISOString().slice(0, 10);
+const period = (overrides: Partial<RosterPeriodDto> & Pick<RosterPeriodDto, 'id' | 'status'>): RosterPeriodDto => ({
+  departmentId: null,
+  departmentName: null,
+  fromDate: monthStart,
+  toDate: monthEnd < monthStart ? monthStart : monthEnd,
+  name: 'This month',
+  publishedAt: null,
+  lockedAt: null,
+  revisionCount: 0,
+  entries: 6,
+  version: 1,
+  ...overrides,
+});
+const PERIODS: RosterPeriodDto[] = [
+  period({ id: id('p1'), status: 'Draft', departmentId: NURSING.id, departmentName: NURSING.name, name: 'Nursing' }),
+  period({ id: id('p2'), status: 'Published', publishedAt: minutesAgo(600), revisionCount: 1 }),
+];
+
+const BOARD: RosterBoardRowDto[] = [
+  {
+    employeeId: RECORD_ID,
+    employeeCode: 'NH0412',
+    employeeName: 'Lalitha Menon',
+    departmentId: NURSING.id,
+    departmentName: NURSING.name,
+    designationName: 'Staff Nurse',
+    category: 'Nursing',
+    isDoctor: false,
+    entries: ROSTER,
+  },
+  {
+    employeeId: id('e2'),
+    employeeCode: 'NH0108',
+    employeeName: 'Dr. Meera Iyer',
+    departmentId: GM.id,
+    departmentName: GM.name,
+    designationName: 'Consultant',
+    category: 'Medical',
+    isDoctor: true,
+    entries: [],
+  },
+];
+
+const GAPS: CoverageDayDto[] = [
+  {
+    date: today,
+    departmentId: NURSING.id,
+    departmentName: NURSING.name,
+    shiftId: NIGHT,
+    shiftCode: 'N',
+    category: 'Nursing',
+    required: 2,
+    rostered: 1,
+    isShort: true,
+  },
+];
+
+const MINIMUMS: CoverageMinimumDto[] = [
+  {
+    id: id('m1'),
+    departmentId: NURSING.id,
+    departmentName: NURSING.name,
+    shiftId: NIGHT,
+    shiftCode: 'N',
+    category: 'Nursing',
+    minimum: 2,
+    version: 1,
+  },
+];
+
+const REVIEW: RosterPeriodReview = {
+  canPublish: true,
+  needsReason: true,
+  conflicts: [
+    {
+      employeeId: RECORD_ID,
+      employeeName: 'Lalitha Menon',
+      date: dateIn(1),
+      kind: 'ExcessWeeklyHours',
+      severity: 'Warning',
+      message: 'Lalitha Menon works 50 h in the week of the roster, more than 48 h.',
+    },
+  ],
+  gaps: GAPS,
+};
+
+const REVISIONS: RosterRevisionDto[] = [
+  {
+    id: id('r1'),
+    number: 1,
+    kind: 'Published',
+    reason: 'December roster',
+    changedByName: 'Sunita Rao',
+    changedAt: minutesAgo(600),
+    acknowledged: null,
+    changes: [],
+  },
+];
+
+const rules = (scope: string, category: RosterRulesDto['category'], isSet: boolean): RosterRulesDto => ({
+  scope,
+  category,
+  isSet,
+  minimumRestHours: 8,
+  restSeverity: 'Warn',
+  maxHoursPerDay: 8,
+  dailySeverity: 'Warn',
+  maxHoursPerWeek: 48,
+  weeklySeverity: 'Warn',
+  maxConsecutiveNights: 4,
+  nightsSeverity: 'Warn',
+  leaveSeverity: 'Warn',
+  registrationSeverity: 'Warn',
+  version: isSet ? 1 : null,
+});
+const RULES: RosterRulesDto[] = [
+  rules('default', null, true),
+  { ...rules('Medical', 'Medical', true), maxHoursPerDay: 24, restSeverity: 'Block' },
+  rules('Nursing', 'Nursing', false),
+  rules('Paramedical', 'Paramedical', false),
+  rules('Administrative', 'Administrative', false),
+  rules('Support', 'Support', false),
+];
+
+const ROTATIONS: RotationPatternDto[] = [
+  {
+    id: id('o1'),
+    name: 'Ward nurses, 8 days',
+    steps: ['M', 'M', 'E', 'E', 'N', 'N', 'OFF', 'OFF'],
+    isActive: true,
+    version: 1,
+  },
+];
+
+const swap = (overrides: Partial<RosterSwapDto> & Pick<RosterSwapDto, 'id' | 'status'>): RosterSwapDto => ({
+  kind: 'Swap',
+  requesterId: RECORD_ID,
+  requesterName: 'Lalitha Menon',
+  requesterDate: dateIn(3),
+  requesterDuty: 'M Morning',
+  colleagueId: id('e3'),
+  colleagueName: 'Kavita Pawar',
+  colleagueDate: dateIn(4),
+  colleagueDuty: 'E Evening',
+  requestedDuty: null,
+  reason: 'A family function that evening',
+  responseNote: null,
+  requestedAt: minutesAgo(120),
+  approvalId: null,
+  approvalVersion: null,
+  version: 1,
+  ...overrides,
+});
+const SWAPS: RosterSwapDto[] = [
+  swap({ id: id('s1'), status: 'AwaitingApproval', approvalId: id('a1'), approvalVersion: 1 }),
+  swap({ id: id('s2'), status: 'Approved', requestedAt: minutesAgo(4000) }),
+];
+const MY_SWAPS: RosterSwapDto[] = [
+  swap({ id: id('s3'), status: 'AwaitingColleague', colleagueId: id('e2'), colleagueName: 'Dr. Meera Iyer' }),
+  swap({
+    id: id('s4'),
+    status: 'AwaitingColleague',
+    requesterId: id('e2'),
+    requesterName: 'Dr. Meera Iyer',
+    colleagueId: id('e5'),
+    colleagueName: 'Dr. Arun Prakash',
+  }),
+];
+const COLLEAGUES: ColleagueDutyDto[] = [
+  { entryId: id('c1'), employeeId: id('e5'), employeeName: 'Dr. Arun Prakash', date: dateIn(2), duty: 'E Evening' },
+];
 
 const attendanceDay = (
   overrides: Partial<AttendanceDayDto> & Pick<AttendanceDayDto, 'id' | 'date' | 'status'>,
@@ -883,6 +1071,18 @@ export const ANSWERS: FakeAnswers = {
   [`GET /api/v1/hr/employees/${RECORD_ID}/salary-structures`]: STRUCTURES,
   'GET /api/v1/hr/credentials': paged(CREDENTIALS),
   'GET /api/v1/hr/roster': ROSTER,
+  'GET /api/v1/hr/roster/board': paged(BOARD),
+  'GET /api/v1/hr/roster/periods': PERIODS,
+  ...Object.fromEntries(PERIODS.map((p) => [`GET /api/v1/hr/roster/periods/${p.id}/review`, REVIEW])),
+  ...Object.fromEntries(PERIODS.map((p) => [`GET /api/v1/hr/roster/periods/${p.id}/revisions`, REVISIONS])),
+  'GET /api/v1/hr/roster/coverage': GAPS,
+  'GET /api/v1/hr/roster/coverage/minimums': MINIMUMS,
+  'GET /api/v1/hr/roster/rules': RULES,
+  'GET /api/v1/hr/roster/rotations': ROTATIONS,
+  'GET /api/v1/hr/roster/swaps': (request: FakeRequest) => {
+    const status = request.url.searchParams.get('status');
+    return status ? SWAPS.filter((s) => s.status === status) : SWAPS;
+  },
   'GET /api/v1/hr/biometric-devices': DEVICES,
   'GET /api/v1/hr/biometric-devices/reading': READING,
   'GET /api/v1/hr/attendance': paged(ATTENDANCE),
@@ -910,6 +1110,8 @@ export const ANSWERS: FakeAnswers = {
   [`GET /api/v1/hr/payroll/payslips/${PAYSLIP.id}`]: PAYSLIP,
   'GET /api/v1/hr/me/profile': MY_PROFILE,
   'GET /api/v1/hr/me/roster': mine(ROSTER),
+  'GET /api/v1/hr/me/roster/swaps': MY_SWAPS,
+  'GET /api/v1/hr/me/roster/colleagues': COLLEAGUES,
   'GET /api/v1/hr/me/attendance': mine(ATTENDANCE.slice(0, 1)),
   'GET /api/v1/hr/me/credentials': mine(CREDENTIALS.slice(2)),
   'GET /api/v1/hr/me/leave/balances': BALANCES,

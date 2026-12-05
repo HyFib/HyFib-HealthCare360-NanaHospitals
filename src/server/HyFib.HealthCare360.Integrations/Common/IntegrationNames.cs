@@ -62,6 +62,12 @@ internal static class ProviderKeys
     public const string Twilio = "twilio";
     public const string GenericHttp = "generic";
     public const string MetaCloud = "meta";
+
+    /// <summary>
+    /// The hospital's own WhatsApp Business app, linked as a device and driven through WhatsApp Web. Not an API:
+    /// automating WhatsApp Web breaches WhatsApp's terms, and the number can be restricted or banned (WAW-01).
+    /// </summary>
+    public const string WhatsAppWeb = "whatsapp-web";
     public const string Smtp = "smtp";
     public const string Razorpay = "razorpay";
     public const string Cashfree = "cashfree";

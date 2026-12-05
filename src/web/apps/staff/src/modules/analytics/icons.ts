@@ -35,6 +35,13 @@ export const CATEGORY_ICONS: Record<ReportCategory, FluentIcon> = {
   Experience: EmojiSmileSlightRegular,
   People: PeopleTeamRegular,
   Statutory: ReceiptMoneyRegular,
+  Purchase: PillRegular,
+  Sales: ReceiptMoneyRegular,
+  Margin: DataTrendingRegular,
+  Tax: ReceiptMoneyRegular,
+  Mis: DataBarVerticalRegular,
+  Indent: TableRegular,
+  Stock: PillRegular,
 };
 
 export const VIEW_ICONS: Record<ReportChartType, FluentIcon> = {

@@ -5,6 +5,27 @@
  ],
  "modules": [
   {
+   "id": "tasks",
+   "title": "Tasks",
+   "section": "patients",
+   "links": [
+    {
+     "label": "Tasks",
+     "to": "/tasks",
+     "permission": [
+      "tasks.read"
+     ]
+    },
+    {
+     "label": "Task turnaround",
+     "to": "/tasks/turnaround",
+     "permission": [
+      "tasks.manage"
+     ]
+    }
+   ]
+  },
+  {
    "id": "approvals",
    "title": "Approvals",
    "section": "admin",
@@ -75,7 +96,8 @@
       "hr.employees.manage",
       "hr.payroll.process",
       "hr.payroll.approve",
-      "hr.leave.approve"
+      "hr.leave.approve",
+      "hr.roster.manage"
      ]
     }
    ]
@@ -116,7 +138,9 @@
      "permission": [
       "analytics.mis.read",
       "analytics.finance.read",
-      "analytics.clinical.read"
+      "analytics.clinical.read",
+      "analytics.pharmacy.read",
+      "analytics.pharmacy.patients.read"
      ]
     },
     {
@@ -125,7 +149,9 @@
      "permission": [
       "analytics.mis.read",
       "analytics.finance.read",
-      "analytics.clinical.read"
+      "analytics.clinical.read",
+      "analytics.pharmacy.read",
+      "analytics.pharmacy.patients.read"
      ]
     },
     {
@@ -134,7 +160,9 @@
      "permission": [
       "analytics.mis.read",
       "analytics.finance.read",
-      "analytics.clinical.read"
+      "analytics.clinical.read",
+      "analytics.pharmacy.read",
+      "analytics.pharmacy.patients.read"
      ]
     },
     {
@@ -150,7 +178,9 @@
      "permission": [
       "analytics.mis.read",
       "analytics.finance.read",
-      "analytics.clinical.read"
+      "analytics.clinical.read",
+      "analytics.pharmacy.read",
+      "analytics.pharmacy.patients.read"
      ]
     },
     {
@@ -510,6 +540,27 @@
      "to": "/hr/shifts",
      "permission": [
       "hr.roster.manage"
+     ]
+    },
+    {
+     "label": "Roster swap requests",
+     "to": "/hr/roster-swaps",
+     "permission": [
+      "hr.roster.manage"
+     ]
+    },
+    {
+     "label": "Roster rules and coverage",
+     "to": "/hr/roster-setup",
+     "permission": [
+      "hr.roster.manage"
+     ]
+    },
+    {
+     "label": "My roster",
+     "to": "/hr/me/roster",
+     "permission": [
+      "hr.self"
      ]
     },
     {
@@ -1629,6 +1680,15 @@
      ]
     },
     {
+     "label": "Supplier payments",
+     "to": "/purchase/payments",
+     "permission": [
+      "purchase.payments.manage",
+      "purchase.manage",
+      "purchase.approve"
+     ]
+    },
+    {
      "label": "Vendors",
      "to": "/purchase/vendors",
      "permission": [
@@ -1637,7 +1697,8 @@
       "purchase.grn.receive",
       "purchase.grn.approve",
       "assets.manage",
-      "assets.maintenance"
+      "assets.maintenance",
+      "purchase.payments.manage"
      ]
     }
    ]
@@ -2316,6 +2377,27 @@
    ],
    "menu": [
     {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      },
+      {
+       "label": "Task turnaround",
+       "to": "/tasks/turnaround",
+       "permission": [
+        "tasks.manage"
+       ]
+      }
+     ]
+    },
+    {
      "module": "approvals",
      "title": "Approvals",
      "section": "admin",
@@ -2386,7 +2468,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -2427,7 +2510,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -2436,7 +2521,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -2445,7 +2532,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -2461,7 +2550,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -2821,6 +2912,27 @@
        "to": "/hr/shifts",
        "permission": [
         "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "Roster swap requests",
+       "to": "/hr/roster-swaps",
+       "permission": [
+        "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "Roster rules and coverage",
+       "to": "/hr/roster-setup",
+       "permission": [
+        "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
        ]
       },
       {
@@ -3940,6 +4052,15 @@
        ]
       },
       {
+       "label": "Supplier payments",
+       "to": "/purchase/payments",
+       "permission": [
+        "purchase.payments.manage",
+        "purchase.manage",
+        "purchase.approve"
+       ]
+      },
+      {
        "label": "Vendors",
        "to": "/purchase/vendors",
        "permission": [
@@ -3948,7 +4069,8 @@
         "purchase.grn.receive",
         "purchase.grn.approve",
         "assets.manage",
-        "assets.maintenance"
+        "assets.maintenance",
+        "purchase.payments.manage"
        ]
       }
      ]
@@ -4703,6 +4825,14 @@
      "description": "View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR"
     },
     {
+     "name": "analytics.pharmacy.patients.read",
+     "description": "View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited)"
+    },
+    {
+     "name": "analytics.pharmacy.read",
+     "description": "View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports"
+    },
+    {
      "name": "analytics.schedules.manage",
      "description": "Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI"
     },
@@ -4748,7 +4878,7 @@
     },
     {
      "name": "billing.discounts.approve",
-     "description": "Approve discounts above a user's limit, a stay billed on another plan than its payer's, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits"
+     "description": "Approve discounts above a user's limit, a stay moved to another kind of payer or billed on another plan than its payer's, a stay or an out-patient bill billed at a package, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits"
     },
     {
      "name": "billing.einvoice",
@@ -5100,7 +5230,7 @@
     },
     {
      "name": "inventory.drug_class.approve",
-     "description": "Approve a drug made less strictly handled: no longer controlled or high-alert, or a lower schedule (not your own)"
+     "description": "Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own)"
     },
     {
      "name": "inventory.indents.issue",
@@ -5343,6 +5473,10 @@
      "description": "Vendors, purchase requisitions and purchase orders"
     },
     {
+     "name": "purchase.payments.manage",
+     "description": "Record payments to suppliers against purchase invoices and set suppliers' opening balances"
+    },
+    {
      "name": "quality.audits.manage",
      "description": "Keep the NABH audit checklists, schedule internal audits and close them"
     },
@@ -5419,12 +5553,36 @@
      "description": "Set up doctor OPD sessions, leave, blocks and extra sessions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.escalations",
+     "description": "Receive the alert when a task is long overdue (escalation level 2)"
+    },
+    {
+     "name": "tasks.manage",
+     "description": "Supervise tasks: see everyone's, assign and reassign anyone's, end-to-end and turnaround views; receives overdue alerts"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "telehealth.sessions.read",
      "description": "View video consultations, their participants and chat"
     },
     {
      "name": "visits.cancel.approve",
      "description": "Approve cancelling a visit the doctor has started, asked for by someone else (a doctor approves only the visits they treat)"
+    },
+    {
+     "name": "visits.journey.override",
+     "description": "Let a pending step of an out-patient visit go with a reason (vitals, prescription, pharmacy or a bill), audited as critical"
     },
     {
      "name": "visits.manage",
@@ -5436,6 +5594,27 @@
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      },
+      {
+       "label": "Task turnaround",
+       "to": "/tasks/turnaround",
+       "permission": [
+        "tasks.manage"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -5507,7 +5686,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -5548,7 +5728,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -5557,7 +5739,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -5566,7 +5750,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -5582,7 +5768,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -5935,6 +6123,27 @@
        "to": "/hr/shifts",
        "permission": [
         "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "Roster swap requests",
+       "to": "/hr/roster-swaps",
+       "permission": [
+        "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "Roster rules and coverage",
+       "to": "/hr/roster-setup",
+       "permission": [
+        "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
        ]
       },
       {
@@ -6855,6 +7064,15 @@
        ]
       },
       {
+       "label": "Supplier payments",
+       "to": "/purchase/payments",
+       "permission": [
+        "purchase.payments.manage",
+        "purchase.manage",
+        "purchase.approve"
+       ]
+      },
+      {
        "label": "Vendors",
        "to": "/purchase/vendors",
        "permission": [
@@ -6863,7 +7081,8 @@
         "purchase.grn.receive",
         "purchase.grn.approve",
         "assets.manage",
-        "assets.maintenance"
+        "assets.maintenance",
+        "purchase.payments.manage"
        ]
       }
      ]
@@ -7775,6 +7994,18 @@
      "description": "View appointment calendars, slots and waitlists"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "telehealth.consult",
      "description": "Run video consultations (admit patients, start, end, record consent)"
     },
@@ -7800,6 +8031,20 @@
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -7871,7 +8116,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -7953,6 +8199,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -8881,6 +9134,18 @@
      "description": "View appointment calendars, slots and waitlists"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "telehealth.sessions.manage",
      "description": "Create and cancel video consultations and resend join links"
     },
@@ -8898,6 +9163,20 @@
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -8969,7 +9248,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -9090,6 +9370,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -9939,6 +10226,14 @@
      "description": "Take ambulance calls, send vehicles and record each trip"
     },
     {
+     "name": "analytics.pharmacy.patients.read",
+     "description": "View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited)"
+    },
+    {
+     "name": "analytics.pharmacy.read",
+     "description": "View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports"
+    },
+    {
      "name": "beds.manage",
      "description": "Reserve and block beds, send beds for maintenance or cleaning"
     },
@@ -10075,6 +10370,18 @@
      "description": "Set up doctor OPD sessions, leave, blocks and extra sessions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "telehealth.sessions.manage",
      "description": "Create and cancel video consultations and resend join links"
     },
@@ -10092,6 +10399,20 @@
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -10163,7 +10484,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -10181,6 +10503,57 @@
         "clinical.er.triage",
         "clinical.er.disposition",
         "clinical.er.mlc"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "analytics",
+     "title": "Analytics",
+     "section": "insights",
+     "links": [
+      {
+       "label": "Executive dashboard",
+       "to": "/analytics",
+       "permission": [
+        "analytics.mis.read",
+        "analytics.finance.read",
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
+       ]
+      },
+      {
+       "label": "MIS reports",
+       "to": "/analytics/reports",
+       "permission": [
+        "analytics.mis.read",
+        "analytics.finance.read",
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
+       ]
+      },
+      {
+       "label": "KPI definitions",
+       "to": "/analytics/kpis",
+       "permission": [
+        "analytics.mis.read",
+        "analytics.finance.read",
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
+       ]
+      },
+      {
+       "label": "Dashboards",
+       "to": "/analytics/dashboards",
+       "permission": [
+        "analytics.mis.read",
+        "analytics.finance.read",
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       }
      ]
@@ -10268,6 +10641,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -10732,11 +11112,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -10808,7 +11214,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -10953,6 +11360,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -11246,11 +11660,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -11322,7 +11762,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -11451,6 +11892,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -11680,11 +12128,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -11756,7 +12230,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -11866,6 +12341,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -12066,6 +12548,14 @@
    "mfa": "optional",
    "permissions": [
     {
+     "name": "analytics.pharmacy.patients.read",
+     "description": "View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited)"
+    },
+    {
+     "name": "analytics.pharmacy.read",
+     "description": "View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports"
+    },
+    {
      "name": "billing.einvoice",
      "description": "Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills"
     },
@@ -12115,7 +12605,7 @@
     },
     {
      "name": "inventory.drug_class.approve",
-     "description": "Approve a drug made less strictly handled: no longer controlled or high-alert, or a lower schedule (not your own)"
+     "description": "Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own)"
     },
     {
      "name": "inventory.indents.raise",
@@ -12190,11 +12680,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -12266,7 +12782,59 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "analytics",
+     "title": "Analytics",
+     "section": "insights",
+     "links": [
+      {
+       "label": "Executive dashboard",
+       "to": "/analytics",
+       "permission": [
+        "analytics.mis.read",
+        "analytics.finance.read",
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
+       ]
+      },
+      {
+       "label": "MIS reports",
+       "to": "/analytics/reports",
+       "permission": [
+        "analytics.mis.read",
+        "analytics.finance.read",
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
+       ]
+      },
+      {
+       "label": "KPI definitions",
+       "to": "/analytics/kpis",
+       "permission": [
+        "analytics.mis.read",
+        "analytics.finance.read",
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
+       ]
+      },
+      {
+       "label": "Dashboards",
+       "to": "/analytics/dashboards",
+       "permission": [
+        "analytics.mis.read",
+        "analytics.finance.read",
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       }
      ]
@@ -12308,6 +12876,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -12724,11 +13299,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -12737,6 +13338,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -13006,11 +13614,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -13082,7 +13716,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -13095,6 +13730,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -13344,11 +13986,37 @@
      "description": "Schedule and perform imaging studies; modality worklist and PACS reconciliation"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -13357,6 +14025,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -13530,11 +14205,37 @@
      "description": "Schedule and perform imaging studies; modality worklist and PACS reconciliation"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -13543,6 +14244,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -13715,11 +14423,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -13728,6 +14462,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -13869,11 +14610,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -13882,6 +14649,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -14060,9 +14834,35 @@
     {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
+    },
+    {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -14134,7 +14934,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -14147,6 +14948,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -14322,6 +15130,15 @@
        ]
       },
       {
+       "label": "Supplier payments",
+       "to": "/purchase/payments",
+       "permission": [
+        "purchase.payments.manage",
+        "purchase.manage",
+        "purchase.approve"
+       ]
+      },
+      {
        "label": "Vendors",
        "to": "/purchase/vendors",
        "permission": [
@@ -14330,7 +15147,8 @@
         "purchase.grn.receive",
         "purchase.grn.approve",
         "assets.manage",
-        "assets.maintenance"
+        "assets.maintenance",
+        "purchase.payments.manage"
        ]
       }
      ]
@@ -14478,11 +15296,41 @@
      "description": "Vendors, purchase requisitions and purchase orders"
     },
     {
+     "name": "purchase.payments.manage",
+     "description": "Record payments to suppliers against purchase invoices and set suppliers' opening balances"
+    },
+    {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
+    },
+    {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -14554,7 +15402,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -14567,6 +15416,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -14742,6 +15598,15 @@
        ]
       },
       {
+       "label": "Supplier payments",
+       "to": "/purchase/payments",
+       "permission": [
+        "purchase.payments.manage",
+        "purchase.manage",
+        "purchase.approve"
+       ]
+      },
+      {
        "label": "Vendors",
        "to": "/purchase/vendors",
        "permission": [
@@ -14750,7 +15615,8 @@
         "purchase.grn.receive",
         "purchase.grn.approve",
         "assets.manage",
-        "assets.maintenance"
+        "assets.maintenance",
+        "purchase.payments.manage"
        ]
       }
      ]
@@ -14983,11 +15849,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -15059,7 +15951,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -15090,7 +15983,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -15099,7 +15994,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -15108,7 +16005,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -15117,7 +16016,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       }
      ]
@@ -15152,6 +16053,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -15507,11 +16415,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -15583,7 +16517,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -15673,6 +16608,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -15863,11 +16805,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -15876,6 +16844,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -16040,11 +17015,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -16053,6 +17054,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -16223,11 +17231,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -16236,6 +17270,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -16429,11 +17470,37 @@
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -16442,6 +17509,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -16654,9 +17728,35 @@
     {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
+    },
+    {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -16728,7 +17828,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -16741,6 +17842,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -16914,9 +18022,35 @@
     {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
+    },
+    {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "cssd",
      "title": "CSSD",
@@ -17012,6 +18146,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -17100,9 +18241,35 @@
     {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
+    },
+    {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "hr",
      "title": "Human resources",
@@ -17111,6 +18278,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -17131,7 +18305,8 @@
         "purchase.grn.receive",
         "purchase.grn.approve",
         "assets.manage",
-        "assets.maintenance"
+        "assets.maintenance",
+        "purchase.payments.manage"
        ]
       }
      ]
@@ -17282,9 +18457,35 @@
     {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
+    },
+    {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -17356,7 +18557,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -17407,6 +18609,27 @@
        "to": "/hr/shifts",
        "permission": [
         "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "Roster swap requests",
+       "to": "/hr/roster-swaps",
+       "permission": [
+        "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "Roster rules and coverage",
+       "to": "/hr/roster-setup",
+       "permission": [
+        "hr.roster.manage"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
        ]
       },
       {
@@ -17598,11 +18821,37 @@
      "description": "View appointment calendars, slots and waitlists"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -17674,7 +18923,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -17687,6 +18937,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -18078,11 +19335,37 @@
      "description": "Maintain the risk register"
     },
     {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
+    },
+    {
      "name": "visits.read",
      "description": "View visits and queues"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -18154,7 +19437,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -18170,7 +19454,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -18179,7 +19465,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -18188,7 +19476,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -18197,7 +19487,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       }
      ]
@@ -18287,6 +19579,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -18614,7 +19913,7 @@
     },
     {
      "name": "billing.discounts.approve",
-     "description": "Approve discounts above a user's limit, a stay billed on another plan than its payer's, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits"
+     "description": "Approve discounts above a user's limit, a stay moved to another kind of payer or billed on another plan than its payer's, a stay or an out-patient bill billed at a package, a visit's payer changed to another kind or a lower price, and discharges with dues; set discount limits"
     },
     {
      "name": "billing.einvoice",
@@ -18697,8 +19996,24 @@
      "description": "Search and view patient demographics"
     },
     {
+     "name": "purchase.payments.manage",
+     "description": "Record payments to suppliers against purchase invoices and set suppliers' opening balances"
+    },
+    {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
+    },
+    {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
     },
     {
      "name": "visits.read",
@@ -18706,6 +20021,20 @@
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "approvals",
      "title": "Approvals",
@@ -18777,7 +20106,8 @@
         "hr.employees.manage",
         "hr.payroll.process",
         "hr.payroll.approve",
-        "hr.leave.approve"
+        "hr.leave.approve",
+        "hr.roster.manage"
        ]
       }
      ]
@@ -18793,7 +20123,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -18802,7 +20134,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -18811,7 +20145,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -18820,7 +20156,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       }
      ]
@@ -18986,6 +20324,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]
@@ -19166,6 +20511,35 @@
      ]
     },
     {
+     "module": "purchase",
+     "title": "Purchase",
+     "section": "pharmacy",
+     "links": [
+      {
+       "label": "Supplier payments",
+       "to": "/purchase/payments",
+       "permission": [
+        "purchase.payments.manage",
+        "purchase.manage",
+        "purchase.approve"
+       ]
+      },
+      {
+       "label": "Vendors",
+       "to": "/purchase/vendors",
+       "permission": [
+        "purchase.manage",
+        "purchase.approve",
+        "purchase.grn.receive",
+        "purchase.grn.approve",
+        "assets.manage",
+        "assets.maintenance",
+        "purchase.payments.manage"
+       ]
+      }
+     ]
+    },
+    {
      "module": "quality",
      "title": "Quality and safety",
      "section": "engagement",
@@ -19239,9 +20613,35 @@
     {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
+    },
+    {
+     "name": "tasks.create",
+     "description": "Create manual tasks for a person, a role queue or a department"
+    },
+    {
+     "name": "tasks.read",
+     "description": "See own tasks and the queues of one's roles"
+    },
+    {
+     "name": "tasks.work",
+     "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment"
     }
    ],
    "menu": [
+    {
+     "module": "tasks",
+     "title": "Tasks",
+     "section": "patients",
+     "links": [
+      {
+       "label": "Tasks",
+       "to": "/tasks",
+       "permission": [
+        "tasks.read"
+       ]
+      }
+     ]
+    },
     {
      "module": "analytics",
      "title": "Analytics",
@@ -19253,7 +20653,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -19262,7 +20664,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -19271,7 +20675,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -19280,7 +20686,9 @@
        "permission": [
         "analytics.mis.read",
         "analytics.finance.read",
-        "analytics.clinical.read"
+        "analytics.clinical.read",
+        "analytics.pharmacy.read",
+        "analytics.pharmacy.patients.read"
        ]
       },
       {
@@ -19307,6 +20715,13 @@
       {
        "label": "My HR",
        "to": "/hr/me",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My roster",
+       "to": "/hr/me/roster",
        "permission": [
         "hr.self"
        ]

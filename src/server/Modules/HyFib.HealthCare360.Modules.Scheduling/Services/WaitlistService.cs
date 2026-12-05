@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
+using HyFib.HealthCare360.Platform.Contracts;
 
 namespace HyFib.HealthCare360.Modules.Scheduling.Services;
 
@@ -25,7 +26,8 @@ public sealed class WaitlistService(
     SchedulingSettings settings,
     IFeatureFlags features,
     ICurrentUser currentUser,
-    TimeProvider time)
+    TimeProvider time,
+    IDoctorDutySource duties)
 {
     public async Task<Result<WaitlistEntry>> AddAsync(WaitlistCommand command, CancellationToken ct)
     {
@@ -151,7 +153,7 @@ public sealed class WaitlistService(
 
         // The slot as it was booked, open, so the timetable reads it as it read the booking.
         var slot = new BookedSlot(freed.PractitionerId, freed.FacilityId, freed.StartsAt, freed.EndsAt, AppointmentStatus.Booked, freed.ScheduleId);
-        if (await StrandedLookup.WithoutDoctorAsync(db, slot, ct))
+        if (await StrandedLookup.WithoutDoctorAsync(db, slot, duties, ct))
         {
             return;
         }

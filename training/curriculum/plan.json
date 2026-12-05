@@ -9,7 +9,29 @@
     "exists, its entry is removed from this file.",
     "A planned video's `note` says what else it must teach that is not a screen of the menu."
   ],
-  "planned": [],
-  "extend": [],
+  "planned": [
+    {
+      "id": "w0-tasks-and-my-roster",
+      "wave": 0,
+      "role": "Nurse",
+      "title": "Your tasks and your roster: the work waiting for you, and the duties you are rostered for",
+      "covers": ["/tasks", "/hr/me/roster"],
+      "note": "Every member of staff has both screens, so record it as the ward nurse of 01-everyday-tools and join it to that video when it is recorded again. Show that the visit's own tasks (vitals, consultation, dispensing, settling the bill) open and close by themselves as the patient moves, that anyone may raise a task by hand, and that a duty on the roster can be offered to a colleague (they agree, then HR approves) or HR asked for a change."
+    }
+  ],
+  "extend": [
+    {
+      "id": "w2-accountant",
+      "add": ["/purchase/payments"]
+    },
+    {
+      "id": "w6-hr-manager",
+      "add": ["/hr/roster-setup", "/hr/roster-swaps"]
+    },
+    {
+      "id": "w7-hospital-admin",
+      "add": ["/tasks/turnaround"]
+    }
+  ],
   "waived": []
 }

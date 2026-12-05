@@ -69,7 +69,8 @@ internal static class HealthCheckupReportDocument
                 null,
                 booking.Status == BookingStatus.Completed ? null : $"{StatusLabel(booking.Status)} — not final",
                 Notes(released),
-                LabReportDocument.Styles + RadiologyReportDocument.Styles + CardiologyReportDocument.Styles + Styles),
+                LabReportDocument.Styles + RadiologyReportDocument.Styles + CardiologyReportDocument.Styles + Styles,
+                TemplateKey: PrintTemplateCatalog.CheckupReport),
             cancellationToken);
     }
 

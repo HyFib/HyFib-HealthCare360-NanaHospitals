@@ -225,16 +225,21 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {section.modules.map((module) => {
                   const Icon = module.icon;
                   const [only] = module.links;
+                  const Badge = module.badge;
                   if (module.links.length === 1 && only) {
                     return (
                       <NavItem key={module.id} value={only.to} icon={<Icon />}>
                         {module.title}
+                        {Badge && <Badge />}
                       </NavItem>
                     );
                   }
                   return (
                     <NavCategory key={module.id} value={module.id}>
-                      <NavCategoryItem icon={<Icon />}>{module.title}</NavCategoryItem>
+                      <NavCategoryItem icon={<Icon />}>
+                        {module.title}
+                        {Badge && <Badge />}
+                      </NavCategoryItem>
                       <NavSubItemGroup>
                         {module.links.map((link) => (
                           <NavSubItem key={link.to} value={link.to}>

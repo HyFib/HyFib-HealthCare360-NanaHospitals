@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Schedules;
+using HyFib.HealthCare360.Platform.Contracts;
 
 namespace HyFib.HealthCare360.Modules.Scheduling.Services;
 
@@ -49,7 +50,7 @@ internal static class StrandedLookup
 
         var calendar = HospitalCalendar.India;
         var slots = open.Select(a => (a.Id, Slot: new BookedSlot(a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId))).ToList();
-        var timetable = await TimetableAsync(db, [practitionerId], slots.Select(b => b.Slot), ct);
+        var timetable = await TimetableAsync(db, [practitionerId], slots.Select(b => b.Slot), null, ct);
         var ids = slots.Where(b => StrandedBookings.Unscheduled(b.Slot, timetable.Sessions, timetable.Exceptions, calendar)).Select(b => b.Id).ToList();
         return ids.Count == 0 ? [] : await OpenBookingsAsync(db, a => ids.Contains(a.Id), ct);
     }
@@ -98,7 +99,7 @@ internal static class StrandedLookup
         }
 
         var calendar = HospitalCalendar.India;
-        var timetable = await TimetableAsync(db, [.. bookings.Select(b => b.Slot.PractitionerId).Distinct()], bookings.Select(b => b.Slot), ct);
+        var timetable = await TimetableAsync(db, [.. bookings.Select(b => b.Slot.PractitionerId).Distinct()], bookings.Select(b => b.Slot), null, ct);
         return [.. bookings.Where(b => StrandedBookings.Unscheduled(b.Slot, timetable.Sessions, timetable.Exceptions, calendar))];
     }
 
@@ -106,18 +107,19 @@ internal static class StrandedLookup
     /// The open bookings starting after <paramref name="from"/> and up to <paramref name="to"/> that their doctors' timetables
     /// leave without the doctor now: the ones the reminder job leaves out of its batch.
     /// </summary>
-    public static async Task<HashSet<Guid>> StrandedBetweenAsync(HospitalDbContext db, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    public static async Task<HashSet<Guid>> StrandedBetweenAsync(HospitalDbContext db, DateTimeOffset from, DateTimeOffset to, IDoctorDutySource duty, CancellationToken ct)
     {
         var bookings = await db.Set<Appointment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(a => (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed) && a.StartsAt > from && a.StartsAt <= to)
             .Select(a => new { a.Id, a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId })
             .ToListAsync(ct);
         return await StrandedAmongAsync(
-            db, [.. bookings.Select(a => (a.Id, new BookedSlot(a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId)))], ct);
+            db, [.. bookings.Select(a => (a.Id, new BookedSlot(a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId)))], duty, ct);
     }
 
-    /// <summary>Those of <paramref name="bookings"/> their doctors' timetables leave without the doctor now.</summary>
-    public static async Task<HashSet<Guid>> StrandedAmongAsync(HospitalDbContext db, IReadOnlyCollection<(Guid Id, BookedSlot Slot)> bookings, CancellationToken ct)
+    /// <summary>Those of <paramref name="bookings"/> their doctors' timetables, and their duty from HR, leave without the doctor now.</summary>
+    public static async Task<HashSet<Guid>> StrandedAmongAsync(
+        HospitalDbContext db, IReadOnlyCollection<(Guid Id, BookedSlot Slot)> bookings, IDoctorDutySource duty, CancellationToken ct)
     {
         if (bookings.Count == 0)
         {
@@ -125,7 +127,7 @@ internal static class StrandedLookup
         }
 
         var calendar = HospitalCalendar.India;
-        var timetable = await TimetableAsync(db, [.. bookings.Select(b => b.Slot.PractitionerId).Distinct()], bookings.Select(b => b.Slot), ct);
+        var timetable = await TimetableAsync(db, [.. bookings.Select(b => b.Slot.PractitionerId).Distinct()], bookings.Select(b => b.Slot), duty, ct);
         return [.. bookings.Where(b => timetable.Strands(b.Slot, calendar)).Select(b => b.Id)];
     }
 
@@ -133,17 +135,19 @@ internal static class StrandedLookup
     /// Whether the doctor is away for <paramref name="slot"/>, a booking's time just freed: inside a leave or block of theirs,
     /// or no session covers it any more. Such a slot has nobody to offer it to.
     /// </summary>
-    public static async Task<bool> WithoutDoctorAsync(HospitalDbContext db, BookedSlot slot, CancellationToken ct)
+    public static async Task<bool> WithoutDoctorAsync(HospitalDbContext db, BookedSlot slot, IDoctorDutySource duty, CancellationToken ct)
     {
-        var timetable = await TimetableAsync(db, [slot.PractitionerId], [slot], ct);
+        var timetable = await TimetableAsync(db, [slot.PractitionerId], [slot], duty, ct);
         return timetable.Strands(slot, HospitalCalendar.India);
     }
 
     /// <summary>
     /// The <paramref name="doctors"/>' timetables as they are now, over the days of <paramref name="bookings"/>: their weekly
-    /// sessions at every branch, and their leave, blocks and extra sessions on those days.
+    /// sessions at every branch, and their leave, blocks and extra sessions on those days; with <paramref name="duty"/>, their
+    /// duty from HR on those days too (ROS-07).
     /// </summary>
-    public static async Task<Timetable> TimetableAsync(HospitalDbContext db, IReadOnlyCollection<Guid> doctors, IEnumerable<BookedSlot> bookings, CancellationToken ct)
+    public static async Task<Timetable> TimetableAsync(
+        HospitalDbContext db, IReadOnlyCollection<Guid> doctors, IEnumerable<BookedSlot> bookings, IDoctorDutySource? duty, CancellationToken ct)
     {
         var calendar = HospitalCalendar.India;
         var days = bookings.Select(b => calendar.DateOf(b.StartsAt)).ToList();
@@ -159,7 +163,29 @@ internal static class StrandedLookup
         var exceptions = await db.Set<ScheduleException>().AsNoTracking()
             .Where(e => doctors.Contains(e.PractitionerId) && e.FromDate <= last && e.ToDate >= first)
             .ToListAsync(ct);
-        return new Timetable(sessions, exceptions);
+        return new Timetable(sessions, exceptions, duty is null ? null : await duty.DutyAsync(doctors, first, last, ct));
+    }
+
+    /// <summary>
+    /// The doctor's open bookings still to come at <paramref name="now"/>, on the local days <paramref name="from"/> to
+    /// <paramref name="to"/>, that their duty from HR (ROS-07) leaves without them: in their approved leave, or outside OPD duty
+    /// on a day a published roster has them in it. Oldest first, every one.
+    /// </summary>
+    public static async Task<IReadOnlyList<StrandedRow>> OffDutyAsync(
+        HospitalDbContext db, IDoctorDutySource duty, Guid practitionerId, DateOnly from, DateOnly to, DateTimeOffset now, CancellationToken ct)
+    {
+        var calendar = HospitalCalendar.India;
+        var start = calendar.StartOfDay(from);
+        var end = calendar.StartOfDay(to.AddDays(1));
+        var bookings = await OpenBookingsAsync(db, a => a.PractitionerId == practitionerId && a.StartsAt >= start && a.StartsAt < end && a.StartsAt > now, ct);
+        if (bookings.Count == 0)
+        {
+            return [];
+        }
+
+        var duties = await duty.DutyAsync([practitionerId], from, to, ct);
+        var doctor = duties.GetValueOrDefault(practitionerId);
+        return [.. bookings.Where(b => StrandedBookings.OffDuty(b.Slot, doctor, calendar))];
     }
 
     /// <summary>The open bookings <paramref name="filter"/> picks, at every branch, with their patients, oldest first, every one.</summary>

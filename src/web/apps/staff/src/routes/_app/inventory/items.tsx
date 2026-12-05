@@ -316,6 +316,10 @@ const itemSchema = z
       .string()
       .trim()
       .refine((v) => !v || /^[0-9]{4}([0-9]{2}){0,2}$/.test(v), 'HSN code has 4, 6 or 8 digits.'),
+    uqc: z
+      .string()
+      .trim()
+      .refine((v) => !v || /^[A-Za-z]{3}$/.test(v), 'A GST unit quantity code has 3 letters, e.g. NOS, TBS, MLT.'),
     gstRate: z.string().refine((v) => isStandardGstRate(Number(v)), 'Use a notified GST rate.'),
     schedule: z.enum(DRUG_SCHEDULES),
     isControlled: z.boolean(),
@@ -418,6 +422,7 @@ function toForm(item: ItemDetail | null): ItemValues {
     purchaseUnit: item?.purchaseUnit ?? 'NOS',
     purchaseUnitFactor: item?.purchaseUnitFactor ?? 1,
     hsnCode: item?.hsnCode ?? '',
+    uqc: item?.uqc ?? '',
     gstRate: String(item?.gstRate ?? 5),
     schedule: item?.schedule ?? 'None',
     isControlled: item?.isControlled ?? false,
@@ -544,6 +549,7 @@ function ItemEditor({
         purchaseUnit: values.purchaseUnit.toUpperCase(),
         purchaseUnitFactor: values.purchaseUnitFactor,
         hsnCode: values.hsnCode || null,
+        uqc: values.uqc ? values.uqc.toUpperCase() : null,
         gstRate: Number(values.gstRate),
         schedule: values.schedule,
         isControlled: values.isControlled,
@@ -726,6 +732,14 @@ function ItemEditor({
                 disabled={readOnly}
                 maxLength={8}
                 hint="4, 6 or 8 digits, e.g. 300490 for medicines"
+              />
+              <TextField
+                control={form.control}
+                name="uqc"
+                label="GST unit (UQC)"
+                disabled={readOnly}
+                maxLength={3}
+                hint="Leave empty for the code the issue unit stands for (TAB is TBS, ML is MLT, others NOS)"
               />
               <SelectField
                 control={form.control}

@@ -19,6 +19,8 @@ that only this layer may read (see *Patient journeys*). Its screens are the fron
 |---|---|---|
 | `analytics.mis.read` | MisAnalyst, HospitalAdmin, Accountant | Operational reports (OP, IP, diagnostics, quality, people), stock reports, KPIs |
 | `analytics.finance.read` | Accountant, HospitalAdmin | Revenue, collections, dues, discounts, refunds, doctor fees, pharmacy margin, stock value; revenue and collections KPIs |
+| `analytics.pharmacy.read` | Pharmacist, FrontOffice, HospitalAdmin | The pharmacy and front office's purchase, sales, margin and tax reports, and the MIS, indent and stock reports ([pharmacy-reports.md](pharmacy-reports.md)) |
+| `analytics.pharmacy.patients.read` | Pharmacist, FrontOffice, HospitalAdmin | The two pharmacy reports that list patients: the Schedule H register and patient-wise sales |
 | `analytics.clinical.read` | HospitalAdmin, QualityManager, MrdOfficer | Operational/clinical reports **and the only way to open reports that list patients** |
 | `analytics.dashboards.manage` | HospitalAdmin, MisAnalyst | Create, change, copy and delete dashboards |
 | `analytics.schedules.manage` | HospitalAdmin, MisAnalyst | Scheduled report e-mails and their delivery files, and BI extracts |
@@ -31,15 +33,19 @@ Every read endpoint needs *any* of the three read permissions; each report then 
 | Operations | OP, IP, diagnostics TAT, OT, dialysis, blood bank, quality, feedback | `mis.read`, `clinical.read` |
 | Finance | revenue, collections, dues, discounts, refunds, doctor fees, pharmacy sales & margin; GST, TDS, payroll cost, insurance claims | `finance.read` |
 | Stock | near-expiry, dead stock, purchase vs consumption | `mis.read`, `finance.read` |
+| Pharmacy MIS and stock (categories Mis and Stock) | the 13 stock reports, and the MIS reports other than the audit report: sales and purchase by product, top N, sold vs stock, HSN, manufacturer, free quantity | `pharmacy.read`, `mis.read`, `finance.read` |
+| Pharmacy operations (categories Indent and Mis) | indent, transfer summary, requisition and dispatch status, and the pharmacy audit report (who did what, no patient) | `pharmacy.read`, `mis.read` |
+| Pharmacy | purchase, sales, margin and tax reports; pharmacy sales & margin | `pharmacy.read`, `finance.read` |
+| Pharmacy (patient-level) | Schedule H register, sales and returns by patient | `pharmacy.patients.read` |
 | MIS | HR head count, attendance | `mis.read` |
 | Clinical (patient-level) | adverse discharges register, critical values register, OT register | `clinical.read` |
 
-Patient-level reports additionally always need `analytics.clinical.read`, can never be scheduled or put on a dashboard,
+Patient-level reports additionally always need `analytics.clinical.read` (the two pharmacy ones, `analytics.pharmacy.patients.read`), can never be scheduled or put on a dashboard,
 and every page view and export is audited per patient (see *Audit*).
 
 ## How reports run
 
-* **Catalogue** (`Reports/ReportCatalog.cs`): 45 report definitions, each a `ReportDescriptor` (id, title, category,
+* **Catalogue** (`Reports/ReportCatalog.cs`): 96 report definitions, each a `ReportDescriptor` (id, title, category,
   description, **definition/formula text**, audience, parameters, columns, default chart, default sort, patient-level
   flag, max days) plus a query. The catalogue is pure data; the unit tests check ids, columns, charts and permissions.
 * **Inputs** (`ReportParameterBinder`, unit-tested): only declared parameters are read; values are trimmed and capped at
@@ -210,7 +216,7 @@ bills are excluded and returns reduce revenue.*
 ### Pharmacy and stores
 | Id | Title | Inputs | Definition |
 |---|---|---|---|
-| `pharmacy-sales-margin` | Pharmacy sales and margin | Period, Facility, Show by (day/medicine/store), Store | Invoices less returns (cancelled excluded). Sales excl. GST = taxable value kept; cost = quantity kept × batch purchase rate; **gross margin = sales excl. GST − cost; margin % = margin ÷ sales excl. GST**. Drill: store → medicines |
+| `pharmacy-sales-margin` | Pharmacy sales and margin (the hospital's "Sales Margin Day wise"; category Margin) | Period, Facility, Show by (day/medicine/store), Store | Invoices less returns (cancelled excluded). Sales excl. GST = taxable value kept; cost = quantity kept × the unit cost fixed on the invoice line when it was sold (the batch's purchase rate for lines sold before it was kept); **gross margin = sales excl. GST − cost; margin % = margin ÷ sales excl. GST**. Drill: store → medicines |
 | `near-expiry-stock` | Near-expiry and expired stock | Facility, Store, Expiring within (days, default 90) | Batches with stock whose expiry is within N days of today (expired included); value at cost and at MRP |
 | `dead-stock` | Dead and non-moving stock | Facility, Store, No movement for (days, default 90) | Items with stock and no issue, sale, dispense or consumption from that store in N days; value at cost; last issued |
 | `purchase-vs-consumption` | Purchase vs consumption | Period, Facility, Show by (category/item), Store | Purchased = GRNs; consumed = issues, sales, dispenses, consumption less returns (transfers excluded), at ledger cost; consumed ÷ purchased |

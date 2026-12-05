@@ -250,6 +250,36 @@ public sealed class BackupRetentionTests : IDisposable
         (await BackupRetention.DaysAsync(settings, options, ct)).ShouldBe(37);
     }
 
+    /// <summary>
+    /// A second copy in a folder the OneDrive client syncs (SRS BKS-07): the folder's own retention, and the days OneDrive
+    /// keeps each file removed from it in its recycle bins, which the privacy notice counts however short the server's own.
+    /// </summary>
+    [Fact]
+    public async Task How_long_backups_are_kept_counts_a_synced_folders_retention_and_onedrives_recycle_bins()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = Substitute.For<ISettingsService>();
+        var options = new PlatformOptions();
+        options.Backup.SecondaryKind = BackupSecondaryKind.SyncedFolder;
+        options.Backup.SecondaryDirectory = @"D:\OneDrive - Nana Hospitals\HC360-Backups";
+        (await BackupRetention.DaysAsync(settings, options, ct)).ShouldBe(342, "the server's year of monthly backups is longer than the folder's 63 days and 93 in the recycle bins");
+
+        options.Backup.Retention = new BackupRetentionOptions { Daily = 14, Weekly = 0, Monthly = 0 };
+        options.Backup.SyncedFolder.Retention.LongestDays.ShouldBe(63, "7 days, 4 weeks and 3 months by default");
+        (await BackupRetention.DaysAsync(settings, options, ct)).ShouldBe(156, "the folder's 63 days, and 93 in OneDrive's recycle bins");
+
+        options.Backup.SyncedFolder.CloudRecycleDays = 0;
+        (await BackupRetention.DaysAsync(settings, options, ct)).ShouldBe(63);
+
+        // Nothing is counted for a synced folder that is not set, nor for a disk, which keeps what the server keeps.
+        options.Backup.SyncedFolder.CloudRecycleDays = 93;
+        options.Backup.SecondaryDirectory = null;
+        (await BackupRetention.DaysAsync(settings, options, ct)).ShouldBe(14);
+        options.Backup.SecondaryKind = BackupSecondaryKind.Disk;
+        options.Backup.SecondaryDirectory = @"E:\HC360-Backups";
+        (await BackupRetention.DaysAsync(settings, options, ct)).ShouldBe(14);
+    }
+
     private string InRoot(BackupFile backup) => Path.Combine(_root, Path.GetFileName(backup.Path));
 
     private static List<BackupFile> Nightly(DateTimeOffset first, DateTimeOffset last)

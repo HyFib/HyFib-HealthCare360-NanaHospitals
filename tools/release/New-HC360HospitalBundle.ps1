@@ -248,7 +248,8 @@ function New-StartHereText([string] $BundleName, [string] $Version, [string] $Ru
     if ($Signed) {
         foreach ($line in @(
                 '   for the hospital''s live server, with its settings for 40 staff at once and the second copy of the backups',
-                '   in E:\HC360-Backups.')) { $lines.Add($line) }
+                '   in the folder OneDrive syncs, D:\OneDrive - Nana Hospitals\HC360-Backups: set up OneDrive first, as the',
+                '   go-live checklist''s step C4 says.')) { $lines.Add($line) }
     }
     else { $lines.Add('   for a test server, which is all this build installs.') }
     foreach ($line in @(
@@ -264,7 +265,7 @@ function New-StartHereText([string] $BundleName, [string] $Version, [string] $Ru
             "     cd .\$server\deploy",
             '     Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned',
             '     .\Invoke-HC360Deployment.ps1 -Plan')) { $lines.Add($line) }
-    if ($Signed) { $lines.Add("     .\Invoke-HC360Deployment.ps1 -ConcurrentUsers 40 -SecondaryBackupDir 'E:\HC360-Backups'") }
+    if ($Signed) { $lines.Add("     .\Invoke-HC360Deployment.ps1 -ConcurrentUsers 40 -SyncedBackupDir 'D:\OneDrive - Nana Hospitals\HC360-Backups'") }
     else { $lines.Add('     .\Invoke-HC360Deployment.ps1 -Mode TestServer') }
     foreach ($line in @(
             '   The guided installer checks SHA256SUMS.txt and prerequisites\SHA256SUMS.txt (compare their values with the',

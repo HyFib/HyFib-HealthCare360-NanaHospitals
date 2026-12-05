@@ -73,6 +73,13 @@ export interface SecretField {
   hint?: string;
 }
 
+/** A warning the form shows below a field while it has one of some values, such as a provider's risks once chosen. */
+export interface SettingsNotice {
+  when: FieldCondition;
+  title: string;
+  text: string;
+}
+
 export interface SettingsSpec {
   id: string;
   title: string;
@@ -81,6 +88,7 @@ export interface SettingsSpec {
   prefix: string;
   fields: readonly SettingField[];
   secrets: readonly SecretField[];
+  notices?: readonly SettingsNotice[];
   /** Stored for all facilities only (read without a facility on the server). */
   globalOnly?: boolean;
   /** Background sending (reminders, reports, the Tally day book) uses the settings for all facilities. */
@@ -458,6 +466,11 @@ function anyConditionMet(condition: FieldCondition | readonly FieldCondition[], 
 
 export function isFieldVisible(field: SettingField, values: FormValues): boolean {
   return !field.when || conditionMet(field.when, values);
+}
+
+/** The notices that apply to the values on screen. */
+export function visibleNotices(spec: SettingsSpec, values: FormValues): SettingsNotice[] {
+  return (spec.notices ?? []).filter((notice) => conditionMet(notice.when, values));
 }
 
 function isBlank(value: FormValue | undefined): boolean {
@@ -926,13 +939,106 @@ const WA = 'integrations.whatsapp';
 const WA_SECRET = 'integrations.whatsapp.secret';
 const waBy = (...providers: string[]) => when(WA, 'provider', ...providers);
 
+/** WhatsAppWebSelectors on the server: the names an override may use (camelCase, as settings are read). */
+export const WHATSAPP_WEB_SELECTOR_NAMES = [
+  'version',
+  'chatList',
+  'qrCode',
+  'qrReload',
+  'offline',
+  'composeBox',
+  'sendButton',
+  'popup',
+  'invalidNumberText',
+  'popupButton',
+  'attachButton',
+  'documentInput',
+  'captionBox',
+  'mediaSendButton',
+  'outgoingMessage',
+  'incomingMessage',
+  'messageText',
+  'tickPending',
+  'tickSent',
+  'tickDelivered',
+  'tickRead',
+  'unreadChat',
+  'chatTitle',
+  'chatPreview',
+  'messageIdAttribute',
+  'senderPattern',
+  'menuButton',
+  'logOutText',
+] as const;
+
+/** WhatsAppWebTimings on the server, in seconds. */
+export const WHATSAPP_WEB_TIMING_NAMES = [
+  'startSeconds',
+  'chatOpenSeconds',
+  'sendConfirmSeconds',
+  'attachSeconds',
+] as const;
+
+/**
+ * WhatsApp Web selectors that override the shipped ones: known names only (the server ignores a misspelt one, so the
+ * shipped selector would stay in use unnoticed), text values, and a version of their own, so the WhatsApp Web page shows
+ * which selectors are in use.
+ */
+export function whatsAppWebSelectorsProblem(value: unknown): string | null {
+  if (!isPlainObject(value) || Object.keys(value).length === 0) {
+    return null;
+  }
+  for (const [name, selector] of Object.entries(value)) {
+    if (!(WHATSAPP_WEB_SELECTOR_NAMES as readonly string[]).includes(name)) {
+      return `“${name}” is not a WhatsApp Web selector. Use the names listed in the WhatsApp Web guide.`;
+    }
+    if (typeof selector !== 'string' || !selector.trim() || selector.length > 1000) {
+      return `Give “${name}” as text in quotes, at most 1000 characters.`;
+    }
+  }
+  return typeof value.version === 'string' && value.version.trim()
+    ? value.version.trim().length > 32
+      ? 'Keep the version to 32 characters.'
+      : null
+    : 'Give your selectors a "version" of your own, such as "2027.01-local", so the WhatsApp Web page shows which are in use.';
+}
+
+/** WhatsApp Web timings: known names only, whole seconds. */
+export function whatsAppWebTimingsProblem(value: unknown): string | null {
+  if (!isPlainObject(value)) {
+    return null;
+  }
+  for (const [name, seconds] of Object.entries(value)) {
+    if (!(WHATSAPP_WEB_TIMING_NAMES as readonly string[]).includes(name)) {
+      return `“${name}” is not a WhatsApp Web timing. Use ${WHATSAPP_WEB_TIMING_NAMES.join(', ')}.`;
+    }
+    if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 1 || seconds > 600) {
+      return `Give “${name}” as whole seconds, from 1 to 600.`;
+    }
+  }
+  return null;
+}
+
 const whatsAppSpec: SettingsSpec = {
   id: 'whatsapp',
   title: 'WhatsApp',
   intro:
-    'Template messages and documents (reports, bills) through the Meta WhatsApp Cloud API. Patients’ replies appear in the WhatsApp inbox.',
+    'Template messages and documents (reports, bills) through the Meta WhatsApp Cloud API, the supported way, or through the hospital’s own WhatsApp Business app linked as WhatsApp Web, which breaches WhatsApp’s terms. Patients’ replies appear in the WhatsApp inbox.',
   prefix: WA,
   backgroundUsesGlobal: true,
+  notices: [
+    {
+      when: waBy('whatsapp-web'),
+      title: 'WhatsApp Web is not an API, and using it breaches WhatsApp’s terms of service',
+      text:
+        'HC360 would drive the hospital’s own WhatsApp Business app, linked as a device, the way a person at a browser ' +
+        'would. WhatsApp can restrict or ban the hospital’s number for it at any time, without warning, and messages may ' +
+        'stop or go twice when WhatsApp changes its page. The Meta WhatsApp Cloud API remains the supported way. HC360 ' +
+        'sends slowly, within the daily caps below, and honours STOP, which lowers the risk but does not remove it. ' +
+        'Nothing is sent until an administrator acknowledges these risks and links the device under Integrations › ' +
+        'WhatsApp Web. Choose it in the settings for all facilities: the session runs only when they choose it.',
+    },
+  ],
   fields: [
     { key: WA, path: 'enabled', label: 'Send WhatsApp messages', kind: 'switch' },
     {
@@ -942,6 +1048,7 @@ const whatsAppSpec: SettingsSpec = {
       kind: 'select',
       options: [
         { value: 'meta', label: 'Meta WhatsApp Cloud API' },
+        { value: 'whatsapp-web', label: 'WhatsApp Web (unofficial: the number can be banned)' },
         { value: 'simulator', label: 'Simulator (training: nothing is sent)' },
       ],
       requiredWhen: switchedOn(WA),
@@ -981,6 +1088,8 @@ const whatsAppSpec: SettingsSpec = {
       label: 'Template languages (HC360 = WhatsApp)',
       kind: 'map',
       hint: 'For example en = en_US and hi = hi.',
+      // WhatsApp Web has no templates: it sends the text HC360 rendered from its own.
+      when: waBy('', 'meta', 'simulator'),
     },
     {
       key: WA,
@@ -996,6 +1105,7 @@ const whatsAppSpec: SettingsSpec = {
       hint:
         'How the templates are registered in WhatsApp Manager, all alike: as the one variable {{1}}, or as the HC360 ' +
         'template’s text with its placeholders numbered or renamed. By name is best for new templates.',
+      when: waBy('', 'meta', 'simulator'),
     },
     {
       key: WA,
@@ -1024,6 +1134,104 @@ const whatsAppSpec: SettingsSpec = {
       kind: 'text',
       placeholder: 'en_US',
       pattern: { regex: /^[a-z]{2,3}(_[A-Z]{2})?$/, message: 'Use a code such as en or en_US.' },
+    },
+    {
+      key: WA,
+      path: 'web.minimumSecondsBetweenSends',
+      label: 'Seconds between messages, at least',
+      kind: 'number',
+      defaultNumber: 30,
+      min: 10,
+      max: 3600,
+      when: waBy('whatsapp-web'),
+      group: 'WhatsApp Web: pace and limits',
+      hint: 'Messages go one at a time, never closer than this.',
+    },
+    {
+      key: WA,
+      path: 'web.jitterSeconds',
+      label: 'Up to this many seconds more, at random',
+      kind: 'number',
+      defaultNumber: 30,
+      min: 0,
+      max: 3600,
+      when: waBy('whatsapp-web'),
+      hint: 'So the messages do not go like clockwork.',
+    },
+    {
+      key: WA,
+      path: 'web.dailyCap',
+      label: 'Most messages a day',
+      kind: 'number',
+      defaultNumber: 200,
+      min: 1,
+      max: 1000,
+      when: waBy('whatsapp-web'),
+      hint: 'In the hospital’s day. The rest wait for the next day.',
+    },
+    {
+      key: WA,
+      path: 'web.perRecipientDailyCap',
+      label: 'Most messages to one number a day',
+      kind: 'number',
+      defaultNumber: 5,
+      min: 1,
+      max: 50,
+      when: waBy('whatsapp-web'),
+    },
+    {
+      key: WA,
+      path: 'web.alertAfterMinutes',
+      label: 'Warn after this many minutes unlinked or disconnected',
+      kind: 'number',
+      defaultNumber: 30,
+      min: 5,
+      max: 1440,
+      when: waBy('whatsapp-web'),
+      hint: 'System health warns when the QR code waits to be scanned, or the phone stays offline, this long.',
+    },
+    {
+      key: WA,
+      path: 'web.scanForOptOuts',
+      label: 'Look at unread chats for STOP and START',
+      kind: 'switch',
+      defaultValue: true,
+      when: waBy('whatsapp-web'),
+      hint:
+        'While idle, HC360 opens only unread chats whose last message is STOP or START, records the number and the ' +
+        'keyword, and reads nothing else. Opening a chat marks it read on the phone too.',
+    },
+    {
+      key: WA,
+      path: 'web.userAgent',
+      label: 'Browser identity',
+      kind: 'text',
+      maxLength: 400,
+      when: waBy('whatsapp-web'),
+      group: 'WhatsApp Web: page (change only when the guide says so)',
+      hint: 'Empty: the browser’s own.',
+    },
+    {
+      key: WA,
+      path: 'web.selectors',
+      label: 'Selectors that replace the shipped ones',
+      kind: 'json',
+      shape: 'object',
+      check: whatsAppWebSelectorsProblem,
+      when: waBy('whatsapp-web'),
+      hint:
+        'Where things are on WhatsApp Web’s page, which WhatsApp changes without notice. Empty: the selectors HC360 ' +
+        'ships. Give only those that change, with a "version" of your own.',
+    },
+    {
+      key: WA,
+      path: 'web.timings',
+      label: 'Page timings (seconds)',
+      kind: 'json',
+      shape: 'object',
+      check: whatsAppWebTimingsProblem,
+      when: waBy('whatsapp-web'),
+      hint: 'Empty: the shipped timings, for example { "chatOpenSeconds": 15 }.',
     },
   ],
   secrets: [

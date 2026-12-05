@@ -117,6 +117,10 @@ export interface ItemDetail {
   purchaseUnit: string;
   purchaseUnitFactor: number;
   hsnCode: string | null;
+  /** The GST unit quantity code set on the item; null when the issue unit decides it. */
+  uqc?: string | null;
+  /** The code the tax reports use for the item. */
+  effectiveUqc?: string;
   gstRate: number;
   schedule: DrugSchedule;
   isControlled: boolean;

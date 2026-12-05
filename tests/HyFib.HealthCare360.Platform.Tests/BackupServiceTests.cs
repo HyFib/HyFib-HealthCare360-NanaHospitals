@@ -135,6 +135,56 @@ public sealed class BackupServiceTests : IDisposable
         File.ReadAllText(Path.Combine(_options.Backup.SecondaryDirectory!, BackupDisk.MarkerFileName)).ShouldContain(first.SecondaryDisk);
     }
 
+    /// <summary>
+    /// A backup that waited for a quick one before it starts in the same second: it takes the next free second, so neither
+    /// run fails, and each archive keeps its own name and its own list of documents, here and in the second copy.
+    /// </summary>
+    [Fact]
+    public async Task A_backup_started_in_the_same_second_as_the_one_before_takes_the_next_free_name()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var now = DateTimeOffset.UtcNow;
+        var at = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second, TimeSpan.Zero);
+
+        var first = await Service().CreateAsync(BackupKind.Manual, at, includeDocuments: true, [], ct);
+        var second = await Service().CreateAsync(BackupKind.Manual, at.AddMilliseconds(500), includeDocuments: true, [], ct);
+
+        first.FileName.ShouldBe(string.Create(CultureInfo.InvariantCulture, $"hc360-{at:yyyyMMdd-HHmmss}-manual.hc360bak"));
+        second.FileName.ShouldBe(string.Create(CultureInfo.InvariantCulture, $"hc360-{at.AddSeconds(1):yyyyMMdd-HHmmss}-manual.hc360bak"));
+        foreach (var backup in new[] { first, second })
+        {
+            File.Exists(Path.Combine(_directories.Backups, backup.FileName)).ShouldBeTrue();
+            File.Exists(Path.Combine(_directories.Backups, Path.ChangeExtension(backup.FileName, BackupStore.ReferencesExtension))).ShouldBeTrue();
+            backup.SecondaryCopied.ShouldBeTrue();
+        }
+
+        Directory.EnumerateFiles(_directories.Backups, "*.partial").ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// A backup refused the folder, because another holds it, never had a name, so it removes nothing: the unfinished
+    /// archive of the one holding the folder, started in the same second, is finished and kept.
+    /// </summary>
+    [Fact]
+    public async Task A_backup_refused_the_folder_leaves_the_unfinished_archive_of_the_one_holding_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var at = DateTimeOffset.UtcNow;
+        Task<BackupResult>? refused = null;
+
+        var first = await Service(step =>
+        {
+            if (step == "archive written")
+            {
+                refused = Service().CreateAsync(BackupKind.Manual, at, includeDocuments: true, [], ct);
+            }
+        }).CreateAsync(BackupKind.Manual, at, includeDocuments: true, [], ct);
+
+        await Should.ThrowAsync<BackupStoreException>(refused.ShouldNotBeNull());
+        File.Exists(Path.Combine(_directories.Backups, first.FileName)).ShouldBeTrue();
+        Directory.EnumerateFiles(_directories.Backups, "*.partial").ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_copy_that_cannot_be_made_says_why_and_removes_nothing()
     {
@@ -362,7 +412,7 @@ public sealed class BackupServiceTests : IDisposable
         Directory.EnumerateFiles(_directories.Backups).Where(f => f.EndsWith(".hc360bak", StringComparison.Ordinal)
             || f.EndsWith(".partial", StringComparison.Ordinal) || f.EndsWith(".refs", StringComparison.Ordinal));
 
-    private BackupService Service() => new(
+    private BackupService Service(Action<string>? checkpoint = null) => new(
         Substitute.For<IDbContextFactory<HospitalDbContext>>(),
         Options.Create(_options),
         _directories,
@@ -373,7 +423,10 @@ public sealed class BackupServiceTests : IDisposable
         _postgres,
         Substitute.For<INotificationService>(),
         TimeProvider.System,
-        NullLogger<BackupService>.Instance);
+        NullLogger<BackupService>.Instance)
+    {
+        Checkpoint = checkpoint,
+    };
 
     private sealed class FakePostgres : IPostgresTools
     {

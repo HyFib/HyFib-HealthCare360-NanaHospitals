@@ -190,15 +190,16 @@ internal static class ChartEndpoints
     }
 
     /// <summary>The certificate under BSA 2023 s.63(4) for a copy, to print and sign.</summary>
-    private static async Task<IResult> Certificate(Guid id, RecordCopyService copies, CancellationToken ct)
+    private static async Task<IResult> Certificate(Guid id, [AsParameters] DocumentChoice choice, RecordCopyService copies, CancellationToken ct)
     {
-        var certificate = await copies.CertificateAsync(id, ct);
+        var certificate = await copies.CertificateAsync(id, choice, ct);
         return certificate.IsFailure ? certificate.Error!.ToProblem() : TypedResults.Ok(certificate.Value.ToDto());
     }
 
-    private static async Task<IResult> CertificatePdf(Guid id, RecordCopyService copies, IPdfRenderer renderer, CancellationToken ct)
+    private static async Task<IResult> CertificatePdf(
+        Guid id, [AsParameters] DocumentChoice choice, RecordCopyService copies, IPdfRenderer renderer, CancellationToken ct)
     {
-        var certificate = await copies.CertificateAsync(id, ct);
+        var certificate = await copies.CertificateAsync(id, choice, ct);
         return certificate.IsFailure ? certificate.Error!.ToProblem() : await certificate.Value.ToPdfAsync(renderer, ct);
     }
 

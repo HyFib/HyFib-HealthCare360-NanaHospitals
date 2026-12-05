@@ -22,6 +22,7 @@ using HyFib.HealthCare360.Integrations.Simulator;
 using HyFib.HealthCare360.Integrations.Sms;
 using HyFib.HealthCare360.Integrations.Tally;
 using HyFib.HealthCare360.Integrations.WhatsApp;
+using HyFib.HealthCare360.Integrations.WhatsApp.Web;
 
 namespace HyFib.HealthCare360.Integrations;
 
@@ -86,10 +87,30 @@ internal static class IntegrationsServiceCollectionExtensions
         services.AddScoped<IWhatsAppProvider>(sp => sp.GetRequiredService<MetaWhatsAppProvider>());
         services.AddScoped<IWhatsAppProvider, SimulatorWhatsAppProvider>();
         services.AddScoped<IWhatsAppSender, WhatsAppRouter>();
+        AddWhatsAppWeb(services);
 
         services.AddScoped<IEmailProvider, SmtpEmailProvider>();
         services.AddScoped<IEmailProvider, SimulatorEmailProvider>();
         services.AddScoped<IEmailSender, EmailRouter>();
+    }
+
+    /// <summary>
+    /// The WhatsApp Web provider (WAW-01): its session runs as a job, on the server that runs the background jobs; its
+    /// ledger and state live in the database, so every server can show them.
+    /// </summary>
+    private static void AddWhatsAppWeb(IServiceCollection services)
+    {
+        services.AddOptions<WhatsAppWebOptions>().BindConfiguration(WhatsAppWebOptions.SectionName);
+        services.AddSingleton<WhatsAppWebSession>();
+        services.AddSingleton<IWhatsAppWebSession>(sp => sp.GetRequiredService<WhatsAppWebSession>());
+        services.AddSingleton<IWhatsAppWebLedger, WhatsAppWebLedger>();
+        services.AddSingleton<WhatsAppWebStatusBoard>();
+        services.AddScoped<IWhatsAppWebAcknowledgements, WhatsAppWebAcknowledgements>();
+        services.AddScoped<WhatsAppWebCommands>();
+        services.AddScoped<WhatsAppWebSender>();
+        services.AddScoped<IWhatsAppProvider, WhatsAppWebProvider>();
+        services.AddScoped<IHealthWarningSource, WhatsAppWebHealthWarnings>();
+        services.AddHostedService<WhatsAppWebHost>();
     }
 
     private static void AddPayments(IServiceCollection services)

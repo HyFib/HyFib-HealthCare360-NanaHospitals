@@ -305,6 +305,14 @@ public sealed class Prescription : AuditableEntity, IFacilityScoped
                 .Select(i => ToLine(i) with { SafetyOverride = SafetyOverrideReason is null ? null : signature.OverriddenAlerts?.GetValueOrDefault(i.Id) })
                 .ToList(),
             now, SafetyOverrideReason, signature.UserId));
+
+        // An out-patient prescription the doctor signs for a visit is the consultation's outcome (SRS OPW-04); a refill the
+        // pharmacy issues on the visit is not.
+        if (VisitId is { } visitId && !IsInpatient && RefillOfPrescriptionId is null)
+        {
+            Raise(new VisitConsultationConcluded(visitId, PatientId, FacilityId, Id, NoMedicinesPrescribed: false, signature.UserId, now));
+        }
+
         return Result.Success();
     }
 

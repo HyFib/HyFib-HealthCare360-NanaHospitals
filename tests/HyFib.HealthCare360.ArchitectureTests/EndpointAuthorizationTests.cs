@@ -55,6 +55,11 @@ public sealed class EndpointAuthorizationTests
         "GET /api/v1/devices/desktop-update",
         "GET /api/v1/devices/desktop-update/package",
 
+        // The lab PC's backup witness (SRS BKS-04): an enrolled, unrevoked lab agent's device id and secret (hash compared in
+        // constant time); anyone else gets 401. It reports what its copy of the backups holds and is told only how many days
+        // its vault may keep a backup, the days the server keeps its own.
+        "POST /api/v1/devices/backup-witness",
+
         // Patient links from SMS/WhatsApp and printed QR codes: an unguessable token or code. Report checks name the patient
         // by initials only; the others return no patient data.
         "GET /api/v1/public/feedback/forms/{token}",
@@ -224,6 +229,10 @@ public sealed class EndpointAuthorizationTests
         // The letterhead and print templates of the caller's facility, for the staff app's own prints (staff only;
         // patients are refused). It holds nothing that is not printed on the documents the hospital hands out.
         "GET /api/v1/print/letterhead",
+
+        // The template variants and copies a member of staff may choose from when printing a type of document at their
+        // facility (TPL-04; staff only, patients are refused): names of templates and copy labels, nothing of a patient's.
+        "GET /api/v1/print/templates/{type}",
 
         // Live updates: every topic subscription is authorized separately (RealtimeTopicAuthorizer).
         "ANY /hubs/events",

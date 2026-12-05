@@ -216,8 +216,9 @@ public sealed class LabReportDocumentTests
         var files = Substitute.For<IFileStore>();
         files.ReadAsync(logo, Arg.Any<CancellationToken>())
             .Returns(Result<(StoredFile File, byte[] Content)>.Ok((new StoredFile { ContentType = "image/png" }, [1, 2, 3])));
+        // A lab report asks for the lab reports template, which is the reports one until lab reports have their own (TPL-07).
         var templates = Substitute.For<IPrintTemplates>();
-        templates.GetAsync(PrintTemplateCatalog.Report, facility, Arg.Any<CancellationToken>())
+        templates.GetAsync(PrintTemplateCatalog.LabReport, facility, Arg.Any<CancellationToken>())
             .Returns(PrintTemplate.Default with { ShowLogo = false, ClosingNote = "Read the results with the clinical findings." });
         var report = Report() with { Letterhead = Report().Letterhead with { LogoFileId = logo, FacilityId = facility } };
 
@@ -226,6 +227,27 @@ public sealed class LabReportDocumentTests
         html.ShouldContain("<div class=\"facility\">Nana Hospitals</div>");
         html.ShouldNotContain("<img class=\"logo\"");
         html.ShouldContain("<div class=\"closing-note\">Read the results with the clinical findings.</div>");
+    }
+
+    [Fact]
+    public async Task A_template_leaves_out_the_end_line_but_never_the_notices_the_signatories_or_the_qr_code()
+    {
+        // Even a template that asks for the notices to be left out (the rules refuse it) prints that the report is partial.
+        var facility = Guid.NewGuid();
+        var templates = Substitute.For<IPrintTemplates>();
+        templates.GetAsync(PrintTemplateCatalog.LabReport, facility, Arg.Any<CancellationToken>())
+            .Returns(PrintTemplate.Default with { HiddenSections = [PrintTemplateCatalog.SectionReportNotes, PrintTemplateCatalog.SectionEndLine] });
+        var report = Report() with { IsPartial = true, Letterhead = Report().Letterhead with { FacilityId = facility } };
+
+        var full = (await LabReportDocument.BuildAsync(report, releasedOnly: true, Frame(), DocumentText.English, Ct)).ToHtml();
+        var html = (await LabReportDocument.BuildAsync(report, releasedOnly: true, new ReportDocumentFrame(Assets(Substitute.For<IFileStore>(), templates)), DocumentText.English, Ct)).ToHtml();
+
+        full.ShouldContain("Partial report");
+        full.ShouldContain("— End of report —");
+        html.ShouldContain("Partial report");
+        html.ShouldNotContain("— End of report —");
+        html.ShouldContain("Dr Meera Shah");
+        html.ShouldContain("https://portal.nana.in/portal/verify/lab/K7Q2M9X4");
     }
 
     [Fact]

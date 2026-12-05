@@ -472,7 +472,12 @@ export function DischargeSummaryEditor({
         {!current && <Caption1 className={styles.muted}>Not saved yet</Caption1>}
         {isDirty && <Caption1 className={styles.muted}>Unsaved changes (kept on this computer)</Caption1>}
         {current && (
-          <DocumentButtons path={dischargeSummaryDocument(current.id)} printLabel="Print (A4)" disabled={isDirty} />
+          <DocumentButtons
+            path={dischargeSummaryDocument(current.id)}
+            documentType="clinical.discharge-summary"
+            printLabel="Print (A4)"
+            disabled={isDirty}
+          />
         )}
         {current && signedOrAmended && !amending && (
           <>

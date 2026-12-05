@@ -35,17 +35,19 @@ public static class DocumentParts
         """;
 
     /// <summary>
-    /// The letterhead: logo, name, address, "Phone · e-mail", accreditation and the facility's own letterhead line.
-    /// <paramref name="aside"/> goes on the right (a doctor's block, say). On pre-printed stationery only the aside is
-    /// printed: the paper has the rest. Its few words are in <paramref name="text"/>'s language (English by default).
+    /// The letterhead: logo, name, address, "Phone · e-mail", accreditation and the facility's own letterhead line, then
+    /// the template's header lines. <paramref name="aside"/> goes on the right (a doctor's block, say). On pre-printed
+    /// stationery, or with no letterhead, only the aside and the header lines are printed: the paper has the rest. Its few
+    /// words are in <paramref name="text"/>'s language (English by default).
     /// </summary>
     public static Html Letterhead(DocumentLetterhead letterhead, Html aside = default, DocumentText? text = null)
     {
         ArgumentNullException.ThrowIfNull(letterhead);
         text ??= DocumentText.English;
+        var lines = HeaderLines(letterhead.Template);
         if (!letterhead.Template.PrintsLetterhead)
         {
-            return aside.IsEmpty ? Html.Empty : Html.Of($"<header class=\"lh preprinted\"><div class=\"aside\">{aside}</div></header>");
+            return aside.IsEmpty ? lines : Html.Of($"<header class=\"lh preprinted\"><div class=\"aside\">{aside}</div></header>{lines}");
         }
 
         var contact = string.Join(" · ", new[] { letterhead.Phone is { } phone ? text.Format("doc.phone", ("phone", phone)) : null, letterhead.Email }.Where(c => c is not null));
@@ -61,8 +63,18 @@ public static class DocumentParts
               </div>
               {(aside.IsEmpty ? Html.Empty : Html.Of($"<div class=\"aside\">{aside}</div>"))}
             </header>
+            {lines}
             """);
     }
+
+    /// <summary>
+    /// The template's header lines (TPL-02), centred under the letterhead: plain text, one line each. Documents with a
+    /// letterhead of their own put them under it too.
+    /// </summary>
+    public static Html HeaderLines(PrintTemplate? template) =>
+        template?.HeaderLines is { Count: > 0 } lines
+            ? Html.Of($"<div class=\"tpl-lines\">{Html.Join(lines.Select(line => Html.Of($"<div>{line}</div>")))}</div>")
+            : Html.Empty;
 
     /// <summary>The document's title, centred under the letterhead.</summary>
     public static Html Title(string title) => Html.Of($"<h1 class=\"doc-title\">{title}</h1>");

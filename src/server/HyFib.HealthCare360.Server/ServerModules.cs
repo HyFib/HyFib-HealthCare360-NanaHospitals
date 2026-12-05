@@ -16,6 +16,7 @@ using HyFib.HealthCare360.Modules.Scheduling;
 using HyFib.HealthCare360.Modules.SpecialtyCare;
 using HyFib.HealthCare360.Modules.SupplyChain;
 using HyFib.HealthCare360.Modules.SupportServices;
+using HyFib.HealthCare360.Modules.Tasks;
 using HyFib.HealthCare360.Modules.VirtualCare;
 using HyFib.HealthCare360.Platform.Modules;
 
@@ -47,6 +48,7 @@ public static class ServerModules
         new AnalyticsModule(),
         new InteropModule(),
         new PrivacyModule(),
+        new TasksModule(),
         new IntegrationsModule(),
     ];
 }

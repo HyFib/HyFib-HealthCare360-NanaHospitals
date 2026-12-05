@@ -29,6 +29,9 @@ public sealed record PrimaryRecord(int Format, string SystemIdentifier, int Time
 /// HC360 does not start on it (<see cref="CheckAsync"/>), and one that runs stops within a minute of the record appearing
 /// (<see cref="PrimaryFenceWatch"/>), until it is set up again as the new primary's standby, which gives it the new
 /// timeline. Records of another cluster (another hospital's disk, new hardware restored from a dump) are no concern of it.
+/// In a second copy the OneDrive client syncs (SRS BKS-02) the record is at the top of the synced folder, which every
+/// machine signed in to that OneDrive receives, and the failover script moves it in whole from the staging folder; it
+/// changes only with a failover.
 /// </summary>
 public static class PrimaryFence
 {

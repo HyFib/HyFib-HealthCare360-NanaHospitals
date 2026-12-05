@@ -86,7 +86,22 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     /// <summary>Deeper than any OneDrive path (400 characters): a chain of folders longer than this goes round in a loop.</summary>
     private const int MaxDepth = 200;
 
+    /// <summary>The drive and folder <see cref="At"/> gave; null for the document copy's own.</summary>
+    private (string DriveId, string Folder)? _at;
+
     public bool Enabled => options.Value.DocumentCopy.Enabled;
+
+    /// <summary>The drive asked about: the document copy's (<see cref="DocumentCopyOptions.DriveId"/>), or the one <see cref="At"/> gave.</summary>
+    private string DriveId => _at?.DriveId ?? options.Value.DocumentCopy.DriveId!;
+
+    /// <summary>The folder paths are within: the document copy's (<see cref="DocumentCopyOptions.Folder"/>), or the one <see cref="At"/> gave.</summary>
+    private string Folder => _at?.Folder ?? options.Value.DocumentCopy.Folder;
+
+    /// <summary>
+    /// The same app registration's view of another folder, on <paramref name="driveId"/>: the backups' synced folder in
+    /// OneDrive, which the backups' cloud check asks about (<see cref="Jobs.BackupCloudCheck"/>).
+    /// </summary>
+    public OneDriveFolder At(string driveId, string folder) => new(options, tokens, httpClients) { _at = (driveId, folder) };
 
     /// <summary>Puts <paramref name="content"/> at <paramref name="path"/>, replacing a file there; what Graph then holds.</summary>
     public async Task<OneDriveFile> PutAsync(string path, ReadOnlyMemory<byte> content, CancellationToken ct)
@@ -225,7 +240,7 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
             : new Dictionary<string, OneDriveFolderEntry>(from.Folders, StringComparer.Ordinal);
         var files = new Dictionary<string, DeltaFile>(StringComparer.Ordinal);
         var unreadable = 0;
-        var next = from?.Link ?? $"{Graph(copy)}/drives/{Uri.EscapeDataString(copy.DriveId!)}/root/delta?$select={DeltaSelect}";
+        var next = from?.Link ?? $"{Graph(copy)}/drives/{Uri.EscapeDataString(DriveId)}/root/delta?$select={DeltaSelect}";
         while (true)
         {
             var url = next;
@@ -264,7 +279,7 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
                 throw new OneDriveException(OneDriveFailure.Other, $"Microsoft Graph gave a link for the next look outside {new Uri(Graph(copy)).Host}: it is not kept.");
             }
 
-            var inFolder = copy.Folder.Trim('/').Split('/');
+            var inFolder = Folder.Trim('/').Split('/');
             var placed = new List<OneDriveFile>();
             // Read from a link, a file in a folder not known may be one moved in, or a folder kept wrongly: counted, so the
             // caller looks at the drive whole. Read whole, the drive gave every folder it lets HC360 see: a file whose folder
@@ -367,7 +382,7 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     {
         var copy = options.Value.DocumentCopy;
         using var response = await SendAsync(
-            () => new HttpRequestMessage(HttpMethod.Get, $"{Graph(copy)}/drives/{Uri.EscapeDataString(copy.DriveId!)}/root?$select=id"), ct);
+            () => new HttpRequestMessage(HttpMethod.Get, $"{Graph(copy)}/drives/{Uri.EscapeDataString(DriveId)}/root?$select=id"), ct);
         await ThrowUnlessOkAsync(response, "the drive's root", ct);
         return Text((await ReadJsonAsync(response, ct))["id"]) is { Length: > 0 } id
             ? id
@@ -384,8 +399,8 @@ internal sealed class OneDriveFolder(IOptions<PlatformOptions> options, GraphTok
     private string ItemUrl(string path, string rest)
     {
         var copy = options.Value.DocumentCopy;
-        var names = copy.Folder.Trim('/').Split('/').Concat(path.Split('/', StringSplitOptions.RemoveEmptyEntries));
-        return $"{Graph(copy)}/drives/{Uri.EscapeDataString(copy.DriveId!)}/root:/{string.Join('/', names.Select(Uri.EscapeDataString))}{rest}";
+        var names = Folder.Trim('/').Split('/').Concat(path.Split('/', StringSplitOptions.RemoveEmptyEntries));
+        return $"{Graph(copy)}/drives/{Uri.EscapeDataString(DriveId)}/root:/{string.Join('/', names.Select(Uri.EscapeDataString))}{rest}";
     }
 
     /// <summary>

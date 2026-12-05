@@ -43,7 +43,8 @@ internal static class AdrEndpoints
         return opened.IsFailure ? opened.Error!.ToProblem() : TypedResults.Ok(await adr.DtoAsync(report, ct));
     }
 
-    private static async Task<IResult> Document(Guid id, AdrService adr, AdrAccess access, DocumentAssets assets, CancellationToken ct)
+    private static async Task<IResult> Document(
+        Guid id, [AsParameters] DocumentChoice choice, AdrService adr, AdrAccess access, DocumentAssets assets, DocumentPrinter printer, CancellationToken ct)
     {
         if (await adr.FindAsync(id, ct) is not { } report)
         {
@@ -53,7 +54,10 @@ internal static class AdrEndpoints
         var opened = await access.OpenAsync(report, $"Printed ADR report {report.Number}", ct);
         return opened.IsFailure
             ? opened.Error!.ToProblem()
-            : TypedResults.Ok(AdrDocument.Build(await adr.DtoAsync(report, ct), await assets.LetterheadAsync(report.FacilityId, ct)).ToDto());
+            : (await printer.PrintOrProblemAsync(PrintTemplateCatalog.AdrReport, report.FacilityId, choice,
+                async token => AdrDocument.Build(
+                    await adr.DtoAsync(report, token), await assets.LetterheadAsync(report.FacilityId, PrintTemplateCatalog.AdrReport, token)), ct))
+                .ToDocumentResult();
     }
 
     private static async Task<IResult> Medicines(Guid patientId, AdrService adr, PatientAccessGuard guard, CancellationToken ct)

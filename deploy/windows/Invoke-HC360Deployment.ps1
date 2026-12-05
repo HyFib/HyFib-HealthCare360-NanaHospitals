@@ -25,7 +25,9 @@
       guard          Stops while anything of an earlier installation is here: the HC360 service, its data folder, an
                      hc360 database, or, for a live server, the machine variable that switches demonstration data on. It
                      removes nothing: a test server is removed as LOAD-TESTS.md, "Removing the test server", says (E6).
-      install        Runs Install-HC360Server.ps1 -CreateDatabase, and records the hospital CA fingerprint (F1).
+      install        Runs Install-HC360Server.ps1 -CreateDatabase, with the second copy of the backups in the hospital's
+                     OneDrive folder (or -SecondaryBackupDir's USB disk or NAS share), and records the hospital CA
+                     fingerprint (F1).
       verify         Checks that HC360 answers /health/ready (waiting up to 10 minutes: its first start migrates the
                      database), the service, the firewall rules, the .NET runtime the server carries, and the variable (F2).
       restart        Restarts Windows, which the network cards' power setting waits for (F3).
@@ -51,6 +53,12 @@
     .\Invoke-HC360Deployment.ps1 -Plan
 
 .EXAMPLE
+    # The second copy of the backups in the hospital's OneDrive folder, set up first (DEPLOYMENT.md section 8): these are
+    # the defaults
+    .\Invoke-HC360Deployment.ps1 -ConcurrentUsers 40 -SyncedBackupDir 'D:\OneDrive - Nana Hospitals\HC360-Backups' -BackupStagingDir 'D:\HC360-Staging' -OneDriveAccount "$env:COMPUTERNAME\hc360backup"
+
+.EXAMPLE
+    # A USB disk or a NAS share in place of the OneDrive folder
     .\Invoke-HC360Deployment.ps1 -ConcurrentUsers 40 -SecondaryBackupDir 'E:\HC360-Backups'
 
 .EXAMPLE
@@ -68,8 +76,16 @@ param(
     [ValidateRange(1, 1000)] [int] $ConcurrentUsers = 40,
     [string] $FacilityCode = 'NH',
     [string] $FacilityName = 'Nana Hospitals',
-    # The second copy of the backups, for a live server: a USB disk or a NAS share, never this server's own disk.
-    [string] $SecondaryBackupDir = 'E:\HC360-Backups',
+    # The second copy of the backups, for a live server: a USB disk or a NAS share, never this server's own disk, in place
+    # of the OneDrive folder below.
+    [string] $SecondaryBackupDir,
+    # By default, as the hospital answered on 5 December 2026 (no USB disk or NAS): the folder the OneDrive client syncs on
+    # this server, the staging folder on its drive and the Windows account OneDrive runs as, Install-HC360Server.ps1's
+    # -SyncedBackupDir, -BackupStagingDir and -OneDriveAccount (DEPLOYMENT.md section 8, "Backups in the hospital's
+    # OneDrive folder").
+    [string] $SyncedBackupDir = 'D:\OneDrive - Nana Hospitals\HC360-Backups',
+    [string] $BackupStagingDir = 'D:\HC360-Staging',
+    [string] $OneDriveAccount = "$env:COMPUTERNAME\hc360backup",
     [ValidateSet('16', '17', '18')] [string] $PostgresVersion = '17',
     # The oldest .NET runtime the server may carry: the security release of 10 November 2026.
     [version] $MinimumRuntime = '10.0.15',
@@ -112,6 +128,32 @@ $script:Operator = $null
 function Write-Step([string] $Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
 
 # ---------------------------------------------------------------- what each step decides (no side effects)
+
+# What gives Install-HC360Server.ps1 the second copy of the backups on a live server: the USB disk or NAS share when one
+# is given; otherwise the folder OneDrive syncs, with its staging folder and OneDrive's account.
+function Get-SecondCopyParameters([string] $SecondaryBackupDir, [string] $SyncedBackupDir, [string] $BackupStagingDir, [string] $OneDriveAccount) {
+    if ($SecondaryBackupDir) { return @{ SecondaryBackupDir = $SecondaryBackupDir } }
+    $parameters = @{ SyncedBackupDir = $SyncedBackupDir }
+    if ($BackupStagingDir) { $parameters['BackupStagingDir'] = $BackupStagingDir }
+    if ($OneDriveAccount) { $parameters['OneDriveAccount'] = $OneDriveAccount }
+    return $parameters
+}
+
+# Why the second copy's parameters do not go together; $null when they do. $OneDriveGiven names the OneDrive folder's
+# parameters given on the command line, not left at their defaults.
+function Get-SecondCopyProblem([bool] $SecondaryGiven, [string] $SecondaryBackupDir, [string[]] $OneDriveGiven, [string] $SyncedBackupDir) {
+    $given = @($OneDriveGiven | Where-Object { $_ })
+    if ($SecondaryGiven -and -not $SecondaryBackupDir) {
+        return '-SecondaryBackupDir needs a USB disk or a NAS share. Leave it out for the hospital''s OneDrive folder.'
+    }
+    if ($SecondaryGiven -and $given.Count -gt 0) {
+        return "-SecondaryBackupDir (a USB disk or NAS share) and $(($given | ForEach-Object { "-$_" }) -join ', ') (the folder OneDrive syncs) are two kinds of second copy of the backups: give one."
+    }
+    if (-not $SecondaryGiven -and -not $SyncedBackupDir) {
+        return 'Give -SyncedBackupDir the folder OneDrive syncs, or -SecondaryBackupDir a USB disk or a NAS share: a live server keeps a second copy of its backups.'
+    }
+    return $null
+}
 
 # The steps for a mode, in order: an id, what the operator is asked to run, the checklist steps it covers, and the
 # function that runs it.
@@ -715,8 +757,9 @@ function Invoke-InstallStep {
     $password = Get-PostgresPassword
     Write-Host '    The installer''s own output follows. It shows the first administrator password: put that in the hospital''s password safe, never on the go-live record. This record does not keep it.' -ForegroundColor Yellow
     if ($Mode -eq 'Live') {
+        $secondCopy = Get-SecondCopyParameters $SecondaryBackupDir $SyncedBackupDir $BackupStagingDir $OneDriveAccount
         & (Join-Path $PSScriptRoot 'Install-HC360Server.ps1') -CreateDatabase -FacilityCode $FacilityCode -FacilityName $FacilityName `
-            -SecondaryBackupDir $SecondaryBackupDir -PostgresSuperuserPassword $password | Out-Host
+            @secondCopy -PostgresSuperuserPassword $password | Out-Host
     }
     else {
         & (Join-Path $PSScriptRoot 'Install-HC360Server.ps1') -CreateDatabase -FacilityCode $FacilityCode -FacilityName $FacilityName `
@@ -994,7 +1037,7 @@ function Invoke-HandoverStep {
             '  G4      The backup recovery key, with two holders.',
             '  G5-G8   Accounts, alerts and the clock, wave 1''s switches, the letterhead.',
             '  G9-G12  Prove the second copy of the backups, the cable alarm and the alert drill; read System health.',
-            '  H       The off-site copy, and a restore drill on another PC.',
+            '  H       The off-site copy, the lab PC''s part in the backups (with -SyncedBackupDir), and a restore drill on another PC.',
             '  I       The other wave 1 workstations, their printers, and the certificate probe from IT''s machine.',
             '  J, K    Wave 1''s data and decisions, go or no-go, and the parallel run.'
         )
@@ -1022,6 +1065,9 @@ function Invoke-HandoverStep {
 
 $statePath = Join-Path $RecordDir 'deployment-state.json'
 $steps = Get-DeploymentSteps $Mode
+$oneDriveGiven = @(@('SyncedBackupDir', 'BackupStagingDir', 'OneDriveAccount') | Where-Object { $PSBoundParameters.ContainsKey($_) })
+$secondCopyProblem = Get-SecondCopyProblem $PSBoundParameters.ContainsKey('SecondaryBackupDir') $SecondaryBackupDir $oneDriveGiven $SyncedBackupDir
+if ($secondCopyProblem) { throw $secondCopyProblem }
 
 if ($Plan) {
     $existing = Read-DeploymentState $statePath

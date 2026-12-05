@@ -110,7 +110,7 @@ internal static class PortalBillEndpoints
         }
 
         await audit.PatientRecordAccessedAsync(detail.PatientId, $"Downloaded bill {detail.BillNumber} as a PDF (patient portal)", ct);
-        return await (await BillDocument.BuildAsync(detail, assets, DocumentText.For(http.PatientLanguage()), ct)).ToPdfAsync(renderer, ct);
+        return await (await BillDocument.BuildAsync(detail, db, assets, DocumentText.For(http.PatientLanguage()), ct)).ToPdfAsync(renderer, ct);
     }
 
     /// <summary>Creates a hosted-checkout order for the bill's balance.</summary>

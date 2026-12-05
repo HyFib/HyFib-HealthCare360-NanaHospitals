@@ -230,7 +230,7 @@ internal sealed class NumberSeriesStartupCheck(
                 // With no mark after a restore or a failover, each series goes a margin past the database's own last number:
                 // that covers the seconds a failover loses, if not the hours since an older backup, which System health says.
                 var raises = mark is not null
-                    ? NumberSeriesHighWater.Raises([.. rows.Select(Counter)], mark.Series, NumberFormat.ToHospitalTime(now))
+                    ? NumberSeriesHighWater.Raises([.. rows.Select(Counter)], mark.Series, NumberFormat.ToHospitalTime(now), mark.Margin)
                     : restore is not null
                         ? NumberSeriesHighWater.RaisesWithoutMark([.. rows.Select(Counter)], NumberFormat.ToHospitalTime(now))
                         : [];
@@ -240,7 +240,9 @@ internal sealed class NumberSeriesStartupCheck(
                 {
                     await settings.SetAsync(OutboxHoldSetting, new { reason = RestoreHoldReason, since = now, backupTakenAt = restore.BackupTakenAt?.ToUniversalTime() },
                         cancellationToken: cancellationToken);
-                    await settings.SetAsync(RestoreSetting, new ServerRestore(restore.RestoredAt, restore.BackupFile, restore.BackupTakenAt, now, mark?.WrittenAt, raised, restore.Timeline),
+                    await settings.SetAsync(RestoreSetting,
+                        new ServerRestore(restore.RestoredAt, restore.BackupFile, restore.BackupTakenAt, now, mark?.WrittenAt, raised, restore.Timeline,
+                            mark?.Margin ?? NumberSeriesHighWater.Margin),
                         cancellationToken: cancellationToken);
 
                     // The audit chain goes on from the backup's end: recorded, before anything is sealed, outside the database
@@ -341,7 +343,7 @@ internal sealed class NumberSeriesStartupCheck(
                     before = raise.Before is { } b ? new { period = b.Period, value = b.Value } : null,
                     mark = mark is null ? null : new { period = raise.Mark.Period, value = raise.Mark.Value, writtenAt = mark.WrittenAt },
                     after = new { period = raise.Period, value = raise.Value },
-                    margin = NumberSeriesHighWater.Margin,
+                    margin = mark?.Margin ?? NumberSeriesHighWater.Margin,
                     restoredFrom = restore?.BackupFile,
                 },
             });

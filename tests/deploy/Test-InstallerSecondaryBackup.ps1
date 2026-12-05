@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 
 $installer = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Install-HC360Server.ps1')).Path
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($installer, [ref] $null, [ref] $null)
-$functions = 'Read-SettingsFile', 'ConvertTo-SettingTable', 'Get-NormalVolumePath', 'Get-VolumeKey', 'Get-VolumeDisk', 'Get-UncHost', 'Get-ThisMachineNames', 'Test-ThisMachineHost', 'Get-HC360Variable', 'Get-SecondaryBackupCheck', 'Write-NoSecondaryBackupWarning'
+$functions = 'Read-SettingsFile', 'ConvertTo-SettingTable', 'Get-NormalVolumePath', 'Get-VolumeKey', 'Get-VolumeDisk', 'Get-UncHost', 'Get-ThisMachineNames', 'Test-ThisMachineHost', 'Get-HC360Variable', 'Test-PathOverlap', 'Get-SecondaryBackupCheck', 'Write-NoSecondaryBackupWarning'
 foreach ($function in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
     if ($functions -contains $function.Name) { . ([scriptblock]::Create($function.Extent.Text)) }
 }
@@ -35,6 +35,7 @@ $parameters = @{}
 foreach ($parameter in $ast.ParamBlock.Parameters) { $parameters[$parameter.Name.VariablePath.UserPath] = $parameter }
 Assert ($parameters.ContainsKey('NoSecondaryBackup') -and $parameters['NoSecondaryBackup'].StaticType -eq [System.Management.Automation.SwitchParameter]) '-NoSecondaryBackup is a switch'
 Assert ($parameters.ContainsKey('SecondaryBackupDir')) '-SecondaryBackupDir exists'
+Assert ($parameters.ContainsKey('SyncedBackupDir') -and $parameters.ContainsKey('BackupStagingDir') -and $parameters.ContainsKey('OneDriveAccount')) '-SyncedBackupDir, -BackupStagingDir and -OneDriveAccount exist'
 
 # The installer's own statements: the check, the refusal, and the warning or note.
 $statements = @($ast.EndBlock.Statements)
@@ -52,7 +53,7 @@ Assert ($refusal.Extent.Text -match 'throw') 'the statement after the check refu
 Assert ($notice.Extent.Text -match 'Write-NoSecondaryBackupWarning') 'and the one after prints the warning'
 Assert ($note.Extent.Text -match '\$secondary\.Note') 'and the next prints the note'
 $run = [scriptblock]::Create(
-    'param([hashtable] $settingsBefore, [string] $DataDir, [string] $SecondaryBackupDir, [switch] $NoSecondaryBackup) ' + [Environment]::NewLine +
+    'param([hashtable] $settingsBefore, [string] $DataDir, [string] $SecondaryBackupDir, [switch] $NoSecondaryBackup, [string] $SyncedBackupDir, [string] $BackupStagingDir) ' + [Environment]::NewLine +
     $check.Extent.Text + [Environment]::NewLine + $refusal.Extent.Text + [Environment]::NewLine + $notice.Extent.Text + [Environment]::NewLine + $note.Extent.Text + [Environment]::NewLine + '$secondary')
 
 $text = [System.IO.File]::ReadAllText($installer)
@@ -244,6 +245,40 @@ try {
         Assert (-not $acknowledged.Refused -and $acknowledged.Output -match 'WARNING') '-NoSecondaryBackup still goes without one, with the warning'
     }
     finally { $disks.Clear() }
+
+    Write-Host 'A folder the OneDrive client syncs (-SyncedBackupDir, SRS BKS-01) is a case of its own'
+    $oneDrive = 'C:\Users\hc360backup\OneDrive - Nana Hospitals\HC360-Backups'
+    $disks['C:'] = $system
+    try {
+        $outcome = Test-Install '' @{ SyncedBackupDir = $oneDrive }
+        Assert (-not $outcome.Refused) 'a synced folder on the data folder''s own disk passes: it leaves the server through OneDrive, not by its disk'
+        Assert ($outcome.Result.Kind -eq 'SyncedFolder' -and $outcome.Result.ReplaceKind -and $outcome.Result.Directory -eq $oneDrive -and $outcome.Result.Replace) 'and is written as the second copy, of kind SyncedFolder'
+        Assert ($outcome.Result.Staging -eq "$dataDir\backup-staging" -and $outcome.Result.Ending -eq $oneDrive) 'with backup-staging in the data folder as its staging folder'
+        Assert ($outcome.Output -match 'OneDrive' -and $outcome.Output -match 'signed in' -and $outcome.Output -match 'Always keep on this device') 'and a note on keeping OneDrive signed in and the lab PC''s copy downloaded'
+    }
+    finally { $disks.Clear() }
+    $outcome = Test-Install '' @{ SyncedBackupDir = '\\NAS\OneDrive' }
+    Assert ($outcome.Refused -and $outcome.Message -match 'not a share') 'a share is no synced folder'
+    Assert (Test-Install '' @{ SyncedBackupDir = 'OneDrive\HC360' }).Refused 'nor is a relative path'
+    $outcome = Test-Install '' @{ SyncedBackupDir = 'C:\ProgramData\HyFib\HealthCare360\onedrive' }
+    Assert ($outcome.Refused -and $outcome.Message -match 'recovery key') 'one inside the data folder would upload the keys: refused'
+    Assert (Test-Install '' @{ SyncedBackupDir = 'C:\ProgramData' }).Refused 'and so is one that holds it'
+    $outcome = Test-Install '' @{ SyncedBackupDir = 'E:\OneDrive - Nana Hospitals\HC360-Backups' }
+    Assert ($outcome.Refused -and $outcome.Message -match 'same drive' -and $outcome.Message -match '-BackupStagingDir') 'a synced folder on another drive than the staging folder is refused, naming -BackupStagingDir'
+    $outcome = Test-Install '' @{ SyncedBackupDir = 'E:\OneDrive - Nana Hospitals\HC360-Backups'; BackupStagingDir = 'E:\HC360-Staging' }
+    Assert (-not $outcome.Refused -and $outcome.Result.Staging -eq 'E:\HC360-Staging') 'and passes with a staging folder on its drive'
+    $outcome = Test-Install '' @{ SyncedBackupDir = $oneDrive; BackupStagingDir = "$oneDrive\staging" }
+    Assert ($outcome.Refused -and $outcome.Message -match 'outside the synced folder') 'a staging folder inside the synced folder is refused'
+    Assert (Test-Install '' @{ SyncedBackupDir = $oneDrive; SecondaryBackupDir = '\\NAS\HC360' }).Refused '-SyncedBackupDir with -SecondaryBackupDir is a contradiction: refused'
+    Assert (Test-Install '' @{ SyncedBackupDir = $oneDrive; NoSecondaryBackup = $true }).Refused 'and with -NoSecondaryBackup too'
+    $syncedSettings = '{ "HealthCare360": { "Backup": { "SecondaryDirectory": "C:\\Users\\hc360backup\\OneDrive - Nana Hospitals\\HC360-Backups", "SecondaryKind": "SyncedFolder" } } }'
+    $outcome = Test-Install $syncedSettings @{}
+    Assert (-not $outcome.Refused -and $outcome.Result.Kind -eq 'SyncedFolder' -and -not $outcome.Result.ReplaceKind -and $outcome.Result.Ending -eq $oneDrive) 'a re-run keeps the synced folder without the parameter'
+    $outcome = Test-Install $syncedSettings @{ SecondaryBackupDir = '\\NAS\HC360' }
+    Assert (-not $outcome.Refused -and $outcome.Result.Kind -eq 'Disk' -and $outcome.Result.ReplaceKind) 'and -SecondaryBackupDir later makes the second copy a disk or share again'
+    $installerText = [System.IO.File]::ReadAllText($installer)
+    Assert ($installerText -match 'Grant-SyncedBackupAccess \$secondary\.Ending \$secondary\.Staging \$OneDriveAccount') 'the installer grants the service access to the synced folder and its staging folder'
+    Assert ($installerText -match 'Set-Setting \$settings ''HealthCare360:Backup:SecondaryKind'' \$secondary\.Kind') 'and writes the kind'
 
     $failover = [System.IO.File]::ReadAllText((Join-Path $deploy 'Invoke-HC360Failover.ps1'))
     Assert ($failover -match 'Install-HC360Server\.ps1 needs -SecondaryBackupDir, or -NoSecondaryBackup') 'the failover script names -SecondaryBackupDir when no second copy is set'

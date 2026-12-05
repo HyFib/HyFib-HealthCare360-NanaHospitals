@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useFormDraft } from '@/lib/useFormDraft';
+import { outpatientStepKeys } from '@/modules/front-office/outpatientSteps';
 import { emrApi, emrKeys, type EncounterDetail } from './api';
 import { encounterFormSchema, isSignable, toContent, toFormValues, type EncounterFormValues } from './encounterForm';
 import { noteAccess } from './noteAccess';
@@ -32,6 +33,9 @@ export function useEncounterNote(encounter: EncounterDetail, today: string) {
     form.reset(values);
     draft.discard();
     void queryClient.invalidateQueries({ queryKey: emrKeys.patient(updated.patientId) });
+    if (updated.visitId) {
+      void queryClient.invalidateQueries({ queryKey: outpatientStepKeys.visit(updated.visitId) });
+    }
   };
 
   const onConflict = () => {

@@ -16,6 +16,26 @@ export const QUEUE_STATUSES = ['Pending', 'PartiallyDispensed', 'Dispensed', 'Ca
 export type QueueEntryStatus = (typeof QUEUE_STATUSES)[number];
 export type QueueLineStatus = QueueEntryStatus;
 
+/** Why what was left of an out-patient prescription was not dispensed, as the pharmacist closed it (SRS OPW-05). */
+export const PHARMACY_REMAINDERS = ['Declined', 'BoughtOutside', 'NotInStock'] as const;
+export type PharmacyRemainder = (typeof PHARMACY_REMAINDERS)[number];
+
+export const REMAINDER_LABEL: Record<PharmacyRemainder, string> = {
+  Declined: 'The patient declined it',
+  BoughtOutside: 'The patient bought it outside',
+  NotInStock: 'It is not in stock',
+};
+
+/**
+ * Whether closing the entry says why the rest was not dispensed: an out-patient prescription of a visit (not a refill) is
+ * the visit's pharmacy step (SRS OPW-05), which the server holds until it is dispensed or closed saying why.
+ */
+export function isVisitPrescription(
+  entry: Pick<QueueEntryDetail, 'visitId' | 'isInpatient' | 'refillOfEntryId'>,
+): boolean {
+  return Boolean(entry.visitId) && !entry.isInpatient && !entry.refillOfEntryId;
+}
+
 export const PAYMENT_MODES = ['Cash', 'Card', 'Upi', 'Credit'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
 export const paymentModeLabel: Record<PaymentMode, string> = {
@@ -126,6 +146,8 @@ export interface QueueEntryDetail {
   dispensedOnPaperAt?: string | null;
   /** The invoice the paper sale was entered under, when it has been entered. */
   paperSaleNumber?: string | null;
+  /** Why what was left was not dispensed, as the pharmacist closed it; null for one dispensed in full or closed without saying. */
+  remainder?: PharmacyRemainder | null;
 }
 
 export interface SalePayment {
@@ -926,7 +948,12 @@ export const pharmacyTerminalApi: TerminalSaleApi = {
 export const pharmacyApi = {
   dispense: (entryId: string, body: DispenseRequest) =>
     api.post<PharmacySaleCreated>(`${BASE}/queue/${entryId}/dispense`, body),
-  closeEntry: (entryId: string, reason: string) => api.post<void>(`${BASE}/queue/${entryId}/close`, { reason }),
+  /**
+   * Closes the entry: what is still outstanding will not be dispensed. An out-patient prescription of a visit says why
+   * (`remainder`) where the facility enforces the out-patient steps: 400 on `remainder` otherwise.
+   */
+  closeEntry: (entryId: string, reason: string, remainder: PharmacyRemainder | null = null) =>
+    api.post<void>(`${BASE}/queue/${entryId}/close`, remainder ? { reason, remainder } : { reason }),
   /** The prescription was dispensed on paper during a downtime: it leaves the queue as dispensed. */
   dispensedOnPaper: (entryId: string, body: { at: string; invoiceNumber: string | null; note: string | null }) =>
     api.post<void>(`${BASE}/queue/${entryId}/dispensed-on-paper`, body),

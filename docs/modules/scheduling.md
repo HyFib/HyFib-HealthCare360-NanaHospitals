@@ -6,8 +6,8 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
 |---|---|
 | Project | `src/server/Modules/HyFib.HealthCare360.Modules.Scheduling` (layer 3, references Patients) |
 | Schema | `scheduling` — `doctor_schedules`, `schedule_exceptions`, `appointments`, `appointment_reminders` (reminders, the `DoctorUnavailable` notice and the `SessionStranded` mark), `waitlist_entries` |
-| Requirements | PMS-01, PMS-02, PMS-03, OA-01..05, TEL-01 (booking side) |
-| Tests | `tests/Modules/HyFib.HealthCare360.Modules.Scheduling.Tests` (slot engine, booking rules, appointment state machine, reminders, schedules, stranded bookings, waitlist, permissions); integration `DoctorLeaveNoticeTests` |
+| Requirements | PMS-01, PMS-02, PMS-03, OA-01..05, TEL-01 (booking side), ROS-07 (slots follow HR's roster and leave) |
+| Tests | `tests/Modules/HyFib.HealthCare360.Modules.Scheduling.Tests` (slot engine, booking rules, appointment state machine, reminders, schedules, stranded bookings, waitlist, permissions, doctors' duty); integration `DoctorLeaveNoticeTests`, `RosterDoctorDutyTests` |
 
 ## Concepts
 
@@ -22,13 +22,21 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
   schedule no longer has for it: inside a leave or block (its dates and hours, at a branch it applies to), or without a
   session: no weekly session of the doctor's at its branch, nor an extra session, covers its day and hours any more,
   whichever it was taken from (a weekly session deleted, shortened, moved to another day, ended or turned off; an extra
-  session withdrawn, cut or moved; or another session that covered it for a while). Read from the schedule as it is now,
+  session withdrawn, cut or moved; or another session that covered it for a while), or outside the doctor's duty as HR
+  has it (`StrandedBookings.OffDuty`: approved leave, or a day a published roster has them in it without OPD duty then).
+  Read from the schedule as it is now,
   so a booking is stranded no longer once the leave is withdrawn or shortened, a session covers it again, or the booking
   is moved or cancelled. Nothing is moved to another doctor: the patients are told and the front office lists them,
   their time passed or not (below).
-* **Slot engine** (`Domain/SlotEngine.cs`, pure) – sessions + extra sessions − leave/blocks − seats taken by active
-  appointments, on the IST calendar, never before `NotBefore` (now for staff; now + online cut-off for the public and
-  portal). Range capped at 62 days.
+* **Doctor's duty** (ROS-07, `IDoctorDutySource`, a Platform contract HR implements) – what HR knows of a doctor (the
+  practitioner an employee record links): their approved leave, and the days a published (or locked) roster period of a
+  facility has them in it, with their duty on those days on shifts that allow OPD. `DoctorDuty.Allows` decides a slot:
+  never during approved leave; on a day the facility's published roster has the doctor in it, only inside OPD duty; on
+  any other day as the sessions say. A doctor HR does not roster, and without HR loaded (`NullDoctorDutySource`), keeps
+  their sessions unchanged.
+* **Slot engine** (`Domain/SlotEngine.cs`, pure) – sessions + extra sessions − leave/blocks − time outside the doctor's
+  duty (above) − seats taken by active appointments, on the IST calendar, never before `NotBefore` (now for staff; now +
+  online cut-off for the public and portal). Range capped at 62 days.
 * **Appointment** – number `{FAC}AP{YY}{SEQ:7}` (series `appointment`, per facility, yearly reset). Status
   `Booked → Confirmed → CheckedIn → InConsultation → Completed`, or `Cancelled | NoShow | Rescheduled`. Channel
   `WalkIn | Phone | Online | Portal | Kiosk | WhatsApp`; visit type `New | FollowUp`; `IsTelehealth`; fee quoted at
@@ -45,7 +53,9 @@ Doctor OPD schedules, appointments, front-desk check-in and Online Doctor Appoin
 * Booking runs in one transaction: `pg_advisory_xact_lock` on the slot (practitioner + start) and on the patient
   (acquired in a fixed order), then the doctor's schedule lock taken shared (`AdvisoryLocks.DoctorKey`; a reschedule to
   another doctor takes both doctors', in order), then the slot is recomputed, capacity checked, the patient's
-  overlapping bookings checked (any doctor, any branch), a seat (1..capacity) allocated and a number drawn. A leave, a
+  overlapping bookings checked (any doctor, any branch), a seat (1..capacity) allocated and a number drawn. The slot is
+  recomputed with the doctor's duty (`AvailabilityService`), so a time outside it is refused (422
+  `appointment.slot_unavailable`) whatever the client sends. A leave, a
   block or a change to the doctor's sessions takes the doctor's lock alone, so it and a booking take turns: a booking
   made after the leave sees no slot (422 `appointment.slot_unavailable`), and one made before it is there when the leave
   reads who it strands, and its patient is told. A cancellation's offer of the freed slot to the waitlist reads the
@@ -314,6 +324,15 @@ template id (anything but the simulator and Twilio) and the template has none, t
 told on WhatsApp alone and the list says why (`smsReady`, `smsNote`). Telling is audited
 (`scheduling.leave.patients_notified`, on the leave, block, session or doctor, naming the bookings and when they are
 told).
+
+**Bookings HR's leave or roster leaves outside duty (ROS-07).** Approving a leave in HR, cancelling an approved one,
+publishing a roster period and changing a published one tell Scheduling inside HR's transaction
+(`IDoctorDutyListener`, implemented by `DoctorDutyListener`), with the doctors and days changed. For each doctor, under
+the doctor's advisory lock (taken alone, as a leave saved here takes it), it reads the open bookings still to come on
+those days that the doctor's duty no longer allows (`StrandedLookup.OffDutyAsync`), and brings the notices in line as a
+leave saved here does (`StrandedPatientNotifier.RefreshAsync`): their patients are told at once, once, their reminders
+stop, and a booking allowed again (the leave cancelled, the roster changed back) loses its notice. They are not in the
+front office's stranded lists below, which are kept per leave, weekly session and extra session of Scheduling's.
 
 **The front office's list.** `GET /exceptions/{id}/stranded` (a leave or block), `GET /schedules/{id}/stranded` (the
 weekly session the bookings were taken from) and `GET /practitioners/{id}/extra-sessions/stranded` (the bookings a

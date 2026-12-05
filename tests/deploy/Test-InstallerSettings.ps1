@@ -28,9 +28,12 @@ if ($statement.Count -ne 1) { throw 'Install-HC360Server.ps1 no longer sets its 
 $setOwnSettings = [scriptblock]::Create(
     'param($settings, [string] $DataDir, [string] $pgBin, [int] $HttpsPort = 7360, [int] $PortalHttpsPort = 7361, [string] $FacilityCode = ''NH'', ' +
     '[string] $FacilityName = ''Nana Hospitals'', [string] $SecondaryBackupDir, [switch] $CreateDatabase, [string] $connectionString, ' +
-    '[string] $ownerConnectionString, [string] $restoreConnectionString) ' +
-    '# What the installer'+"'"+'s check of the second copy decides (tests/deploy/Test-InstallerSecondaryBackup.ps1): the folder given, trimmed, replaced only when given.' + [Environment]::NewLine +
-    '$secondary = [pscustomobject] @{ Directory = "$SecondaryBackupDir".Trim(); Replace = $PSBoundParameters.ContainsKey(''SecondaryBackupDir'') }' + [Environment]::NewLine +
+    '[string] $ownerConnectionString, [string] $restoreConnectionString, [string] $SyncedBackupDir, [string] $BackupStagingDir, [hashtable] $settingsBefore = @{}) ' +
+    '# What the installer'+"'"+'s check of the second copy decides (tests/deploy/Test-InstallerSecondaryBackup.ps1): the folder given, trimmed, replaced only when given;' + [Environment]::NewLine +
+    '# a synced folder (-SyncedBackupDir) with its kind and staging folder.' + [Environment]::NewLine +
+    '$synced = $PSBoundParameters.ContainsKey(''SyncedBackupDir'')' + [Environment]::NewLine +
+    '$secondary = [pscustomobject] @{ Directory = $(if ($synced) { "$SyncedBackupDir".Trim() } else { "$SecondaryBackupDir".Trim() }); Replace = $synced -or $PSBoundParameters.ContainsKey(''SecondaryBackupDir''); ' +
+    'Kind = $(if ($synced) { ''SyncedFolder'' } else { ''Disk'' }); ReplaceKind = $synced -or $PSBoundParameters.ContainsKey(''SecondaryBackupDir''); Staging = "$BackupStagingDir".Trim() }' + [Environment]::NewLine +
     $statement[0].Extent.Text + [Environment]::NewLine + '$changed')
 
 $script:failures = 0
@@ -159,6 +162,17 @@ try {
     Assert ($table['HealthCare360:HttpsPort'] -ceq '7360' -and $table['HealthCare360:DefaultFacilityCode'] -ceq 'NHX' -and $table['HealthCare360:Backup:SecondaryDirectory'] -ceq '') 'with the values given'
     $differ = @($after.Keys | Where-Object { $changed -notcontains $_ -and $table[$_] -cne $after[$_] })
     Assert ($differ.Count -eq 0) "and nothing else ($($differ -join ', '))"
+
+    Write-Host 'A synced folder (-SyncedBackupDir, SRS BKS-01)'
+    Write-TextFile $path $serverFile $true
+    $changed = Invoke-ConfigurationStep $path @{ SyncedBackupDir = 'C:\Users\hc360backup\OneDrive - Nana Hospitals\HC360-Backups'; BackupStagingDir = 'C:\HC360-Staging' }
+    Assert (($changed -join ', ') -match 'HealthCare360:Backup:SecondaryDirectory' -and ($changed -join ', ') -match 'HealthCare360:Backup:SecondaryKind' -and ($changed -join ', ') -match 'HealthCare360:Backup:SyncedFolder:StagingDirectory') "writes the folder, its kind and its staging folder ($($changed -join ', '))"
+    $table = Read-Table $path
+    Assert ($table['HealthCare360:Backup:SecondaryKind'] -ceq 'SyncedFolder' -and $table['HealthCare360:Backup:SyncedFolder:StagingDirectory'] -ceq 'C:\HC360-Staging') 'as given'
+    $changed = Invoke-ConfigurationStep $path @{ settingsBefore = $table }
+    Assert ($changed -notcontains 'HealthCare360:Backup:SecondaryKind') 'a re-run leaves them as they are'
+    $changed = Invoke-ConfigurationStep $path @{ SecondaryBackupDir = '\\NAS\HC360-Backups'; settingsBefore = $table }
+    Assert ($changed -contains 'HealthCare360:Backup:SecondaryKind' -and (Read-Table $path)['HealthCare360:Backup:SecondaryKind'] -ceq 'Disk') 'and -SecondaryBackupDir later makes it a disk or share again'
 
     Write-Host 'The test restores'' account'
     # The installer gives $restoreConnectionString only when it made the account, or gave it a new password; on every

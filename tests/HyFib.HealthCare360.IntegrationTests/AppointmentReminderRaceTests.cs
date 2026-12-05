@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Scheduling.Features.Appointments;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Availability;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Schedules;
 using HyFib.HealthCare360.Modules.Scheduling.Services;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -213,7 +214,8 @@ public sealed class AppointmentReminderRaceTests(HospitalServer server)
             services.GetRequiredService<AppointmentNotifier>(),
             services.GetRequiredService<WaitlistService>(),
             new FixedClock(now),
-            services.GetRequiredService<ILogger<AppointmentReminderRunner>>());
+            services.GetRequiredService<ILogger<AppointmentReminderRunner>>(),
+            services.GetRequiredService<IDoctorDutySource>());
         await runner.RunAsync(Ct);
     }
 

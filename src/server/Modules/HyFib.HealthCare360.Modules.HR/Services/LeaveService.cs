@@ -40,7 +40,8 @@ public sealed class LeaveService(
     AttendanceService attendance,
     IAuditLogger audit,
     IApprovals approvals,
-    TimeProvider time)
+    TimeProvider time,
+    DoctorDutyNotices duty)
 {
     public const string AdjustmentKind = "hr.leave_adjust";
 
@@ -243,6 +244,7 @@ public sealed class LeaveService(
         await SendBackUnpaidLeaveMonthsAsync(leave, type, ct);
         await db.SaveChangesAsync(ct);
         await RecomputePastDaysAsync(leave, ct);
+        await DoctorAwayAsync(leave, "approved", ct);
         if (transaction is not null)
         {
             await transaction.CommitAsync(ct);
@@ -251,6 +253,11 @@ public sealed class LeaveService(
             $"Your {type.Name} from {leave.FromDate:dd MMM} to {leave.ToDate:dd MMM yyyy} ({leave.Days:0.#} day(s)) was approved.", "/hr/me/leave", ct);
         return Result.Success();
     }
+
+    /// <summary>A doctor's leave approved or cancelled: their bookings it takes away, or gives back, are found with it (ROS-07).</summary>
+    private Task DoctorAwayAsync(LeaveRequest leave, string what, CancellationToken ct) =>
+        duty.ChangedAsync([(leave.EmployeeId, leave.FromDate), (leave.EmployeeId, leave.ToDate)],
+            $"leave {leave.FromDate:dd MMM} to {leave.ToDate:dd MMM yyyy} {what}", nameof(LeaveRequest), leave.Id, ct);
 
     /// <summary>
     /// Cancels a request: the employee's own (<paramref name="ownEmployeeId"/>) or, when null, by HR, who cancel only for employees
@@ -317,6 +324,7 @@ public sealed class LeaveService(
         if (wasApproved)
         {
             await RecomputePastDaysAsync(leave, ct);
+            await DoctorAwayAsync(leave, "cancelled", ct);
         }
 
         if (transaction is not null)

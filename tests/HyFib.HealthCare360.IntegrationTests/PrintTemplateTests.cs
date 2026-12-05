@@ -31,7 +31,7 @@ public sealed class PrintTemplateTests(HospitalServer server)
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var list = await admin.GetAsync<PrintTemplateList>(Base);
         list.Templates.Select(t => t.Key).ShouldBe(PrintTemplateCatalog.All.Select(d => d.Key));
-        list.Templates.Single(t => t.Key == PrintTemplateCatalog.Prescription).Papers.ShouldBe([DocumentPageSize.A5, DocumentPageSize.A4]);
+        list.Templates.Single(t => t.Key == PrintTemplateCatalog.Prescription).Papers.ShouldBe([DocumentPageSize.A5, DocumentPageSize.A4, DocumentPageSize.Letter]);
         list.Templates.Single(t => t.Key == PrintTemplateCatalog.SalesInvoice).AllowsPreprinted.ShouldBeFalse();
         list.FacilityName.ShouldNotBeNullOrEmpty();
         list.FacilityCount.ShouldBeGreaterThan(0);

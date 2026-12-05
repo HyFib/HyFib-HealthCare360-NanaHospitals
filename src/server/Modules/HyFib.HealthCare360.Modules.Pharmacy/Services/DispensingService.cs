@@ -54,6 +54,7 @@ internal static class PharmacyLookups
             ExpiryDate = moved.ExpiryDate,
             Quantity = moved.Quantity,
             UnitMrp = moved.Mrp,
+            UnitCost = moved.UnitCost,
 
             // GST in force on the day of sale (the item master), not the rate on the purchase invoice.
             GstRate = item.GstRate,
@@ -349,6 +350,9 @@ public sealed class DispensingService(
             CustomerPhone = patient.Phone,
             QueueEntryId = entry.Id,
             PrescriptionId = entry.PrescriptionId,
+
+            // The visit's pharmacy bill (SRS OPW-05): a refill is dispensed outside the visit it came from.
+            VisitId = entry.IsVisitPrescription ? entry.VisitId : null,
             PrescriptionNumber = entry.PrescriptionNumber,
             PractitionerId = entry.PractitionerId,
             PrescriberName = prescriber?.DisplayName,
@@ -414,6 +418,10 @@ public sealed class DispensingService(
             return terminalPaid.Error!;
         }
 
+        // The visit's journey hears of its pharmacy bill settled and, once nothing of the visit waits here, of its pharmacy
+        // step resolved (SRS OPW-05, OPW-06).
+        sale.SettleForVisit(await PayerCoversAsync(sale.VisitId, ct), currentUser.UserId, now);
+        await PharmacyJourneySource.ResolveVisitAsync(db, entry, currentUser.UserId, now, ct);
         sale.MarkDispensed(null);
         db.Add(sale);
         if (clearance is not null
@@ -829,14 +837,18 @@ public sealed class DispensingService(
             return allowed.Error!;
         }
 
-        var marked = entry.MarkDispensedOnPaper(invoice, request.At, request.Note, time.GetUtcNow());
+        var now = time.GetUtcNow();
+        var marked = entry.MarkDispensedOnPaper(invoice, request.At, request.Note, now);
         if (marked.IsFailure)
         {
             return marked;
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await PharmacyJourneySource.ResolveVisitAsync(db, entry, currentUser.UserId, now, ct);
         AuditPaper(entry, invoice, request.At);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await realtime.QueueChangedAsync(entry.FacilityId, entry.Id, entry.Status, ct);
         return Result.Success();
     }
@@ -856,6 +868,21 @@ public sealed class DispensingService(
     /// <summary>Why a visit's medicines are free of cost by law (BNSS 2023, s.397); <c>null</c> when they are sold as usual.</summary>
     internal static async Task<string?> FreeTreatmentAsync(HospitalDbContext db, Guid? visitId, CancellationToken ct) =>
         visitId is { } id ? await db.Set<Visit>().Where(v => v.Id == id).Select(v => v.FreeTreatmentReason).FirstOrDefaultAsync(ct) : null;
+
+    /// <summary>Whether the visit is on a payer verified at check-in (an insurer, a corporate or a government scheme), who may carry its credit.</summary>
+    private async Task<bool> PayerCoversAsync(Guid? visitId, CancellationToken ct)
+    {
+        if (visitId is not { } id)
+        {
+            return false;
+        }
+
+        var payer = await db.Set<Visit>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(v => v.Id == id)
+            .Select(v => new { v.PayerType, v.PayerId })
+            .FirstOrDefaultAsync(ct);
+        return payer is not null && PayerChoice.IsThirdParty(payer.PayerType) && payer.PayerId is not null;
+    }
 
     private async Task<Result> CheckDiscountAsync(Guid facilityId, decimal percent, CancellationToken ct)
     {

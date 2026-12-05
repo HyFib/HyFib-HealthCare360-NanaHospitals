@@ -1,6 +1,7 @@
 using System.Text.Json;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Jobs;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Settings;
 using Microsoft.AspNetCore.DataProtection;
@@ -49,6 +50,48 @@ public sealed class NumberSeriesHighWaterMarkTests : IDisposable
         read.WrittenAt.ShouldBe(T0.AddMinutes(2));
         read.Database.ShouldBe(Database);
         File.Exists(mark.Path + ".writing").ShouldBeFalse("each write replaces the file whole");
+    }
+
+    [Fact]
+    public void In_a_synced_folder_the_copy_is_in_db_moved_in_whole_at_most_every_fifteen_minutes_and_as_the_server_stops()
+    {
+        // SRS BKS-02: every minute's mark would be a new version for OneDrive to upload and the lab PC to download.
+        var synced = Path.Combine(_root, "OneDrive - Nana Hospitals", "HC360-Backups");
+        var mark = Mark(synced, kind: BackupSecondaryKind.SyncedFolder);
+        mark.MirrorPath.ShouldBe(Path.Combine(synced, BackupSecondary.DbFolder, NumberSeriesHighWaterMark.FileName));
+
+        mark.Record(Database, [Uhid(10)], T0).ShouldBeTrue();
+        Copy(mark).ShouldBe(10, "the first mark is copied at once");
+        mark.Record(Database, [Uhid(11)], T0.AddMinutes(1)).ShouldBeTrue("the mark in the data directory is written every minute");
+        mark.Record(Database, [Uhid(12)], T0.AddMinutes(14));
+        Copy(mark).ShouldBe(10, "the copy waits for its fifteen minutes");
+        mark.Record(Database, [Uhid(13)], T0.AddMinutes(15));
+        Copy(mark).ShouldBe(13);
+        mark.Record(Database, [Uhid(14)], T0.AddMinutes(16), final: true);
+        Copy(mark).ShouldBe(14, "as the server stops the copy is brought level whatever its interval");
+
+        Directory.EnumerateFiles(Path.GetDirectoryName(mark.MirrorPath!)!).ShouldBe([mark.MirrorPath!], "no temporary file is ever written in the synced folder");
+        Directory.EnumerateFiles(Path.Combine(_root, "data", BackupSecondary.StagingFolderName)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_mark_read_from_a_synced_folder_alone_raises_the_series_by_a_margin_for_each_minute_it_may_be_behind()
+    {
+        var synced = Path.Combine(_root, "OneDrive - Nana Hospitals", "HC360-Backups");
+        Mark(synced, kind: BackupSecondaryKind.SyncedFolder).Record(Database, [Uhid(500)], T0);
+        Mark(synced, kind: BackupSecondaryKind.SyncedFolder).ReadNewest(Database).ShouldNotBeNull().Margin
+            .ShouldBe(NumberSeriesHighWater.Margin, "the data directory's own mark is as new: it is written every minute");
+
+        // New hardware: the data directory is lost, and the copy synced back from OneDrive is all there is.
+        var restored = Mark(synced, dataDirectory: Path.Combine(_root, "new-hardware"), kind: BackupSecondaryKind.SyncedFolder);
+        var read = restored.ReadNewest(Database).ShouldNotBeNull();
+        read.Series.ShouldBe([Uhid(500)]);
+        read.Margin.ShouldBe(1600, "fifteen minutes between refreshes, and the minute of the mark itself");
+        NumberSeriesHighWater.Raises([Uhid(400)], read.Series, T0, read.Margin).ShouldHaveSingleItem().Value.ShouldBe(2100);
+
+        // On a disk the copy is written every minute, and the minute's margin covers it.
+        Mark(Path.Combine(_root, "usb")).Record(Database, [Uhid(500)], T0);
+        Mark(Path.Combine(_root, "usb"), dataDirectory: Path.Combine(_root, "other-hardware")).ReadNewest(Database).ShouldNotBeNull().Margin.ShouldBe(NumberSeriesHighWater.Margin);
     }
 
     [Fact]
@@ -277,12 +320,20 @@ public sealed class NumberSeriesHighWaterMarkTests : IDisposable
         (await NumberSeriesStartupCheck.RecordedAsync(settings, TestContext.Current.CancellationToken)).ShouldBeNull();
     }
 
-    private NumberSeriesHighWaterMark Mark(string? secondary = null, ILogger<NumberSeriesHighWaterMark>? logger = null, string? dataDirectory = null)
+    private NumberSeriesHighWaterMark Mark(
+        string? secondary = null, ILogger<NumberSeriesHighWaterMark>? logger = null, string? dataDirectory = null, BackupSecondaryKind kind = BackupSecondaryKind.Disk)
     {
         var options = Options(dataDirectory ?? Path.Combine(_root, "data"), secondary);
+        options.Backup.SecondaryKind = kind;
         return new NumberSeriesHighWaterMark(new DataDirectories(options), Microsoft.Extensions.Options.Options.Create(options), _key,
             logger ?? NullLogger<NumberSeriesHighWaterMark>.Instance);
     }
+
+    /// <summary>The UHID counter the copy beside the backups holds, as a server started from it alone reads it.</summary>
+    private long Copy(NumberSeriesHighWaterMark mark) =>
+        Mark(Path.GetDirectoryName(Path.GetDirectoryName(mark.MirrorPath!)), dataDirectory: Path.Combine(_root, "reader-" + Guid.NewGuid().ToString("N")),
+                kind: BackupSecondaryKind.SyncedFolder)
+            .ReadNewest(Database).ShouldNotBeNull().Series.Single().Value;
 
     private static PlatformOptions Options(string dataDirectory, string? secondary) =>
         new() { DataDirectory = dataDirectory, Backup = new BackupOptions { SecondaryDirectory = secondary } };

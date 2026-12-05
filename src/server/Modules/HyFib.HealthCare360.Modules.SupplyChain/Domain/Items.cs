@@ -107,6 +107,12 @@ public sealed class Item : AuditableEntity
     public string BaseUnit { get; set; } = "NOS";
     public string PurchaseUnit { get; set; } = "NOS";
 
+    /// <summary>
+    /// The GST Unit Quantity Code the item's quantities are reported in (<see cref="GstUqc"/>); null means the code its
+    /// <see cref="BaseUnit"/> stands for (<see cref="GstUqc.ForUnit"/>), as decided when the tax reports are made.
+    /// </summary>
+    public string? Uqc { get; set; }
+
     /// <summary>Base units in one purchase unit (10 tablets per strip).</summary>
     public decimal PurchaseUnitFactor { get; set; } = 1;
 

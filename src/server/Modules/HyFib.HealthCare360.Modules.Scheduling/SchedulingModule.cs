@@ -5,7 +5,9 @@ using HyFib.HealthCare360.Modules.Scheduling.Features.Portal;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Schedules;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Waitlist;
 using HyFib.HealthCare360.Modules.Scheduling.Services;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Numbering;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HyFib.HealthCare360.Modules.Scheduling;
 
@@ -50,6 +52,7 @@ public sealed class SchedulingModule : IModule
     {
         services.AddScoped<SchedulingSettings>();
         services.AddScoped<AvailabilityService>();
+        services.Replace(ServiceDescriptor.Scoped<IDoctorDutyListener, DoctorDutyListener>());
         services.AddScoped<ScheduleService>();
         services.AddScoped<AppointmentNotifier>();
         services.AddScoped<StrandedPatientNotifier>();

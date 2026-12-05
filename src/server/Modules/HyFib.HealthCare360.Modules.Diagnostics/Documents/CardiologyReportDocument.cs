@@ -39,7 +39,8 @@ internal static class CardiologyReportDocument
                 StatusBanner(view.Status, text),
                 Notes(view, text),
                 Styles,
-                text),
+                text,
+                PrintTemplateCatalog.CardiologyReport),
             cancellationToken);
     }
 

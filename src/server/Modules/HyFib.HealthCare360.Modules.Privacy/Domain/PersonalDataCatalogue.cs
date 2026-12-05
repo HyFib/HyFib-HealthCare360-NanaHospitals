@@ -72,6 +72,8 @@ public static class PersonalDataCatalogue
                 new("scheduling.appointments", "Appointments"),
                 new("scheduling.waitlist_entries", "Waiting-list entries"),
                 new("patients.queue_tokens", "Queue tokens", Counted: false),
+                // A step of an out-patient visit let go with a reason (SRS OPW-08): about the visit listed above.
+                new("patients.visit_journey_overrides", "Steps of your out-patient visits let go by an administrator, with the reason", Counted: false),
                 new("patients.enquiries", "Enquiries", Counted: false),
                 new("patients.visitor_passes", "Visitor passes issued during your stays"),
             ]),
@@ -97,6 +99,8 @@ public static class PersonalDataCatalogue
                 new("clinical.immunizations", "Vaccinations"),
                 new("clinical.procedure_records", "Procedures and operations"),
                 new("clinical.vital_signs", "Vital signs"),
+                new("clinical.vitals_not_taken", "Why your vital signs were not taken at an out-patient visit", Counted: false),
+                new("clinical.no_medicines_prescribed", "Consultations that ended with no medicines prescribed", Counted: false),
                 new("clinical.patient_alerts", "Care alerts"),
                 new("clinical.clinical_orders", "Orders for tests and treatment"),
                 new("clinical.package_bookings", "Health check-up packages"),
@@ -261,6 +265,7 @@ public static class PersonalDataCatalogue
             [
                 new("platform.notification_logs", "Messages sent to you"),
                 new("engagement.follow_up_tasks", "Follow-up calls"),
+                new("tasks.work_items", "Hospital tasks about your visit (vitals, consultation, dispensing, billing)"),
                 new("engagement.feedback_invitations", "Feedback invitations", Counted: false),
                 new("engagement.feedback_responses", "Feedback you gave"),
                 new("engagement.complaints", "Complaints"),

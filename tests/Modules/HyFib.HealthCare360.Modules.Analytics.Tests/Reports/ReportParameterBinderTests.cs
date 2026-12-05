@@ -19,6 +19,9 @@ public sealed class ReportParameterBinderTests
             new(ReportKeys.Period, "Period", ReportParameterKind.Period, true, ReportPeriods.Last7Days),
             new(ReportKeys.Facility, "Facility", ReportParameterKind.Facility),
             new(ReportKeys.Department, "Department", ReportParameterKind.Department),
+            new(ReportKeys.Vendor, "Supplier", ReportParameterKind.Vendor),
+            new(ReportKeys.Item, "Item", ReportParameterKind.Item),
+            new(ReportKeys.Manufacturer, "Manufacturer", ReportParameterKind.Manufacturer),
             new(ReportKeys.GroupBy, "Show by", ReportParameterKind.Choice, true, "department", [new("department", "Department"), new("doctor", "Doctor")]),
             new(ReportKeys.Days, "Days", ReportParameterKind.Number, true, "90", Min: 1, Max: 365),
         ],
@@ -41,6 +44,22 @@ public sealed class ReportParameterBinderTests
         args.DepartmentId.ShouldBeNull();
         args.Facility.ShouldBeNull();
         args.DayCount.ShouldBe(7);
+    }
+
+    [Fact]
+    public void Supplier_item_and_manufacturer_inputs_are_bound_and_checked()
+    {
+        var vendor = Guid.NewGuid();
+        var item = Guid.NewGuid();
+        var args = Bind((ReportKeys.Vendor, vendor.ToString()), (ReportKeys.Item, item.ToString()), (ReportKeys.Manufacturer, "  Cipla Ltd ")).Value;
+
+        args.VendorId.ShouldBe(vendor);
+        args.ItemId.ShouldBe(item);
+        args.Manufacturer.ShouldBe("Cipla Ltd");
+
+        var bad = Bind((ReportKeys.Vendor, "not-an-id"), (ReportKeys.Item, Guid.Empty.ToString()), (ReportKeys.Manufacturer, new string('x', 61)));
+        bad.IsFailure.ShouldBeTrue();
+        bad.Error!.Fields!.Keys.ShouldBe([ReportKeys.Vendor, ReportKeys.Item, ReportKeys.Manufacturer], ignoreOrder: true);
     }
 
     [Fact]

@@ -18,13 +18,34 @@ internal static class Audience
 
     public static readonly string[] Finance = [AnalyticsPermissions.FinanceRead];
 
-    /// <summary>Stock value is reviewed by stores/MIS and by accounts.</summary>
-    public static readonly string[] Stock = [AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead];
+    /// <summary>
+    /// Stock, its value and the pharmacy's MIS reports: reviewed by stores/MIS and by accounts, and by the pharmacist, the front
+    /// office and the hospital admin (analytics.pharmacy.read), who run the stores.
+    /// </summary>
+    public static readonly string[] Stock = [AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead];
+
+    /// <summary>
+    /// The indent reports and the report of who did what to the pharmacy's documents: the pharmacy people and MIS, not accounts
+    /// (which reads the books, not the stores' requisitions).
+    /// </summary>
+    public static readonly string[] PharmacyOperations = [AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.MisRead];
 
     public static readonly string[] Mis = [AnalyticsPermissions.MisRead];
 
     /// <summary>Clinical quality (patient-level reports additionally always require analytics.clinical.read).</summary>
     public static readonly string[] Clinical = [AnalyticsPermissions.ClinicalRead];
+
+    /// <summary>
+    /// The pharmacy's purchase, sales, margin and tax reports: the pharmacist, the front office and the hospital admin
+    /// (analytics.pharmacy.read), and accounts, which reads the same books (analytics.finance.read).
+    /// </summary>
+    public static readonly string[] Pharmacy = [AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.FinanceRead];
+
+    /// <summary>
+    /// A pharmacy report that names patients (the Schedule H register, sales by patient): the same people, who open it through
+    /// analytics.pharmacy.patients.read; accounts does not.
+    /// </summary>
+    public static readonly string[] PharmacyPatients = [AnalyticsPermissions.PharmacyPatientsRead];
 }
 
 /// <summary>Parameter factory: the same wording and defaults on every report.</summary>
@@ -50,6 +71,12 @@ internal static class P
     public static ReportParameter Store() => new(ReportKeys.Store, "Store", ReportParameterKind.Store);
 
     public static ReportParameter Theatre() => new(ReportKeys.Theatre, "Operation theatre", ReportParameterKind.Theatre);
+
+    public static ReportParameter Vendor() => new(ReportKeys.Vendor, "Supplier", ReportParameterKind.Vendor);
+
+    public static ReportParameter Item(string label = "Item") => new(ReportKeys.Item, label, ReportParameterKind.Item);
+
+    public static ReportParameter Manufacturer() => new(ReportKeys.Manufacturer, "Manufacturer", ReportParameterKind.Manufacturer);
 
     public static ReportParameter Number(string key, string label, int defaultValue, int min, int max, string? hint = null) =>
         new(key, label, ReportParameterKind.Number, Required: true, DefaultValue: defaultValue.ToString(CultureInfo.InvariantCulture), Min: min, Max: max, Hint: hint);
@@ -268,6 +295,13 @@ internal static class Names
             .Where(s => list.Contains(s.Id)).Select(s => new IdName(s.Id, s.Name)), ct);
     }
 
+    public static Task<Dictionary<Guid, string>> VendorsAsync(ReportContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)
+    {
+        var list = Distinct(ids);
+        return ToMapAsync(ctx, ctx.Db.Set<Vendor>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter])
+            .Where(v => list.Contains(v.Id)).Select(v => new IdName(v.Id, v.Name)), ct);
+    }
+
     public static Task<Dictionary<Guid, string>> ItemsAsync(ReportContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)
     {
         var list = Distinct(ids);
@@ -280,6 +314,14 @@ internal static class Names
         var list = Distinct(ids);
         return ToMapAsync(ctx, ctx.Db.Set<ItemCategory>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter])
             .Where(c => list.Contains(c.Id)).Select(c => new IdName(c.Id, c.Name)), ct);
+    }
+
+    /// <summary>Staff names by user id (who did what in a document's own record); a removed account still names its history.</summary>
+    public static Task<Dictionary<Guid, string>> UsersAsync(ReportContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)
+    {
+        var list = Distinct(ids);
+        return ToMapAsync(ctx, ctx.Db.Set<Platform.Identity.User>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]).AsNoTracking()
+            .Where(u => list.Contains(u.Id)).Select(u => new IdName(u.Id, u.DisplayName)), ct);
     }
 
     public static Task<Dictionary<Guid, string>> TheatresAsync(ReportContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)

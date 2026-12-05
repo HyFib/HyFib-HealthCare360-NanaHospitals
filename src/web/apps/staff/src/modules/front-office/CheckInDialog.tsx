@@ -33,6 +33,7 @@ import { z } from 'zod';
 import { enumOptions, toOptions, useDepartments, usePractitioners } from '@/lib/lookups';
 import { printTokenSlip } from '@/lib/print';
 import { patientApi, patientKeys, type VisitDetail } from '@/modules/patients/api';
+import { OutpatientStepStatus } from './OutpatientStepStatus';
 
 const schema = z
   .object({
@@ -154,6 +155,8 @@ export function CheckInDialog({
         priority: values.priority,
         issueToken: true,
         notifyPatient: values.notifyPatient,
+        // The desk checks in the patients who come without a booking; a booking is checked in from the appointment.
+        origin: values.type === 'OutPatient' ? 'WalkIn' : null,
       }),
     onSuccess: (result) => {
       setVisit(result);
@@ -225,6 +228,7 @@ export function CheckInDialog({
                   <Text>Visit {visit.visitNumber} created.</Text>
                 )}
                 <Caption1 className={styles.muted}>Visit number {visit.visitNumber}</Caption1>
+                <OutpatientStepStatus visitId={visit.id} />
               </div>
             </DialogContent>
             <DialogActions>

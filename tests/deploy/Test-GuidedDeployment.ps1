@@ -49,7 +49,8 @@ $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', '
     'Find-PrerequisiteSums', 'Get-PrerequisiteCheckProblems', 'Get-BundledPostgresInstaller', 'Test-DesktopSignedManifest', 'Get-DesktopSignatureProblem',
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady', 'Get-ComputerNameChangeProblem',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
-    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem', 'Get-FinalPath', 'Initialize-NativeCalls', 'Get-LongPath', 'Test-UnsplitAdministrator', 'Get-GivenFolderProblem')
+    'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem', 'Get-FinalPath', 'Initialize-NativeCalls', 'Get-LongPath', 'Test-UnsplitAdministrator', 'Get-GivenFolderProblem',
+    'Get-SecondCopyParameters', 'Get-SecondCopyProblem')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
 . ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
 
@@ -421,6 +422,30 @@ foreach ($call in $guided.FindAll({ param($node) $node -is [System.Management.Au
 }
 Assert ($seen.Count -eq 3) "it runs Install-PostgreSQL.ps1, Test-HC360ServerNode.ps1 and Install-HC360Server.ps1 (found: $(@($seen.Keys) -join ', '))"
 Assert ($unknownParameters.Count -eq 0) "every parameter it gives them exists (unknown: $($unknownParameters -join ', '))"
+
+Write-Host 'The second copy of the backups: the hospital''s OneDrive folder by default, or a USB disk or NAS share (SRS BKS-01), with parameters the installer has'
+$installerParameters = @(Get-ScriptParameters 'Install-HC360Server.ps1')
+$defaults = @{}
+foreach ($parameter in (Get-ScriptAst 'Invoke-HC360Deployment.ps1').ParamBlock.Parameters) {
+    if ($parameter.DefaultValue) { $defaults[$parameter.Name.VariablePath.UserPath] = $parameter.DefaultValue.Extent.Text.Trim('''', '"') }
+}
+Assert ($defaults['SyncedBackupDir'] -eq 'D:\OneDrive - Nana Hospitals\HC360-Backups' -and $defaults['BackupStagingDir'] -eq 'D:\HC360-Staging' -and $defaults['OneDriveAccount'] -eq '$env:COMPUTERNAME\hc360backup' -and -not $defaults.ContainsKey('SecondaryBackupDir')) 'by default the hospital''s answer of 5 December 2026: its OneDrive folder, the staging folder on its drive and the hc360backup account, and no USB disk'
+$synced = Get-SecondCopyParameters '' 'D:\OneDrive - Nana Hospitals\HC360-Backups' 'D:\HC360-Staging' 'SERVER\hc360backup'
+Assert ($synced.Count -eq 3 -and $synced['SyncedBackupDir'] -eq 'D:\OneDrive - Nana Hospitals\HC360-Backups' -and $synced['BackupStagingDir'] -eq 'D:\HC360-Staging' -and $synced['OneDriveAccount'] -eq 'SERVER\hc360backup' -and -not $synced.ContainsKey('SecondaryBackupDir')) 'without -SecondaryBackupDir, the OneDrive folder, its staging folder and OneDrive''s account'
+$disk = Get-SecondCopyParameters 'E:\HC360-Backups' 'D:\OneDrive - Nana Hospitals\HC360-Backups' 'D:\HC360-Staging' 'SERVER\hc360backup'
+Assert ($disk.Count -eq 1 -and $disk['SecondaryBackupDir'] -eq 'E:\HC360-Backups') 'with it, the USB disk or NAS share alone, in place of the OneDrive folder'
+$bare = Get-SecondCopyParameters '' 'D:\OneDrive\HC360-Backups' '' ''
+Assert ($bare.Count -eq 1 -and $bare['SyncedBackupDir'] -eq 'D:\OneDrive\HC360-Backups') 'the staging folder and the account only when set: the installer has its own defaults for both'
+$unknownSecondCopy = @(@($disk.Keys) + @($synced.Keys) | Where-Object { $installerParameters -notcontains $_ })
+Assert ($unknownSecondCopy.Count -eq 0) "Install-HC360Server.ps1 has each of them (unknown: $($unknownSecondCopy -join ', '))"
+Assert ($null -eq (Get-SecondCopyProblem $false '' @() 'D:\OneDrive - Nana Hospitals\HC360-Backups')) 'the defaults go'
+Assert ($null -eq (Get-SecondCopyProblem $false '' @('SyncedBackupDir', 'BackupStagingDir', 'OneDriveAccount') 'D:\OneDrive\HC360-Backups')) 'another OneDrive folder, with its staging folder and account, goes'
+Assert ($null -eq (Get-SecondCopyProblem $true 'E:\HC360-Backups' @() 'D:\OneDrive - Nana Hospitals\HC360-Backups')) 'a USB disk or NAS share given alone goes'
+Assert ($null -ne (Get-SecondCopyProblem $true 'E:\HC360-Backups' @('SyncedBackupDir') 'D:\OneDrive\HC360-Backups')) 'both kinds of second copy given are refused'
+Assert ($null -ne (Get-SecondCopyProblem $true 'E:\HC360-Backups' @('BackupStagingDir') 'D:\OneDrive - Nana Hospitals\HC360-Backups')) 'a USB disk with a staging folder is refused'
+Assert ($null -ne (Get-SecondCopyProblem $true 'E:\HC360-Backups' @('OneDriveAccount') 'D:\OneDrive - Nana Hospitals\HC360-Backups')) 'a USB disk with OneDrive''s account is refused'
+Assert ($null -ne (Get-SecondCopyProblem $true '' @() 'D:\OneDrive - Nana Hospitals\HC360-Backups')) 'an empty -SecondaryBackupDir is refused'
+Assert ($null -ne (Get-SecondCopyProblem $false '' @('SyncedBackupDir') '')) 'an empty -SyncedBackupDir, with no USB disk or NAS share, is refused'
 
 Write-Host 'It removes nothing, and records no transcript'
 $text = $guided.Extent.Text

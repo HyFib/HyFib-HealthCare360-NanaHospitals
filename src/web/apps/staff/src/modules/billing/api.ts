@@ -1160,6 +1160,13 @@ export const billingApi = {
  */
 export const billDocument = (billId: string) => `/api/v1/billing/bills/${billId}`;
 
+/**
+ * The A4 bill's type in the print templates (TPL-07), as the server picks it: OP bills, IP final bills, or IP interim
+ * and running bills. Each has its own templates, and falls back to the bills' when it has none.
+ */
+export const billDocumentType = (bill: Pick<BillDetail, 'type' | 'isFinalBill'>) =>
+  bill.type === 'InPatient' ? (bill.isFinalBill ? 'bill.ip' : 'bill.interim') : 'bill.op';
+
 /** The printed credit note (or write-off note) of a bill: `…/document` to print, `…/pdf` to download. */
 export const creditNoteDocument = (billId: string, creditNoteId: string) =>
   `/api/v1/billing/bills/${billId}/credit-notes/${creditNoteId}`;
