@@ -99,7 +99,7 @@ all-access); the table shows the defaults.
 | `HrManager` | Employees, attendance, leave and payroll | 15 | 174 | Required (role) | Yes |
 | `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 160 | Required (administers) | Yes |
 | `QualityManager` | Incidents, risk register and quality indicators | 37 | 287 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 29 | 246 | Required (role) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 29 | 248 | Required (role) | Yes |
 | `MisAnalyst` | MIS reports and BI dashboards | 10 | 90 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 61 | If the user sets it up | No, always in use |
 

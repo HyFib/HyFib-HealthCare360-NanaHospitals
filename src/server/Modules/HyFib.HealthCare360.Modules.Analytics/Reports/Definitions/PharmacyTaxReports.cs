@@ -153,7 +153,7 @@ internal abstract class TaxRegisterReport : ReportDefinition
         if (view == ByInvoice)
         {
             var documents = (await DocumentsAsync(ctx, ct)).OrderBy(d => d.Date).ThenBy(d => d.Number, StringComparer.Ordinal).ToList();
-            rows = documents.Select(d => new object?[] { d.Number, d.Date, d.Kind, d.Gstin, null, null, null, null, d.Taxable, d.Cgst, d.Sgst, d.Igst, d.Tax, d.Value }).ToList();
+            rows = documents.Select(d => new object?[] { d.Number, d.Date, d.Kind, d.Gstin, null, null, null, null, Figures.Round2(d.Taxable), Figures.Round2(d.Cgst), Figures.Round2(d.Sgst), Figures.Round2(d.Igst), Figures.Round2(d.Tax), Figures.Round2(d.Value) }).ToList();
             (taxable, cgst, sgst, igst) = (documents.Sum(d => d.Taxable), documents.Sum(d => d.Cgst), documents.Sum(d => d.Sgst), documents.Sum(d => d.Igst));
         }
         else if (view == ByRate)
@@ -163,7 +163,7 @@ internal abstract class TaxRegisterReport : ReportDefinition
             rows = byRate
                 .Select(g => new object?[]
                 {
-                    TaxBooks.RateLabel(g.Key), null, null, null, null, null, g.Key, null, g.Sum(b => b.Taxable), g.Sum(b => b.Cgst), g.Sum(b => b.Sgst), g.Sum(b => b.Igst), g.Sum(b => b.Tax), g.Sum(b => b.Value),
+                    TaxBooks.RateLabel(g.Key), null, null, null, null, null, g.Key, null, Figures.Round2(g.Sum(b => b.Taxable)), Figures.Round2(g.Sum(b => b.Cgst)), Figures.Round2(g.Sum(b => b.Sgst)), Figures.Round2(g.Sum(b => b.Igst)), Figures.Round2(g.Sum(b => b.Tax)), Figures.Round2(g.Sum(b => b.Value)),
                 })
                 .ToList();
             columns = [C.Text("document", "GST rate"), .. Descriptor.Columns.Skip(1)];
@@ -172,11 +172,12 @@ internal abstract class TaxRegisterReport : ReportDefinition
         else
         {
             var hsn = await TaxBooks.HsnSummaryAsync(ctx, await BucketsAsync(ctx, ct), ct);
-            rows = hsn.Select(l => new object?[] { l.Hsn, null, null, null, l.Hsn, l.Uqc, l.Rate, l.Quantity, l.Taxable, l.Cgst, l.Sgst, l.Igst, l.Tax, l.Value }).ToList();
+            rows = hsn.Select(l => new object?[] { l.Hsn, null, null, null, l.Hsn, l.Uqc, l.Rate, l.Quantity, Figures.Round2(l.Taxable), Figures.Round2(l.Cgst), Figures.Round2(l.Sgst), Figures.Round2(l.Igst), Figures.Round2(l.Tax), Figures.Round2(l.Value) }).ToList();
             columns = [C.Text("document", "HSN code"), .. Descriptor.Columns.Skip(1)];
             (taxable, cgst, sgst, igst) = (hsn.Sum(l => l.Taxable), hsn.Sum(l => l.Cgst), hsn.Sum(l => l.Sgst), hsn.Sum(l => l.Igst));
         }
 
+        (taxable, cgst, sgst, igst) = (Figures.Round2(taxable), Figures.Round2(cgst), Figures.Round2(sgst), Figures.Round2(igst));
         var tax = cgst + sgst + igst;
         return new ReportData(rows)
         {
@@ -307,21 +308,21 @@ internal sealed class GstReport : ReportDefinition
         {
             var o = await TaxBooks.HsnSummaryAsync(ctx, outward, ct);
             var i = await TaxBooks.HsnSummaryAsync(ctx, inward, ct);
-            lines = o.Select(l => new Line(l.Hsn, l.Uqc, l.Rate, l.Taxable, l.Tax, 0m, 0m))
-                .Concat(i.Select(l => new Line(l.Hsn, l.Uqc, l.Rate, 0m, 0m, l.Taxable, l.Tax)))
+            lines = o.Select(l => new Line(l.Hsn, l.Uqc, l.Rate, l.Taxable, l.Cgst, l.Sgst, l.Igst, 0m, 0m, 0m, 0m))
+                .Concat(i.Select(l => new Line(l.Hsn, l.Uqc, l.Rate, 0m, 0m, 0m, 0m, l.Taxable, l.Cgst, l.Sgst, l.Igst)))
                 .GroupBy(l => (l.Key, l.Uqc, l.Rate))
                 .OrderBy(g => g.Key.Key, StringComparer.Ordinal).ThenBy(g => g.Key.Rate)
-                .Select(g => new Line(g.Key.Key, g.Key.Uqc, g.Key.Rate, g.Sum(l => l.OutTaxable), g.Sum(l => l.OutTax), g.Sum(l => l.InTaxable), g.Sum(l => l.InTax)))
+                .Select(g => Combine(g.Key.Key, g.Key.Uqc, g.Key.Rate, g))
                 .ToList();
             columns = [C.Text("key", "HSN code"), .. Descriptor.Columns.Skip(1)];
         }
         else
         {
-            lines = outward.Select(b => new Line(string.Empty, null, b.Rate, b.Taxable, b.Tax, 0m, 0m))
-                .Concat(inward.Select(b => new Line(string.Empty, null, b.Rate, 0m, 0m, b.Taxable, b.Tax)))
+            lines = outward.Select(b => new Line(string.Empty, null, b.Rate, b.Taxable, b.Cgst, b.Sgst, b.Igst, 0m, 0m, 0m, 0m))
+                .Concat(inward.Select(b => new Line(string.Empty, null, b.Rate, 0m, 0m, 0m, 0m, b.Taxable, b.Cgst, b.Sgst, b.Igst)))
                 .GroupBy(l => l.Rate)
                 .OrderBy(g => g.Key)
-                .Select(g => new Line(TaxBooks.RateLabel(g.Key), null, g.Key, g.Sum(l => l.OutTaxable), g.Sum(l => l.OutTax), g.Sum(l => l.InTaxable), g.Sum(l => l.InTax)))
+                .Select(g => Combine(TaxBooks.RateLabel(g.Key), null, g.Key, g))
                 .ToList();
         }
 
@@ -340,5 +341,17 @@ internal sealed class GstReport : ReportDefinition
         };
     }
 
-    private sealed record Line(string Key, string? Uqc, decimal Rate, decimal OutTaxable, decimal OutTax, decimal InTaxable, decimal InTax);
+    /// <summary>One row: each figure is rounded to the paisa, and a tax is its CGST, SGST and IGST as printed, as on the tax registers.</summary>
+    private static Line Combine(string key, string? uqc, decimal rate, IEnumerable<Line> parts) => new(
+        key, uqc, rate,
+        Figures.Round2(parts.Sum(p => p.OutTaxable)), Figures.Round2(parts.Sum(p => p.OutCgst)), Figures.Round2(parts.Sum(p => p.OutSgst)), Figures.Round2(parts.Sum(p => p.OutIgst)),
+        Figures.Round2(parts.Sum(p => p.InTaxable)), Figures.Round2(parts.Sum(p => p.InCgst)), Figures.Round2(parts.Sum(p => p.InSgst)), Figures.Round2(parts.Sum(p => p.InIgst)));
+
+    private sealed record Line(
+        string Key, string? Uqc, decimal Rate, decimal OutTaxable, decimal OutCgst, decimal OutSgst, decimal OutIgst, decimal InTaxable, decimal InCgst, decimal InSgst, decimal InIgst)
+    {
+        public decimal OutTax => OutCgst + OutSgst + OutIgst;
+
+        public decimal InTax => InCgst + InSgst + InIgst;
+    }
 }

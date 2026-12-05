@@ -1170,7 +1170,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 246,
+      "endpoints": 248,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -4292,7 +4292,7 @@
         "PurchaseOfficer"
       ],
       "administrative": false,
-      "endpoints": 6
+      "endpoints": 8
     },
     {
       "name": "quality.audits.manage",
