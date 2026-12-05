@@ -61,6 +61,12 @@ internal static class SystemHealthBackups
             warnings.Add(untested);
         }
 
+        // A synced folder is on the server's own disk: only the cloud check and the lab PC's witness show it left (SRS BKS-02).
+        if (options.Backup.SecondaryKind == BackupSecondaryKind.SyncedFolder && warnings.All(w => w.Code != NoSecondCopyCode))
+        {
+            warnings.AddRange(SystemHealthSyncedBackups.Warnings(options, await SystemHealthSyncedBackups.EvidenceAsync(db, now, ct), now, zone));
+        }
+
         if (options.Backup.SecondaryDirectory is not { Length: > 0 })
         {
             return warnings;
@@ -198,6 +204,20 @@ internal static class SystemHealthBackups
             ];
         }
 
+        if (backup.SecondaryKind == BackupSecondaryKind.SyncedFolder)
+        {
+            return SecondCopyFault(backup.SecondaryDirectory, backupsDirectory, kind: BackupSecondaryKind.SyncedFolder) is { } synced
+                ?
+                [
+                    new(NoSecondCopyCode, "critical",
+                        (synced.Length == 0 ? string.Empty : synced + " ") +
+                        "Backups are not copied off the server's own disk: the second copy is to be a folder the OneDrive client syncs " +
+                        "(HealthCare360:Backup:SecondaryKind is SyncedFolder), but HealthCare360:Backup:SecondaryDirectory does not name one. Run " +
+                        "Install-HC360Server.ps1 again with -SyncedBackupDir, as the deployment guide says (section 8)."),
+                ]
+                : [];
+        }
+
         if (SecondCopyFault(backup.SecondaryDirectory, backupsDirectory) is { } fault)
         {
             return
@@ -218,10 +238,14 @@ internal static class SystemHealthBackups
     /// runs on. A share counts as this server's own by its name or by any address the server has (<paramref name="localAddresses"/>,
     /// by default its network interfaces' addresses). Another drive letter is not another disk when it is a partition of the
     /// disk the backups are on (<paramref name="disksOf"/>: the physical disks a drive is on, by default as Windows reports
-    /// them; a drive it names none for is judged by its letter alone).
+    /// them; a drive it names none for is judged by its letter alone). A folder the OneDrive client syncs
+    /// (<paramref name="kind"/> <see cref="BackupSecondaryKind.SyncedFolder"/>) is a case of its own: it is on this server's
+    /// own disk by design, so it must be a full path on a drive of this server, and it is not refused for sharing a disk
+    /// with the backups; what shows it left the server is the cloud check and the lab PC's witness (<see cref="SystemHealthSyncedBackups"/>).
     /// </summary>
     internal static string? SecondCopyFault(
-        string? secondary, string? backupsDirectory, Func<IEnumerable<IPAddress>>? localAddresses = null, Func<string, IReadOnlyCollection<int>?>? disksOf = null)
+        string? secondary, string? backupsDirectory, Func<IEnumerable<IPAddress>>? localAddresses = null, Func<string, IReadOnlyCollection<int>?>? disksOf = null,
+        BackupSecondaryKind kind = BackupSecondaryKind.Disk)
     {
         if (string.IsNullOrWhiteSpace(secondary))
         {
@@ -230,6 +254,13 @@ internal static class SystemHealthBackups
 
         var path = secondary.Trim();
         var root = VolumeRoot(path, out var host);
+        if (kind == BackupSecondaryKind.SyncedFolder)
+        {
+            return root is not null && host is null
+                ? null
+                : $"The synced folder '{path}' is not a full path on a drive of this server (C:\\Users\\…\\OneDrive - …\\HC360-Backups).";
+        }
+
         if (root is null)
         {
             return $"The second copy '{path}' is not a full path (a drive letter, or \\\\server\\share): the service would read it from its own folder.";

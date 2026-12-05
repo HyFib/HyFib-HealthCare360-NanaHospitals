@@ -51993,6 +51993,19 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("CloudCheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cloud_checked_at");
+
+                    b.Property<DateTimeOffset?>("CloudConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cloud_confirmed_at");
+
+                    b.Property<string>("CloudProblem")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("cloud_problem");
+
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
@@ -52112,6 +52125,100 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasDatabaseName("ix_backup_runs_started_at");
 
                     b.ToTable("backup_runs", "platform");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Platform.Jobs.BackupWitnessReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AgentVersion")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("agent_version");
+
+                    b.Property<long>("BytesVerified")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes_verified");
+
+                    b.Property<bool>("DatabaseOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("database_only");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("device_name");
+
+                    b.Property<int>("FilesVerified")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_verified");
+
+                    b.Property<string>("NewestBackupId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("newest_backup_id");
+
+                    b.Property<int>("NotDownloaded")
+                        .HasColumnType("integer")
+                        .HasColumnName("not_downloaded");
+
+                    b.Property<string>("Problems")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("problems");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<long>("VaultBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("vault_bytes");
+
+                    b.Property<long>("VaultQuotaBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("vault_quota_bytes");
+
+                    b.Property<int>("VaultSets")
+                        .HasColumnType("integer")
+                        .HasColumnName("vault_sets");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_at");
+
+                    b.Property<string>("VerifiedBackupId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("verified_backup_id");
+
+                    b.Property<DateTimeOffset?>("VerifiedBackupStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_backup_started_at");
+
+                    b.Property<string>("VerifiedManifestSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("verified_manifest_sha256");
+
+                    b.HasKey("Id")
+                        .HasName("pk_backup_witness_reports");
+
+                    b.HasIndex("ReceivedAt")
+                        .HasDatabaseName("ix_backup_witness_reports_received_at");
+
+                    b.HasIndex("DeviceId", "ReceivedAt")
+                        .HasDatabaseName("ix_backup_witness_reports_device_id_received_at");
+
+                    b.ToTable("backup_witness_reports", "platform");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Platform.Jobs.RecoveryKeyProof", b =>

@@ -112,6 +112,18 @@ public sealed class BackupRun
     /// witness reports the manifest it read, which must be this one. Null for other second copies, and until it is written.
     /// </summary>
     public string? SyncedManifestSha256 { get; set; }
+
+    /// <summary>
+    /// When OneDrive was found to hold every file its manifest names, each of the same size and QuickXorHash
+    /// (<see cref="BackupCloudCheck"/>); null until then, and where no cloud check is set up.
+    /// </summary>
+    public DateTimeOffset? CloudConfirmedAt { get; set; }
+
+    /// <summary>When the cloud check last asked OneDrive about it.</summary>
+    public DateTimeOffset? CloudCheckedAt { get; set; }
+
+    /// <summary>What the cloud check last found missing or different in OneDrive, or why it could not ask; null once confirmed.</summary>
+    public string? CloudProblem { get; set; }
 }
 
 internal sealed class BackupRunConfiguration : IEntityTypeConfiguration<BackupRun>
@@ -130,6 +142,7 @@ internal sealed class BackupRunConfiguration : IEntityTypeConfiguration<BackupRu
         b.Property(x => x.SecondaryCopies).HasColumnType("jsonb");
         b.Property(x => x.RestoreTestNote).HasMaxLength(2000);
         b.Property(x => x.SyncedManifestSha256).HasMaxLength(64);
+        b.Property(x => x.CloudProblem).HasMaxLength(2000);
         b.HasIndex(x => x.StartedAt);
     }
 }
@@ -143,11 +156,14 @@ internal sealed class BackupRunConfiguration : IEntityTypeConfiguration<BackupRu
 /// <param name="RestoreTestPassed">Whether that test restore passed.</param>
 /// <param name="RestoreTestNote">What that test restore found, or why it failed.</param>
 /// <param name="SyncedManifestSha256">The SHA-256 of its manifest in the synced folder, once written there.</param>
+/// <param name="CloudConfirmedAt">When OneDrive was found to hold every file its manifest names.</param>
+/// <param name="CloudCheckedAt">When the cloud check last asked OneDrive about it.</param>
+/// <param name="CloudProblem">What the cloud check last found missing or different, or why it could not ask.</param>
 public sealed record BackupRunDto(Guid Id, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, BackupKind Kind, BackupStatus Status, string? FileName,
     long? SizeBytes, string? Sha256, bool SecondaryCopied, string? Error, int FormatVersion, int? DocumentCount, DateTimeOffset? VerifiedAt,
     string? RecoveryKeyId, DateTimeOffset? OffsiteUploadedAt = null, string? OffsiteKey = null, int OffsiteAttempts = 0, string? OffsiteError = null,
     IReadOnlyList<BackupCopy>? SecondaryCopies = null, DateTimeOffset? RestoreTestedAt = null, bool? RestoreTestPassed = null, string? RestoreTestNote = null,
-    string? SyncedManifestSha256 = null);
+    string? SyncedManifestSha256 = null, DateTimeOffset? CloudConfirmedAt = null, DateTimeOffset? CloudCheckedAt = null, string? CloudProblem = null);
 
 /// <summary>The backup start-up takes before it changes the schema (<see cref="Persistence.DatabaseInitializer"/>).</summary>
 internal interface IPreMigrationBackup
@@ -400,7 +416,7 @@ internal sealed class BackupService(
     internal static BackupRunDto ToDto(BackupRun r) =>
         new(r.Id, r.StartedAt, r.CompletedAt, r.Kind, r.Status, r.FileName, r.SizeBytes, r.Sha256, r.SecondaryCopied, r.Error, r.FormatVersion, r.DocumentCount, r.VerifiedAt,
             r.RecoveryKeyId, r.OffsiteUploadedAt, r.OffsiteKey, r.OffsiteAttempts, r.OffsiteError, BackupCopies.Read(r.SecondaryCopies), r.RestoreTestedAt,
-            r.RestoreTestPassed, r.RestoreTestNote, r.SyncedManifestSha256);
+            r.RestoreTestPassed, r.RestoreTestNote, r.SyncedManifestSha256, r.CloudConfirmedAt, r.CloudCheckedAt, r.CloudProblem);
 
     internal Task<BackupResult> CreateAsync(BackupKind kind, DateTimeOffset startedAt, bool includeDocuments, IReadOnlyList<string> migrations, CancellationToken ct) =>
         CreateAsync(kind, startedAt, includeDocuments, migrations, lowPriority: false, ct);

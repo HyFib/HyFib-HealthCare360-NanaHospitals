@@ -55,6 +55,10 @@ public sealed class EndpointAuthorizationTests
         "GET /api/v1/devices/desktop-update",
         "GET /api/v1/devices/desktop-update/package",
 
+        // The lab PC's backup witness (SRS BKS-04): an enrolled, unrevoked lab agent's device id and secret (hash compared in
+        // constant time); anyone else gets 401. It reports what its copy of the backups holds and is told nothing back.
+        "POST /api/v1/devices/backup-witness",
+
         // Patient links from SMS/WhatsApp and printed QR codes: an unguessable token or code. Report checks name the patient
         // by initials only; the others return no patient data.
         "GET /api/v1/public/feedback/forms/{token}",
