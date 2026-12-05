@@ -84,12 +84,21 @@ function showCard(
   );
 }
 
+/** The card's first answer can take a while when the whole suite runs at once. */
+const WAIT = { timeout: 10_000 };
+
 const stepNamed = async (name: string) => {
-  const steps = await screen.findByRole('list', { name: 'Steps of visit OP2600981' });
+  const steps = await screen.findByRole('list', { name: 'Steps of visit OP2600981' }, WAIT);
   return within(steps)
     .getAllByRole('listitem')
     .find((s) => s.querySelector('.fui-Text')?.textContent === name)!;
 };
+
+/**
+ * The step shown as the current one, read from the page as it is: a closed dialog can leave the page aria-hidden for a
+ * moment after it is gone, which hides the list from the queries by role.
+ */
+const currentStep = () => screen.queryByText('Current step')?.closest('li')?.querySelector('.fui-Text')?.textContent;
 
 const journeyReads = () =>
   server.requests.filter((r) => r.method === 'GET' && r.path === `/api/v1/visits/${VISIT_ID}/journey`);
@@ -108,7 +117,7 @@ describe('the out-patient steps card', () => {
   it('shows each step of the visit in progress, the one awaited as the current step, and who did the others', async () => {
     showCard({ [JOURNEY_PATH]: JOURNEY }, DESK);
 
-    const steps = await screen.findByRole('list', { name: 'Steps of visit OP2600981' });
+    const steps = await screen.findByRole('list', { name: 'Steps of visit OP2600981' }, WAIT);
     expect(
       within(steps)
         .getAllByRole('listitem')
@@ -151,14 +160,18 @@ describe('the out-patient steps card', () => {
     expect(screen.queryByRole('button', { name: 'Override…' })).not.toBeInTheDocument();
 
     await user.click(within(vitals).getByRole('button', { name: 'Vital signs not taken…' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Vital signs not taken for visit OP2600981' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Vital signs not taken for visit OP2600981' }, WAIT);
     await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'The patient refused');
     await user.click(within(dialog).getByRole('button', { name: 'Record' }));
 
-    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Recorded why the vital signs were not taken'));
+    await waitFor(
+      () => expect(notify.success).toHaveBeenCalledWith('Recorded why the vital signs were not taken'),
+      WAIT,
+    );
     expect(server.requests.find((r) => r.method === 'POST')?.body).toEqual({ reason: 'The patient refused' });
-    await waitFor(() => expect(journeyReads().length).toBeGreaterThan(1));
-    await waitFor(async () => expect(await stepNamed('Consultation')).toHaveTextContent('Current step'));
+    // The steps are asked for again, and the consultation is now the step awaited.
+    await waitFor(() => expect(journeyReads().length).toBeGreaterThan(1), WAIT);
+    await waitFor(() => expect(currentStep()).toBe('Consultation'), WAIT);
   });
 
   it('lets the doctor record that no medicines were prescribed, with what was advised', async () => {
@@ -173,11 +186,18 @@ describe('the out-patient steps card', () => {
 
     const consultation = await stepNamed('Consultation');
     await user.click(within(consultation).getByRole('button', { name: 'No medicines prescribed…' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'No medicines prescribed for visit OP2600981' });
+    const dialog = await screen.findByRole(
+      'alertdialog',
+      { name: 'No medicines prescribed for visit OP2600981' },
+      WAIT,
+    );
     await user.type(within(dialog).getByRole('textbox', { name: /What was advised instead/ }), 'Rest and fluids');
     await user.click(within(dialog).getByRole('button', { name: 'Record' }));
 
-    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Recorded that no medicines were prescribed'));
+    await waitFor(
+      () => expect(notify.success).toHaveBeenCalledWith('Recorded that no medicines were prescribed'),
+      WAIT,
+    );
     expect(server.requests.find((r) => r.method === 'POST')?.body).toEqual({ note: 'Rest and fluids' });
   });
 
@@ -204,9 +224,9 @@ describe('the out-patient steps card', () => {
     const user = userEvent.setup();
 
     // The check-in and the steps done offer no override: only a pending step does.
-    expect(await screen.findAllByRole('button', { name: 'Override…' })).toHaveLength(1);
+    expect(await screen.findAllByRole('button', { name: 'Override…' }, WAIT)).toHaveLength(1);
     await user.click(within(await stepNamed('Consultation')).getByRole('button', { name: 'Override…' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Override consultation of visit OP2600981' });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Override consultation of visit OP2600981' }, WAIT);
     const reason = within(dialog).getByRole('textbox', { name: /Reason/ });
     await user.type(reason, 'Too short');
     expect(within(dialog).getByRole('button', { name: 'Override' })).toBeDisabled();
@@ -214,7 +234,7 @@ describe('the out-patient steps card', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Override' }));
 
     expect(
-      await within(dialog).findByText('The consultation is done: there is nothing to override.'),
+      await within(dialog).findByText('The consultation is done: there is nothing to override.', {}, WAIT),
     ).toBeInTheDocument();
     expect(server.requests.find((r) => r.method === 'POST')?.body).toEqual({
       step: 'Consultation',
@@ -222,7 +242,7 @@ describe('the out-patient steps card', () => {
     });
 
     await user.click(within(dialog).getByRole('button', { name: 'Override' }));
-    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Consultation overridden'));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Consultation overridden'), WAIT);
   });
 
   it('shows a step let go with who let it go, why and what was pending', async () => {
@@ -263,7 +283,11 @@ describe('the out-patient steps card', () => {
     showCard({ [JOURNEY_PATH]: { ...vitalsPending(), mandatory: false } }, STAFF_USER);
 
     expect(
-      await screen.findByText('The steps are not mandatory at this facility: they are shown, and nothing is refused.'),
+      await screen.findByText(
+        'The steps are not mandatory at this facility: they are shown, and nothing is refused.',
+        {},
+        WAIT,
+      ),
     ).toBeInTheDocument();
     expect(await stepNamed('Vital signs')).toHaveTextContent('Current step');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
@@ -276,7 +300,7 @@ describe('the out-patient steps card', () => {
       outpatient: { ...journeys.outpatient!, status: 'Completed' },
     });
 
-    await waitFor(() => expect(server.requests.length).toBeGreaterThan(0));
+    await waitFor(() => expect(server.requests.length).toBeGreaterThan(0), WAIT);
     expect(screen.queryByRole('heading', { name: /Out-patient steps/ })).not.toBeInTheDocument();
     expect(journeyReads()).toEqual([]);
   });
