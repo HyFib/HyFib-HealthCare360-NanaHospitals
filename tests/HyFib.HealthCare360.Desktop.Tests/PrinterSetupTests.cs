@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using System.IO;
 using HyFib.HealthCare360.Desktop.Bridge;
 
@@ -145,7 +146,7 @@ public sealed class PrinterSetupTests : IDisposable
     [InlineData("tspl", 203, 50, 25.25, "15 to 100 mm long")]
     public void Label_printers_need_a_language_a_resolution_and_a_label_size(string? language, int dpi, double width, double height, string message) =>
         Should.Throw<BridgeException>(() =>
-                PrinterSetupStore.Validate(new WorkstationPrinters(Labels: new RolePrinter("ZDesigner GK420t", language, dpi, (decimal)width, (decimal)height)), Installed))
+                PrinterSetupStore.Validate(new WorkstationPrinters(Labels: new RolePrinter("ZDesigner GK420t", language, dpi, ExactDecimal.From(width), ExactDecimal.From(height))), Installed))
             .Message.ShouldContain(message);
 
     [Fact]

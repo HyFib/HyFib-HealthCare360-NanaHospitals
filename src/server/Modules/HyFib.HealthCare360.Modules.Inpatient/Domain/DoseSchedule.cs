@@ -36,6 +36,10 @@ public static partial class DoseSchedule
 
     private static readonly string[] Immediate = ["STAT", "NOW", "IMMEDIATELY", "ONCE"];
 
+    private static readonly string[] Weekly = ["WEEKLY", "ONCEWEEKLY", "ONCEAWEEK", "QW", "QWK", "QWEEK", "EVERYWEEK"];
+
+    private static readonly string[] AlternateDays = ["QOD", "EOD", "ALTERNATEDAY", "ALTERNATEDAYS", "ONALTERNATEDAYS", "EVERYOTHERDAY"];
+
     /// <summary>Given only when required (SOS/PRN) or on the doctor's direction: no automatic schedule.</summary>
     public static bool IsAsNeeded(string? frequency) => Normalize(frequency) is { } f && AsNeeded.Contains(f);
 
@@ -44,6 +48,41 @@ public static partial class DoseSchedule
     /// between doses and most doses in 24 hours (<see cref="PrnLimits"/>). Not "as directed": the doctor directs each dose.
     /// </summary>
     public static bool IsWhenRequired(string? frequency) => Normalize(frequency) is { } f && WhenRequired.Contains(f);
+
+    /// <summary>
+    /// The time between doses of a frequency longer than a day: weekly (168 hours), alternate days (48), every n hours over 24
+    /// ("Q48H") or every n days ("Q3D"). Null for any other frequency. Such an order has no automatic schedule, so each of its
+    /// doses is charted as an extra dose, and <see cref="PrnLimits"/> keeps them apart (medication-safety-3).
+    /// </summary>
+    public static decimal? LongIntervalHours(string? frequency)
+    {
+        var f = Normalize(frequency);
+        if (f is null)
+        {
+            return null;
+        }
+
+        if (Weekly.Contains(f))
+        {
+            return 168m;
+        }
+
+        if (AlternateDays.Contains(f))
+        {
+            return 48m;
+        }
+
+        if (IntervalRegex().Match(f) is { Success: true } interval
+            && int.TryParse(interval.Groups["hours"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var hours) && hours > 24)
+        {
+            return hours;
+        }
+
+        return DaysRegex().Match(f) is { Success: true } every
+               && int.TryParse(every.Groups["days"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var days) && days >= 2
+            ? days * 24m
+            : null;
+    }
 
     /// <summary>A single dose now (STAT).</summary>
     public static bool IsImmediate(string? frequency) => Normalize(frequency) is { } f && Immediate.Contains(f);
@@ -145,6 +184,9 @@ public static partial class DoseSchedule
 
     [GeneratedRegex(@"^(Q|EVERY)?(?<hours>\d{1,2})(H|HR|HRS|HOUR|HOURS|HOURLY|HRLY)$")]
     private static partial Regex IntervalRegex();
+
+    [GeneratedRegex(@"^(Q|EVERY)(?<days>\d{1,2})(D|DAY|DAYS)$")]
+    private static partial Regex DaysRegex();
 
     [GeneratedRegex(@"^(\d+(\.\d+)?|\d+/\d+|½|¼|¾)$")]
     private static partial Regex DoseTokenRegex();

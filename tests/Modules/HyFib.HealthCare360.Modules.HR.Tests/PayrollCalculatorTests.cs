@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.HR.Domain;
 
 namespace HyFib.HealthCare360.Modules.HR.Tests;
@@ -207,7 +208,7 @@ public sealed class PayrollCalculatorTests
         var result = Calculate(Structure(6_000, Special(2_000)), year: year, month: month,
             adjustments: [new PayrollAdjustmentInput("OT", "Overtime", SalaryComponentKind.Earning, 8_000, WageTreatment.Excluded)]);
 
-        result.PfWage.ShouldBe((decimal)pfWage);
+        result.PfWage.ShouldBe(ExactDecimal.From(pfWage));
     }
 
     [Fact]
@@ -236,8 +237,8 @@ public sealed class PayrollCalculatorTests
     {
         var result = Calculate(Structure(12_000, Special(6_000)), pfOnActual: onActual);
 
-        result.PfWage.ShouldBe((decimal)pfWage);
-        result.EmployeePf.ShouldBe((decimal)employeePf);
+        result.PfWage.ShouldBe(ExactDecimal.From(pfWage));
+        result.EmployeePf.ShouldBe(ExactDecimal.From(employeePf));
     }
 
     [Fact]

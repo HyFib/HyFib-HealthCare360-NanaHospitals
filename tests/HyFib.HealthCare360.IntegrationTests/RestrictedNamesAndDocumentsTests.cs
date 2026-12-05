@@ -198,6 +198,35 @@ public sealed class RestrictedNamesAndDocumentsTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_vip_principals_privacy_request_is_acted_on_only_by_those_who_may_open_the_record()
+    {
+        // Only Get, the summary and erasure checked the record; starting, verifying, assigning, noting, deciding corrections and
+        // closing the request did not (authz-privacy-03, review of 4 December 2026).
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var mrd = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", "Acted" + Letters(8), isVip: true);
+        var created = await admin.PostAsync<JsonElement>("/api/v1/privacy/requests", new CreateDataRequestRequest(
+            DataRequestType.Access, DataRequestChannel.FrontDesk, patient.Id, null, null, null, RequesterRelation.Self, null, "Wants a copy of the record", null, null, null));
+        var path = $"/api/v1/privacy/requests/{created.GetProperty("id").GetGuid()}";
+
+        foreach (var (action, body) in new (string, object?)[]
+                 {
+                     ("start", null),
+                     ("verify", new VerifyIdentityRequest(IdentityCheck.PhotoId, "Aadhaar seen")),
+                     ("assign", new AssignDataRequestRequest(null)),
+                     ("notes", new DataRequestNoteRequest("Called the patient")),
+                     ("corrections", new DecideCorrectionsRequest([new CorrectionDecisionInput(0, CorrectionDecision.Accepted, null)])),
+                     ("close", new CloseDataRequestRequest(DataRequestStatus.Declined, "Not the principal")),
+                 })
+        {
+            (await TheatreCases.RefusalAsync(mrd, HttpMethod.Post, $"{path}/{action}", body)).Status.ShouldBe(HttpStatusCode.Forbidden, action);
+        }
+
+        await admin.PostAsync($"{path}/start");
+    }
+
+    [Fact]
     public async Task The_breach_register_shows_a_vip_patient_as_initials_unless_the_user_may_open_the_record()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);

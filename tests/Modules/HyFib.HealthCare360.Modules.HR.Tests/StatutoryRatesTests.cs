@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 
@@ -67,10 +68,10 @@ public sealed class StatutoryRatesTests
     {
         var set = StatutoryRateSet.Default with
         {
-            PfWageCeiling = (decimal)pfCeiling,
-            EsiDisabilityWageCeiling = (decimal)disabilityCeiling,
-            PfEmployeeRate = (decimal)pfRate,
-            EsiEmployerRate = (decimal)esiRate,
+            PfWageCeiling = ExactDecimal.From(pfCeiling),
+            EsiDisabilityWageCeiling = ExactDecimal.From(disabilityCeiling),
+            PfEmployeeRate = ExactDecimal.From(pfRate),
+            EsiEmployerRate = ExactDecimal.From(esiRate),
         };
 
         set.Problem().ShouldNotBeNull();

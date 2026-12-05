@@ -247,8 +247,8 @@ public sealed class PayrollService(
         return result;
     }
 
-    public Task<Result> ReopenAsync(Guid runId, string reason, CancellationToken ct) =>
-        ChangeAsync(runId, run => run.Reopen(reason), ct);
+    public Task<Result> ReopenAsync(Guid runId, string reason, bool bankFileRecalled, CancellationToken ct) =>
+        ChangeAsync(runId, run => run.Reopen(reason, bankFileRecalled), ct);
 
     public async Task<Result> MarkPaidAsync(Guid runId, MarkPayrollPaidRequest request, CancellationToken ct)
     {
@@ -367,6 +367,7 @@ public sealed class PayrollService(
             protector.Unprotect(p.BankIfscCipher) ?? string.Empty, p.NetPay, narration)).ToList();
         var csv = BankTransferFile.BuildCsv(rows);
 
+        await PayrollBankFiles.RecordExportAsync(db, run.Id, time.GetUtcNow(), ct);
         await audit.WriteAsync(new AuditEntry(AuditCategories.Security, "payroll.bank_file_exported",
             $"Salary bank file for {run.Month:00}/{run.Year} exported: {rows.Count} payee(s), ₹{Money.FormatInr(rows.Sum(r => r.Amount))}")
         {

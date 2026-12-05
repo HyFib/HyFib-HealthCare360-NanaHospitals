@@ -421,6 +421,12 @@ export interface AddAdHocDoseRequest {
   /** A second nurse's confirmation at this screen (WitnessPanel), for a controlled drug given. */
   witnessConfirmationId: string | null;
   notes: string | null;
+  /**
+   * The clinical reason for charting a medicine typed in with no order that the prescribing safety check stops (an
+   * allergy, a major interaction): without it the server refuses with `medication.safety_block`, the findings in `data`.
+   * Audited at Critical.
+   */
+  overrideReason?: string | null;
 }
 
 export interface RecordAdministrationRequest {

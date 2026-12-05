@@ -432,6 +432,7 @@ public sealed class InpatientJourneyTests(HospitalServer server)
             Mode: MedicationOrderMode.Telephone, ReadBack: true, Emergency: true));
         var dose = (await nurse.GetAsync<List<MarEntryDto>>($"/api/v1/nursing/admissions/{admission.Id}/mar"))
             .Single(e => e.MedicationOrderId == morphine.Id && e.Status == MarStatus.Due);
+        dose = dose with { Version = await MarDoses.DueNowAsync(server, dose.Id) };
         var record = $"/api/v1/nursing/mar/{dose.Id}/record";
         using (var alone = await nurse.SendRawAsync(HttpMethod.Post, record, Given(dose, null)))
         {

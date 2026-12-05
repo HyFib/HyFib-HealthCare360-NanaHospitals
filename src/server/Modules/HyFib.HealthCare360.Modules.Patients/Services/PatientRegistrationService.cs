@@ -47,6 +47,7 @@ public sealed class PatientRegistrationService(
     PatientAccessGuard access,
     IApprovals approvals,
     PatientRecordApprovals records,
+    IEnumerable<IPatientMergeClashes> mergeClashes,
     TimeProvider time)
 {
     /// <summary>Audit action of a change to the patient's ABHA number or address.</summary>
@@ -63,6 +64,12 @@ public sealed class PatientRegistrationService(
     /// department (<see cref="OpenVisitClash"/>): the request waits, and is approved again once one of the two is closed.
     /// </summary>
     public const string MergeOpenVisitsCode = "patient.merge_open_visits";
+
+    /// <summary>
+    /// Code of the refusal of an approved merge that would leave records of another module clashing, which only someone
+    /// correcting one of them can settle (<see cref="IPatientMergeClashes"/>): the request waits, and is approved again then.
+    /// </summary>
+    public const string MergeClashesCode = "patient.merge_clashes";
 
     private const int StrongDuplicateScore = 75;
 
@@ -214,10 +221,10 @@ public sealed class PatientRegistrationService(
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (PatientConfiguration.AadhaarNumberTaken(ex))
+        catch (DbUpdateException ex) when (PatientConfiguration.AadhaarNumberTaken(ex) || PatientConfiguration.AbhaNumberTaken(ex))
         {
             await transaction.RollbackAsync(ct);
-            return await AadhaarNumberTakenAsync(input, null, ct);
+            return await IdentifierTakenAsync(input, null, PatientConfiguration.AbhaNumberTaken(ex), ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -313,14 +320,25 @@ public sealed class PatientRegistrationService(
 
         var reason = request.ChangeReason?.Trim() ?? string.Empty;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // The ABHA and Aadhaar numbers take the registration's locks and are checked again under them, so an edit and a
+        // registration (or two edits) linking one number at the same moment take turns: the second is refused with the record
+        // that has it, not saved beside it (platform-integrity-3, review of 4 December 2026).
+        await FrontDeskLocks.AcquireAsync(db, IdentifierLocks(input), ct);
+        if (await CheckIdentifierConflictsAsync(input, id, ct) is { } raced)
+        {
+            await transaction.RollbackAsync(ct);
+            return raced;
+        }
+
         try
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (PatientConfiguration.AadhaarNumberTaken(ex))
+        catch (DbUpdateException ex) when (PatientConfiguration.AadhaarNumberTaken(ex) || PatientConfiguration.AbhaNumberTaken(ex))
         {
             await transaction.RollbackAsync(ct);
-            return await AadhaarNumberTakenAsync(input, id, ct);
+            return await IdentifierTakenAsync(input, id, PatientConfiguration.AbhaNumberTaken(ex), ct);
         }
 
         ApprovalRequestDto? first = null;
@@ -498,6 +516,22 @@ public sealed class PatientRegistrationService(
             return OpenVisitsClash(source, target, clashes);
         }
 
+        // Records elsewhere the merge cannot settle by itself (two dialysis sessions held in one shift): the merge waits
+        // with the reason rather than failing on another module's unique index (platform-integrity-2, review of 4 December 2026).
+        List<string> elsewhere = [];
+        foreach (var check in mergeClashes)
+        {
+            elsewhere.AddRange(await check.ClashesAsync(source.Id, target.Id, ct));
+        }
+
+        if (elsewhere.Count > 0)
+        {
+            return Error.Conflict(MergeClashesCode,
+                $"{source.Uhid} and {target.Uhid} have records that cannot both stand once merged: {string.Join("; ", elsewhere)}. "
+                + "Correct one of them first, then approve the merge again: it waits until then.",
+                new { clashes = elsewhere });
+        }
+
         await MergeAsync(source, target, $"{asked.Reason} (asked for by {approval.RequestedByName}, approved by {currentUser.DisplayName ?? currentUser.UserName})", ct);
         return $"{source.Uhid} merged into {target.Uhid}";
     }
@@ -618,6 +652,23 @@ public sealed class PatientRegistrationService(
             check.PatientId = target.Id;
         }
 
+        // The files behind its documents and photos, whose access goes by the patient they are filed under; its front desk
+        // enquiries; and the passes of its in-patient's visitors, which go with the admission (review of 4 December 2026).
+        foreach (var file in await db.Set<StoredFile>().IgnoreQueryFilters().Where(f => f.PatientId == sourceId).ToListAsync(ct))
+        {
+            file.PatientId = target.Id;
+        }
+
+        foreach (var enquiry in await db.Set<Enquiry>().IgnoreQueryFilters().Where(e => e.PatientId == sourceId).ToListAsync(ct))
+        {
+            enquiry.PatientId = target.Id;
+        }
+
+        foreach (var pass in await db.Set<VisitorPass>().IgnoreQueryFilters().Where(v => v.PatientId == sourceId).ToListAsync(ct))
+        {
+            pass.PatientId = target.Id;
+        }
+
         // The duplicate's number changes go with its record; one still waiting for its code ends (it was for the duplicate's number).
         foreach (var change in await db.Set<PatientPhoneChange>().Where(c => c.PatientId == sourceId).ToListAsync(ct))
         {
@@ -653,6 +704,19 @@ public sealed class PatientRegistrationService(
                 EntityType = nameof(Patient),
                 EntityId = target.Id.ToString(),
                 Details = new { number = "linked", numberMasked = source.AbhaNumberMasked, previousNumberMasked = (string?)null, address = (string?)null, mergedFrom = source.Uhid },
+            });
+        }
+
+        // A death recorded on the duplicate is the kept record's: it is no longer offered bookings, dispensing or reminders.
+        if (carried.Death)
+        {
+            audit.Add(new AuditEntry(AuditCategories.Clinical, "patient.death_carried", $"Death recorded on {source.Uhid} carried over to {target.Uhid} by the merge")
+            {
+                PatientId = target.Id,
+                EntityType = nameof(Patient),
+                EntityId = target.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new { mergedFrom = source.Uhid, target.DeceasedAt },
             });
         }
 
@@ -707,6 +771,14 @@ public sealed class PatientRegistrationService(
         string.IsNullOrWhiteSpace(input.AbhaNumber) ? null : protector.BlindIndex(Masking.Normalize(input.AbhaNumber)),
         string.IsNullOrWhiteSpace(input.AadhaarNumber) ? null : protector.FixedBlindIndex(Masking.Normalize(input.AadhaarNumber)));
 
+    /// <summary>The registration's locks of the ABHA and Aadhaar numbers alone (<see cref="RegistrationLocks"/>), for an edit that may link them.</summary>
+    private IReadOnlyList<string> IdentifierLocks(PatientInput input) => FrontDeskLocks.Registration(
+        null,
+        null,
+        null,
+        string.IsNullOrWhiteSpace(input.AbhaNumber) ? null : protector.BlindIndex(Masking.Normalize(input.AbhaNumber)),
+        string.IsNullOrWhiteSpace(input.AadhaarNumber) ? null : protector.FixedBlindIndex(Masking.Normalize(input.AadhaarNumber)));
+
     /// <summary>
     /// The desk registered <paramref name="patient"/> over strong matches it confirmed are somebody else: a warning in the
     /// audit trail, with the reason and the records named by UHID (a restricted record's name is never copied here).
@@ -753,14 +825,17 @@ public sealed class PatientRegistrationService(
     }
 
     /// <summary>
-    /// The answer when the save found the Aadhaar number on another record: another desk linked it after this request
-    /// looked (<see cref="PatientConfiguration.OneRecordPerAadhaarNumber"/>). It names that record, as the first look does.
+    /// The answer when the save found the Aadhaar or ABHA number on another record: another desk linked it after this request
+    /// looked (<see cref="PatientConfiguration.OneRecordPerAadhaarNumber"/>, <see cref="PatientConfiguration.OneRecordPerAbhaNumber"/>).
+    /// It names that record, as the first look does.
     /// </summary>
-    private async Task<Error> AadhaarNumberTakenAsync(PatientInput input, Guid? excludeId, CancellationToken ct)
+    private async Task<Error> IdentifierTakenAsync(PatientInput input, Guid? excludeId, bool abha, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
         return await CheckIdentifierConflictsAsync(input, excludeId, ct)
-            ?? Error.Conflict("patient.aadhaar_in_use", "This Aadhaar number is already linked to another patient.");
+               ?? (abha
+                   ? Error.Conflict("patient.abha_in_use", "This ABHA number is already linked to another patient.")
+                   : Error.Conflict("patient.aadhaar_in_use", "This Aadhaar number is already linked to another patient."));
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 namespace HyFib.HealthCare360.Modules.SupplyChain.Tests;
 
 /// <summary>
@@ -32,7 +33,7 @@ public sealed class ReorderCalculatorTests
     [InlineData(201, false)]
     [InlineData(5000, false)]
     public void An_item_is_suggested_when_its_stock_is_at_or_under_the_reorder_level(double available, bool suggested) =>
-        (ReorderCalculator.Suggest(Paracetamol(), (decimal)available, 0) is not null).ShouldBe(suggested);
+        (ReorderCalculator.Suggest(Paracetamol(), ExactDecimal.From(available), 0) is not null).ShouldBe(suggested);
 
     [Fact]
     public void Stock_still_on_order_counts_towards_the_level_so_an_open_order_is_not_ordered_twice()
@@ -154,7 +155,7 @@ public sealed class ReorderCalculatorTests
     [InlineData(0.4, 1)]
     [InlineData(0, 1)]
     public void A_requisition_line_made_from_a_suggestion_asks_for_at_least_one_pack(double suggested, double ordered) =>
-        ReorderCalculator.RequisitionQuantity((decimal)suggested).ShouldBe((decimal)ordered);
+        ReorderCalculator.RequisitionQuantity(ExactDecimal.From(suggested)).ShouldBe(ExactDecimal.From(ordered));
 
     [Theory]
     [InlineData(true, 100, 80, 0, true)]
@@ -163,5 +164,5 @@ public sealed class ReorderCalculatorTests
     [InlineData(false, 100, 0, 0, false)]    // an inactive item is never due
     [InlineData(true, 0, 0, 0, false)]       // no level, no flag
     public void The_stock_screen_flag_and_the_report_share_one_rule(bool active, double level, double usable, double onOrder, bool due) =>
-        ReorderCalculator.IsDue(active, (decimal)level, (decimal)usable, (decimal)onOrder).ShouldBe(due);
+        ReorderCalculator.IsDue(active, ExactDecimal.From(level), ExactDecimal.From(usable), ExactDecimal.From(onOrder)).ShouldBe(due);
 }

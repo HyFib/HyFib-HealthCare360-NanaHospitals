@@ -361,6 +361,53 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
         }
     }
 
+    /// <summary>
+    /// A recompute read which months were closed once, at the start, without the months' payroll locks: a payroll approved while
+    /// it ran was paid on loss of pay the register then no longer showed (finance-01, review of 4 December 2026). Now it takes
+    /// the locks and reads the months under them, so an approval being saved is waited for, and its month left alone.
+    /// </summary>
+    [Fact]
+    public async Task A_recompute_waits_for_a_payroll_approval_being_saved_and_then_leaves_its_month_alone()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var general = (await admin.GetAsync<List<ShiftDto>>("/api/v1/hr/shifts")).Single(s => s.Code == "GEN").Id;
+        var pin = Pin();
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/",
+            Employee("Racing", exempt: false) with { DefaultShiftId = general, WeeklyOff = null, BiometricPin = pin });
+        var day = await RecentWorkingDayAsync(admin, daysAgo: 9);
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
+        (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
+        await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(8, 55)));
+        await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(17, 40)));
+        var run = await RunAsync(admin, day.Year, day.Month);
+        try
+        {
+            Task<ComputeAttendanceResult> computing;
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                // The month's payroll is being approved: its transaction holds the month's lock and has saved the status, not yet committed.
+                var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+                var facility = await db.Set<Employee>().IgnoreQueryFilters().Where(e => e.Id == employee.Id).Select(e => e.FacilityId).SingleAsync(Ct);
+                await using var approving = await db.Database.BeginTransactionAsync(Ct);
+                await PayrollRunLocks.LockMonthsAsync(db, facility, day, day, Ct);
+                await db.Set<PayrollRun>().IgnoreQueryFilters().Where(r => r.Id == run)
+                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, PayrollRunStatus.Approved), Ct);
+
+                computing = admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
+                await HeldTransaction.WaitUntilWaitedForAsync(server, PayrollRunLocks.Key(facility, day.Year, day.Month), 1, "the payroll month's lock");
+                await approving.CommitAsync(Ct);
+            }
+
+            (await computing.WaitAsync(TimeSpan.FromMinutes(1), Ct)).EmployeeDays.ShouldBe(0);
+            (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent, "the approved month's pay was worked out on this");
+        }
+        finally
+        {
+            await SetStatusAsync(run, PayrollRunStatus.Draft);
+            await RemoveRunAsync(server, run);
+        }
+    }
+
     [Fact]
     public async Task The_nightly_run_starts_from_the_first_day_someone_has_no_attendance_on_not_the_last_day_anyone_has()
     {

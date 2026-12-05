@@ -108,18 +108,22 @@ public sealed class PrescriptionSafetyService(
 
     public static SafetyDrug ToSafetyDrug(PrescriptionItem i) => new(
         i.Id, i.DrugName, i.GenericName, i.Strength, i.Route, i.Dose, i.Frequency, i.CustomFrequency, i.DosesPerDay, i.IsControlledDrug,
-        DosageForm: i.DosageForm, ControlledSchedule: i.ControlledSchedule);
+        DosageForm: i.DosageForm, ControlledSchedule: i.ControlledSchedule, MinIntervalHours: i.MinIntervalHours);
 
     /// <summary>
     /// A medicine of the ward's chart as the checks see it, its frequency read as a prescription line's
     /// (<see cref="WardFrequency"/>); <paramref name="genericName"/> and <paramref name="dosageForm"/> are the drug master's
-    /// when it has them. A current one is said to be on <see cref="WardChart"/>.
+    /// when it has them. A current one is said to be on <see cref="WardChart"/>. One given only when required is counted at the
+    /// most it may be given in 24 hours, from its least time between doses and its most doses (medication-safety-2).
     /// </summary>
     public static SafetyDrug ToSafetyDrug(WardMedicine m, bool isCurrent = false, string? genericName = null, string? dosageForm = null)
     {
         var (frequency, custom) = WardFrequency.Parse(m.Frequency);
+        var whenRequired = DoseCalculator.IsWhenRequired(frequency, custom);
         return new SafetyDrug(m.Id, m.DrugName, string.IsNullOrWhiteSpace(genericName) ? m.GenericName : genericName.Trim(), m.Strength, m.Route, m.Dose,
-            frequency, custom, null, IsControlledDrug: false, IsCurrentMedication: isCurrent, PrescriptionNumber: isCurrent ? WardChart : null,
-            DosageForm: string.IsNullOrWhiteSpace(dosageForm) ? null : dosageForm.Trim());
+            frequency, custom, whenRequired && m.MaxDosesPer24Hours is > 0 ? m.MaxDosesPer24Hours : null, IsControlledDrug: false,
+            IsCurrentMedication: isCurrent, PrescriptionNumber: isCurrent ? WardChart : null,
+            DosageForm: string.IsNullOrWhiteSpace(dosageForm) ? null : dosageForm.Trim(),
+            MinIntervalHours: whenRequired && m.MinIntervalHours is > 0 ? m.MinIntervalHours : null);
     }
 }

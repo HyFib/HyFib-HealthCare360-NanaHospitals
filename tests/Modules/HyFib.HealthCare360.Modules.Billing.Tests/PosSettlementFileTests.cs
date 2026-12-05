@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using System.IO.Compression;
 using System.Text;
 using HyFib.HealthCare360.Modules.Billing.Domain;
@@ -267,7 +268,7 @@ public sealed class PosSettlementFileTests
     [InlineData("50.00 Dr", -50)]
     public void Amounts_are_read_as_reports_write_them(string text, double expected)
     {
-        PosSettlementFile.ParseAmount(text).ShouldBe((decimal)expected);
+        PosSettlementFile.ParseAmount(text).ShouldBe(ExactDecimal.From(expected));
     }
 
     [Theory]

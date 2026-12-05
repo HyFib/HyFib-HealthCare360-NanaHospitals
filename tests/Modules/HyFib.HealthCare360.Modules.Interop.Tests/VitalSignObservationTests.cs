@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Interop.Mapping;
 using R4 = Hl7.Fhir.Model;
@@ -55,7 +56,7 @@ public sealed class VitalSignObservationTests
         observation.Code.Coding[0].System.ShouldBe("http://loinc.org");
         observation.Code.Coding[0].Code.ShouldBe(loinc);
         var quantity = observation.Value.ShouldBeOfType<R4.Quantity>();
-        quantity.Value.ShouldBe((decimal)value);
+        quantity.Value.ShouldBe(ExactDecimal.From(value));
         quantity.System.ShouldBe("http://unitsofmeasure.org");
         quantity.Code.ShouldBe(ucum);
     }

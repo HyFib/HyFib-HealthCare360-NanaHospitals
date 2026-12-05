@@ -51,6 +51,7 @@ public sealed class MarWitnessTests(HospitalServer server)
         var dose = await StatDoseAsync(nurse, admission.Id);
 
         // Not without a witness, and never the nurse herself.
+        dose = dose with { Version = await MarDoses.DueNowAsync(server, dose.Id) };
         (await RefusalAsync(nurse, $"/api/v1/nursing/mar/{dose.Id}/record", Given(dose, null))).ShouldBe("mar.witness_required");
         (await RefusalAsync(nurse, Witness, Confirm(HospitalServer.Users.Nurse, patient.Id))).ShouldBe("witness.self");
 
@@ -78,6 +79,7 @@ public sealed class MarWitnessTests(HospitalServer server)
 
         // Once: not again, for the next dose.
         var next = await StatDoseAsync(nurse, admission.Id);
+        next = next with { Version = await MarDoses.DueNowAsync(server, next.Id) };
         (await RefusalAsync(nurse, $"/api/v1/nursing/mar/{next.Id}/record", Given(next, confirmed.ConfirmationId)))
             .ShouldBe("witness.confirmation_unusable");
 
@@ -152,6 +154,8 @@ public sealed class MarWitnessTests(HospitalServer server)
         var round = await nurse.GetAsync<List<WardMarItem>>($"/api/v1/nursing/wards/{ward.Id}/mar/due?withinMinutes=60");
         round.Single(r => r.EntryId == insulinDose.Id).NeedsWitness.ShouldBeTrue();
 
+        insulinDose = insulinDose with { Version = await MarDoses.DueNowAsync(server, insulinDose.Id) };
+        morphineDose = morphineDose with { Version = await MarDoses.DueNowAsync(server, morphineDose.Id) };
         (await RefusalAsync(nurse, $"/api/v1/nursing/mar/{insulinDose.Id}/record", Given(insulinDose, null))).ShouldBe("mar.witness_required");
         (await RefusalAsync(nurse, $"/api/v1/nursing/mar/{morphineDose.Id}/record", Given(morphineDose, null))).ShouldBe("mar.witness_required");
         var confirmed = await nurse.PostAsync<WitnessConfirmed>(Witness, Confirm(HospitalServer.Users.SecondNurse, patient.Id));
@@ -204,7 +208,8 @@ public sealed class MarWitnessTests(HospitalServer server)
 
         // Given from the ward's stock, before the pharmacy supplies it: the nurse charts its doses, and records the first.
         (await nurse.PostAsync<ScheduleResult>($"/api/v1/nursing/medication-orders/{order.Id}/schedule")).DosesAdded.ShouldBeGreaterThan(0);
-        var (doseId, version) = await FirstDueDoseAsync(order.Id);
+        var (doseId, _) = await FirstDueDoseAsync(order.Id);
+        var version = await MarDoses.DueNowAsync(server, doseId);
         var record = $"/api/v1/nursing/mar/{doseId}/record";
 
         // Not by one nurse alone, nor as an extra dose given at once.

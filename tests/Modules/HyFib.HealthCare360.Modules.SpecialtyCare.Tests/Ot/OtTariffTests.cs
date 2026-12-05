@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Support;
 
@@ -14,7 +15,7 @@ public sealed class OtTariffTests
     [InlineData(125, 2.5)]
     [InlineData(240, 4.0)]
     public void Theatre_time_is_billed_per_hour_with_half_hour_slabs_after_the_first_hour(double minutes, double hours) =>
-        OtTariff.BillableHours(minutes).ShouldBe((decimal)hours);
+        OtTariff.BillableHours(minutes).ShouldBe(ExactDecimal.From(hours));
 
     [Theory]
     [InlineData(TheatreType.Minor, OtServiceCodes.MinorTheatreHour)]

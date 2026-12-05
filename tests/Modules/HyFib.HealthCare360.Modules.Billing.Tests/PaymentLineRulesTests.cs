@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Platform.Contracts;
 
@@ -62,9 +63,9 @@ public sealed class PaymentLineRulesTests
     [InlineData(0)]
     [InlineData(-10)]
     [InlineData(10.005)]
-    public void Amounts_must_be_positive_rupees_with_at_most_two_decimals(decimal amount)
+    public void Amounts_must_be_positive_rupees_with_at_most_two_decimals(double amount)
     {
-        IsValid(new PaymentLineData(PaymentMode.Cash, amount)).ShouldBeFalse();
+        IsValid(new PaymentLineData(PaymentMode.Cash, ExactDecimal.From(amount))).ShouldBeFalse();
     }
 
     [Fact]

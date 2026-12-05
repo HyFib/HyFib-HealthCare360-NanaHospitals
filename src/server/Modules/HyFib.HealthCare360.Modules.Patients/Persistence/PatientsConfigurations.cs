@@ -18,9 +18,19 @@ internal sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
     /// </summary>
     public const string OneRecordPerAadhaarNumber = "ux_patients_aadhaar_index";
 
+    /// <summary>
+    /// One record per ABHA number, as per Aadhaar number (platform-integrity-3, review of 4 December 2026): two UHIDs holding one
+    /// ABHA would each be offered the other's health records. A merged record gives its number up.
+    /// </summary>
+    public const string OneRecordPerAbhaNumber = "ux_patients_abha_number_index";
+
     /// <summary>Whether saving failed because another record took the Aadhaar number first.</summary>
     public static bool AadhaarNumberTaken(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: OneRecordPerAadhaarNumber };
+
+    /// <summary>Whether saving failed because another record took the ABHA number first.</summary>
+    public static bool AbhaNumberTaken(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: OneRecordPerAbhaNumber };
 
     public void Configure(EntityTypeBuilder<Patient> b)
     {
@@ -67,7 +77,8 @@ internal sealed class PatientConfiguration : IEntityTypeConfiguration<Patient>
 
         b.HasIndex(x => x.Uhid).IsUnique();
         b.HasIndex(x => x.Phone);
-        b.HasIndex(x => x.AbhaNumberIndex);
+        b.HasIndex(x => x.AbhaNumberIndex).IsUnique().HasFilter("abha_number_index IS NOT NULL AND is_deleted = false")
+            .HasDatabaseName(OneRecordPerAbhaNumber);
         b.HasIndex(x => x.AadhaarIndex).IsUnique().HasFilter("aadhaar_index IS NOT NULL AND is_deleted = false")
             .HasDatabaseName(OneRecordPerAadhaarNumber);
         b.HasIndex(x => x.RegisteredAt);

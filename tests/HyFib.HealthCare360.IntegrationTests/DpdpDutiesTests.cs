@@ -68,6 +68,32 @@ public sealed class DpdpDutiesTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_vip_patients_consent_artefact_is_withdrawn_at_the_desk_only_by_those_who_may_open_the_record()
+    {
+        // Listing a patient's artefacts checked the record; withdrawing one at the desk did not (authz-privacy-02, review of 4 December 2026).
+        var (patient, phone) = await RegisterPatientAsync(adult: true);
+        var (manager, secret) = await RegisterSimulatorAsync();
+        (await SendEventAsync(manager.Code, secret, Granted("art-" + Letters(10), patient.Uhid, phone, ConsentType.DataSharing, ["lab-reports"])))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        Guid artefact;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Set<HyFib.HealthCare360.Modules.Patients.Domain.Patient>().Where(p => p.Id == patient.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.IsVip, true), Ct);
+            artefact = await db.Set<ConsentArtefact>().IgnoreQueryFilters().Where(a => a.PatientId == patient.Id).Select(a => a.Id).SingleAsync(Ct);
+        }
+
+        var path = $"/api/v1/privacy/consent-artefacts/{artefact}/withdraw";
+        (await TheatreCases.RefusalAsync(await server.SignInAsync(HospitalServer.Users.FrontOffice), HttpMethod.Post, path, null)).Status
+            .ShouldBe(HttpStatusCode.Forbidden);
+        (await ConsentsAsync(patient.Id, ConsentType.DataSharing)).ShouldHaveSingleItem().RevokedAt.ShouldBeNull();
+
+        var withdrawn = await (await server.SignInAsync(HospitalServer.Users.HospitalAdmin)).PostAsync<ConsentArtefactDto>(path);
+        (withdrawn.Status, withdrawn.WithdrawnVia).ShouldBe((ConsentArtefactStatus.Withdrawn, ConsentWithdrawalSource.Staff));
+    }
+
+    [Fact]
     public async Task A_withdrawal_at_the_consent_manager_revokes_the_consent_here()
     {
         var (patient, phone) = await RegisterPatientAsync(adult: true);

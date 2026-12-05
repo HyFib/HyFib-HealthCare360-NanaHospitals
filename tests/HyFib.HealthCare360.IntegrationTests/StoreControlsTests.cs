@@ -3,6 +3,7 @@ using System.Text.Json;
 using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Registers;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
@@ -262,6 +263,39 @@ public sealed class StoreControlsTests(HospitalServer server)
         audit.UserId.ShouldBe(await UserIdAsync(pharmacist));
         audit.Category.ShouldBe(AuditCategories.PhiAccess);
         audit.Summary.ShouldNotBeNull().ShouldContain(batchNumber);
+    }
+
+    [Fact]
+    public async Task The_recall_trace_shows_a_restricted_record_as_restricted_with_its_phone_masked()
+    {
+        // The trace showed every patient's name and phone to anyone with the registers, VIP records included
+        // (authz-privacy-01, review of 4 December 2026).
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var store = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var op = await StoreAsync(store, "OPPH");
+        var item = await MedicineAsync(store, DrugSchedule.Otc);
+        var batchNumber = $"B{Letters(8)}";
+        await ReceiveAsync(store, op, item, 20m, 10m, batchNumber);
+        var vip = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+        await pharmacist.PostAsync<PharmacySaleCreated>("/api/v1/pharmacy/sales/counter", new CounterSaleRequest(
+            op, vip.Id, null, null, null, [new CounterSaleLine(item, 3m, null)], 0m, [new SalePayment(PharmacyPaymentMode.Cash, 60m, null)], false));
+        string phone, name;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            await db.Set<Patient>().Where(p => p.Id == vip.Id).ExecuteUpdateAsync(u => u.SetProperty(p => p.IsVip, true), TestContext.Current.CancellationToken);
+            var person = await db.Set<Patient>().Where(p => p.Id == vip.Id).Select(p => new { p.Phone, p.FullName }).SingleAsync(TestContext.Current.CancellationToken);
+            (phone, name) = (person.Phone ?? string.Empty, person.FullName);
+        }
+
+        var row = (await pharmacist.GetAsync<RecallTrace>($"/api/v1/pharmacy/recalls/trace?itemId={item}&batchNumber={batchNumber}")).Patients.ShouldHaveSingleItem();
+
+        row.PatientName.ShouldBe("Restricted patient");
+        row.PatientName.ShouldNotBe(name);
+        row.Phone.ShouldBe(Phone.Mask(phone));
+        row.Phone.ShouldNotBe(phone);
+        row.Uhid.ShouldBe(vip.Uhid, "the record is still found, by whoever may open it");
     }
 
     [Fact]

@@ -11,7 +11,7 @@ internal sealed record WhatsAppReplyConfirmation(Guid MessageId, string Phone, b
 /// within 24 hours of the person's message, so the outbox message expires with that window. It goes straight to the
 /// WhatsApp sender, not through the notification pipeline, so the opt-out it confirms does not stop it.
 /// </summary>
-internal sealed class WhatsAppReplyConfirmationHandler(HospitalDbContext db, IWhatsAppSender whatsApp) : IOutboxHandler
+internal sealed class WhatsAppReplyConfirmationHandler(HospitalDbContext db, IWhatsAppSender whatsApp, OutboxSendOnce sends) : IOutboxHandler
 {
     public const string MessageType = "whatsapp.reply_confirmation";
 
@@ -26,9 +26,18 @@ internal sealed class WhatsAppReplyConfirmationHandler(HospitalDbContext db, IWh
     {
         var confirmation = message.Read<WhatsAppReplyConfirmation>();
         var hospital = await HospitalNameAsync(confirmation.FacilityId, cancellationToken);
+
+        // At most once (platform-integrity-4): a second confirmation of the same STOP, sent because the outbox delivered
+        // the message again, reads as a second opt-out. One whose earlier try stopped while sending is not sent again.
+        if (await sends.BeginAsync(message.Id, cancellationToken) != OutboxSendStart.Send)
+        {
+            return;
+        }
+
         var result = await whatsApp.SendTextAsync(
             new WhatsAppTextMessage(confirmation.Phone, Text(confirmation.OptedOut, hospital), confirmation.MessageId.ToString("N"), confirmation.FacilityId),
             cancellationToken);
+        await sends.EndAsync(message.Id, result.Success);
         if (!result.Success)
         {
             throw result.ToException("The WhatsApp confirmation was not sent.");

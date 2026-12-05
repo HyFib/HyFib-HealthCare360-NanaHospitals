@@ -80,6 +80,32 @@ public sealed class MedicationTests
         dose.RecordedByName.ShouldBe("Sr. Anitha");
     }
 
+    [Fact]
+    public void A_dose_on_the_round_is_not_charted_as_given_more_than_an_hour_before_it_is_due()
+    {
+        // A 21:00 dose charted as given at 14:00 was accepted, hours before its round (medication-safety-6).
+        var early = Due(At(25, 21)).Record(Given(), null, null, requiresWitness: false, At(25, 14));
+        early.Error!.Code.ShouldBe("mar.too_early");
+        early.Error.Message.ShouldContain("25-09-2026 20:00");
+
+        // Nor by a time written as given hours before it, whenever it is recorded.
+        Due(At(25, 21)).Record(Given() with { AdministeredAt = At(25, 15) }, null, null, false, At(25, 22)).Error!.Code.ShouldBe("mar.too_early");
+
+        Due(At(25, 21)).Record(Given(), null, null, false, At(25, 20)).IsSuccess.ShouldBeTrue();
+        Due(At(25, 21)).Record(Given(), null, null, false, At(26, 1)).IsSuccess.ShouldBeTrue("a late dose is charted as given");
+    }
+
+    [Fact]
+    public void A_dose_on_the_round_may_be_held_ahead_and_an_extra_dose_is_not_judged_by_a_round()
+    {
+        Due(At(25, 21)).Record(new MarOutcome(MarStatus.Held, null, "NPO from midnight for surgery", null, null, null), null, null, false, At(25, 14))
+            .IsSuccess.ShouldBeTrue();
+
+        var extra = Due(At(25, 21));
+        extra.IsAdHoc = true;
+        extra.Record(Given(), null, null, false, At(25, 14)).IsSuccess.ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(MarStatus.Held)]
     [InlineData(MarStatus.Refused)]

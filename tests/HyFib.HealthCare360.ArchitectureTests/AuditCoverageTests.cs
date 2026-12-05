@@ -35,6 +35,7 @@ public sealed class AuditCoverageTests
         ["ClusterEntry"] = "Short-lived keys and counters the servers share (spent challenges, rate limits); expire within minutes.",
         ["IdempotencyRecord"] = "A stored answer replayed when a retry repeats its key; the change it answered is audited.",
         ["OutboxMessage"] = "A message waiting to be sent; the change that queued it is audited, the delivery is in the message log.",
+        ["OutboxSend"] = "That a message's handler began, and finished, sending it to a provider: kept so it is sent at most once; the delivery is in the message log.",
         ["ServerNode"] = "Each server's live System health report, rewritten every minute.",
         ["LabGatewayNode"] = "Each server's live analyser and worklist status, rewritten within seconds.",
         ["WhatsAppWebStatus"] = "The WhatsApp Web session's live state and QR code, rewritten every half minute; linking, logging out and the risk acknowledgement are audited (WhatsAppWebCommand, WhatsAppWebAcknowledgement).",

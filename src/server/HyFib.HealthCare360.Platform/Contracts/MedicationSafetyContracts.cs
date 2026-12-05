@@ -3,6 +3,8 @@ namespace HyFib.HealthCare360.Platform.Contracts;
 /// <summary>
 /// A medicine on a patient's ward chart, or about to be put on it, as the ward writes it: the frequency in words ("BD",
 /// "1-0-1", "Q6H", "SOS", "As directed"). <paramref name="DrugItemId"/> is the drug master's item when it was picked from it.
+/// A medicine given only when required says the least time between doses (<paramref name="MinIntervalHours"/>) and may say
+/// the most doses in 24 hours (<paramref name="MaxDosesPer24Hours"/>): the maximum daily dose check counts it at that most.
 /// </summary>
 public sealed record WardMedicine(
     Guid Id,
@@ -12,7 +14,9 @@ public sealed record WardMedicine(
     string? Strength,
     string? Route,
     string Dose,
-    string Frequency);
+    string Frequency,
+    decimal? MinIntervalHours = null,
+    int? MaxDosesPer24Hours = null);
 
 /// <summary>
 /// One prescribing safety finding (ERX-02), as an e-prescription's check reports it. <paramref name="Kind"/> and

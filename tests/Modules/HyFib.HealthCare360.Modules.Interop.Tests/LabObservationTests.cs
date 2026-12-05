@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Interop.Mapping;
 using R4 = Hl7.Fhir.Model;
@@ -102,8 +103,8 @@ public sealed class LabObservationTests
     {
         var range = LabObservations.ReferenceRange(text, "mmol/L").ShouldNotBeNull();
 
-        range.Low?.Value.ShouldBe(low is null ? null : (decimal)low.Value);
-        range.High?.Value.ShouldBe(high is null ? null : (decimal)high.Value);
+        range.Low?.Value.ShouldBe(ExactDecimal.From(low));
+        range.High?.Value.ShouldBe(ExactDecimal.From(high));
         (range.Low is null).ShouldBe(low is null);
         (range.High is null).ShouldBe(high is null);
     }
@@ -128,7 +129,7 @@ public sealed class LabObservationTests
         var quantity = LabObservations.Map(Haemoglobin() with { ValueText = printed, NumericValue = null }).Value.ShouldBeOfType<R4.Quantity>();
 
         quantity.Comparator.ShouldBe(comparator);
-        quantity.Value.ShouldBe((decimal)value);
+        quantity.Value.ShouldBe(ExactDecimal.From(value));
     }
 
     [Fact]

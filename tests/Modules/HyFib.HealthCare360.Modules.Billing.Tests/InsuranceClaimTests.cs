@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 
 namespace HyFib.HealthCare360.Modules.Billing.Tests;
@@ -90,9 +91,9 @@ public sealed class InsuranceClaimTests
     [InlineData(500, 500, false)]
     [InlineData(500.01, 500, true)]
     [InlineData(200, -50, true)]
-    public void A_write_off_waits_for_a_second_person_when_it_is_more_than_the_desk_writes_off_alone(decimal writtenOff, decimal approvalAbove, bool waits)
+    public void A_write_off_waits_for_a_second_person_when_it_is_more_than_the_desk_writes_off_alone(double writtenOff, double approvalAbove, bool waits)
     {
-        ClaimWriteOffs.NeedsApproval(writtenOff, approvalAbove).ShouldBe(waits);
+        ClaimWriteOffs.NeedsApproval(ExactDecimal.From(writtenOff), ExactDecimal.From(approvalAbove)).ShouldBe(waits);
     }
 
     [Fact]

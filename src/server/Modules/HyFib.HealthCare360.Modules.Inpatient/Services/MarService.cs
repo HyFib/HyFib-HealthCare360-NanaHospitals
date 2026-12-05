@@ -276,13 +276,15 @@ public sealed class MarService(
         }
 
         return await safetyCheck.CheckAsync(admission.PatientId, new WardMedicine(Guid.CreateVersion7(), request.DrugItemId, request.DrugName.Trim(),
-                Clean(request.GenericName), Clean(request.Strength), Clean(request.Route), request.Dose.Trim(), request.Frequency.Trim()),
+                Clean(request.GenericName), Clean(request.Strength), Clean(request.Route), request.Dose.Trim(), request.Frequency.Trim(),
+                request.MinIntervalHours, request.MaxDosesPer24Hours),
             request.OrderedByPractitionerId ?? currentUser.PractitionerId, ct);
     }
 
     /// <summary>The order as the prescribing safety check reads it.</summary>
     private static WardMedicine Proposed(MedicationOrder order) =>
-        new(order.Id, order.DrugItemId, order.DrugName, order.GenericName, order.Strength, order.Route, order.Dose, order.Frequency);
+        new(order.Id, order.DrugItemId, order.DrugName, order.GenericName, order.Strength, order.Route, order.Dose, order.Frequency,
+            order.MinIntervalHours, order.MaxDosesPer24Hours);
 
     /// <summary>The refusal of a ward order a blocking safety alert stops, with every alert for the form to show, as an e-prescription's.</summary>
     private static Error SafetyBlock(MedicationSafetyResult safety) =>
@@ -608,8 +610,8 @@ public sealed class MarService(
                 return prn;
             }
 
-            // Nor is a dose given from a batch that had expired by the day it was given (PH-3).
-            if (await ExpiredBatchAsync(entry.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
+            // Nor is a dose given from a batch on recall or hold, or one that had expired by the day it was given (PH-3).
+            if (await UnusableBatchAsync(entry.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
                     request.AdministeredAt ?? now, ct) is { } expired)
             {
                 return expired;
@@ -660,14 +662,14 @@ public sealed class MarService(
     }
 
     /// <summary>
-    /// Why a dose of a medicine given only when required may not be charted as given at <paramref name="at"/>
-    /// (<see cref="PrnLimits"/>), or null. It runs in the dose's own transaction, under the order's lock
+    /// Why a dose of a medicine given only when required, or of one given less often than daily, may not be charted as given at
+    /// <paramref name="at"/> (<see cref="PrnLimits"/>), or null. It runs in the dose's own transaction, under the order's lock
     /// (<see cref="PrnDoseLocks"/>) held to its commit, so two nurses charting a dose of it at once are judged one after the
     /// other: the second sees the first.
     /// </summary>
     private async Task<Error?> PrnRefusalAsync(MedicationOrder order, Guid? entryId, DateTimeOffset at, CancellationToken ct)
     {
-        if (!DoseSchedule.IsWhenRequired(order.Frequency) || (order.MinIntervalHours is not > 0 && order.MaxDosesPer24Hours is not > 0))
+        if (!PrnLimits.Applies(order))
         {
             return null;
         }
@@ -692,14 +694,16 @@ public sealed class MarService(
 
     /// <summary>
     /// Why a dose of an order of the drug-master item <paramref name="orderedItemId"/> may not be charted as given from
-    /// <paramref name="batch"/> (PH-3, MAR half): every stock row of that batch number in the facility, of the ordered item or
-    /// another brand of the same generic medicine (the IP pharmacy may issue one in its place), had expired before the day, in
-    /// IST, the dose was given (<paramref name="at"/>). The number is matched whatever its case or the spaces around it, and
-    /// one batch number may come from several suppliers. Another product's batch of the same number is not looked at. Null
-    /// when the dose may be charted: no item (a medicine typed in), no batch recorded, a batch the stores do not have (the
-    /// patient's own medicine), or one row of the number in date or with no expiry recorded.
+    /// <paramref name="batch"/>, looking at the stock rows of that batch number in the facility, of the ordered item or another
+    /// brand of the same generic medicine (the IP pharmacy may issue one in its place). The number is matched whatever its case
+    /// or the spaces around it, and one batch number may come from several suppliers; another product's batch of the same
+    /// number is not looked at. Refused, in this order, when a row of it is on a recall, or on a quality or cold-chain hold
+    /// (medication-safety-5, review of 4 December 2026: these were enforced only at store issue, so a pack already on the ward
+    /// was still given), or when every row had expired before the day, in IST, the dose was given (<paramref name="at"/>, PH-3).
+    /// Null when the dose may be charted: no item (a medicine typed in), no batch recorded, a batch the stores do not have (the
+    /// patient's own medicine), or one row of the number in date or with no expiry recorded and none held.
     /// </summary>
-    private async Task<Error?> ExpiredBatchAsync(Guid facilityId, Guid? orderedItemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
+    private async Task<Error?> UnusableBatchAsync(Guid facilityId, Guid? orderedItemId, string? batch, string drug, DateTimeOffset at, CancellationToken ct)
     {
         if (orderedItemId is not { } ordered || string.IsNullOrWhiteSpace(batch))
         {
@@ -716,10 +720,24 @@ public sealed class MarService(
 
         var number = batch.Trim();
         var upper = number.ToUpperInvariant();
-        var expiries = await db.Set<StockBatch>().AsNoTracking()
+        var rows = await db.Set<StockBatch>().AsNoTracking()
             .Where(b => b.FacilityId == facilityId && items.Contains(b.ItemId) && b.BatchNumber.Trim().ToUpper() == upper)
-            .Select(b => b.ExpiryDate)
+            .Select(b => new { b.ExpiryDate, b.IsBlocked, b.IsRecalled, b.BlockReason, b.ColdChainHoldReason })
             .ToListAsync(ct);
+        if (rows.FirstOrDefault(r => r.IsRecalled) is { } recalled)
+        {
+            return Error.Rule("medication.batch_recalled",
+                $"Batch {number} of {drug} is recalled ({recalled.BlockReason}). Do not give it: return the pack to the pharmacy, give the dose from another batch and record its number.");
+        }
+
+        if (rows.FirstOrDefault(r => r.IsBlocked || r.ColdChainHoldReason is not null) is { } held)
+        {
+            var why = string.Join("; ", new[] { held.BlockReason, held.ColdChainHoldReason }.Where(r => !string.IsNullOrWhiteSpace(r)));
+            return Error.Rule("medication.batch_held",
+                $"Batch {number} of {drug} is on hold{(why.Length == 0 ? string.Empty : $" ({why})")}. Give the dose from another batch and record its number, and ask the pharmacy about this pack.");
+        }
+
+        var expiries = rows.Select(r => r.ExpiryDate).ToList();
         var day = IndiaClock.LocalDate(at);
         if (expiries.Count == 0 || expiries.Any(e => e is null || e >= day))
         {
@@ -776,15 +794,44 @@ public sealed class MarService(
                 return stewardshipCheck.Error!;
             }
 
-            // A dose given when required goes no sooner after another, and no more often in 24 hours, than its order says.
+            // A dose given when required goes no sooner after another, and no more often in 24 hours, than its order says; a dose of
+            // an order given less often than daily (weekly, alternate days) no sooner than its interval allows.
             if (order is not null && await PrnRefusalAsync(order, null, request.ScheduledAt ?? now, ct) is { } prn)
             {
                 return prn;
             }
         }
 
+        // A medicine typed in with no order behind it has had no prescribing safety check: it gets the one a ward order gets
+        // (the patient's allergies, interactions and duplicates with their current medicines, the maximum dose), and a
+        // blocking alert stops it unless a clinical reason is given, audited at Critical. An extra dose of an order was checked
+        // when the order was written.
+        var entryId = Guid.CreateVersion7();
+        MedicationSafetyResult? overridden = null;
+        if (order is null)
+        {
+            var safety = AdHocSafety(await safetyCheck.CheckAsync(admission.PatientId, new WardMedicine(entryId, null, request.DrugName!.Trim(), null, null,
+                Clean(request.Route), request.Dose.Trim(), "STAT"), null, ct));
+            var overrideReason = Clean(request.OverrideReason);
+            if (safety.IsBlocked)
+            {
+                if (overrideReason is null)
+                {
+                    return SafetyBlock(safety);
+                }
+
+                if (overrideReason.Length < 10)
+                {
+                    return Error.Field("overrideReason", "Give the clinical reason for giving it anyway (at least 10 characters).");
+                }
+
+                overridden = safety;
+            }
+        }
+
         var entry = new MedicationAdministration
         {
+            Id = entryId,
             FacilityId = admission.FacilityId,
             AdmissionId = admission.Id,
             PatientId = admission.PatientId,
@@ -801,8 +848,8 @@ public sealed class MarService(
 
         if (request.GivenNow)
         {
-            // No dose is given from a batch that had expired by the day it was given (PH-3).
-            if (await ExpiredBatchAsync(admission.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
+            // No dose is given from a batch on recall or hold, or one that had expired by the day it was given (PH-3).
+            if (await UnusableBatchAsync(admission.FacilityId, order?.DrugItemId, BatchGiven(request.BatchNumber, entry.BatchNumber), entry.DrugName,
                     entry.ScheduledAt, ct) is { } expired)
             {
                 return expired;
@@ -824,6 +871,11 @@ public sealed class MarService(
             }
         }
 
+        if (overridden is not null)
+        {
+            audit.Add(AdHocOverrideAudit(entry, overridden, Clean(request.OverrideReason)!));
+        }
+
         await db.SaveChangesAsync(ct);
         if (given is not null)
         {
@@ -831,6 +883,33 @@ public sealed class MarService(
         }
 
         return ToDto(entry, now, await GraceAsync(admission.FacilityId, ct), order);
+    }
+
+    /// <summary>
+    /// What the safety check of a medicine typed in on the MAR reports: everything but the route, which an extra dose names
+    /// when the nurse knows it and never blocked it.
+    /// </summary>
+    private static MedicationSafetyResult AdHocSafety(MedicationSafetyResult safety) =>
+        new([.. safety.Alerts.Where(a => a.Kind != "Route")]);
+
+    /// <summary>A medicine typed in on the MAR over a blocking safety alert, audited at Critical as a ward order's override is.</summary>
+    private static AuditEntry AdHocOverrideAudit(MedicationAdministration entry, MedicationSafetyResult safety, string reason)
+    {
+        var summary = $"Extra dose of {entry.DrugName} {entry.Dose} with no order: {reason}";
+        return new(AuditCategories.Clinical, "medication.safety_override", summary.Length <= 1000 ? summary : summary[..999] + "…")
+        {
+            PatientId = entry.PatientId,
+            EntityType = nameof(MedicationAdministration),
+            EntityId = entry.Id.ToString(),
+            Severity = AuditSeverity.Critical,
+            Details = new
+            {
+                entry.AdmissionId,
+                OverrideReason = reason,
+                Overridden = safety.Alerts.Where(a => a.IsBlocking).ToList(),
+                Alerts = safety.Alerts,
+            },
+        };
     }
 
     /// <summary>

@@ -35,6 +35,7 @@ public sealed class SpecialtyCareModule : IModule
         services.AddScoped<IPractitionerWorkSource, SurgeryPractitionerWork>();
         services.AddScoped<OtClinicalService>();
         services.AddScoped<IRecallTraceSource, OtRecallTrace>();
+        services.AddScoped<IPatientMergeClashes, PatientMergeHandler>();
         services.AddWitnessPurpose(OtClinicalService.CountWitness);
         services.AddScoped<RecoveryService>();
         services.AddWitnessPurpose(RecoveryService.HandoverWitness);

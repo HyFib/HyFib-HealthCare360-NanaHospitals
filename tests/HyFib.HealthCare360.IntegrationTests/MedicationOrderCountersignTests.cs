@@ -135,6 +135,7 @@ public sealed class MedicationOrderCountersignTests(HospitalServer server)
             Order(insulin, me.PractitionerId, MedicationOrderMode.Verbal, readBack: true, frequency: "STAT", emergency: true));
         (emergency.IsEmergency, emergency.DosesHeld, emergency.AwaitingCountersignature).ShouldBe((true, false, true));
         var now = (await ChartAsync(recording, admission.Id)).Single(e => e.MedicationOrderId == emergency.Id && e.Status == MarStatus.Due);
+        now = now with { Version = await MarDoses.DueNowAsync(server, now.Id) };
         (await RefusalAsync(recording, $"/api/v1/nursing/mar/{now.Id}/record", Given(now, null))).Code.ShouldBe("mar.witness_required");
         var given = await recording.PostAsync<MarEntryDto>($"/api/v1/nursing/mar/{now.Id}/record", Given(now, await WitnessAsync(recording, admission.PatientId)));
         given.Status.ShouldBe(MarStatus.Given);
@@ -154,6 +155,7 @@ public sealed class MedicationOrderCountersignTests(HospitalServer server)
         (typed.DrugItemId, typed.IsHighAlert, typed.IsControlledDrug).ShouldBe(((Guid?)null, true, false));
         var dose = (await ChartAsync(doctor, admission.Id)).Single(e => e.MedicationOrderId == typed.Id);
         dose.NeedsWitness.ShouldBeTrue();
+        dose = dose with { Version = await MarDoses.DueNowAsync(server, dose.Id) };
         (await RefusalAsync(doctor, $"/api/v1/nursing/mar/{dose.Id}/record", Given(dose, null))).Code.ShouldBe("mar.witness_required");
 
         // Typed in by a nurse as a verbal order, it waits for the doctor as any high-alert verbal order does.
@@ -184,6 +186,7 @@ public sealed class MedicationOrderCountersignTests(HospitalServer server)
         var orders = $"/api/v1/nursing/admissions/{admission.Id}/medication-orders";
         var stat = await doctor.PostAsync<MedicationOrderDto>(orders, Order(ondansetron, doctor: null, frequency: "STAT"));
         var dose = (await ChartAsync(nurse, admission.Id)).Single(e => e.MedicationOrderId == stat.Id);
+        dose = dose with { Version = await MarDoses.DueNowAsync(server, dose.Id) };
 
         // The nurse's stop: the order goes on, its dose is held, and the doctor is asked.
         var asked = await nurse.PostAsync<MedicationOrderDto>($"/api/v1/nursing/medication-orders/{stat.Id}/stop", new StopMedicationOrderRequest("Vomiting has settled"));

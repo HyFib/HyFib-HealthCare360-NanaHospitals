@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 namespace HyFib.HealthCare360.Modules.SupplyChain.Tests;
 
 public sealed class GstCalculatorTests
@@ -65,10 +66,10 @@ public sealed class GstCalculatorTests
     [InlineData(100.49, 100, -0.49)]
     public void Invoice_totals_round_to_the_rupee(double amount, double rounded, double roundOff)
     {
-        var (total, difference) = GstCalculator.RoundToRupee((decimal)amount);
+        var (total, difference) = GstCalculator.RoundToRupee(ExactDecimal.From(amount));
 
-        total.ShouldBe((decimal)rounded);
-        difference.ShouldBe((decimal)roundOff);
+        total.ShouldBe(ExactDecimal.From(rounded));
+        difference.ShouldBe(ExactDecimal.From(roundOff));
     }
 
     [Theory]
@@ -76,5 +77,5 @@ public sealed class GstCalculatorTests
     [InlineData(18, true)]
     [InlineData(0.25, true)]
     [InlineData(7, false)]
-    public void Only_notified_rates_are_accepted(double rate, bool expected) => GstCalculator.IsStandardRate((decimal)rate).ShouldBe(expected);
+    public void Only_notified_rates_are_accepted(double rate, bool expected) => GstCalculator.IsStandardRate(ExactDecimal.From(rate)).ShouldBe(expected);
 }

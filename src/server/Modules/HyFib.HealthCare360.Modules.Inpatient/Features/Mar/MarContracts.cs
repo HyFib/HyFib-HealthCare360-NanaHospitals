@@ -1,4 +1,6 @@
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
+using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Contracts;
 using DoseCalculator = HyFib.HealthCare360.Modules.Clinical.Domain.Safety.DoseCalculator;
 
@@ -145,7 +147,8 @@ public sealed record AddAdHocDoseRequest(
     string? Reason,
     string? BatchNumber,
     Guid? WitnessConfirmationId,
-    string? Notes);
+    string? Notes,
+    string? OverrideReason = null);
 
 /// <summary>
 /// A dose as given, held, refused or missed. <paramref name="WitnessConfirmationId"/>: for a dose that is witnessed, a second
@@ -270,8 +273,12 @@ public sealed class AddAdHocDoseRequestValidator : AbstractValidator<AddAdHocDos
 
 public sealed class RecordAdministrationRequestValidator : AbstractValidator<RecordAdministrationRequest>
 {
-    public RecordAdministrationRequestValidator()
+    public RecordAdministrationRequestValidator(BackEntryService backEntry)
     {
+        // A dose written up afterwards, from paper, keeps to the nursing chart's back-entry window; older needs a late back-entry
+        // approval (medication-safety-6, review of 4 December 2026: the time given had no limit, and dating a dose back also
+        // took it past its batch's expiry check).
+        RuleFor(x => x.AdministeredAt).WithinBackEntry(backEntry, BackEntryRecord.NursingChart);
         RuleFor(x => x.Outcome).IsInEnum().Must(o => o is MarStatus.Given or MarStatus.Held or MarStatus.Refused or MarStatus.Missed)
             .WithMessage("Record the dose as given, held, refused or missed.");
         RuleFor(x => x.Reason).NotEmpty().When(x => x.Outcome != MarStatus.Given).WithMessage("Give a reason when a dose is not given.");

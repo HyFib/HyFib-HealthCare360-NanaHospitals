@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.SharedKernel;
 
@@ -49,8 +50,8 @@ public sealed class DiscountPolicyTests
     public void A_limit_raises_when_its_percentage_goes_up_or_its_rupee_cap_goes_up_or_away(
         double beforePercent, double? beforeCap, double askedPercent, double? askedCap, bool raises)
     {
-        var before = new DiscountAuthority((decimal)beforePercent, (decimal?)beforeCap);
-        var asked = new DiscountAuthority((decimal)askedPercent, (decimal?)askedCap);
+        var before = new DiscountAuthority(ExactDecimal.From(beforePercent), ExactDecimal.From(beforeCap));
+        var asked = new DiscountAuthority(ExactDecimal.From(askedPercent), ExactDecimal.From(askedCap));
 
         DiscountPolicy.Raises(before, asked).ShouldBe(raises);
     }

@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Tests;
@@ -36,7 +37,7 @@ public sealed class VitalSignsAssessorTests
     [InlineData(34.5, FlagDirection.Low, FlagSeverity.Critical, "Hypothermia (< 35 °C)")]
     public void Temperature_is_graded(double celsius, FlagDirection direction, FlagSeverity severity, string message)
     {
-        var flag = Adult(Reading(temperature: (decimal)celsius)).ShouldHaveSingleItem();
+        var flag = Adult(Reading(temperature: ExactDecimal.From(celsius))).ShouldHaveSingleItem();
         flag.Parameter.ShouldBe("temperature");
         flag.Direction.ShouldBe(direction);
         flag.Severity.ShouldBe(severity);
@@ -132,7 +133,7 @@ public sealed class VitalSignsAssessorTests
     [InlineData(26.0, FlagDirection.High, "Obese (Asian-Indian cut-off, BMI ≥ 25)")]
     public void Adult_bmi_uses_asian_indian_cut_offs(double bmi, FlagDirection direction, string message)
     {
-        var flag = Adult(Reading(bmi: (decimal)bmi)).ShouldHaveSingleItem();
+        var flag = Adult(Reading(bmi: ExactDecimal.From(bmi))).ShouldHaveSingleItem();
         flag.Direction.ShouldBe(direction);
         flag.Message.ShouldBe(message);
     }

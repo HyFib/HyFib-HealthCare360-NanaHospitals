@@ -294,6 +294,7 @@ public static class PlatformServiceCollectionExtensions
         // Every series' high-water mark, kept outside the database: start-up moves the series past it after a restore.
         services.AddNumberSeriesHighWaterMark();
         services.AddScoped<IOutbox, Outbox>();
+        services.AddScoped<OutboxSendOnce>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ApprovalService>();
         services.AddScoped<IApprovals>(sp => sp.GetRequiredService<ApprovalService>());

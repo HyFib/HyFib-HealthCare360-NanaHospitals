@@ -183,7 +183,7 @@ public sealed class LabVerificationTests(HospitalServer server)
             call with { InformedPersonName = "Sr. Kavitha Nair", InformedAt = DateTimeOffset.UtcNow.AddMinutes(-1) }, Release: false));
         (verified.Verified, verified.CriticalCallsRecorded).ShouldBe((4, 1));
 
-        var calls = (await pathologist.GetAsync<PagedResult<CriticalCallDto>>("/api/v1/lab/critical-calls?kind=Laboratory&pageSize=200")).Items;
+        var calls = (await pathologist.GetAsync<PagedResult<CriticalCallDto>>(CriticalCallRegister)).Items;
         calls.Where(c => c.LabResultId == potassium.ResultId).Select(c => c.Finding).ShouldBe(
             ["Potassium 7.2 mmol/L (CriticalHigh)", "Potassium 2.7 mmol/L (Low), correcting Potassium 7.2 mmol/L (CriticalHigh)"], ignoreOrder: true);
         calls.Where(c => c.LabResultId == sodium.ResultId).Select(c => c.Finding).ShouldBe(
@@ -499,7 +499,21 @@ public sealed class LabVerificationTests(HospitalServer server)
 
     /// <summary>Today's entry of the critical call register for a result.</summary>
     private static async Task<CriticalCallDto> RegisteredCallAsync(ApiClient api, Guid resultId) =>
-        (await api.GetAsync<PagedResult<CriticalCallDto>>("/api/v1/lab/critical-calls?kind=Laboratory&pageSize=100")).Items.Single(c => c.LabResultId == resultId);
+        (await api.GetAsync<PagedResult<CriticalCallDto>>(CriticalCallRegister)).Items.Single(c => c.LabResultId == resultId);
+
+    /// <summary>
+    /// The laboratory's critical call register for yesterday and today in India. Its default is today, and a test dates its
+    /// calls up to 20 minutes back: in the first minutes after midnight in India such a call is yesterday's, and the register
+    /// for today leaves it out (the call phoned "20 minutes ago" at 00:07 failed the test so).
+    /// </summary>
+    private static string CriticalCallRegister
+    {
+        get
+        {
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, HospitalTimeZone.Zone).DateTime);
+            return $"/api/v1/lab/critical-calls?kind=Laboratory&pageSize=200&from={today.AddDays(-1):yyyy-MM-dd}&to={today:yyyy-MM-dd}";
+        }
+    }
 
     /// <summary>A control run of the lot, <paramref name="sds"/> standard deviations from its target mean.</summary>
     private static Task<QcRunDto> RecordQcRunAsync(ApiClient lab, QcLotDto lot, int sds) =>

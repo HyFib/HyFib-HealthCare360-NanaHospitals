@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Analytics.Domain;
 
 namespace HyFib.HealthCare360.Modules.Analytics.Tests.Domain;
@@ -10,7 +11,7 @@ public sealed class KpiMathTests
     [InlineData(1, 3, 1, 33.3)]
     [InlineData(0, 50, 30, 0.0)]
     public void Occupancy_is_inpatient_days_over_available_bed_days(int inpatientDays, int beds, int days, double expected) =>
-        KpiMath.OccupancyPercent(inpatientDays, beds, days).ShouldBe((decimal)expected);
+        KpiMath.OccupancyPercent(inpatientDays, beds, days).ShouldBe(ExactDecimal.From(expected));
 
     [Fact]
     public void Occupancy_is_blank_without_beds_or_days()

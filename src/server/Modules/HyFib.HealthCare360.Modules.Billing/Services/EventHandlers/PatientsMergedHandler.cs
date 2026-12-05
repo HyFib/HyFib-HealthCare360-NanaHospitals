@@ -30,6 +30,13 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db) : IDomainEvent
         await RepointAsync<PosTransaction>(t => t.PatientId == from, t => t.PatientId = to, cancellationToken);
         await RepointAsync<DoctorFeeAccrual>(a => a.PatientId == from, a => a.PatientId = to, cancellationToken);
         await RepointAsync<ChargeRefusal>(r => r.PatientId == from, r => r.PatientId = to, cancellationToken);
+
+        // The documents that correct or contest the ones above go with them (review of 4 December 2026): left behind, a
+        // reversed receipt showed on the record kept with no reversal, and a debit note or a disputed payment on a UHID no one opens.
+        await RepointAsync<DebitNote>(n => n.PatientId == from, n => n.PatientId = to, cancellationToken);
+        await RepointAsync<ReceiptReversal>(r => r.PatientId == from, r => r.PatientId = to, cancellationToken);
+        await RepointAsync<RefundReversal>(r => r.PatientId == from, r => r.PatientId = to, cancellationToken);
+        await RepointAsync<PaymentDispute>(d => d.PatientId == from, d => d.PatientId = to, cancellationToken);
     }
 
     private async Task RepointAsync<T>(Expression<Func<T, bool>> ofSource, Action<T> repoint, CancellationToken ct)

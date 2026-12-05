@@ -77,4 +77,40 @@ public sealed class MergeCarryOverTests
         (kept.AbhaNumberCipher, kept.AbhaNumberIndex, kept.AbhaNumberMasked).ShouldBe(("own", "own-index", "XX-XXXX-XXXX-5678"));
         (kept.AadhaarLast4, kept.AadhaarIndex).ShouldBe(("3456", "own-aadhaar"));
     }
+
+    [Fact]
+    public void A_death_recorded_on_the_duplicate_is_the_record_kepts_and_ends_its_bookings()
+    {
+        var died = new DateTimeOffset(2026, 12, 1, 4, 30, 0, TimeSpan.Zero);
+        var kept = new Patient { Uhid = "NH26000101" };
+        var duplicate = new Patient { Uhid = "NH26000102" };
+        duplicate.SetDeceased(true, died);
+
+        var carried = MergeCarryOver.Apply(duplicate, kept);
+
+        (kept.IsDeceased, kept.DeceasedAt).ShouldBe((true, (DateTimeOffset?)died));
+        carried.Death.ShouldBeTrue("the death it brought is audited");
+        kept.DomainEvents.OfType<PatientDeceased>().ShouldHaveSingleItem().DiedAt.ShouldBe(died);
+    }
+
+    [Fact]
+    public void A_record_kept_that_is_already_deceased_keeps_its_own_death()
+    {
+        var own = new DateTimeOffset(2026, 11, 30, 22, 0, 0, TimeSpan.Zero);
+        var kept = new Patient();
+        kept.SetDeceased(true, own);
+        kept.ClearDomainEvents();
+        var duplicate = new Patient();
+        duplicate.SetDeceased(true, own.AddHours(3));
+
+        var carried = MergeCarryOver.Apply(duplicate, kept);
+
+        kept.DeceasedAt.ShouldBe(own);
+        carried.Death.ShouldBeFalse();
+        kept.DomainEvents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_living_duplicate_leaves_the_record_kept_alive() =>
+        MergeCarryOver.Apply(new Patient(), new Patient()).Death.ShouldBeFalse();
 }

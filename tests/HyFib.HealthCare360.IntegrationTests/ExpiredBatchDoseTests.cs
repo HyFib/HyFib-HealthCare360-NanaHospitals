@@ -147,7 +147,53 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         (given.Status, given.BatchNumber).ShouldBe((MarStatus.Given, inDate));
     }
 
+    [Fact]
+    public async Task A_dose_from_a_batch_recalled_or_held_after_it_reached_the_ward_is_not_charted_as_given()
+    {
+        // Recalls and holds were enforced only at store issue, so a pack already on the ward was still given (medication-safety-5,
+        // review of 4 December 2026).
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (_, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var paracetamol = (await doctor.GetAsync<List<PrescribableDrug>>("/api/v1/emr/drugs?search=Paracetamol")).Single(d => d.Code == "DRG-PCM500");
+        var order = await doctor.PostAsync<MedicationOrderDto>($"/api/v1/nursing/admissions/{stay.Id}/medication-orders", new AddMedicationOrderRequest(
+            DrugItemId: paracetamol.Id, DrugName: paracetamol.Name, GenericName: paracetamol.GenericName, Strength: paracetamol.Strength, Dose: "1 tab",
+            Route: "Oral", Frequency: "TDS", DurationDays: 3, StartAt: null, Instructions: null, IsControlledDrug: false, OrderedByPractitionerId: null));
+        var recalled = await BatchAsync(stay.Id, paracetamol.Id, server.Today.AddYears(1));
+        var held = await BatchAsync(stay.Id, paracetamol.Id, server.Today.AddYears(1));
+        var mar = $"/api/v1/nursing/admissions/{stay.Id}/mar";
+
+        // In date and issuable when it reached the ward; recalled by the manufacturer since.
+        await HoldAsync(paracetamol.Id, recalled, b => b.Block("Manufacturer recall: dissolution failure", recall: true).IsSuccess.ShouldBeTrue());
+        var refused = await RefusalAsync(nurse, mar, Extra(order.Id, recalled));
+        refused.Code.ShouldBe("medication.batch_recalled");
+        refused.Message.ShouldNotBeNull().ShouldContain("dissolution failure");
+        var due = await FirstDueAsync(order.Id);
+        (await RefusalAsync(nurse, $"/api/v1/nursing/mar/{due.Id}/record", Given($" {recalled.ToLowerInvariant()} ", due.Version))).Code
+            .ShouldBe("medication.batch_recalled");
+
+        // Held after the store's fridge went out of range.
+        await HoldAsync(paracetamol.Id, held, b => b.HoldForColdChain("Excursion to 14 °C in the IP pharmacy fridge"));
+        (await RefusalAsync(nurse, mar, Extra(order.Id, held))).Code.ShouldBe("medication.batch_held");
+
+        // Released, the pack is given.
+        await HoldAsync(paracetamol.Id, recalled, b => b.Unblock());
+        (await nurse.PostAsync<MarEntryDto>(mar, Extra(order.Id, recalled))).Status.ShouldBe(MarStatus.Given);
+    }
+
     // ------------------------------------------------------------------ steps
+
+    /// <summary>Every stock row of the item's batch changed as <paramref name="change"/> says: put on a recall or hold, or released.</summary>
+    private async Task HoldAsync(Guid itemId, string batch, Action<StockBatch> change)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var rows = await db.Set<StockBatch>().IgnoreQueryFilters().Where(b => b.ItemId == itemId && b.BatchNumber == batch).ToListAsync(Ct);
+        rows.ShouldNotBeEmpty();
+        rows.ForEach(change);
+        await db.SaveChangesAsync(Ct);
+    }
 
     private static AddAdHocDoseRequest Extra(Guid orderId, string? batch) =>
         new(orderId, null, "1 tab", "Oral", null, GivenNow: true, Reason: "Fever 101 F", BatchNumber: batch, WitnessConfirmationId: null, Notes: null);
@@ -188,7 +234,10 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         rows.ShouldBeGreaterThan(0);
     }
 
-    /// <summary>The order's first dose on the round, still due, with its version and the batch it was issued from.</summary>
+    /// <summary>
+    /// The order's first dose on the round, still due, brought to its round now so the test does not depend on the hour, with its
+    /// version and the batch it was issued from.
+    /// </summary>
     private async Task<(Guid Id, uint Version, string? Batch)> FirstDueAsync(Guid orderId)
     {
         await using var scope = server.Services.CreateAsyncScope();
@@ -197,7 +246,7 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
             .OrderBy(d => d.ScheduledAt)
             .Select(d => new { d.Id, d.Version, d.BatchNumber })
             .FirstAsync(Ct);
-        return (dose.Id, dose.Version, dose.BatchNumber);
+        return (dose.Id, await MarDoses.DueNowAsync(server, dose.Id), dose.BatchNumber);
     }
 
     /// <summary>A medicine of Schedule H (neither controlled nor high-alert), of the test's own, counted by <paramref name="unit"/>.</summary>

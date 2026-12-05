@@ -40,6 +40,9 @@ import {
 import { addDays, fromIstInput, istDate, toIstInput } from '../time';
 import type { WitnessConfirmed } from '@/modules/witness/api';
 import { WitnessPanel } from '@/modules/witness/WitnessPanel';
+import { DispensingSafetyReview } from '@/modules/pharmacy/DispensingSafetyReview';
+import { overrideReasonProblem, reasonToSend, type DispensingAlert } from '@/modules/pharmacy/dispensingSafety';
+import { WARD_SAFETY_BLOCK, wardAlertsFromProblem } from '../wardOrderSafety';
 import { RecordDoseDialog, type DoseToRecord } from './RecordDoseDialog';
 
 const useStyles = makeStyles({
@@ -279,9 +282,16 @@ export function AdHocDoseDialog({
   const [batch, setBatch] = useState('');
   const [witness, setWitness] = useState<WitnessConfirmed | null>(null);
   const [notes, setNotes] = useState('');
+  // A medicine typed in with no order gets the prescribing safety check a ward order gets (review finding
+  // medication-safety-4): what stops it is charted only with the clinical reason, which the server audits at Critical.
+  const [safetyAlerts, setSafetyAlerts] = useState<DispensingAlert[]>([]);
+  const [overrideReason, setOverrideReason] = useState('');
+  const safetyStopped = order === null && safetyAlerts.some((a) => a.isBlocking);
+  const safetyWhat = 'giving it anyway';
 
   const pickOrder = (id: string) => {
     setOrderId(id);
+    setSafetyAlerts([]);
     const next = orders.find((o) => o.id === id);
     setDose(next?.dose ?? '');
     setRoute(next?.route ?? '');
@@ -300,6 +310,7 @@ export function AdHocDoseDialog({
         batchNumber: batch.trim() || null,
         witnessConfirmationId: witness?.confirmationId ?? null,
         notes: notes.trim() || null,
+        overrideReason: reasonToSend(safetyStopped, overrideReason),
       }),
     onSuccess: () => {
       notify.success(givenNow ? 'Dose recorded as given' : 'Dose added to the chart');
@@ -311,6 +322,10 @@ export function AdHocDoseDialog({
       if (isApiError(error) && error.code === 'witness.confirmation_unusable') {
         setWitness(null);
       }
+      const found = isApiError(error) ? wardAlertsFromProblem(error.code, error.data) : null;
+      if (found) {
+        setSafetyAlerts(found.map(({ itemIds: _itemIds, ...alert }) => alert));
+      }
     },
   });
 
@@ -320,7 +335,8 @@ export function AdHocDoseDialog({
     (order !== null || drugName.trim().length > 0) &&
     dose.trim().length > 0 &&
     (!needsWitness || witness !== null) &&
-    (givenNow || fromIstInput(scheduledAt) !== null);
+    (givenNow || fromIstInput(scheduledAt) !== null) &&
+    (!safetyStopped || overrideReasonProblem(overrideReason, safetyWhat) === null);
 
   const guard = useUnsavedChanges({
     dirty: useValuesChanged({
@@ -375,7 +391,15 @@ export function AdHocDoseDialog({
                   required
                   hint="A second nurse witnesses it. To chart a doctor's verbal order, add it on the Medicines tab."
                 >
-                  <Input value={drugName} onChange={(_, d) => setDrugName(d.value)} maxLength={200} autoFocus />
+                  <Input
+                    value={drugName}
+                    onChange={(_, d) => {
+                      setDrugName(d.value);
+                      setSafetyAlerts([]);
+                    }}
+                    maxLength={200}
+                    autoFocus
+                  />
                 </Field>
               )}
               <div className={styles.two}>
@@ -417,7 +441,16 @@ export function AdHocDoseDialog({
               <Field label="Notes">
                 <Textarea value={notes} onChange={(_, d) => setNotes(d.value)} maxLength={500} rows={2} />
               </Field>
-              {add.error && (
+              {order === null && (
+                <DispensingSafetyReview
+                  alerts={safetyAlerts}
+                  reason={overrideReason}
+                  onReasonChange={setOverrideReason}
+                  what={safetyWhat}
+                  disabled={add.isPending}
+                />
+              )}
+              {add.error && !(isApiError(add.error) && add.error.code === WARD_SAFETY_BLOCK) && (
                 <MessageBar intent="error" layout="multiline">
                   <MessageBarBody>
                     {isApiError(add.error) ? add.error.userMessage : 'The dose could not be recorded.'}

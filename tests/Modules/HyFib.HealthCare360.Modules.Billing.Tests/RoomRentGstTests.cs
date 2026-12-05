@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Organization;
@@ -25,8 +26,8 @@ public sealed class RoomRentGstTests
     [InlineData(5_000.00, 0)]
     [InlineData(5_000.01, 5)]
     [InlineData(4_000.00, 0)]
-    public void Only_a_day_charged_above_five_thousand_is_taxed(decimal dayCharge, decimal rate) =>
-        TestData.Charge(dayCharge, category: ServiceCategory.BedCharge, room: RoomCharge.Room).TaxRate.ShouldBe(rate);
+    public void Only_a_day_charged_above_five_thousand_is_taxed(double dayCharge, double rate) =>
+        TestData.Charge(ExactDecimal.From(dayCharge), category: ServiceCategory.BedCharge, room: RoomCharge.Room).TaxRate.ShouldBe(ExactDecimal.From(rate));
 
     [Fact]
     public void An_intensive_care_bed_is_exempt_whatever_it_costs() =>
