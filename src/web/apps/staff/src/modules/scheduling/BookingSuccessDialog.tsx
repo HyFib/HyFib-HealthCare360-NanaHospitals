@@ -41,23 +41,35 @@ const useStyles = makeStyles({
 /**
  * Confirmation after a booking: the time in large type (to read out on the phone), the slip to print, and — for
  * today's patients standing at the desk — check-in straight away.
+ *
+ * `onClose` only closes this dialog: "Check in now" closes it and opens the check-in dialog, which is the screen's own
+ * (`desk.dialogs`), so the screen must stay (functional review N1). Leaving the screen afterwards, if the screen wants
+ * to, goes in `onDone`, called after `onClose` on "Done" and when the dialog is dismissed, never on "Check in now".
  */
 export function BookingSuccessDialog({
   appointment,
   desk,
   onClose,
+  onDone,
   onNewBooking,
 }: {
   appointment: AppointmentDetail | null;
   desk: AppointmentDesk;
   onClose: () => void;
+  onDone?: (appointment: AppointmentDetail) => void;
   onNewBooking?: () => void;
 }) {
   const styles = useStyles();
   const canCheckIn = appointment ? appointmentActions(appointment, desk.context).checkIn.allowed : false;
+  const done = () => {
+    onClose();
+    if (appointment) {
+      onDone?.(appointment);
+    }
+  };
 
   return (
-    <Dialog open={appointment !== null} onOpenChange={(_, d) => !d.open && onClose()}>
+    <Dialog open={appointment !== null} onOpenChange={(_, d) => !d.open && done()}>
       <DialogSurface style={{ maxWidth: 520 }}>
         {appointment && (
           <DialogBody>
@@ -109,7 +121,7 @@ export function BookingSuccessDialog({
               >
                 Print slip
               </Button>
-              <Button onClick={onClose}>Done</Button>
+              <Button onClick={done}>Done</Button>
             </DialogActions>
           </DialogBody>
         )}

@@ -559,13 +559,10 @@ function BookAppointmentPage() {
       <BookingSuccessDialog
         appointment={booked}
         desk={desk}
-        onClose={() => {
-          const done = booked;
-          reset(true);
-          if (done) {
-            const day = istDate(done.startsAt);
-            void navigate({ to: '/scheduling', search: { date: day === today ? undefined : day, open: done.id } });
-          }
+        onClose={() => reset(true)}
+        onDone={(done) => {
+          const day = istDate(done.startsAt);
+          void navigate({ to: '/scheduling', search: { date: day === today ? undefined : day, open: done.id } });
         }}
         onNewBooking={() => reset(false)}
       />
