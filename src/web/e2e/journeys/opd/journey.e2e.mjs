@@ -802,6 +802,10 @@ test('OPD journey: register, appointment, check-in, consultation, bill, lab, pha
 
     await pharmacy.goto('/pharmacy/queue');
     await pharmacy.getByRole('searchbox', { name: 'Search the queue' }).fill(prescription.prescription_number);
+    // The search reaches the address 300 ms after the typing, and a row clicked before then is lost: the search's own
+    // navigation replaces the click's (docs/reviews/FIXES-2026-12-05.md, "Findings outside the twelve"). A person sees
+    // the list settle before choosing a row; the journey waits for the search to apply.
+    await expect(pharmacy).toHaveURL(/[?&]q=/);
     await pharmacy.getByRole('row').filter({ hasText: patient.uhid }).click();
     await expect(pharmacy.getByRole('table', { name: 'Prescription lines' })).toContainText(
       'Paracetamol 500 mg Tablet',
