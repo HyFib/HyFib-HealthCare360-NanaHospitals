@@ -83,7 +83,14 @@ internal static class VitalEndpoints
             }
         }
 
+        var visit = await VisitOfAsync(db, patientId, request, encounter, time, ct);
+        if (visit.IsFailure)
+        {
+            return visit.Error!.ToProblem();
+        }
+
         var vitals = Build(patientId, request, time);
+        vitals.VisitId = visit.Value;
         vitals.FacilityId = user.FacilityId;
         vitals.RecordedByUserId = user.UserId;
         var dateOfBirth = await DateOfBirthAsync(db, patientId, ct);
@@ -185,6 +192,39 @@ internal static class VitalEndpoints
         db.Set<Patient>().Where(p => p.Id == patientId).Select(p => p.DateOfBirth).FirstOrDefaultAsync(ct);
 
     /// <summary>
+    /// The visit the set is taken for (SRS OPW-02): the one the vitals screen names, which must be the patient's (and the
+    /// encounter's, when both are given); else the encounter's visit; else, with no encounter either, the patient's one open
+    /// out-patient visit or teleconsultation of the day at this facility, if there is exactly one. None otherwise: a set taken
+    /// on the ward or outside a visit counts for no visit's journey.
+    /// </summary>
+    private static async Task<Result<Guid?>> VisitOfAsync(HospitalDbContext db, Guid patientId, RecordVitalsRequest request, Encounter? encounter,
+        TimeProvider time, CancellationToken ct)
+    {
+        if (request.VisitId is { } visitId)
+        {
+            var owner = await db.Set<Visit>().AsNoTracking().Where(v => v.Id == visitId).Select(v => (Guid?)v.PatientId).FirstOrDefaultAsync(ct);
+            if (owner != patientId)
+            {
+                return Error.Field("visitId", "This visit does not belong to the patient.");
+            }
+
+            if (encounter?.VisitId is { } encounterVisit && encounterVisit != visitId)
+            {
+                return Error.Field("visitId", "The encounter belongs to another visit.");
+            }
+
+            return (Guid?)visitId;
+        }
+
+        if (encounter is not null)
+        {
+            return encounter.VisitId;
+        }
+
+        return await OutpatientVisits.OpenTodayAsync(db, patientId, time, ct);
+    }
+
+    /// <summary>
     /// The set as the chart shows it: the vital-sign flags for the patient's age today, and the early warning score on the
     /// chart the patient was scored on when the set was taken (none for a set entered in error), or why it has none: PEWS
     /// not switched on when the set was taken (<see cref="VitalSigns.PewsEnabled"/>), or none of the chart's parameters taken.
@@ -200,6 +240,7 @@ internal static class VitalEndpoints
             v.Consciousness, v.SpO2Scale,
             score is { Chart: EarlyWarningChart.News2 } ? News2.Score(v.ToNews2Reading(), dateOfBirth, v.RecordedOn) : null,
             v.RespiratoryDistress, v.ObstetricStage, score,
-            score is null && !v.IsEnteredInError ? EarlyWarning.WhyNoScore(v.ChartFor(dateOfBirth), v.PewsEnabled) : null);
+            score is null && !v.IsEnteredInError ? EarlyWarning.WhyNoScore(v.ChartFor(dateOfBirth), v.PewsEnabled) : null,
+            v.VisitId);
     }
 }

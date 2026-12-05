@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Tasks.Domain;
 using HyFib.HealthCare360.Modules.Tasks.Features.Tasks;
 using HyFib.HealthCare360.Platform.Identity;
+using JourneyStep = HyFib.HealthCare360.Modules.Tasks.Features.Tasks.JourneyStep;
 
 namespace HyFib.HealthCare360.Modules.Tasks.Services;
 

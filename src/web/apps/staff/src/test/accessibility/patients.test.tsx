@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PatientDetail } from '@/modules/patients/api';
 import { FACILITY_ID, fakeServer, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis } from '../appScreen';
-import { patientJourneys } from './fixtures/frontOffice';
+import { ASHA_VISIT, patientJourneys, visitJourney } from './fixtures/frontOffice';
 
 // A patient's record as a role that neither contacts nor bills patients sees it (SRS PRV-03): the phone numbers, email,
 // street address and emergency contact's phone come masked from the server, the page says why, and offers no editing.
@@ -82,6 +82,7 @@ beforeEach(() => {
     [`GET /api/v1/patients/${PATIENT_ID}`]: MASKED,
     [`GET /api/v1/patients/${PATIENT_ID}/payer`]: { current: null },
     [`GET /api/v1/patients/${PATIENT_ID}/journey`]: patientJourneys(PATIENT_ID),
+    [`GET /api/v1/visits/${ASHA_VISIT.id}/journey`]: visitJourney(PATIENT_ID),
     'GET /api/v1/masters/lookups/departments': [],
     'GET /api/v1/masters/lookups/practitioners': [],
   });
@@ -113,6 +114,10 @@ describe('patient record', SCREEN_TESTS, () => {
     expect(within(visit).getByText('In consultation').closest('li')).toHaveAttribute('aria-current', 'step');
     expect(screen.getByRole('list', { name: 'Lab order NHLB260000123' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Operation OT2600045' })).toBeInTheDocument();
+    // The steps of the visit in progress, the consultation's outcome the one awaited (SRS 2.3.D).
+    const steps = await screen.findByRole('list', { name: 'Steps of visit OP2600981' });
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(steps).getByText('Current step')).toBeInTheDocument();
     expect(server.unanswered).toEqual([]);
     await expectNoAxeViolations();
   });

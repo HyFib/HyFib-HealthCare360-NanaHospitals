@@ -52,6 +52,9 @@ public sealed class BillingModule : IModule
         services.AddScoped<RateListService>();
         services.AddSingleton<PublicRateListPdf>();
         services.AddScoped<ChargeService>();
+
+        // The consultation bill of an out-patient visit's journey (SRS OPW-06).
+        services.AddScoped<IOutpatientJourneySource, BillingJourneySource>();
         services.AddScoped<ChargeRefusals>();
         services.AddScoped<IHealthWarningSource, ChargeRefusalWarnings>();
         services.AddScoped<PayerCoverageService>();

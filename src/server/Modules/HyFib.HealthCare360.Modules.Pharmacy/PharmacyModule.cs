@@ -80,6 +80,9 @@ public sealed class PharmacyModule : IModule
         PharmacyRealtimeTopics.Register(services);
         services.AddScoped<DispensingService>();
 
+        // The pharmacy and the pharmacy bill of an out-patient visit's journey (SRS OPW-05, OPW-06).
+        services.AddScoped<IOutpatientJourneySource, PharmacyJourneySource>();
+
         // Pharmacy sales written on paper during a downtime take their numbers from the invoice series, reserved ahead in
         // blocks (the Patients module issues, prints and checks them like the visit, bill and receipt numbers).
         services.AddSingleton(new DowntimeNumberSeries(DowntimeNumberKind.PharmacySale, PharmacyNumberSeries.Invoice, BackEntryRecord.PharmacySale, "pharmacy sale"));

@@ -342,6 +342,12 @@ public sealed class HospitalServer : IAsyncLifetime
             await scope.ServiceProvider.GetRequiredService<ISettingsService>().SetAsync(
                 Modules.Clinical.Services.DischargeSummaryDischargeHold.Setting, false, cancellationToken: ct);
 
+            // The run's other tests start encounters, write prescriptions and complete out-patient visits without taking each
+            // step of the out-patient journey in order: the hospital-wide rule that the steps are mandatory is off, except for
+            // the facilities OutpatientJourneyGateTests and OutpatientJourneyTests turn it on for (on by default, as it ships).
+            await scope.ServiceProvider.GetRequiredService<ISettingsService>().SetAsync(
+                HyFib.HealthCare360.Platform.Contracts.OutpatientJourneyRules.Setting, false, cancellationToken: ct);
+
             var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
             var desktop = new Device
             {

@@ -35,6 +35,7 @@ public sealed class PrescriptionService(
     PrescriptionSignatureSettings signatureSettings,
     PrescriptionFinalCopies finalCopies,
     IEnumerable<ITeleconsultModes> teleconsultModes,
+    OutpatientJourneyService journey,
     TimeProvider time)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
@@ -75,6 +76,14 @@ public sealed class PrescriptionService(
         if (visitId is { } vid && !await db.Set<Visit>().AnyAsync(v => v.Id == vid && v.PatientId == request.PatientId, ct))
         {
             return Error.Field("visitId", "This visit does not belong to the patient.");
+        }
+
+        // An out-patient prescription is the outcome of a visit's consultation (SRS OPW-04): where the facility enforces the
+        // out-patient steps it is written on the visit, which the pharmacy then dispenses and bills it against.
+        if (!request.IsInpatient && admissionId is null && visitId is null && await journey.MandatoryAsync(facilityId, ct))
+        {
+            return Error.Field("visitId",
+                "An out-patient prescription is written on the patient's visit: write it from the visit's encounter, or check the patient in first.");
         }
 
         // An in-patient prescription goes on a stay: the medication chart takes it from the stay, and the IP pharmacy issues it
@@ -249,6 +258,15 @@ public sealed class PrescriptionService(
 
         var source = loaded.Value;
         var (encounterId, visitId) = await CarriedAsync(source, ct);
+
+        // An out-patient repeat once its visit is over goes on the visit the patient is in today, where the facility enforces
+        // the out-patient steps (SRS OPW-04): it is that consultation's outcome. With no such visit it is refused, as a new one is.
+        if (visitId is null && !source.IsInpatient && source.AdmissionId is null && currentUser.FacilityId is { } facilityId
+            && await journey.MandatoryAsync(facilityId, ct))
+        {
+            visitId = await OutpatientVisits.OpenTodayAsync(db, source.PatientId, time, ct);
+        }
+
         return await CreateAsync(new CreatePrescriptionRequest(
             source.PatientId, encounterId, visitId, source.AdmissionId, source.IsInpatient, currentUser.PractitionerId ?? source.PractitionerId,
             source.Notes, source.Advice, source.RefillsAllowed, source.Items.OrderBy(i => i.Sequence).Select(ToRequest).ToList()), ct);

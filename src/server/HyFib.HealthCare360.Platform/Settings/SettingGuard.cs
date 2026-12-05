@@ -260,6 +260,11 @@ public static class SettingGuard
             "Whether a patient is discharged home or referred only once the stay's discharge summary is signed. Off, the stay closes with the summary unsigned or unwritten (a death, a patient who left against advice or absconded is never held by it).",
             DefaultOn: true),
 
+        // OutpatientJourneyRules.Setting (Patients puts the journey together): on unless set to false.
+        ["patients.outpatientJourney.mandatory"] = new SettingSwitch("Out-patient visits follow every step in order",
+            "Whether an out-patient visit must go through each step: check-in from an appointment or as a walk-in, vital signs before the doctor starts, a signed prescription or \"no medicines prescribed\" before the doctor finishes, the pharmacy, and both the consultation and the pharmacy bills settled before the visit is completed. Off, nothing is refused and the journey is only shown.",
+            DefaultOn: true),
+
         // AdministrationOnDesktop.SettingKey; not set, the server's settings file decides (on, as it ships).
         ["security.administrationRequiresDesktop"] = new SettingSwitch("Administration only on enrolled desktops",
             "Whether users and roles, settings, devices, backups, integrations and the audit trail can be changed only in HC360 Desktop on a computer IT enrolled. Off, any browser signed in as an administrator can.",

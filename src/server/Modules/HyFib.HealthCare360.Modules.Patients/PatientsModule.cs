@@ -75,6 +75,14 @@ public static class PatientsPermissions
     /// approves only the visits it treats. Grant it to a front-office supervisor's role.
     /// </summary>
     public const string VisitsCancelApprove = "visits.cancel.approve";
+
+    /// <summary>
+    /// Let a pending step of an out-patient visit's journey go, with a reason (SRS OPW-08): the patient left without the
+    /// medicines, a bill is to be settled later. It sets aside a control the hospital made mandatory, so it is held by the
+    /// hospital administrator alone by default and audited as critical; grant it to the duty manager's or the medical
+    /// superintendent's role, never to the desks whose step it lets go.
+    /// </summary>
+    public const string VisitsJourneyOverride = "visits.journey.override";
     public const string QueueManage = "queue.manage";
     public const string QueueDisplay = "queue.display";
     public const string Enquiries = "frontoffice.enquiries";
@@ -121,6 +129,9 @@ public static class PatientsPermissions
         new(VisitsCancelApprove, "Visits",
             "Approve cancelling a visit the doctor has started, asked for by someone else (a doctor approves only the visits they treat)",
             [SystemRoles.HospitalAdmin, SystemRoles.Doctor]),
+        new(VisitsJourneyOverride, "Visits",
+            "Let a pending step of an out-patient visit go with a reason (vitals, prescription, pharmacy or a bill), audited as critical",
+            [SystemRoles.HospitalAdmin]),
         new(QueueManage, "Visits", "Call, start and complete queue tokens", [.. Desk, .. Clinical]),
         new(QueueDisplay, "Visits", "Show the queue display board (kiosk/TV)", Desk),
         new(Enquiries, "Front Office", "Record and resolve enquiries", [.. Desk, SystemRoles.CrmExecutive]),
@@ -151,6 +162,7 @@ public sealed class PatientsModule : IModule
         services.AddScoped<PatientContactAccess>();
         services.AddScoped<IPatientRecordAccess>(sp => sp.GetRequiredService<PatientAccessGuard>());
         services.AddScoped<VisitService>();
+        services.AddScoped<OutpatientJourneyService>();
         services.AddScoped<PortalPatientScope>();
         services.AddScoped<MergedRecords>();
         services.AddScoped<PortalFamilyService>();

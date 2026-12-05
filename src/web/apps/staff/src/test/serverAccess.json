@@ -608,6 +608,7 @@
       "tasks.work",
       "telehealth.sessions.read",
       "visits.cancel.approve",
+      "visits.journey.override",
       "visits.manage",
       "visits.read"
     ],
@@ -1905,7 +1906,8 @@
     "/api/v1/telehealth/sessions/{id:guid} telehealth.sessions.read",
     "/api/v1/telehealth/sessions/{id:guid}/messages telehealth.sessions.read",
     "/api/v1/visits visits.read",
-    "/api/v1/visits/{id:guid} visits.read"
+    "/api/v1/visits/{id:guid} visits.read",
+    "/api/v1/visits/{id:guid}/journey visits.read"
   ],
   "writes": [
     "DELETE /api/v1/admin/print-templates/{key}/facility admin.print.manage",
@@ -2267,6 +2269,8 @@
     "POST /api/v1/emr/procedures/{id:guid}/entered-in-error clinical.emr.write",
     "POST /api/v1/emr/results/{id:guid}/acknowledge clinical.emr.write",
     "POST /api/v1/emr/templates clinical.templates.manage",
+    "POST /api/v1/emr/visits/{visitId:guid}/no-medicines clinical.prescriptions.sign",
+    "POST /api/v1/emr/visits/{visitId:guid}/vitals-not-taken clinical.vitals.record",
     "POST /api/v1/emr/vitals/{id:guid}/entered-in-error clinical.vitals.record",
     "POST /api/v1/feedback/complaints feedback.complaints.manage",
     "POST /api/v1/feedback/complaints/{id:guid}/status feedback.complaints.manage",
@@ -2786,6 +2790,7 @@
     "POST /api/v1/visits visits.manage",
     "POST /api/v1/visits/{id:guid}/cancel visits.manage",
     "POST /api/v1/visits/{id:guid}/complete visits.manage",
+    "POST /api/v1/visits/{id:guid}/journey/overrides visits.journey.override",
     "POST /api/v3/consent/request/hip/notify -",
     "POST /api/v3/hip/health-information/request -",
     "POST /api/v3/hip/link/care-context/confirm -",

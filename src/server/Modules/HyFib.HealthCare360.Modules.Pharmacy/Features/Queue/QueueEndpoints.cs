@@ -3,6 +3,8 @@ using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
+using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 
@@ -34,7 +36,7 @@ internal static class QueueEndpoints
                 (await dispensing.MarkDispensedOnPaperAsync(id, r, ct)).ToNoContent())
             .RequirePermission(PharmacyPermissions.Dispense).WithValidation<DispensedOnPaperRequest>();
         group.MapPost("/{id:guid}/close", Close)
-            .RequireAnyPermission(PharmacyPermissions.Dispense, PharmacyPermissions.IpIssue).WithValidation<PharmacyReasonRequest>();
+            .RequireAnyPermission(PharmacyPermissions.Dispense, PharmacyPermissions.IpIssue).WithValidation<CloseQueueEntryRequest>();
         group.MapPost("/{id:guid}/refills", async (Guid id, AuthorizeRefillsRequest r, RefillService refills, CancellationToken ct) =>
                 (await refills.AuthorizeAsync(id, r.Refills, r.ValidUntil, r.Note, r.OverrideReason, ct)).ToNoContent())
             .RequirePermission(PharmacyPermissions.Refills).WithValidation<AuthorizeRefillsRequest>();
@@ -173,7 +175,8 @@ internal static class QueueEndpoints
             await DispensingService.FreeTreatmentAsync(db, entry.VisitId, ct),
             entry.SafetyOverrideReason,
             entry.DispensedOnPaperAt,
-            entry.PaperSaleNumber));
+            entry.PaperSaleNumber,
+            entry.Remainder));
     }
 
     /// <summary>
@@ -233,7 +236,13 @@ internal static class QueueEndpoints
 
     private static string Fit(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
 
-    private static async Task<IResult> Close(Guid id, PharmacyReasonRequest request, HospitalDbContext db, PharmacyRealtime realtime, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// Closes a prescription in the queue: what is still outstanding will not be dispensed. An out-patient prescription of a
+    /// visit says why (declined, bought outside, not in stock) where the facility enforces the out-patient steps (SRS OPW-05),
+    /// and the close that leaves none of the visit's prescriptions waiting resolves the visit's pharmacy step.
+    /// </summary>
+    private static async Task<IResult> Close(Guid id, CloseQueueEntryRequest request, HospitalDbContext db, ISettingsService settings, ICurrentUser user,
+        PharmacyRealtime realtime, TimeProvider time, CancellationToken ct)
     {
         var entry = await db.Set<PharmacyQueueEntry>().Include(e => e.Lines).FirstOrDefaultAsync(e => e.Id == id, ct);
         if (entry is null)
@@ -241,12 +250,21 @@ internal static class QueueEndpoints
             return Error.NotFound(nameof(PharmacyQueueEntry), id).ToProblem();
         }
 
-        var closed = entry.Close(request.Reason.Trim(), time.GetUtcNow());
+        if (request.Remainder is null && entry is { IsVisitPrescription: true, IsOpen: true }
+            && await OutpatientJourneyRules.MandatoryAsync(settings, entry.FacilityId, ct))
+        {
+            return Error.Field("remainder",
+                "Say why the rest was not dispensed: the patient declined it, bought it outside, or it is not in stock.").ToProblem();
+        }
+
+        var now = time.GetUtcNow();
+        var closed = entry.Close(request.Reason.Trim(), request.Remainder, now);
         if (closed.IsFailure)
         {
             return closed.Error!.ToProblem();
         }
 
+        await PharmacyJourneySource.ResolveVisitAsync(db, entry, user.UserId, now, ct);
         await db.SaveChangesAsync(ct);
         await realtime.QueueChangedAsync(entry.FacilityId, entry.Id, entry.Status, ct);
         return TypedResults.NoContent();

@@ -68,6 +68,7 @@ import { useState } from 'react';
 import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
 import { AuthorizeRefillsDialog } from '@/modules/pharmacy/AuthorizeRefillsDialog';
+import { CloseEntryDialog } from '@/modules/pharmacy/CloseEntryDialog';
 import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
 import { sumNumbers } from '@/modules/inventory/decimal';
 import type { BatchStock } from '@/modules/inventory/api';
@@ -75,7 +76,6 @@ import { dispensingShelfLifeDays, usableQuantity } from '@/modules/inventory/fef
 import { addDays, formatQty, parseNumber } from '@/modules/inventory/format';
 import { workflowTone, type DrugSchedule } from '@/modules/inventory/labels';
 import { LineTable } from '@/modules/inventory/LineTable';
-import { ReasonDialog } from '@/modules/inventory/ReasonDialog';
 import { WorkingStorePicker, StoreProblem } from '@/modules/inventory/StorePicker';
 import { ItemFlags } from '@/modules/inventory/StockBits';
 import { useWorkingStore } from '@/modules/inventory/stores';
@@ -1508,38 +1508,6 @@ function SubstituteDialog({
         {guard.dialogs}
       </DialogSurface>
     </Dialog>
-  );
-}
-
-function CloseEntryDialog({ entry, onClose }: { entry: QueueEntryDetail; onClose: () => void }) {
-  const notify = useNotify();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const close = useMutation({
-    mutationFn: (reason: string) => pharmacyApi.closeEntry(entry.id, reason),
-    onSuccess: () => {
-      notify.success(`Prescription ${entry.prescriptionNumber} closed`);
-      void queryClient.invalidateQueries({ queryKey: pharmacyKeys.queue });
-      void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
-      void navigate({ to: '/pharmacy/queue', search: { ip: entry.isInpatient || undefined } });
-    },
-  });
-  const partial = entry.lines.some((l) => l.dispensedQuantity > 0);
-  return (
-    <ReasonDialog
-      title={`Close prescription ${entry.prescriptionNumber}?`}
-      confirmLabel="Close prescription"
-      destructive
-      busy={close.isPending}
-      error={close.error}
-      placeholder="e.g. Patient bought the rest outside, doctor stopped the medicine"
-      onSubmit={(reason) => close.mutate(reason)}
-      onClose={onClose}
-    >
-      {partial
-        ? 'Lines already partly supplied count as supplied; lines not started are cancelled. The prescription leaves the queue.'
-        : 'Nothing has been supplied yet: every line is cancelled and the prescription leaves the queue.'}
-    </ReasonDialog>
   );
 }
 

@@ -79,9 +79,11 @@ All paths below are under `/api/v1`. Lists accept `page`, `pageSize`, `search` w
 | PUT | `/emr/encounters/{id}` | emr.write | `UpdateEncounterRequest{chiefComplaint, historyOfPresentIllness, examination, assessment, plan, followUpDate, followUpAdvice, referral*, version}`. By the encounter's author, a doctor covering for them, or a scribe (403 `encounter.not_author`; see *Who signs off another doctor's work*). A follow-up date set or moved is between today and two years ahead (400 on `followUpDate`); one left as it was is kept, however old the note (`EncounterFollowUpRule`) |
 | POST | `/emr/encounters/{id}/sign` | encounters.sign | `SignEncounterRequest{version}` → `EncounterDetail`. By the author or a doctor covering for them, as themselves (403 `encounter.not_author`, or `encounter.doctor_required` from a scribe). For an out-patient note, a follow-up date that has passed by the day of signing is refused (422 `encounter.follow_up_passed`); a note of a stay, or an in-patient one, books no follow-up and is not checked: the follow-up is booked for a date after the day of signing, so the note would book none and no one would be told; the doctor moves the date or takes it off (the workspace asks before signing, and its sign dialog says when a date of today books no follow-up visit) |
 | POST | `/emr/encounters/{id}/amend` | encounters.sign | `AmendEncounterRequest{reason, …content, version}` → 200 `EncounterDetail` from the encounter's author; → 202 `ApprovalRequestDto` (`clinical.encounter_amend`) from any other doctor, made when the author or the head of the encounter's department approves (see *Who signs off another doctor's work*). Either way the original is kept in the amendment history. The follow-up date is checked only where the amendment sets or moves it, so a note corrected after its follow-up date keeps the follow-up it booked (moving the date moves the follow-up, taking it off cancels it); an approval made after a date it moves has passed changes nothing (422 `encounter.follow_up_passed`) |
-| GET / POST | `/emr/patients/{patientId}/vitals` | emr.read / vitals.record | `RecordVitalsRequest{encounterId?, recordedAt?, temperature, temperatureUnit, pulse, respiratoryRate, systolicBp, diastolicBp, spO2, onSupplementalOxygen, heightCm, weightKg, painScore, bloodGlucose, glucoseTiming, gcs, notes, consciousness? (ACVPU: Alert, NewConfusion, Voice, Pain, Unresponsive), spO2Scale (Scale1 default; Scale2 only when a doctor prescribed a target of 88–92 %), respiratoryDistress? (None, Mild, Moderate, Severe: a child's work of breathing, scored on PEWS)}` → `VitalsDto` with `flags`, `earlyWarning` (the set's score on the patient's chart: NEWS2, PEWS where switched on, or MEWS), `earlyWarningNote` (why it has none: PEWS not switched on, or none of the chart's parameters taken), `obstetricStage` (Pregnant, Postnatal, or null) and `news2` (the same score when the chart is NEWS2, else null); see *Early warning scores* below |
+| GET / POST | `/emr/patients/{patientId}/vitals` | emr.read / vitals.record | `RecordVitalsRequest{encounterId?, visitId? (the visit the set is taken for: the patient's own, and the encounter's when both are given, else 400 on `visitId`; without it, the encounter's visit, else the patient's one open out-patient visit or teleconsultation of the day; see *The out-patient journey's clinical steps*), recordedAt?, temperature, temperatureUnit, pulse, respiratoryRate, systolicBp, diastolicBp, spO2, onSupplementalOxygen, heightCm, weightKg, painScore, bloodGlucose, glucoseTiming, gcs, notes, consciousness? (ACVPU: Alert, NewConfusion, Voice, Pain, Unresponsive), spO2Scale (Scale1 default; Scale2 only when a doctor prescribed a target of 88–92 %), respiratoryDistress? (None, Mild, Moderate, Severe: a child's work of breathing, scored on PEWS)}` → `VitalsDto` with `flags`, `earlyWarning` (the set's score on the patient's chart: NEWS2, PEWS where switched on, or MEWS), `earlyWarningNote` (why it has none: PEWS not switched on, or none of the chart's parameters taken), `obstetricStage` (Pregnant, Postnatal, or null) and `news2` (the same score when the chart is NEWS2, else null); see *Early warning scores* below |
 | POST | `/emr/patients/{patientId}/vitals/preview` | vitals.record | same request → `VitalFlag[]` (nothing saved) |
 | POST | `/emr/vitals/{id}/entered-in-error` | vitals.record | `EnteredInErrorRequest{reason}` |
+| POST | `/emr/visits/{visitId}/vitals-not-taken` | vitals.record | `VitalsNotTakenRequest{reason}` (5 to 300 characters) → 201 `VitalsNotTakenDto`; why an out-patient visit's vital signs were not taken (SRS OPW-03), once per visit: 409 `vitals.not_taken_recorded`, 422 `vitals.already_recorded` (a set is recorded for the visit), `opd.not_outpatient`, `visit.closed`; audited `vitals.not_taken` (Warning) |
+| POST | `/emr/visits/{visitId}/no-medicines` | prescriptions.sign | `NoMedicinesPrescribedRequest{note?}` (up to 500 characters) → 201 `NoMedicinesPrescribedDto`; the consultation ends with no medicines prescribed (SRS OPW-04), once per visit: 409 `prescription.no_medicines_recorded`, 422 `prescription.signed_for_visit` (a prescription is signed for the visit), `prescription.draft_open` (sign or cancel the draft first), `opd.not_outpatient`, `visit.closed` |
 | GET / POST | `/emr/patients/{patientId}/allergies` | emr.read / allergies.manage | `RecordAllergyRequest{allergen, type, reaction, severity, onsetDate, notes}` → `AllergyDto` (409 `allergy.duplicate`). Recording an allergy removes a "no known allergies" statement in the same save |
 | PUT | `/emr/allergies/{id}` | allergies.manage | `UpdateAllergyRequest{reaction, severity, status, statusReason, notes, version, changeReason?}`. Re-activating an allergy also removes a "no known allergies" statement. A higher severity, active again, the reaction and notes → 200 `AllergyDto` at once. An active allergy made inactive, resolved or entered in error (reason in `statusReason`), or given a lower severity (reason in `changeReason`, 400 without it), → 202 `ApprovalRequestDto` (`clinical.allergy_change`): a prescriber (`clinical.prescriptions.sign`) who did not ask approves it, and the allergy stays as it is in every check and on the banner until then (maker-checker slice 7; made only over the allergy as asked, `approval.stale`; audited `allergy.changed_with_approval`). The allergy list shows what waits (`pendingChange`); another such change while one waits is 409 `approval.already_requested` |
 | GET | `/emr/patients/{patientId}/allergies/status` | emr.read | → `AllergyStatusDto{status: Recorded\|NoKnownAllergies\|NotRecorded, recordedAt?, recordedByName?}` (see *No known allergies*); restricted-record guard and PHI audit like the allergy list |
@@ -163,7 +165,7 @@ permissions, released-only rule, restricted-record guard and PHI audit apply as 
 | POST | `/clinical/orders/{id}/cancel`, `/clinical/orders/items/{itemId}/cancel` | orders.place | `CancelOrderRequest{reason}` |
 | POST | `/clinical/orders/items/{itemId}/status` | orders.place | `UpdateOrderItemStatusRequest{status: InProgress|Completed, resultReference}`, for the work no department closes on the order: procedures at the bedside or in clinic, operations, diets and consultations (`ClinicalOrderService.ClinicianClosedCategories`, the lines the staff app offers *Mark as done* for). A laboratory, imaging or cardiology line is completed by its released report, and physiotherapy, dialysis and blood are given as sessions and units their departments keep: 422 `order_item.department_closes`, the line left as it was and still cancellable while pending |
 | GET / POST / PUT | `/clinical/order-sets[/{id}]` | emr.read / templates.manage | `SaveOrderSetRequest{code, name, specialtyCode, description, serviceItemIds, isActive, version?}` |
-| POST | `/clinical/prescriptions` | prescriptions.write | `CreatePrescriptionRequest{patientId, encounterId?, visitId?, admissionId?, isInpatient, practitionerId?, notes, advice, refillsAllowed, items[PrescriptionItemRequest]}` → 201 `PrescriptionDto` (Draft); the `admissionId` must be the patient's own stay in the user's facility and still going on (400 on `admissionId` for another patient's, another facility's or none; 422 `admission.closed` / `admission.cancelled`), as for an order |
+| POST | `/clinical/prescriptions` | prescriptions.write | `CreatePrescriptionRequest{patientId, encounterId?, visitId?, admissionId?, isInpatient, practitionerId?, notes, advice, refillsAllowed, items[PrescriptionItemRequest]}` → 201 `PrescriptionDto` (Draft); the `admissionId` must be the patient's own stay in the user's facility and still going on (400 on `admissionId` for another patient's, another facility's or none; 422 `admission.closed` / `admission.cancelled`), as for an order. An out-patient prescription names its visit (or an encounter of one) where the facility enforces the out-patient steps: 400 on `visitId` otherwise (SRS OPW-04) |
 | GET | `/clinical/prescriptions?patientId&encounterId&status&page` | emr.read | → `PagedResult<PrescriptionListItem>` |
 | GET / PUT | `/clinical/prescriptions/{id}` | emr.read / prescriptions.write | `UpdatePrescriptionRequest{notes, advice, refillsAllowed, items, version}` (drafts only) |
 | POST | `/clinical/prescriptions/{id}/check` | prescriptions.write | → `SafetyCheckResponse{isBlocked, requiresAcknowledgement, hasControlledDrugs, alerts[SafetyAlert]}` |
@@ -1320,6 +1322,36 @@ of a refill's earlier course, the refill's own line) is still known; an allergy 
 cross-sensitivity), the interactions and duplicate therapy; dose and route are not checked (a sale has neither, and a
 prescription's were checked at signing). What the pharmacy does with what it finds is in `docs/modules/pharmacy.md`.
 
+## The out-patient journey's clinical steps (SRS 2.3.D)
+
+Clinical reports two steps of an out-patient visit's journey to Patients (`ClinicalJourneySource`, the Platform contract
+`IOutpatientJourneySource`; the journey, its setting `patients.outpatientJourney.mandatory` and its gates are in
+[patients.md](patients.md#the-out-patient-journeys-steps-are-mandatory-srs-23d-opw-)), and enforces the gates that are
+its own while the facility enforces the steps.
+
+**Vitals (OPW-02, OPW-03).** A set of vital signs names the visit it was taken for (`vital_signs.visit_id`): the visit the
+vitals screen sends (`visitId`), else the encounter's, else the patient's one open out-patient visit or teleconsultation
+of the hospital day (`OutpatientVisits.OpenTodayAsync`; none with two, as a guess is not made). The step is Done by the
+first set of the visit not entered in error ("Vital signs recorded", by whom and when), or by a nurse's or doctor's record
+of why they were not taken (`clinical.vitals_not_taken`, one per visit, audited `vitals.not_taken` as Warning; "Not
+taken: the patient refused"). With neither, it is not applicable for an emergency or priority token and for a
+teleconsultation, and pending otherwise (`opd.vitals_pending`). The doctor's first encounter for an open visit is refused
+while it is pending (`EncounterService`, 422 `opd.vitals_required`), as is the start of the queue token (Patients).
+
+**The consultation's outcome (OPW-04).** Done by the first prescription for the visit the doctor signed (not in-patient,
+not a refill, not cancelled; "Prescription NHRX… signed"), or by the doctor's "no medicines prescribed"
+(`clinical.no_medicines_prescribed`, one per visit, with the advice given instead if any). Pending otherwise
+(`opd.consultation_outcome_pending`), naming a draft still to be signed or cancelled. The finish of the queue token is
+refused while it is pending (Patients, 422 `opd.consultation_outcome_required`). Where the facility enforces the steps an
+out-patient prescription is written on a visit (400 on `visitId` otherwise), and a repeat once its visit is over goes on
+the patient's one open visit of the day, as its outcome. A refill is not a consultation's outcome.
+
+**Events.** `VitalSigns.MarkRecorded` raises `VisitVitalsResolved` (with `vitalSignsId`) for a set taken for a visit, and
+a "not taken" record raises it with `notTakenReason`. Signing a visit's out-patient prescription raises
+`VisitConsultationConcluded` (with `prescriptionId`), and "no medicines prescribed" raises it with
+`noMedicinesPrescribed: true`. Both new tables are moved to the record kept by a merge (`PatientsMergedHandler`) and are in
+the personal-data catalogue.
+
 ## Events
 
 Raised:
@@ -1335,6 +1367,8 @@ Raised:
 | `DischargeSummarySigned` (Clinical.Domain) | discharge summary first signed |
 | `HealthCheckupCompleted` (Clinical.Domain) | checkup completed; Engagement schedules the next check-up's recall |
 | `ImmunizationRecorded`, `ImmunizationEnteredInError` (Clinical.Domain) | dose recorded (with the recording facility and `nextDueOn`) / marked as entered in error; Engagement keeps the next dose's reminder |
+| `VisitVitalsResolved` (Platform) | vital signs recorded for a visit (`vitalSignsId`), or why they were not taken (`notTakenReason`): the visit's vitals step (SRS OPW-02, OPW-03) |
+| `VisitConsultationConcluded` (Platform) | a visit's out-patient prescription signed (`prescriptionId`; not a refill), or "no medicines prescribed" recorded (`noMedicinesPrescribed`): the consultation's outcome (SRS OPW-04) |
 
 Handled (same transaction):
 

@@ -37,7 +37,17 @@ of their own, traced in TRACEABILITY.md under *Revision 2.3*.
 
 <!-- stream D: OPW- requirements go in this subsection only -->
 
-(Requirements OPW-01 onwards are added with the work.)
+| ID | Requirement | Priority |
+|---|---|---|
+| OPW-01 | Every out-patient visit shall record how the patient came: checked in from their appointment, or registered at the front desk as a walk-in. Where the steps are mandatory, an out-patient check-in that says neither shall be refused; a walk-in shall never name an appointment, and a visit entered from paper shall keep what the paper says. | Must |
+| OPW-02 | Vital signs taken for an out-patient visit shall be linked to that visit, so that its vital-signs step is known to be done; vital signs taken outside a visit shall not resolve it. | Must |
+| OPW-03 | Where the steps are mandatory, the doctor shall not start the consultation of an out-patient visit before its vital signs are recorded, except for an emergency or priority token, a teleconsultation, or a visit for which a nurse or doctor has recorded why the vital signs were not taken, the reason kept on the visit and audited. | Must |
+| OPW-04 | Where the steps are mandatory, the doctor shall not finish the consultation of an out-patient visit until it has an outcome: a prescription for the visit signed, or a record that no medicines were prescribed, with the advice given if any. | Must |
+| OPW-05 | Where the steps are mandatory, the visit's pharmacy step shall be done only when each of its out-patient prescriptions is dispensed, or closed saying why the rest was not dispensed (the patient declined it, bought it outside, or it is not in stock). An over-the-counter sale shall stand outside any visit, and a Schedule H, H1 or X medicine shall not be sold over the counter without a prescription. | Must |
+| OPW-06 | Where the steps are mandatory, both bills of the visit shall be settled before it completes: the consultation bill (paid, on the payer's credit, or its charge waived with a reason; a free follow-up needs none) and the pharmacy bill for the medicines dispensed (paid, or on credit to the visit's payer). | Must |
+| OPW-07 | Where the steps are mandatory, an out-patient visit shall not be completed while any step is outstanding, and the refusal shall list every step outstanding. The steps shall be mandatory unless the facility turns them off, and turning them off shall wait for a second administrator. | Must |
+| OPW-08 | A hospital administrator, and no one else, shall be able to let a pending step go with a reason; the override shall be kept on the visit with what was pending, the reason, who let it go and when, audited as critical, and shown with the visit's steps. | Must |
+| OPW-09 | Staff who see visits shall see each step of an out-patient visit (done, pending, overridden or not needed) with who did it and when, the current step and what its completion still needs, from the server (`GET /api/v1/visits/{id}/journey`) and in the staff app, whose screens shall send what each step needs and show the server's reason when a step is refused. | Must |
 
 ### 2.3.E A roster for every staff member and doctor
 

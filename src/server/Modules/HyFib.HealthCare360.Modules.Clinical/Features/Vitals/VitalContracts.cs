@@ -2,6 +2,10 @@ using HyFib.HealthCare360.Modules.Clinical.Domain;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Features.Vitals;
 
+/// <param name="VisitId">
+/// The visit the set is taken for: the visit the vitals screen was opened on. Without it the set takes the encounter's visit,
+/// or, with no encounter either, the patient's one open out-patient visit of the day at the facility, if they have exactly one.
+/// </param>
 public sealed record RecordVitalsRequest(
     Guid? EncounterId,
     DateTimeOffset? RecordedAt,
@@ -22,7 +26,8 @@ public sealed record RecordVitalsRequest(
     string? Notes,
     Consciousness? Consciousness = null,
     SpO2Scale SpO2Scale = SpO2Scale.Scale1,
-    RespiratoryDistress? RespiratoryDistress = null);
+    RespiratoryDistress? RespiratoryDistress = null,
+    Guid? VisitId = null);
 
 /// <summary>Marks a clinical row as recorded by mistake (kept for the audit trail, hidden from summaries).</summary>
 public sealed record EnteredInErrorRequest(string Reason);
@@ -70,7 +75,8 @@ public sealed record VitalsDto(
     RespiratoryDistress? RespiratoryDistress = null,
     ObstetricStage? ObstetricStage = null,
     EarlyWarningScore? EarlyWarning = null,
-    string? EarlyWarningNote = null);
+    string? EarlyWarningNote = null,
+    Guid? VisitId = null);
 
 /// <summary>
 /// Physiologically plausible bounds: they reject typing errors (a pulse of 720) without judging clinical values,
