@@ -25,7 +25,7 @@ internal static class MortuaryEndpoints
         group.MapPost("/bodies", Receive).RequirePermission(SupportServicesPermissions.MortuaryManage).WithValidation<ReceiveBodyRequest>();
         group.MapPost("/bodies/{id:guid}/release", Release).RequirePermission(SupportServicesPermissions.MortuaryManage).WithValidation<ReleaseBodyRequest>();
         group.MapGet("/bodies/{id:guid}/release-check", ReleaseCheck).RequirePermission(SupportServicesPermissions.MortuaryManage);
-        group.MapGet("/bodies/{id:guid}/slip", Slip).RequirePermission(SupportServicesPermissions.MortuaryManage);
+        group.MapGet("/bodies/{id:guid}/slip/document", Slip).RequirePermission(SupportServicesPermissions.MortuaryManage);
     }
 
     private static async Task<IResult> Register(BodyStatus? status, DateOnly? from, DateOnly? to, MortuaryService mortuary, TimeProvider time, CancellationToken ct)

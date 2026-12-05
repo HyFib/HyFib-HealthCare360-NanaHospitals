@@ -1488,7 +1488,7 @@
     "/api/v1/mortuary/bodies mortuary.manage",
     "/api/v1/mortuary/bodies/{id:guid} mortuary.manage",
     "/api/v1/mortuary/bodies/{id:guid}/release-check mortuary.manage",
-    "/api/v1/mortuary/bodies/{id:guid}/slip mortuary.manage",
+    "/api/v1/mortuary/bodies/{id:guid}/slip/document mortuary.manage",
     "/api/v1/mortuary/slots mortuary.manage|mortuary.configure",
     "/api/v1/mrd/births mrd.vital.register",
     "/api/v1/mrd/births/export mrd.vital.register",

@@ -80,7 +80,7 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
         var released = await nurse.PostAsync<BodyDto>(path, release);
         (released.Status, released.MccdNumber, released.TagNumber, released.TagUhid, released.BillStatus)
             .ShouldBe((BodyStatus.Released, death.SerialNumber, body.Number, patient.Uhid.ToUpperInvariant(), BodyBillStatus.Settled));
-        var slip = await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip");
+        var slip = await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip/document");
         slip.Html.ShouldContain(death.SerialNumber);
     }
 
@@ -131,7 +131,7 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
         register.Single(b => b.Id == body.Id).ShouldSatisfyAllConditions(
             b => b.Clearance.ShouldBe(clearance),
             b => b.PoliceClearance.ShouldBe(clearance.Summary));
-        (await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip")).Html.ShouldContain("Inquest 93/2026");
+        (await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip/document")).Html.ShouldContain("Inquest 93/2026");
     }
 
     [Fact]
@@ -256,7 +256,7 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
 
         // Released as medico-legal: the register and the slip say so, and keep saying so.
         released.IsMlc.ShouldBeTrue();
-        (await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip")).Html
+        (await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip/document")).Html
             .ShouldContain("""Medico-legal</span><span class="value">Yes""", Case.Sensitive);
         await using (var scope = server.Services.CreateAsyncScope())
         {
@@ -306,7 +306,7 @@ public sealed class MortuaryReleaseChecksTests(HospitalServer server)
         var witness = await server.WitnessAsync(nurse, Users.SecondNurse, MortuaryService.ReleaseWitness.Key, null);
         var released = await nurse.PostAsync<BodyDto>(path, release with { Clearance = clearance, WitnessConfirmationId = witness.ConfirmationId });
         (released.Status, released.Clearance).ShouldBe((BodyStatus.Released, clearance));
-        var slip = (await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip")).Html;
+        var slip = (await nurse.GetAsync<PrintableDocumentDto>($"/api/v1/mortuary/bodies/{body.Id}/slip/document")).Html;
         slip.ShouldContain("""Medico-legal</span><span class="value">Yes""", Case.Sensitive,
             "the slip agrees with the release: a body brought dead is medico-legal");
     }
