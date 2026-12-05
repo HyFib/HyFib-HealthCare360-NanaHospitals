@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Services;
 
@@ -23,19 +24,19 @@ public sealed class IncomeTaxCalculatorTests
     [InlineData(475_000, 400_000, 0, 0, 0)]
     public void New_regime_2025_26(double gross, double taxable, double slabTax, double rebate, double total)
     {
-        var c = New(Fy2025, (decimal)gross);
+        var c = New(Fy2025, ExactDecimal.From(gross));
         c.StandardDeduction.ShouldBe(75_000m);
-        c.TaxableIncome.ShouldBe((decimal)taxable);
-        c.TaxOnIncome.ShouldBe((decimal)slabTax);
-        c.Rebate87A.ShouldBe((decimal)rebate);
-        c.TotalTax.ShouldBe((decimal)total);
+        c.TaxableIncome.ShouldBe(ExactDecimal.From(taxable));
+        c.TaxOnIncome.ShouldBe(ExactDecimal.From(slabTax));
+        c.Rebate87A.ShouldBe(ExactDecimal.From(rebate));
+        c.TotalTax.ShouldBe(ExactDecimal.From(total));
     }
 
     [Theory]
     [InlineData(775_000, 0)] // ₹7 lakh taxable: ₹20,000 tax, all rebated (limit ₹25,000)
     [InlineData(785_000, 10_400)] // ₹7.10 lakh: ₹21,000 tax cut to the ₹10,000 above ₹7 lakh, plus cess
     public void New_regime_2024_25_rebate_and_marginal_relief(double gross, double total) =>
-        New(Fy2024, (decimal)gross).TotalTax.ShouldBe((decimal)total);
+        New(Fy2024, ExactDecimal.From(gross)).TotalTax.ShouldBe(ExactDecimal.From(total));
 
     [Fact]
     public void Surcharge_has_marginal_relief_just_above_fifty_lakh()
@@ -97,7 +98,7 @@ public sealed class IncomeTaxCalculatorTests
     [InlineData(300_000, 600_000, 500_000, false, 240_000)] // 40% of basic outside the four metros
     [InlineData(240_000, 600_000, 0, true, 0)]
     public void House_rent_exemption_is_the_least_of_three(double hra, double basic, double rent, bool metro, double expected) =>
-        IncomeTaxCalculator.HouseRentExemption((decimal)hra, (decimal)basic, (decimal)rent, metro).ShouldBe((decimal)expected);
+        IncomeTaxCalculator.HouseRentExemption(ExactDecimal.From(hra), ExactDecimal.From(basic), ExactDecimal.From(rent), metro).ShouldBe(ExactDecimal.From(expected));
 
     [Fact]
     public void The_new_regime_ignores_old_regime_deductions()

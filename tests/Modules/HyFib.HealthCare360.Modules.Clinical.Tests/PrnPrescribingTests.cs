@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
 using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
@@ -23,7 +24,7 @@ public sealed class PrnPrescribingTests
     [InlineData(7, 4)]
     [InlineData(0.5, 48)]
     public void A_least_time_between_doses_allows_so_many_in_24_hours(double hours, int doses) =>
-        DoseCalculator.MostDosesIn24Hours((decimal)hours).ShouldBe(doses);
+        DoseCalculator.MostDosesIn24Hours(ExactDecimal.From(hours)).ShouldBe(doses);
 
     [Fact]
     public void A_medicine_given_when_required_counts_at_the_most_it_may_be_given_in_24_hours()

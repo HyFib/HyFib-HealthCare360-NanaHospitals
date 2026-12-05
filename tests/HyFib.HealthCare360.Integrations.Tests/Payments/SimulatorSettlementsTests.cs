@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Integrations.Domain;
 using HyFib.HealthCare360.Integrations.Payments;
 using HyFib.HealthCare360.Platform.Integrations;
@@ -47,8 +48,8 @@ public sealed class SimulatorSettlementsTests
     [InlineData(1000, 23.60, 3.60)]
     [InlineData(1500.50, 35.41, 5.40)]
     [InlineData(1, 0.02, 0.00)]
-    public void The_fee_is_two_percent_plus_gst_on_it(decimal amount, decimal fee, decimal tax) =>
-        SimulatorSettlements.Fee(amount).ShouldBe((fee, tax));
+    public void The_fee_is_two_percent_plus_gst_on_it(double amount, double fee, double tax) =>
+        SimulatorSettlements.Fee(ExactDecimal.From(amount)).ShouldBe((ExactDecimal.From(fee), ExactDecimal.From(tax)));
 
     [Fact]
     public void A_settlement_pays_the_payments_less_fees_and_refunds_to_the_bank()

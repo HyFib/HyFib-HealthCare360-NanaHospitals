@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Quality;
 using static HyFib.HealthCare360.Modules.Diagnostics.Tests.TestData;
 
@@ -25,7 +26,7 @@ public sealed class WestgardEvaluatorTests
     [InlineData(-2.9)]
     public void One_run_beyond_two_SD_is_a_warning_not_a_rejection(double z)
     {
-        var evaluation = WestgardEvaluator.Evaluate([0.3m, -0.2m], (decimal)z);
+        var evaluation = WestgardEvaluator.Evaluate([0.3m, -0.2m], ExactDecimal.From(z));
 
         evaluation.Outcome.ShouldBe(QcOutcome.AcceptedWithWarning);
         evaluation.Violations.ShouldBe([WestgardEvaluator.Warning12s]);
@@ -36,7 +37,7 @@ public sealed class WestgardEvaluatorTests
     [InlineData(-3.01)]
     public void One_run_beyond_three_SD_is_rejected_as_random_error(double z)
     {
-        var evaluation = WestgardEvaluator.Evaluate([0.3m, -0.2m], (decimal)z);
+        var evaluation = WestgardEvaluator.Evaluate([0.3m, -0.2m], ExactDecimal.From(z));
 
         evaluation.Outcome.ShouldBe(QcOutcome.Rejected);
         evaluation.Violations.ShouldBe([WestgardEvaluator.Reject13s]);
@@ -56,7 +57,7 @@ public sealed class WestgardEvaluatorTests
     [InlineData(-2.6, -2.2)]
     public void Two_consecutive_runs_beyond_two_SD_on_the_same_side_are_rejected(double previous, double current)
     {
-        var evaluation = WestgardEvaluator.Evaluate([0.2m, (decimal)previous], (decimal)current);
+        var evaluation = WestgardEvaluator.Evaluate([0.2m, ExactDecimal.From(previous)], ExactDecimal.From(current));
 
         evaluation.Outcome.ShouldBe(QcOutcome.Rejected);
         evaluation.Violations.ShouldBe([WestgardEvaluator.Reject22s]);
@@ -67,7 +68,7 @@ public sealed class WestgardEvaluatorTests
     [InlineData(-2.1, 2.4)]
     public void A_range_of_more_than_four_SD_between_consecutive_runs_is_rejected(double previous, double current)
     {
-        var evaluation = WestgardEvaluator.Evaluate([0.2m, (decimal)previous], (decimal)current);
+        var evaluation = WestgardEvaluator.Evaluate([0.2m, ExactDecimal.From(previous)], ExactDecimal.From(current));
 
         evaluation.Outcome.ShouldBe(QcOutcome.Rejected);
         evaluation.Violations.ShouldBe([WestgardEvaluator.RejectR4s]);

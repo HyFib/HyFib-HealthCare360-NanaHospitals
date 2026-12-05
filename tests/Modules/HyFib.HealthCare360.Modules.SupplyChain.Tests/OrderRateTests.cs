@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 namespace HyFib.HealthCare360.Modules.SupplyChain.Tests;
 
 /// <summary>A goods receipt's rate against its purchase order's: above it, beyond the facility's tolerance, needs a second person.</summary>
@@ -12,7 +13,7 @@ public sealed class OrderRateTests
     [InlineData(51, 50, 0, true)]
     [InlineData(0.01, 0, 0, true)]
     public void A_rate_is_above_the_order_only_beyond_the_tolerance(double rate, double ordered, double tolerance, bool above) =>
-        OrderRate.Exceeds((decimal)rate, (decimal)ordered, (decimal)tolerance).ShouldBe(above);
+        OrderRate.Exceeds(ExactDecimal.From(rate), ExactDecimal.From(ordered), ExactDecimal.From(tolerance)).ShouldBe(above);
 
     [Fact]
     public void A_negative_tolerance_is_no_tolerance() => OrderRate.Highest(50m, -10m).ShouldBe(50m);
@@ -30,7 +31,7 @@ public sealed class OrderRateTests
     [InlineData(80, 0, 0, 10, 0)]
     public void The_net_unit_cost_takes_off_the_discount_and_spreads_the_price_over_the_free_quantity(
         double rate, double discount, double quantity, double free, double expected) =>
-        OrderRate.NetUnitCost((decimal)rate, (decimal)discount, (decimal)quantity, (decimal)free).ShouldBe((decimal)expected);
+        OrderRate.NetUnitCost(ExactDecimal.From(rate), ExactDecimal.From(discount), ExactDecimal.From(quantity), ExactDecimal.From(free)).ShouldBe(ExactDecimal.From(expected));
 
     [Fact]
     public void A_dropped_discount_is_above_the_order_although_the_rate_is_the_same()

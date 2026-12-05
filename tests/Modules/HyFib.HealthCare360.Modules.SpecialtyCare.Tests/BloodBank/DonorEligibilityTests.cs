@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Support;
 
@@ -49,7 +50,7 @@ public sealed class DonorEligibilityTests
     [InlineData(55, 450)]
     public void Weight_decides_eligibility_and_bag_size(double weight, int? maxBag)
     {
-        var result = Evaluate(Healthy with { WeightKg = (decimal)weight });
+        var result = Evaluate(Healthy with { WeightKg = ExactDecimal.From(weight) });
 
         result.IsEligible.ShouldBe(maxBag is not null);
         result.MaxBagVolumeMl.ShouldBe(maxBag);

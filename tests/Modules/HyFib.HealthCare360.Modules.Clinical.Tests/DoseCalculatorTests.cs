@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
 
@@ -23,7 +24,7 @@ public sealed class DoseCalculatorTests
     public void Doses_are_parsed(string dose, double value, AmountUnit unit)
     {
         var parsed = DoseCalculator.ParseDose(dose).ShouldNotBeNull();
-        parsed.Value.ShouldBe((decimal)value);
+        parsed.Value.ShouldBe(ExactDecimal.From(value));
         parsed.Unit.ShouldBe(unit);
     }
 
@@ -57,7 +58,7 @@ public sealed class DoseCalculatorTests
     [InlineData(DoseFrequency.Custom, "every 12 hours", 2)]
     [InlineData(DoseFrequency.Custom, "alternate days", 0.5)]
     public void Doses_per_day_are_derived(DoseFrequency frequency, string? custom, double expected) =>
-        DoseCalculator.DosesPerDay(frequency, custom, null).ShouldBe((decimal)expected);
+        DoseCalculator.DosesPerDay(frequency, custom, null).ShouldBe(ExactDecimal.From(expected));
 
     [Fact]
     public void Sos_needs_an_explicit_maximum()
@@ -78,7 +79,7 @@ public sealed class DoseCalculatorTests
     [InlineData("1 g", new[] { 1000.0 })]
     [InlineData("250 mcg", new[] { 0.25 })]
     public void Strengths_are_parsed_in_label_order(string strength, double[] expected) =>
-        DoseCalculator.ParseStrengthMg(strength).ShouldBe(expected.Select(v => (decimal)v).ToList());
+        DoseCalculator.ParseStrengthMg(strength).ShouldBe(expected.Select(ExactDecimal.From).ToList());
 
     [Theory]
     [InlineData("250 mg/5 ml")]
@@ -93,7 +94,7 @@ public sealed class DoseCalculatorTests
     [InlineData("125 mg/5ml", 25)]
     [InlineData("2 mg/ml", 2)]
     public void Concentrations_are_parsed_per_ml(string strength, double mgPerMl) =>
-        DoseCalculator.ParseConcentrationMgPerMl(strength).ShouldHaveSingleItem().ShouldBe((decimal)mgPerMl);
+        DoseCalculator.ParseConcentrationMgPerMl(strength).ShouldHaveSingleItem().ShouldBe(ExactDecimal.From(mgPerMl));
 
     [Theory]
     [InlineData("1 tab", "500 mg", DoseFrequency.TDS, null, 5, 15)]

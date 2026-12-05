@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Quality.Domain;
 
 namespace HyFib.HealthCare360.Modules.Quality.Tests;
@@ -10,7 +11,7 @@ public sealed class IndicatorMathTests
     [InlineData(IndicatorUnit.Minutes, 1)]
     [InlineData(IndicatorUnit.Count, 1)]
     public void Multiplier_follows_the_unit(IndicatorUnit unit, double expected) =>
-        IndicatorMath.DefaultMultiplier(unit).ShouldBe((decimal)expected);
+        IndicatorMath.DefaultMultiplier(unit).ShouldBe(ExactDecimal.From(expected));
 
     [Theory]
     [InlineData(3, 2400, 1000, 1.25)]
@@ -19,7 +20,7 @@ public sealed class IndicatorMathTests
     [InlineData(1, 3, 100, 33.33)]
     [InlineData(2, 3, 100, 66.67)]
     public void Value_is_numerator_over_denominator_scaled(double numerator, double denominator, double multiplier, double expected) =>
-        IndicatorMath.Compute((decimal)numerator, (decimal)denominator, (decimal)multiplier).ShouldBe((decimal)expected);
+        IndicatorMath.Compute(ExactDecimal.From(numerator), ExactDecimal.From(denominator), ExactDecimal.From(multiplier)).ShouldBe(ExactDecimal.From(expected));
 
     [Fact]
     public void A_zero_denominator_has_no_value() => IndicatorMath.Compute(5, 0, 100).ShouldBeNull();
@@ -31,7 +32,7 @@ public sealed class IndicatorMathTests
     [InlineData(1.2, 1, IndicatorDirection.LowerIsBetter, false)]
     [InlineData(1, 1, IndicatorDirection.LowerIsBetter, true)]
     public void Target_is_judged_in_the_indicators_direction(double value, double target, IndicatorDirection direction, bool expected) =>
-        IndicatorMath.MeetsTarget((decimal)value, (decimal)target, direction).ShouldBe(expected);
+        IndicatorMath.MeetsTarget(ExactDecimal.From(value), ExactDecimal.From(target), direction).ShouldBe(expected);
 
     [Fact]
     public void Without_a_target_there_is_no_verdict() => IndicatorMath.MeetsTarget(5, null, IndicatorDirection.LowerIsBetter).ShouldBeNull();

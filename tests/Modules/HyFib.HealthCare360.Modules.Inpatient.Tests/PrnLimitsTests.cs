@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Tests;
@@ -147,7 +148,7 @@ public sealed class PrnLimitsTests
     [InlineData(48, 48)]
     [InlineData(72, 72)]
     public void The_doses_that_judge_one_are_those_of_24_hours_or_of_the_least_time_either_side(double hours, double reach) =>
-        PrnLimits.Reach(Sos(hours: (decimal)hours)).ShouldBe(TimeSpan.FromHours(reach), "the chart reads the doses given this far either side");
+        PrnLimits.Reach(Sos(hours: ExactDecimal.From(hours))).ShouldBe(TimeSpan.FromHours(reach), "the chart reads the doses given this far either side");
 
     [Theory]
     [InlineData(4, 6)]
@@ -155,5 +156,5 @@ public sealed class PrnLimitsTests
     [InlineData(7, 4)]
     [InlineData(0.5, 48)]
     public void The_most_doses_in_24_hours_an_interval_allows(double hours, int doses) =>
-        PrnLimits.MostIn24Hours((decimal)hours).ShouldBe(doses);
+        PrnLimits.MostIn24Hours(ExactDecimal.From(hours)).ShouldBe(doses);
 }

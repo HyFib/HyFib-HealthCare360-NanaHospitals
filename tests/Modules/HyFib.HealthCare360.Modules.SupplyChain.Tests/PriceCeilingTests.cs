@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 namespace HyFib.HealthCare360.Modules.SupplyChain.Tests;
 
 /// <summary>
@@ -26,7 +27,7 @@ public sealed class PriceCeilingTests
     [InlineData(23.47, true)]
     [InlineData(30, true)]
     public void A_pack_is_above_the_ceiling_only_beyond_its_units_ceiling_to_the_paisa(double packMrp, bool above) =>
-        PriceCeiling.PackExceeds((decimal)packMrp, 2.3456m, 10).ShouldBe(above, "₹2.3456 × 10 = ₹23.456, ₹23.46 to the paisa");
+        PriceCeiling.PackExceeds(ExactDecimal.From(packMrp), 2.3456m, 10).ShouldBe(above, "₹2.3456 × 10 = ₹23.456, ₹23.46 to the paisa");
 
     [Fact]
     public void A_batch_received_at_the_ceiling_is_sold_at_it_though_its_unit_mrp_is_rounded()
@@ -91,7 +92,7 @@ public sealed class PriceCeilingTests
     [InlineData(2.3456, 2.3456, 12, 5, true)]
     [InlineData(null, null, 5, 5, false)]
     public void Loosening_the_price_control_waits_and_tightening_applies_at_once(double? before, double? after, double gstBefore, double gstAfter, bool waits) =>
-        new ItemPricing((decimal?)before, null, (decimal)gstBefore).IsLoosenedBy(new ItemPricing((decimal?)after, null, (decimal)gstAfter)).ShouldBe(waits);
+        new ItemPricing(ExactDecimal.From(before), null, ExactDecimal.From(gstBefore)).IsLoosenedBy(new ItemPricing(ExactDecimal.From(after), null, ExactDecimal.From(gstAfter))).ShouldBe(waits);
 
     [Fact]
     public void The_pricing_reads_in_words_per_unit_and_per_pack()

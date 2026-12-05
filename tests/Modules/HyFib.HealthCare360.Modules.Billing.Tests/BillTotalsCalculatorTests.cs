@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using static HyFib.HealthCare360.Modules.Billing.Tests.TestData;
 
@@ -12,13 +13,13 @@ public sealed class BillTotalsCalculatorTests
     [InlineData(100.40, 50.35, 151, 0.25)]
     [InlineData(100.40, 50.09, 150, -0.49)]
     [InlineData(100.25, 50.25, 151, 0.50)]
-    public void Patient_amount_is_rounded_to_the_nearest_rupee_half_away_from_zero(decimal first, decimal second, decimal expectedNet, decimal expectedRoundOff)
+    public void Patient_amount_is_rounded_to_the_nearest_rupee_half_away_from_zero(double first, double second, double expectedNet, double expectedRoundOff)
     {
-        var totals = Calculate(BillDiscountInput.None, Line(first), Line(second));
+        var totals = Calculate(BillDiscountInput.None, Line(ExactDecimal.From(first)), Line(ExactDecimal.From(second)));
 
-        totals.PatientAmount.ShouldBe(expectedNet);
-        totals.Net.ShouldBe(expectedNet);
-        totals.RoundOff.ShouldBe(expectedRoundOff);
+        totals.PatientAmount.ShouldBe(ExactDecimal.From(expectedNet));
+        totals.Net.ShouldBe(ExactDecimal.From(expectedNet));
+        totals.RoundOff.ShouldBe(ExactDecimal.From(expectedRoundOff));
     }
 
     [Fact]

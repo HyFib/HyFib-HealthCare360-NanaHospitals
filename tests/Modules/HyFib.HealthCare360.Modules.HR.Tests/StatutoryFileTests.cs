@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 
@@ -161,8 +162,8 @@ public sealed class SeparationBenefitTests
     public void Bonus_is_on_wages_up_to_the_calculation_ceiling(double minimumWage, double expected)
     {
         var months = Enumerable.Range(0, 12).Select(i => new BonusMonth(2025, ((i + 3) % 12) + 1, 15_000, 30)).ToList();
-        var b = StatutoryBonus.Compute(months, 8.33m, (decimal)minimumWage);
-        (b.Eligible, b.Amount).ShouldBe((true, (decimal)expected));
+        var b = StatutoryBonus.Compute(months, 8.33m, ExactDecimal.From(minimumWage));
+        (b.Eligible, b.Amount).ShouldBe((true, ExactDecimal.From(expected)));
     }
 
     [Fact]
