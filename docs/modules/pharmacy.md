@@ -350,7 +350,7 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 | POST | `/ward-indents` | `pharmacy.ip.indent` | `RaiseWardIndentRequest` (patientId, admissionId, visitId, wardName, bedLabel, urgency Routine/Stat, prescriptionId? (the in-patient e-prescription it supplies), remarks, lines[itemId, quantity, remarks]) → 201 `PharmacyDocumentCreated`; 400 on `admissionId` (an admission of another patient, of another facility, or none: *The patient's own stay*); 422 `admission.closed` / `admission.cancelled` for a stay that has ended or was cancelled; 400 on `prescriptionId` (not one of the patient's in-patient prescriptions of the admission) |
 | POST | `/ward-indents/{id}/cancel` | `pharmacy.ip.issue` or `pharmacy.ip.indent` | `PharmacyReasonRequest` → 204 (what was already issued stays issued) |
 | GET | `/ip-issues?page&admissionId&patientId` · `/ip-issues/{id}` | same | → paged `IpIssueListItem` · `IpIssueDetail` (lines with charge ids, returns, `pending`: a ward return waiting for a second pharmacist) |
-| POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?, laterBatchReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); 400 on `admissionId` and 422 `admission.closed` / `admission.cancelled` as for an indent, whatever the issue is against (a direct issue's patient and admission, an indent's, a prescription's); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue). A batch named out of expiry order is refused as at the counter (422 `stock.expiry_order`, *Batches in expiry order*) |
+| POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?, laterBatchReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); 400 on `admissionId` and 422 `admission.closed` / `admission.cancelled` as for an indent, whatever the issue is against (a direct issue's patient and admission, an indent's, a prescription's); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue). A batch named out of expiry order is refused as at the counter (422 `stock.expiry_order`, *Batches in expiry order*). A medicine no doctor ordered that the allergy and interaction check blocks is refused (422 `medication.order_required`, *A medicine no doctor ordered*) |
 | POST | `/ip-issues/{id}/returns` | `pharmacy.ip.issue` | `WardReturnRequest` (lines[ipIssueLineId, quantity, restock], reason; each line once) → 201 `WardReturnCreated` (id, number, creditAmount) when every line is restocked; otherwise 202 `ApprovalRequestDto` (kind `pharmacy.ward_return`) for a second pharmacist |
 
 **The patient's own stay.** The ward names the patient and the admission an indent or a direct issue is for, and what
@@ -382,6 +382,18 @@ What is issued, up to what is left on the line, is counted on the queue entry, w
 charge it again; more than is left (a replacement ampoule) is the indent's own. A statutory register entry names the
 prescription and its doctor. A medicine the prescription does not carry is issued on the indent alone, and the MAR
 charts it on the chart's line of that drug, if any (`docs/modules/inpatient.md`, *What the pharmacy issues*).
+
+**A medicine no doctor ordered** (review medication-safety-4; SRS revision 2.4). A medicine on an issue that no
+prescription line carries (on an indent with no prescription line behind it, or a direct issue) and that is not on the
+patient's ward chart (an active ward order, or a medicine issued before, matched by drug item or by generic name;
+`IWardMedicines`) gets the allergy and interaction check a prescription gets when it is handed over: against the
+patient's active allergies, their current medicines and what the pharmacy dispensed to them lately
+(`IDispensingSafetyCheck`). A blocking finding refuses the issue with 422 `medication.order_required`, every finding in
+`data`, blocking ones first; no reason of the pharmacist's lets it go, as nobody prescribed the medicine
+(`UnorderedMedicine`). The doctor writes the order over the alert, where the clinical reason is asked for and audited,
+and the medicine is issued against it. A warning does not stop the issue and is audited with it. A medicine on the
+chart was checked when it went on it. The check runs when the medicine is issued, not when the indent is raised; the
+issue screen shows the alerts, says to ask the doctor for the order, and offers no way over them.
 
 **A batch that lasts** (review finding PH-3). FEFO, or a batch named, with a minimum shelf life sized to what the issue
 supplies: an issue against an indent, daily or STAT, and a direct issue supply the doses due now and last to the end of
