@@ -641,6 +641,10 @@ export function PrescriptionEditor({
     setCurrent(saved);
     form.reset(values);
     draft.discard();
+    // The draft as saved, before the patient's prescriptions are read again: a screen that finds a new draft in them
+    // waits for its details and, meanwhile, shows no editor, which would take this one away, and with it the safety
+    // check this save was for (functional review N2).
+    queryClient.setQueryData(prescriptionQueries.detail(saved.id).queryKey, saved);
     invalidate();
     return saved;
   };
