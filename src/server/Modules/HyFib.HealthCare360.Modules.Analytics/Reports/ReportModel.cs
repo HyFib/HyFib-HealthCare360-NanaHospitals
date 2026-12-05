@@ -15,6 +15,27 @@ public enum ReportCategory
 
     /// <summary>GST, TDS, payroll cost and insurance claims (added last: kept last so the earlier values keep their numbers).</summary>
     Statutory,
+
+    /// <summary>Pharmacy purchase reports: purchases, returns, supplier payments and ledger, receipts.</summary>
+    Purchase,
+
+    /// <summary>Pharmacy sales reports: sales, returns, collections, the Schedule H register.</summary>
+    Sales,
+
+    /// <summary>Sales and purchase margins.</summary>
+    Margin,
+
+    /// <summary>GST, sales tax and purchase tax reports of the pharmacy.</summary>
+    Tax,
+
+    /// <summary>Pharmacy management information reports.</summary>
+    Mis,
+
+    /// <summary>Indent reports.</summary>
+    Indent,
+
+    /// <summary>Pharmacy stock reports.</summary>
+    Stock,
 }
 
 /// <summary>How a column's values are formatted (on screen, in Excel and in CSV).</summary>
@@ -50,6 +71,15 @@ public enum ReportParameterKind
     Ward,
     Store,
     Theatre,
+
+    /// <summary>A supplier (look-up "vendors").</summary>
+    Vendor,
+
+    /// <summary>A medicine or item (look-up "items").</summary>
+    Item,
+
+    /// <summary>A manufacturer, chosen from those named on the item master (free text; look-up "manufacturers").</summary>
+    Manufacturer,
 
     /// <summary>One value from a fixed list (<see cref="ReportParameter.Choices"/>).</summary>
     Choice,
@@ -118,7 +148,8 @@ public sealed record ReportDescriptor(
     string? DefaultSort = null,
     bool DefaultSortDescending = false,
     bool ContainsPatientIdentifiers = false,
-    int MaxDays = 366)
+    int MaxDays = 366,
+    string? PatientPermission = null)
 {
     /// <summary>Reports that list patients are never e-mailed; they are opened in HC360, where every view is audited.</summary>
     public bool CanSchedule => !ContainsPatientIdentifiers;
@@ -201,6 +232,9 @@ public static class ReportKeys
     public const string Ward = "wardId";
     public const string Store = "storeId";
     public const string Theatre = "theatreId";
+    public const string Vendor = "vendorId";
+    public const string Item = "itemId";
+    public const string Manufacturer = "manufacturer";
     public const string Days = "days";
     public const string GroupBy = "groupBy";
     public const string Section = "section";

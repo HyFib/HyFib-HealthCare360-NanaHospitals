@@ -52,7 +52,7 @@ public static class ReportParameterBinder
                     break;
 
                 case ReportParameterKind.Department or ReportParameterKind.Practitioner or ReportParameterKind.Payer or ReportParameterKind.Ward
-                    or ReportParameterKind.Store or ReportParameterKind.Theatre:
+                    or ReportParameterKind.Store or ReportParameterKind.Theatre or ReportParameterKind.Vendor or ReportParameterKind.Item:
                     if (value is null)
                     {
                         if (parameter.Required)
@@ -67,6 +67,25 @@ public static class ReportParameterBinder
                     else
                     {
                         errors[parameter.Key] = [$"Choose a {parameter.Label.ToLowerInvariant()} from the list."];
+                    }
+
+                    break;
+
+                case ReportParameterKind.Manufacturer:
+                    if (value is null)
+                    {
+                        if (parameter.Required)
+                        {
+                            errors[parameter.Key] = ["Choose a manufacturer."];
+                        }
+                    }
+                    else if (value.Length > 60 || value.Any(char.IsControl))
+                    {
+                        errors[parameter.Key] = ["Choose a manufacturer from the list."];
+                    }
+                    else
+                    {
+                        values[parameter.Key] = value;
                     }
 
                     break;

@@ -17,6 +17,8 @@ export const ANALYTICS_PERMISSIONS = {
   misRead: 'analytics.mis.read',
   financeRead: 'analytics.finance.read',
   clinicalRead: 'analytics.clinical.read',
+  pharmacyRead: 'analytics.pharmacy.read',
+  pharmacyPatientsRead: 'analytics.pharmacy.patients.read',
   dashboardsManage: 'analytics.dashboards.manage',
   schedulesManage: 'analytics.schedules.manage',
   kpiTargetsManage: 'analytics.kpi_targets.manage',
@@ -27,6 +29,8 @@ export const ANY_ANALYTICS: readonly string[] = [
   ANALYTICS_PERMISSIONS.misRead,
   ANALYTICS_PERMISSIONS.financeRead,
   ANALYTICS_PERMISSIONS.clinicalRead,
+  ANALYTICS_PERMISSIONS.pharmacyRead,
+  ANALYTICS_PERMISSIONS.pharmacyPatientsRead,
 ];
 
 export const CATEGORY_ORDER: readonly ReportCategory[] = [
@@ -40,6 +44,13 @@ export const CATEGORY_ORDER: readonly ReportCategory[] = [
   'Experience',
   'People',
   'Statutory',
+  'Purchase',
+  'Sales',
+  'Margin',
+  'Tax',
+  'Mis',
+  'Indent',
+  'Stock',
 ];
 
 export const CATEGORY_LABELS: Record<ReportCategory, string> = {
@@ -53,6 +64,13 @@ export const CATEGORY_LABELS: Record<ReportCategory, string> = {
   Experience: 'Patient experience',
   People: 'People',
   Statutory: 'Tax, payroll and claims',
+  Purchase: 'Pharmacy: purchase',
+  Sales: 'Pharmacy: sales',
+  Margin: 'Pharmacy: margin',
+  Tax: 'Pharmacy: tax',
+  Mis: 'Pharmacy: MIS',
+  Indent: 'Pharmacy: indent',
+  Stock: 'Pharmacy: stock',
 };
 
 export const CHART_TYPES: readonly ReportChartType[] = ['Bar', 'StackedBar', 'Line', 'Area', 'Pie', 'Table', 'Summary'];

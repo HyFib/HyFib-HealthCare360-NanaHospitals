@@ -54,6 +54,12 @@ public sealed class ReportArguments
 
     public Guid? TheatreId => GuidOf(ReportKeys.Theatre);
 
+    public Guid? VendorId => GuidOf(ReportKeys.Vendor);
+
+    public Guid? ItemId => GuidOf(ReportKeys.Item);
+
+    public string? Manufacturer => Text(ReportKeys.Manufacturer);
+
     public string? Text(string key) => _values.TryGetValue(key, out var value) ? value : null;
 
     public Guid? GuidOf(string key) => _values.TryGetValue(key, out var value) && Guid.TryParse(value, out var id) ? id : null;

@@ -251,6 +251,11 @@ internal static class ReportEndpoints
             return scope.Error!.ToProblem();
         }
 
+        if (string.Equals(kind, "manufacturers", StringComparison.OrdinalIgnoreCase))
+        {
+            return await ManufacturersAsync(search, facilityId, scope.Value.FacilityId, contexts, ct);
+        }
+
         if (!LookupKinds.Contains(kind))
         {
             return Error.NotFound("Look-up", kind).ToProblem();
@@ -264,7 +269,23 @@ internal static class ReportEndpoints
         return TypedResults.Ok(found.Value);
     }
 
-    private static readonly HashSet<string> LookupKinds = new(["departments", "practitioners", "payers", "wards", "stores", "theatres"], StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// The manufacturers named on the item master (free text there), as look-up choices whose id is the name itself; the
+    /// reports filter items by that name.
+    /// </summary>
+    private static async Task<IResult> ManufacturersAsync(string? search, string? facilityId, Guid? facility, ReportingDbContextFactory contexts, CancellationToken ct)
+    {
+        _ = facilityId;
+        var like = string.IsNullOrWhiteSpace(search) ? null : search.Trim()[..Math.Min(search.Trim().Length, 60)].ToLikePattern();
+        var found = await contexts.RunAsync(facility, "the manufacturer look-up", db =>
+            db.Set<Item>().Where(i => i.IsActive && i.Manufacturer != null && i.Manufacturer != string.Empty && i.Manufacturer.Length <= 60
+                                      && (like == null || EF.Functions.ILike(i.Manufacturer, like, QueryExtensions.LikeEscape)))
+                .Select(i => i.Manufacturer!).Distinct().OrderBy(m => m).Take(200)
+                .Select(m => new TextLookupItem(m, string.Empty, m)).ToListAsync(ct), ct);
+        return TypedResults.Ok(found.Value);
+    }
+
+    private static readonly HashSet<string> LookupKinds = new(["departments", "practitioners", "payers", "wards", "stores", "theatres", "vendors", "items"], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The query for one of the <see cref="LookupKinds"/>.</summary>
     private static IQueryable<LookupItem> Lookup(string kind, HospitalDbContext db, string? like, Guid? facility) =>
@@ -282,6 +303,10 @@ internal static class ReportEndpoints
                 .OrderBy(w => w.DisplayOrder).ThenBy(w => w.Name).Select(w => new LookupItem(w.Id, w.Code, w.Name)),
             "stores" => db.Set<Store>().Where(s => s.IsActive && (like == null || EF.Functions.ILike(s.Name, like, QueryExtensions.LikeEscape)))
                 .OrderBy(s => s.Name).Select(s => new LookupItem(s.Id, s.Code, s.Name)),
+            "vendors" => db.Set<Vendor>().Where(v => v.IsActive && (like == null || EF.Functions.ILike(v.Name, like, QueryExtensions.LikeEscape) || EF.Functions.ILike(v.Code, like, QueryExtensions.LikeEscape)))
+                .OrderBy(v => v.Name).Select(v => new LookupItem(v.Id, v.Code, v.Name)),
+            "items" => db.Set<Item>().Where(i => i.IsActive && (like == null || EF.Functions.ILike(i.Name, like, QueryExtensions.LikeEscape) || EF.Functions.ILike(i.Code, like, QueryExtensions.LikeEscape)))
+                .OrderBy(i => i.Name).Select(i => new LookupItem(i.Id, i.Code, i.Name)),
             "theatres" => db.Set<Theatre>().Where(t => t.IsActive && (like == null || EF.Functions.ILike(t.Name, like, QueryExtensions.LikeEscape)))
                 .OrderBy(t => t.DisplayOrder).ThenBy(t => t.Code).Select(t => new LookupItem(t.Id, t.Code, t.Code + " · " + t.Name)),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a report look-up."),

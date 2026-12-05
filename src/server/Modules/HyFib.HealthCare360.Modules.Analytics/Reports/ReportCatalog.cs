@@ -36,7 +36,9 @@ internal sealed class ReportCatalog
     public IEnumerable<ReportDefinition> VisibleTo(ReportActor actor) => All.Where(r => CanRead(r.Descriptor, actor));
 
     public static bool CanRead(ReportDescriptor report, ReportActor actor) =>
-        actor.HasAny(report.Permissions) && (!report.ContainsPatientIdentifiers || actor.Has(AnalyticsPermissions.ClinicalRead));
+        actor.HasAny(report.Permissions)
+        && (!report.ContainsPatientIdentifiers || actor.Has(AnalyticsPermissions.ClinicalRead)
+            || (report.PatientPermission is { } patientPermission && actor.Has(patientPermission)));
 
     public static string CategoryLabel(ReportCategory category) => category switch
     {
@@ -50,6 +52,13 @@ internal sealed class ReportCatalog
         ReportCategory.Experience => "Patient experience",
         ReportCategory.People => "People",
         ReportCategory.Statutory => "Tax, payroll and claims",
+        ReportCategory.Purchase => "Pharmacy: purchase",
+        ReportCategory.Sales => "Pharmacy: sales",
+        ReportCategory.Margin => "Pharmacy: margin",
+        ReportCategory.Tax => "Pharmacy: tax",
+        ReportCategory.Mis => "Pharmacy: MIS",
+        ReportCategory.Indent => "Pharmacy: indent",
+        ReportCategory.Stock => "Pharmacy: stock",
         _ => category.ToString(),
     };
 
