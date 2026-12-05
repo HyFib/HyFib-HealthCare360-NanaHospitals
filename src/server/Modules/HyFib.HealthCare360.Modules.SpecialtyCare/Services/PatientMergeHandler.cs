@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Common;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
+using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Mtp;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Physiotherapy;
 using HyFib.HealthCare360.Platform.Messaging;
@@ -103,7 +104,10 @@ internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger aud
         await RepointAsync<BloodRequest>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<CrossMatch>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<BloodIssue>(x => x.PatientId, source, target, moved, ct);
+        await RepointAsync<Transfusion>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<TransfusionReaction>(x => x.PatientId, source, target, moved, ct);
+        // The MTP register's entry keeps its serial number; the case goes to the record kept, as its confidentiality does (R-4).
+        await RepointAsync<MtpCase>(x => x.PatientId, source, target, moved, ct);
         var replacementDonations = await MoveAsync(db.Set<Donation>().IgnoreQueryFilters().Where(d => d.ReplacementForPatientId == source),
             d => d.ReplacementForPatientId, (Guid?)target, ct);
 
@@ -118,7 +122,7 @@ internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger aud
         }
 
         audit.Add(new AuditEntry(AuditCategories.Data, RecordsMovedAction,
-            $"Merge moved {moved.Values.Sum(ids => ids.Count) + replacementDonations.Count} operation theatre, dialysis, physiotherapy and blood bank " +
+            $"Merge moved {moved.Values.Sum(ids => ids.Count) + replacementDonations.Count} operation theatre, dialysis, physiotherapy, blood bank and MTP " +
             $"record(s) to the surviving record and cancelled {cancelled.Count} duplicate dialysis booking(s)")
         {
             PatientId = target,

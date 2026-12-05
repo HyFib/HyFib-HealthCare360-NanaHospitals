@@ -647,6 +647,23 @@ public sealed class PatientRegistrationService(
             check.PatientId = target.Id;
         }
 
+        // The files behind its documents and photos, whose access goes by the patient they are filed under; its front desk
+        // enquiries; and the passes of its in-patient's visitors, which go with the admission (review of 4 December 2026).
+        foreach (var file in await db.Set<StoredFile>().IgnoreQueryFilters().Where(f => f.PatientId == sourceId).ToListAsync(ct))
+        {
+            file.PatientId = target.Id;
+        }
+
+        foreach (var enquiry in await db.Set<Enquiry>().IgnoreQueryFilters().Where(e => e.PatientId == sourceId).ToListAsync(ct))
+        {
+            enquiry.PatientId = target.Id;
+        }
+
+        foreach (var pass in await db.Set<VisitorPass>().IgnoreQueryFilters().Where(v => v.PatientId == sourceId).ToListAsync(ct))
+        {
+            pass.PatientId = target.Id;
+        }
+
         // The duplicate's number changes go with its record; one still waiting for its code ends (it was for the duplicate's number).
         foreach (var change in await db.Set<PatientPhoneChange>().Where(c => c.PatientId == sourceId).ToListAsync(ct))
         {
