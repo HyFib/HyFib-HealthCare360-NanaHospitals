@@ -1009,8 +1009,8 @@ run day and night and HC360 Desktop closes when its user signs out. Installing a
 
 * **Enrolment.** The agent is an enrolled device of kind `LabAgent` ("Lab analyser agent" in Administration ›
   Devices), with a one-time code like HC360 Desktop. Its device secret is protected with machine DPAPI on the lab PC.
-  A lab agent's credential is accepted only by the lab agent endpoints: it never counts as an enrolled workstation for
-  sign-in, and the desktop heartbeat refuses it.
+  A lab agent's credential is accepted only by the lab agent endpoints and the backup witness's report (below): it
+  never counts as an enrolled workstation for sign-in, and the desktop heartbeat refuses it.
 * **Pinned CA.** Enrolment requires the hospital CA fingerprint (there is nobody at a service to confirm one). Every
   call the agent makes, the relay included, accepts only a server certificate that chains to exactly that CA
   (intermediates the server sends are used), is for a TLS server (serverAuth) and names the host the agent contacts.
@@ -1034,6 +1034,14 @@ run day and night and HC360 Desktop closes when its user signs out. Installing a
   grows to a minute.
 * **Logging.** The agent logs ports, connections and byte counts, never the bytes. Warnings and errors go to the
   Windows Application log (source *HyFib HC360 Lab Agent*).
+* **Backup witness** (SRS BKS-04 to BKS-07). Where the backups' second copy is the hospital's OneDrive folder, the same
+  service, once its installer is given `-BackupSyncedFolder` and `-BackupVaultDir`, checks every file of the backups
+  OneDrive brings to the lab PC against the manifest the server wrote, and keeps the newest whole ones in a vault
+  outside OneDrive, within a quota (DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*). Every hour it
+  reports what it found to `POST /api/v1/devices/backup-witness` (in Platform, `BackupWitness`), with the same
+  credential headers and the `device` rate limit; the answer, `{ keepDays }`, is how long the vault may keep a backup,
+  the server's own backup period. It never touches the relays, and a report that cannot be sent is sent again every
+  five minutes until the next pass.
 
 #### HL7 v2 over MLLP
 
@@ -1561,7 +1569,7 @@ Permissions:
   per-instrument allow-lists, which every network analyser's connection must have.
 * Lab agents authenticate with their device id and secret (compared in constant time) on every call, may relay only
   the analysers assigned to them, and are checked again every minute. A lab agent's credential is refused everywhere
-  else, sign-in included. The agent trusts only the pinned hospital CA.
+  else but the backup witness's report, sign-in included. The agent trusts only the pinned hospital CA.
 * The modality worklist listener admits only listed modalities, by calling AE title and IP address together, and
   closes other connections before reading anything. It checks the modality again on every query, serves only the
   modality's own facility, writes one PHI access audit entry per answer before sending it, masks patient keys in the

@@ -42,7 +42,8 @@ Read from the repository on that date, not from the site:
 | Patient portal | `https://DESKTOP-RMI9PCM:7361/portal/`, switched off in wave 1 | Release report, section 5 |
 | Facility | Code `NH`, name `Nana Hospitals` | The installer's defaults |
 | Staff using HC360 at once | 40; the load test runs 75 | Readiness, section 6 |
-| Second copy of the backups | `E:\HC360-Backups`: two USB disks, both lettered `E:`, swapped weekly | Readiness, section 4 step 7 |
+| Second copy of the backups | `D:\OneDrive - Nana Hospitals\HC360-Backups`, the folder OneDrive syncs as `hc360backup` (staging folder `D:\HC360-Staging`), brought down by the lab PC, which keeps a vault (`C:\HC360-Vault`): no USB disk (the hospital's answer of 5 December 2026) | Readiness, section 4 step 7; DEPLOYMENT.md section 8 |
+| Backups' Microsoft 365 account | ____________ (1 TB of OneDrive; its password with the recovery key's holders) | Readiness, section 3 |
 | PostgreSQL | 17, on this machine, port 5432 | `Install-PostgreSQL.ps1` |
 | Hospital CA fingerprint | ____________________ (printed at F1) | |
 | IT on-call, second contact, HyFib support | ____________ · ____________ · ____________ | Readiness, step 14 |
@@ -58,14 +59,16 @@ records the evidence.
 **Hardware**
 - [ ] The server machine decided and in place: a dedicated server (8 cores, 32 GB, two mirrored 1 TB NVMe SSDs), or the
   desk PC under readiness section 3's conditions (B1, C2).
-- [ ] Windows on an NVMe SSD, and a second disk or a NAS for the backup copies (C2, C6).
-- [ ] Two 2 TB USB disks, formatted NTFS, both lettered `E:` (B2, C3).
+- [ ] Windows on an NVMe SSD, and a second disk (`D:`) for the backup folder and OneDrive's folder (C2, C6).
+- [ ] No USB disks (the hospital's answer of 5 December 2026): a Microsoft 365 account for the backups with 1 TB of
+  OneDrive, the server and the lab PC signed in to it, and a 2 TB disk added to the lab PC before the first year ends
+  (B2, C4, H2).
 - [ ] A spare PC for the restore drill, and a laptop for the load test with the .NET SDK 11.0.100, the .NET 10 runtime
   and the source (B10).
 - [ ] Each workstation's printers installed in Windows: 80 mm receipt and token, Zebra or TSC label and wristband, A4
   and A5 (I2).
-- [ ] For the laboratory's wave: the lab PC updated and activated, the analysers' RS-232 cables, and their COM ports
-  (I6).
+- [ ] Before go-live, for the backups: the lab PC updated and activated (H2). For the laboratory's wave: the analysers'
+  RS-232 cables, and their COM ports (I6).
 
 **Power**
 - [ ] A UPS with its USB data cable on the server, 30 minutes or more at the load measured (B2, C3, C6).
@@ -81,7 +84,7 @@ records the evidence.
 - [ ] No client isolation on a clinical SSID (C5).
 - [ ] Every workstation reaches `DESKTOP-RMI9PCM` on port 7360 (G3, I1).
 - [ ] Going out from the server: NTP (UDP 123) to NPL and NIC, and HTTPS to the SMS gateway, the heartbeat monitor
-  and the off-site bucket (G6, H1).
+  and the off-site bucket (G6, H1). From the server and the lab PC, HTTPS to Microsoft 365, for OneDrive (C4, H2).
 - [ ] From the internet: port 7360 never forwarded; 7361 only when the patient portal goes live, in wave 7
   (DEPLOYMENT.md section 1).
 
@@ -148,8 +151,14 @@ arguments given to it from PowerShell. Or, as Administrator, in the extracted pa
 
 ```powershell
 .\Invoke-HC360Deployment.ps1 -Plan
-.\Invoke-HC360Deployment.ps1 -ConcurrentUsers 40 -SecondaryBackupDir 'E:\HC360-Backups'
+.\Invoke-HC360Deployment.ps1 -ConcurrentUsers 40 -SyncedBackupDir 'D:\OneDrive - Nana Hospitals\HC360-Backups' `
+    -BackupStagingDir 'D:\HC360-Staging' -OneDriveAccount "$env:COMPUTERNAME\hc360backup"
 ```
+
+With no USB disk or NAS, the second copy of the backups is the folder OneDrive syncs, set up at C4 before the guided
+installer runs. The three values above are its defaults, so double-clicking `HC360-Setup` uses them too; it passes them
+on to `Install-HC360Server.ps1`. `-SecondaryBackupDir`, a USB disk or NAS share, would take their place, and is refused
+with any of them.
 
 | Its step | Checklist | What it does, and what stops it |
 |---|---|---|
@@ -210,8 +219,9 @@ Each item feeds a later gate, and none waits for the release. The dates in readi
   or the desk PC under the conditions of readiness section 3, written down because it departs from DEPLOYMENT.md.
   *Owner:* hospital management.
 - [ ] **B2. Buy** the UPS with its USB data cable (30 minutes or more at the load measured, and the switches between
-  the server and the wards on a UPS too) and two 2 TB USB disks, formatted NTFS
-  ([NANA-THENI-HARDWARE.md](NANA-THENI-HARDWARE.md), section 2).
+  the server and the wards on a UPS too), and, in place of USB disks, the backups' Microsoft 365 licence (an account
+  used for nothing else, 1 TB of OneDrive, kept in India) and, before the first year ends, a 2 TB SSD for the lab PC
+  ([NANA-THENI-HARDWARE.md](NANA-THENI-HARDWARE.md), section 2, B).
 - [ ] **B3. Register on the DLT portal** the hospital as sender, its header, and the text of the `system.alert`
   template; write down the template id. *Owner:* the IT head; HyFib gives the text (readiness, step 12).
 - [ ] **B4. Open the SMS gateway account** with the provider the DLT registration was made through (step 13).
@@ -226,7 +236,7 @@ Each item feeds a later gate, and none waits for the release. The dates in readi
   Windows (item 4); whether wave 1 posts to Tally ([NANA-THENI-ANSWERS-ACCOUNTS.md](NANA-THENI-ANSWERS-ACCOUNTS.md),
   section 5); how the stores return stock to suppliers in wave 1 (release report, section 5); how the opening stock
   comes in (J2).
-- [ ] **B10. Find two more machines:** a spare PC for the restore drill (H3), and a laptop for the load test (E4) with
+- [ ] **B10. Find two more machines:** a spare PC for the restore drill (H4), and a laptop for the load test (E4) with
   the .NET SDK 11.0.100, the .NET 10 runtime ([README.md](../../README.md), *Developer quick start*) and the HC360
   source at the release's tag.
 
@@ -243,8 +253,7 @@ Begins once B1 is decided. Nothing in this phase installs anything.
   `.\Test-HC360ServerNode.ps1 -ConcurrentUsers 40`. *Pass:* no Fail, and a written decision beside each Warn (on the
   desk PC, expect *Processor cores* 6 of 8 until the load test). *Keep:* the JSON report, also sent to HyFib
   (readiness, step 1).
-- [ ] **C3. Connect the UPS by USB and one USB backup disk**, and give both disks the letter `E:` in Disk Management
-  (step 2).
+- [ ] **C3. Connect the UPS by USB** (step 2).
 - [ ] **C4. Prepare Windows** (step 3):
   - keep the machine's name (`hostname` shows it), and write it in Site values: it is not renamed. Once HC360 is
     installed, never rename it: HC360's certificate, the workstation kit and every workstation use the name;
@@ -257,14 +266,19 @@ Begins once B1 is decided. Nothing in this phase installs anything.
   - the network cable to a gigabit port of the switch (Cat5e or Cat6), the network profile Private, and a DHCP
     reservation for the MAC address the preflight reported;
   - one remote-access tool, with a strong password and two-step sign-in, and the others removed;
-  - on the desk PC: a standard (not administrator) Windows account for the person who works at it.
+  - on the desk PC: a standard (not administrator) Windows account for the person who works at it;
+  - the backups' OneDrive (DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*, steps 1 and 2): a
+    standard Windows account `hc360backup`, signed in to OneDrive with the backups' Microsoft 365 account, OneDrive's
+    folder on `D:`, `HC360-Backups` in it set to *Always keep on this device*; the screen locked, the account never
+    signed out, and signed in again after every restart.
 - [ ] **C5. The network around it** (DEPLOYMENT.md section 1, *Network checklist*; readiness section 7): the switch the
   server is on and those to the wards on a UPS; guest WiFi cannot reach the server; mDNS (UDP 5353) crosses the switches
   (an IGMP querier on managed switches), or every workstation gets `-ServerUrl`; no client isolation on a clinical SSID.
 - [ ] **C6. Preflight, second run.** *Pass:* no Fail; *Network connection* (1 Gbps),
-  *Activation* and *UPS on USB* pass; *Second disk for backup copies* lists the USB disk. *Keep:* the JSON report.
+  *Activation* and *UPS on USB* pass; *Second disk for backup copies* lists the disk of the backup folder and
+  OneDrive's folder. *Keep:* the JSON report.
 
-**Gate C.** The machine is fit; the UPS and backup disks; its physical security (C4). Signed by the hospital IT
+**Gate C.** The machine is fit; the UPS and the backups' OneDrive; its physical security (C4). Signed by the hospital IT
 officer: __________ Date: __________ The server's disks are not encrypted (SECURITY.md, *Disk encryption*): whoever
 takes the server or its disk can read every patient record on it and the backups made there. The hospital accepts
 this risk, with the physical security of C4 in its place. Signed by the hospital administrator: __________
@@ -379,9 +393,14 @@ The guided installer runs F1 to F3, then makes the workstation kit for G3 and I1
 - [ ] **F1. Install** (DEPLOYMENT.md section 3; readiness, step 7). It asks for the postgres password:
 
   ```powershell
-  .\Install-HC360Server.ps1 -CreateDatabase -FacilityCode NH -FacilityName 'Nana Hospitals' -SecondaryBackupDir 'E:\HC360-Backups'
+  .\Install-HC360Server.ps1 -CreateDatabase -FacilityCode NH -FacilityName 'Nana Hospitals' `
+      -SyncedBackupDir 'D:\OneDrive - Nana Hospitals\HC360-Backups' -BackupStagingDir 'D:\HC360-Staging' `
+      -OneDriveAccount "$env:COMPUTERNAME\hc360backup"
   ```
 
+  The OneDrive folder is the one C4 made; the staging folder must be on its disk. The installer gives HC360's service
+  account Modify on both folders, and `hc360backup` Modify on the staging folder (DEPLOYMENT.md section 8, *Backups in
+  the hospital's OneDrive folder*, step 3).
   *Keep:* the **hospital CA fingerprint** it prints, on the go-live record and in every workstation's installation. The
   **first administrator password** goes to the password safe, never on the record.
 - [ ] **F2. Check what it set up**, in the same window:
@@ -452,9 +471,12 @@ approval.
 - [ ] **G8. Set the letterhead** (section 4, step 8): Hospital setup › Facilities and letterhead (legal name, address,
   registration, GSTIN, logo), and Print templates for pre-printed stationery. Leave `portal.baseUrl` unset while the
   portal is off: documents then print their verification code without a QR code.
-- [ ] **G9. Prove the second copy of the backups** (readiness, step 7): unplug the USB disk and select Administration ›
-  Backups › **Back up now**. *Pass:* the copy column says No, the administrators are told in the app, and System health
-  shows `backup.copy_failed`; with the disk back in and a second backup, the warning clears.
+- [ ] **G9. Prove the second copy of the backups** (readiness, step 7): select Administration › Backups › **Back up
+  now**. *Pass:* the copy column says Yes, and the *OneDrive folder and lab PC* section names the backup's manifest. In
+  OneDrive on the web, signed in with the backups' account, `HC360-Backups\db` holds the backup within the hour (longer
+  for the first, which brings every document), and holds no `.key`, `.pfx` or settings file. System health shows
+  `backup.synced_no_evidence` until the lab PC's witness reports (H2): the folder is on the server's own disk, so HC360
+  does not count it as a copy until something off the server has seen it.
 - [ ] **G10. Prove the cable alarm** (section 4, step 10): pull the server's network cable for a minute. *Pass:* System
   health shows *Cable disconnected*, then that it is back, and within a few minutes IT's phone gets one SMS that it is
   connected again, saying when it was lost and when it was back. The SMS of the loss could not leave over the pulled
@@ -465,35 +487,79 @@ approval.
   the second contact after `alerts.escalateMinutes` (15); the monitor's alarm reached IT and HyFib support. *Keep:* the
   times. Without the DLT approval (B3), the go-live record says "alert SMS not working yet", and the drill is run again
   on the day it comes.
-- [ ] **G12. Read System health.** *Pass:* nothing red; the cable at 1 Gbps; each integration set up in G6; the expiry
-  of the hospital CA and of the server certificate. *Keep:* a screenshot.
+- [ ] **G12. Read System health.** *Pass:* nothing red but `backup.synced_no_evidence` (until H2); the cable at 1 Gbps;
+  each integration set up in G6; the expiry of the hospital CA and of the server certificate. *Keep:* a screenshot.
 
 **Gate G.** Alerts reach a person (release report, section 7). Signed by the hospital IT head: __________
 Date: __________
 
 ## H. The backups, restored on other hardware
 
-Needs the off-site bucket (B7) and the spare PC (B10).
+Needs the off-site bucket (B7), the lab PC and the spare PC (B10).
 
 - [ ] **H1. Send the backups off site** (DEPLOYMENT.md section 8, *The off-site copy*): the bucket with Object Lock in
   compliance mode for 35 days, an access key that may upload and not delete, and Administration › Backups › Off-site
   copy, approved by the second administrator. Then **Back up now**. *Pass:* within 15 minutes its *Off site* column
   says Yes, and the bucket shows the backup locked for 35 days.
-- [ ] **H2. Count the rows to compare with**, on the server, right after the first night's backup (01:30):
-  `.\Invoke-HC360RestoreDrill.ps1 -ExportReference -ReportPath E:\drill-reference.json`.
-- [ ] **H3. Run the restore drill on the spare PC, twice:** once with the backup downloaded from the bucket with the
-  hospital's own login (section 8, *Restoring from the off-site copy*), once from a USB disk. On the spare PC, set up as
-  section 8, *Restore drill every quarter* says:
+- [ ] **H2. Set up the lab PC's part in the backups, now**, before go-live; its analysers wait for the laboratory's
+  wave (I6). DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*, *On the lab PC*; readiness section 7,
+  *Its part in the backups*. On the lab PC:
+  - Windows with the November 2026 security update, and activated (readiness section 7, *Its Windows*): it holds the
+    backups, encrypted, of every patient record;
+  - OneDrive signed in with the backups' account, and its Windows user kept signed in: the screen locked, never signed
+    out, and signed in again after every restart or power cut;
+  - Files On-Demand off for `HC360-Backups`, and Settings › System › Storage › Storage Sense › *Locally available
+    cloud content* set to **Never**;
+  - signed in as that user, the Recycle Bin's properties for the OneDrive folder's drive set to **Don't move files to
+    the Recycle Bin. Remove files immediately when deleted.**;
+  - in OneDrive › Settings › Account › Choose folders, only `HC360-Backups\db`, until the 2 TB disk (B2);
+  - a code for a **Lab analyser agent** (Administration › Devices), and in the extracted lab agent package, once
+    OneDrive has brought the folder:
+
+    ```powershell
+    .\Install-HC360LabAgent.ps1 -ServerUrl https://DESKTOP-RMI9PCM:7360/ -CaFingerprint '<fingerprint>' `
+        -EnrolmentCode '<code>' -AgentName 'Lab PC'
+    .\Install-HC360LabAgent.ps1 -BackupSyncedFolder 'C:\Users\<user>\OneDrive - Nana Hospitals\HC360-Backups' `
+        -BackupVaultDir 'C:\HC360-Vault' -BackupVaultQuotaGb 40 -BackupDatabaseOnly
+    ```
+
+  *Pass:* within the hour, Administration › Backups › *OneDrive folder and lab PC* shows the lab PC's report, with the
+  newest backup checked whole and kept in its vault, and System health no longer shows `backup.synced_no_evidence`.
+  *Keep:* a screenshot of the report. Before the first year ends: the 2 TB disk, the whole folder synced, and the
+  installer again without `-BackupDatabaseOnly`, with `-BackupVaultQuotaGb 900`.
+- [ ] **H3. Count the rows to compare with**, on the server, right after the first night's backup (01:30):
+  `.\Invoke-HC360RestoreDrill.ps1 -ExportReference -ReportPath D:\drill-reference.json`. Copy the file to the spare PC,
+  as `D:\drill-reference.json`: it holds each table's row count, and no patient data.
+- [ ] **H4. Run the restore drill on the spare PC, three times**, with that night's backup: from the bucket, from a copy
+  of the OneDrive folder, and from the lab PC's vault (DEPLOYMENT.md section 8, *Restoring from the off-site copy* and
+  *Restoring from the OneDrive folder or the lab PC's vault*). Set up the spare PC as section 8, *Restore drill every
+  quarter* says, installed with `-NoSecondaryBackup`: never with `-SyncedBackupDir`, or it writes its own backups into
+  the hospital's folder. Each copy goes in a folder of its own, on a drive of the spare PC with the room (say `D:`):
+  - **The bucket's:** the backup and its generation of documents, downloaded with the hospital's own login into
+    `D:\Restore`.
+  - **The OneDrive folder's:** OneDrive on the spare PC signed in with the backups' account, `HC360-Backups` set to
+    **Always keep on this device** and synced, then copied whole, `db` and `files` side by side:
+    `robocopy '<its OneDrive folder>\HC360-Backups' D:\HC360-Restore /E`. Then unlink OneDrive there (OneDrive ›
+    Settings › Account › Unlink this PC), which leaves the files in OneDrive as they are.
+  - **The vault's:** on the lab PC, as an administrator,
+    `& 'C:\Program Files\HyFib\HC360 Lab Agent\HC360LabAgent.exe' vault-restore --to C:\HC360-Restore`, each file
+    checked as it is written; copy that folder to the spare PC as `D:\HC360-Vault-Restore`, and delete it from the lab
+    PC. Until the lab PC's 2 TB disk, the vault holds `db` only: copy the documents beside it,
+    `robocopy D:\HC360-Restore\files D:\HC360-Vault-Restore\files /E`.
 
   ```powershell
-  .\Invoke-HC360RestoreDrill.ps1 -BackupFile 'E:\HC360-Backups\hc360-<date>-scheduled.hc360bak' -ReferenceFile E:\drill-reference.json
+  .\Invoke-HC360RestoreDrill.ps1 -BackupFile 'D:\Restore\hc360-<date>-scheduled.hc360bak' -ReferenceFile D:\drill-reference.json
+  .\Invoke-HC360RestoreDrill.ps1 -BackupFile 'D:\HC360-Restore\db\hc360-<date>-scheduled.hc360bak' -ReferenceFile D:\drill-reference.json
+  .\Invoke-HC360RestoreDrill.ps1 -BackupFile 'D:\HC360-Vault-Restore\db\hc360-<date>-scheduled.hc360bak' -ReferenceFile D:\drill-reference.json
   ```
 
-  *Pass:* both say PASSED: every document in place and as it was saved, and no table missing or with more rows than the
-  server had. *Keep:* both reports (`drills\restore-drill-<time>.json` and `.txt` in the spare PC's data folder) and how
-  long each restore took. Then remove HC360 from the spare PC as LOAD-TESTS.md, *Removing the test server*, says: the
+  *Pass:* each says PASSED: the two copies in a `db` folder as their manifest lists them, every document in place and
+  as it was saved, and no table missing or with more rows than the server had. *Keep:* the three reports
+  (`drills\restore-drill-<time>.json` and `.txt` in the spare PC's data folder) and how long each restore took. Then
+  delete the three folders, and remove HC360 from the spare PC as LOAD-TESTS.md, *Removing the test server*, says: the
   restored copy holds the hospital's keys.
-- [ ] **H4. Read System health.** *Pass:* neither `backup.offsite_stale` nor `backup.recovery_key_custodians`.
+- [ ] **H5. Read System health.** *Pass:* none of `backup.offsite_stale`, `backup.recovery_key_custodians`,
+  `backup.synced_no_evidence`, `backup.cloud_unconfirmed` and `backup.lab_copy_stale`.
 
 **Gate H.** The data survives a lost disk (release report, section 7). Signed by the hospital IT officer: __________
 Date: __________
@@ -517,14 +583,9 @@ only from the signed release (A2).
   *Tablets and browsers*).
 - [ ] **I6. The lab PC and its analysers, in the laboratory's wave (4)** (section 6, *Lab analysers*;
   [NANA-THENI-ANSWERS-LAB.md](NANA-THENI-ANSWERS-LAB.md), *The analysers and the lab PC*; readiness section 7):
-  - Windows with the November 2026 security update, and activated (readiness section 7, *Its Windows*);
-  - HC360 Desktop as at I1; then a code for a **Lab analyser agent**, and in the extracted lab agent package:
-
-    ```powershell
-    .\Install-HC360LabAgent.ps1 -ServerUrl https://DESKTOP-RMI9PCM:7360/ -CaFingerprint '<fingerprint>' `
-        -EnrolmentCode '<code>' -AgentName 'Lab PC'
-    ```
-
+  - Windows with the November 2026 security update, and activated (readiness section 7, *Its Windows*), as at H2;
+  - HC360 Desktop as at I1. The lab agent is installed and enrolled since H2, for the backups: the same agent relays
+    the analysers, so it is not installed again;
   - Lab setup › Analysers: the Yumizen H500 (`YumizenH500`, 38400 baud) and C150 (`YumizenC150`, 9600 baud), both 8
     data bits, no parity, 1 stop bit, no handshake, each on the COM port Device Manager shows, checked against the
     analyser's own settings.
@@ -563,8 +624,9 @@ Date: __________
 
 ## K. Go-live and the parallel run
 
-- [ ] **K1. The morning of go-live:** System health with nothing red; last night's backup copied to the USB disk and
-  off site; the on-call phone at hand; the downtime kit at the counters; HyFib support reachable.
+- [ ] **K1. The morning of go-live:** System health with nothing red; last night's backup in the OneDrive folder, whole
+  on the lab PC (its report in Administration › Backups) and off site; the on-call phone at hand; the downtime kit at
+  the counters; HyFib support reachable.
 - [ ] **K2. Run in parallel for three working days**, one of them with ward issues: every bill in both systems. Each
   day, HC360's H and H1 registers (CSV) beside the current software's printouts, matched by bill, drug and batch, the
   total quantities compared, and the reason for each difference written down (readiness section 2, *How to know HC360's
@@ -576,20 +638,19 @@ Date: __________
 
 ## L. The first month, and every quarter
 
-- [ ] **Every day:** System health; the Backups screen (second copy Yes, off site Yes); each critical alert
-  acknowledged.
-- [ ] **Every week:** swap the USB disks, in the daytime. On the disk going off site, last night's backup passes the
-  check (DEPLOYMENT.md section 8):
-
-  ```powershell
-  & "$env:ProgramFiles\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe" backup verify `
-      --in 'E:\HC360-Backups\hc360-<date>-scheduled.hc360bak'
-  ```
-
+- [ ] **Every day:** System health; the Backups screen (second copy Yes, off site Yes, and the lab PC's report holding
+  last night's backup whole); each critical alert acknowledged.
+- [ ] **Every week:** on the server and the lab PC, the OneDrive icon in the notification area: signed in, syncing, not
+  paused and not full; both Windows users still signed in, the screens locked.
+- [ ] **Every month:** in OneDrive on the web, signed in with the backups' account, empty the recycle bin: its first
+  stage counts against the OneDrive's 1 TB (DEPLOYMENT.md section 8, *Sizes, the recycle bin and version history*).
+  Compare the storage it shows as used with the sizes there.
 - [ ] **After the first month:** `.\Measure-HC360BackupSizing.ps1 -MeasureDump`, and its figures in place of the
   assumed ones in readiness section 3.
-- [ ] **Every quarter:** a restore drill (H2, H3), an alert drill (G11), and both holders type in the recovery key
-  again.
+- [ ] **Every quarter:** the restore drill (H3, H4) from the bucket, and from a copy of the OneDrive folder and from
+  the lab PC's vault in turn; an alert drill (G11); and both holders type in the recovery key again.
+- [ ] **Before the first year ends:** the lab PC's 2 TB disk, the whole folder synced, and its installer run again
+  with `-BackupVaultQuotaGb 900` and without `-BackupDatabaseOnly` (H2).
 - [ ] **Before each upgrade:** rehearsed on a restored copy, and never on the day a department goes live
   (MODULE-ROLLOUT-PLAN.md, section 4; DEPLOYMENT.md section 7).
 
@@ -603,12 +664,13 @@ None of these rests on HyFib's word, or on this list's:
 | Three preflight reports | C2, C6, D4 | Windows, read by the preflight |
 | `pg_test_fsync` figures | D3 | PostgreSQL's own tool |
 | `load-test.md`, `peak.md` | E4 | The load test's exit code against SRS PERF-01 |
-| The removal check | E6, H3 | PostgreSQL's catalogue and Windows |
+| The removal check | E6, H4 | PostgreSQL's catalogue and Windows |
 | The installation checks | F2, F3 | Windows' services, scheduled tasks, firewall and network cards |
 | The guided installer's record (`deployment-state.json`, `evidence\`) | D1 to F3 | What the scripts and Windows returned on the machine, with who ran each step and when |
 | The *Install test* workflow's run | D, E1, E6 | A new Windows machine that installed HC360 from the bundle alone, with the guided installer's record kept as the run's artifact |
 | The drill's times and the monitor's alarm | G11 | IT's phone, and a monitor outside the hospital |
-| Two restore drill reports, with their times | H3 | A restore on other hardware |
+| The lab PC's report of the night's backup | H2 | The lab PC, which read every file of it from OneDrive against the manifest |
+| Three restore drill reports, with their times | H4 | A restore on other hardware, from each copy |
 | Each workstation's `Test-NetConnection` | I1 | Windows, on that workstation |
 | The ASVS L2 sign-off | J7 | The hospital's security officer |
 | The register reconciliation | K2, K4 | The pharmacist-in-charge, then the Drugs Inspector |

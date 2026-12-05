@@ -1596,7 +1596,8 @@ Rehearse these steps once, on a copy restored on a spare PC, before the first up
 ## 8. Backups and disaster recovery
 
 - An **encrypted** backup (AES-256-GCM) runs every night at 01:30 IST. With `-SecondaryBackupDir`, each backup is
-  also copied to the second disk or NAS, and once the off-site copy is set up (below), it is uploaded to a bucket
+  also copied to the second disk or NAS (with `-SyncedBackupDir`, to a folder OneDrive syncs to the lab PC: "Backups in
+  the hospital's OneDrive folder" below), and once the off-site copy is set up (below), it is uploaded to a bucket
   outside the building within 15 minutes.
 - **How long backups are kept.** On the server and on the second disk or NAS, grandfather-father-son: every backup of
   the last 14 days, then the last backup of each week (Monday to Sunday) for 8 weeks, and of each month for 12 months.
@@ -1704,7 +1705,9 @@ Rehearse these steps once, on a copy restored on a spare PC, before the first up
   health warns (`backup.copy_damaged`): replace the disk, or check the NAS's own disks.
 - **Restore drill every quarter** on a spare machine, as well as the weekly test restores below: only a restore on
   other hardware checks every document end to end, the keys and the recovery key's copies too. Install HC360 and
-  PostgreSQL as for new hardware (step 1 below) and attach one USB disk or the NAS. Right after a night's backup, on the
+  PostgreSQL as for new hardware (step 1 below) and attach one USB disk or the NAS (where the second copy is the
+  hospital's OneDrive folder, use a copy of it or of the lab PC's vault: "Backups in the hospital's OneDrive folder"
+  below). Right after a night's backup, on the
   live server, count the rows to compare with. That only reads, so it changes nothing:
 
   ```powershell
@@ -2195,6 +2198,250 @@ folder how it went.
 - `documents.copy_off`: a live server whose documents are not copied.
 
 `.\Enable-HC360DocumentCopy.ps1 -Remove` turns the copy off on a machine; the folder in OneDrive is left as it is.
+
+### Backups in the hospital's OneDrive folder
+
+Nana Hospitals has no USB disk or NAS for the backups: "There is no external hard drive for the backup, we will be having
+two machines - one is high end machine in the hospitals and lab machine - and one drive account for backup syncing once
+the application pasted the files or folders in the one drive folder." The backups' second copy is then a folder the
+OneDrive client syncs on the server (SRS BKS-01): HC360 puts each backup there, OneDrive uploads it, and OneDrive on the
+lab PC, signed in with the same account, brings it down. There the HC360 lab agent checks every file of each backup
+against what the server wrote and keeps the newest whole backups in a vault outside OneDrive (the backup witness, BKS-04).
+The server's own backup folder keeps its backups as before.
+
+**Sync is not a backup.** OneDrive copies a deletion, a file cut short, or a file ransomware encrypted on the server, to
+OneDrive and to the lab PC as faithfully as a good backup. So HC360:
+- writes each file in a staging folder outside the synced folder, on its drive, and moves it in whole by a rename, so
+  OneDrive never uploads half a file; and changes nothing in the folder once it is there;
+- writes a manifest of every backup, the size and SHA-256 of each of its files (and the QuickXorHash OneDrive keeps of
+  each), last, after the files (BKS-03); the server checks OneDrive against it, and so does the lab PC (below);
+- keeps the lab PC's vault outside OneDrive: a deletion or an encryption OneDrive brings to the lab PC does not reach it.
+
+None of that makes OneDrive a copy nobody can change. Whoever has the account's password, or ransomware running as the
+Windows account that syncs it, can delete or encrypt the folder; OneDrive then passes it on, and the lab PC keeps only
+what it already holds in its vault. What helps, in this order:
+- **OneDrive's recycle bin** keeps a deleted file 93 days, and **Restore your OneDrive** (OneDrive on the web ›
+  Settings) puts the whole OneDrive back as it was at a moment in the last 30 days, encrypted files included. Both are in
+  reach of the account's password, so keep that password with the backup recovery key's holders, off the server.
+- **A Microsoft 365 retention policy** (Microsoft Purview › Data lifecycle management › Retention policies) on the
+  backups' account's OneDrive keeps a copy of every file deleted or changed there, in the OneDrive's hidden Preservation
+  Hold library, for the days set, and the account cannot remove it; with *Preservation Lock*, not even an administrator
+  can shorten or remove the policy. Retain items 35 days from when they were created. Its copies count against the
+  OneDrive's storage (up to 28 dumps more than the folder keeps), and a Microsoft 365 administrator gets them back with
+  eDiscovery, not from the recycle bin. Keep its days within what the privacy notice counts (`BackupRetention`, 342 by
+  default): it keeps erased data in the backups for as long.
+- **The off-site copy** ("The off-site copy" above): the bucket with Object Lock is the copy that nobody, ransomware with
+  the server's keys included, can delete or change before its time.
+
+**You need:**
+- the Microsoft 365 account the hospital named for the backups (say `hc360-backups@nanahospitals.in`), used for nothing
+  else, with room in its OneDrive (sizes below). Not the document copy's account: that OneDrive would hold every
+  document twice. Its OneDrive must be kept in India: the Microsoft 365 administrator checks that Microsoft 365 admin
+  center › Settings › Org settings › Organization profile › Data location gives India for SharePoint and OneDrive:
+  HC360 makes no transfer of personal data outside India (docs/modules/privacy.md), encrypted or not;
+- on the server, a Windows account that is not an administrator (say `hc360backup`), signed in to Windows and to OneDrive
+  with that Microsoft 365 account;
+- the lab PC, with the HC360 lab agent installed and enrolled (section 6), signed in to OneDrive with the same account.
+
+**On the server:**
+1. Sign in to Windows as `hc360backup` and set up OneDrive with the backups' account. When OneDrive asks where to keep
+   its folder, choose the backup disk (`D:`), which has the room; the default is on `C:`. Make a folder for the backups in
+   it, say `D:\OneDrive - Nana Hospitals\HC360-Backups`, right-click it and choose **Always keep on this device**.
+2. Lock the screen (Windows key + L). **Never sign out**: OneDrive syncs only while its Windows user is signed in. After
+   a restart, sign in as `hc360backup` again and lock the screen. If restarts happen with nobody there (Windows Update at
+   night, a power cut), Sysinternals Autologon can sign the account in at start-up, its password kept encrypted, with a
+   scheduled task that locks the screen at sign-in: the hospital's IT decides. A server that stops syncing is shown by
+   System health (below), 12 hours after a backup at most.
+3. In an elevated PowerShell in the `deploy` folder, in place of `-SecondaryBackupDir`:
+
+   ```powershell
+   .\Install-HC360Server.ps1 -SyncedBackupDir 'D:\OneDrive - Nana Hospitals\HC360-Backups' -BackupStagingDir 'D:\HC360-Staging' -OneDriveAccount "$env:COMPUTERNAME\hc360backup"
+   ```
+
+   The installer refuses, before it changes anything, a folder that is a share or a relative path, one that holds or is
+   inside HC360's data or backup folder (OneDrive would upload the recovery key and the field keys), and a staging folder
+   on another drive or inside the synced folder. It gives the service account Modify on the synced folder and on the
+   staging folder, which only SYSTEM, the Administrators, the service and the OneDrive account may use, and the
+   OneDrive account Modify on the staging folder: a file moved into the synced folder keeps the rights it had there, and
+   OneDrive must read it to upload it. Without `-OneDriveAccount`, the account is the synced folder's owner. It writes
+   `HealthCare360:Backup:SecondaryKind` `SyncedFolder` and the folders to `hc360.settings.json`. `-BackupStagingDir` is
+   `backup-staging` in the data folder by default, which is only right when the data folder is on the synced folder's
+   drive.
+4. Press **Back up now** in Administration › Backups. The new **OneDrive folder and lab PC** section shows the folder,
+   the newest manifest, and, once set up, OneDrive's and the lab PC's word on it.
+
+**What is in the folder:**
+- `db\`: the backups (`hc360-<date>-<kind>.hc360bak`) and their lists of documents (`.refs`); a manifest of each in
+  `db\manifests\`; `latest.json`, which names the newest backup's manifest and its SHA-256; and the copies of the erasure
+  ledger and of the number series' high-water mark ("After a restore" above). The ledger's copy is replaced as an erasure
+  is made; the high-water mark at most every 15 minutes (`HealthCare360:Backup:SyncedFolder:SidecarRefreshMinutes`), not
+  every minute as on a disk, so that OneDrive does not upload a new version each minute. After a disaster, start-up moves
+  each number series past that copy by a margin that covers the 15 minutes (docs/modules/numbering.md).
+- `files\`: the stored documents, each once (`blobs\`), and the lists of documents the manifests name (`lists\`).
+- **No key.** The recovery key, the field keys and the settings are never put there: the backups are encrypted with the
+  recovery key (AES-256-GCM) and the documents with the field keys, so Microsoft holds only what it cannot read. Keep the
+  recovery key off OneDrive.
+- **Never change anything in the folder, on any machine.** OneDrive passes a change on the lab PC to the server's copy
+  too. Do not open the files, rename them or move them.
+
+The folder keeps fewer backups than the server: every backup of the last 7 days, and the last of each of 4 weeks and 3
+months (`HealthCare360:Backup:SyncedFolder:Retention`), so 63 days at the longest. Change them as the server's
+(the numbers' meaning is the same), in `hc360.settings.json`:
+
+```json
+"HealthCare360": { "Backup": { "SyncedFolder": { "Retention": { "Daily": 7, "Weekly": 4, "Monthly": 3 } } } }
+```
+
+**What shows the copy left the server (BKS-02).** The synced folder is on the server's own disk, so System health does
+not take its word that it is a second copy. Two things show it:
+- **The cloud check**, every half hour (at 5 and 35 minutes past), asks Microsoft Graph whether OneDrive holds every file
+  of the newest backup's manifest, of the same size and QuickXorHash, and records the answer on the backup. It uses the
+  document copy's app registration ("Documents in OneDrive" above), so the document copy must be on. The Microsoft 365
+  administrator lets that app registration read the backups' OneDrive as in its step 3, with the backups' account and
+  `"roles": ["read"]`; the `GET` there gives that OneDrive's drive ID. Then, in `hc360.settings.json`:
+
+  ```json
+  "HealthCare360": { "Backup": { "SyncedFolder": { "CloudPath": "HC360-Backups", "CloudDriveId": "b!…" } } }
+  ```
+
+  `CloudPath` is the folder's path inside the OneDrive, as OneDrive on the web shows it. Each pass asks about at most
+  2,000 files (`CloudConfirmBatch`), and a file confirmed once is not asked about again: a first check of a folder with
+  every document takes a day for each 96,000 documents (a year's at the baseline in about five days), and after that
+  each night's backup takes a pass or two.
+- **The lab PC's witness** (below), which reports every hour what it found whole.
+
+System health:
+- `backup.cloud_unconfirmed`: OneDrive has not been shown to hold the newest backup 12 hours after it was made
+  (`CloudConfirmHours`), with the reason (files missing or different, or Graph could not be asked).
+- `backup.lab_copy_stale`: no lab PC holds a backup newer than 36 hours (`LabCopyStaleHours`), with what each found, or
+  one checked a manifest that is not the one HC360 wrote (its copy may have been changed).
+- Each is a warning while the other still shows a recent copy, and critical, told to IT on-call, once none does.
+- `backup.synced_no_evidence` (critical): neither the cloud check nor a lab PC's witness is set up (no witness has
+  reported for 30 days).
+
+OneDrive signed out, paused or full on the server shows as these warnings: check its icon in the notification area
+when one shows.
+
+**On the lab PC:**
+1. Sign in to OneDrive with the backups' account (OneDrive › Settings › Account › Add an account, when it already has
+   one). Keep the PC signed in to Windows, locked if need be: OneDrive syncs only while its user is signed in. The lab
+   agent itself runs without anyone signed in.
+2. Turn Files On-Demand off for it, or keep its files on the PC: the witness never opens a file that is online-only,
+   which would download it, and reports it as not downloaded. The installer sets the folder to **Always keep on this
+   device**; also set Settings › System › Storage › Storage Sense › *Locally available cloud content* to **Never**, so
+   Windows does not make the files online-only later.
+3. Signed in as OneDrive's Windows user, right-click the Recycle Bin › Properties, select the drive that holds the
+   OneDrive folder, and choose **Don't move files to the Recycle Bin. Remove files immediately when deleted.** Each
+   backup HC360 removes from the folder, OneDrive removes from the lab PC by moving it to that user's Recycle Bin, where
+   it would take the disk's room and keep patients' data, encrypted, for as long as nobody empties it: longer than the
+   privacy notice counts (OneDrive's own recycle bin keeps it 93 days anyway).
+4. With the 238 GB SSD (sizes below), sync only the backups' `db` folder: OneDrive › Settings › Account › Choose folders,
+   then only `HC360-Backups\db`, and add `-BackupDatabaseOnly` below.
+5. In an elevated PowerShell, with the folder OneDrive made and a vault folder outside OneDrive:
+
+   ```powershell
+   .\Install-HC360LabAgent.ps1 -BackupSyncedFolder 'C:\Users\lab\OneDrive - Nana Hospitals\HC360-Backups' -BackupVaultDir 'C:\HC360-Vault' -BackupVaultQuotaGb 40 -BackupDatabaseOnly
+   ```
+
+   It refuses, before it changes anything, a vault inside the synced folder or any OneDrive folder, and paths that are
+   shares or not full paths. It lets the lab agent (`NT SERVICE\HC360LabAgent`) read the synced folder, keeps its files
+   on the PC, and makes the vault with the agent's rights (SYSTEM, the Administrators, the agent). Without
+   `-BackupVaultQuotaGb` the vault may hold 120 GB. If OneDrive has not brought the folder yet, it says so: let it sync,
+   then run the installer again with the same parameters. `-NoBackupWitness` stops the witness; the vault is left as it is.
+
+The witness, every hour:
+- reads `db\latest.json` and trusts only the manifest it names, of the SHA-256 it gives;
+- checks every file of the newest backup against the manifest, its size and SHA-256 (each file read once while it does
+  not change), and goes back to older backups until it finds one whole;
+- copies that backup into the vault, each file once under its SHA-256 and checked again as it is copied, so that
+  documents shared by consecutive backups are kept once, and the newest copies of the erasure ledger and the high-water
+  mark beside them;
+- keeps the newest backups within the quota, never the newest it holds, and none made longer ago than the server keeps
+  its own (342 days by default), as the server says in answer to each report (BKS-07). A backup larger than the quota is
+  not copied, and the vault keeps 1 GB of its disk free; both are reported;
+- reports to the server, with the lab agent's device credential, what it found: Administration › Backups shows each lab
+  PC's newest report (BKS-05).
+
+**Sizes, the recycle bin and version history.** At the baseline of NANA-THENI-HARDWARE.md (0.25 GB of documents a day,
+dumps of about 5, 10 and 15 GB after years 1, 2 and 3):
+
+| | After 1 year | 2 years | 3 years |
+|---|---|---|---|
+| The OneDrive folder: the documents once and about 14 dumps | 161 GB | 323 GB | 484 GB |
+| OneDrive's first-stage recycle bin, if never emptied: about 90 dumps | 450 GB | 900 GB | 1.35 TB |
+| The lab PC syncing `db` only: about 14 dumps | 70 GB | 140 GB | 210 GB |
+| The lab PC's vault, `db` only, quota 40 GB | 8 backups | 4 backups | 2 backups |
+
+- A file HC360 removes from the folder, about one dump a day once the folder is full, goes to the OneDrive's first-stage
+  recycle bin, which **counts against the OneDrive's storage**, for 93 days, unless it is emptied; then it is kept in the
+  second-stage recycle bin for the rest of the 93 days without counting. Once a month, sign in to OneDrive on the web
+  with the backups' account and empty the recycle bin: the account can still restore those files from the second stage
+  (*Second-stage recycle bin*, at the foot of the recycle bin's page). The privacy notice counts those 93 days
+  (`HealthCare360:Backup:SyncedFolder:CloudRecycleDays`) on top of the folder's 63: 156 days, within the server's 342 by
+  default.
+- After a data-key rotation, the folder holds the documents twice for up to 63 days, and then every old copy goes to
+  the recycle bin at once: empty it then too.
+- OneDrive keeps earlier versions of a changed file, and they count against its storage too. HC360 changes no file in
+  the folder but `latest.json` and the two copies beside the backups, which are small; an earlier version matters when
+  something else changed a file, such as ransomware, and **Restore your OneDrive** uses them.
+- The lab PC: its 238 GB SSD holds Windows, HC360 Desktop and, with `-BackupDatabaseOnly`, `db` and a vault of 40 GB
+  for the first year, not the second. Before the end of the first year add a 2 TB disk to it for the OneDrive folder and
+  the vault, sync the whole folder (the documents too), and run the installer again without `-BackupDatabaseOnly`, with
+  `-BackupVaultQuotaGb 900`: the vault then holds every document and about 8 dumps at year 3, so a restore from it needs
+  nothing from OneDrive. The vault's own folder can move with the installer's `-BackupVaultDir`; the backups in the old
+  one are left there to delete.
+
+**Restoring from the OneDrive folder or the lab PC's vault (BKS-06).** You need the recovery key in use when the backup
+was made, from its holders, and PostgreSQL and HC360 installed as in step 1 of "To restore after a disk failure" above:
+- on the rebuilt server, signed in to OneDrive with the backups' account as the old one was, and installed with the old
+  server's `-SyncedBackupDir`, where HC360 then finds the copies of the high-water mark and the erasure ledger;
+- on the spare machine of a restore drill, installed with `-NoSecondaryBackup`: never with `-SyncedBackupDir`, or HC360
+  there writes its own backups into the hospital's folder.
+
+Then make a copy of the backup to restore, in a folder of its own:
+- **From the OneDrive folder.** Sign in to OneDrive with the backups' account, set `HC360-Backups` to **Always keep on
+  this device**, wait until it has synced (161 GB at year 1: about 4 hours at 100 Mbit/s), then copy the whole folder,
+  keeping `db` and `files` side by side:
+
+  ```powershell
+  robocopy 'C:\Users\<user>\OneDrive - Nana Hospitals\HC360-Backups' D:\HC360-Restore /E
+  ```
+
+  On the drill's machine, then unlink OneDrive (OneDrive › Settings › Account › Unlink this PC), which leaves the files
+  in OneDrive as they are.
+- **From the lab PC's vault**, where OneDrive's copy was deleted or encrypted: on the lab PC, as an administrator,
+
+  ```powershell
+  & 'C:\Program Files\HyFib\HC360 Lab Agent\HC360LabAgent.exe' vault-restore --to D:\HC360-Restore
+  ```
+
+  writes out the newest backup the vault holds whole (`--backup <id>` for another, the ids `vault-restore` lists),
+  laid out as the folder, each file checked against the SHA-256 it was kept with; then copy `D:\HC360-Restore` to the
+  machine to restore on. A vault kept with `-BackupDatabaseOnly` has no documents: copy the OneDrive folder's `files`
+  folder beside `db` there. `Restore-HC360.ps1` refuses a backup whose documents are not beside it, and changes nothing.
+
+Then, as for a backup on a disk:
+
+```powershell
+.\Restore-HC360.ps1 -BackupFile 'D:\HC360-Restore\db\hc360-<date>-scheduled.hc360bak'
+```
+
+It reads the documents from `files` beside `db`, and the erasure ledger's copy beside the backup ("To restore after a
+disk failure" above). For the quarterly restore drill, alternate the two: once from a copy of the OneDrive folder, once
+from the lab PC's vault. Given a backup in `db`, `Invoke-HC360RestoreDrill.ps1` first checks the copy against its
+manifest, each file's size and SHA-256 (the archive, its lists and every document), says which are missing or not as
+the server wrote them, and only then restores it and checks the documents and row counts as above:
+
+```powershell
+.\Invoke-HC360RestoreDrill.ps1 -BackupFile 'D:\HC360-Restore\db\hc360-<date>-scheduled.hc360bak' -ReferenceFile E:\drill-reference.json
+```
+
+- **Go-live checklist: the OneDrive folder and the lab PC.** The server installed with `-SyncedBackupDir`; the lab agent
+  with `-BackupSyncedFolder`; the night's backup in Administration › Backups › **OneDrive folder and lab PC** with its
+  manifest, confirmed in OneDrive (when the cloud check is set up) and whole on the lab PC; System health without
+  `backup.synced_no_evidence`, `backup.cloud_unconfirmed` or `backup.lab_copy_stale`; the OneDrive account's password
+  with the recovery key's holders; a retention policy or the off-site copy decided on; and a restore drill from each of
+  the two copies passed, its reports kept with the go-live records.
 
 ## 9. Warm standby and failover (optional)
 
