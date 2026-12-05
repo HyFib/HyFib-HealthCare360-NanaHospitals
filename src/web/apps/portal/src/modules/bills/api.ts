@@ -6,6 +6,7 @@ import type {
   PortalBillListItem,
   PortalPaymentOrder,
   PortalPaymentStatus,
+  PortalReceipt,
   PortalRefund,
 } from '@/lib/types';
 
@@ -16,6 +17,38 @@ const id = (value: string) => encodeURIComponent(value);
 export function billPdfPath(billId: string): string {
   return `/api/v1/portal/bills/${id(billId)}/pdf`;
 }
+
+/** The hospital's PDF of a receipt (PP-02): its receipts template, in the language chosen in the portal. */
+export function receiptPdfPath(receiptId: string): string {
+  return `/api/v1/portal/receipts/${id(receiptId)}/pdf`;
+}
+
+/** How long the portal waits for the receipt of a payment the gateway has just confirmed (the server writes it next). */
+const RECEIPT_WAIT_MS = 3000;
+const RECEIPT_WAIT_TRIES = 10;
+
+/** Under the bills' key, so a bill paid online refreshes them too. */
+export const receiptQueries = {
+  /** The patient's online payments, newest first: an appointment's prepayment (which no bill shows) and bills paid online. */
+  online: (patientId: string) =>
+    queryOptions({
+      queryKey: ['portal', patientId, 'bills', 'receipts', 'online'],
+      queryFn: ({ signal }) => api.get<PortalReceipt[]>('/api/v1/portal/receipts', { query: { patientId }, signal }),
+    }),
+
+  /**
+   * The receipt of an appointment's prepayment; it follows a rescheduled booking. Just after the gateway confirms a
+   * payment the server may not have written the receipt yet, so an empty answer is asked again for half a minute.
+   */
+  appointment: (patientId: string, appointmentId: string) =>
+    queryOptions({
+      queryKey: ['portal', patientId, 'bills', 'receipts', 'appointment', appointmentId],
+      queryFn: ({ signal }) =>
+        api.get<PortalReceipt[]>('/api/v1/portal/receipts', { query: { appointmentId }, signal }),
+      refetchInterval: (query) =>
+        query.state.data?.length === 0 && query.state.dataUpdateCount < RECEIPT_WAIT_TRIES ? RECEIPT_WAIT_MS : false,
+    }),
+};
 
 export const billQueries = {
   all: (patientId: string) => ['portal', patientId, 'bills'] as const,

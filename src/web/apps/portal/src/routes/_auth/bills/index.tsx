@@ -10,8 +10,9 @@ import { ErrorBlock, LoadingCards } from '@/components/States';
 import { StatusPill } from '@/components/StatusPill';
 import { useT } from '@/i18n';
 import { useFormat } from '@/i18n/useFormat';
-import { billQueries } from '@/modules/bills/api';
+import { billQueries, receiptQueries } from '@/modules/bills/api';
 import { BILL_STATUS, BILL_TYPE, isDue, totalDue } from '@/modules/bills/labels';
+import { PaymentReceipts } from '@/modules/bills/PaymentReceipts';
 import { RefundList } from '@/modules/bills/RefundList';
 import { ReportCard } from '@/modules/reports/ReportParts';
 import { useActiveProfile } from '@/shell/profileContext';
@@ -55,6 +56,7 @@ function BillsPage() {
   const { profile } = useActiveProfile();
   const bills = useInfiniteQuery(billQueries.list(profile.id));
   const refunds = useQuery(billQueries.refunds(profile.id));
+  const receipts = useQuery(receiptQueries.online(profile.id));
   const all = bills.data?.pages.flatMap((page) => page.items) ?? [];
   const dueBills = all.filter((bill) => isDue(bill.dueAmount));
   const rows = show === 'due' ? dueBills : all;
@@ -131,6 +133,17 @@ function BillsPage() {
           </>
         )}
       </div>
+      {receipts.isError ? (
+        <ErrorBlock error={receipts.error} onRetry={() => void receipts.refetch()} />
+      ) : (
+        receipts.isSuccess &&
+        receipts.data.length > 0 && (
+          <ReportCard title={t('receipts.online.title')} labelled>
+            <p className={styles.refundsIntro}>{t('receipts.online.subtitle')}</p>
+            <PaymentReceipts receipts={receipts.data} showFor />
+          </ReportCard>
+        )
+      )}
       {refunds.isError ? (
         <ErrorBlock error={refunds.error} onRetry={() => void refunds.refetch()} />
       ) : (
