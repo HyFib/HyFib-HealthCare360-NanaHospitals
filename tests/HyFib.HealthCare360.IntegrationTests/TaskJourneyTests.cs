@@ -1,0 +1,384 @@
+using System.Net;
+using System.Text.Json;
+using HyFib.HealthCare360.Modules.Billing.Domain;
+using HyFib.HealthCare360.Modules.Billing.Features.Bills;
+using HyFib.HealthCare360.Modules.Billing.Features.Payments;
+using HyFib.HealthCare360.Modules.Billing.Features.Shifts;
+using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Features.Emr;
+using HyFib.HealthCare360.Modules.Clinical.Features.Encounters;
+using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
+using HyFib.HealthCare360.Modules.Clinical.Features.Vitals;
+using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Modules.Patients.Features.Visits;
+using HyFib.HealthCare360.Modules.Pharmacy.Domain;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
+using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
+using HyFib.HealthCare360.Modules.SupplyChain.Services;
+using HyFib.HealthCare360.Modules.Tasks.Domain;
+using HyFib.HealthCare360.Modules.Tasks.Features.Tasks;
+using HyFib.HealthCare360.Modules.Tasks.Services;
+using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Messaging;
+using HyFib.HealthCare360.Platform.Notifications;
+using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using BillPaymentMode = HyFib.HealthCare360.Modules.Billing.Domain.PaymentMode;
+using BillPaymentRequest = HyFib.HealthCare360.Modules.Billing.Features.Payments.CollectPaymentRequest;
+using PharmacyPaymentMode = HyFib.HealthCare360.Modules.Pharmacy.Domain.PaymentMode;
+using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
+
+namespace HyFib.HealthCare360.IntegrationTests;
+
+/// <summary>
+/// Task assignment and tracking (TSK): the out-patient journey opens and closes the tasks of each step from the events the
+/// modules raise, in order, and a replayed event changes nothing; manual tasks run their life cycle; a late task escalates
+/// once per level; and nobody reads or works another's tasks without supervising.
+/// </summary>
+public sealed class TaskJourneyTests(HospitalServer server)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task The_outpatient_journey_opens_and_closes_each_step_in_order_and_a_replayed_event_changes_nothing()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var pharmacist = await server.SignInAsync(Users.Pharmacist);
+        var billing = await server.SignInAsync(Users.Billing);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+
+        // Check-in: the nurses' queue gets "Record vitals" for the visit.
+        var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+        var departmentId = (await frontOffice.GetAsync<JsonElement>($"/api/v1/masters/practitioners/{practitionerId}")).GetProperty("departmentId").GetGuid();
+        var patient = await RegisterAsync(frontOffice);
+        var visit = await frontOffice.PostAsync<VisitDetail>("/api/v1/visits", new CreateVisitRequest(
+            patient.Id, VisitType.OutPatient, departmentId, practitionerId, null, PayerType.Self, null, ReferralSource.Self, null, "Fever and body ache",
+            false, null, null, TokenPriority.Normal, IssueToken: true, NotifyPatient: false));
+        var reference = visit.Id.ToString("D");
+        var facility = (await nurse.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("facilityId").GetGuid();
+
+        var vitals = await StepAsync(admin, reference, TaskTypes.OpdVitals);
+        vitals.Status.ShouldBe(WorkItemStatus.Open);
+        vitals.AssigneeRole.ShouldBe("Nurse");
+        vitals.DueAt.ShouldNotBeNull();
+        (await nurse.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == vitals.Id);
+        (await Journey(admin, reference)).Steps.Select(s => s.TypeCode).ShouldBe([TaskTypes.OpdVitals]);
+
+        // The check-in event delivered again opens nothing.
+        await ReplayAsync(new VisitCreated(visit.Id, patient.Id, facility, VisitType.OutPatient, departmentId, practitionerId, null));
+        (await Journey(admin, reference)).Steps.Count.ShouldBe(1);
+
+        // Vitals recorded: that step closes and the visit's doctor is given the consultation.
+        await nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{patient.Id}/vitals", new RecordVitalsRequest(
+            null, null, 37.2m, TemperatureUnit.Celsius, 82, 16, 118, 76, 98, false, null, null, null, null, GlucoseTiming.Random, null, null));
+        var steps = (await Journey(admin, reference)).Steps;
+        steps.Select(s => (s.TypeCode, s.Status)).ShouldBe([(TaskTypes.OpdVitals, WorkItemStatus.Done), (TaskTypes.OpdConsultation, WorkItemStatus.Open)]);
+        var consultation = await StepAsync(admin, reference, TaskTypes.OpdConsultation);
+        (await doctor.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/mine")).Items.ShouldContain(t => t.Id == consultation.Id,
+            "the consultation is the visit's doctor's own");
+
+        // Consultation: the prescription signed and the note signed close it; the pharmacists' queue gets the dispensing, and no bill yet.
+        var encounter = await doctor.PostAsync<EncounterDetail>("/api/v1/emr/encounters", new StartEncounterRequest(
+            patient.Id, visit.Id, AdmissionId: null, Type: null, DepartmentId: null, PractitionerId: null, TemplateId: null, ChiefComplaint: null));
+        var drug = (await doctor.GetAsync<List<PrescribableDrug>>("/api/v1/emr/drugs?search=Paracetamol")).Single(d => d.Code == "DRG-PCM500");
+        var prescription = await doctor.PostAsync<PrescriptionDto>("/api/v1/clinical/prescriptions", new CreatePrescriptionRequest(
+            patient.Id, encounter.Id, VisitId: null, AdmissionId: null, IsInpatient: false, PractitionerId: null, Notes: null, Advice: null, RefillsAllowed: 0,
+            [
+                new PrescriptionItemRequest(
+                    drug.Id, drug.Name, drug.GenericName, drug.Strength, drug.DosageForm, Route: "Oral", Dose: "1 tablet", DoseFrequency.TDS,
+                    CustomFrequency: null, DosesPerDay: null, 3, Quantity: null, Instructions: "After food", drug.IsControlled, drug.ControlledSchedule),
+            ]));
+        var signed = await doctor.PostAsync<SignPrescriptionResult>($"/api/v1/clinical/prescriptions/{prescription.Id}/sign",
+            new SignPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: false, ConfirmControlledDrugs: false, prescription.Version));
+        (await doctor.PostAsync<EncounterDetail>($"/api/v1/emr/encounters/{encounter.Id}/sign", new SignEncounterRequest(encounter.Version)))
+            .Status.ShouldBe(EncounterStatus.Signed);
+        steps = (await Journey(admin, reference)).Steps;
+        steps.Select(s => (s.TypeCode, s.Status)).ShouldBe(
+            [(TaskTypes.OpdVitals, WorkItemStatus.Done), (TaskTypes.OpdConsultation, WorkItemStatus.Done), (TaskTypes.PharmacyDispense, WorkItemStatus.Open)]);
+        var dispense = await StepAsync(admin, reference, TaskTypes.PharmacyDispense);
+        dispense.AssigneeRole.ShouldBe("Pharmacist");
+        (await pharmacist.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == dispense.Id);
+
+        // Dispensing closes it and gives the billing queue "Settle bill".
+        var store = (await pharmacist.GetAsync<List<StoreDto>>("/api/v1/inventory/stores?type=Pharmacy")).Single(s => s.Code == "OPPH");
+        var entry = (await pharmacist.GetAsync<PagedResult<QueueListItem>>($"/api/v1/pharmacy/queue?search={signed.Prescription.PrescriptionNumber}")).Items.Single();
+        var detail = await pharmacist.GetAsync<QueueEntryDetail>($"/api/v1/pharmacy/queue/{entry.Id}?storeId={store.Id}");
+        var line = detail.Lines.Single();
+        var quantity = signed.Prescription.Items.Single().Quantity;
+        var batch = (await pharmacist.GetAsync<List<BatchStock>>($"/api/v1/pharmacy/stock/batches?storeId={store.Id}&itemId={drug.Id}"))
+            .Where(b => !b.IsExpired && !b.IsBlocked && b.Available >= quantity).OrderBy(b => b.ExpiryDate).First();
+        await pharmacist.PostAsync<PharmacySaleCreated>($"/api/v1/pharmacy/queue/{entry.Id}/dispense", new DispenseRequest(
+            store.Id, [new DispenseLineRequest(line.Id, drug.Id, quantity, BatchId: null, SubstitutionReason: null, PrescriberConsent: false)],
+            CounsellingNotes: null, DiscountPercent: 0m, [new SalePayment(PharmacyPaymentMode.Cash, Math.Round(quantity * batch.Mrp, MidpointRounding.AwayFromZero), Reference: null)],
+            ConfirmControlledDrugs: false));
+        steps = (await Journey(admin, reference)).Steps;
+        steps.Select(s => (s.TypeCode, s.Status)).ShouldBe(
+        [
+            (TaskTypes.OpdVitals, WorkItemStatus.Done), (TaskTypes.OpdConsultation, WorkItemStatus.Done),
+            (TaskTypes.PharmacyDispense, WorkItemStatus.Done), (TaskTypes.BillingSettle, WorkItemStatus.Open),
+        ]);
+        (await StepAsync(admin, reference, TaskTypes.BillingSettle)).AssigneeRole.ShouldBe("Cashier");
+
+        // Settling the visit's bill closes the last step; the whole journey is timed.
+        var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(visit.Id, PatientId: null, ChargeIds: null));
+        var bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
+        using (var shift = await billing.SendRawAsync(HttpMethod.Get, "/api/v1/billing/shifts/current"))
+        {
+            if (shift.StatusCode == HttpStatusCode.NoContent)
+            {
+                await billing.PostAsync<ShiftDto>("/api/v1/billing/shifts/open", new OpenShiftRequest("OP counter 1", OpeningFloat: 0m));
+            }
+        }
+
+        await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new BillPaymentRequest(
+            bill.Id, [new PaymentLineInput(BillPaymentMode.Cash, bill.DueAmount, null, null, null, null, null, null)], Notes: null));
+        var journey = await Journey(admin, reference);
+        journey.Steps.ShouldAllBe(s => s.Status == WorkItemStatus.Done);
+        journey.Steps.Select(s => s.TypeCode).ShouldBe([TaskTypes.OpdVitals, TaskTypes.OpdConsultation, TaskTypes.PharmacyDispense, TaskTypes.BillingSettle]);
+        journey.Steps.ShouldAllBe(s => s.TurnaroundMinutes != null && s.WaitMinutes != null);
+        journey.TotalMinutes.ShouldNotBeNull();
+        journey.PatientId.ShouldBe(patient.Id);
+
+        // Every step has its history: opened by the event, closed by the event, with who and when.
+        var settle = await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{(await StepAsync(admin, reference, TaskTypes.BillingSettle)).Id}");
+        settle.History.Select(h => h.Action).ShouldBe([WorkItemAction.Created, WorkItemAction.Completed]);
+
+        // Events replayed, in any order, change nothing: no task is opened twice or reopened.
+        await ReplayAsync(new VisitCreated(visit.Id, patient.Id, facility, VisitType.OutPatient, departmentId, practitionerId, null));
+        await ReplayAsync(new BillPaid(bill.Id, facility));
+        await ReplayAsync(new EncounterSigned(
+            encounter.Id, patient.Id, facility, visit.Id, null, practitionerId, EncounterType.OutPatient, null, null, null, DateTimeOffset.UtcNow));
+        var after = await Journey(admin, reference);
+        after.Steps.Count.ShouldBe(4);
+        after.Steps.ShouldAllBe(s => s.Status == WorkItemStatus.Done);
+    }
+
+    [Fact]
+    public async Task A_cancelled_visit_cancels_the_tasks_still_open()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+        var departmentId = (await frontOffice.GetAsync<JsonElement>($"/api/v1/masters/practitioners/{practitionerId}")).GetProperty("departmentId").GetGuid();
+        var patient = await RegisterAsync(frontOffice);
+        var visit = await frontOffice.PostAsync<VisitDetail>("/api/v1/visits", new CreateVisitRequest(
+            patient.Id, VisitType.OutPatient, departmentId, practitionerId, null, PayerType.Self, null, ReferralSource.Self, null, null,
+            false, null, null, TokenPriority.Normal, IssueToken: true, NotifyPatient: false));
+        var reference = visit.Id.ToString("D");
+        (await StepAsync(admin, reference, TaskTypes.OpdVitals)).Status.ShouldBe(WorkItemStatus.Open);
+
+        await frontOffice.PostAsync($"/api/v1/visits/{visit.Id}/cancel", new CancelVisitRequest("Patient left before vitals"));
+
+        var vitals = await StepAsync(admin, reference, TaskTypes.OpdVitals);
+        vitals.Status.ShouldBe(WorkItemStatus.Cancelled);
+        (await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{vitals.Id}")).CancelReason.ShouldBe("The visit was cancelled.");
+    }
+
+    [Fact]
+    public async Task A_manual_task_runs_from_creation_to_completion_with_history_and_comments()
+    {
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var doctorId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+
+        // Created for the nurses' queue with a due time; any member of staff may create (tasks.create).
+        var id = await nurse.PostAsync<Guid>("/api/v1/tasks", new CreateTaskRequest(
+            "Restock the dressing trolley", "Ward 2", WorkItemPriority.High, null, "Nurse", null, null, DateTimeOffset.UtcNow.AddHours(2)));
+        var created = await nurse.GetAsync<TaskDetail>($"/api/v1/tasks/{id}");
+        created.Task.Status.ShouldBe(WorkItemStatus.Open);
+        created.Origin.ShouldBe(WorkItemOrigin.Manual);
+        created.CanWork.ShouldBeTrue();
+        (await nurse.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == id);
+
+        // A nurse takes it, blocks it with a reason, and the reason is needed.
+        await nurse.PostAsync($"/api/v1/tasks/{id}/claim");
+        (await nurse.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/mine")).Items.ShouldContain(t => t.Id == id);
+        await nurse.PostAsync($"/api/v1/tasks/{id}/start");
+        using (var noReason = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{id}/block", new BlockTaskRequest(" ")))
+        {
+            noReason.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+
+        await nurse.PostAsync($"/api/v1/tasks/{id}/block", new BlockTaskRequest("Waiting for the store to issue gauze"));
+        (await nurse.GetAsync<TaskDetail>($"/api/v1/tasks/{id}")).Task.Status.ShouldBe(WorkItemStatus.Blocked);
+        using (var blockedComplete = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{id}/complete", new CompleteTaskRequest(null)))
+        {
+            blockedComplete.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        }
+
+        await nurse.PostAsync($"/api/v1/tasks/{id}/comments", new CommentTaskRequest("Gauze received at 3 pm"));
+        await nurse.PostAsync($"/api/v1/tasks/{id}/start");
+        await nurse.PostAsync($"/api/v1/tasks/{id}/complete", new CompleteTaskRequest("Restocked"));
+        using (var again = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{id}/complete", new CompleteTaskRequest(null)))
+        {
+            again.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        }
+
+        // Reopened, reassigned to the doctor by the supervisor, cancelled.
+        await nurse.PostAsync($"/api/v1/tasks/{id}/reopen", new ReopenTaskRequest("Count was wrong", DateTimeOffset.UtcNow.AddHours(1)));
+        await admin.PostAsync($"/api/v1/tasks/{id}/assign", new AssignTaskRequest(doctorId, null, null));
+        (await doctor.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/mine")).Items.ShouldContain(t => t.Id == id);
+        await doctor.PostAsync($"/api/v1/tasks/{id}/cancel", new CancelTaskRequest("Not needed after all"));
+
+        var final = await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{id}");
+        final.Task.Status.ShouldBe(WorkItemStatus.Cancelled);
+        final.Comments.Single().Text.ShouldBe("Gauze received at 3 pm");
+        final.History.Select(h => h.Action).ShouldBe(
+        [
+            WorkItemAction.Created, WorkItemAction.Assigned, WorkItemAction.Started, WorkItemAction.Blocked, WorkItemAction.Resumed,
+            WorkItemAction.Completed, WorkItemAction.Reopened, WorkItemAction.Assigned, WorkItemAction.Cancelled,
+        ]);
+        final.History.ShouldAllBe(h => h.At != default);
+        final.History.First().ByUserId.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Nobody_reads_or_works_another_s_tasks_without_the_supervisor_permission()
+    {
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var pharmacist = await server.SignInAsync(Users.Pharmacist);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var nurseId = (await nurse.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+
+        var id = await admin.PostAsync<Guid>("/api/v1/tasks", new CreateTaskRequest(
+            "Check the crash cart", null, WorkItemPriority.Normal, nurseId, null, null, null, null));
+
+        // The assignee sees it; another member of staff does not (not found, not even its existence), nor lists it.
+        (await nurse.GetAsync<TaskDetail>($"/api/v1/tasks/{id}")).Task.Id.ShouldBe(id);
+        foreach (var path in new[] { $"/api/v1/tasks/{id}" })
+        {
+            using var read = await pharmacist.SendRawAsync(HttpMethod.Get, path);
+            read.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        (await pharmacist.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/mine")).Items.ShouldNotContain(t => t.Id == id);
+        (await pharmacist.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldNotContain(t => t.Id == id);
+        using (var start = await pharmacist.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{id}/start"))
+        {
+            start.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        using (var comment = await pharmacist.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{id}/comments", new CommentTaskRequest("hello")))
+        {
+            comment.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        // The supervisor views are refused without tasks.manage, and so is assigning.
+        foreach (var path in new[] { "/api/v1/tasks", $"/api/v1/tasks/tat?from=2026-01-01&to=2026-12-31", "/api/v1/tasks/source/patients.visit/x" })
+        {
+            using var response = await nurse.SendRawAsync(HttpMethod.Get, path);
+            response.StatusCode.ShouldBe(HttpStatusCode.Forbidden, path);
+        }
+
+        using (var assign = await nurse.SendRawAsync(HttpMethod.Post, $"/api/v1/tasks/{id}/assign", new AssignTaskRequest(nurseId, null, null)))
+        {
+            assign.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        // The supervisor sees it among everyone's.
+        (await admin.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks")).Items.ShouldContain(t => t.Id == id);
+
+        // The assignee acts on their own task.
+        await nurse.PostAsync($"/api/v1/tasks/{id}/complete", new CompleteTaskRequest(null));
+    }
+
+    [Fact]
+    public async Task A_late_task_escalates_once_per_level_and_tells_the_right_people()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var nurseId = (await nurse.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+        var adminId = (await admin.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
+        var id = await admin.PostAsync<Guid>("/api/v1/tasks", new CreateTaskRequest(
+            "Escalation probe", null, WorkItemPriority.Urgent, nurseId, null, null, null, DateTimeOffset.UtcNow.AddHours(1)));
+        var nurseBefore = await NotificationsAsync(nurseId, id);
+        var adminBefore = await NotificationsAsync(adminId, id);
+
+        // Not late yet: nothing happens.
+        await EscalateAsync();
+        (await LevelAsync(id)).ShouldBe(0);
+
+        // Late by a few minutes: level 1 tells the assignee and the supervisors, once however often the job runs.
+        await SetDueAsync(id, DateTimeOffset.UtcNow.AddMinutes(-5));
+        await EscalateAsync();
+        await EscalateAsync();
+        (await LevelAsync(id)).ShouldBe(1);
+        (await NotificationsAsync(nurseId, id)).ShouldBe(nurseBefore + 1);
+        (await NotificationsAsync(adminId, id)).ShouldBe(adminBefore + 1);
+
+        // Late by more than the grace: level 2 tells the administrators, once.
+        await SetDueAsync(id, DateTimeOffset.UtcNow.AddHours(-3));
+        await EscalateAsync();
+        await EscalateAsync();
+        await EscalateAsync();
+        (await LevelAsync(id)).ShouldBe(2);
+        (await NotificationsAsync(adminId, id)).ShouldBe(adminBefore + 2);
+        (await NotificationsAsync(nurseId, id)).ShouldBe(nurseBefore + 1);
+        (await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{id}")).History.Count(h => h.Action == WorkItemAction.Escalated).ShouldBe(2);
+
+        // A finished task is never escalated.
+        await nurse.PostAsync($"/api/v1/tasks/{id}/complete", new CompleteTaskRequest(null));
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        var summary = await admin.GetAsync<TatSummary>($"/api/v1/tasks/tat?from={today.AddDays(-1):yyyy-MM-dd}&to={today.AddDays(1):yyyy-MM-dd}&type=manual");
+        var row = summary.Types.Single(t => t.TypeCode == TaskTypes.Manual);
+        row.Count.ShouldBeGreaterThanOrEqualTo(1);
+        row.Late.ShouldBeGreaterThanOrEqualTo(1);
+        row.P90Minutes.ShouldBeGreaterThanOrEqualTo(row.MedianMinutes);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private async Task<PatientCreated> RegisterAsync(ApiClient frontOffice) =>
+        (await FrontOfficeTestKit.RegisterAsync(frontOffice, TestPatients.FirstName("Task"))).Patient;
+
+    private static Task<SourceJourney> Journey(ApiClient admin, string reference) =>
+        admin.GetAsync<SourceJourney>($"/api/v1/tasks/source/{TaskTypes.VisitSource}/{reference}");
+
+    private static async Task<JourneyStep> StepAsync(ApiClient admin, string reference, string typeCode) =>
+        (await Journey(admin, reference)).Steps.Single(s => s.TypeCode == typeCode);
+
+    /// <summary>An event delivered to the handlers a second time, as a retry or a restore would.</summary>
+    private async Task ReplayAsync(IDomainEvent domainEvent)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<DomainEventDispatcher>().DispatchAsync(domainEvent, Ct);
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().SaveChangesAsync(Ct);
+    }
+
+    private async Task EscalateAsync()
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<TaskEscalationMonitor>().EscalateOverdueAsync(Ct);
+    }
+
+    private async Task SetDueAsync(Guid id, DateTimeOffset due)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var item = await db.Set<WorkItem>().IgnoreQueryFilters().SingleAsync(t => t.Id == id, Ct);
+        item.DueAt = due;
+        await db.SaveChangesAsync(Ct);
+    }
+
+    private async Task<int> LevelAsync(Guid id)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<WorkItem>().IgnoreQueryFilters()
+            .Where(t => t.Id == id).Select(t => t.EscalationLevel).SingleAsync(Ct);
+    }
+
+    private async Task<int> NotificationsAsync(Guid userId, Guid taskId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<UserNotification>().IgnoreQueryFilters()
+            .CountAsync(n => n.UserId == userId && n.Category == "tasks" && n.Link!.Contains(taskId.ToString()), Ct);
+    }
+}

@@ -68,6 +68,8 @@ public sealed class AuditCoverageTests
         ["AttendancePunch"] = "A biometric punch exactly as the terminal sent it; append-only and high volume.",
         ["RpmReading"] = "A remote monitoring device reading; append-only and high volume.",
         ["StockLedgerEntry"] = "The stock ledger: each movement, who made it and why, is the audit record of stock.",
+        ["WorkItemHistory"] = "A task's history: each change, who made it and when, written once with the change and never edited; the task itself is audited.",
+        ["WorkItemComment"] = "A comment on a task, kept as written by whoever wrote it; the task itself is audited.",
         ["EncounterAmendment"] = "The amendment history of a signed encounter, with the content as it was; append-only.",
         ["DischargeSummaryAmendment"] = "The amendment history of a signed discharge summary, with the content as it was; append-only.",
         ["DataRequestEvent"] = "A line of a data principal's request history, written once; the request is audited.",

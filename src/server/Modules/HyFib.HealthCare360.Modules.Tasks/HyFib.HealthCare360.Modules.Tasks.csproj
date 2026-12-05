@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Task assignment and tracking (layer 8): one work list for the hospital's operations. It observes the domain events of
+    the lower modules (a visit checked in, vitals recorded, a consultation signed, medicines dispensed, a bill settled)
+    and opens, closes and times each step of the out-patient journey, and holds manual tasks, SLA escalation and TAT.
+  -->
+  <PropertyGroup>
+    <RootNamespace>HyFib.HealthCare360.Modules.Tasks</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HyFib.HealthCare360.Modules.Patients\HyFib.HealthCare360.Modules.Patients.csproj" />
+    <ProjectReference Include="..\HyFib.HealthCare360.Modules.Clinical\HyFib.HealthCare360.Modules.Clinical.csproj" />
+    <ProjectReference Include="..\HyFib.HealthCare360.Modules.Inpatient\HyFib.HealthCare360.Modules.Inpatient.csproj" />
+    <ProjectReference Include="..\HyFib.HealthCare360.Modules.Billing\HyFib.HealthCare360.Modules.Billing.csproj" />
+  </ItemGroup>
+</Project>
