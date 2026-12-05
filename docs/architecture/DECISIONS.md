@@ -91,6 +91,16 @@ labels, 80 mm receipts and internal lists stay in the browser.
 module owns its document templates next to its data. The Server Node needs Edge (present on Windows 10/11 and Server
 2022); without it PDFs are unavailable and printing still works. A PDF costs about a third of a second once the browser
 is running, and the browser takes about 250 MB of memory while it runs; it closes when idle.
+**Amended (December 2026):** every document HC360 prints, the server's and the staff app's own (labels, wristbands and
+cards aside), prints with a template the hospital sets in Hospital setup › Print templates (TPL-01 to TPL-08), and the
+layout stays in the code, one per document: a template holds only bounded, typed options, never markup or styles. Those options are the letterhead
+(printed, the hospital's pre-printed stationery, or none), the paper, orientation, margins and text size, plain-text
+header, footer and closing lines, the optional sections each document lists (never the sections the law asks for),
+signatories, the copies and their labels, and the word printed across a reprint; every text is escaped where it prints.
+Templates are named variants for each type of document, and every save is a new version that is never changed. A
+financial document is entered in an issued-document register when it is first printed, its original; every later print
+uses the version the original printed with and is marked as a reprint, so a copy can always be told from the original
+and matched to it.
 
 ## ADR-013 — Several API nodes share state through PostgreSQL and a file share
 **Status:** Accepted (SRS SCAL-01 to SCAL-04)
