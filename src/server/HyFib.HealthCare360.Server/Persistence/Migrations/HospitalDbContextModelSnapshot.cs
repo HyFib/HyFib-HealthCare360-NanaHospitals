@@ -52092,6 +52092,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("status");
 
+                    b.Property<string>("SyncedManifestSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("synced_manifest_sha256");
+
                     b.Property<Guid?>("TriggeredBy")
                         .HasColumnType("uuid")
                         .HasColumnName("triggered_by");

@@ -585,12 +585,56 @@ internal sealed class BackupUpkeep(
                 }
             }
 
+            if (secondary.IsSynced)
+            {
+                await RecordManifestsAsync(target, held, secondary, key, runs, save, ct);
+            }
+
             return copied;
         }
         finally
         {
             held?.Dispose();
             CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    /// <summary>
+    /// Brings the synced folder's manifests up to date (<see cref="BackupSetManifests"/>), as after each backup: a backup
+    /// copied tonight, or one whose manifest could not be written then, gets its own. Records on each of
+    /// <paramref name="runs"/> its manifest's SHA-256, saved with <paramref name="save"/>.
+    /// </summary>
+    private async Task RecordManifestsAsync(BackupStore target, BackupStoreLock held, BackupSecondaryTarget secondary, byte[] key,
+        IReadOnlyList<BackupRun> runs, Func<CancellationToken, Task> save, CancellationToken ct)
+    {
+        IReadOnlyDictionary<string, string> manifests;
+        try
+        {
+            var known = runs.Where(r => r is { FileName: not null, Sha256: not null }).GroupBy(r => r.FileName!, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First().Sha256!, StringComparer.Ordinal);
+            manifests = await BackupSetManifests.RefreshAsync(target, held, secondary, key, known, time, logger, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next backup, or the next night, tries again.
+            logger.LogWarning(ex, "The manifests in {Directory} could not be brought up to date", secondary.Root);
+            return;
+        }
+
+        var changed = false;
+        foreach (var run in runs)
+        {
+            if (run.FileName is not null && manifests.TryGetValue(run.FileName, out var manifest) && run.SyncedManifestSha256 != manifest)
+            {
+                run.SyncedManifestSha256 = manifest;
+                run.Error = BackupService.Without(run.Error, BackupService.ManifestMissingNote);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await save(CancellationToken.None);
         }
     }
 

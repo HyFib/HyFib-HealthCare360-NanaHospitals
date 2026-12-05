@@ -106,6 +106,12 @@ public sealed class BackupRun
 
     /// <summary>What that test restore found: the rows it checked, or why it failed.</summary>
     public string? RestoreTestNote { get; set; }
+
+    /// <summary>
+    /// The SHA-256 of its manifest in the synced folder (<see cref="BackupSetManifests"/>), once written there: the lab PC's
+    /// witness reports the manifest it read, which must be this one. Null for other second copies, and until it is written.
+    /// </summary>
+    public string? SyncedManifestSha256 { get; set; }
 }
 
 internal sealed class BackupRunConfiguration : IEntityTypeConfiguration<BackupRun>
@@ -123,6 +129,7 @@ internal sealed class BackupRunConfiguration : IEntityTypeConfiguration<BackupRu
         b.Property(x => x.OffsiteUpload).HasColumnType("jsonb");
         b.Property(x => x.SecondaryCopies).HasColumnType("jsonb");
         b.Property(x => x.RestoreTestNote).HasMaxLength(2000);
+        b.Property(x => x.SyncedManifestSha256).HasMaxLength(64);
         b.HasIndex(x => x.StartedAt);
     }
 }
@@ -135,10 +142,12 @@ internal sealed class BackupRunConfiguration : IEntityTypeConfiguration<BackupRu
 /// <param name="RestoreTestedAt">When it was last restored into a scratch database to check it; null if never.</param>
 /// <param name="RestoreTestPassed">Whether that test restore passed.</param>
 /// <param name="RestoreTestNote">What that test restore found, or why it failed.</param>
+/// <param name="SyncedManifestSha256">The SHA-256 of its manifest in the synced folder, once written there.</param>
 public sealed record BackupRunDto(Guid Id, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, BackupKind Kind, BackupStatus Status, string? FileName,
     long? SizeBytes, string? Sha256, bool SecondaryCopied, string? Error, int FormatVersion, int? DocumentCount, DateTimeOffset? VerifiedAt,
     string? RecoveryKeyId, DateTimeOffset? OffsiteUploadedAt = null, string? OffsiteKey = null, int OffsiteAttempts = 0, string? OffsiteError = null,
-    IReadOnlyList<BackupCopy>? SecondaryCopies = null, DateTimeOffset? RestoreTestedAt = null, bool? RestoreTestPassed = null, string? RestoreTestNote = null);
+    IReadOnlyList<BackupCopy>? SecondaryCopies = null, DateTimeOffset? RestoreTestedAt = null, bool? RestoreTestPassed = null, string? RestoreTestNote = null,
+    string? SyncedManifestSha256 = null);
 
 /// <summary>The backup start-up takes before it changes the schema (<see cref="Persistence.DatabaseInitializer"/>).</summary>
 internal interface IPreMigrationBackup
@@ -152,6 +161,7 @@ internal interface IPreMigrationBackup
 
 /// <summary>A finished, verified backup file.</summary>
 /// <param name="SecondaryDisk">The id of the disk it was copied to (<see cref="BackupDisk"/>), when it was copied and the disk is known.</param>
+/// <param name="SyncedManifestSha256">The SHA-256 of its manifest, when it was copied to a synced folder and its manifest written there.</param>
 internal sealed record BackupResult(
     BackupKind Kind,
     DateTimeOffset StartedAt,
@@ -164,7 +174,8 @@ internal sealed record BackupResult(
     bool SecondaryCopied,
     string? Warning,
     string RecoveryKeyId,
-    string? SecondaryDisk = null);
+    string? SecondaryDisk = null,
+    string? SyncedManifestSha256 = null);
 
 /// <summary>
 /// Encrypted backups (DED-16). Each one is a <see cref="BackupArchive"/> with the pg_dump of the database, an escrow copy of
@@ -216,6 +227,13 @@ internal sealed class BackupService(
     /// (<see cref="BackupUpkeep"/>).
     /// </summary>
     internal const string CopiedLaterNote = "Copied to the secondary directory later, once it was back: ";
+
+    /// <summary>
+    /// The note of a backup copied to a synced folder whose manifest could not be written there (<see cref="BackupSetManifests"/>):
+    /// the lab PC's witness and the cloud check cannot vouch for it until the night's upkeep writes it. Not a failed copy.
+    /// </summary>
+    internal const string ManifestMissingNote =
+        "Copied to the synced folder, but its manifest could not be written there yet, so the lab PC cannot verify it; the night's upkeep tries again.";
 
     /// <summary>
     /// How old the newest good backup may be before System health says no backup succeeded (<c>backup.stale</c>, critical):
@@ -382,7 +400,7 @@ internal sealed class BackupService(
     internal static BackupRunDto ToDto(BackupRun r) =>
         new(r.Id, r.StartedAt, r.CompletedAt, r.Kind, r.Status, r.FileName, r.SizeBytes, r.Sha256, r.SecondaryCopied, r.Error, r.FormatVersion, r.DocumentCount, r.VerifiedAt,
             r.RecoveryKeyId, r.OffsiteUploadedAt, r.OffsiteKey, r.OffsiteAttempts, r.OffsiteError, BackupCopies.Read(r.SecondaryCopies), r.RestoreTestedAt,
-            r.RestoreTestPassed, r.RestoreTestNote);
+            r.RestoreTestPassed, r.RestoreTestNote, r.SyncedManifestSha256);
 
     internal Task<BackupResult> CreateAsync(BackupKind kind, DateTimeOffset startedAt, bool includeDocuments, IReadOnlyList<string> migrations, CancellationToken ct) =>
         CreateAsync(kind, startedAt, includeDocuments, migrations, lowPriority: false, ct);
@@ -529,9 +547,10 @@ internal sealed class BackupService(
 
             var secondaryCopied = false;
             string? disk = null;
+            string? syncedManifest = null;
             if (BackupSecondary.Of(options.Value.Backup, directories) is { } secondary)
             {
-                (secondaryCopied, var note, disk) = await CopyToSecondaryAsync(store, target, sha256, index ?? [], secondary, referencesKey, ct);
+                (secondaryCopied, var note, disk, syncedManifest) = await CopyToSecondaryAsync(store, target, sha256, index ?? [], secondary, referencesKey, ct);
                 if (note is not null)
                 {
                     warning = Join(warning, note);
@@ -555,7 +574,7 @@ internal sealed class BackupService(
             }
 
             return new BackupResult(kind, startedAt, time.GetUtcNow(), fileName, new FileInfo(target).Length, sha256,
-                includeDocuments ? ids.Count : null, verifiedAt, secondaryCopied, warning, recoveryKey.KeyId, disk);
+                includeDocuments ? ids.Count : null, verifiedAt, secondaryCopied, warning, recoveryKey.KeyId, disk, syncedManifest);
         }
         finally
         {
@@ -637,10 +656,14 @@ internal sealed class BackupService(
     /// archive, hashed as it is read and under a temporary name until complete. Then the archives there that retention no
     /// longer keeps, and the documents none of the remaining ones needs, are removed. In a synced folder every file is
     /// written in the staging folder and moved in whole, and its own retention applies (<see cref="BackupSecondary"/>); one
-    /// that would put the keys in OneDrive is refused.
+    /// that would put the keys in OneDrive is refused. Last, the folder's manifests and <c>latest.json</c> are brought up to
+    /// date (<see cref="BackupSetManifests"/>), so the backup's manifest is written after every file it names.
     /// </summary>
-    /// <returns>Whether it was copied, the backup's note about it, and the id of the disk it went to (<see cref="BackupDisk"/>).</returns>
-    private async Task<(bool Copied, string? Note, string? Disk)> CopyToSecondaryAsync(
+    /// <returns>
+    /// Whether it was copied, the backup's note about it, the id of the disk it went to (<see cref="BackupDisk"/>), and the
+    /// SHA-256 of its manifest in a synced folder.
+    /// </returns>
+    private async Task<(bool Copied, string? Note, string? Disk, string? Manifest)> CopyToSecondaryAsync(
         BackupStore primary, string archive, string sha256, IReadOnlyList<BackupIndexedDocument> index, BackupSecondaryTarget secondary, byte[] referencesKey,
         CancellationToken ct)
     {
@@ -675,7 +698,29 @@ internal sealed class BackupService(
             // Each disk is given an id on its first copy, so swapped disks are told apart.
             var disk = outcome.Copied ? BackupDisk.Identify(secondary.StoreDirectory, time.GetUtcNow(), logger, secondary.StagingDirectory) : null;
             var note = store is not null && FileSystemNote(store.Directory) is { } fileSystem ? Join(outcome.Note, fileSystem) : outcome.Note;
-            return (outcome.Copied, note, disk);
+            string? manifest = null;
+            if (outcome.Copied && secondary.IsSynced && held is { IsHeld: true })
+            {
+                try
+                {
+                    var name = Path.GetFileName(archive);
+                    var manifests = await BackupSetManifests.RefreshAsync(store!, held, secondary, referencesKey,
+                        new Dictionary<string, string>(StringComparer.Ordinal) { [name] = sha256 }, time, logger, ct);
+                    manifest = manifests.GetValueOrDefault(name);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The copy is there all the same; the night's upkeep writes the manifest.
+                    logger.LogWarning(ex, "The manifest of backup {File} could not be written to {Directory}", Path.GetFileName(archive), secondary.Root);
+                }
+
+                if (manifest is null)
+                {
+                    note = Join(note, ManifestMissingNote);
+                }
+            }
+
+            return (outcome.Copied, note, disk, manifest);
         }
         finally
         {
@@ -834,6 +879,7 @@ internal sealed class BackupService(
         run.VerifiedAt = result.VerifiedAt;
         run.RecoveryKeyId = result.RecoveryKeyId;
         run.SecondaryCopies = result.SecondaryCopied ? BackupCopies.With(null, new BackupCopy(result.SecondaryDisk, result.CompletedAt)) : null;
+        run.SyncedManifestSha256 = result.SyncedManifestSha256;
     }
 
     private static AuditEvent AuditEventFor(BackupRun run) => new()
@@ -849,6 +895,13 @@ internal sealed class BackupService(
     private static string Truncate(string text) => text.Length > 2000 ? text[..2000] : text;
 
     private static string Join(string? first, string second) => first is null ? second : first + " " + second;
+
+    /// <summary>A backup's note without <paramref name="part"/>; null when nothing else is left.</summary>
+    internal static string? Without(string? note, string part)
+    {
+        var kept = note?.Replace(part, string.Empty, StringComparison.Ordinal).Trim();
+        return kept is { Length: > 0 } ? kept.Replace("  ", " ", StringComparison.Ordinal) : null;
+    }
 }
 
 [DisallowConcurrentExecution]
