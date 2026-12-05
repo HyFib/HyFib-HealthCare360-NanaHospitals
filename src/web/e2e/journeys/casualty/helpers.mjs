@@ -199,14 +199,14 @@ export function istLocalX(instant) {
   return shifted.toISOString().slice(0, 16);
 }
 
-/** The text of a printable document's HTML, as the paper would read. */
+/** The text of a printable document's HTML, as the paper would read. &amp; goes last: "&amp;quot;" reads "&quot;". */
 export function textOf(html) {
   return html
     .replace(/<style[\s\S]*?<\/style>/g, ' ')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&')
     .replace(/&#39;|&apos;/g, "'")
     .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
     .replace(/[ \t]+/g, ' ')
     .replace(/\s*\n\s*/g, '\n')
     .trim();
