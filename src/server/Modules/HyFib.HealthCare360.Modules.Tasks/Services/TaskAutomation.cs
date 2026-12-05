@@ -77,6 +77,19 @@ internal sealed class TaskAutomation(HospitalDbContext db, TaskSettings settings
         return true;
     }
 
+    /// <summary>Cancels the open task of this kind for the record, if there is one (a step of the journey let go by an override).</summary>
+    public async Task<bool> CancelAsync(string typeCode, string sourceReference, string reason, CancellationToken ct)
+    {
+        var item = await FindAsync(typeCode, sourceReference, ct);
+        if (item is null || !item.IsOpen || item.Cancel(reason, user.UserId, time.GetUtcNow()).IsFailure)
+        {
+            return false;
+        }
+
+        TasksRealtime.ChangedAfterCommit(outbox, item);
+        return true;
+    }
+
     /// <summary>Cancels every open task opened for the record (a cancelled visit, a revoked discharge).</summary>
     public async Task<int> CancelOpenAsync(string sourceModule, string sourceReference, string reason, CancellationToken ct)
     {

@@ -20,22 +20,28 @@ delivered twice opens nothing twice.
 ## Journey tasks (automatic)
 
 The handlers are in `Services/Handlers`; they run in the unit of work of the event, so the task and the record that
-caused it commit together.
+caused it commit together. The out-patient tasks follow the journey's own events (Platform
+`OutpatientJourneyContracts.cs`, raised by the module that owns each step, keyed by the visit), so a task closes when
+the visit's step is done, as the visit's journey (`GET /api/v1/visits/{id}/journey`) shows it.
 
 | Event | Does |
 |---|---|
 | `VisitCreated` (outpatient) | Opens **Record vitals**, nurse queue |
-| `VitalSignsRecorded` | Closes it; opens **Consultation** for the visit's doctor |
-| `EncounterSigned`, `PrescriptionSigned` | Closes the consultation; opens **Dispense** (pharmacist queue) when there is a prescription |
-| `MedicationDispensed` | Closes it; opens **Settle bill** (cashier queue), unless every bill of the visit is already paid |
-| `BillPaid` | Closes **Settle bill** |
+| `VisitVitalsResolved` (a set taken for the visit, or why none was) | Closes it; opens **Consultation** for the visit's doctor |
+| `VisitConsultationConcluded` | Closes the consultation; a signed prescription opens **Dispense** (pharmacist queue), "no medicines prescribed" sends the patient to the bill |
+| `EncounterSigned` | Where the facility does not enforce the out-patient steps only: closes the consultation and, with no dispensing opened, sends the patient to the bill |
+| `VisitPharmacyResolved` (every prescription dispensed, or the rest declined, bought outside or not in stock) | Closes **Dispense**; sends the patient to the bill |
+| `VisitBillSettled` (the consultation bill) | Closes **Settle bill** |
+| `VisitJourneyHoldOverridden` | Cancels the step's task with the override's reason, and moves the patient on as the step's doing would |
+| `VisitCompleted` | Where the steps are enforced, cancels whatever is still open (nothing is left to do) |
 | `VisitCancelled` | Cancels every open task of the visit |
 | `DischargeInitiated` / `PatientDischarged` / `DischargeRevoked` / `AdmissionCancelled` | Opens, closes and cancels the **Discharge** task of the admission |
 
-Events missing today (to add to the Platform contracts if the journey is to be tracked more exactly):
-no explicit check-in event (the visit being opened stands for it); `VitalSignsRecorded` carries no visit, so the
-patient's newest open vitals task is closed; no consultation-concluded event (the signed encounter stands for it);
-`BillPaid` is internal to Billing; there is no lab sample collection source.
+"Sends the patient to the bill" opens **Settle bill** (cashier queue) only while the visit's consultation bill is still
+due, as its journey shows it: not for a free follow-up, a consultation charged at nothing or waived, or one already paid
+at the desk. The pharmacy's invoices are settled at its own counter, at the dispensing, and have no task.
+
+Not tracked yet: a lab sample collection has no source event.
 
 ## Lifecycle
 

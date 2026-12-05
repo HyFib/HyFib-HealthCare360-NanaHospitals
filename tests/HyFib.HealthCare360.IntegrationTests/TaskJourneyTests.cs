@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.Billing.Features.Shifts;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Emr;
 using HyFib.HealthCare360.Modules.Clinical.Features.Encounters;
+using HyFib.HealthCare360.Modules.Clinical.Features.Journey;
 using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
 using HyFib.HealthCare360.Modules.Clinical.Features.Vitals;
 using HyFib.HealthCare360.Modules.Patients.Domain;
@@ -20,6 +21,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Modules.Tasks.Domain;
 using HyFib.HealthCare360.Modules.Tasks.Features.Tasks;
 using HyFib.HealthCare360.Modules.Tasks.Services;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -151,12 +153,63 @@ public sealed class TaskJourneyTests(HospitalServer server)
 
         // Events replayed, in any order, change nothing: no task is opened twice or reopened.
         await ReplayAsync(new VisitCreated(visit.Id, patient.Id, facility, VisitType.OutPatient, departmentId, practitionerId, null));
+        await ReplayAsync(new VisitVitalsResolved(visit.Id, patient.Id, facility, Guid.NewGuid(), null, null, DateTimeOffset.UtcNow));
+        await ReplayAsync(new VisitConsultationConcluded(visit.Id, patient.Id, facility, prescription.Id, false, null, DateTimeOffset.UtcNow));
+        await ReplayAsync(new VisitPharmacyResolved(visit.Id, patient.Id, facility, [entry.Id], null, DateTimeOffset.UtcNow));
         await ReplayAsync(new BillPaid(bill.Id, facility));
         await ReplayAsync(new EncounterSigned(
             encounter.Id, patient.Id, facility, visit.Id, null, practitionerId, EncounterType.OutPatient, null, null, null, DateTimeOffset.UtcNow));
         var after = await Journey(admin, reference);
         after.Steps.Count.ShouldBe(4);
         after.Steps.ShouldAllBe(s => s.Status == WorkItemStatus.Done);
+    }
+
+    [Fact]
+    public async Task Where_the_steps_are_enforced_a_step_let_go_cancels_its_task_and_a_consultation_without_medicines_goes_to_the_bill()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        await using var enforced = await OutpatientJourneyGateTests.StepsMandatoryAsync(server, frontOffice);
+
+        var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+        var departmentId = (await frontOffice.GetAsync<JsonElement>($"/api/v1/masters/practitioners/{practitionerId}")).GetProperty("departmentId").GetGuid();
+        var patient = await RegisterAsync(frontOffice);
+        var visit = await frontOffice.PostAsync<VisitDetail>("/api/v1/visits", new CreateVisitRequest(
+            patient.Id, VisitType.OutPatient, departmentId, practitionerId, null, PayerType.Self, null, ReferralSource.Self, null, "Fever and body ache",
+            false, null, null, TokenPriority.Normal, IssueToken: true, NotifyPatient: false, Origin: VisitOrigin.WalkIn));
+        var reference = visit.Id.ToString("D");
+        var overrides = $"/api/v1/visits/{visit.Id}/journey/overrides";
+
+        // The vitals let go: their task is cancelled with the reason, and the doctor is given the consultation.
+        const string noApparatus = "The BP apparatus is broken; the doctor examines the patient first";
+        await admin.PostAsync<VisitJourneyDto>(overrides, new OverrideJourneyStepRequest(OutpatientStep.Vitals, noApparatus));
+        var vitals = await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{(await StepAsync(admin, reference, TaskTypes.OpdVitals)).Id}");
+        (vitals.Task.Status, vitals.CancelReason).ShouldBe((WorkItemStatus.Cancelled, $"Let go by an override: {noApparatus}"));
+        (await StepAsync(admin, reference, TaskTypes.OpdConsultation)).Status.ShouldBe(WorkItemStatus.Open);
+
+        // Where the steps are enforced, the consultation note signed does not conclude the consultation: its outcome does.
+        var encounter = await doctor.PostAsync<EncounterDetail>("/api/v1/emr/encounters", new StartEncounterRequest(
+            patient.Id, visit.Id, AdmissionId: null, Type: null, DepartmentId: null, PractitionerId: null, TemplateId: null, ChiefComplaint: null));
+        (await doctor.PostAsync<EncounterDetail>($"/api/v1/emr/encounters/{encounter.Id}/sign", new SignEncounterRequest(encounter.Version)))
+            .Status.ShouldBe(EncounterStatus.Signed);
+        (await StepAsync(admin, reference, TaskTypes.OpdConsultation)).Status.ShouldBe(WorkItemStatus.Open, "the consultation has no outcome yet");
+
+        // "No medicines prescribed" concludes it: nothing for the pharmacy, and the consultation fee still due opens "Settle bill".
+        await doctor.PostAsync<NoMedicinesPrescribedDto>($"/api/v1/emr/visits/{visit.Id}/no-medicines", new NoMedicinesPrescribedRequest(null));
+        (await Journey(admin, reference)).Steps.Select(s => (s.TypeCode, s.Status)).ShouldBe(
+        [
+            (TaskTypes.OpdVitals, WorkItemStatus.Cancelled), (TaskTypes.OpdConsultation, WorkItemStatus.Done), (TaskTypes.BillingSettle, WorkItemStatus.Open),
+        ]);
+
+        // The fee let go too: "Settle bill" is cancelled, and the doctor's finish completes the visit with nothing left open.
+        const string staffPolicy = "A member of staff: the consultation is free by policy";
+        await admin.PostAsync<VisitJourneyDto>(overrides, new OverrideJourneyStepRequest(OutpatientStep.ConsultationBill, staffPolicy));
+        var settle = await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{(await StepAsync(admin, reference, TaskTypes.BillingSettle)).Id}");
+        (settle.Task.Status, settle.CancelReason).ShouldBe((WorkItemStatus.Cancelled, $"Let go by an override: {staffPolicy}"));
+        (await doctor.PostAsync<QueueTokenDto>($"/api/v1/queue/{visit.Token.ShouldNotBeNull().Id}/complete")).Status.ShouldBe(TokenStatus.Completed);
+        (await frontOffice.GetAsync<VisitDetail>($"/api/v1/visits/{visit.Id}")).Status.ShouldBe(VisitStatus.Completed);
+        (await Journey(admin, reference)).Steps.ShouldAllBe(s => s.Status == WorkItemStatus.Done || s.Status == WorkItemStatus.Cancelled);
     }
 
     [Fact]
