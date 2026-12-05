@@ -3,6 +3,8 @@ using HyFib.HealthCare360.Modules.SupplyChain.Services;
 
 namespace HyFib.HealthCare360.Modules.SupplyChain.Features.Items;
 
+public sealed record UqcCodeDto(string Code, string Name);
+
 public sealed record ItemCategoryDto(Guid Id, string Code, string Name, ItemType DefaultType, string? Description, bool IsActive, uint Version);
 
 public sealed record SaveItemCategoryRequest(string Code, string Name, ItemType DefaultType, string? Description, bool IsActive, uint? Version);
@@ -63,7 +65,9 @@ public sealed record ItemDetail(
     PendingDrugClass? PendingClass = null,
     string? CeilingNotification = null,
     PendingItemPricing? PendingPricing = null,
-    TelemedicineList? TelemedicineList = null);
+    TelemedicineList? TelemedicineList = null,
+    string? Uqc = null,
+    string EffectiveUqc = GstUqc.Default);
 
 public sealed record SaveItemRequest(
     string Code,
@@ -98,7 +102,8 @@ public sealed record SaveItemRequest(
     string? ClassChangeReason = null,
     string? CeilingNotification = null,
     string? PriceChangeReason = null,
-    TelemedicineList? TelemedicineList = null);
+    TelemedicineList? TelemedicineList = null,
+    string? Uqc = null);
 
 /// <summary>Picker row: the item plus its sellable stock in the chosen store (when a store is given).</summary>
 public sealed record ItemLookup(
@@ -166,5 +171,7 @@ public sealed class SaveItemRequestValidator : AbstractValidator<SaveItemRequest
         RuleFor(x => x.CeilingNotification).SafeText(100);
         RuleFor(x => x.PriceChangeReason).SafeText(500);
         RuleFor(x => x.TelemedicineList).IsInEnum().When(x => x.TelemedicineList is not null);
+        RuleFor(x => x.Uqc).Must(u => GstUqc.IsValid(u?.Trim().ToUpperInvariant())).When(x => !string.IsNullOrWhiteSpace(x.Uqc))
+            .WithMessage("Choose a GST unit quantity code from the list (NOS, TBS, MLT, BTL, PAC, ...).");
     }
 }

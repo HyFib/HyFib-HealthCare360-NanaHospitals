@@ -66,27 +66,27 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-292 permissions are declared. 1783 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+293 permissions are declared. 1790 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1783 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 207 | 1285 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1790 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 208 | 1292 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 525 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 84 | 559 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 84 | 560 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 42 | 332 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 25 | 228 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 18 | 175 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 18 | 200 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 34 | 230 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 34 | 231 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 17 | 140 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 18 | 151 | If the user sets it up | Yes |
 | `Radiographer` | Imaging acquisition and modality worklist | 13 | 111 | If the user sets it up | Yes |
 | `Radiologist` | Imaging reporting and sign-off | 17 | 127 | If the user sets it up | Yes |
 | `CardiologyTechnician` | ECG/Echo/TMT acquisition | 11 | 98 | If the user sets it up | Yes |
 | `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 11 | 95 | If the user sets it up | Yes |
-| `StoreKeeper` | Stores, stock issues and receipts | 18 | 181 | If the user sets it up | Yes |
-| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 11 | 146 | If the user sets it up | Yes |
+| `StoreKeeper` | Stores, stock issues and receipts | 18 | 185 | If the user sets it up | Yes |
+| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 12 | 153 | If the user sets it up | Yes |
 | `MrdOfficer` | Medical records, coding and record requests | 36 | 287 | If the user sets it up | Yes |
 | `OtCoordinator` | Operation theatre scheduling and records | 20 | 138 | If the user sets it up | Yes |
 | `DialysisTechnician` | Dialysis sessions and machines | 13 | 105 | If the user sets it up | Yes |
@@ -99,7 +99,7 @@ all-access); the table shows the defaults.
 | `HrManager` | Employees, attendance, leave and payroll | 15 | 174 | Required (role) | Yes |
 | `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 160 | Required (administers) | Yes |
 | `QualityManager` | Incidents, risk register and quality indicators | 37 | 287 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 240 | Required (role) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 29 | 246 | Required (role) | Yes |
 | `MisAnalyst` | MIS reports and BI dashboards | 10 | 90 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 61 | If the user sets it up | No, always in use |
 
@@ -110,7 +110,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (207 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (208 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -155,7 +155,7 @@ Each permission is listed with its name, by the area that declares it.
 | Pharmacy | Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre (`pharmacy.adr.manage`); Dispense prescriptions (FEFO batches, substitution, counselling) (`pharmacy.dispense`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Issue medicines to admitted patients, accept ward returns, and approve another pharmacist's ward return not restocked (`pharmacy.ip.issue`); View the e-prescription queue and pharmacy stock (`pharmacy.queue.read`); Authorise, approve and reject prescription refills (`pharmacy.refills`); View and export the Schedule H/H1/X and narcotic registers (`pharmacy.registers`); Sales returns and same-day invoice cancellation (a cancellation, and a return paying money out or writing stock off, waits for someone who approves refunds) (`pharmacy.returns`); Counter sales, GST invoices and collection of dues (`pharmacy.sales`) |
 | Physiotherapy | View physiotherapy referrals, plans and sessions (`physio.read`) |
 | Privacy | Approve closing a personal data breach and taking patients off its notification list, asked for by someone else (the Data Protection Officer) (`privacy.breaches.approve`); Record personal data breaches, report them to the Board and notify the people affected (`privacy.breaches.manage`); Register the consent managers the hospital accepts patients' consent from (`privacy.consent_managers.manage`); Record privacy requests and nominees for patients at the desk (`privacy.requests.log`); Verify requesters, answer privacy requests, and correct or erase data for them (`privacy.requests.manage`); View patients' privacy requests (access, correction, erasure, grievance) (`privacy.requests.read`); Set how long each kind of data is kept, and run the clean-up (`privacy.retention.manage`); Approve data protection impact assessments written by someone else (the Data Protection Officer) (`privacy.sdf.approve`); Keep the Significant Data Fiduciary records: the Data Protection Officer, impact assessments and data audits (`privacy.sdf.manage`); Set the grievance officer's contact details and the response period (`privacy.settings.manage`) |
-| Purchase | Approve purchase requisitions and purchase orders (`purchase.approve`); Check goods receipts against the supplier's invoice and post them into stock (not your own) (`purchase.grn.approve`); Receive goods against vendor invoices (GRN) (`purchase.grn.receive`); Vendors, purchase requisitions and purchase orders (`purchase.manage`) |
+| Purchase | Approve purchase requisitions and purchase orders (`purchase.approve`); Check goods receipts against the supplier's invoice and post them into stock (not your own) (`purchase.grn.approve`); Receive goods against vendor invoices (GRN) (`purchase.grn.receive`); Vendors, purchase requisitions and purchase orders (`purchase.manage`); Record payments to suppliers against purchase invoices and set suppliers' opening balances (`purchase.payments.manage`) |
 | Quality | Keep the NABH audit checklists, schedule internal audits and close them (`quality.audits.manage`); Plan corrective/preventive actions and verify their effectiveness (`quality.capa.manage`); Record downtime of HC360 and drills of the downtime procedure, and sign off the back-entry of paper records (`quality.downtime.manage`); Record central lines, urinary catheters and ventilation put in and taken out (device days for infection surveillance) (`quality.hai.devices`); Review possible hospital-acquired infections against the NHSN definitions and see the HAI rates; receive positive-culture alerts (`quality.hai.manage`); Approve closing a sentinel or never event, and re-grading one out of sentinel, asked for by someone else (never one's own report) (`quality.incidents.approve`); Review, grade and investigate incidents; receive sentinel-event alerts; report device adverse events to MvPI (`quality.incidents.manage`); Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`); Define quality indicators and record their values (`quality.indicators.manage`); Maintain the risk register (`quality.risks.manage`) |
 | Radiology | View and export the monthly PCPNDT Form F register for the Appropriate Authority (`radiology.form_f.register`) |
 | Remote Monitoring | Be told when a critical remote monitoring alert goes unacknowledged past the head of department (`rpm.alerts.escalation`); Enrol patients, set thresholds, register devices and record readings (`rpm.manage`) |
@@ -481,7 +481,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>PurchaseOfficer</strong>: Purchase requisitions, orders and vendors (11 permissions)</summary>
+<summary><strong>PurchaseOfficer</strong>: Purchase requisitions, orders and vendors (12 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -491,7 +491,7 @@ Each permission is listed with its name, by the area that declares it.
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Inventory | Maintain the item master, categories and stores (`inventory.items.manage`); View stock, batches, the stock ledger and inventory reports (`inventory.stock.read`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
-| Purchase | Check goods receipts against the supplier's invoice and post them into stock (not your own) (`purchase.grn.approve`); Vendors, purchase requisitions and purchase orders (`purchase.manage`) |
+| Purchase | Check goods receipts against the supplier's invoice and post them into stock (not your own) (`purchase.grn.approve`); Vendors, purchase requisitions and purchase orders (`purchase.manage`); Record payments to suppliers against purchase invoices and set suppliers' opening balances (`purchase.payments.manage`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 
 </details>
@@ -712,7 +712,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Accountant</strong>: Accounts hand-off, doctor fees and Tally (28 permissions)</summary>
+<summary><strong>Accountant</strong>: Accounts hand-off, doctor fees and Tally (29 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -727,6 +727,7 @@ Each permission is listed with its name, by the area that declares it.
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | Approve the changes another person makes to a service's price, GST and use, to tariff plans, packages and payers' terms, and to the PM-JAY HBP master (`masters.prices.approve`); View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
+| Purchase | Record payments to suppliers against purchase invoices and set suppliers' opening balances (`purchase.payments.manage`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Visits | View visits and queues (`visits.read`) |
 

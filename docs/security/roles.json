@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 292,
-    "guardedEndpoints": 1783,
+    "permissions": 293,
+    "guardedEndpoints": 1790,
     "approvalKinds": 94
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1783,
+      "endpoints": 1790,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -216,6 +216,7 @@
         "purchase.grn.approve",
         "purchase.grn.receive",
         "purchase.manage",
+        "purchase.payments.manage",
         "quality.audits.manage",
         "quality.capa.manage",
         "quality.downtime.manage",
@@ -240,7 +241,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1285,
+      "endpoints": 1292,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -429,7 +430,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 559,
+      "endpoints": 560,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -611,7 +612,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 230,
+      "endpoints": 231,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -779,7 +780,7 @@
         "purchase.manage",
         "quality.incidents.report"
       ],
-      "endpoints": 181,
+      "endpoints": 185,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -797,9 +798,10 @@
         "masters.read",
         "purchase.grn.approve",
         "purchase.manage",
+        "purchase.payments.manage",
         "quality.incidents.report"
       ],
-      "endpoints": 146,
+      "endpoints": 153,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1164,10 +1166,11 @@
         "masters.prices.approve",
         "masters.read",
         "patients.read",
+        "purchase.payments.manage",
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 240,
+      "endpoints": 246,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -3160,7 +3163,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 19
+      "endpoints": 20
     },
     {
       "name": "inventory.drug_class.approve",
@@ -3182,7 +3185,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 17
+      "endpoints": 18
     },
     {
       "name": "inventory.indents.raise",
@@ -3195,7 +3198,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 13
     },
     {
       "name": "inventory.items.manage",
@@ -3207,7 +3210,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 18
+      "endpoints": 19
     },
     {
       "name": "inventory.recall.release",
@@ -3231,7 +3234,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 30
+      "endpoints": 31
     },
     {
       "name": "inventory.transfers",
@@ -3243,7 +3246,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 14
+      "endpoints": 15
     },
     {
       "name": "lab.masters.manage",
@@ -4243,7 +4246,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 16
+      "endpoints": 19
     },
     {
       "name": "purchase.grn.approve",
@@ -4265,7 +4268,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 28
+      "endpoints": 29
     },
     {
       "name": "purchase.manage",
@@ -4277,7 +4280,19 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 37
+      "endpoints": 41
+    },
+    {
+      "name": "purchase.payments.manage",
+      "area": "Purchase",
+      "description": "Record payments to suppliers against purchase invoices and set suppliers' opening balances",
+      "defaultRoles": [
+        "Accountant",
+        "HospitalAdmin",
+        "PurchaseOfficer"
+      ],
+      "administrative": false,
+      "endpoints": 6
     },
     {
       "name": "quality.audits.manage",

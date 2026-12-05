@@ -20,6 +20,9 @@ public static class SupplyChainNumberSeries
     public static NumberSeriesDefinition PayableAdjustment { get; } =
         new("supplychain.payable_adjustment", "Supplier payable adjustment", "Purchase", "{FAC}VPA{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24);
 
+    public static NumberSeriesDefinition VendorPayment { get; } =
+        new("supplychain.vendor_payment", "Payment to a supplier", "Purchase", "{FAC}VP{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24);
+
     public static NumberSeriesDefinition Indent { get; } =
         new("supplychain.indent", "Store indent", "Stores and inventory", "{FAC}IND{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24);
 
@@ -44,6 +47,6 @@ public static class SupplyChainNumberSeries
 
     internal static IEnumerable<NumberSeriesDefinition> All { get; } =
     [
-        PurchaseRequisition, PurchaseOrder, GoodsReceipt, DebitNote, PayableAdjustment, Indent, Issue, Transfer, Adjustment, StockCount, AssetTag, MaintenanceTicket,
+        PurchaseRequisition, PurchaseOrder, GoodsReceipt, DebitNote, PayableAdjustment, VendorPayment, Indent, Issue, Transfer, Adjustment, StockCount, AssetTag, MaintenanceTicket,
     ];
 }

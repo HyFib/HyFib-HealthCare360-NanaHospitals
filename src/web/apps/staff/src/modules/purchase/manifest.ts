@@ -1,6 +1,11 @@
 import { BoxArrowLeftRegular, VehicleTruckProfileRegular } from '@fluentui/react-icons';
 import type { ModuleManifest } from '@/lib/modules';
-import { PURCHASE_READERS, SUPPLY_PERMISSIONS as S, VENDOR_READERS } from '@/modules/inventory/permissions';
+import {
+  PAYMENT_READERS,
+  PURCHASE_READERS,
+  SUPPLY_PERMISSIONS as S,
+  VENDOR_READERS,
+} from '@/modules/inventory/permissions';
 
 const manifest: ModuleManifest = {
   id: 'purchase',
@@ -32,6 +37,12 @@ const manifest: ModuleManifest = {
       to: '/purchase/grns',
       permission: PURCHASE_READERS,
       keywords: ['grn', 'inward', 'vendor invoice', 'receive'],
+    },
+    {
+      label: 'Supplier payments',
+      to: '/purchase/payments',
+      permission: PAYMENT_READERS,
+      keywords: ['supplier ledger', 'payment', 'cheque', 'outstanding', 'creditors', 'accounts payable'],
     },
     {
       label: 'Vendors',

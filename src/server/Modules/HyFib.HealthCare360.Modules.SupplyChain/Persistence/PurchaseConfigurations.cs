@@ -164,3 +164,44 @@ internal sealed class VendorPayableAdjustmentConfiguration : IEntityTypeConfigur
         b.HasIndex(x => new { x.FacilityId, x.Status, x.PostedAt });
     }
 }
+
+internal sealed class VendorPaymentConfiguration : IEntityTypeConfiguration<VendorPayment>
+{
+    public void Configure(EntityTypeBuilder<VendorPayment> b)
+    {
+        b.ToTable("vendor_payments", SupplyChainSchema.Name);
+        b.Property(x => x.Number).HasMaxLength(24);
+        b.Property(x => x.Reference).HasMaxLength(60);
+        b.Property(x => x.Remarks).HasMaxLength(500);
+        b.Property(x => x.CancelReason).HasMaxLength(500);
+        b.Property(x => x.Amount).HasPrecision(18, 2);
+        b.Ignore(x => x.Unallocated);
+        b.HasOne<Vendor>().WithMany().HasForeignKey(x => x.VendorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Allocations).WithOne().HasForeignKey(a => a.VendorPaymentId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => new { x.FacilityId, x.Number }).IsUnique();
+        b.HasIndex(x => new { x.FacilityId, x.VendorId, x.PaidOn });
+    }
+}
+
+internal sealed class VendorPaymentAllocationConfiguration : IEntityTypeConfiguration<VendorPaymentAllocation>
+{
+    public void Configure(EntityTypeBuilder<VendorPaymentAllocation> b)
+    {
+        b.ToTable("vendor_payment_allocations", SupplyChainSchema.Name);
+        b.Property(x => x.Amount).HasPrecision(18, 2);
+        b.HasOne<GoodsReceiptNote>().WithMany().HasForeignKey(x => x.GoodsReceiptId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.GoodsReceiptId);
+    }
+}
+
+internal sealed class VendorOpeningBalanceConfiguration : IEntityTypeConfiguration<VendorOpeningBalance>
+{
+    public void Configure(EntityTypeBuilder<VendorOpeningBalance> b)
+    {
+        b.ToTable("vendor_opening_balances", SupplyChainSchema.Name);
+        b.Property(x => x.Amount).HasPrecision(18, 2);
+        b.Property(x => x.Note).HasMaxLength(300);
+        b.HasOne<Vendor>().WithMany().HasForeignKey(x => x.VendorId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.FacilityId, x.VendorId }).IsUnique();
+    }
+}

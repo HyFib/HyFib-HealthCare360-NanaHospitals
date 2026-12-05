@@ -39,6 +39,9 @@ public static class SupplyChainPermissions
     public const string PurchaseApprove = "purchase.approve";
     public const string GrnReceive = "purchase.grn.receive";
 
+    /// <summary>Record payments to suppliers against purchase invoices, and what each supplier was owed when the books began (RPT-06).</summary>
+    public const string PaymentsManage = "purchase.payments.manage";
+
     /// <summary>Checks a goods receipt against the supplier's invoice and posts it into stock: never the one who entered it.</summary>
     public const string GrnApprove = "purchase.grn.approve";
     /// <summary>Enter a cold-chain unit's temperature (the twice-daily register) and what was done about an excursion.</summary>
@@ -53,7 +56,7 @@ public static class SupplyChainPermissions
     /// <summary>Everyone who picks items or stores on a screen (indents, POs, GRNs, counts, transfers).</summary>
     internal static readonly string[] CatalogReaders = [ItemsManage, StockRead, IndentsRaise, IndentsIssue, Transfers, Counts, PurchaseManage, GrnReceive];
 
-    internal static readonly string[] VendorReaders = [PurchaseManage, PurchaseApprove, GrnReceive, GrnApprove, AssetsManage, AssetsMaintenance];
+    internal static readonly string[] VendorReaders = [PurchaseManage, PurchaseApprove, GrnReceive, GrnApprove, AssetsManage, AssetsMaintenance, PaymentsManage];
 
     internal static readonly string[] AssetReaders = [AssetsRead, AssetsManage, AssetsMaintenance];
 
@@ -90,6 +93,8 @@ public static class SupplyChainPermissions
         new(Counts, "Inventory", "Run physical stock counts and raise stock adjustments", StoreStaff),
         new(PurchaseManage, "Purchase", "Vendors, purchase requisitions and purchase orders", [.. StoreStaff, SystemRoles.PurchaseOfficer]),
         new(PurchaseApprove, "Purchase", "Approve purchase requisitions and purchase orders", [SystemRoles.HospitalAdmin]),
+        new(PaymentsManage, "Purchase", "Record payments to suppliers against purchase invoices and set suppliers' opening balances",
+            [SystemRoles.Accountant, SystemRoles.PurchaseOfficer, SystemRoles.HospitalAdmin]),
         new(GrnReceive, "Purchase", "Receive goods against vendor invoices (GRN)", StoreStaff),
 
         // Maker-checker: the store keeper receives, someone else checks the receipt against the invoice and posts it.
@@ -134,6 +139,7 @@ public sealed class SupplyChainModule : IModule
         services.AddScoped<IndentService>();
         services.AddScoped<TransferService>();
         services.AddScoped<VendorAccountService>();
+        services.AddScoped<VendorPaymentService>();
         services.AddScoped<IVendorAccountsSource, VendorAccountsDayBookSource>();
 
         // The day's goods receipts as purchases for Billing's Tally day book (Billing reads them without referencing this module).
@@ -161,6 +167,7 @@ public sealed class SupplyChainModule : IModule
         VendorEndpoints.Map(endpoints);
         PurchaseEndpoints.Map(endpoints);
         VendorAccountEndpoints.Map(endpoints);
+        VendorPaymentEndpoints.Map(endpoints);
         GoodsReceiptEndpoints.Map(endpoints);
         AssetEndpoints.Map(endpoints);
         MaintenanceEndpoints.Map(endpoints);

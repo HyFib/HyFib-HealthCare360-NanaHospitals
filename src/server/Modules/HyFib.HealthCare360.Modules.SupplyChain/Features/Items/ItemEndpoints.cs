@@ -28,6 +28,8 @@ internal static class ItemEndpoints
             .RequirePermission(SupplyChainPermissions.ItemsManage).WithValidation<SaveItemCategoryRequest>().RequireVersion();
 
         group.MapGet("/items", Search).RequireAnyPermission(SupplyChainPermissions.CatalogReaders);
+        group.MapGet("/uqc-codes", () => TypedResults.Ok(GstUqc.All.Select(c => new UqcCodeDto(c.Code, c.Name)).ToList()))
+            .RequireAnyPermission(SupplyChainPermissions.CatalogReaders);
         group.MapGet("/items/lookup", Lookup).RequireAnyPermission(SupplyChainPermissions.CatalogReaders);
         group.MapGet("/items/by-code/{code}", ByCode).RequireAnyPermission(SupplyChainPermissions.CatalogReaders);
         group.MapGet("/items/{id:guid}", Get).RequireAnyPermission(SupplyChainPermissions.CatalogReaders);
@@ -256,6 +258,7 @@ internal static class ItemEndpoints
         item.PackSize = Clean(request.PackSize);
         item.BaseUnit = request.BaseUnit.Trim().ToUpperInvariant();
         item.PurchaseUnit = request.PurchaseUnit.Trim().ToUpperInvariant();
+        item.Uqc = string.IsNullOrWhiteSpace(request.Uqc) ? null : request.Uqc.Trim().ToUpperInvariant();
         item.PurchaseUnitFactor = request.PurchaseUnitFactor;
         item.HsnCode = Clean(request.HsnCode);
         item.GstRate = request.GstRate;
@@ -374,7 +377,8 @@ internal static class ItemEndpoints
         i.Id, i.Code, i.Name, i.GenericName, i.BrandName, i.Type, i.CategoryId, i.Strength, i.DosageForm, i.PackSize, i.BaseUnit, i.PurchaseUnit,
         i.PurchaseUnitFactor, i.HsnCode, i.GstRate, i.Schedule, i.IsControlled, i.IsColdChain, i.VedClass, i.ReorderLevel, i.ReorderQuantity,
         i.MinimumStock, i.MaximumStock, i.Manufacturer, i.Barcode, i.IsActive, i.RequiresPrescription, i.RequiresRegister, i.Version,
-        i.Specification, i.CeilingPrice, i.IsHighAlert, CeilingNotification: i.CeilingNotification, TelemedicineList: i.TelemedicineList);
+        i.Specification, i.CeilingPrice, i.IsHighAlert, CeilingNotification: i.CeilingNotification, TelemedicineList: i.TelemedicineList,
+        Uqc: i.Uqc, EffectiveUqc: GstUqc.Resolve(i.Uqc, i.BaseUnit));
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
