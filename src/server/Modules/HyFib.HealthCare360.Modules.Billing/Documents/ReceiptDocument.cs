@@ -22,10 +22,11 @@ internal sealed record ReceiptDocumentSource(
     IReadOnlyList<ReceiptDocumentLine> Lines);
 
 /// <summary>
-/// The receipt a patient downloads from the portal (PP-02, SRS revision 2.4): the hospital's letterhead as its receipts
-/// template sets it, the receipt number from the counter's series and the time the money was received, the patient and
-/// UHID, what it paid for (an appointment's prepayment, a bill, an in-patient deposit), the amount in figures and words,
-/// and each way it was paid with its reference (the gateway's payment id for an online payment). Its labels are in the
+/// The receipt a patient downloads from the portal (PP-02, SRS revision 2.4): the hospital's letterhead as the template of
+/// a payment receipt sets it (<see cref="PrintTemplateCatalog.PaymentReceipt"/>, TPL-06), the receipt number from the
+/// counter's series and the time the money was received, the patient and UHID, what it paid for (an appointment's
+/// prepayment, a bill, an in-patient deposit), the amount in figures and, unless the template leaves it out, in words, and
+/// each way it was paid with its reference (the gateway's payment id for an online payment). Its labels are in the
 /// patient's language (<see cref="DocumentText"/>, PP-06); amounts, numbers and references print as they are. The
 /// counter's 80 mm slip stays in the browser (ADR-012).
 /// </summary>
@@ -53,9 +54,9 @@ internal static class ReceiptDocument
 
         """;
 
-    /// <summary>The receipt under the letterhead of the facility that received the money, as its receipts template says (HMS-04).</summary>
+    /// <summary>The receipt under the letterhead of the facility that received the money, as its template of a payment receipt says (HMS-04).</summary>
     public static async Task<PrintableDocument> BuildAsync(ReceiptDocumentSource receipt, DocumentAssets assets, DocumentText text, CancellationToken cancellationToken) =>
-        Build(receipt, await assets.LetterheadAsync(receipt.FacilityId, PrintTemplateCatalog.Receipt, cancellationToken), text);
+        Build(receipt, await assets.LetterheadAsync(receipt.FacilityId, PrintTemplateCatalog.PaymentReceipt, cancellationToken), text);
 
     public static PrintableDocument Build(ReceiptDocumentSource receipt, DocumentLetterhead letterhead, DocumentText? text = null)
     {
@@ -85,7 +86,9 @@ internal static class ReceiptDocument
                   </div>
                   <div class="keep">
                     <div class="received"><span>{text["doc.receipt.amount_received"]}</span><span class="amount">{DocumentFormat.Money(receipt.Amount)}</span></div>
-                    <div class="words">{text.Format("doc.receipt.amount_words", ("words", AmountInWords.Rupees(receipt.Amount)))}</div>
+                    {(letterhead.Template.Shows(PrintTemplateCatalog.SectionAmountInWords)
+                        ? Html.Of($"<div class=\"words\">{text.Format("doc.receipt.amount_words", ("words", AmountInWords.Rupees(receipt.Amount)))}</div>")
+                        : Html.Empty)}
                   </div>
                   <h3>{text["doc.receipt.paid_by"]}</h3>
                   <table class="lines">

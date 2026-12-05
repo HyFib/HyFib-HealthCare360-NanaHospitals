@@ -18,7 +18,7 @@ export function billPdfPath(billId: string): string {
   return `/api/v1/portal/bills/${id(billId)}/pdf`;
 }
 
-/** The hospital's PDF of a receipt (PP-02): its receipts template, in the language chosen in the portal. */
+/** The hospital's PDF of a receipt (PP-02): the facility's payment receipt template, in the language chosen in the portal. */
 export function receiptPdfPath(receiptId: string): string {
   return `/api/v1/portal/receipts/${id(receiptId)}/pdf`;
 }

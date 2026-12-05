@@ -9,6 +9,7 @@ using HyFib.HealthCare360.Modules.Billing.Features.Shifts;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Appointments;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -84,6 +85,43 @@ public sealed class PortalReceiptTests(HospitalServer server)
         // What the hospital keeps to itself never reaches the patient: the counter's notes on the receipt, the order id.
         var raw = await portal.Http.GetStringAsync($"/api/v1/portal/receipts/{advance.ReceiptId}", Ct);
         raw.ShouldNotContain("Online prepayment for appointment", Case.Sensitive, "the receipt's internal note");
+    }
+
+    [Fact]
+    public async Task TPL_06_the_portal_receipt_prints_with_the_template_of_a_payment_receipt()
+    {
+        var desk = await server.SignInAsync(Users.FrontOffice);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var doctor = await DoctorIdAsync(server);
+        var (patient, phone) = await RegisterAsync(desk, "Tamarai");
+        var slot = (await FreeSlotsAsync(desk, doctor, daysAhead: 27, count: 1))[0];
+        var booking = await BookAsync(desk, patient.Id, doctor, slot.StartsAt);
+        var paymentId = await PayOnlineAsync(booking.Id, Fee);
+        var advance = await EventuallyAsync(() => AdvanceAsync(paymentId), "The online payment was not receipted as the patient's advance.");
+        var portal = await server.SignInToPortalAsync(phone);
+        var path = $"/api/v1/portal/receipts/{advance.ReceiptId}/pdf";
+        (await PdfPageAsync(portal, path)).ShouldContain("Received (in words)", Case.Sensitive, "the amount in words prints unless the template hides it");
+
+        // The facility's default payment receipt (receipt.payment, a type of the receipts kind): its footer line, and no
+        // amount in words, as it says. A portal download prints with the default (print-templates.md).
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var created = await admin.PostAsync<DocumentTemplateDetail>($"/api/v1/admin/document-templates/{PrintTemplateCatalog.PaymentReceipt}/variants",
+            new CreateDocumentTemplateRequest("Portal receipts " + tag, ForThisFacility: true,
+                PrintTemplate.Default with { FooterText = $"Kept by the hospital {tag}", HiddenSections = [PrintTemplateCatalog.SectionAmountInWords] },
+                MakeDefault: true));
+        try
+        {
+            var page = await PdfPageAsync(portal, path);
+            page.ShouldContain($"Kept by the hospital {tag}");
+            page.ShouldNotContain("Received (in words)", Case.Sensitive);
+            page.ShouldContain("₹500.00", customMessage: "the amount in figures always prints");
+            page.ShouldContain(advance.ReceiptNumber);
+        }
+        finally
+        {
+            await admin.PostAsync<DocumentTemplateDetail>($"/api/v1/admin/document-templates/variants/{created.Variant.Id}/deactivate",
+                new ChangeDocumentTemplateRequest(created.Variant.Version));
+        }
     }
 
     [Fact]
