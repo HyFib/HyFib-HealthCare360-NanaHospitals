@@ -438,3 +438,70 @@ done. Each is now finished:
 - The admission sent by the client is not yet checked on coding, medical-record, and birth and death register entries;
   FHIR reads and delta checks do not yet read across a merge.
 - What waits on outside parties is unchanged (*Waiting on outside parties*, above).
+
+## Revision 2.3 (5 December 2026)
+
+The requirements SRS revision 2.3 added, one section per enhancement.
+
+### 2.3.A Document templates on every generated document
+
+<!-- stream A: TPL- rows go in this section only -->
+
+| ID | Priority | Verdict | Built in | Proved by | Gap | Who must act |
+|---|---|---|---|---|---|---|
+
+(Rows for TPL- requirements are added with the work.)
+
+### 2.3.B WhatsApp through the hospital's linked WhatsApp Business app, with no API
+
+<!-- stream B: WAW- rows go in this section only -->
+
+| ID | Priority | Verdict | Built in | Proved by | Gap | Who must act |
+|---|---|---|---|---|---|---|
+
+(Rows for WAW- requirements are added with the work.)
+
+### 2.3.C Backups through the hospital's OneDrive folder and the lab machine
+
+<!-- stream C: BKS- rows go in this section only -->
+
+| ID | Priority | Verdict | Built in | Proved by | Gap | Who must act |
+|---|---|---|---|---|---|---|
+
+(Rows for BKS- requirements are added with the work.)
+
+### 2.3.D The outpatient journey's steps are mandatory
+
+<!-- stream D: OPW- rows go in this section only -->
+
+| ID | Priority | Verdict | Built in | Proved by | Gap | Who must act |
+|---|---|---|---|---|---|---|
+
+(Rows for OPW- requirements are added with the work.)
+
+### 2.3.E A roster for every staff member and doctor
+
+<!-- stream E: ROS- rows go in this section only -->
+
+| ID | Priority | Verdict | Built in | Proved by | Gap | Who must act |
+|---|---|---|---|---|---|---|
+
+(Rows for ROS- requirements are added with the work.)
+
+### 2.3.F Pharmacy, front-office and MIS reports for the pharmacist, front office and administrator
+
+<!-- stream F: RPT- rows go in this section only -->
+
+| ID | Priority | Verdict | Built in | Proved by | Gap | Who must act |
+|---|---|---|---|---|---|---|
+
+(Rows for RPT- requirements are added with the work.)
+
+### 2.3.G Task assignment and tracking across the journey
+
+<!-- stream G: TSK- rows go in this section only -->
+
+| ID | Priority | Verdict | Built in | Proved by | Gap | Who must act |
+|---|---|---|---|---|---|---|
+
+(Rows for TSK- requirements are added with the work.)

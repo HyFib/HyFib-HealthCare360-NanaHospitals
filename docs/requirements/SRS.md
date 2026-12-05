@@ -4,11 +4,58 @@
 |---|---|
 | Product | HyFib HealthCare360 (HC360) — Hospital Information & Management System |
 | Customer | Nana Hospitals |
-| Document revision | **2.2 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
+| Document revision | **2.3 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
 | Status | Baseline for implementation |
 | Owner | HyFib Product Engineering |
 
 ---
+
+## Revision 2.3 (5 December 2026) — templates, WhatsApp Web, OneDrive backup, mandatory OP steps, roster, reports, tasks
+
+Nana Hospitals asked HyFib on 5 December 2026 for seven enhancements. Each has its own requirements below, with IDs
+of their own, traced in TRACEABILITY.md under *Revision 2.3*.
+
+### 2.3.A Document templates on every generated document
+
+<!-- stream A: TPL- requirements go in this subsection only -->
+
+(Requirements TPL-01 onwards are added with the work.)
+
+### 2.3.B WhatsApp through the hospital's linked WhatsApp Business app, with no API
+
+<!-- stream B: WAW- requirements go in this subsection only -->
+
+(Requirements WAW-01 onwards are added with the work.)
+
+### 2.3.C Backups through the hospital's OneDrive folder and the lab machine
+
+<!-- stream C: BKS- requirements go in this subsection only -->
+
+(Requirements BKS-01 onwards are added with the work.)
+
+### 2.3.D The outpatient journey's steps are mandatory
+
+<!-- stream D: OPW- requirements go in this subsection only -->
+
+(Requirements OPW-01 onwards are added with the work.)
+
+### 2.3.E A roster for every staff member and doctor
+
+<!-- stream E: ROS- requirements go in this subsection only -->
+
+(Requirements ROS-01 onwards are added with the work.)
+
+### 2.3.F Pharmacy, front-office and MIS reports for the pharmacist, front office and administrator
+
+<!-- stream F: RPT- requirements go in this subsection only -->
+
+(Requirements RPT-01 onwards are added with the work.)
+
+### 2.3.G Task assignment and tracking across the journey
+
+<!-- stream G: TSK- requirements go in this subsection only -->
+
+(Requirements TSK-01 onwards are added with the work.)
 
 ## Revision 2.2 (25 November 2026) — no disk encryption
 
