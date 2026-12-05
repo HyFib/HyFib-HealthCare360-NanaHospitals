@@ -102,6 +102,33 @@ internal sealed class ReportCatalog
         new DeadStockReport(),
         new PurchaseVsConsumptionReport(),
 
+        // Pharmacy: purchase
+        new PurchaseRegisterReport(),
+        new PurchaseReturnRegisterReport(),
+        new ConsolidatedPurchaseListReport(),
+        new SupplierPaymentReport(),
+        new SupplierLedgerReport(),
+        new GoodsReceiptRegisterReport(),
+        new DetailedPurchaseReport(),
+
+        // Pharmacy: sales
+        new SalesRegisterReport(),
+        new SalesReturnRegisterReport(),
+        new SalesCollectionReport(),
+        new SalesByProductReport(),
+        new ScheduleHRegisterReport(),
+        new SalesPatientWiseReport(),
+        new DetailedSalesReport(),
+
+        // Pharmacy: margin (the day-wise view is "Pharmacy sales and margin", in the stores section above)
+        new SalesMarginByProductReport(),
+        new PurchaseMarginByInvoiceReport(),
+
+        // Pharmacy: tax
+        new GstReport(),
+        new SalesTaxReport(),
+        new PurchaseTaxReport(),
+
         // OT, dialysis and blood bank
         new OtUtilisationReport(),
         new OtRegisterReport(),

@@ -25,6 +25,18 @@ internal static class Audience
 
     /// <summary>Clinical quality (patient-level reports additionally always require analytics.clinical.read).</summary>
     public static readonly string[] Clinical = [AnalyticsPermissions.ClinicalRead];
+
+    /// <summary>
+    /// The pharmacy's purchase, sales, margin and tax reports: the pharmacist, the front office and the hospital admin
+    /// (analytics.pharmacy.read), and accounts, which reads the same books (analytics.finance.read).
+    /// </summary>
+    public static readonly string[] Pharmacy = [AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.FinanceRead];
+
+    /// <summary>
+    /// A pharmacy report that names patients (the Schedule H register, sales by patient): the same people, who open it through
+    /// analytics.pharmacy.patients.read; accounts does not.
+    /// </summary>
+    public static readonly string[] PharmacyPatients = [AnalyticsPermissions.PharmacyPatientsRead];
 }
 
 /// <summary>Parameter factory: the same wording and defaults on every report.</summary>
@@ -50,6 +62,12 @@ internal static class P
     public static ReportParameter Store() => new(ReportKeys.Store, "Store", ReportParameterKind.Store);
 
     public static ReportParameter Theatre() => new(ReportKeys.Theatre, "Operation theatre", ReportParameterKind.Theatre);
+
+    public static ReportParameter Vendor() => new(ReportKeys.Vendor, "Supplier", ReportParameterKind.Vendor);
+
+    public static ReportParameter Item(string label = "Item") => new(ReportKeys.Item, label, ReportParameterKind.Item);
+
+    public static ReportParameter Manufacturer() => new(ReportKeys.Manufacturer, "Manufacturer", ReportParameterKind.Manufacturer);
 
     public static ReportParameter Number(string key, string label, int defaultValue, int min, int max, string? hint = null) =>
         new(key, label, ReportParameterKind.Number, Required: true, DefaultValue: defaultValue.ToString(CultureInfo.InvariantCulture), Min: min, Max: max, Hint: hint);
@@ -266,6 +284,13 @@ internal static class Names
         var list = Distinct(ids);
         return ToMapAsync(ctx, ctx.Db.Set<Store>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter])
             .Where(s => list.Contains(s.Id)).Select(s => new IdName(s.Id, s.Name)), ct);
+    }
+
+    public static Task<Dictionary<Guid, string>> VendorsAsync(ReportContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)
+    {
+        var list = Distinct(ids);
+        return ToMapAsync(ctx, ctx.Db.Set<Vendor>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter])
+            .Where(v => list.Contains(v.Id)).Select(v => new IdName(v.Id, v.Name)), ct);
     }
 
     public static Task<Dictionary<Guid, string>> ItemsAsync(ReportContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)

@@ -14,10 +14,10 @@ internal sealed class PharmacySalesMarginReport : ReportDefinition
     public override ReportDescriptor Descriptor { get; } = new(
         "pharmacy-sales-margin",
         "Pharmacy sales and margin",
-        ReportCategory.Pharmacy,
+        ReportCategory.Margin,
         "Pharmacy counter and prescription sales with cost and gross margin, by day, medicine or pharmacy store.",
-        "Invoices in the period, excluding cancelled invoices; returns are deducted. Sales excl. GST = taxable value of the quantity kept. Cost = quantity kept × the batch's purchase rate (excl. GST). Gross margin = sales excl. GST − cost; margin % = margin ÷ sales excl. GST.",
-        Audience.Finance,
+        "Invoices in the period, excluding cancelled invoices; returns are deducted. Sales excl. GST = taxable value of the quantity kept. Cost = quantity kept × the unit cost fixed on the invoice line when it was sold (excl. GST; lines sold before it was kept use the batch's purchase rate). Gross margin = sales excl. GST − cost; margin % = margin ÷ sales excl. GST.",
+        Audience.Pharmacy,
         [
             P.Period(),
             P.Facility(),
@@ -55,7 +55,7 @@ internal sealed class PharmacySalesMarginReport : ReportDefinition
                 Quantity = si.Quantity - si.ReturnedQuantity,
                 Net = si.NetAmount - si.RefundedAmount,
                 Taxable = si.Quantity == 0 ? 0m : si.TaxableAmount * (si.Quantity - si.ReturnedQuantity) / si.Quantity,
-                Cost = (si.Quantity - si.ReturnedQuantity) * b.PurchaseRate,
+                Cost = (si.Quantity - si.ReturnedQuantity) * (si.UnitCost ?? b.PurchaseRate),
             };
 
         List<MarginRow> groups = groupBy switch

@@ -23,7 +23,7 @@ public sealed class ReportCatalogTests
     /// RPT-30 onwards): the catalogue lists none of them until it has one. Remove an entry when its first report is added.
     /// </summary>
     private static readonly ReportCategory[] CategoriesStillEmpty =
-        [ReportCategory.Purchase, ReportCategory.Sales, ReportCategory.Margin, ReportCategory.Tax, ReportCategory.Mis, ReportCategory.Indent, ReportCategory.Stock];
+        [ReportCategory.Mis, ReportCategory.Indent, ReportCategory.Stock];
 
     [Theory]
     [InlineData("op-census")]
@@ -128,7 +128,10 @@ public sealed class ReportCatalogTests
         mis.ShouldNotContain(r => r.Category == ReportCategory.Statutory, "tax, payroll cost and claims are money: finance only");
         mis.ShouldNotContain(r => r.ContainsPatientIdentifiers);
         mis.ShouldContain(r => r.Id == "hr-headcount");
-        finance.ShouldAllBe(r => r.Category == ReportCategory.Revenue || r.Category == ReportCategory.Pharmacy || r.Category == ReportCategory.Statutory);
+        ReportCategory[] financeCategories =
+            [ReportCategory.Revenue, ReportCategory.Pharmacy, ReportCategory.Statutory, ReportCategory.Purchase, ReportCategory.Sales, ReportCategory.Margin, ReportCategory.Tax];
+        finance.ShouldAllBe(r => financeCategories.Contains(r.Category));
+        finance.ShouldNotContain(r => r.ContainsPatientIdentifiers, "accounts reads the books, not the patients in them");
         finance.Count(r => r.Category == ReportCategory.Statutory).ShouldBe(6);
         finance.ShouldContain(r => r.Id == "pharmacy-sales-margin");
         clinical.ShouldContain(r => r.Id == "critical-values");
