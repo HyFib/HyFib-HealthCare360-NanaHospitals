@@ -22735,6 +22735,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("bank_details_fixed_at");
 
+                    b.Property<DateTimeOffset?>("BankFileExportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("bank_file_exported_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -30718,7 +30722,9 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasFilter("aadhaar_index IS NOT NULL AND is_deleted = false");
 
                     b.HasIndex("AbhaNumberIndex")
-                        .HasDatabaseName("ix_patients_abha_number_index");
+                        .IsUnique()
+                        .HasDatabaseName("ux_patients_abha_number_index")
+                        .HasFilter("abha_number_index IS NOT NULL AND is_deleted = false");
 
                     b.HasIndex("AlternatePhone")
                         .HasDatabaseName("ix_patients_alternate_phone");
@@ -54329,6 +54335,27 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("outbox_messages", "platform");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Platform.Messaging.OutboxSend", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.HasKey("MessageId")
+                        .HasName("pk_outbox_sends");
+
+                    b.ToTable("outbox_sends", "platform");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Platform.Networking.AlertIncident", b =>
                 {
                     b.Property<Guid>("Id")
@@ -54590,6 +54617,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("recipient");
 
+                    b.Property<DateTimeOffset?>("SendingAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sending_at");
+
                     b.Property<DateTimeOffset?>("SentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("sent_at");
@@ -54768,6 +54799,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("severity");
 
+                    b.Property<Guid?>("SourceMessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_message_id");
+
+                    b.Property<int?>("SourceSequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_sequence");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -54783,6 +54822,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
                     b.HasIndex("UserId", "ReadAt", "CreatedAt")
                         .HasDatabaseName("ix_user_notifications_user_id_read_at_created_at");
+
+                    b.HasIndex("UserId", "SourceMessageId", "SourceSequence")
+                        .IsUnique()
+                        .HasDatabaseName("ux_user_notifications_source_message")
+                        .HasFilter("source_message_id IS NOT NULL");
 
                     b.ToTable("user_notifications", "platform");
                 });
