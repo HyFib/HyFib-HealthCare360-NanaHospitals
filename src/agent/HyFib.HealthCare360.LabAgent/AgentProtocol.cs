@@ -75,3 +75,9 @@ internal sealed record BackupWitnessReport(
 
     public const int MaxVersionLength = 50;
 }
+
+/// <summary>
+/// The server's answer to a report, as its <c>BackupWitnessAnswer</c> writes it: the most days the vault may keep a backup,
+/// counted from when it was made, the days the server keeps its own (SRS BKS-07); null from a server that does not say.
+/// </summary>
+internal sealed record BackupWitnessAnswer(int? KeepDays);

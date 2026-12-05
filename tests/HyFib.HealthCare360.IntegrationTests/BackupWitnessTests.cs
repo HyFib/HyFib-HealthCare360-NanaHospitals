@@ -1,17 +1,20 @@
 using System.Net;
 using System.Net.Http.Json;
+using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Jobs;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// The lab PC's backup witness reports to the server (SRS BKS-04): only an enrolled, unrevoked lab agent is heard, what
-/// it sends is checked and kept a month, and Administration › Backups shows each lab PC's newest report (SRS BKS-05). Over
-/// the run's shared server, whose second copy is a disk: HC360 knows no backup the reports name here.
+/// it sends is checked and kept a month, the server answers how long its vault may keep a backup (SRS BKS-07), and
+/// Administration › Backups shows each lab PC's newest report (SRS BKS-05). Over the run's shared server, whose second
+/// copy is a disk: HC360 knows no backup the reports name here.
 /// </summary>
 public sealed class BackupWitnessTests(HospitalServer server)
 {
@@ -49,7 +52,7 @@ public sealed class BackupWitnessTests(HospitalServer server)
             }
 
             (await ReportsAsync(agent, workstation, revoked)).ShouldBeEmpty("nothing refused is kept");
-            (await ReportAsync(server, agent, secret, report)).ShouldBe(HttpStatusCode.NoContent, "the enrolled lab agent");
+            (await ReportAsync(server, agent, secret, report)).ShouldBe(HttpStatusCode.OK, "the enrolled lab agent");
             (await ReportsAsync(agent)).ShouldHaveSingleItem().DeviceId.ShouldBe(agent);
         }
         finally
@@ -83,7 +86,10 @@ public sealed class BackupWitnessTests(HospitalServer server)
                 AgentVersion = "1.4.0",
             };
 
-            (await ReportAsync(server, agent, secret, report)).ShouldBe(HttpStatusCode.NoContent);
+            var (status, answer) = await SendAsync(server, agent, secret, report);
+            status.ShouldBe(HttpStatusCode.OK);
+            answer.ShouldNotBeNull().KeepDays.ShouldBe(server.Services.GetRequiredService<IOptions<PlatformOptions>>().Value.Backup.RetentionDays,
+                "the vault keeps no backup longer than the server keeps its own");
 
             var kept = await ReportsAsync(agent);
             kept.Select(r => r.NewestBackupId).ShouldBe(["hc360-20261203-013000-scheduled", report.NewestBackupId], "a month is kept; the report before it is removed");
@@ -153,7 +159,12 @@ public sealed class BackupWitnessTests(HospitalServer server)
     }
 
     /// <summary>Sends <paramref name="report"/> as the lab agent's witness does, with the device's id and secret when given.</summary>
-    internal static async Task<HttpStatusCode> ReportAsync(HospitalServer hospital, Guid? deviceId, string? secret, BackupWitnessReportRequest report)
+    internal static async Task<HttpStatusCode> ReportAsync(HospitalServer hospital, Guid? deviceId, string? secret, BackupWitnessReportRequest report) =>
+        (await SendAsync(hospital, deviceId, secret, report)).Status;
+
+    /// <summary>Sends <paramref name="report"/> as <see cref="ReportAsync"/> does: the status, and the server's answer when it took the report.</summary>
+    private static async Task<(HttpStatusCode Status, BackupWitnessAnswer? Answer)> SendAsync(HospitalServer hospital, Guid? deviceId, string? secret,
+        BackupWitnessReportRequest report)
     {
         using var http = hospital.Anonymous(ownAddress: true).Http;
         if (deviceId is { } id)
@@ -163,7 +174,7 @@ public sealed class BackupWitnessTests(HospitalServer server)
         }
 
         using var response = await http.PostAsJsonAsync(BackupWitnessProtocol.ReportPath, report, ApiClient.Json, Ct);
-        return response.StatusCode;
+        return (response.StatusCode, response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<BackupWitnessAnswer>(ApiClient.Json, Ct) : null);
     }
 
     private async Task<List<BackupWitnessReport>> ReportsAsync(params Guid[] devices)

@@ -74,7 +74,7 @@ public static class BackupRetention
 
         // A synced folder keeps the backups its own retention keeps, and OneDrive keeps each file deleted from it in its
         // recycle bins for CloudRecycleDays more (SRS BKS-07). The lab PC's vault keeps none longer than the server's own
-        // retention, which the server tells it with each report (BackupWitness).
+        // retention, which the server tells it in answer to each report (BackupWitnessAnswer).
         if (options.Backup.SecondaryKind == BackupSecondaryKind.SyncedFolder && options.Backup.SecondaryDirectory is { Length: > 0 })
         {
             days = Math.Max(days, options.Backup.SyncedFolder.Retention.LongestDays + Math.Max(options.Backup.SyncedFolder.CloudRecycleDays, 0));

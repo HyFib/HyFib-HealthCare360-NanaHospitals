@@ -57,10 +57,11 @@ internal sealed class ServerApi(Uri baseUri, ServerTrust trust) : IDisposable
     }
 
     /// <summary>
-    /// Sends the backup witness's report (SRS BKS-04) with the device's credential; false when the server no longer knows
-    /// the agent. Throws HttpRequestException when the server cannot be reached or refuses the report.
+    /// Sends the backup witness's report (SRS BKS-04) with the device's credential: the server's answer, how long the vault
+    /// may keep a backup (SRS BKS-07); null when the server no longer knows the agent. Throws HttpRequestException when the
+    /// server cannot be reached or refuses the report.
     /// </summary>
-    public async Task<bool> ReportBackupWitnessAsync(Guid deviceId, string secret, BackupWitnessReport report, CancellationToken cancellationToken)
+    public async Task<BackupWitnessAnswer?> ReportBackupWitnessAsync(Guid deviceId, string secret, BackupWitnessReport report, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AgentProtocol.BackupWitnessPath) { Content = JsonContent.Create(report, options: Json) };
         request.Headers.Add(AgentProtocol.DeviceIdHeader, deviceId.ToString());
@@ -68,7 +69,7 @@ internal sealed class ServerApi(Uri baseUri, ServerTrust trust) : IDisposable
         using var response = await _http.SendAsync(request, cancellationToken);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
-            return false;
+            return null;
         }
 
         if (!response.IsSuccessStatusCode)
@@ -76,7 +77,10 @@ internal sealed class ServerApi(Uri baseUri, ServerTrust trust) : IDisposable
             throw new HttpRequestException(await ProblemAsync(response, cancellationToken), null, response.StatusCode);
         }
 
-        return true;
+        // A server that answers nothing gives no keeping time: the vault then keeps the newest backups its quota holds.
+        return response.StatusCode == HttpStatusCode.NoContent
+            ? new BackupWitnessAnswer(null)
+            : await response.Content.ReadFromJsonAsync<BackupWitnessAnswer>(Json, cancellationToken) ?? new BackupWitnessAnswer(null);
     }
 
     /// <summary>

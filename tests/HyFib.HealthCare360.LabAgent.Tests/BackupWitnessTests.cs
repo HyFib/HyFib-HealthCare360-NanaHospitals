@@ -7,10 +7,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace HyFib.HealthCare360.LabAgent.Tests;
 
 /// <summary>
-/// The lab PC's backup witness (SRS BKS-04) against folders of the test's own: a synced folder laid out as the server
-/// writes it, with the server's own manifests, lists and latest.json (<see cref="BackupSetManifests"/>), and the vault.
-/// Whether a file is online-only is the test's to say (<see cref="FakeFiles"/>), as Windows' attribute of a OneDrive
-/// placeholder is not on this machine; every file the witness opens is counted.
+/// The lab PC's backup witness (SRS BKS-04; how long its vault keeps a backup, BKS-07) against folders of the test's own:
+/// a synced folder laid out as the server writes it, with the server's own manifests, lists and latest.json
+/// (<see cref="BackupSetManifests"/>), and the vault. Whether a file is online-only is the test's to say
+/// (<see cref="FakeFiles"/>), as Windows' attribute of a OneDrive placeholder is not on this machine; every file the
+/// witness opens is counted.
 /// </summary>
 public sealed class BackupWitnessTests : IDisposable
 {
@@ -232,6 +233,42 @@ public sealed class BackupWitnessTests : IDisposable
     }
 
     [Fact]
+    public async Task The_vault_keeps_no_backup_made_longer_ago_than_the_server_keeps_its_own_but_the_newest_it_holds()
+    {
+        var root = Settings.VaultDirectory!;
+        var now = _time.GetUtcNow();
+        VaultSet Set(int daysAgo, string name) =>
+            new(1, $"hc360-{now.AddDays(-daysAgo):yyyyMMdd}-013000-scheduled", now.AddDays(-daysAgo), new string('c', 64), true, now, [new VaultEntry($"db/{name}.hc360bak", 100, Sha(name))]);
+
+        var sets = new[] { Set(400, "a"), Set(200, "b"), Set(10, "c") };
+        BackupVault.Plan(sets, 1_000_000, now.AddDays(-342)).Select(s => s.BackupId).ShouldBe([sets[2].BackupId, sets[1].BackupId], "the one made 400 days ago is past 342");
+        BackupVault.Plan(sets, 1_000_000, now).ShouldHaveSingleItem().ShouldBe(sets[2], "the newest is kept whatever its age");
+        BackupVault.Plan(sets, 1_000_000).Count.ShouldBe(3, "the quota alone while the server has not said");
+
+        // The server's answer to a report is recorded in the vault, and the next pass keeps to it.
+        foreach (var set in sets)
+        {
+            Hold(root, set);
+        }
+
+        using var worker = new BackupWitnessWorker(new AgentPaths(Path.Combine(_folder, "agent.json")), _files, _time, NullLoggerFactory.Instance);
+        worker.Keep(new BackupWitnessAnswer(null), Settings);
+        BackupVault.Open(root).KeepDays().ShouldBeNull("a server that does not say");
+        worker.Keep(new BackupWitnessAnswer(0), Settings);
+        BackupVault.Open(root).KeepDays().ShouldBeNull("nor one that says nothing a vault can keep to");
+        worker.Keep(new BackupWitnessAnswer(342), Settings);
+        BackupVault.Open(root).KeepDays().ShouldBe(342);
+
+        (await RunAsync()).VaultSets.ShouldBe(2);
+        var vault = BackupVault.Open(root);
+        vault.ReadSets().Select(s => s.BackupId).ShouldBe([sets[2].BackupId, sets[1].BackupId]);
+        vault.Has(Sha("a"), 100).ShouldBeFalse("its files go with it");
+
+        File.WriteAllText(Path.Combine(root, BackupVault.KeepFileName), "not json");
+        vault.KeepDays().ShouldBeNull("a file that does not read is no limit");
+    }
+
+    [Fact]
     public async Task A_backup_written_out_of_the_vault_is_as_the_synced_folder_had_it_and_a_damaged_one_is_refused()
     {
         var backup = Synced.Backup(Monday, Synced.Documents(2));
@@ -333,6 +370,11 @@ public sealed class BackupWitnessTests : IDisposable
             .ShouldBe((BackupSetManifests.Format, BackupSetManifests.FolderName, BackupSetManifests.Extension, BackupSetManifests.LatestFileName));
         (BackupVault.ErasureLedgerFileName, BackupVault.HighWaterMarkFileName)
             .ShouldBe((ErasureLedgerFiles.FileName, HyFib.HealthCare360.Platform.Numbering.NumberSeriesHighWaterMark.FileName));
+
+        // The server's answer reads as the agent's, and gives no more days than the vault takes.
+        JsonSerializer.Deserialize<BackupWitnessAnswer>(JsonSerializer.Serialize(new HyFib.HealthCare360.Platform.Jobs.BackupWitnessAnswer(342), Web), Web)
+            .ShouldBe(new BackupWitnessAnswer(342));
+        BackupVault.MaxKeepDays.ShouldBeGreaterThanOrEqualTo(HyFib.HealthCare360.Platform.Hosting.BackupRetentionOptions.MaxLongestDays);
     }
 
     private Task<WitnessPass> RunAsync(BackupWitnessSettings? settings = null) =>

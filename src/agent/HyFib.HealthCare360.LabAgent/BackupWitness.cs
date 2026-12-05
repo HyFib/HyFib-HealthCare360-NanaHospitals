@@ -351,7 +351,9 @@ internal sealed record WitnessPass(
 /// With <see cref="BackupWitnessSettings.DatabaseOnly"/> only the backup's own files under <c>db/</c> are needed;</item>
 /// <item>copies that backup into the vault outside OneDrive (<see cref="BackupVault"/>), each file it lacks checked again
 /// as it is copied, the oldest backups going first when the quota needs room, never the newest the vault holds;</item>
-/// <item>keeps the newest backups in the vault within its quota, and reports the newest it holds whole.</item>
+/// <item>keeps the newest backups in the vault within its quota, none made longer ago than the server keeps its own, as
+/// its answer to the last report said (<see cref="BackupVault.KeepDays"/>, SRS BKS-07), the newest aside; and reports the
+/// newest it holds whole.</item>
 /// </list>
 /// Sync is not backup: OneDrive brings a deletion, a file cut short or one ransomware encrypted on the server to this PC as
 /// faithfully as a backup. The witness tells them from a whole backup, and the vault keeps what it found whole.
@@ -418,7 +420,7 @@ internal sealed class BackupWitness(IWitnessFiles files, TimeProvider time, ILog
             await StoreAsync(root, vault, whole, settings, problems, ct);
         }
 
-        var kept = vault.Retain(settings.QuotaBytes);
+        var kept = vault.Retain(settings.QuotaBytes, NotBefore(vault));
         if (kept.Count == 1 && kept[0].Bytes > settings.QuotaBytes)
         {
             problems.Add($"The vault holds only backup {kept[0].BackupId}, larger than its quota ({Gb(settings.QuotaBytes)}): raise the quota (-BackupVaultQuotaGb).");
@@ -646,6 +648,9 @@ internal sealed class BackupWitness(IWitnessFiles files, TimeProvider time, ILog
         return parts.Count == 0 ? null : $"Backup {backupId} is not whole on this PC: {string.Join("; ", parts)}.";
     }
 
+    /// <summary>The oldest a backup in the vault may have been made, by the days the server last said (<see cref="BackupVault.KeepDays"/>); null when it has not said.</summary>
+    private DateTimeOffset? NotBefore(BackupVault vault) => vault.KeepDays() is { } days ? time.GetUtcNow().AddDays(-days) : null;
+
     /// <summary>
     /// Copies <paramref name="whole"/> into the vault: room within the quota first, the oldest backups the vault holds going
     /// while it lacks it (never the newest it holds), then each file it lacks, checked again as it is copied, then its set.
@@ -661,7 +666,7 @@ internal sealed class BackupWitness(IWitnessFiles files, TimeProvider time, ILog
             return;
         }
 
-        vault.MakeRoom(set, settings.QuotaBytes);
+        vault.MakeRoom(set, settings.QuotaBytes, NotBefore(vault));
         var lacking = set.Files.DistinctBy(f => f.Sha256).Where(f => !vault.Has(f.Sha256, f.Size)).ToList();
         var need = lacking.Sum(f => f.Size);
         var free = files.FreeBytes(vault.Root);

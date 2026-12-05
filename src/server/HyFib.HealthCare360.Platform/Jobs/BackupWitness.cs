@@ -129,6 +129,13 @@ public sealed class BackupWitnessReportRequestValidator : AbstractValidator<Back
     private static bool BeABackupId(string? id) => id is null || (id.Length <= 100 && BackupFile.From(id + BackupService.FileExtension) is not null);
 }
 
+/// <summary>
+/// The server's answer to a report: the most days the lab PC's vault may keep a backup, counted from when it was made, the
+/// days the server keeps its own (<see cref="BackupOptions.RetentionDays"/>). The vault then keeps no backup longer than
+/// the privacy notice counts (<see cref="BackupRetention.DaysAsync"/>, SRS BKS-07), the newest it holds aside.
+/// </summary>
+public sealed record BackupWitnessAnswer(int KeepDays);
+
 /// <summary>A lab PC's witness as Administration › Backups shows it: its newest report.</summary>
 /// <param name="ManifestMatches">Whether the manifest it checked is the one HC360 wrote for that backup; null when HC360 no longer knows the backup.</param>
 public sealed record BackupWitnessDto(
@@ -161,6 +168,7 @@ public sealed record SyncedCloudDto(bool Configured, string? Path, string? Backu
 /// its staging folder and retention, the newest manifest, the cloud check, each lab PC's witness and what System health
 /// says of them. <see cref="Folder"/> is null when the second copy is no synced folder.
 /// </summary>
+/// <param name="RetentionDaily">The backups it keeps, as counts in use (<see cref="BackupRetentionOptions.DailyKept"/>: at least the newest day's).</param>
 public sealed record SyncedBackupStatusDto(
     string? Folder,
     string? StagingFolder,
@@ -193,7 +201,8 @@ public static class BackupWitnessProtocol
 /// <list type="bullet">
 /// <item><c>POST /api/v1/devices/backup-witness</c>: an enrolled, unrevoked lab agent reports what its copy of the synced
 /// folder holds, presenting its device id (<c>X-Device-Id</c>) and secret (<c>X-Device-Key</c>), as it does for its
-/// heartbeat; anyone else gets 401 and nothing more.</item>
+/// heartbeat, and is told how long its vault may keep a backup (<see cref="BackupWitnessAnswer"/>); anyone else gets 401
+/// and nothing more.</item>
 /// <item><c>GET /api/v1/admin/backups/synced</c>: the synced folder's state for Administration › Backups.</item>
 /// </list>
 /// </summary>
@@ -239,8 +248,8 @@ internal static class BackupWitnessEndpoints
         return device is not null && matches && !device.IsRevoked && device.Kind == DeviceKind.LabAgent ? device : null;
     }
 
-    private static async Task<IResult> ReportAsync(BackupWitnessReportRequest request, HttpContext http, HospitalDbContext db, TimeProvider time,
-        ILoggerFactory loggers, CancellationToken ct)
+    private static async Task<IResult> ReportAsync(BackupWitnessReportRequest request, HttpContext http, HospitalDbContext db, IOptions<PlatformOptions> options,
+        TimeProvider time, ILoggerFactory loggers, CancellationToken ct)
     {
         if (await AuthenticateAsync(http, db, ct) is not { } device)
         {
@@ -275,7 +284,7 @@ internal static class BackupWitnessEndpoints
         await db.SaveChangesAsync(ct);
         var before = now - KeepFor;
         await db.Set<BackupWitnessReport>().Where(r => r.ReceivedAt < before).ExecuteDeleteAsync(ct);
-        return TypedResults.NoContent();
+        return TypedResults.Ok(new BackupWitnessAnswer(Math.Max(options.Value.Backup.RetentionDays, 1)));
     }
 
     /// <summary>The newest report of each lab PC within <see cref="KeepFor"/>, each with whether the manifest it checked is the one HC360 wrote.</summary>
@@ -311,7 +320,7 @@ internal static class BackupWitnessEndpoints
             evidence.Newest?.CloudConfirmedAt, evidence.Newest?.CloudCheckedAt, evidence.Newest?.CloudProblem);
         if (target is not { IsSynced: true })
         {
-            return new SyncedBackupStatusDto(null, null, retention.Daily, retention.Weekly, retention.Monthly, null, cloud, evidence.Witnesses, []);
+            return new SyncedBackupStatusDto(null, null, retention.DailyKept, retention.WeeklyKept, retention.MonthlyKept, null, cloud, evidence.Witnesses, []);
         }
 
         // The manifest as the server that writes it has it; another server of the hospital (SCAL-01) shows none.
@@ -323,7 +332,7 @@ internal static class BackupWitnessEndpoints
         }
 
         var zone = PlatformServiceCollectionExtensions.ResolveTimeZone(options.TimeZone);
-        return new SyncedBackupStatusDto(target.Root, target.StagingDirectory, retention.Daily, retention.Weekly, retention.Monthly, latest, cloud, evidence.Witnesses,
+        return new SyncedBackupStatusDto(target.Root, target.StagingDirectory, retention.DailyKept, retention.WeeklyKept, retention.MonthlyKept, latest, cloud, evidence.Witnesses,
             SystemHealthSyncedBackups.Warnings(options, evidence, now, zone));
     }
 }

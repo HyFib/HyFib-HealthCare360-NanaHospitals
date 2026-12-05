@@ -8,7 +8,8 @@ namespace HyFib.HealthCare360.LabAgent;
 /// <summary>
 /// Runs the backup witness (<see cref="BackupWitness"/>, SRS BKS-04) in the service: once it is set up
 /// (<see cref="WitnessCommand"/>), a pass every <see cref="BackupWitnessSettings.EveryMinutes"/>, whose report goes to the
-/// server with the device's credential, again every five minutes while the server cannot be reached. Not set up, it looks
+/// server with the device's credential, again every five minutes while the server cannot be reached; the server answers how
+/// long the vault may keep a backup, which the next pass keeps to (SRS BKS-07). Not set up, it looks
 /// for its settings every quarter hour and does nothing else. It never touches the analysers' relays.
 /// </summary>
 internal sealed class BackupWitnessWorker(AgentPaths paths, IWitnessFiles files, TimeProvider time, ILoggerFactory loggers) : BackgroundService
@@ -47,7 +48,7 @@ internal sealed class BackupWitnessWorker(AgentPaths paths, IWitnessFiles files,
 
                 var next = time.GetUtcNow() + TimeSpan.FromMinutes(Math.Clamp(settings.EveryMinutes, 15, 1440));
                 var report = (await PassAsync(witness, settings, stoppingToken)).ToReport(ServerApi.AppVersion);
-                while (!await SendAsync(report, stoppingToken) && time.GetUtcNow() + ResendEvery < next)
+                while (!await SendAsync(report, settings, stoppingToken) && time.GetUtcNow() + ResendEvery < next)
                 {
                     await Task.Delay(ResendEvery, time, stoppingToken);
                 }
@@ -81,8 +82,11 @@ internal sealed class BackupWitnessWorker(AgentPaths paths, IWitnessFiles files,
         }
     }
 
-    /// <summary>Sends the report; false when it could not be: the agent not enrolled, the server unreachable or refusing it.</summary>
-    private async Task<bool> SendAsync(BackupWitnessReport report, CancellationToken ct)
+    /// <summary>
+    /// Sends the report, and records in the vault how long the server says a backup may be kept there (SRS BKS-07); false
+    /// when it could not be sent: the agent not enrolled, the server unreachable or refusing it.
+    /// </summary>
+    private async Task<bool> SendAsync(BackupWitnessReport report, BackupWitnessSettings settings, CancellationToken ct)
     {
         var configuration = AgentConfiguration.Load(paths.ConfigurationFile);
         var secret = configuration.DeviceSecret;
@@ -96,18 +100,39 @@ internal sealed class BackupWitnessWorker(AgentPaths paths, IWitnessFiles files,
         {
             using var trust = new ServerTrust(configuration.CaCertificatePem!, configuration.PreviousCaCertificatePem, configuration.NextCaCertificatePem);
             using var api = new ServerApi(configuration.ServerUri!, trust);
-            if (await api.ReportBackupWitnessAsync(configuration.DeviceId!.Value, secret, report, ct))
+            if (await api.ReportBackupWitnessAsync(configuration.DeviceId!.Value, secret, report, ct) is not { } answer)
             {
-                return true;
+                _logger.LogWarning("The HC360 server no longer knows this lab agent: the backup witness's report was not taken. Enrol it again.");
+                return false;
             }
 
-            _logger.LogWarning("The HC360 server no longer knows this lab agent: the backup witness's report was not taken. Enrol it again.");
-            return false;
+            Keep(answer, settings);
+            return true;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or CryptographicException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             _logger.LogWarning("The backup witness's report could not be sent ({Reason}); it is sent again shortly", ex.Message);
             return false;
+        }
+    }
+
+    /// <summary>Records the days the server's answer gives, for the next pass to keep no older backup (internal for the tests).</summary>
+    internal void Keep(BackupWitnessAnswer answer, BackupWitnessSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        ArgumentNullException.ThrowIfNull(settings);
+        if (answer.KeepDays is not { } days || days is < 1 or > BackupVault.MaxKeepDays || settings.VaultDirectory is not { Length: > 0 } vault)
+        {
+            return;
+        }
+
+        try
+        {
+            BackupVault.SaveKeepDays(BackupWitnessSettings.Normal(vault), days);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("How long the vault may keep a backup could not be recorded in {Vault}: {Reason}", vault, ex.Message);
         }
     }
 }

@@ -94,9 +94,9 @@ public sealed class SyncedBackupEvidenceTests : IDisposable
         var (lab, labSecret) = await BackupWitnessTests.EnrolAsync(hospital, admin, DeviceKind.LabAgent);
         var (other, otherSecret) = await BackupWitnessTests.EnrolAsync(hospital, admin, DeviceKind.LabAgent);
         (await BackupWitnessTests.ReportAsync(hospital, lab, labSecret, BackupWitnessTests.Report(id, manifestSha256.ToUpperInvariant())))
-            .ShouldBe(HttpStatusCode.NoContent);
+            .ShouldBe(HttpStatusCode.OK);
         (await BackupWitnessTests.ReportAsync(hospital, other, otherSecret, BackupWitnessTests.Report(id, new string('b', 64))))
-            .ShouldBe(HttpStatusCode.NoContent);
+            .ShouldBe(HttpStatusCode.OK);
 
         var status = await (await hospital.SignInAsync(HospitalServer.Users.Admin)).GetAsync<SyncedBackupStatusDto>("/api/v1/admin/backups/synced");
         status.Folder.ShouldBe(Synced);

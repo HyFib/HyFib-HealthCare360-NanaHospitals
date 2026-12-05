@@ -30,9 +30,10 @@ internal sealed record VaultSet(int Format, string BackupId, DateTimeOffset Star
 /// names.</item>
 /// <item><c>sidecars\</c>: the newest erasure ledger's copy and number series' high-water mark the server keeps beside the
 /// backups, which a restore reads beside the backup file (<see cref="KeepSidecar"/>).</item>
+/// <item><c>keep.json</c>: how many days the server last said a backup may be kept (<see cref="SaveKeepDays"/>).</item>
 /// </list>
-/// The newest backups are kept within the quota, newest first, and the newest it holds is never removed
-/// (<see cref="Plan"/>). <see cref="RestoreAsync"/> writes one back out, laid out as the synced folder.
+/// The newest backups are kept within the quota, newest first, none older than the server keeps its own, and the newest it
+/// holds is never removed (<see cref="Plan"/>). <see cref="RestoreAsync"/> writes one back out, laid out as the synced folder.
 /// </summary>
 internal sealed class BackupVault
 {
@@ -41,6 +42,10 @@ internal sealed class BackupVault
     public const string IncomingFolder = "incoming";
     public const string SidecarsFolder = "sidecars";
     public const string CacheFileName = "hashes.json";
+    public const string KeepFileName = "keep.json";
+
+    /// <summary>The most days the server may give: it keeps its own backups at most 3,690 days (its retention's longest).</summary>
+    public const int MaxKeepDays = 3_700;
 
     /// <summary>The erasure ledger's copy beside the backups (the server's ErasureLedgerFiles), only ever added to.</summary>
     public const string ErasureLedgerFileName = "erasure-ledger.log";
@@ -167,10 +172,40 @@ internal sealed class BackupVault
     }
 
     /// <summary>
-    /// The newest of <paramref name="sets"/> that fit <paramref name="quota"/> together, each object counted once, newest
-    /// first: the newest always, then each older one while they all fit, stopping at the first that does not.
+    /// Records how many days the server says a backup may be kept, counted from when it was made: the days it keeps its own
+    /// (SRS BKS-07), so the vault keeps none longer than the privacy notice counts. Replaced whole, as each report's answer.
     /// </summary>
-    public static IReadOnlyList<VaultSet> Plan(IEnumerable<VaultSet> sets, long quota)
+    public static void SaveKeepDays(string root, int days)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(days, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(days, MaxKeepDays);
+        Directory.CreateDirectory(root);
+        var temporary = Path.Combine(root, KeepFileName + ".tmp");
+        File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(new KeepFile(days), WitnessFormat.Json));
+        File.Move(temporary, Path.Combine(root, KeepFileName), overwrite: true);
+    }
+
+    /// <summary>The days the server last said a backup may be kept (<see cref="SaveKeepDays"/>); null when it has not said, or the file does not read.</summary>
+    public int? KeepDays()
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<KeepFile>(File.ReadAllBytes(Path.Combine(Root, KeepFileName)), WitnessFormat.Json) is { Days: >= 1 and <= MaxKeepDays } keep
+                ? keep.Days
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The newest of <paramref name="sets"/> that fit <paramref name="quota"/> together, each object counted once, newest
+    /// first: the newest always, then each older one while they all fit and it was made at <paramref name="notBefore"/> or
+    /// later, stopping at the first that does not.
+    /// </summary>
+    public static IReadOnlyList<VaultSet> Plan(IEnumerable<VaultSet> sets, long quota, DateTimeOffset? notBefore = null)
     {
         var kept = new List<VaultSet>();
         var objects = new HashSet<string>(StringComparer.Ordinal);
@@ -179,7 +214,7 @@ internal sealed class BackupVault
         {
             var extra = set.Files.DistinctBy(f => f.Sha256).Where(f => !objects.Contains(f.Sha256)).ToList();
             var more = extra.Sum(f => f.Size);
-            if (kept.Count > 0 && bytes + more > quota)
+            if (kept.Count > 0 && (bytes + more > quota || set.StartedAt < notBefore))
             {
                 break;
             }
@@ -194,13 +229,14 @@ internal sealed class BackupVault
 
     /// <summary>
     /// Makes room for <paramref name="set"/> within <paramref name="quota"/> before it is copied in: the oldest sets go while
-    /// they and it do not fit, though never the newest the vault holds, which stays until the new one is whole in it.
+    /// they and it do not fit, and those made before <paramref name="notBefore"/>, though never the newest the vault holds,
+    /// which stays until the new one is whole in it.
     /// </summary>
-    public void MakeRoom(VaultSet set, long quota)
+    public void MakeRoom(VaultSet set, long quota, DateTimeOffset? notBefore = null)
     {
         ArgumentNullException.ThrowIfNull(set);
         var held = ReadSets().Where(s => s.BackupId != set.BackupId).ToList();
-        var keep = Plan([set, .. held], quota).Where(s => !ReferenceEquals(s, set)).ToList();
+        var keep = Plan([set, .. held], quota, notBefore).Where(s => !ReferenceEquals(s, set)).ToList();
         if (held.Count > 0 && keep.All(s => s.BackupId != held[0].BackupId))
         {
             keep.Add(held[0]);
@@ -209,10 +245,13 @@ internal sealed class BackupVault
         Prune(keep, set.Files.Select(f => f.Sha256));
     }
 
-    /// <summary>Keeps the newest sets within <paramref name="quota"/> (<see cref="Plan"/>) and removes the rest; the sets kept, newest first.</summary>
-    public IReadOnlyList<VaultSet> Retain(long quota)
+    /// <summary>
+    /// Keeps the newest sets within <paramref name="quota"/>, none made before <paramref name="notBefore"/> but the newest
+    /// (<see cref="Plan"/>), and removes the rest; the sets kept, newest first.
+    /// </summary>
+    public IReadOnlyList<VaultSet> Retain(long quota, DateTimeOffset? notBefore = null)
     {
-        var kept = Plan(ReadSets(), quota);
+        var kept = Plan(ReadSets(), quota, notBefore);
         Prune(kept);
         return kept;
     }
@@ -396,4 +435,7 @@ internal sealed class BackupVault
     }
 
     private static List<string> Lines(string text) => [.. text.Split('\n').SkipLast(1).Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0)];
+
+    /// <summary><see cref="KeepFileName"/>: the days the server last said a backup may be kept.</summary>
+    private sealed record KeepFile(int Days);
 }
