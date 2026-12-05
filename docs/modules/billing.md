@@ -1708,6 +1708,23 @@ For the modules whose B2B documents are e-invoices ([GST e-invoicing](#gst-e-inv
   cancelled. Billing asks it for every `BillDetail` and for a credit note when it is printed; the pharmacy for a B2B
   sale's detail (`PharmacySaleDetail.missingIrn`), which the invoice print reads.
 
+### The out-patient journey's consultation bill (`IOutpatientJourneySource`, SRS 2.3.D)
+* `BillingJourneySource` reports one step of an out-patient visit's journey to Patients: the **consultation bill**
+  (OPW-06), from the consultation charged at check-in (`ChargeService.ConsultationSource`, keyed on the visit) and the
+  bill holding it. The journey, its setting `patients.outpatientJourney.mandatory` and its gates are in
+  [patients.md](patients.md#the-out-patient-journeys-steps-are-mandatory-srs-23d-opw-).
+* Not applicable for a free follow-up (charged `CONS-FU` at nothing), a consultation charged at nothing, or a visit with
+  no consultation charged. Done when the charge was cancelled with its reason ("Consultation charge waived: …", the
+  charge-cancel rules and their approval above `billing.chargeCancel.approvalAbove` unchanged), or when the bill holding it
+  is Paid: by the patient, by an advance, by the payer's cover ("settled, the payer's share on credit"), or by a credit note
+  or write-off clearing the due (the bill's own audited waivers). Pending (`opd.consultation_bill_pending`) while the
+  charge is on no live bill (unbilled, or on a draft, cancelled or refunded bill) or the bill still has something due
+  ("Bill NHOP…: Rs.350.00 due: the billing desk collects it").
+* `ConsultationBillSettledHandler` (`BillPaid`, same transaction): a bill of a visit paid in full raises
+  `VisitBillSettled` (`bill: Consultation`, the bill's id, number and net amount; `OnPayerCredit` while the payer's share
+  is still to come, `Paid` otherwise) through each consultation charge on it (`Charge.SettleConsultationForVisit`). The
+  `Bill` entity is not changed.
+
 ## Events
 
 Raised:
@@ -1724,6 +1741,9 @@ Raised:
   again.
 * `BillPaymentReversed` (Billing-internal) — a bill paid in full owes again; under the "paid" trigger its doctors'
   fees are reversed, and accrue again when it is paid.
+* `VisitBillSettled` (Platform) — the bill holding an out-patient visit's consultation is paid in full (raised by
+  `ConsultationBillSettledHandler` on `BillPaid`): `visitId`, `patientId`, `facilityId`, `bill: Consultation`,
+  `documentId`, `documentNumber`, `amount`, `settlement` (`Paid` or `OnPayerCredit`), `byUserId`, `at` (SRS OPW-06).
 * `BillPaid` (Billing-internal) — the patient's share of a bill is settled in full, whatever settled it: a payment by
   any route, an IP or patient advance adjusted, the payer's cover of a bill born settled, or a credit note or write-off
   clearing the due. Raised on each move to Paid (after `BillFinalized` for a bill born settled), so a bill that owes
@@ -1749,6 +1769,7 @@ Handled (all inside the raising transaction; handlers stage changes and never sa
 | `AppointmentCancelled` | For a cancelled (not rescheduled) prepaid booking, queues the same message to refund it |
 | `BillFinalized`, `BillPaid`, `BillCancelled`, `BillPaymentReversed` | Doctor-fee accrual (idempotent per bill line; a line whose accrual was reversed accrues again) and reversal |
 | `BillFinalized` | A bill with GST to a payer with a GSTIN queues `billing.einvoice.generate` ([Automatic IRNs](#automatic-irns)) |
+| `BillPaid` | `ConsultationBillSettledHandler`: a bill of an out-patient visit holding its consultation raises `VisitBillSettled` (the visit's consultation bill settled, SRS OPW-06) |
 | `GoodsReceiptPosted` (Supply chain) | A goods receipt of an earlier day queues `billing.tally.late-purchase`: its day goes to Tally again if it went already ([The Tally day book](#the-tally-day-book)) |
 | `DayBookEntryBackdated` (Pharmacy) | A pharmacy sale entered from paper for an earlier day queues `billing.tally.late-entry`: its day goes to Tally again if it went already ([The Tally day book](#the-tally-day-book)) |
 

@@ -1065,6 +1065,14 @@ public static class BackupBlobs
             roots.AddRange(Directory.EnumerateDirectories(folder, "gen-*").Order(StringComparer.Ordinal).Reverse());
         }
 
+        // A synced folder keeps the archives in db\ and their documents in files\ beside it (BackupSecondary), as does a copy
+        // of one: the lab PC's, or a set the lab agent exported from its vault.
+        if (string.Equals(Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)), BackupSecondary.DbFolder, StringComparison.OrdinalIgnoreCase)
+            && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder)) is { } parent)
+        {
+            roots.Add(Path.Combine(parent, BackupSecondary.FilesFolder));
+        }
+
         foreach (var root in roots)
         {
             var directory = Path.Combine(root, BackupStore.BlobsFolder, blobId[..2], blobId[2..4]);

@@ -159,7 +159,7 @@ export function FormFPanel({ study }: { study: ImagingStudyDetail }) {
                 Complete Form F
               </Button>
             )}
-            {data && <DocumentButtons path={formFDocument(study.id)} printLabel="Print Form F" />}
+            {data && <DocumentButtons path={formFDocument(study.id)} documentType="form.f" printLabel="Print Form F" />}
           </div>
         </div>
       )}

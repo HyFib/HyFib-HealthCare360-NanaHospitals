@@ -7,7 +7,9 @@ import { api } from './api';
  * Documents the server makes from one template each (lab, radiology and cardiology reports, prescriptions, discharge
  * summaries, the full health check-up report, A4 bills). A document is named by its resource path: `<path>/document`
  * is the page to print and `<path>/pdf` the same page as a PDF, so the printed copy, the download and the copy sent to
- * the patient are always identical. Each module's api.ts gives the paths (for example `labReportDocument(id)`).
+ * the patient are always identical. Each module's api.ts gives the paths (for example `labReportDocument(id)`). Staff
+ * may choose the template variant and the copy to print (`DocumentChoice`); the server prints a financial document's
+ * first print as its original and every later one as a marked reprint.
  */
 
 /** The server makes PDFs on demand and queues them when it is busy. */
@@ -16,14 +18,42 @@ const PDF_TIMEOUT_MS = 120_000;
 /** What to suggest when a document's PDF cannot be made. */
 export const PRINT_INSTEAD = 'You can print it instead: the printed copy is the same document.';
 
+/**
+ * The template variant and copy a document is printed with (TPL-04). Either may be left out: the document's default
+ * template, and the copies that template makes.
+ */
+export interface DocumentChoice {
+  /** A template variant's id, from `GET /api/v1/print/templates/{type}`. */
+  template?: string;
+  /** A copy's key (`recipient`, `transporter`, `supplier`, or a copy's number), or `all` for every copy. */
+  copy?: string;
+}
+
+/** A document to print or download: its resource path, alone or with the template and copy chosen. */
+export type DocumentRequest = string | { path: string; choice?: DocumentChoice };
+
+/** `<path>/document` or `<path>/pdf`, with `?template=` and `copy=` when they are chosen. */
+export function documentUrl(request: DocumentRequest, kind: 'document' | 'pdf'): string {
+  const { path, choice } = typeof request === 'string' ? { path: request, choice: undefined } : request;
+  const query = new URLSearchParams();
+  if (choice?.template) {
+    query.set('template', choice.template);
+  }
+  if (choice?.copy) {
+    query.set('copy', choice.copy);
+  }
+  const search = query.toString();
+  return `${path}/${kind}${search ? `?${search}` : ''}`;
+}
+
 /** Fetches the document and prints it as it is (its own paper size and orientation). */
-export async function printServerDocument(path: string): Promise<void> {
-  await printPrintableDocument(await api.get<PrintableDocumentDto>(`${path}/document`));
+export async function printServerDocument(request: DocumentRequest): Promise<void> {
+  await printPrintableDocument(await api.get<PrintableDocumentDto>(documentUrl(request, 'document')));
 }
 
 /** Downloads the document's PDF under the name the server gave it. */
-export async function downloadServerPdf(path: string): Promise<void> {
-  const { blob, fileName } = await api.download(`${path}/pdf`, { timeoutMs: PDF_TIMEOUT_MS });
+export async function downloadServerPdf(request: DocumentRequest): Promise<void> {
+  const { blob, fileName } = await api.download(documentUrl(request, 'pdf'), { timeoutMs: PDF_TIMEOUT_MS });
   // A WiFi sign-in page or a proxy may answer with a web page instead; that must not be saved as a PDF.
   if (!blob.type.toLowerCase().includes('pdf')) {
     throw new Error('The answer was not a PDF.');

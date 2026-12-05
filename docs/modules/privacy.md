@@ -469,7 +469,15 @@ by the bucket's lifecycle the day after. The documents there are kept in weekly 
 (docs/design/incremental-backup.md, section 5.6), each locked until its last backup has expired, so an erased
 document's copy can stay a generation (7 days) longer there: 43 days. An append-only second copy
 (`Backup:SecondaryAppendOnly`) keeps each file for the share's own retention, set to at least 21 days
-(`Backup:Retention:Daily` + 7) and at most the 342 days above. The backup period counted is the longest of these
+(`Backup:Retention:Daily` + 7) and at most the 342 days above. A second copy in the hospital's OneDrive folder
+(`Backup:SecondaryKind` `SyncedFolder`, DEPLOYMENT.md section 8, SRS BKS-07) keeps fewer backups
+(`Backup:SyncedFolder:Retention`, 7 days, 4 weeks and 3 months by default: at most 63 days old), but OneDrive keeps each
+file removed from it in the account's recycle bins for 93 days more (`Backup:SyncedFolder:CloudRecycleDays`), so 156
+days are counted for it; a Microsoft 365 retention policy on that OneDrive must keep its copies no longer than the
+period counted. The lab PC's vault keeps no backup made longer ago than the server keeps its own: the server answers
+each of the lab PC's reports with `RetentionDays` (`BackupWitnessAnswer`), and the vault removes older backups at its
+next pass, all but the newest it holds. The lab PC's Recycle Bin, where OneDrive moves each file removed from the
+folder, is set to remove them at once (DEPLOYMENT.md). The backup period counted is the longest of these
 (`BackupRetention`, in Platform): 342 days by default, a window of 343. The erasure answer (`ErasureService.BackupSentence`), the public notice
 (`PublicPrivacyInfo.backupWindowDays`) and the portal's privacy notice say so. It counts on the bucket's lifecycle
 expiring each copy as its lock passes, as DEPLOYMENT.md sets it; a backup uploaded late, after the line was down, is
@@ -478,14 +486,15 @@ own rules (`retainDays` 0), are outside this: keep those no longer than the noti
 
 **The erasure ledger** (`ErasureLedger`): every erasure is appended, once its transaction commits, to
 `privacy/erasure-ledger.log` beside the audit anchors (in the shared folder when there are several servers), and to a
-copy beside the backups' second copy when one is set. One JSON object a line: the entry, the request, the patient, the
+copy beside the backups' second copy when one is set (in its `db\` folder when that is the OneDrive folder, whose
+newest copy the lab PC's witness keeps in its vault). One JSON object a line: the entry, the request, the patient, the
 items and when, by id only, with no name or number. Each line is sealed with the audit seal key (HMAC-SHA256); a line
 whose seal does not verify is reported and never applied. Should writing it fail, the erasure stands, the audit trail
 records `privacy.erasure_ledger_failed`, and the next replay writes it. Every nightly or manual backup carries the ledger, with the lines
 of its copy the ledger lacks, inside its encryption (`privacy/erasure-ledger.log` in the archive, named in its
 manifest), and `backup restore` adds its lines, and those of the copy beside the backup file, to the ledger of the
 server it restores onto (`ErasureLedgerFiles`, in Platform). So the replay below finds the erasures on new hardware
-too, restored from the second copy or the off-site one.
+too, restored from the second copy, the lab PC's vault or the off-site one.
 
 **The replay** (`ErasureLedgerReplay`), as the database is brought up to date at start-up (a restore always ends with a
 start; a seeder after all others), every hour on the nodes that run jobs, and on request. An entry is in the database
@@ -507,7 +516,9 @@ Restore-HC360.ps1 does, and proves the erasure comes back and is applied again, 
 - **Deleting clinical records after their retention period.** It needs the medical records committee's and a legal
   adviser's sign-off, and a way to handle free text that names the patient. Records past their period are listed for
   review instead.
-- **Cross-border transfer** rules (s16): no transfer outside India is made today.
+- **Cross-border transfer** rules (s16): no transfer outside India is made today. The backups' and the documents'
+  OneDrive (DEPLOYMENT.md section 8) must be in a Microsoft 365 tenant whose data location for SharePoint and OneDrive
+  is India, and the off-site bucket in an Indian region, for that to hold.
 - **The Board's own consent manager format**: HC360's protocol is its own until the Board publishes one.
 - **Erasure and the audit trail.** Erasure never touches the audit trail: it is append-only and hash-chained, and its
   change details keep the old values. The hospital keeps it permanently unless two super administrators set a period of

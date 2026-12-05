@@ -18,6 +18,7 @@ import type {
 } from '@/modules/emr/prescriptionsApi';
 import type { TimelineEntry } from '@/modules/emr/timeline';
 import { ASHA } from '../accessibility/fixtures/clinical';
+import { visitJourney } from '../accessibility/fixtures/frontOffice';
 import { paged, STAFF_USER, type FakeAnswers } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
 
@@ -381,6 +382,8 @@ export const ANSWERS: FakeAnswers = {
   [`GET ${chart}/notes`]: paged(NOTES),
   [`GET /api/v1/clinical/discharge-summaries/by-admission/${ADMISSION_ID}`]: DISCHARGE,
   [`GET /api/v1/emr/encounters/${RECORD_ID}`]: ENCOUNTER,
+  // The consultation's visit has steps: the workspace shows where the visit is.
+  [`GET /api/v1/visits/${ENCOUNTER.visitId}/journey`]: visitJourney(ASHA.patientId, ENCOUNTER.visitId!),
   [`GET /api/v1/emr/encounters/${RECORD_ID}/previous-visit`]: { previous: null } satisfies PreviousVisitResponse,
   [`GET /api/v1/clinical/prescriptions/${RECORD_ID}`]: PRESCRIPTION,
   [`GET /api/v1/clinical/prescriptions/${RECORD_ID}/digital-signature`]: SIGNATURE,

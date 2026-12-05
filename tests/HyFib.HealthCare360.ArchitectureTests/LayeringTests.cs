@@ -36,6 +36,7 @@ public sealed class LayeringTests
         ["Modules.AI"] = 8,
         ["Modules.Interop"] = 8,
         ["Modules.Privacy"] = 8,
+        ["Modules.Tasks"] = 8,
     };
 
     public static TheoryData<string> Components() => [.. Layers.Keys];

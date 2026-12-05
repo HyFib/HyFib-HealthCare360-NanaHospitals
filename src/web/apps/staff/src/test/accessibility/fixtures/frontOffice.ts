@@ -3,6 +3,7 @@ import type { PipelineStage } from '@hc360/ui';
 import type { BillListItem, DayEndReport } from '@/modules/billing/api';
 import type { FrontOfficeDashboard, QueueEntry } from '@/modules/front-office/api';
 import type { InHospitalPatient, JourneyDto, PatientJourneys } from '@/modules/front-office/journeys';
+import type { VisitJourneyDto } from '@/modules/front-office/outpatientSteps';
 import type { WardDto } from '@/modules/inpatient/api';
 import type { PatientListItem } from '@/modules/patients/api';
 import type {
@@ -424,6 +425,92 @@ export function patientJourneys(patientId: string): PatientJourneys {
       }),
     ],
     surgeriesWithheld: false,
+  };
+}
+
+/**
+ * The steps of Asha Devi's visit (GET /api/v1/visits/{id}/journey): registered as a walk-in, her vital signs taken and
+ * the consultation fee paid; the doctor has still to conclude the consultation, so nothing has gone to the pharmacy yet.
+ */
+/** The steps of an out-patient visit (the default one is Asha Devi's), the consultation being the one awaited. */
+export function visitJourney(patientId: string, visitId: string = ASHA_VISIT.id): VisitJourneyDto {
+  const nurse = { byUserId: '0192a000-0000-7000-8000-0000000000a3', byName: 'Sr. Lata Pawar' };
+  const desk = { byUserId: '0192a000-0000-7000-8000-0000000000a2', byName: 'Kavita Shah' };
+  const consultation = {
+    step: 'Consultation',
+    code: 'opd.consultation_outcome_pending',
+    message:
+      'The consultation has no outcome: the doctor signs a prescription for this visit, or records that no medicines were prescribed.',
+  } as const;
+  return {
+    visitId,
+    visitNumber: ASHA_VISIT.number,
+    patientId,
+    type: 'OutPatient',
+    status: 'InProgress',
+    covered: true,
+    mandatory: true,
+    currentStep: 'Consultation',
+    steps: [
+      {
+        step: 'CheckIn',
+        status: 'Done',
+        summary: 'Registered as a walk-in',
+        holdCode: null,
+        ...desk,
+        at: minutesAgo(50),
+        override: null,
+      },
+      {
+        step: 'Vitals',
+        status: 'Done',
+        summary: 'Vital signs recorded',
+        holdCode: null,
+        ...nurse,
+        at: minutesAgo(40),
+        override: null,
+      },
+      {
+        step: 'Consultation',
+        status: 'Pending',
+        summary: consultation.message,
+        holdCode: consultation.code,
+        byUserId: null,
+        byName: null,
+        at: null,
+        override: null,
+      },
+      {
+        step: 'Pharmacy',
+        status: 'NotApplicable',
+        summary: 'No medicines were sent to the pharmacy for this visit.',
+        holdCode: null,
+        byUserId: null,
+        byName: null,
+        at: null,
+        override: null,
+      },
+      {
+        step: 'ConsultationBill',
+        status: 'Done',
+        summary: 'Bill NHOP260000981 paid',
+        holdCode: null,
+        ...desk,
+        at: minutesAgo(46),
+        override: null,
+      },
+      {
+        step: 'PharmacyBill',
+        status: 'NotApplicable',
+        summary: 'Nothing was dispensed: there is no pharmacy bill.',
+        holdCode: null,
+        byUserId: null,
+        byName: null,
+        at: null,
+        override: null,
+      },
+    ],
+    outstanding: [consultation],
   };
 }
 

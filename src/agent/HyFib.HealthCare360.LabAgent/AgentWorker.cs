@@ -7,7 +7,14 @@ using Microsoft.Extensions.Logging;
 namespace HyFib.HealthCare360.LabAgent;
 
 /// <summary>Where the agent keeps its configuration (the service default, or <c>--config</c>).</summary>
-internal sealed record AgentPaths(string ConfigurationFile);
+internal sealed record AgentPaths(string ConfigurationFile)
+{
+    /// <summary>The backup witness's settings, beside the configuration (<see cref="BackupWitnessSettings"/>).</summary>
+    public string WitnessFile => WitnessFileBeside(ConfigurationFile);
+
+    public static string WitnessFileBeside(string configurationFile) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configurationFile))!, BackupWitnessSettings.FileName);
+}
 
 /// <summary>Which relays to start and stop so the running ones match the server's assignments.</summary>
 internal static class RelayPlan

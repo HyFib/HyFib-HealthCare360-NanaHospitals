@@ -29,6 +29,12 @@
       upgrade whose settings already have one needs no parameter. -NoSecondaryBackup acknowledges the risk and goes ahead
       with a prominent warning and an Application event log entry (System health reports it as critical on a live server). The second copy
       must be a full path on another disk or a share, not on this server's own disk; a training or test server (SeedDemoData) needs none.
+    - With -SyncedBackupDir in place of -SecondaryBackupDir, the second copy is a folder the OneDrive client syncs on this server
+      (SRS BKS-01): on this server's own disk, outside HC360's data folder, with a staging folder on its drive (-BackupStagingDir,
+      by default backup-staging in the data folder) that HC360 writes each file in before it moves it into the synced folder.
+      The installer gives the service account Modify on both, and the OneDrive account (-OneDriveAccount, by default the
+      synced folder's owner) Modify on the staging folder, as a file moved in keeps the rights it had there and the
+      OneDrive client must read it to upload it. OneDrive must stay signed in on this server (a locked session, never signed out).
     - Registers the "HC360Server" Windows service (virtual account NT SERVICE\HC360Server, delayed auto-start,
       automatic restart on failure) and its Event Log source.
     - Has Windows restart this machine's PostgreSQL service when its process fails, and registers the "HC360 database
@@ -73,6 +79,10 @@
     .\Install-HC360Server.ps1 -CreateDatabase -SecondaryBackupDir '\\NAS\HC360-Backups' -PostgresSuperuserPassword (Read-Host -AsSecureString "postgres password")
 
 .EXAMPLE
+    # The backups' second copy in the hospital's OneDrive, which the lab PC syncs and witnesses (docs/deployment/DEPLOYMENT.md, section 8)
+    .\Install-HC360Server.ps1 -SyncedBackupDir 'C:\Users\hc360backup\OneDrive - Nana Hospitals\HC360-Backups'
+
+.EXAMPLE
     # Upgrade in place (keeps configuration, database and data)
     .\Install-HC360Server.ps1 -PackagePath ..\server
 
@@ -98,6 +108,13 @@ param(
     [string] $SecondaryBackupDir,
     # Acknowledges that no second copy of the backups is kept: they stay on the server's own disk, and are lost with it.
     [switch] $NoSecondaryBackup,
+    # The backups' second copy in a folder the OneDrive client syncs on this server, in place of -SecondaryBackupDir (SRS BKS-01).
+    [string] $SyncedBackupDir,
+    # Where HC360 writes each file bound for -SyncedBackupDir before moving it in: on its drive, outside it. By default
+    # backup-staging in the data folder.
+    [string] $BackupStagingDir,
+    # The Windows account whose OneDrive syncs -SyncedBackupDir: by default the folder's owner.
+    [string] $OneDriveAccount,
     [switch] $SkipPowerTuning,
     # The hours (0-23) Windows Update must not restart the server in, at most 18 apart as Windows allows. Restarts for
     # updates then happen overnight, from -UpdateActiveHoursEnd to -UpdateActiveHoursStart.
@@ -629,6 +646,31 @@ function Set-RestrictedAcl([string] $Path, [switch] $ServiceWrite, [switch] $Eve
     }
 }
 
+# Lets the service write the backups' second copy in a folder the OneDrive client syncs (SRS BKS-01): Modify on the synced
+# folder, inherited by what is in it, and on its staging folder, which only SYSTEM, Administrators, the service and the
+# OneDrive account may use. A file moved into the synced folder by a rename keeps the rights it had in the staging folder,
+# so the OneDrive account, which must read each file to upload it, has Modify there too. The account is the one given, or
+# the synced folder's owner (its parent's while it does not exist yet), which OneDrive made as that account.
+function Grant-SyncedBackupAccess([string] $Folder, [string] $Staging, [string] $Account) {
+    if (-not $Account) {
+        $existing = $Folder
+        while ($existing -and -not (Test-Path -LiteralPath $existing)) { $existing = Split-Path -Parent $existing }
+        if ($existing) { $Account = (Get-Acl -LiteralPath $existing).Owner }
+    }
+    if (-not $Account -or $Account -match '^(BUILTIN\\Administrators|NT AUTHORITY\\SYSTEM)$') {
+        throw "Whose OneDrive syncs $Folder cannot be told from its owner ($Account): give -OneDriveAccount, the Windows account signed in to OneDrive on this server."
+    }
+    if (-not (Test-Path -LiteralPath $Folder)) { New-Item -ItemType Directory -Force -Path $Folder | Out-Null }
+    icacls.exe $Folder /grant "$($ServiceAccount):(OI)(CI)M" /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The service could not be given access to $Folder (icacls exit code $LASTEXITCODE)." }
+    if (-not (Test-Path -LiteralPath $Staging)) { New-Item -ItemType Directory -Force -Path $Staging | Out-Null }
+    $acl = New-RestrictedAcl $ServiceAccount -ServiceWrite
+    $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($Account, 'Modify', $inherit, [System.Security.AccessControl.PropagationFlags]::None, 'Allow')))
+    Set-Acl -LiteralPath $Staging -AclObject $acl
+    Write-Host "    $ServiceAccount may write $Folder and $Staging; $Account, whose OneDrive syncs it, may read what HC360 moves in."
+}
+
 # ---------------------------------------------------------------- site settings (hc360.settings.json)
 # The file belongs to the site and survives upgrades: the installer changes only its own settings in it, and keeps the
 # rest as they are, such as HealthCare360:Pdf:BrowserPath, a reporting replica and protected (dpapi:) values. Settings are
@@ -761,6 +803,13 @@ function Get-HC360Variable([string] $SettingName, [scriptblock] $Lookup) {
     return $null
 }
 
+# Whether one of two full paths is the other or inside it, ignoring case and the separator used.
+function Test-PathOverlap([string] $A, [string] $B) {
+    $first = (Get-NormalVolumePath "$A".Trim()).Replace('/', '\').TrimEnd('\') + '\'
+    $second = (Get-NormalVolumePath "$B".Trim()).Replace('/', '\').TrimEnd('\') + '\'
+    return $first.StartsWith($second, [System.StringComparison]::OrdinalIgnoreCase) -or $second.StartsWith($first, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
 # What the install does about the backups' second copy: Problem (why it cannot finish, or $null), GoingWithout (it ends
 # with none, as -NoSecondaryBackup acknowledges), Note (what -NoSecondaryBackup changes when a second copy is set, or
 # that it cleared a faulty one), and Directory and Replace (what to write as HealthCare360:Backup:SecondaryDirectory: the
@@ -773,13 +822,23 @@ function Get-HC360Variable([string] $SettingName, [scriptblock] $Lookup) {
 # $DiskOf tells (Get-VolumeDisk; a test replaces it). A disk inside the server passes, with a note: it outlives the
 # database's disk, but not a fire, a theft or ransomware. A training or test server (HealthCare360:SeedDemoData) needs
 # none, as System health does not ask for one there.
+# A folder the OneDrive client syncs (-SyncedBackupDir, HealthCare360:Backup:SecondaryKind SyncedFolder, SRS BKS-01) is
+# its own case: it is on this server's disk by design, and leaves the server only once OneDrive has uploaded it, which
+# System health checks (the cloud check, the lab PC's witness). It must be a full path on a drive of this server, apart
+# from the data and backup folders (OneDrive would upload the keys), with a staging folder on its drive and outside it.
+# Kind (what to write as HealthCare360:Backup:SecondaryKind, with ReplaceKind), Ending and Staging (the folder and its
+# staging folder as the service will have them) say what the installer grants the service access to.
 function Get-SecondaryBackupCheck {
     # An advanced function, so that a test sets its Lookup, LocalNames and DiskOf through $PSDefaultParameterValues.
     [CmdletBinding()]
     param([hashtable] $Before, [string] $DataDir, [bool] $GivenBound, [string] $Given, [bool] $Acknowledged, [scriptblock] $Lookup, [string[]] $LocalNames,
-        [scriptblock] $DiskOf)
+        [scriptblock] $DiskOf, [bool] $SyncedBound, [string] $Synced, [string] $Staging)
     $Given = "$Given".Trim()
-    $result = [pscustomobject] @{ Problem = $null; GoingWithout = $false; Note = $null; Directory = $Given; Replace = $GivenBound }
+    $result = [pscustomobject] @{ Problem = $null; GoingWithout = $false; Note = $null; Directory = $Given; Replace = $GivenBound; Kind = 'Disk'; ReplaceKind = $false; Ending = $null; Staging = $null }
+    if ($SyncedBound -and (($GivenBound -and $Given) -or $Acknowledged)) {
+        $result.Problem = "-SyncedBackupDir and $(if ($Acknowledged) { '-NoSecondaryBackup' } else { '-SecondaryBackupDir' }) contradict each other: give one."
+        return $result
+    }
     if ($Acknowledged -and $GivenBound -and $Given) {
         $result.Problem = '-NoSecondaryBackup and -SecondaryBackupDir contradict each other: give one.'
         return $result
@@ -788,12 +847,29 @@ function Get-SecondaryBackupCheck {
     if ($null -eq $seed) { $seed = $Before['HealthCare360:SeedDemoData'] }
     if ("$seed".Trim() -eq 'true') { return $result }
 
+    $givenName = '-SecondaryBackupDir'
+    if ($SyncedBound) {
+        $GivenBound = $true
+        $Given = "$Synced".Trim()
+        $givenName = '-SyncedBackupDir'
+        $result.Directory = $Given
+        $result.Replace = $true
+    }
+    # The kind as the service has it: its machine environment variable, else the parameter given, else the settings file.
+    $kind = Get-HC360Variable 'HealthCare360:Backup:SecondaryKind' $Lookup
+    if ($null -eq $kind) {
+        if ($GivenBound) { $kind = if ($SyncedBound) { 'SyncedFolder' } else { 'Disk' }; $result.ReplaceKind = $true }
+        else { $kind = $Before['HealthCare360:Backup:SecondaryKind'] }
+    }
+    $result.Kind = if ("$kind".Trim() -eq 'SyncedFolder') { 'SyncedFolder' } else { 'Disk' }
+
     $ending = Get-HC360Variable 'HealthCare360:Backup:SecondaryDirectory' $Lookup
     $fromVariable = $null -ne $ending
     if ($fromVariable) { $where = 'the HC360_HealthCare360__Backup__SecondaryDirectory machine environment variable' }
-    elseif ($GivenBound) { $ending = $Given; $where = '-SecondaryBackupDir' }
+    elseif ($GivenBound) { $ending = $Given; $where = $givenName }
     else { $ending = $Before['HealthCare360:Backup:SecondaryDirectory']; $where = 'HealthCare360:Backup:SecondaryDirectory in hc360.settings.json' }
     $ending = "$ending".Trim()
+    $result.Ending = $ending
 
     $fault = $null
     if ($ending) {
@@ -804,7 +880,29 @@ function Get-SecondaryBackupCheck {
             $backupDir = if ($Before['HealthCare360:Backup:Directory']) { [string] $Before['HealthCare360:Backup:Directory'] } else { $DataDir.TrimEnd('\', '/') + '\backups' }
         }
         $uncHost = Get-UncHost $ending
-        if (-not (Get-VolumeKey $ending)) {
+        if ($result.Kind -eq 'SyncedFolder') {
+            $stagingDir = "$Staging".Trim()
+            if (-not $stagingDir) { $stagingDir = "$($Before['HealthCare360:Backup:SyncedFolder:StagingDirectory'])".Trim() }
+            if (-not $stagingDir) { $stagingDir = $DataDir.TrimEnd('\', '/') + '\backup-staging' }
+            $result.Staging = $stagingDir
+            $key = Get-VolumeKey $ending
+            if (-not $key -or $null -ne $uncHost) {
+                $fault = "The second copy of the backups, '$ending' ($where), is a folder the OneDrive client syncs, so it must be a full path on a drive of this server (C:\Users\...\OneDrive - ...\HC360-Backups), not a share or a relative path."
+            }
+            elseif ((Test-PathOverlap $ending $DataDir) -or (Test-PathOverlap $ending $backupDir)) {
+                $fault = "The second copy of the backups, '$ending' ($where), overlaps HC360's data folder or backup folder: OneDrive would upload the recovery key and the field keys. Give the backups a folder of their own in the OneDrive."
+            }
+            elseif ((Get-VolumeKey $stagingDir) -ne $key) {
+                $fault = "The staging folder '$stagingDir' must be on the same drive as the synced folder '$ending' ($key), so that HC360 moves each finished file in by a rename the OneDrive client cannot catch half done: give -BackupStagingDir, a folder on $key outside the synced folder."
+            }
+            elseif (Test-PathOverlap $stagingDir $ending) {
+                $fault = "The staging folder '$stagingDir' must be outside the synced folder '$ending': the OneDrive client would upload files still being written. Give -BackupStagingDir, a folder on $key outside the synced folder."
+            }
+            else {
+                $result.Note = "The second copy of the backups is '$ending', a folder the OneDrive client syncs: it is off this server only once OneDrive has uploaded it, and System health says whether it has (the cloud check, the lab PC's witness). Keep OneDrive signed in on this server, in a locked session, never signed out; on the lab PC set the folder to 'Always keep on this device' (docs/deployment/DEPLOYMENT.md, section 8)."
+            }
+        }
+        elseif (-not (Get-VolumeKey $ending)) {
             $fault = "The second copy of the backups, '$ending' ($where), is not a full path (a drive letter, or \\server\share): the service would read it from its own folder."
         }
         elseif ($null -ne $uncHost -and (Test-ThisMachineHost $uncHost $LocalNames)) {
@@ -842,6 +940,7 @@ function Get-SecondaryBackupCheck {
         }
         return $result
     }
+    if ($fault -and $result.Kind -eq 'SyncedFolder') { $result.Problem = $fault + ' Only if the hospital accepts having no second copy, pass -NoSecondaryBackup.'; return $result }
     if ($fault) { $result.Problem = $fault + ' Give -SecondaryBackupDir <a NAS share or a USB disk>. Only if the hospital accepts the risk, pass -NoSecondaryBackup.'; return $result }
     if (-not $ending) {
         $result.Problem = 'HC360 would keep every backup on this server''s own disk: no HealthCare360:Backup:SecondaryDirectory is set. If that disk fails, the database and all its backups are lost together. ' +
@@ -1223,7 +1322,7 @@ $null = ConvertTo-SettingsJson $settings $settingsBefore @()
 
 # The backups' second copy: refused before anything changes, so a default install cannot finish with every backup on the
 # disk they protect.
-$secondary = Get-SecondaryBackupCheck $settingsBefore $DataDir $PSBoundParameters.ContainsKey('SecondaryBackupDir') $SecondaryBackupDir $NoSecondaryBackup.IsPresent
+$secondary = Get-SecondaryBackupCheck $settingsBefore $DataDir $PSBoundParameters.ContainsKey('SecondaryBackupDir') $SecondaryBackupDir $NoSecondaryBackup.IsPresent -SyncedBound $PSBoundParameters.ContainsKey('SyncedBackupDir') -Synced $SyncedBackupDir -Staging $BackupStagingDir
 if ($secondary.Problem) { throw $secondary.Problem }
 if ($secondary.GoingWithout) { Write-NoSecondaryBackupWarning }
 if ($secondary.Note) { Write-Host $secondary.Note -ForegroundColor Yellow }
@@ -1283,6 +1382,10 @@ Set-RestartOnFailure $ServiceName
 # there before keeps its owners (the service's files among them); the program files were all copied now.
 Set-RestrictedAcl -Path $DataDir -ServiceWrite -Everything:$dataDirMade
 Set-RestrictedAcl -Path $InstallDir -Everything
+if ($secondary.Kind -eq 'SyncedFolder' -and $secondary.Ending -and -not $secondary.GoingWithout) {
+    Write-Step 'Giving the service access to the synced folder of the backups'
+    Grant-SyncedBackupAccess $secondary.Ending $secondary.Staging $OneDriveAccount
+}
 
 if (-not [System.Diagnostics.EventLog]::SourceExists($EventSource)) {
     [System.Diagnostics.EventLog]::CreateEventSource($EventSource, 'Application')
@@ -1425,6 +1528,10 @@ $changed = @(
     Set-Setting $settings 'HealthCare360:Backup:Enabled' $true
     Set-Setting $settings 'HealthCare360:Backup:Directory' (Join-Path $DataDir 'backups')
     Set-Setting $settings 'HealthCare360:Backup:SecondaryDirectory' $secondary.Directory -Replace:$secondary.Replace
+    if ($secondary.Kind -eq 'SyncedFolder' -or ($secondary.ReplaceKind -and $settingsBefore.ContainsKey('HealthCare360:Backup:SecondaryKind'))) {
+        Set-Setting $settings 'HealthCare360:Backup:SecondaryKind' $secondary.Kind -Replace:$secondary.ReplaceKind
+    }
+    if ($secondary.Kind -eq 'SyncedFolder' -and "$BackupStagingDir".Trim()) { Set-Setting $settings 'HealthCare360:Backup:SyncedFolder:StagingDirectory' $secondary.Staging -Replace }
     if ($pgBin) { Set-Setting $settings 'HealthCare360:Backup:PgDumpPath' (Join-Path $pgBin 'pg_dump.exe') -Replace }
     else { Set-Setting $settings 'HealthCare360:Backup:PgDumpPath' 'pg_dump' }
     # Only when the test restores' account was given a new password: otherwise the setting, and its password, are kept.

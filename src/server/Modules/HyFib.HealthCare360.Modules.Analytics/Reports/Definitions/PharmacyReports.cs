@@ -14,10 +14,10 @@ internal sealed class PharmacySalesMarginReport : ReportDefinition
     public override ReportDescriptor Descriptor { get; } = new(
         "pharmacy-sales-margin",
         "Pharmacy sales and margin",
-        ReportCategory.Pharmacy,
+        ReportCategory.Margin,
         "Pharmacy counter and prescription sales with cost and gross margin, by day, medicine or pharmacy store.",
-        "Invoices in the period, excluding cancelled invoices; returns are deducted. Sales excl. GST = taxable value of the quantity kept. Cost = quantity kept × the batch's purchase rate (excl. GST). Gross margin = sales excl. GST − cost; margin % = margin ÷ sales excl. GST.",
-        Audience.Finance,
+        "Invoices in the period, excluding cancelled invoices; returns are deducted. Sales excl. GST = taxable value of the quantity kept. Cost = quantity kept × the unit cost fixed on the invoice line when it was sold (excl. GST; lines sold before it was kept use the batch's purchase rate). Gross margin = sales excl. GST − cost; margin % = margin ÷ sales excl. GST.",
+        Audience.Pharmacy,
         [
             P.Period(),
             P.Facility(),
@@ -55,7 +55,7 @@ internal sealed class PharmacySalesMarginReport : ReportDefinition
                 Quantity = si.Quantity - si.ReturnedQuantity,
                 Net = si.NetAmount - si.RefundedAmount,
                 Taxable = si.Quantity == 0 ? 0m : si.TaxableAmount * (si.Quantity - si.ReturnedQuantity) / si.Quantity,
-                Cost = (si.Quantity - si.ReturnedQuantity) * b.PurchaseRate,
+                Cost = (si.Quantity - si.ReturnedQuantity) * (si.UnitCost ?? b.PurchaseRate),
             };
 
         List<MarginRow> groups = groupBy switch
@@ -157,11 +157,8 @@ internal sealed class NearExpiryStockReport : ReportDefinition
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
         var today = ctx.Today;
-        var limit = today.AddDays(ctx.Args.NumberOf(ReportKeys.Days) ?? 90);
-        var storeId = ctx.Args.StoreId;
         var batches = await ctx.ListAsync(
-            ctx.Db.Set<StockBatch>().AsNoTracking()
-                .Where(b => b.QuantityOnHand > 0 && b.ExpiryDate != null && b.ExpiryDate <= limit && (storeId == null || b.StoreId == storeId))
+            ExpiringBatches(ctx)
                 .OrderBy(b => b.ExpiryDate)
                 .Select(b => new BatchRow(b.StoreId, b.ItemId, b.BatchNumber, b.ExpiryDate!.Value, b.QuantityOnHand, b.QuantityOnHand * b.PurchaseRate, b.QuantityOnHand * b.Mrp, b.IsBlocked)),
             ct);
@@ -172,7 +169,7 @@ internal sealed class NearExpiryStockReport : ReportDefinition
             .Select(b =>
             {
                 var daysLeft = b.Expiry.DayNumber - today.DayNumber;
-                var status = daysLeft < 0 ? "Expired" : b.IsBlocked ? "Blocked" : daysLeft == 0 ? "Expires today" : $"Expires in {daysLeft} days";
+                var status = StatusOf(daysLeft, b.IsBlocked);
                 return new object?[]
                 {
                     Labels.Name(stores, b.StoreId), Labels.Name(items, b.ItemId), b.BatchNumber, b.Expiry, daysLeft, b.Quantity, Figures.Round2(b.Cost),
@@ -196,11 +193,27 @@ internal sealed class NearExpiryStockReport : ReportDefinition
         };
     }
 
+    /// <summary>
+    /// Batches with stock on hand that have expired or expire within the chosen days from today, in the chosen store. The query behind
+    /// this report and "Expiry report distributor wise", which groups the same batches by the supplier they came from.
+    /// </summary>
+    public static IQueryable<StockBatch> ExpiringBatches(ReportContext ctx)
+    {
+        var limit = ctx.Today.AddDays(ctx.Args.NumberOf(ReportKeys.Days) ?? 90);
+        var storeId = ctx.Args.StoreId;
+        return ctx.Db.Set<StockBatch>().AsNoTracking()
+            .Where(b => b.QuantityOnHand > 0 && b.ExpiryDate != null && b.ExpiryDate <= limit && (storeId == null || b.StoreId == storeId));
+    }
+
+    /// <summary>The plain-language state of an expiring batch (shared with the distributor-wise report).</summary>
+    public static string StatusOf(int daysLeft, bool isBlocked) =>
+        daysLeft < 0 ? "Expired" : isBlocked ? "Blocked" : daysLeft == 0 ? "Expires today" : $"Expires in {daysLeft} days";
+
     private sealed record BatchRow(Guid StoreId, Guid ItemId, string BatchNumber, DateOnly Expiry, decimal Quantity, decimal Cost, decimal Mrp, bool IsBlocked);
 }
 
 /// <summary>INV-08 (FSN): dead or non-moving stock.</summary>
-internal sealed class DeadStockReport : ReportDefinition
+internal class DeadStockReport : ReportDefinition
 {
     public override ReportDescriptor Descriptor { get; } = new(
         "dead-stock",

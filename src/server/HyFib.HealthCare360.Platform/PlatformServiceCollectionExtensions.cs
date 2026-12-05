@@ -308,8 +308,12 @@ public static class PlatformServiceCollectionExtensions
         // Staff always join their own facility's topic on connect; re-subscribing is allowed for that facility only.
         services.AddRealtimeTopic(new RealtimeTopicPolicy("facility", RealtimeTopicScope.Facility, []));
         services.AddScoped<IFileStore, EncryptedFileStore>();
-        services.AddScoped<IPrintTemplates, PrintTemplates>();
+        services.AddScoped<DocumentTemplates>();
+        services.AddScoped<IDocumentTemplates>(sp => sp.GetRequiredService<DocumentTemplates>());
+        services.AddScoped<IPrintTemplates>(sp => sp.GetRequiredService<DocumentTemplates>());
+        services.AddScoped<PrintTemplates>();
         services.AddScoped<DocumentAssets>();
+        services.AddScoped<DocumentPrinter>();
         services.AddScoped<ISettingsService, SettingsService>();
 
         // A change that loosens a control, or changes where money, patients' data or alerts go, waits for a second administrator.
@@ -380,6 +384,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<BackupService>();
         services.AddScoped<IPreMigrationBackup>(sp => sp.GetRequiredService<BackupService>());
         services.AddScoped<BackupUpkeep>();
+        services.AddScoped<BackupCloudCheck>();
         services.AddScoped<BackupRestoreTest>();
         services.AddSingleton<RecoveryKeyStore>();
         services.AddScoped<RecoveryKeyService>();
@@ -434,6 +439,8 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<IProcedureCatalogue, NullProcedureCatalogue>();
         services.TryAddScoped<IPatientLanguageSource, NullPatientLanguageSource>();
         services.TryAddScoped<IRegistrationStanding, NullRegistrationStanding>();
+        services.TryAddScoped<IDoctorDutySource, NullDoctorDutySource>();
+        services.TryAddScoped<IDoctorDutyListener, NullDoctorDutyListener>();
 
         services.AddSignalR(hub =>
         {
@@ -499,6 +506,14 @@ public static class PlatformServiceCollectionExtensions
                     quartz.ScheduleJob<BackupUpkeepJob>(trigger => trigger
                         .WithIdentity("backup-upkeep")
                         .WithCronSchedule(options.Backup.UpkeepSchedule, cron => cron.InTimeZone(ResolveTimeZone(options.TimeZone))));
+
+                    // A second copy in a synced folder: whether OneDrive holds the newest backup, asked of Microsoft Graph (SRS BKS-02).
+                    if (BackupCloudCheck.IsConfigured(options))
+                    {
+                        quartz.ScheduleJob<BackupCloudCheckJob>(trigger => trigger
+                            .WithIdentity("backup-cloud-check")
+                            .WithCronSchedule(BackupCloudCheckJob.Schedule, cron => cron.InTimeZone(TimeZoneInfo.Utc)));
+                    }
                 }
 
                 // Every quarter of an hour, whether nightly backups are on or not: a backup taken by hand goes off site too.
@@ -568,6 +583,7 @@ public static class PlatformServiceCollectionExtensions
         AuditRetentionEndpoints.Map(endpoints);
         NumberSeriesEndpoints.Map(endpoints);
         PrintTemplateEndpoints.Map(endpoints);
+        DocumentTemplateEndpoints.Map(endpoints);
         NotificationEndpoints.Map(endpoints);
         OutboxHoldEndpoints.Map(endpoints);
         ApprovalEndpoints.Map(endpoints);
@@ -577,6 +593,7 @@ public static class PlatformServiceCollectionExtensions
         FeatureEndpoints.Map(endpoints);
         SystemEndpoints.Map(endpoints);
         BackupEndpoints.Map(endpoints);
+        BackupWitnessEndpoints.Map(endpoints);
         DesktopUpdateEndpoints.Map(endpoints);
         // A connection lasts only as long as the access token it opened with: the client reconnects with a fresh one,
         // which a signed-out or revoked session cannot get.

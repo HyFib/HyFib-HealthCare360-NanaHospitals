@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
+using HyFib.HealthCare360.Platform.Contracts;
 
 namespace HyFib.HealthCare360.Modules.Scheduling.Services;
 
@@ -6,9 +7,11 @@ namespace HyFib.HealthCare360.Modules.Scheduling.Services;
 /// Loads what the <see cref="SlotEngine"/> needs (schedules, exceptions, busy intervals) for a set of practitioners in
 /// three queries and runs the engine per practitioner. Schedules follow the caller's facility scope (staff see their
 /// branch; anonymous and portal callers see every branch). Busy intervals ignore the facility filter on purpose: a
-/// doctor's time is taken whichever branch the booking belongs to.
+/// doctor's time is taken whichever branch the booking belongs to. The doctors' duty comes from HR (ROS-07,
+/// <see cref="IDoctorDutySource"/>): approved leave, and on rostered days the duty that allows OPD; a booking re-runs this,
+/// so a slot outside duty is refused even when a client sends it.
 /// </summary>
-public sealed class AvailabilityService(HospitalDbContext db)
+public sealed class AvailabilityService(HospitalDbContext db, IDoctorDutySource duties)
 {
     public HospitalCalendar Calendar { get; } = HospitalCalendar.India;
 
@@ -37,6 +40,7 @@ public sealed class AvailabilityService(HospitalDbContext db)
             .Select(a => new { a.PractitionerId, a.StartsAt, a.EndsAt })
             .ToListAsync(ct);
 
+        var duty = await duties.DutyAsync(ids, query.From, query.To, ct);
         var result = new Dictionary<Guid, IReadOnlyList<Slot>>();
         foreach (var id in ids)
         {
@@ -45,7 +49,8 @@ public sealed class AvailabilityService(HospitalDbContext db)
                 exceptions.Where(e => e.PractitionerId == id).ToList(),
                 busy.Where(b => b.PractitionerId == id).Select(b => new BusyInterval(b.StartsAt, b.EndsAt)).ToList(),
                 query,
-                Calendar);
+                Calendar,
+                duty.GetValueOrDefault(id));
         }
 
         return result;

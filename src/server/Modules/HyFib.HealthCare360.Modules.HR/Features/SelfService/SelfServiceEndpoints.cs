@@ -126,16 +126,19 @@ internal static class SelfServiceEndpoints
                 return Error.Field("to", "Choose a range of at most 62 days.").ToProblem();
             }
 
+            var periods = db.Set<RosterPeriod>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
             var rows = await (
                     from r in db.Set<RosterEntry>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
                     join e in db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on r.EmployeeId equals e.Id
                     join s in db.Set<Shift>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on r.ShiftId equals s.Id into shifts
                     from s in shifts.DefaultIfEmpty()
                     where r.EmployeeId == id && r.Date >= start && r.Date <= end
+                          // Only a published (or locked) roster is the staff's; a cell planned before periods existed is shown as before.
+                          && (r.PeriodId == null || periods.Any(p => p.Id == r.PeriodId && p.Status != RosterPeriodStatus.Draft))
                     orderby r.Date, s != null ? s.StartTime : TimeOnly.MinValue
                     select new RosterEntryDto(r.Id, r.EmployeeId, e.EmployeeCode, e.FullName, r.Date, r.ShiftId, s != null ? s.Code : null,
                         s != null ? s.Name : null, s != null ? s.Color : null, s != null ? (TimeOnly?)s.StartTime : null, s != null ? (TimeOnly?)s.EndTime : null,
-                        r.IsWeekOff, r.Notes, r.Version))
+                        r.IsWeekOff, r.Notes, r.Version, r.PeriodId))
                 .ToListAsync(ct);
             return TypedResults.Ok(rows);
         });

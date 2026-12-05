@@ -24,6 +24,9 @@ import {
   urlProblem,
   validateSettings,
   viewerLinkProblem,
+  visibleNotices,
+  WHATSAPP_WEB_SELECTOR_NAMES,
+  whatsAppWebTimingsProblem,
   type FormValues,
   type SettingRow,
   type SettingsSpec,
@@ -336,6 +339,71 @@ describe('WhatsApp settings', () => {
     expect(validateSettings(whatsApp, { ...named, [parameters]: 'numbered' })[parameters]).toBe(
       'Choose one of the options.',
     );
+  });
+
+  describe('WhatsApp Web (SRS WAW-02, WAW-04)', () => {
+    const provider = id(WA, 'provider');
+    const dailyCap = id(WA, 'web.dailyCap');
+    const selectors = id(WA, 'web.selectors');
+    const scan = id(WA, 'web.scanForOptOuts');
+    const choosing = (choice: string): FormValues => ({ ...toFormValues(whatsApp, {}), [provider]: choice });
+    const field = (fid: string) => whatsApp.fields.find((item) => fieldId(item) === fid)!;
+
+    it('is offered beside the Cloud API, with its risks shown once it is chosen and not before', () => {
+      expect(field(provider).options?.map((option) => option.value)).toEqual(['meta', 'whatsapp-web', 'simulator']);
+      expect(field(provider).options?.[1]?.label).toMatch(/unofficial/i);
+
+      expect(visibleNotices(whatsApp, choosing('meta'))).toEqual([]);
+      const [notice] = visibleNotices(whatsApp, choosing('whatsapp-web'));
+      expect(notice?.title).toMatch(/breaches WhatsApp’s terms of service/);
+      expect(notice?.text).toMatch(/ban the hospital’s number/);
+      expect(notice?.text).toMatch(/Cloud API remains the supported way/);
+      expect(notice?.text).toMatch(/Nothing is sent until an administrator acknowledges/);
+    });
+
+    it('shows its pace and limits only while it is chosen, and the template settings only while it is not', () => {
+      expect(isFieldVisible(field(dailyCap), choosing('meta'))).toBe(false);
+      expect(isFieldVisible(field(dailyCap), choosing('whatsapp-web'))).toBe(true);
+      expect(isFieldVisible(field(parameters), choosing('whatsapp-web'))).toBe(false);
+      expect(isFieldVisible(field(parameters), choosing('meta'))).toBe(true);
+      expect(isFieldVisible(field(parameters), choosing(''))).toBe(true);
+    });
+
+    it('saves the limits inside the WhatsApp settings, and leaves the server’s defaults unwritten', () => {
+      const stored = { [WA]: { enabled: true, provider: 'meta', phoneNumberId: '123456789012' } };
+      const values = { ...toFormValues(whatsApp, stored), [provider]: 'whatsapp-web', [dailyCap]: 120 };
+      expect(values[scan]).toBe(true);
+
+      expect(buildSettingChanges(whatsApp, values, stored)).toEqual([
+        {
+          key: WA,
+          value: { enabled: true, provider: 'whatsapp-web', phoneNumberId: '123456789012', web: { dailyCap: 120 } },
+        },
+      ]);
+      expect(validateSettings(whatsApp, { ...values, [dailyCap]: 5000 })[dailyCap]).toBe(
+        'Enter a number from 1 to 1000.',
+      );
+    });
+
+    it('takes selectors that replace the shipped ones only by their names, as text, with a version of their own', () => {
+      const withSelectors = (json: string) =>
+        validateSettings(whatsApp, { ...choosing('whatsapp-web'), [selectors]: json });
+
+      expect(withSelectors('')[selectors]).toBeUndefined();
+      expect(
+        withSelectors('{ "version": "2027.01-local", "composeBox": "footer div[role=textbox]" }')[selectors],
+      ).toBeUndefined();
+      expect(withSelectors('{ "composeBox": "footer div[role=textbox]" }')[selectors]).toMatch(/"version" of your own/);
+      expect(withSelectors('{ "version": "x", "composebox": "footer" }')[selectors]).toMatch(
+        /not a WhatsApp Web selector/,
+      );
+      expect(withSelectors('{ "version": "x", "composeBox": 3 }')[selectors]).toMatch(/as text in quotes/);
+      expect(withSelectors('[]')[selectors]).toMatch(/curly brackets/);
+      expect(whatsAppWebTimingsProblem({ chatOpenSeconds: 15 })).toBeNull();
+      expect(whatsAppWebTimingsProblem({ chatOpen: 15 })).toMatch(/not a WhatsApp Web timing/);
+      expect(whatsAppWebTimingsProblem({ attachSeconds: 2.5 })).toMatch(/whole seconds/);
+      expect(WHATSAPP_WEB_SELECTOR_NAMES).toContain('senderPattern');
+    });
   });
 });
 

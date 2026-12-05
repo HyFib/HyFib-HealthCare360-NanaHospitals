@@ -12,6 +12,7 @@ import { SYSTEM_HEALTH_ANSWERS } from '../src/test/accessibility/fixtures/admin'
 import { ASHA, BILLING_ANSWERS, DRAFT_ID } from '../src/test/accessibility/fixtures/billing';
 import { CLINICAL_ANSWERS, ENCOUNTER_ID } from '../src/test/accessibility/fixtures/clinical';
 import {
+  ASHA_VISIT,
   CALENDAR_ANSWERS,
   CALENDAR_MORNING,
   FRONT_DESK_HOME_ANSWERS,
@@ -19,6 +20,7 @@ import {
   FRONT_OFFICE_ANSWERS,
   OPD,
   patientJourneys,
+  visitJourney,
 } from '../src/test/accessibility/fixtures/frontOffice';
 import { SHELL_SCREEN_ANSWERS } from '../src/test/accessibility/fixtures/shell';
 import { createFakeFetch, paged, problem, STAFF_USER, type FakeAnswers } from '../src/test/fakeApi';
@@ -81,6 +83,8 @@ const SCREENS: Screen[] = [
       // A merge waiting for a second records officer would show here; none is waiting.
       'GET /api/v1/approvals': paged([]),
       [`GET /api/v1/patients/${ASHA.id}/journey`]: patientJourneys(ASHA.id),
+      // The steps of the visit she is in, the consultation awaited.
+      [`GET /api/v1/visits/${ASHA_VISIT.id}/journey`]: visitJourney(ASHA.id),
     },
     ready: (page) => page.getByText('Penicillin', { exact: false }).first(),
   },

@@ -18,6 +18,7 @@ import {
   Select,
   Spinner,
   Text,
+  Textarea,
   ToggleButton,
   tokens,
   Tooltip,
@@ -31,8 +32,11 @@ import {
   ChevronRightRegular,
   CopyArrowRightRegular,
   EraserRegular,
+  LockClosedRegular,
   SaveRegular,
   ShieldCheckmarkRegular,
+  StethoscopeRegular,
+  WarningRegular,
   WeatherMoonRegular,
 } from '@fluentui/react-icons';
 import { formatDateOnly, isApiError, todayIso } from '@hc360/core';
@@ -43,7 +47,8 @@ import { useMemo, useState, type MouseEvent } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
 import { hrApi, hrKeys, hrQueries, type RosterConflictDto, type ShiftDto } from '@/modules/hr/api';
-import { HR_PERMISSIONS as P, ROSTER_VIEWERS } from '@/modules/hr/labels';
+import { HR_PERMISSIONS as P, ROSTER_VIEWERS, STAFF_CATEGORIES, type StaffCategory } from '@/modules/hr/labels';
+import { ROSTER_NAV } from '@/modules/hr/nav';
 import {
   cellKey,
   cellSeverity,
@@ -52,10 +57,16 @@ import {
   conflictsByCell,
   conflictsTitle,
   coverage,
+  gapsByDay,
   MIN_ROSTER_OVERRIDE_REASON,
   mergeCells,
+  monthOf,
   noteCell,
   paint,
+  periodFor,
+  removedEntries,
+  ROSTER_PERIOD_LOCKED,
+  ROSTER_REASON_REQUIRED,
   ROSTER_REGISTRATION_LAPSED,
   rosterChanges,
   type Brush,
@@ -63,20 +74,41 @@ import {
   type Cells,
   type SeenCells,
 } from '@/modules/hr/roster';
-import { addDays, datesBetween, dayHeader, formatTimeOfDay, isIsoDate, startOfWeek } from '@/modules/hr/shared/dates';
+import { RosterPeriodsPanel } from '@/modules/hr/RosterPeriods';
+import {
+  addDays,
+  addMonths,
+  datesBetween,
+  dayHeader,
+  daysInMonth,
+  formatTimeOfDay,
+  isIsoDate,
+  monthLabel,
+  startOfWeek,
+} from '@/modules/hr/shared/dates';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { ReasonDialog } from '@/modules/hr/shared/ReasonDialog';
+import { SubNav } from '@/modules/hr/shared/SubNav';
 import { Muted, Toolbar } from '@/modules/hr/shared/layout';
 
 interface RosterSearch {
-  week?: string;
+  month?: string;
   departmentId?: string;
+  category?: StaffCategory;
+  q?: string;
+  page?: number;
 }
+
+const isCategory = (value: unknown): value is StaffCategory =>
+  typeof value === 'string' && (STAFF_CATEGORIES as readonly string[]).includes(value);
 
 export const Route = createFileRoute('/_app/hr/roster')({
   validateSearch: (s: Record<string, unknown>): RosterSearch => ({
-    week: isIsoDate(s.week) ? startOfWeek(s.week) : undefined,
+    month: isIsoDate(s.month) ? monthOf(s.month) : undefined,
     departmentId: typeof s.departmentId === 'string' && s.departmentId ? s.departmentId : undefined,
+    category: isCategory(s.category) ? s.category : undefined,
+    q: typeof s.q === 'string' && s.q.trim() ? s.q : undefined,
+    page: typeof s.page === 'number' && s.page > 1 ? Math.floor(s.page) : undefined,
   }),
   component: () => (
     <RequirePermission permission={ROSTER_VIEWERS} what="the duty roster">
@@ -85,40 +117,46 @@ export const Route = createFileRoute('/_app/hr/roster')({
   ),
 });
 
+/** Staff on one page of the board: the server pages them, so a hospital of any size is planned (ROS-08). */
+const PAGE_SIZE = 50;
+
 const useStyles = makeStyles({
-  wrap: { overflowX: 'auto', maxHeight: 'calc(100vh - 330px)', minHeight: '240px' },
-  table: { borderCollapse: 'separate', borderSpacing: 0, width: '100%', minWidth: '860px' },
+  wrap: { overflowX: 'auto', maxHeight: 'calc(100vh - 360px)', minHeight: '240px' },
+  table: { borderCollapse: 'separate', borderSpacing: 0, width: '100%', minWidth: '1200px' },
   th: {
     position: 'sticky',
     top: 0,
     zIndex: 2,
     backgroundColor: tokens.colorNeutralBackground1,
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
-    padding: '6px 4px',
+    padding: '4px 2px',
     textAlign: 'center',
     fontWeight: tokens.fontWeightSemibold,
+    fontSize: tokens.fontSizeBase200,
+    minWidth: '44px',
   },
   today: { color: tokens.colorBrandForeground1 },
+  weekend: { backgroundColor: tokens.colorNeutralBackground2 },
   nameCell: {
     position: 'sticky',
     left: 0,
     zIndex: 1,
     backgroundColor: tokens.colorNeutralBackground1,
     borderBottom: `1px solid ${tokens.colorNeutralStroke3}`,
-    padding: '6px 10px',
+    padding: '4px 8px',
     minWidth: '200px',
-    maxWidth: '260px',
+    maxWidth: '240px',
   },
-  td: { borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, padding: '3px' },
+  td: { borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, padding: '2px' },
   cell: {
     width: '100%',
-    minHeight: '40px',
+    minHeight: '36px',
     display: 'flex',
     flexWrap: 'wrap',
-    gap: '3px',
+    gap: '2px',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: '4px',
+    padding: '2px',
     borderRadius: tokens.borderRadiusMedium,
     border: `1px solid transparent`,
     backgroundColor: 'transparent',
@@ -131,6 +169,7 @@ const useStyles = makeStyles({
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
     ':disabled': { cursor: 'default' },
   },
+  locked: { backgroundColor: tokens.colorNeutralBackground3 },
   dirty: { border: `1px dashed ${tokens.colorBrandStroke1}`, backgroundColor: tokens.colorBrandBackground2 },
   error: { border: `2px solid ${tokens.colorPaletteRedBorder2}` },
   warning: { border: `2px solid ${tokens.colorPaletteMarigoldBorder2}` },
@@ -138,9 +177,9 @@ const useStyles = makeStyles({
     display: 'inline-flex',
     alignItems: 'center',
     gap: '3px',
-    padding: '1px 6px',
+    padding: '1px 4px',
     borderRadius: tokens.borderRadiusMedium,
-    fontSize: tokens.fontSizeBase200,
+    fontSize: tokens.fontSizeBase100,
     fontWeight: tokens.fontWeightSemibold,
     color: tokens.colorNeutralForeground1,
     backgroundColor: tokens.colorNeutralBackground3,
@@ -153,43 +192,62 @@ const useStyles = makeStyles({
   coverage: {
     fontSize: tokens.fontSizeBase100,
     color: tokens.colorNeutralForeground3,
-    padding: '6px 4px',
+    padding: '4px 2px',
     textAlign: 'center',
     verticalAlign: 'top',
   },
+  gap: { color: tokens.colorPaletteRedForeground1, fontWeight: tokens.fontWeightSemibold },
   muted: { color: tokens.colorNeutralForeground3 },
   conflicts: { margin: '4px 0 0', paddingLeft: '18px', maxHeight: '160px', overflowY: 'auto' },
+  pager: { display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 0' },
 });
 
 function RosterPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const departments = useDepartments();
-  const week = search.week ?? startOfWeek(todayIso());
-  const departmentId = search.departmentId ?? null;
+  const thisMonth = monthOf(todayIso());
+  const month = search.month ?? thisMonth;
+  const [query, setQuery] = useState(search.q ?? '');
 
-  const setWeek = (next: string) =>
-    void navigate({
-      search: (prev) => ({
-        ...prev,
-        week: startOfWeek(next) === startOfWeek(todayIso()) ? undefined : startOfWeek(next),
-      }),
-    });
+  const go = (next: Partial<RosterSearch>) =>
+    void navigate({ search: (prev) => ({ ...prev, page: undefined, ...next }) });
 
   return (
     <Page>
       <PageHeader
         title="Duty roster"
-        subtitle="Choose a shift below, then click the days to assign it. Shift+click adds a second duty the same day."
+        subtitle="Plan a month for every department, staff and doctors alike. Choose a shift below, then click the days to assign it; Shift+click adds a second duty the same day."
         icon={<CalendarLtrRegular />}
       />
+      <SubNav items={ROSTER_NAV} ariaLabel="Roster" />
       <Toolbar spaced={false}>
+        <Field label="Month">
+          <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+            <Button
+              icon={<ChevronLeftRegular />}
+              aria-label="Previous month"
+              onClick={() => go({ month: addMonths(month, -1) })}
+            />
+            <Input
+              type="month"
+              value={month.slice(0, 7)}
+              onChange={(_, d) => /^\d{4}-\d{2}$/.test(d.value) && go({ month: `${d.value}-01` })}
+              aria-label="Month"
+            />
+            <Button
+              icon={<ChevronRightRegular />}
+              aria-label="Next month"
+              onClick={() => go({ month: addMonths(month, 1) })}
+            />
+            <Button appearance="subtle" disabled={month === thisMonth} onClick={() => go({ month: undefined })}>
+              This month
+            </Button>
+          </span>
+        </Field>
         <Field label="Department">
-          <Select
-            value={departmentId ?? ''}
-            onChange={(_, d) => void navigate({ search: (prev) => ({ ...prev, departmentId: d.value || undefined }) })}
-          >
-            <option value="">Choose a department</option>
+          <Select value={search.departmentId ?? ''} onChange={(_, d) => go({ departmentId: d.value || undefined })}>
+            <option value="">All departments</option>
             {toOptions(departments.data).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -197,37 +255,39 @@ function RosterPage() {
             ))}
           </Select>
         </Field>
-        <Field label="Week">
-          <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-            <Button
-              icon={<ChevronLeftRegular />}
-              aria-label="Previous week"
-              onClick={() => setWeek(addDays(week, -7))}
-            />
-            <Input
-              type="date"
-              value={week}
-              onChange={(_, d) => isIsoDate(d.value) && setWeek(d.value)}
-              aria-label="Week starting"
-            />
-            <Button icon={<ChevronRightRegular />} aria-label="Next week" onClick={() => setWeek(addDays(week, 7))} />
-            <Button appearance="subtle" onClick={() => setWeek(todayIso())}>
-              This week
-            </Button>
-          </span>
+        <Field label="Staff category">
+          <Select
+            value={search.category ?? ''}
+            onChange={(_, d) => go({ category: isCategory(d.value) ? d.value : undefined })}
+          >
+            <option value="">All staff</option>
+            {STAFF_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Name or code">
+          <Input
+            value={query}
+            onChange={(_, d) => setQuery(d.value)}
+            onKeyDown={(e) => e.key === 'Enter' && go({ q: query.trim() || undefined })}
+            onBlur={() => (query.trim() || undefined) !== search.q && go({ q: query.trim() || undefined })}
+            placeholder="Search staff"
+          />
         </Field>
       </Toolbar>
-      {departmentId ? (
-        <RosterBoard key={`${departmentId}:${week}`} departmentId={departmentId} week={week} />
-      ) : (
-        <Section>
-          <EmptyState
-            icon={<CalendarLtrRegular />}
-            title="Choose a department"
-            description="The roster is planned one department and one week at a time."
-          />
-        </Section>
-      )}
+      <RosterBoard
+        key={`${month}:${search.departmentId ?? ''}:${search.category ?? ''}:${search.q ?? ''}:${search.page ?? 1}`}
+        month={month}
+        departmentId={search.departmentId ?? null}
+        departmentName={departments.data?.find((d) => d.id === search.departmentId)?.name ?? null}
+        category={search.category}
+        search={search.q}
+        page={search.page ?? 1}
+        onPage={(page) => void navigate({ search: (prev) => ({ ...prev, page: page > 1 ? page : undefined }) })}
+      />
     </Page>
   );
 }
@@ -237,20 +297,53 @@ interface RowPerson {
   name: string;
   code: string;
   designation: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
+  isDoctor: boolean;
 }
 
-function RosterBoard({ departmentId, week }: { departmentId: string; week: string }) {
+function RosterBoard({
+  month,
+  departmentId,
+  departmentName,
+  category,
+  search,
+  page,
+  onPage,
+}: {
+  month: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  category: StaffCategory | undefined;
+  search: string | undefined;
+  page: number;
+  onPage: (page: number) => void;
+}) {
   const styles = useStyles();
   const notify = useNotify();
   const queryClient = useQueryClient();
   const canEdit = usePermission(P.rosterManage);
-  const canListStaff = usePermission(P.employeesRead);
-  const dates = useMemo(() => datesBetween(week, addDays(week, 6)), [week]);
-  const weekEnd = addDays(week, 6);
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  const monthEnd = addDays(month, daysInMonth(year, monthNumber) - 1);
+  const dates = useMemo(() => datesBetween(month, monthEnd), [month, monthEnd]);
   const today = todayIso();
   const shifts = useQuery(hrQueries.shifts());
-  const roster = useQuery(hrQueries.roster(week, weekEnd, departmentId));
-  const staff = useQuery({ ...hrQueries.employees({ departmentId, sort: 'name' }, 200), enabled: canListStaff });
+  const board = useQuery(
+    hrQueries.rosterBoard(
+      {
+        from: month,
+        to: monthEnd,
+        ...(departmentId ? { departmentId } : {}),
+        ...(category ? { category } : {}),
+        ...(search ? { search } : {}),
+        page,
+      },
+      PAGE_SIZE,
+    ),
+  );
+  const periods = useQuery(hrQueries.rosterPeriods(month, monthEnd, departmentId));
+  const gaps = useQuery(hrQueries.rosterCoverage(month, monthEnd, departmentId));
   const [draft, setDraft] = useState<Cells>({});
   // Each changed cell's saved entries as the planner first saw them: the roster read again does not move them (REL-04).
   const [seen, setSeen] = useState<SeenCells>({});
@@ -259,21 +352,29 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
   const [warnings, setWarnings] = useState<RosterConflictDto[] | null>(null);
   // A council registration has lapsed for someone the save puts on duty: it saves only with the planner's reason.
   const [lapsed, setLapsed] = useState<RosterConflictDto[] | null>(null);
+  // A change to a published roster is a revision: it saves only with the planner's reason, kept for the retries after.
+  const [askReason, setAskReason] = useState(false);
+  const [changeReason, setChangeReason] = useState<string | null>(null);
   const [busy, setBusy] = useState<'check' | 'save' | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
   const navigation = useArrowNavigationGroup({ axis: 'grid' });
 
-  const saved = useMemo(() => cellsFromEntries(roster.data ?? []), [roster.data]);
+  const rows = useMemo(() => board.data?.items ?? [], [board.data]);
+  const entries = useMemo(() => rows.flatMap((r) => r.entries), [rows]);
+  const saved = useMemo(() => cellsFromEntries(entries), [entries]);
   const cells = useMemo(() => mergeCells(saved, draft), [saved, draft]);
   const diff = useMemo(() => rosterChanges(seen, draft), [seen, draft]);
   const changedKeys = useMemo(() => new Set(diff.changedKeys), [diff]);
   const dirty = diff.changedKeys.length > 0;
   const byCell = useMemo(() => conflictsByCell(conflicts), [conflicts]);
+  const gapDays = useMemo(() => gapsByDay(gaps.data ?? []), [gaps.data]);
   const activeShifts = useMemo(() => (shifts.data ?? []).filter((s) => s.isActive), [shifts.data]);
   const shiftById = useMemo(() => new Map((shifts.data ?? []).map((s) => [s.id, s])), [shifts.data]);
+  const periodList = useMemo(() => periods.data ?? [], [periods.data]);
   const currentBrush: Brush | null = brush ?? (activeShifts[0] ? { kind: 'shift', shiftId: activeShifts[0].id } : null);
+  const totalPages = board.data ? Math.max(1, Math.ceil(board.data.totalCount / PAGE_SIZE)) : 1;
 
-  // Any navigation with unsaved changes asks first (SRS UX-08): another week or department shows other entries.
+  // Any navigation with unsaved changes asks first (SRS UX-08): another month, page or filter shows other entries.
   useLeaveGuard({
     dirty,
     leaves: () => true,
@@ -285,28 +386,42 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
     },
   });
 
-  const people = useMemo(() => {
-    const map = new Map<string, RowPerson>();
-    for (const e of staff.data?.items ?? []) {
-      map.set(e.id, { id: e.id, name: e.fullName, code: e.employeeCode, designation: e.designationName });
-    }
-    for (const r of roster.data ?? []) {
-      if (!map.has(r.employeeId)) {
-        map.set(r.employeeId, { id: r.employeeId, name: r.employeeName, code: r.employeeCode, designation: null });
-      }
-    }
-    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [staff.data, roster.data]);
+  const people: RowPerson[] = useMemo(
+    () =>
+      rows.map((r) => ({
+        id: r.employeeId,
+        name: r.employeeName,
+        code: r.employeeCode,
+        designation: r.designationName,
+        departmentId: r.departmentId,
+        departmentName: r.departmentName,
+        isDoctor: r.isDoctor,
+      })),
+    [rows],
+  );
 
   const counts = useMemo(() => coverage(cells, dates), [cells, dates]);
+
+  const lockedCell = (person: RowPerson, date: string) =>
+    periodFor(periodList, person.departmentId, date)?.status === 'Locked';
 
   const onCell = (event: MouseEvent, key: string) => {
     if (!canEdit || !currentBrush) {
       return;
     }
     const next = paint(cells[key] ?? [], currentBrush, event.shiftKey);
-    setSeen((prev) => noteCell(prev, roster.data ?? [], key));
+    setSeen((prev) => noteCell(prev, entries, key));
     setDraft((prev) => ({ ...prev, [key]: next }));
+  };
+
+  const reset = () => {
+    setDraft({});
+    setSeen({});
+    setConflicts([]);
+    setWarnings(null);
+    setLapsed(null);
+    setAskReason(false);
+    setChangeReason(null);
   };
 
   const check = async () => {
@@ -332,43 +447,34 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
     }
   };
 
-  const save = async (acknowledgeWarnings: boolean, overrideReason?: string) => {
+  const save = async (acknowledgeWarnings: boolean, overrideReason?: string, reason: string | null = changeReason) => {
     setBusy('save');
     try {
-      let saved = 0;
-      if (diff.assignments.length > 0) {
-        const result = await hrApi.saveRoster({
-          assignments: diff.assignments,
-          replaceExisting: true,
-          acknowledgeWarnings,
-          replacing: diff.replacing,
-          overrideReason: overrideReason ?? null,
-        });
-        saved = result.saved;
-      }
-      const toDelete = diff.deleteIds;
-      for (const id of toDelete) {
-        await hrApi.deleteRosterEntry(id);
-      }
-      setDraft({});
-      setSeen({});
-      setConflicts([]);
-      setWarnings(null);
-      setLapsed(null);
+      const result = await hrApi.saveRoster({
+        assignments: diff.assignments,
+        replaceExisting: true,
+        acknowledgeWarnings,
+        replacing: diff.replacing,
+        overrideReason: overrideReason ?? null,
+        changeReason: reason,
+        remove: removedEntries(seen, diff.deleteIds),
+      });
+      const removed = diff.deleteIds.length;
+      reset();
       notify.success(
         'Roster saved',
-        `${saved} duty assignment(s) saved${toDelete.length ? `, ${toDelete.length} removed` : ''}.`,
+        `${result.saved} duty assignment(s) saved${removed ? `, ${removed} removed` : ''}.`,
       );
       void queryClient.invalidateQueries({ queryKey: hrKeys.roster });
     } catch (error) {
       if (isApiError(error) && error.code === 'concurrency') {
         // Someone else changed a cell this planner changed: the roster is shown as it is now, to plan on again.
-        setDraft({});
-        setSeen({});
-        setConflicts([]);
+        reset();
+        notify.warning('The roster changed meanwhile', 'It has been reloaded. Check it and make your changes again.');
+      } else if (isApiError(error) && error.code === ROSTER_REASON_REQUIRED) {
         setWarnings(null);
         setLapsed(null);
-        notify.warning('The roster changed meanwhile', 'It has been reloaded. Check it and make your changes again.');
+        setAskReason(true);
       } else if (isApiError(error) && error.code === ROSTER_REGISTRATION_LAPSED && Array.isArray(error.data)) {
         setWarnings(null);
         setLapsed(error.data as RosterConflictDto[]);
@@ -379,6 +485,8 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
         setLapsed(null);
         setConflicts(error.data as RosterConflictDto[]);
         notify.warning('Fix the highlighted days', 'Some assignments clash. Nothing was saved.');
+      } else if (isApiError(error) && error.code === ROSTER_PERIOD_LOCKED) {
+        notify.error(error, 'The roster is locked');
       } else {
         notify.error(error, 'Could not save the roster');
       }
@@ -388,15 +496,30 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
     }
   };
 
-  if (roster.isLoading || shifts.isLoading || (canListStaff && staff.isLoading)) {
+  if (board.isLoading || shifts.isLoading) {
     return <LoadingState label="Loading the roster…" />;
   }
-  if (roster.error || shifts.error) {
-    return <ErrorState error={roster.error ?? shifts.error} onRetry={() => void roster.refetch()} />;
+  if (board.error || shifts.error) {
+    return <ErrorState error={board.error ?? shifts.error} onRetry={() => void board.refetch()} />;
   }
 
   return (
     <>
+      <Section title={`Roster periods, ${monthLabel(year, monthNumber)}`}>
+        <RosterPeriodsPanel
+          periods={periodList}
+          loading={periods.isLoading}
+          error={periods.error}
+          onRetry={() => void periods.refetch()}
+          canEdit={canEdit}
+          monthFrom={month}
+          monthTo={monthEnd}
+          departmentId={departmentId}
+          departmentName={departmentName}
+          rows={rows}
+        />
+      </Section>
+
       {canEdit && (
         <Section>
           <Toolbar spaced={false}>
@@ -407,7 +530,7 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
                   size="small"
                   checked={currentBrush?.kind === 'shift' && currentBrush.shiftId === shift.id}
                   onClick={() => setBrush({ kind: 'shift', shiftId: shift.id })}
-                  title={`${shift.name}: ${formatTimeOfDay(shift.startTime)} to ${formatTimeOfDay(shift.endTime)}`}
+                  title={`${shift.name}: ${formatTimeOfDay(shift.startTime)} to ${formatTimeOfDay(shift.endTime)}${shift.allowsOpd ? '' : ' (no OPD)'}`}
                 >
                   <span
                     className={styles.swatch}
@@ -436,7 +559,7 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
             </div>
             <span style={{ flex: 1 }} />
             <Button icon={<CopyArrowRightRegular />} onClick={() => setCopyOpen(true)} disabled={dirty}>
-              Copy last week
+              Copy a week
             </Button>
             <Button
               icon={busy === 'check' ? <Spinner size="tiny" aria-hidden /> : <ShieldCheckmarkRegular />}
@@ -445,15 +568,7 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
             >
               Check conflicts
             </Button>
-            <Button
-              icon={<ArrowUndoRegular />}
-              disabled={!dirty || busy !== null}
-              onClick={() => {
-                setDraft({});
-                setSeen({});
-                setConflicts([]);
-              }}
-            >
+            <Button icon={<ArrowUndoRegular />} disabled={!dirty || busy !== null} onClick={reset}>
               Undo changes
             </Button>
             <Button
@@ -488,26 +603,36 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
       <Section flush>
         {people.length === 0 ? (
           <EmptyState
-            title="Nobody to roster in this department"
-            description={
-              canListStaff
-                ? 'Assign employees to this department on their records first.'
-                : 'Only staff already on the roster are shown: you need access to the employee list to plan new staff.'
-            }
+            title="Nobody to roster here"
+            description="No staff on the rolls this month match the filters. Assign employees to departments on their records."
           />
         ) : (
           <div className={styles.wrap}>
-            <table className={styles.table} {...navigation} aria-label={`Duty roster, week of ${formatDateOnly(week)}`}>
+            <table
+              className={styles.table}
+              {...navigation}
+              aria-label={`Duty roster, ${monthLabel(year, monthNumber)}`}
+            >
               <thead>
                 <tr>
                   <th className={mergeClasses(styles.th, styles.nameCell)} style={{ zIndex: 3, textAlign: 'start' }}>
-                    Staff ({people.length})
+                    Staff ({board.data?.totalCount ?? people.length})
                   </th>
                   {dates.map((date) => {
                     const head = dayHeader(date);
                     return (
-                      <th key={date} className={mergeClasses(styles.th, date === today && styles.today)} scope="col">
-                        {head.weekday} {head.day} {head.month}
+                      <th
+                        key={date}
+                        className={mergeClasses(
+                          styles.th,
+                          date === today && styles.today,
+                          (head.weekday === 'Sat' || head.weekday === 'Sun') && styles.weekend,
+                        )}
+                        scope="col"
+                      >
+                        {head.weekday.slice(0, 2)}
+                        <br />
+                        {head.day}
                       </th>
                     );
                   })}
@@ -519,16 +644,24 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
                     <th className={styles.nameCell} scope="row" style={{ textAlign: 'start', fontWeight: 'normal' }}>
                       <Text weight="semibold" block truncate>
                         {person.name}
+                        {person.isDoctor && (
+                          <StethoscopeRegular
+                            aria-label="doctor: a published roster decides their OPD slots"
+                            style={{ marginLeft: 4 }}
+                          />
+                        )}
                       </Text>
                       <Caption1 className={styles.muted}>
                         {person.code}
                         {person.designation ? ` · ${person.designation}` : ''}
+                        {!departmentId && person.departmentName ? ` · ${person.departmentName}` : ''}
                       </Caption1>
                     </th>
                     {dates.map((date) => {
                       const key = cellKey(person.id, date);
                       const items = cells[key] ?? [];
                       const changed = changedKeys.has(key);
+                      const locked = lockedCell(person, date);
                       const cellConflicts = byCell[key] ?? [];
                       const severity = cellSeverity(cellConflicts);
                       const label = describe(items, shiftById);
@@ -537,13 +670,14 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
                           type="button"
                           className={mergeClasses(
                             styles.cell,
+                            locked && styles.locked,
                             changed && styles.dirty,
                             severity === 'error' && styles.error,
                             severity === 'warning' && styles.warning,
                           )}
                           onClick={(event) => onCell(event, key)}
-                          disabled={!canEdit}
-                          aria-label={`${person.name}, ${formatDateOnly(date)}: ${label || 'nothing planned'}${changed ? ' (changed, not saved)' : ''}`}
+                          disabled={!canEdit || locked}
+                          aria-label={`${person.name}, ${formatDateOnly(date)}: ${label || 'nothing planned'}${changed ? ' (changed, not saved)' : ''}${locked ? ' (locked)' : ''}`}
                         >
                           {items.length === 0 ? (
                             <span aria-hidden>—</span>
@@ -577,20 +711,74 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
                 ))}
                 <tr>
                   <th className={styles.nameCell} scope="row" style={{ textAlign: 'start' }}>
-                    <Caption1>On duty</Caption1>
+                    <Caption1>On duty (this page)</Caption1>
                   </th>
                   {dates.map((date) => (
                     <td key={date} className={styles.coverage}>
                       {Object.entries(counts[date] ?? {})
-                        .map(([bucket, n]) => `${bucket === 'off' ? 'Off' : (shiftById.get(bucket)?.code ?? '?')} ${n}`)
-                        .join(' · ') || '—'}
+                        .filter(([bucket]) => bucket !== 'off')
+                        .map(([bucket, n]) => `${shiftById.get(bucket)?.code ?? '?'} ${n}`)
+                        .join(' ') || '—'}
                     </td>
                   ))}
+                </tr>
+                <tr>
+                  <th className={styles.nameCell} scope="row" style={{ textAlign: 'start' }}>
+                    <Caption1>Below coverage minimum</Caption1>
+                  </th>
+                  {dates.map((date) => {
+                    const short = gapDays[date] ?? [];
+                    return (
+                      <td key={date} className={styles.coverage}>
+                        {short.length === 0 ? (
+                          '—'
+                        ) : (
+                          <Tooltip
+                            relationship="description"
+                            content={short
+                              .map(
+                                (g) =>
+                                  `${g.departmentName ?? ''} ${g.shiftCode}: ${g.rostered} of ${g.required} ${g.category.toLowerCase()}`,
+                              )
+                              .join(' · ')}
+                          >
+                            <span className={styles.gap} tabIndex={0}>
+                              <WarningRegular aria-hidden /> {short.length}
+                            </span>
+                          </Tooltip>
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
               </tbody>
             </table>
           </div>
         )}
+        <div className={styles.pager}>
+          <Button
+            size="small"
+            icon={<ChevronLeftRegular />}
+            disabled={page <= 1}
+            onClick={() => onPage(page - 1)}
+            aria-label="Previous page of staff"
+          />
+          <Caption1>
+            Page {page} of {totalPages} · {board.data?.totalCount ?? 0} staff
+          </Caption1>
+          <Button
+            size="small"
+            icon={<ChevronRightRegular />}
+            disabled={page >= totalPages}
+            onClick={() => onPage(page + 1)}
+            aria-label="Next page of staff"
+          />
+          {periodList.some((p) => p.status === 'Locked') && (
+            <Caption1 className={styles.muted}>
+              <LockClosedRegular aria-hidden /> Shaded days are in a locked roster and do not change.
+            </Caption1>
+          )}
+        </div>
       </Section>
 
       <Dialog open={warnings !== null} onOpenChange={(_, d) => !d.open && setWarnings(null)}>
@@ -618,6 +806,23 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
         </DialogSurface>
       </Dialog>
 
+      <ReasonDialog
+        open={askReason}
+        title="Why does the published roster change?"
+        description="Staff already see this roster: the change is recorded on its history with your reason, and the staff whose duties change are told."
+        label="Reason for the change"
+        minLength={MIN_ROSTER_OVERRIDE_REASON}
+        maxLength={1000}
+        confirmLabel="Save roster"
+        busy={busy === 'save'}
+        onConfirm={(reason) => {
+          setChangeReason(reason);
+          setAskReason(false);
+          void save(true, undefined, reason);
+        }}
+        onCancel={() => setAskReason(false)}
+      />
+
       <LapsedRegistrationDialog
         open={lapsed !== null}
         conflicts={lapsed ?? []}
@@ -631,7 +836,7 @@ function RosterBoard({ departmentId, week }: { departmentId: string; week: strin
         open={copyOpen}
         onClose={() => setCopyOpen(false)}
         departmentId={departmentId}
-        targetWeek={week}
+        targetWeek={startOfWeek(month) < month ? addDays(startOfWeek(month), 7) : month}
       />
     </>
   );
@@ -721,12 +926,15 @@ function CopyWeekDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  departmentId: string;
+  departmentId: string | null;
   targetWeek: string;
 }) {
   const notify = useNotify();
   const queryClient = useQueryClient();
+  const [target, setTarget] = useState(targetWeek);
   const [source, setSource] = useState(addDays(targetWeek, -7));
+  // A week in a published roster changes only with the planner's reason (a revision of it).
+  const [reason, setReason] = useState('');
   const [warnings, setWarnings] = useState<RosterConflictDto[] | null>(null);
   const [acknowledge, setAcknowledge] = useState(false);
   // A council registration has lapsed for someone the copy puts on duty: it copies only with the planner's reason.
@@ -738,15 +946,16 @@ function CopyWeekDialog({
     try {
       const result = await hrApi.copyRosterWeek({
         sourceWeekStart: startOfWeek(source),
-        targetWeekStart: targetWeek,
+        targetWeekStart: startOfWeek(target),
         departmentId,
         // The reason's dialog lists the warnings with the lapsed registrations: copying with it confirms them too.
         acknowledgeWarnings: overrideReason !== undefined || acknowledge,
         overrideReason: overrideReason ?? null,
+        changeReason: reason.trim() || null,
       });
       notify.success(
         'Week copied',
-        `${result.saved} duty assignment(s) copied into the week of ${formatDateOnly(targetWeek)}.`,
+        `${result.saved} duty assignment(s) copied into the week of ${formatDateOnly(startOfWeek(target))}.`,
       );
       void queryClient.invalidateQueries({ queryKey: hrKeys.roster });
       setWarnings(null);
@@ -778,13 +987,22 @@ function CopyWeekDialog({
       <Dialog open={open && lapsed === null} onOpenChange={(_, d) => !d.open && !busy && onClose()}>
         <DialogSurface style={{ maxWidth: 600 }}>
           <DialogBody>
-            <DialogTitle>Copy a week into {formatDateOnly(targetWeek)}</DialogTitle>
+            <DialogTitle>Copy a week</DialogTitle>
             <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <Field label="Copy from the week starting">
+                <Input type="date" value={source} onChange={(_, d) => setSource(d.value)} />
+              </Field>
               <Field
-                label="Copy from the week starting"
+                label="Into the week starting"
                 hint="Days already planned in this week are replaced for the staff in the copied week."
               >
-                <Input type="date" value={source} onChange={(_, d) => setSource(d.value)} />
+                <Input type="date" value={target} onChange={(_, d) => setTarget(d.value)} />
+              </Field>
+              <Field
+                label="Reason"
+                hint={`Needed when the week is in a published roster (at least ${MIN_ROSTER_OVERRIDE_REASON} characters).`}
+              >
+                <Textarea value={reason} maxLength={1000} onChange={(_, d) => setReason(d.value)} />
               </Field>
               {warnings && warnings.length > 0 && (
                 <MessageBar intent={blockingErrors.length ? 'error' : 'warning'} layout="multiline">
@@ -818,7 +1036,11 @@ function CopyWeekDialog({
                 appearance="primary"
                 icon={busy ? <Spinner size="tiny" aria-hidden /> : <CheckmarkCircleRegular />}
                 disabled={
-                  busy || !isIsoDate(source) || blockingErrors.length > 0 || (Boolean(warnings?.length) && !acknowledge)
+                  busy ||
+                  !isIsoDate(source) ||
+                  !isIsoDate(target) ||
+                  blockingErrors.length > 0 ||
+                  (Boolean(warnings?.length) && !acknowledge)
                 }
                 onClick={() => void copy()}
               >

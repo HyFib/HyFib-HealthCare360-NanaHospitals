@@ -18,6 +18,19 @@ public enum QueueLineStatus
     Cancelled,
 }
 
+/// <summary>Why what was left of an out-patient prescription was not dispensed, as the pharmacist closed it (SRS OPW-05).</summary>
+public enum PharmacyRemainder
+{
+    /// <summary>The patient declined the rest.</summary>
+    Declined = 0,
+
+    /// <summary>The patient bought the rest outside.</summary>
+    BoughtOutside,
+
+    /// <summary>The rest was not in stock.</summary>
+    NotInStock,
+}
+
 /// <summary>
 /// A signed e-prescription waiting in the pharmacy (PH-01, ERX-03), created from <see cref="PrescriptionSigned"/>.
 /// Lines track requested versus dispensed quantities so dispensing can be partial; refills (PH-05) are separate
@@ -43,6 +56,13 @@ public sealed class PharmacyQueueEntry : AuditableEntity, IFacilityScoped
 
     public DateTimeOffset? ClosedAt { get; private set; }
     public string? CloseReason { get; private set; }
+
+    /// <summary>
+    /// Why what was left was not dispensed, as the pharmacist closed the entry (SRS OPW-05): declined, bought outside or not in
+    /// stock, <see cref="CloseReason"/> saying more; null for an entry dispensed in full, or closed without saying.
+    /// </summary>
+    public PharmacyRemainder? Remainder { get; private set; }
+
     public Guid? RefillOfEntryId { get; set; }
     public int RefillsAuthorized { get; private set; }
     public int RefillsUsed { get; private set; }
@@ -224,12 +244,19 @@ public sealed class PharmacyQueueEntry : AuditableEntity, IFacilityScoped
         LastDispensedAt = now;
         ClosedAt = null;
         CloseReason = null;
+        Remainder = null;
         RefreshStatus();
         return Result.Success();
     }
 
     /// <summary>The pharmacist closes the entry: what is still outstanding will not be dispensed (patient declined, bought elsewhere).</summary>
-    public Result Close(string reason, DateTimeOffset now)
+    public Result Close(string reason, DateTimeOffset now) => Close(reason, null, now);
+
+    /// <summary>
+    /// The pharmacist closes the entry, saying why what is still outstanding will not be dispensed: <paramref name="remainder"/>
+    /// (declined, bought outside, not in stock), and <paramref name="reason"/> in words.
+    /// </summary>
+    public Result Close(string reason, PharmacyRemainder? remainder, DateTimeOffset now)
     {
         if (!IsOpen)
         {
@@ -242,9 +269,25 @@ public sealed class PharmacyQueueEntry : AuditableEntity, IFacilityScoped
         }
 
         CloseReason = reason;
+        Remainder = remainder;
         ClosedAt = now;
         Status = Lines.Any(l => l.DispensedQuantity > 0) ? QueueEntryStatus.Dispensed : QueueEntryStatus.Cancelled;
         return Result.Success();
+    }
+
+    /// <summary>Whether the entry is a step of an out-patient visit's journey: the visit's own prescription, not a refill (SRS OPW-05).</summary>
+    public bool IsVisitPrescription => VisitId is not null && !IsInpatient && RefillOfEntryId is null;
+
+    /// <summary>
+    /// Tells the visit's journey that its pharmacy step is resolved (<see cref="VisitPharmacyResolved"/>): raised by the
+    /// dispensing or closing of this entry that leaves none of the visit's prescriptions (<paramref name="entryIds"/>) waiting.
+    /// </summary>
+    public void ResolveVisitPharmacy(IReadOnlyList<Guid> entryIds, Guid? userId, DateTimeOffset now)
+    {
+        if (IsVisitPrescription && !IsOpen)
+        {
+            Raise(new VisitPharmacyResolved(VisitId!.Value, PatientId, FacilityId, entryIds, userId, now));
+        }
     }
 
     /// <summary>

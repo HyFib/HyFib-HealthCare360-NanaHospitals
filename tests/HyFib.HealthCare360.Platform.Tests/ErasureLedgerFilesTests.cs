@@ -36,6 +36,41 @@ public sealed class ErasureLedgerFilesTests : IDisposable
     }
 
     [Fact]
+    public void In_a_synced_folder_the_copy_is_in_db_and_replaced_whole_with_the_lines_it_lacked()
+    {
+        // SRS BKS-02: the copy is never appended to in place, where the OneDrive client could upload half a line.
+        var options = new PlatformOptions { DataDirectory = Path.Combine(_root, "data") };
+        options.Backup.SecondaryDirectory = Path.Combine(_root, "OneDrive - Nana Hospitals", "HC360-Backups");
+        options.Backup.SecondaryKind = BackupSecondaryKind.SyncedFolder;
+        var directories = new DataDirectories(options);
+        var target = BackupSecondary.Of(options)!;
+        var mirror = ErasureLedgerFiles.MirrorPath(options.Backup)!;
+        mirror.ShouldBe(Path.Combine(options.Backup.SecondaryDirectory, BackupSecondary.DbFolder, ErasureLedgerFiles.FileName));
+
+        ErasureLedgerFiles.ReplaceMirror(target, directories, ["{\"id\":1}"]).ShouldBe(1);
+        ErasureLedgerFiles.ReplaceMirror(target, directories, ["{\"id\":1}", "{\"id\":2}"]).ShouldBe(1, "only the line it lacked is added");
+        ErasureLedgerFiles.ReplaceMirror(target, directories, ["{\"id\":2}"]).ShouldBe(0);
+
+        File.ReadAllText(mirror).ShouldBe("{\"id\":1}\n{\"id\":2}\n");
+        Directory.EnumerateFiles(Path.GetDirectoryName(mirror)!).ShouldBe([mirror], "nothing is written beside it under a temporary name");
+        Directory.EnumerateFiles(target.StagingDirectory!).ShouldBeEmpty();
+        ErasureLedgerFiles.ReadForBackup(directories, options.Backup).ShouldBe(Encoding.UTF8.GetBytes("{\"id\":1}\n{\"id\":2}\n"), "a backup carries the copy's lines");
+    }
+
+    [Fact]
+    public void A_synced_folder_that_would_upload_the_keys_gets_no_copy_of_the_ledger()
+    {
+        var options = new PlatformOptions { DataDirectory = Path.Combine(_root, "OneDrive", "data") };
+        options.Backup.SecondaryDirectory = Path.Combine(_root, "OneDrive");
+        options.Backup.SecondaryKind = BackupSecondaryKind.SyncedFolder;
+        options.Backup.SyncedFolder.StagingDirectory = Path.Combine(_root, "staging");
+
+        Should.Throw<IOException>(() => ErasureLedgerFiles.ReplaceMirror(BackupSecondary.Of(options)!, new DataDirectories(options), ["{\"id\":1}"]))
+            .Message.ShouldContain("recovery key");
+        File.Exists(ErasureLedgerFiles.MirrorPath(options.Backup)!).ShouldBeFalse();
+    }
+
+    [Fact]
     public void A_backup_takes_every_line_of_the_ledger_and_its_copy_once_and_leaves_out_a_line_still_being_written()
     {
         var options = new PlatformOptions { DataDirectory = Path.Combine(_root, "data") };

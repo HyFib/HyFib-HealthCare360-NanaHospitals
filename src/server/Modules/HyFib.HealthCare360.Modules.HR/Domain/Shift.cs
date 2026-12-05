@@ -28,6 +28,12 @@ public sealed class Shift : AuditableEntity, IFacilityScoped
     /// <summary>Extra minutes below this are not counted as overtime.</summary>
     public int OvertimeThresholdMinutes { get; set; } = 30;
 
+    /// <summary>
+    /// Whether a doctor on this duty sees outpatients (ROS-07): on a day a published roster has a doctor in it, their OPD slots
+    /// are only within duty that allows it (a night in casualty, say, does not).
+    /// </summary>
+    public bool AllowsOpd { get; set; } = true;
+
     /// <summary>Roster colour (#RRGGBB) so the roster grid is readable at a glance.</summary>
     public string? Color { get; set; }
 

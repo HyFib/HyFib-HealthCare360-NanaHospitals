@@ -9,6 +9,7 @@ using HyFib.HealthCare360.Modules.Scheduling.Features.Schedules;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Waitlist;
 using HyFib.HealthCare360.Modules.Scheduling.Services;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
@@ -1579,7 +1580,8 @@ public sealed class DoctorLeaveNoticeTests(HospitalServer server)
             services.GetRequiredService<AppointmentNotifier>(),
             services.GetRequiredService<WaitlistService>(),
             new FixedClock(now),
-            services.GetRequiredService<ILogger<AppointmentReminderRunner>>()).RunAsync(Ct);
+            services.GetRequiredService<ILogger<AppointmentReminderRunner>>(),
+            services.GetRequiredService<IDoctorDutySource>()).RunAsync(Ct);
     }
 
     /// <summary>
@@ -1678,7 +1680,8 @@ public sealed class DoctorLeaveNoticeTests(HospitalServer server)
     private async Task<HashSet<Guid>> LeftOutOfRemindersAsync(DateTimeOffset from, DateTimeOffset to)
     {
         await using var scope = server.Services.CreateAsyncScope();
-        return await StrandedLookup.StrandedBetweenAsync(scope.ServiceProvider.GetRequiredService<HospitalDbContext>(), from, to, Ct);
+        return await StrandedLookup.StrandedBetweenAsync(
+            scope.ServiceProvider.GetRequiredService<HospitalDbContext>(), from, to, scope.ServiceProvider.GetRequiredService<IDoctorDutySource>(), Ct);
     }
 
     /// <summary>The doctor's first free clinic slot from <paramref name="daysAhead"/> days on, away from other tests' days.</summary>

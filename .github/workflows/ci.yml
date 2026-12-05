@@ -175,6 +175,16 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-InstallerSecondaryBackup.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # The lab PC's backup witness (SRS BKS-04): Install-HC360LabAgent.ps1 refuses a vault OneDrive would reach before
+      # anything changes, and sets the witness up after the enrolment.
+      - name: Test the lab agent installer's set-up of the backup witness
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-InstallerBackupWitness.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-InstallerBackupWitness.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
       - name: Test the installer's set-up of the database sign-in (pg_hba.conf, pg_ident.conf)
         shell: pwsh
         run: |

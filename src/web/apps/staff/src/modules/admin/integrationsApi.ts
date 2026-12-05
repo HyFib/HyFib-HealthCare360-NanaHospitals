@@ -377,6 +377,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   twilio: 'Twilio',
   generic: 'Other SMS gateway',
   meta: 'Meta WhatsApp Cloud API',
+  'whatsapp-web': 'WhatsApp Web (unofficial)',
   smtp: 'SMTP server',
   razorpay: 'Razorpay',
   pinelabs: 'Pine Labs',

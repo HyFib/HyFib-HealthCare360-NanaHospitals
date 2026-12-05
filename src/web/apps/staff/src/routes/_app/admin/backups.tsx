@@ -28,6 +28,7 @@ import {
 import { RecoveryKeyDialog } from '@/modules/admin/RecoveryKeyDialog';
 import { SettingsForm } from '@/modules/admin/SettingsForm';
 import { BACKUP_OFFSITE_SETTINGS } from '@/modules/admin/settingsForms';
+import { SyncedBackups } from '@/modules/admin/SyncedBackups';
 
 export const Route = createFileRoute('/_app/admin/backups')({
   component: BackupsPage,
@@ -41,7 +42,8 @@ const useStyles = makeStyles({
 
 /**
  * Encrypted database backups of the server machine (SRS DED-16): each one, its copy on the second disk or NAS and its
- * copy off site; the off-site bucket's settings; and the offline recovery key that opens them.
+ * copy off site; the OneDrive folder and the lab PC's copy of it, when the second copy is a synced folder (SRS BKS-05);
+ * the off-site bucket's settings; and the offline recovery key that opens them.
  */
 function BackupsPage() {
   const styles = useStyles();
@@ -213,6 +215,8 @@ function BackupsPage() {
           size="small"
         />
       </Section>
+
+      <SyncedBackups />
 
       <Section title={BACKUP_OFFSITE_SETTINGS.title} description={BACKUP_OFFSITE_SETTINGS.intro}>
         <SettingsForm spec={BACKUP_OFFSITE_SETTINGS} />

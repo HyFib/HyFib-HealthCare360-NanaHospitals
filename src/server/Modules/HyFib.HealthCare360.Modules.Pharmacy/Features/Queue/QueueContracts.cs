@@ -87,7 +87,15 @@ public sealed record QueueEntryDetail(
     string? FreeTreatmentReason = null,
     string? SafetyOverrideReason = null,
     DateTimeOffset? DispensedOnPaperAt = null,
-    string? PaperSaleNumber = null);
+    string? PaperSaleNumber = null,
+    PharmacyRemainder? Remainder = null);
+
+/// <summary>
+/// Closes a prescription in the queue: <paramref name="Reason"/> in words, and <paramref name="Remainder"/>, why what was left
+/// was not dispensed (declined, bought outside, not in stock). An out-patient prescription of a visit needs it where the
+/// facility enforces the out-patient steps (SRS OPW-05).
+/// </summary>
+public sealed record CloseQueueEntryRequest(string Reason, PharmacyRemainder? Remainder = null);
 
 /// <summary>The pharmacist's acknowledgement of a line signed over a blocking safety alert, with what they did (optional).</summary>
 public sealed record AcknowledgeOverrideRequest(string? Note);
@@ -231,6 +239,15 @@ public static class PharmacyRules
 public sealed class PharmacyReasonRequestValidator : AbstractValidator<PharmacyReasonRequest>
 {
     public PharmacyReasonRequestValidator() => RuleFor(x => x.Reason).NotEmpty().SafeText(300);
+}
+
+public sealed class CloseQueueEntryRequestValidator : AbstractValidator<CloseQueueEntryRequest>
+{
+    public CloseQueueEntryRequestValidator()
+    {
+        RuleFor(x => x.Reason).NotEmpty().SafeText(300);
+        RuleFor(x => x.Remainder).IsInEnum();
+    }
 }
 
 /// <summary>

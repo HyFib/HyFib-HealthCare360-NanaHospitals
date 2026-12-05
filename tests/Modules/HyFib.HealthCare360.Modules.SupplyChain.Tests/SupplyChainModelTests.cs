@@ -86,10 +86,11 @@ public sealed class SupplyChainModelTests
     {
         var permissions = new SupplyChainModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(18);
+        permissions.Count.ShouldBe(19);
         permissions.Select(p => p.Name).Distinct().Count().ShouldBe(permissions.Count);
         permissions.ShouldAllBe(p => p.DefaultRoles != null && p.DefaultRoles.Length > 0);
         permissions.Single(p => p.Name == SupplyChainPermissions.StockRead).DefaultRoles!.ShouldContain("Pharmacist");
+        permissions.Single(p => p.Name == SupplyChainPermissions.PaymentsManage).DefaultRoles!.ShouldBe(["Accountant", "PurchaseOfficer", "HospitalAdmin"], ignoreOrder: true);
         permissions.Single(p => p.Name == SupplyChainPermissions.IndentsRaise).DefaultRoles!.ShouldContain("Nurse");
         permissions.Single(p => p.Name == SupplyChainPermissions.AssetsMaintenance).DefaultRoles!.ShouldContain("BiomedicalEngineer");
 

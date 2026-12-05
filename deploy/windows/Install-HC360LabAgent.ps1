@@ -14,6 +14,15 @@
       whose fingerprint you give (the server installer prints it). The device secret is protected for this PC, and the
       configuration folder can be read only by SYSTEM, Administrators and the agent's service account, which may change
       it, so that it saves the hospital CA's rollover (CA-ROLLOVER.md).
+    - With -BackupSyncedFolder: sets up the backup witness (SRS BKS-04, DEPLOYMENT.md section 8). The server copies its
+      backups into a folder the OneDrive client syncs; the same OneDrive account on this PC brings them here. The witness
+      checks each backup against the manifest the server wrote, copies the newest whole one into a vault outside OneDrive
+      (-BackupVaultDir, within -BackupVaultQuotaGb, 120 GB by default), and reports to the server, which shows it in
+      Administration > Backups and System health. The installer makes the vault with the agent's rights, lets the agent's
+      service account read the synced folder, and sets the folder to "Always keep on this device" (its files downloaded,
+      never online-only). With -BackupDatabaseOnly, for a disk smaller than the documents, only the backups' db folder is
+      checked and kept: in OneDrive > Settings > Account > Choose folders, sync only that folder to this PC.
+      -NoBackupWitness stops it; the vault is left as it is.
     - Starts the service.
     Then, in HC360: Lab setup > Analysers > Connection, choose "Serial port through a lab agent", this agent and the COM
     port.
@@ -28,6 +37,10 @@
     .\Install-HC360LabAgent.ps1
 
 .EXAMPLE
+    # The backup witness, on the lab PC signed in to OneDrive with the account the server's backups go to
+    .\Install-HC360LabAgent.ps1 -BackupSyncedFolder 'C:\Users\lab\OneDrive - Nana Hospitals\HC360-Backups' -BackupVaultDir D:\HC360-Vault
+
+.EXAMPLE
     # Remove the agent (revoke the device in Administration > Devices as well)
     .\Install-HC360LabAgent.ps1 -Uninstall
 #>
@@ -39,6 +52,11 @@ param(
     [string] $CaFingerprint,
     [string] $EnrolmentCode,
     [string] $AgentName = "$env:COMPUTERNAME lab agent",
+    [string] $BackupSyncedFolder,
+    [string] $BackupVaultDir,
+    [ValidateRange(1, 100000)] [int] $BackupVaultQuotaGb = 120,
+    [switch] $BackupDatabaseOnly,
+    [switch] $NoBackupWitness,
     [switch] $Uninstall
 )
 
@@ -284,6 +302,71 @@ function Set-AgentAcl([string] $Path, [switch] $ServiceWrite) {
     icacls.exe $Path /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
 }
 
+# The backup witness's settings from the parameters (SRS BKS-04), checked before anything changes: $null when they leave it
+# as it is, else the arguments of 'HC360LabAgent.exe witness' and the two folders (none when it is stopped). Both folders are
+# full paths on this PC's drives, and the vault is outside OneDrive and apart from the synced folder: OneDrive would bring a
+# deletion or an encryption into it.
+function Get-BackupWitnessPlan([string] $SyncedFolder, [string] $VaultDir, [int] $QuotaGb, [switch] $DatabaseOnly, [switch] $Off, [string] $ConfigPath) {
+    if ($Off) {
+        if ($SyncedFolder) { throw 'Give -BackupSyncedFolder or -NoBackupWitness, not both.' }
+        return [pscustomobject]@{ Arguments = @('witness', '--off', '--config', $ConfigPath); SyncedFolder = $null; VaultDir = $null }
+    }
+    if (-not $SyncedFolder) {
+        if ($VaultDir -or $DatabaseOnly) { throw 'Give -BackupSyncedFolder, this PC''s copy of the backups'' OneDrive folder, with -BackupVaultDir or -BackupDatabaseOnly.' }
+        return $null
+    }
+    if (-not $VaultDir) { $VaultDir = "$env:SystemDrive\HC360-Vault" }
+    $synced = $SyncedFolder.Trim().TrimEnd('\')
+    $vault = $VaultDir.Trim().TrimEnd('\')
+    foreach ($path in @($synced, $vault)) {
+        if ($path -notmatch '^[A-Za-z]:\\[^\\]') {
+            throw "$path is not a full path on a drive of this PC: the backup witness needs folders of its own, such as C:\Users\lab\OneDrive - Nana Hospitals\HC360-Backups and D:\HC360-Vault."
+        }
+    }
+    if ($vault -ieq $synced -or $vault.StartsWith("$synced\", [System.StringComparison]::OrdinalIgnoreCase) -or $synced.StartsWith("$vault\", [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "The vault $vault and the synced folder $synced must not be one inside the other: OneDrive would bring a deletion or an encryption into the vault."
+    }
+    if (@($vault.Split('\') | Where-Object { $_ -like 'OneDrive*' }).Count -gt 0) {
+        throw "The vault $vault is in a OneDrive folder: give a folder OneDrive does not sync, such as D:\HC360-Vault."
+    }
+    $arguments = @('witness', '--synced-folder', $synced, '--vault', $vault, '--quota-gb', [string] $QuotaGb, '--config', $ConfigPath)
+    if ($DatabaseOnly) { $arguments += '--database-only' }
+    return [pscustomobject]@{ Arguments = $arguments; SyncedFolder = $synced; VaultDir = $vault }
+}
+
+# Prepares the backup witness's folders. The vault is made with the agent's rights (New-AgentAcl -ServiceWrite: SYSTEM,
+# Administrators, and the agent's service account, which may change what is in it); one there already must be a folder of
+# its own (no junction or link) that administrators or services own, and is left as it is, as setting its rights again
+# would go through every file in it. The agent's service account may read the synced folder, which is set to "Always keep
+# on this device" (attrib +P -U), its files downloaded rather than online-only: the witness never downloads one. With
+# -DatabaseOnly, its db folder alone. Returns whether the synced folder is on this PC yet.
+function Set-BackupWitnessFolders([string] $SyncedFolder, [string] $VaultDir, [switch] $DatabaseOnly) {
+    if (Test-Path -LiteralPath $VaultDir) {
+        if (Test-ReparsePoint $VaultDir) { throw "The vault $VaultDir is a junction or a link: give a folder of its own." }
+        $owner = (Get-Acl -LiteralPath $VaultDir).GetOwner([System.Security.Principal.SecurityIdentifier])
+        if (-not (Test-TrustedOwner $owner)) { throw "The vault $VaultDir belongs to $($owner.Value), not to administrators: give a new folder, or delete this one first." }
+    }
+    else {
+        $parent = Split-Path -Parent $VaultDir
+        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        New-ProtectedDirectory $VaultDir (New-AgentAcl -ServiceWrite)
+        if (-not (Test-MadeHere $VaultDir)) { throw "$VaultDir was made by someone else while the installer made it: run the installer again." }
+    }
+
+    if (-not (Test-Path -LiteralPath $SyncedFolder)) { return $false }
+    icacls.exe $SyncedFolder /grant "*$(Get-ServiceSid $ServiceName):(OI)(CI)RX" /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The lab agent could not be let read $SyncedFolder (icacls exit code $LASTEXITCODE)." }
+    $pinned = if ($DatabaseOnly) { Join-Path $SyncedFolder 'db' } else { $SyncedFolder }
+    if (Test-Path -LiteralPath $pinned) {
+        attrib.exe -U +P $pinned | Out-Null
+        attrib.exe -U +P (Join-Path $pinned '*') /S /D | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "$pinned could not be set to ""Always keep on this device"" (attrib exit code $LASTEXITCODE): right-click it in File Explorer and choose it, or the witness reports its files as not downloaded."
+        }
+    }
+    return $true
+}
+
 function Stop-Agent {
     $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
     if ($service -and $service.Status -ne 'Stopped') {
@@ -319,6 +402,7 @@ if ($enrol) {
 elseif (-not (Test-Path $ConfigPath)) {
     throw 'This PC is not enrolled yet. Create a code in Administration > Devices (device type: Lab analyser agent), then run again with -ServerUrl, -CaFingerprint and -EnrolmentCode.'
 }
+$witness = Get-BackupWitnessPlan -SyncedFolder $BackupSyncedFolder -VaultDir $BackupVaultDir -QuotaGb $BackupVaultQuotaGb -DatabaseOnly:$BackupDatabaseOnly -Off:$NoBackupWitness -ConfigPath $ConfigPath
 
 # ---------------------------------------------------------------- folders, before anything is read from them
 # %ProgramData%\HyFib, then the configuration and program folders: made now with administrators' rights alone, or checked
@@ -367,6 +451,20 @@ if ($enrol) {
     icacls.exe $ConfigPath /setowner '*S-1-5-32-544' /C /Q | Out-Null
 }
 
+# ---------------------------------------------------------------- backup witness (SRS BKS-04)
+$syncedHere = $true
+if ($witness) {
+    if ($witness.SyncedFolder) {
+        Write-Step 'Setting up the backup witness'
+        $syncedHere = Set-BackupWitnessFolders -SyncedFolder $witness.SyncedFolder -VaultDir $witness.VaultDir -DatabaseOnly:$BackupDatabaseOnly
+    }
+    else { Write-Step 'Stopping the backup witness' }
+    & $exePath @($witness.Arguments)
+    if ($LASTEXITCODE -ne 0) { throw 'The backup witness was not set up; the reason is shown above.' }
+    $witnessFile = Join-Path $DataDir 'backup-witness.json'
+    if (Test-Path -LiteralPath $witnessFile) { icacls.exe $witnessFile /setowner '*S-1-5-32-544' /C /Q | Out-Null }
+}
+
 # ---------------------------------------------------------------- start
 Write-Step 'Starting the lab agent'
 Start-Service -Name $ServiceName
@@ -376,3 +474,11 @@ Write-Host ''
 Write-Host 'The HC360 lab agent is running.' -ForegroundColor Green
 Write-Host 'Next, in HC360: Lab setup > Analysers > Connection, choose "Serial port through a lab agent", this agent and the COM port.'
 Write-Host 'The agent shows as online there within a minute. Problems are written to Event Viewer > Windows Logs > Application (source "HyFib HC360 Lab Agent").'
+if ($witness -and $witness.SyncedFolder) {
+    Write-Host ''
+    Write-Host "The backup witness checks $($witness.SyncedFolder) every hour and keeps the newest whole backup in $($witness.VaultDir). Administration > Backups shows what it found."
+    Write-Host 'Keep this PC signed in to Windows (locked is fine) with OneDrive running: OneDrive syncs only while its user is signed in.'
+    if (-not $syncedHere) {
+        Write-Warning "OneDrive has not brought $($witness.SyncedFolder) to this PC yet. Sign in to OneDrive here with the account the server's backups go to, let it sync, then run the installer again with the same parameters: it lets the lab agent read the folder and keeps its files on this PC."
+    }
+}

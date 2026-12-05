@@ -41,6 +41,7 @@ import { useState, type ReactElement } from 'react';
 import { Controller, useFieldArray, useForm, useWatch, type Control, type UseFormReturn } from 'react-hook-form';
 import { usePermission } from '@/lib/permissions';
 import { useFormDraft } from '@/lib/useFormDraft';
+import { outpatientStepKeys } from '@/modules/front-office/outpatientSteps';
 import { emrApi, emrKeys, emrQueries, type CurrentMedication } from './api';
 import {
   DOSAGE_FORMS,
@@ -611,7 +612,13 @@ export function PrescriptionEditor({
   const [signed, setSigned] = useState<PrescriptionDto | null>(null);
   const [focusRow, setFocusRow] = useState<number | null>(null);
 
-  const invalidate = () => void queryClient.invalidateQueries({ queryKey: emrKeys.patient(patientId) });
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: emrKeys.patient(patientId) });
+    // A signed prescription is the consultation's outcome and what the pharmacy step waits for.
+    if (visitId) {
+      void queryClient.invalidateQueries({ queryKey: outpatientStepKeys.visit(visitId) });
+    }
+  };
 
   const validValues = async (): Promise<RxFormValues | null> => {
     const ok = await form.trigger();

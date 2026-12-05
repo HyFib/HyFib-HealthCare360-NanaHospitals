@@ -4,13 +4,13 @@
 |---|---|
 | Product | HyFib HealthCare360 (HC360) — Hospital Information & Management System |
 | Customer | Nana Hospitals |
-| Document revision | **2.4 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
+| Document revision | **2.5 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
 | Status | Baseline for implementation |
 | Owner | HyFib Product Engineering |
 
 ---
 
-## Revision 2.4 (5 December 2026) — a medicine is checked on every path to the patient
+## Revision 2.5 (5 December 2026) — a medicine is checked on every path to the patient
 
 HyFib decided on 5 December 2026 how three medication defects that the end-to-end test and the code review of 4 December
 found are closed (docs/reviews/FUNCTIONAL-E2E-2026-12-04.md, docs/reviews/CODE-REVIEW-2026-12-04.md):
@@ -30,7 +30,7 @@ found are closed (docs/reviews/FUNCTIONAL-E2E-2026-12-04.md, docs/reviews/CODE-R
   within that interval, as the limits of a medicine given only when required already refuse; the doctor changes the
   order instead. Until then weekly methotrexate could be charted every day.
 
-## Revision 2.3 (5 December 2026) — receipts for online payments, and batches in expiry order
+## Revision 2.4 (5 December 2026) — receipts for online payments, and batches in expiry order
 
 HyFib decided on 5 December 2026 two questions that the end-to-end functional test of 4 December left open
 (docs/reviews/FUNCTIONAL-E2E-2026-12-04.md):
@@ -43,6 +43,187 @@ HyFib decided on 5 December 2026 two questions that the end-to-end functional te
   earlier and has stock the issue leaves behind, judged by the same shelf-life rule. The pharmacist may still give the
   later batch, for example the box in their hand, with a written reason that the server audits. Until then the server
   took any usable batch a screen named, so the expiry order rested on the browser alone.
+
+## Revision 2.3 (5 December 2026) — templates, WhatsApp Web, OneDrive backup, mandatory OP steps, roster, reports, tasks
+
+Nana Hospitals asked HyFib on 5 December 2026 for seven enhancements. Each has its own requirements below, with IDs
+of their own, traced in TRACEABILITY.md under *Revision 2.3*.
+
+### 2.3.A Document templates on every generated document
+
+<!-- stream A: TPL- requirements go in this subsection only -->
+
+| ID | Requirement | Priority |
+|---|---|---|
+| TPL-01 | Each kind and type of generated document has named template variants, for every facility or for one. Every save of a variant adds a version that is never changed, with who saved it and when; one variant of a type is the default at each facility; a variant is taken out of use, never deleted. On upgrade, the template each kind had (the `print.<key>` settings) becomes the first version of its default variant, so documents print as before. | Must |
+| TPL-02 | A template holds only bounded, typed options, never markup: the letterhead printed, pre-printed stationery with the space it needs, or none; margins; the logo; up to three header lines and a footer line of plain text; a closing note; the paper (A4, A5, Letter, 80 mm roll) and orientation; the text size; which optional sections print, from each type's own list, while the sections the law asks for always print (GSTIN, HSN/SAC and the GST breakup on tax invoices, Schedule H1 and X tags on prescriptions); signatories; the number of copies and their labels; the word printed across a reprint. | Must |
+| TPL-03 | The first print of a financial document (bill, credit note, receipt, refund voucher, pharmacy invoice) is entered in an issued-document register as its original: type, record, number, facility, template version, when and by whom it was issued, and the SHA-256 of what it printed. Every later print uses the original's template version and is marked as a reprint, with its count and time, on every page and copy, so it can never pass for the original; two first prints at once leave exactly one original; each original and reprint is audited. | Must |
+| TPL-04 | Staff choose when they print the template variant, where a type has two or more in use, and the copy, where the document makes two or more: every document and PDF endpoint takes the choice, and the staff app's own prints follow the template's options. | Must |
+| TPL-05 | Bills, receipts and pharmacy invoices meet CGST rules 46, 46A, 48 and 49: the recipient's name, GSTIN, address and state with its code where the recipient is registered, the place of supply, whether tax is payable on reverse charge, HSN/SAC and the tax breakup; titled tax invoice, bill of supply or invoice-cum-bill of supply by the supply; copies labelled original for recipient and duplicate for supplier for services, and original, duplicate for transporter and triplicate for supplier for goods. | Must |
+| TPL-06 | Every document the server makes prints through the template system, with the template of its own type. | Must |
+| TPL-07 | Each type of generated document has its own template slot (OP, IP final and interim bills, credit notes, payment receipts, refund vouchers, pharmacy invoices, purchase orders and goods receipts, prescriptions, discharge summaries, lab, radiology, cardiology and check-up reports, birth, death, medical, fitness, MLC and wound certificates, reports to the police and court, the MTP forms and Form F, the MIS report PDFs and others), and falls back to its kind's default, then the built-in defaults. | Must |
+| TPL-08 | Hospital setup › Print templates, for holders of `admin.print.manage` only: each type's variants and their versions; adding and editing a variant, each save a new version; making one the default; taking one out of use and back; a preview with sample data rendered by the server; and each variant's history, with who saved each version and when. | Must |
+
+### 2.3.B WhatsApp through the hospital's linked WhatsApp Business app, with no API
+
+<!-- stream B: WAW- requirements go in this subsection only -->
+
+The hospital asked to send WhatsApp messages to patients and others through its own WhatsApp Business account, logged
+in on the web, with no WhatsApp API. HC360 does it as an additional, unofficial WhatsApp provider: automating WhatsApp
+Web breaches WhatsApp's terms of service, and WhatsApp can restrict or ban the number for it. The WhatsApp Business
+Cloud API remains the supported provider. The guide is docs/modules/whatsapp-web.md.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| WAW-01 | A WhatsApp provider `whatsapp-web`, chosen in the WhatsApp settings like any other, sends text, documents with a caption, and template messages through the hospital's linked WhatsApp Business app; a template message goes as the text HC360 rendered from the hospital's own approved template, since WhatsApp Web has no templates. | Must |
+| WAW-02 | A long-lived WhatsApp Web session runs only on the server that runs the background jobs, in a browser profile kept under the HC360 data folder, restricted to the account HC360 runs as and never logged, since it holds the linked device's keys. It reports the states Starting, NeedsQr, Linked, Disconnected, LoggedOut, Failed and Stopped, starts again with back-off when the browser fails, and shares its state, when it last changed and the current QR code (only while valid) through the database. It does not start until an administrator has acknowledged the risk statement, and who acknowledged it, when and which version is stored. | Must |
+| WAW-03 | A message is sent by opening the recipient's chat through WhatsApp's click-to-chat address, waiting for the message box and sending; a document goes through the attach menu's file input with its caption. A number not on WhatsApp fails the message for good; a session not linked, a browser busy or a daily cap reached leaves it to the outbox to try later. Every page selector and timing is a versioned setting with shipped defaults. | Must |
+| WAW-04 | Sending is paced and capped to lower the risk of a ban: a minimum interval between messages plus a random extra wait, a daily cap and a daily cap per number, with conservative defaults held to safe bounds; the existing WhatsApp opt-out and opt-in rules apply. | Must |
+| WAW-05 | Each message is sent as close to exactly once as a browser allows: a ledger keyed by the message's reference records Pending, Sending, Sent and Failed as they happen, a message already sent is never sent again, and a retry that finds one left in Sending looks for it among the chat's recent outgoing messages before sending it again. | Must |
+| WAW-06 | Delivered and read ticks seen on WhatsApp Web are passed to the notification log as delivery receipts, from the moment of sending and through a light periodic re-check of recent messages. | Should |
+| WAW-07 | While idle, the session opens only unread chats whose last message is a STOP or START keyword of the existing opt-out policy and records the keyword with the sender's number as an inbound message, so the policy acts on it; no other message content is read, stored or processed. | Must |
+| WAW-08 | Administrators choose the provider with its risks shown, acknowledge the risks, and on a WhatsApp Web screen see the session's state, the live QR code to link the device, Relink, Log out, a test message to a number they enter, and the pace and caps in force; System health warns when the risks are not acknowledged, the session is not running, it has waited to be linked or been disconnected longer than a set time, the daily cap is reached, or the custom selectors are older than the shipped ones. | Must |
+| WAW-09 | Where staff see a failed WhatsApp notification, they can send it by hand through a wa.me link with the message's text filled in. | Could |
+| WAW-10 | The code, the screens and the guide state plainly that automating WhatsApp Web breaches WhatsApp's terms of service, that the number can be restricted or banned, and that the Cloud API remains the supported provider; the guide covers linking, risks, limits and troubleshooting. | Must |
+
+### 2.3.C Backups through the hospital's OneDrive folder and the lab machine
+
+<!-- stream C: BKS- requirements go in this subsection only -->
+
+The hospital's words: "There is no external hard drive for the backup, we will be having two machines - one is high
+end machine in the hospitals and lab machine - and one drive account for backup syncing once the application pasted
+the files or folders in the one drive folder." These refine DED-16's secondary target for a site with no external disk
+or NAS (DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*).
+
+| ID | Requirement | Priority |
+|---|---|---|
+| BKS-01 | The backups' second copy shall be able to go to a folder the OneDrive client syncs on the Server Node, in place of a disk or NAS. Every file HC360 puts there shall be written in a staging folder outside the synced folder, on its volume, and moved in whole by a rename, so the client never uploads part of a file, and shall not be changed in place once there; the backups shall be in its `db` folder and the stored documents in its `files` folder; and no key, recovery key or settings file shall ever be put there. The installer shall refuse, before it changes anything, a synced folder that is a share or a relative path or that holds or is inside HC360's data or backup folder, and a staging folder on another volume or inside the synced folder; and shall give the service account Modify on both folders, and the OneDrive account Modify on the staging folder. | Must |
+| BKS-02 | A copy in a synced folder shall count as having left the server only on evidence from off the machine: Microsoft Graph showing that OneDrive holds every file of the newest backup at its size and QuickXorHash, asked every half hour, or a lab PC's witness (BKS-04) reporting a recent backup whole. System health shall warn when OneDrive has not been shown to hold the newest backup within 12 hours of it, or no lab PC holds a backup newer than 36 hours (both settable), each critical, and told to IT on-call, once neither shows a recent copy; and shall raise a critical warning while neither is set up. The files kept beside the backups that change (the erasure ledger's copy, the number series' high-water mark's copy, the warm standby's fence record) shall be replaced whole; the high-water mark's copy at most every 15 minutes, and a restore shall move each number series past that copy by a margin that covers the minutes it may be behind. | Must |
+| BKS-03 | Each backup in a synced folder shall have a manifest, written after every file it names and never changed: the path, size, SHA-256 and QuickXorHash of each of its files, its documents named in document lists that consecutive backups share, each written once; and `db\latest.json`, replaced last, shall name the newest manifest and its SHA-256. A manifest holds no key. | Must |
+| BKS-04 | The lab agent shall be able to act as the backups' witness on the lab PC: every hour (settable), read `latest.json`, trust only the manifest of the SHA-256 it names, check every file of the newest backup in the lab PC's own copy of the synced folder against it (size and SHA-256), without opening a file OneDrive has not downloaded, and go back to older backups until one is whole; copy that backup into a vault outside OneDrive, each file once and checked as it is copied, keeping the newest backups within a quota and never removing the newest it holds; and report what it found to the server with the lab agent's device credential, which only an enrolled, unrevoked agent has. Its installer shall let the agent read the synced folder, keep the folder's files on the PC, and refuse a vault inside any OneDrive folder. | Must |
+| BKS-05 | Administration › Backups shall show those who manage backups the synced folder, its newest backup's manifest, whether OneDrive has been shown to hold that backup (when, or why not), each lab PC's latest witness report (the backup it found whole, its vault's backups, use and quota, and its problems), and the System health warnings of BKS-02. | Must |
+| BKS-06 | A backup shall restore from a copy of the synced folder, or from the lab PC's vault written out as the folder's layout, by the documented restore; the restore drill shall first check the copy against the backup's manifest (each file's size and SHA-256) and name the files missing or different; and the steps, including a drill machine installed so that it never writes its own backups into the hospital's folder, shall be in DEPLOYMENT.md. | Must |
+| BKS-07 | The backup period the privacy notice and the erasure answer count shall include the synced folder's own retention (every backup of 7 days, the last of 4 weeks and of 3 months, by default) plus the days OneDrive keeps a removed file in its recycle bins (93); and the lab PC's vault shall keep no backup made longer ago than the server keeps its own, as the server says in answer to each witness report, but the newest it holds. | Must |
+
+### 2.3.D The outpatient journey's steps are mandatory
+
+<!-- stream D: OPW- requirements go in this subsection only -->
+
+| ID | Requirement | Priority |
+|---|---|---|
+| OPW-01 | Every out-patient visit shall record how the patient came: checked in from their appointment, or registered at the front desk as a walk-in. Where the steps are mandatory, an out-patient check-in that says neither shall be refused; a walk-in shall never name an appointment, and a visit entered from paper shall keep what the paper says. | Must |
+| OPW-02 | Vital signs taken for an out-patient visit shall be linked to that visit, so that its vital-signs step is known to be done; vital signs taken outside a visit shall not resolve it. | Must |
+| OPW-03 | Where the steps are mandatory, the doctor shall not start the consultation of an out-patient visit before its vital signs are recorded, except for an emergency or priority token, a teleconsultation, or a visit for which a nurse or doctor has recorded why the vital signs were not taken, the reason kept on the visit and audited. | Must |
+| OPW-04 | Where the steps are mandatory, the doctor shall not finish the consultation of an out-patient visit until it has an outcome: a prescription for the visit signed, or a record that no medicines were prescribed, with the advice given if any. | Must |
+| OPW-05 | Where the steps are mandatory, the visit's pharmacy step shall be done only when each of its out-patient prescriptions is dispensed, or closed saying why the rest was not dispensed (the patient declined it, bought it outside, or it is not in stock). An over-the-counter sale shall stand outside any visit, and a Schedule H, H1 or X medicine shall not be sold over the counter without a prescription. | Must |
+| OPW-06 | Where the steps are mandatory, both bills of the visit shall be settled before it completes: the consultation bill (paid, on the payer's credit, or its charge waived with a reason; a free follow-up needs none) and the pharmacy bill for the medicines dispensed (paid, or on credit to the visit's payer). | Must |
+| OPW-07 | Where the steps are mandatory, an out-patient visit shall not be completed while any step is outstanding, and the refusal shall list every step outstanding. The steps shall be mandatory unless the facility turns them off, and turning them off shall wait for a second administrator. Where they are mandatory, a visit whose doctor has finished shall complete by itself once no step is outstanding. | Must |
+| OPW-08 | A hospital administrator, and no one else, shall be able to let a pending step go with a reason; the override shall be kept on the visit with what was pending, the reason, who let it go and when, audited as critical, and shown with the visit's steps. | Must |
+| OPW-09 | Staff who see visits shall see each step of an out-patient visit (done, pending, overridden or not needed) with who did it and when, the current step and what its completion still needs, from the server (`GET /api/v1/visits/{id}/journey`) and in the staff app, whose screens shall send what each step needs and show the server's reason when a step is refused. | Must |
+
+### 2.3.E A roster for every staff member and doctor
+
+<!-- stream E: ROS- requirements go in this subsection only -->
+
+| ID | Requirement | Priority |
+|---|---|---|
+| ROS-01 | HR plans a roster period, a department's or the whole facility's, of up to 62 days (a month, say): a draft, then published for the staff, then locked once attendance and payroll rely on it. A change to a published period needs a reason and is kept as a revision: who made it, when, and each day's duty before and after; the staff whose duties change are told. A locked period cannot be changed. Staff see only published rosters. | Must |
+| ROS-02 | Every staff member on the facility's rolls can be rostered, doctors included: a doctor is the employee record linked to the practitioner whose appointments Scheduling books. A consultant who is not on the payroll is entered as an employee of employment type Consultant, linked to the practitioner. | Must |
+| ROS-03 | Roster rules are set for the facility and for each staff category, each a warning or a block: the fewest hours of rest between duties (8 when none is set, in place of the fixed 8 hours), the most hours of duty a day and a week (8 and 48 when none is set, the Tamil Nadu Shops and Establishments Act's limits, as warnings because 12-hour hospital shifts are common), the most night duties in a row (4 when none is set), a duty on approved leave and a duty on a day the council registration has lapsed. A draft holds breaches until it is published; publishing is refused while a block stands and needs a reason that acknowledges the warnings; a published roster never takes a block. | Must |
+| ROS-04 | HR sets coverage minimums per department, shift and staff category (an ICU's nights: two nursing staff, one doctor). A coverage view shows each day's staff against each minimum and the days short of it; publishing a period with a gap needs the publisher's reason. | Must |
+| ROS-05 | A rotation pattern, a repeating sequence of shift codes (OFF for a week off), is applied to a group of a department's staff, each from a step of their own, to fill a draft period, with a save's checks; days already planned are kept unless the planner overwrites them. | Should |
+| ROS-06 | From self-service, a staff member asks to swap one of their published duties with a colleague's in the department, or asks HR for a change to one. The colleague agrees to a swap, then HR approves it in the approvals inbox; an approved request changes the published roster as a revision, with the rules checked again, and both people are told. Self-service shows the staff member's own published roster. | Must |
+| ROS-07 | A doctor's OPD slots follow the roster. Approved leave always takes the slots away. On a day a published roster of the session's facility rosters the doctor, OPD slots exist only within their duties on shifts that allow OPD; on a day no published roster covers, the doctor's weekly schedule applies unchanged, so a hospital that does not roster doctors loses no slots. Bookings that an approved leave or a change to a published roster leaves outside duty are flagged and their patients told, as for a leave entered in Scheduling. Booking refuses a slot outside duty whatever the client sends. | Must |
+| ROS-08 | The roster board shows a month across departments, staff paged on the server (no cap on how many), filtered by department, staff category and name, with each day's conflicts and coverage gaps, the month's periods with their publish and lock actions, revision history and rotation; HR has an inbox of swap requests, and each staff member their own roster. | Must |
+| ROS-09 | Other modules can ask who is on duty now in a department, of a staff category, through the Platform contract (for routing tasks). | Could |
+
+### 2.3.F Pharmacy, front-office and MIS reports for the pharmacist, front office and administrator
+
+<!-- stream F: RPT- requirements go in this subsection only -->
+
+| ID | Requirement | Priority |
+|---|---|---|
+| RPT-01 | The pharmacist, the front office and the hospital administrator shall be able to open and download (Excel, CSV and PDF) every pharmacy, front-office and MIS report in the system, through the permission `analytics.pharmacy.read`; the accountant keeps the non-patient ones through `analytics.finance.read`; no other role may. | Must |
+| RPT-02 | A report that lists patients (the Schedule H register and patient-wise sales) shall need its own permission (`analytics.pharmacy.patients.read`), name a restricted or VIP patient by initials and withhold the address, be audited for the report and for each patient it lists, and never be scheduled. | Must |
+| RPT-03 | A Purchase report shall list each posted supplier invoice in the period with supplier, GSTIN, gross, discount, taxable value, CGST, SGST, IGST, round off and total, by facility, store and supplier. | Must |
+| RPT-04 | A Purchase return report shall list each posted debit note in the period with the supplier invoice it is against, the reason, taxable value, CGST, SGST, IGST and total. | Must |
+| RPT-05 | A Consolidated Purchase List shall total what was bought item by item: quantity, free quantity, average rate, taxable value, GST and value, by item and manufacturer. | Must |
+| RPT-06 | Payments to suppliers shall be recorded (date, mode, reference, amount) against purchase invoices, the part not set against an invoice staying as an advance, and a Supplier Payment report shall list them with the invoices they settled. | Must |
+| RPT-07 | A Supplier Ledger report shall show, for each supplier, the balance brought forward, purchase invoices, purchase returns, payable adjustments and payments in date order with a running balance owed; purchases less returns shall equal the ledger's purchase movement. | Must |
+| RPT-08 | A Receipt report shall list every goods receipt in the period whatever its state, with purchase order, supplier invoice, lines, quantity received, quantity free, taxable value and total. | Must |
+| RPT-09 | A Detailed Purchase report shall list each goods receipt line with invoice, item, manufacturer, HSN, batch, expiry, quantity, free quantity, rate, MRP, discount, taxable value, CGST, SGST, IGST and total. | Must |
+| RPT-10 | A Sales report shall list each pharmacy invoice in the period (cancelled ones left out) with gross, discount, taxable value, CGST, SGST, IGST, round off, net, returned, collected and due; net less returned shall equal collected plus due. | Must |
+| RPT-11 | A Sales return report shall list each return with the invoice it is against, the reason, taxable value, tax, the refund, how much was set against what was due and how the rest was paid back. | Must |
+| RPT-12 | A Sales Collection report shall total what the pharmacy counters took by day or by cashier: cash, card, UPI, refunds, net collected and credit given. | Must |
+| RPT-13 | A Sales report product wise shall total sales by item and batch: quantity sold, returned and net, discount, taxable value, CGST, SGST, IGST and net value, by item and manufacturer. | Must |
+| RPT-14 | A Detailed Sales report shall list each invoice line with item, manufacturer, HSN, batch, expiry, quantity, MRP, discount, taxable value, tax, net value and what was returned. | Must |
+| RPT-15 | A Schedule H register report shall carry for every Schedule H supply the record Rule 65 of the Drugs and Cosmetics Rules 1945 asks for: date, patient name and address, prescriber name, registration number and address, prescription, drug, batch, expiry and quantity; the Pharmacy screen, its CSV and the report shall read one query. | Must |
+| RPT-16 | A Sales - Sales Return Patient Wise report shall total what each registered patient bought and gave back in the period, with counter customers as one row. | Must |
+| RPT-17 | Margin reports shall give the gross margin of what was sold day by day (the existing Pharmacy sales and margin report) and item by item and batch by batch, as net sales less the cost fixed when it was sold, so that a later change of a batch's rate does not move it. | Must |
+| RPT-18 | A Purchase Margin by Invoice report shall show for each supplier invoice what the goods cost against their MRP with the GST taken out, the expected margin and margin %. | Must |
+| RPT-19 | A Sales Tax report shall give the outward supplies (invoices less credit notes) by invoice, by GST rate and by HSN code with its unit, with taxable value, CGST, SGST and IGST. | Must |
+| RPT-20 | A Purchase Tax report shall give the inward supplies (supplier invoices less debit notes) by invoice, by GST rate and by HSN code with its unit. | Must |
+| RPT-21 | A GST report shall set the tax charged on sales against the tax paid on purchases by GST rate or by HSN code and give the net GST payable or to carry forward. | Must |
+| RPT-22 | An item shall carry its GST unit quantity code (UQC), defaulted from its base unit until set, which the HSN summaries and the GST return use instead of a blanket NOS. | Must |
+| RPT-23 | A pharmacy invoice line shall keep the unit cost of the goods sold when it was sold, for the margin reports. | Must |
+| RPT-24 | A supplier's opening balance (what was owed when the books began in HC360) shall be saved and shall open the supplier ledger. | Must |
+| RPT-25 | The report screens shall let the user choose a supplier, an item and a manufacturer, searched by name, as inputs of the pharmacy reports. | Must |
+| RPT-26 | The reports shall agree with each other and with the transactions: purchases less returns with the supplier ledger, sales less returns with collections plus what is due, the GST by invoice, rate and HSN with the invoice lines, and margin with net sales less cost. | Must |
+| RPT-27 | Every money figure of a report shall be rounded to the paisa, a totals row shall sum what is printed, and Excel, CSV and PDF shall carry the same figures as the screen. | Must |
+| RPT-28 | The Schedule H register's CSV on the Pharmacy screen shall carry the same Rule 65 columns as the report and withhold a restricted patient's address. | Must |
+| RPT-29 | A page of the module documentation shall map each of the 51 reports the hospital asked for to its report id, inputs, columns and data, marking those built in the second part (MIS, indent and stock). | Should |
+| RPT-30 | A Sales report by product consolidated shall total what was sold in the period by product, all batches together: quantity sold, returned and net, taxable value, GST and net value, by facility, store, item and manufacturer. | Must |
+| RPT-31 | A Top N report by product shall list the N products (20 unless changed) that sold the most net units in the period, with their net value and share of all sales. | Must |
+| RPT-32 | A Top N report by amount shall list the N products that brought in the most net value in the period, with their net quantity and share of all sales; its figures shall be the sales report's. | Must |
+| RPT-33 | A Batch Wise Product Sold vs Current Stock report shall set, for each batch, the quantity sold and returned in the period against the quantity on hand now and the days of stock that leaves at the rate sold. | Must |
+| RPT-34 | A Product Sold vs Current Stock report shall set, for each product, the quantity sold and returned in the period against the quantity on hand now and the days of stock that leaves at the rate sold. | Must |
+| RPT-35 | A Supplier Wise Medicine Purchase report shall total what was bought from each supplier item by item: quantity, free quantity, average rate, taxable value, GST and value, agreeing with the Consolidated Purchase List. | Must |
+| RPT-36 | A Medicine Wise Supplier Purchase report shall show, for each item, what each supplier charged: invoices, quantity, free quantity, lowest, highest and average rate, how far above the cheapest, value and when last bought. | Must |
+| RPT-37 | A Purchase Analysis report shall give supplier invoices less debit notes by supplier and month (or by month), with taxable value, GST, purchases, returns, net purchases and the change on the month before. | Must |
+| RPT-38 | A Product Inward Analysis report shall give, for each product, what came in over the period in base units: purchases (free quantity included), transfers in, returns to stock, positive adjustments and opening stock, with their value at cost. | Must |
+| RPT-39 | A Sales and Sales return HSN report shall give, by HSN code, unit and GST rate, the sales and the returns (quantity, taxable value and GST) and what remains after the returns, agreeing with the Sales Tax report by HSN. | Must |
+| RPT-40 | A Sales HSN Wise Tax Report with UQC shall give the outward supplies by HSN code with its unit quantity code, as one query with the Sales Tax report's HSN view. | Must |
+| RPT-41 | A Manufacturer Wise report shall give, for each manufacturer on the item master, its products, purchases, sales and the stock held at cost and at MRP. | Must |
+| RPT-42 | A Free-Qty-Details report shall list each goods receipt line that carried free quantity with its supplier, invoice, GRN, quantity paid for, free quantity (also in base units) and value. | Must |
+| RPT-43 | An Audit report shall show who did what to the pharmacy's, purchase's and stores' documents in the period (invoices cancelled, returns, price changes, stock adjustments and write-offs, receipts, debit notes, supplier payments) with the reason, and shall read no patient data and no patient-access audit event. | Must |
+| RPT-44 | An Indent report shall list the indents raised in the period with the issuing and requesting store, priority, state, and the quantity asked, approved, issued and still pending. | Must |
+| RPT-45 | An Inter-Branch Transfer Summary report shall give the stock transfers between the hospital's stores by sending and receiving store: transfers, quantity and value sent, received, short on receipt and in transit. | Must |
+| RPT-46 | A Branch Requisition Status report shall give each store's indents by state (waiting, partly issued, issued, rejected, cancelled, short-closed) with the age of the oldest open one, or each indent with its age. | Must |
+| RPT-47 | A Branch Dispatch Status report shall list what each store dispatched in the period, indent issues and stock transfers, and whether each was received, with how long what is in transit has been out. | Must |
+| RPT-48 | A Closing Stock report shall give the stock by store, item and batch at the end of a chosen day, with value at cost and at MRP: today the batches on hand, an earlier day the stock ledger replayed to that day. | Must |
+| RPT-49 | A Stock update History report shall list the manual changes to stock in the period (adjustments with their reasons, count variances, expiry write-offs, opening stock) with the quantity and value changed, who raised and who posted each. | Must |
+| RPT-50 | A Stock Valuation report shall value the stock on hand at purchase rate and at MRP, with the margin locked in it, by item, store or item category. | Must |
+| RPT-51 | A Location wise stock report shall give the stock by the location written on each store (the item has no finer location than its store), with the items, batches and value. | Must |
+| RPT-52 | A Warehouse wise stock report shall give each store's items, batches, value at cost and at MRP and share of the hospital's stock. | Must |
+| RPT-53 | A Stock Transaction report shall list every stock movement of the period with the document, the quantity in or out and the running balance, by store and item. | Must |
+| RPT-54 | A Product Analysis report shall give each product's opening stock, what came in and went out by kind, its closing stock (opening plus in less out) and what it sold for and earned. | Must |
+| RPT-55 | An Overall Medicine Inventory Surplus report shall list the items each store holds above its maximum level, with the excess and its value. | Must |
+| RPT-56 | An Overall Medicine Inventory Deficit report shall list the items each store is short of (under the minimum or at or below the reorder level), with the shortfall and the quantity to order as the reorder list gives it. | Must |
+| RPT-57 | An Expiry Report- Distributorwise shall list the batches expired or expiring within the chosen days under the supplier they were bought from. | Must |
+| RPT-58 | A Non moving Medicines report shall list the items in stock that have had no issue, sale, dispense or consumption in the chosen number of days, with their value. | Must |
+| RPT-59 | A Low Stock Supplier Wise report shall group the items each store is short of by the supplier each was last bought from, with what to order. | Must |
+| RPT-60 | An Excess Stock Supplier Wise report shall group the items each store holds above its maximum by the supplier each was last bought from, with the excess and its value. | Must |
+
+
+### 2.3.G Task assignment and tracking across the journey
+
+<!-- stream G: TSK- requirements go in this subsection only -->
+
+The hospital asked for "task assignment tracking modules to track end to end operation in the application". The Tasks
+module keeps one list of work for the hospital, so that every step of a patient's visit has an owner, a due time and a
+record of how long it took.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| TSK-01 | Keep a task (work item) for each step of work: its kind, title, priority, status (open, in progress, blocked, done, cancelled), the person or role queue it is with, department, optional patient, the record that caused it, due time, start and completion times and escalation level. Every change adds a history line saying who did what and when, and tasks carry comments. | Must |
+| TSK-02 | Open and close the outpatient journey's tasks by themselves from the journey's own events (OPW-): a visit opening gives "Record vitals" to the nurse queue; the visit's vitals recorded, or why they were not, closes it and gives "Consultation" to the visit's doctor; the consultation's outcome closes it and, for a signed prescription, gives "Dispense" to the pharmacist queue; the visit's prescriptions dispensed or accounted for close it; "Settle bill" goes to the cashier queue while the consultation bill is due, and that bill settled closes it; a step let go by an override cancels its task; a cancelled visit cancels what is open, and so does a completed one where the steps are enforced. A discharge in progress has its own task. An event delivered twice opens and closes nothing twice. | Must |
+| TSK-03 | Let staff raise a task by hand and work it: create, assign or reassign, take from a queue, start, block with a reason, complete, cancel with a reason, reopen and comment. Only the assignee, the members of the queue it waits in, and supervisors may work a task; a task the system opened is cancelled or reopened by a supervisor only, as it closes by itself when the work is recorded; and a task a user may not see is not found. | Must |
+| TSK-04 | Give each kind of task a service level in minutes, from facility settings with defaults, and a due time from it. An overdue task is escalated by a periodic job: level 1 tells the assignee (or the queue's members) and the supervisors, level 2 tells the hospital administrator, each once, by an in-app notification. | Must |
+| TSK-05 | Offer the task lists and actions through the API, each endpoint with its permission: my tasks, my queues, all tasks (supervisors), filters by status, kind, department, patient and overdue, a task's detail with its history and comments, and the lifecycle actions. A patient's name and number are shown only to those who may open the patient's chart, and opening a task about a patient is audited. | Must |
+| TSK-06 | Show a visit's tasks end to end, in order, with the wait and turnaround of each step; and summarise turnaround by kind of task over a date range (count, average, median, 90th percentile, average wait, late). | Should |
+| TSK-07 | Push a task's change to the people it concerns as it happens, without sending the patient's details over the realtime connection. | Should |
+| TSK-08 | Give staff a Tasks screen: my tasks, my queues and (for supervisors) all tasks, a detail drawer with history and comments and the actions the user may take, a form to raise a task, a turnaround screen, and a count of the user's open tasks beside the menu entry. | Must |
+| TSK-09 | List the personal data held in tasks in the privacy catalogue, so that a patient's access and erasure requests cover it. | Must |
 
 ## Revision 2.2 (25 November 2026) — no disk encryption
 

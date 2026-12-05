@@ -3,9 +3,9 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 290,
-    "guardedEndpoints": 1786,
-    "approvalKinds": 94
+    "permissions": 299,
+    "guardedEndpoints": 1859,
+    "approvalKinds": 95
   },
   "security": {
     "enforceMfa": true,
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1786,
+      "endpoints": 1859,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -54,6 +54,8 @@
         "analytics.finance.read",
         "analytics.kpi_targets.manage",
         "analytics.mis.read",
+        "analytics.pharmacy.patients.read",
+        "analytics.pharmacy.read",
         "analytics.schedules.manage",
         "assets.maintenance",
         "assets.manage",
@@ -214,6 +216,7 @@
         "purchase.grn.approve",
         "purchase.grn.receive",
         "purchase.manage",
+        "purchase.payments.manage",
         "quality.audits.manage",
         "quality.capa.manage",
         "quality.downtime.manage",
@@ -233,12 +236,18 @@
         "scheduling.appointments.manage",
         "scheduling.appointments.read",
         "scheduling.schedules.manage",
+        "tasks.create",
+        "tasks.escalations",
+        "tasks.manage",
+        "tasks.read",
+        "tasks.work",
         "telehealth.sessions.read",
         "visits.cancel.approve",
+        "visits.journey.override",
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1285,
+      "endpoints": 1348,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -327,6 +336,9 @@
         "rpm.read",
         "scheduling.appointments.book",
         "scheduling.appointments.read",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "telehealth.consult",
         "telehealth.sessions.manage",
         "telehealth.sessions.read",
@@ -334,7 +346,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 525,
+      "endpoints": 547,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -422,12 +434,15 @@
         "scheduling.appointments.book",
         "scheduling.appointments.manage",
         "scheduling.appointments.read",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "telehealth.sessions.manage",
         "telehealth.sessions.read",
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 559,
+      "endpoints": 581,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -437,6 +452,8 @@
       "defaultPermissions": [
         "ai.assistant.use",
         "ambulance.dispatch",
+        "analytics.pharmacy.patients.read",
+        "analytics.pharmacy.read",
         "beds.manage",
         "billing.op.create",
         "billing.payments.collect",
@@ -471,12 +488,15 @@
         "scheduling.appointments.manage",
         "scheduling.appointments.read",
         "scheduling.schedules.manage",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "telehealth.sessions.manage",
         "telehealth.sessions.read",
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 320,
+      "endpoints": 352,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -508,9 +528,12 @@
         "patients.read",
         "patients.register",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 228,
+      "endpoints": 248,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -535,9 +558,12 @@
         "patients.contact.read",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 175,
+      "endpoints": 195,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -562,9 +588,12 @@
         "patients.read",
         "patients.register",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 200,
+      "endpoints": 220,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -572,6 +601,8 @@
       "name": "Pharmacist",
       "description": "OP/IP pharmacy dispensing and pharmacy stock",
       "defaultPermissions": [
+        "analytics.pharmacy.patients.read",
+        "analytics.pharmacy.read",
         "billing.einvoice",
         "clinical.ams.read",
         "clinical.drug_safety.approve",
@@ -603,9 +634,12 @@
         "pharmacy.returns",
         "pharmacy.sales",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 218,
+      "endpoints": 251,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -629,9 +663,12 @@
         "masters.read",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 140,
+      "endpoints": 160,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -656,9 +693,12 @@
         "masters.read",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 151,
+      "endpoints": 171,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -678,9 +718,12 @@
         "radiology.images.view",
         "radiology.studies.read",
         "radiology.worklist",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 111,
+      "endpoints": 131,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -704,9 +747,12 @@
         "radiology.reports.write",
         "radiology.studies.read",
         "radiology.worklist",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 127,
+      "endpoints": 147,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -724,9 +770,12 @@
         "masters.read",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 98,
+      "endpoints": 118,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -744,9 +793,12 @@
         "masters.read",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 95,
+      "endpoints": 115,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -771,9 +823,12 @@
         "masters.read",
         "purchase.grn.receive",
         "purchase.manage",
-        "quality.incidents.report"
+        "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work"
       ],
-      "endpoints": 181,
+      "endpoints": 204,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -791,9 +846,13 @@
         "masters.read",
         "purchase.grn.approve",
         "purchase.manage",
-        "quality.incidents.report"
+        "purchase.payments.manage",
+        "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work"
       ],
-      "endpoints": 146,
+      "endpoints": 172,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -836,9 +895,12 @@
         "privacy.requests.manage",
         "privacy.requests.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 287,
+      "endpoints": 307,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -865,9 +927,12 @@
         "ot.theatres.manage",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 138,
+      "endpoints": 158,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -887,9 +952,12 @@
         "masters.read",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 105,
+      "endpoints": 125,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -908,9 +976,12 @@
         "physio.referrals.manage",
         "physio.treatment.manage",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 95,
+      "endpoints": 115,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -934,9 +1005,12 @@
         "masters.read",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 117,
+      "endpoints": 137,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -957,9 +1031,12 @@
         "masters.read",
         "patients.read",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 117,
+      "endpoints": 137,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -980,9 +1057,12 @@
         "hr.self",
         "integrations.labels.print",
         "masters.read",
-        "quality.incidents.report"
+        "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work"
       ],
-      "endpoints": 91,
+      "endpoints": 110,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1002,9 +1082,12 @@
         "hr.self",
         "integrations.labels.print",
         "masters.read",
-        "quality.incidents.report"
+        "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work"
       ],
-      "endpoints": 101,
+      "endpoints": 120,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1020,9 +1103,12 @@
         "hr.self",
         "integrations.labels.print",
         "masters.read",
-        "quality.incidents.report"
+        "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work"
       ],
-      "endpoints": 98,
+      "endpoints": 117,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1044,9 +1130,12 @@
         "hr.self",
         "integrations.labels.print",
         "masters.read",
-        "quality.incidents.report"
+        "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work"
       ],
-      "endpoints": 174,
+      "endpoints": 215,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1076,9 +1165,12 @@
         "scheduling.appointments.book",
         "scheduling.appointments.manage",
         "scheduling.appointments.read",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 160,
+      "endpoints": 180,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1122,9 +1214,12 @@
         "quality.incidents.report",
         "quality.indicators.manage",
         "quality.risks.manage",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 287,
+      "endpoints": 307,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1158,10 +1253,14 @@
         "masters.prices.approve",
         "masters.read",
         "patients.read",
+        "purchase.payments.manage",
         "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work",
         "visits.read"
       ],
-      "endpoints": 240,
+      "endpoints": 268,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1178,9 +1277,12 @@
         "integrations.labels.print",
         "masters.read",
         "ot.reports.read",
-        "quality.incidents.report"
+        "quality.incidents.report",
+        "tasks.create",
+        "tasks.read",
+        "tasks.work"
       ],
-      "endpoints": 90,
+      "endpoints": 109,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1234,7 +1336,7 @@
       "description": "Run backups and see which recovery key opens each",
       "defaultRoles": [],
       "administrative": true,
-      "endpoints": 6
+      "endpoints": 7
     },
     {
       "name": "admin.devices.manage",
@@ -1262,7 +1364,7 @@
       "description": "Configure integrations and credentials",
       "defaultRoles": [],
       "administrative": true,
-      "endpoints": 8
+      "endpoints": 15
     },
     {
       "name": "admin.notifications.manage",
@@ -1293,7 +1395,7 @@
         "HospitalAdmin"
       ],
       "administrative": true,
-      "endpoints": 3
+      "endpoints": 12
     },
     {
       "name": "admin.roles.manage",
@@ -1470,6 +1572,30 @@
         "Accountant",
         "HospitalAdmin",
         "MisAnalyst"
+      ],
+      "administrative": false,
+      "endpoints": 12
+    },
+    {
+      "name": "analytics.pharmacy.patients.read",
+      "area": "Analytics",
+      "description": "View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited)",
+      "defaultRoles": [
+        "FrontOffice",
+        "HospitalAdmin",
+        "Pharmacist"
+      ],
+      "administrative": false,
+      "endpoints": 12
+    },
+    {
+      "name": "analytics.pharmacy.read",
+      "area": "Analytics",
+      "description": "View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports",
+      "defaultRoles": [
+        "FrontOffice",
+        "HospitalAdmin",
+        "Pharmacist"
       ],
       "administrative": false,
       "endpoints": 12
@@ -2200,7 +2326,7 @@
         "Doctor"
       ],
       "administrative": false,
-      "endpoints": 8
+      "endpoints": 9
     },
     {
       "name": "clinical.prescriptions.write",
@@ -2232,7 +2358,7 @@
         "Nurse"
       ],
       "administrative": false,
-      "endpoints": 5
+      "endpoints": 6
     },
     {
       "name": "crm.campaigns.approve",
@@ -2773,7 +2899,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 22
+      "endpoints": 28
     },
     {
       "name": "hr.credentials.manage",
@@ -2850,7 +2976,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 8
+      "endpoints": 30
     },
     {
       "name": "hr.self",
@@ -2889,7 +3015,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 24
+      "endpoints": 30
     },
     {
       "name": "inpatient.admissions.admit",
@@ -3130,7 +3256,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 19
+      "endpoints": 20
     },
     {
       "name": "inventory.drug_class.approve",
@@ -3152,7 +3278,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 17
+      "endpoints": 18
     },
     {
       "name": "inventory.indents.raise",
@@ -3165,7 +3291,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 13
     },
     {
       "name": "inventory.items.manage",
@@ -3177,7 +3303,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 18
+      "endpoints": 19
     },
     {
       "name": "inventory.recall.release",
@@ -3201,7 +3327,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 30
+      "endpoints": 31
     },
     {
       "name": "inventory.transfers",
@@ -3213,7 +3339,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 14
+      "endpoints": 15
     },
     {
       "name": "lab.masters.manage",
@@ -4213,7 +4339,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 16
+      "endpoints": 19
     },
     {
       "name": "purchase.grn.approve",
@@ -4235,7 +4361,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 28
+      "endpoints": 29
     },
     {
       "name": "purchase.manage",
@@ -4247,7 +4373,19 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 37
+      "endpoints": 41
+    },
+    {
+      "name": "purchase.payments.manage",
+      "area": "Purchase",
+      "description": "Record payments to suppliers against purchase invoices and set suppliers' opening balances",
+      "defaultRoles": [
+        "Accountant",
+        "HospitalAdmin",
+        "PurchaseOfficer"
+      ],
+      "administrative": false,
+      "endpoints": 8
     },
     {
       "name": "quality.audits.manage",
@@ -4598,6 +4736,143 @@
       "endpoints": 13
     },
     {
+      "name": "tasks.create",
+      "area": "Tasks",
+      "description": "Create manual tasks for a person, a role queue or a department",
+      "defaultRoles": [
+        "Accountant",
+        "Billing",
+        "BiomedicalEngineer",
+        "BloodBankOfficer",
+        "CanteenManager",
+        "Cardiologist",
+        "CardiologyTechnician",
+        "Cashier",
+        "CrmExecutive",
+        "CssdTechnician",
+        "DialysisTechnician",
+        "Dietitian",
+        "Doctor",
+        "FrontOffice",
+        "HospitalAdmin",
+        "HrManager",
+        "InsuranceDesk",
+        "LabTechnician",
+        "MisAnalyst",
+        "MrdOfficer",
+        "Nurse",
+        "OtCoordinator",
+        "Pathologist",
+        "Pharmacist",
+        "Physiotherapist",
+        "PurchaseOfficer",
+        "QualityManager",
+        "Radiographer",
+        "Radiologist",
+        "StoreKeeper"
+      ],
+      "administrative": false,
+      "endpoints": 1
+    },
+    {
+      "name": "tasks.escalations",
+      "area": "Tasks",
+      "description": "Receive the alert when a task is long overdue (escalation level 2)",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 0
+    },
+    {
+      "name": "tasks.manage",
+      "area": "Tasks",
+      "description": "Supervise tasks: see everyone's, assign and reassign anyone's, end-to-end and turnaround views; receives overdue alerts",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 4
+    },
+    {
+      "name": "tasks.read",
+      "area": "Tasks",
+      "description": "See own tasks and the queues of one's roles",
+      "defaultRoles": [
+        "Accountant",
+        "Billing",
+        "BiomedicalEngineer",
+        "BloodBankOfficer",
+        "CanteenManager",
+        "Cardiologist",
+        "CardiologyTechnician",
+        "Cashier",
+        "CrmExecutive",
+        "CssdTechnician",
+        "DialysisTechnician",
+        "Dietitian",
+        "Doctor",
+        "FrontOffice",
+        "HospitalAdmin",
+        "HrManager",
+        "InsuranceDesk",
+        "LabTechnician",
+        "MisAnalyst",
+        "MrdOfficer",
+        "Nurse",
+        "OtCoordinator",
+        "Pathologist",
+        "Pharmacist",
+        "Physiotherapist",
+        "PurchaseOfficer",
+        "QualityManager",
+        "Radiographer",
+        "Radiologist",
+        "StoreKeeper"
+      ],
+      "administrative": false,
+      "endpoints": 5
+    },
+    {
+      "name": "tasks.work",
+      "area": "Tasks",
+      "description": "Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment",
+      "defaultRoles": [
+        "Accountant",
+        "Billing",
+        "BiomedicalEngineer",
+        "BloodBankOfficer",
+        "CanteenManager",
+        "Cardiologist",
+        "CardiologyTechnician",
+        "Cashier",
+        "CrmExecutive",
+        "CssdTechnician",
+        "DialysisTechnician",
+        "Dietitian",
+        "Doctor",
+        "FrontOffice",
+        "HospitalAdmin",
+        "HrManager",
+        "InsuranceDesk",
+        "LabTechnician",
+        "MisAnalyst",
+        "MrdOfficer",
+        "Nurse",
+        "OtCoordinator",
+        "Pathologist",
+        "Pharmacist",
+        "Physiotherapist",
+        "PurchaseOfficer",
+        "QualityManager",
+        "Radiographer",
+        "Radiologist",
+        "StoreKeeper"
+      ],
+      "administrative": false,
+      "endpoints": 7
+    },
+    {
       "name": "telehealth.consult",
       "area": "Telehealth",
       "description": "Run video consultations (admit patients, start, end, record consent)",
@@ -4644,6 +4919,16 @@
       "endpoints": 0
     },
     {
+      "name": "visits.journey.override",
+      "area": "Visits",
+      "description": "Let a pending step of an out-patient visit go with a reason (vitals, prescription, pharmacy or a bill), audited as critical",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 1
+    },
+    {
       "name": "visits.manage",
       "area": "Visits",
       "description": "Create, cancel and complete visits",
@@ -4686,7 +4971,7 @@
         "Radiologist"
       ],
       "administrative": false,
-      "endpoints": 7
+      "endpoints": 8
     }
   ],
   "approvals": [
@@ -4909,6 +5194,11 @@
       "kind": "hr.payroll_input_remove",
       "title": "Payroll deduction removed",
       "approvePermission": "hr.payroll.approve"
+    },
+    {
+      "kind": "hr.roster_swap",
+      "title": "Roster swap or change",
+      "approvePermission": "hr.roster.manage"
     },
     {
       "kind": "hr.salary_structure",

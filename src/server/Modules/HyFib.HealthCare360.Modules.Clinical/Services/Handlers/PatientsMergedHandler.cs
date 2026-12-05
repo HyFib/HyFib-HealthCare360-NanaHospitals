@@ -22,6 +22,8 @@ internal sealed class PatientsMergedHandler(HospitalDbContext db, IAuditLogger a
         var (source, target) = (domainEvent.SourcePatientId, domainEvent.TargetPatientId);
         await RepointAsync<Encounter>(source, target, cancellationToken);
         await RepointAsync<VitalSigns>(source, target, cancellationToken);
+        await RepointAsync<VitalsNotTaken>(source, target, cancellationToken);
+        await RepointAsync<NoMedicinesPrescribed>(source, target, cancellationToken);
         await RepointAsync<Allergy>(source, target, cancellationToken);
         await MergeNoKnownAllergiesAsync(source, target, cancellationToken);
         await RepointAsync<PatientAlert>(source, target, cancellationToken);

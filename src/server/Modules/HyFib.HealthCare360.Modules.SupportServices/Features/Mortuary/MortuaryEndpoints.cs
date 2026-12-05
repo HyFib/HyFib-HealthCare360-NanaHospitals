@@ -69,7 +69,8 @@ internal static class MortuaryEndpoints
     }
 
     private static async Task<IResult> Slip(
-        Guid id, MortuaryService mortuary, PatientAccessGuard guard, IAuditLogger audit, DocumentAssets assets, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, MortuaryService mortuary, PatientAccessGuard guard, IAuditLogger audit, DocumentAssets assets,
+        DocumentPrinter printer, CancellationToken ct)
     {
         var opened = await OpenAsync(id, mortuary, guard, ct);
         if (opened.IsFailure)
@@ -88,7 +89,10 @@ internal static class MortuaryEndpoints
             await audit.PatientRecordAccessedAsync(patientId, $"Printed the body release slip {body.Number}", ct);
         }
 
-        return TypedResults.Ok(BodyReleaseSlip.Build(await mortuary.DtoAsync(body, ct), await assets.LetterheadAsync(body.FacilityId, ct)).ToDto());
+        return (await printer.PrintOrProblemAsync(PrintTemplateCatalog.BodyReleaseSlip, body.FacilityId, choice,
+            async token => BodyReleaseSlip.Build(
+                await mortuary.DtoAsync(body, token), await assets.LetterheadAsync(body.FacilityId, PrintTemplateCatalog.BodyReleaseSlip, token)), ct))
+            .ToDocumentResult();
     }
 
     private static async Task<Result<BodyRecord>> OpenAsync(Guid id, MortuaryService mortuary, PatientAccessGuard guard, CancellationToken ct)

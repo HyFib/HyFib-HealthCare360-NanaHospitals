@@ -78,7 +78,7 @@ internal sealed class WhatsAppRouter(IEnumerable<IWhatsAppProvider> providers, I
         var provider = providers.FirstOrDefault(p => p.Key == key);
         if (provider is null)
         {
-            return (null, null, $"Unknown WhatsApp provider '{key}'. Use meta or simulator.");
+            return (null, null, $"Unknown WhatsApp provider '{key}'. Use meta, whatsapp-web or simulator.");
         }
 
         return Phone.Normalize(to) is null ? (null, null, "The recipient is not a valid phone number.") : (provider, config, null);

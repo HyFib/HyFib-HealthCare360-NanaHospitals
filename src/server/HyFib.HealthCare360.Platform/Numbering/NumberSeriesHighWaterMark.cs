@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Jobs;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +25,15 @@ public sealed record NumberSeriesMark(Guid? FacilityId, string Key, string? Peri
 /// it was taken from, by the id of the hospital's first facility: a restore brings that back with the rest, and a new
 /// database (a hospital going live on a database of its own after training) has another.
 /// </summary>
-public sealed record NumberSeriesMarks(Guid Database, DateTimeOffset WrittenAt, IReadOnlyList<NumberSeriesMark> Series);
+public sealed record NumberSeriesMarks(Guid Database, DateTimeOffset WrittenAt, IReadOnlyList<NumberSeriesMark> Series)
+{
+    /// <summary>
+    /// How far past this mark start-up raises a series behind it: <see cref="NumberSeriesHighWater.Margin"/>, or more for the
+    /// copy in a synced folder, which may be behind by the minutes between its refreshes
+    /// (<see cref="NumberSeriesHighWaterMark.ReadNewest"/>). Not written to the file.
+    /// </summary>
+    public long Margin { get; init; } = NumberSeriesHighWater.Margin;
+}
 
 /// <summary>
 /// A series start-up moves past the high-water mark: its counter becomes <see cref="Value"/> in <see cref="Period"/>.
@@ -58,6 +67,13 @@ public static class NumberSeriesHighWater
     /// issued, and as the server stops). A raised series leaves this gap; the audit trail says why.
     /// </summary>
     public const long Margin = 100;
+
+    /// <summary>
+    /// The margin for a mark that may be <paramref name="behind"/> the numbers issued: <see cref="Margin"/> for each minute,
+    /// rounded up, as the mark written every minute is given one. The copy in a synced folder, replaced every 15 minutes at
+    /// most (<see cref="SyncedFolderOptions.SidecarRefreshMinutes"/>), is 16 minutes behind at worst: 1600 (SRS BKS-02).
+    /// </summary>
+    public static long MarginFor(TimeSpan behind) => Margin * Math.Max(1, (long)Math.Ceiling(behind.TotalMinutes));
 
     /// <summary>The last number <paramref name="mark"/> records in <paramref name="period"/>, the period a series counts in now; 0 when its periods do not overlap.</summary>
     public static long LastIssuedIn(NumberSeriesMark mark, string? period)
@@ -203,6 +219,12 @@ public static class NumberSeriesHighWater
 /// (<c>numbering/number-series-high-water-mark.json</c>), and is copied to the backups' second copy
 /// (<c>HealthCare360:Backup:SecondaryDirectory</c>) when one is set, so that it outlives the Server Node's own disk. Reading
 /// takes the newest of the two.</item>
+/// <item>In a second copy the OneDrive client syncs (SRS BKS-02) the copy is in <c>db\</c>, beside the backups, and is
+/// replaced whole through the staging folder (<see cref="BackupSecondary.Place"/>), at most every
+/// <see cref="SyncedFolderOptions.SidecarRefreshMinutes"/> (15) and as the server stops, rather than every minute: each
+/// write would be a new version for OneDrive to upload, and the lab PC to download. A disaster then finds a copy up to
+/// that many minutes behind, so a series behind it is raised past it by <see cref="NumberSeriesHighWater.MarginFor"/> those
+/// minutes and one more, not by the minute's margin: a wider gap in the numbers, never a number issued twice.</item>
 /// <item>The node that runs the jobs writes it (<see cref="NumberSeriesHighWaterJob"/>): every minute when a counter
 /// changed, and as the server stops. Each write replaces the whole file, through a file of its own renamed over it, so a
 /// write cut short leaves the last one whole. One that fails is logged and tried again; numbers are issued as before.</item>
@@ -224,7 +246,11 @@ public sealed class NumberSeriesHighWaterMark
 
     private readonly AuditSealKey _key;
     private readonly ILogger<NumberSeriesHighWaterMark> _logger;
+    private readonly DataDirectories _directories;
+    private readonly BackupSecondaryTarget? _secondary;
+    private readonly TimeSpan _mirrorEvery;
     private readonly Lock _gate = new();
+    private DateTimeOffset? _mirrorWrittenAt;
     private bool _loaded;
     private NumberSeriesMarks? _last;
     private NumberSeriesMarks? _inFile;
@@ -237,31 +263,40 @@ public sealed class NumberSeriesHighWaterMark
         ArgumentNullException.ThrowIfNull(options);
         _key = key;
         _logger = logger;
+        _directories = directories;
         Path = System.IO.Path.Combine(directories.Shared ?? directories.Root, "numbering", FileName);
-        MirrorPath = options.Value.Backup.SecondaryDirectory is { Length: > 0 } secondary
-            ? System.IO.Path.Combine(System.IO.Path.GetFullPath(Environment.ExpandEnvironmentVariables(secondary)), FileName)
-            : null;
+        _secondary = BackupSecondary.Of(options.Value.Backup, directories);
+        MirrorPath = _secondary is { } secondary ? System.IO.Path.Combine(secondary.SidecarDirectory, FileName) : null;
+        _mirrorEvery = _secondary is { IsSynced: true }
+            ? TimeSpan.FromMinutes(Math.Max(options.Value.Backup.SyncedFolder.SidecarRefreshMinutes, SyncedFolderOptions.MinSidecarRefreshMinutes))
+            : TimeSpan.Zero;
     }
 
     /// <summary>The mark in the data directory (in the shared folder when there are several servers).</summary>
     public string Path { get; }
 
-    /// <summary>Its copy with the backups' second copy, or null when no second copy is set.</summary>
+    /// <summary>Its copy with the backups' second copy (in its <c>db\</c> for a synced folder), or null when no second copy is set.</summary>
     public string? MirrorPath { get; }
 
     /// <summary>
     /// The newest mark of <paramref name="database"/> in the two copies; null when neither holds one. A copy that does not
-    /// read, whose seal does not verify, or that was taken from another database, is logged and passed over.
+    /// read, whose seal does not verify, or that was taken from another database, is logged and passed over. The copy in a
+    /// synced folder, when it is the newest, comes with the margin of the minutes it may be behind
+    /// (<see cref="NumberSeriesMarks.Margin"/>).
     /// </summary>
     public NumberSeriesMarks? ReadNewest(Guid database)
     {
         var marks = new List<NumberSeriesMarks>();
         foreach (var path in Copies())
         {
-            if (ReadFile(path) is not { } mark)
+            if (ReadFile(path) is not { } read)
             {
                 continue;
             }
+
+            var mark = _secondary is { IsSynced: true } && string.Equals(path, MirrorPath, StringComparison.OrdinalIgnoreCase)
+                ? read with { Margin = NumberSeriesHighWater.MarginFor(_mirrorEvery + NumberSeriesHighWaterJob.Interval) }
+                : read;
 
             if (mark.Database != database)
             {
@@ -279,11 +314,12 @@ public sealed class NumberSeriesHighWaterMark
 
     /// <summary>
     /// Records the counters of <paramref name="database"/> (<see cref="NumberSeriesHighWater.Merge"/> with the mark as
-    /// last written): writes the file when the mark changed, or the file does not hold it yet, and then the copy likewise.
-    /// True when the file was written. Throws when the file cannot be written; a copy that cannot be written is logged, and
-    /// written again next time.
+    /// last written): writes the file when the mark changed, or the file does not hold it yet, and then the copy likewise;
+    /// a copy in a synced folder only when it was last written <see cref="SyncedFolderOptions.SidecarRefreshMinutes"/> ago,
+    /// or <paramref name="final"/>ly, as the server stops. True when the file was written. Throws when the file cannot be
+    /// written; a copy that cannot be written is logged, and written again next time.
     /// </summary>
-    public bool Record(Guid database, IReadOnlyList<NumberSeriesMark> counters, DateTimeOffset now)
+    public bool Record(Guid database, IReadOnlyList<NumberSeriesMark> counters, DateTimeOffset now, bool final = false)
     {
         ArgumentNullException.ThrowIfNull(counters);
         lock (_gate)
@@ -292,6 +328,7 @@ public sealed class NumberSeriesHighWaterMark
             {
                 _inFile = ReadFile(Path);
                 _inMirror = MirrorPath is { } copy ? ReadFile(copy) : null;
+                _mirrorWrittenAt = _inMirror?.WrittenAt;
                 _last = new[] { _inFile, _inMirror }.OfType<NumberSeriesMarks>().Where(m => m.Database == database).MaxBy(m => m.WrittenAt);
                 _loaded = true;
             }
@@ -309,12 +346,13 @@ public sealed class NumberSeriesHighWaterMark
                 written = true;
             }
 
-            if (MirrorPath is { } mirror && !Holds(_inMirror, mark))
+            if (MirrorPath is { } mirror && !Holds(_inMirror, mark) && MirrorDue(now, final))
             {
                 try
                 {
-                    WriteFile(mirror, mark);
+                    WriteMirror(mirror, mark);
                     _inMirror = mark;
+                    _mirrorWrittenAt = now;
                     if (_mirrorFailing)
                     {
                         _logger.LogInformation("The number series' high-water mark is copied to {Path} again", mirror);
@@ -358,6 +396,27 @@ public sealed class NumberSeriesHighWaterMark
     }
 
     private IEnumerable<string> Copies() => new[] { Path, MirrorPath }.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the copy may be written now: always on a disk; in a synced folder, once its interval has passed, or as the server stops.</summary>
+    private bool MirrorDue(DateTimeOffset now, bool final) =>
+        _secondary is not { IsSynced: true } || final || _mirrorWrittenAt is not { } at || now - at >= _mirrorEvery;
+
+    /// <summary>Writes the copy: in a synced folder through the staging folder, and never while the folder would upload the keys.</summary>
+    private void WriteMirror(string mirror, NumberSeriesMarks mark)
+    {
+        if (_secondary is not { IsSynced: true } synced)
+        {
+            WriteFile(mirror, mark);
+            return;
+        }
+
+        if (BackupSecondary.KeysRefusal(synced, _directories) is { } refusal)
+        {
+            throw new IOException(refusal);
+        }
+
+        BackupSecondary.Place(synced.StagingDirectory!, mirror, Serialize(mark), replace: true);
+    }
 
     private static bool Holds(NumberSeriesMarks? file, NumberSeriesMarks mark) =>
         file is not null && file.Database == mark.Database && file.Series.SequenceEqual(mark.Series);
@@ -405,12 +464,15 @@ public sealed class NumberSeriesHighWaterMark
         var temporary = path + ".writing";
         using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            JsonSerializer.Serialize(stream, new MarkFile(FormatVersion, mark.Database, mark.WrittenAt, mark.Series, Seal(mark)), Json);
+            stream.Write(Serialize(mark));
             stream.Flush(flushToDisk: true);
         }
 
         File.Move(temporary, path, overwrite: true);
     }
+
+    private byte[] Serialize(NumberSeriesMarks mark) =>
+        JsonSerializer.SerializeToUtf8Bytes(new MarkFile(FormatVersion, mark.Database, mark.WrittenAt, mark.Series, Seal(mark)), Json);
 
     private sealed record MarkFile(int Version, Guid Database, DateTimeOffset WrittenAt, IReadOnlyList<NumberSeriesMark> Series, string Mac);
 }

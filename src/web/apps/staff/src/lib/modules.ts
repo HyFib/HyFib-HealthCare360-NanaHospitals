@@ -59,6 +59,8 @@ export interface ModuleManifest {
   icon: FluentIcon;
   order?: number;
   links: NavLink[];
+  /** Shown beside the module's menu entry (a count of what waits for the user). Must render nothing when there is none. */
+  badge?: ComponentType;
   quickActions?: QuickAction[];
   widgets?: DashboardWidget[];
 }

@@ -30,6 +30,7 @@ are local (IST) calendar dates through `HospitalClock` / `TimeProvider`.
 | `purchase.manage` | Vendors, requisitions, purchase orders | StoreKeeper, HospitalAdmin, PurchaseOfficer |
 | `purchase.approve` | Approve/reject requisitions and orders; post a supplier payable adjustment someone else raised | HospitalAdmin |
 | `purchase.grn.receive` | Goods receipt against vendor invoices; send a receipt for approval | StoreKeeper, HospitalAdmin |
+| `purchase.payments.manage` | Record and cancel payments to suppliers against purchase invoices; set a supplier's opening balance (RPT-06) | Accountant, PurchaseOfficer, HospitalAdmin |
 | `purchase.grn.approve` | Check a goods receipt against the supplier's invoice and post it into stock (never one's own); post a purchase return (debit note) someone else raised | HospitalAdmin, PurchaseOfficer |
 | `inventory.cold_chain.record` | Record refrigerator and freezer temperatures (the twice-daily register) and the action taken on an excursion | StoreKeeper, HospitalAdmin, Pharmacist, Nurse |
 | `inventory.cold_chain.manage` | Set up refrigerators and freezers, their allowed range and their data loggers' keys; decide the batches an excursion held: ask for one to be released as usable (a second person approves) or discard it | StoreKeeper, HospitalAdmin, Pharmacist |
@@ -262,6 +263,21 @@ invoice, for the stores `billing.tally.ledgers` `purchasesFrom` names (the pharm
 [billing.md, The Tally day book](billing.md#the-tally-day-book). A receipt posted after the day it was received joins
 that day's day book: posting it raises the Platform event `GoodsReceiptPosted`, and Billing queues that day for Tally
 again when it went already.
+
+### Supplier payments and opening balances — `/api/v1/purchase/payments`, `/api/v1/purchase/opening-balances` (RPT-06)
+
+| Method | Path | Permission | Request → response |
+|---|---|---|---|
+| GET | `/payments?page&vendorId&from&to&status` · `/opening-balances?vendorId` | `purchase.payments.manage`, `purchase.manage` or `purchase.approve` | → payments with what each settled and any advance · each supplier's opening balance |
+| POST | `/payments` | `purchase.payments.manage` | `RecordVendorPaymentRequest` (vendorId, paidOn, mode, reference, amount, remarks, allocations[goodsReceiptId, amount]) → the payment; the part not allocated is an advance. Refused when an allocation exceeds what the invoice still owes |
+| POST | `/payments/{id}/cancel` | `purchase.payments.manage` | `{reason}` → the payment cancelled; its allocations are released |
+| GET | `/vendors/{vendorId}/open-invoices` | as above | → posted invoices with amount, paid and outstanding |
+| PUT | `/opening-balances/{vendorId}` | `purchase.payments.manage` | `SaveOpeningBalanceRequest` (asOf, amount, note, version) → what the supplier was owed when the books began in HC360 |
+
+`purchase.payments.manage` is held by Accountant, PurchaseOfficer and HospitalAdmin. The supplier ledger report
+([pharmacy-reports.md](pharmacy-reports.md)) is the opening balance plus purchase invoices, debit notes, payable
+adjustments and payments (`SupplierLedger.Build`). An item's GST unit quantity code is `Item.Uqc` (a nullable field the
+item form sets; the base unit gives it until then: tablet `TBS`, millilitre `MLT`, otherwise `NOS`).
 
 ### Assets — `/api/v1/assets` (AST-01/02/06, tag Assets)
 | Method | Path | Permission | Request → response |
@@ -624,6 +640,7 @@ calibrations due within 7 days or overdue, and warranties or AMC/CMC contracts l
 | `supplychain.po` | `{FAC}PO{YY}{SEQ:6}` | yearly |
 | `supplychain.grn` | `{FAC}GRN{YY}{SEQ:6}` | yearly |
 | `supplychain.debit_note` / `supplychain.payable_adjustment` | `{FAC}DN{YY}{SEQ:6}` / `{FAC}VPA{YY}{SEQ:6}` | yearly |
+| `supplychain.vendor_payment` | `{FAC}VP{YY}{SEQ:6}` | yearly |
 | `supplychain.indent` / `supplychain.issue` | `{FAC}IND{YY}{SEQ:6}` / `{FAC}ISS{YY}{SEQ:6}` | yearly |
 | `supplychain.transfer` | `{FAC}STN{YY}{SEQ:6}` | yearly |
 | `supplychain.adjustment` / `supplychain.count` | `{FAC}ADJ{YY}{SEQ:6}` / `{FAC}PSC{YY}{SEQ:5}` | yearly |
@@ -682,7 +699,7 @@ orders made after it.
 `stock_reservations`, `purchase_requisitions`/`_lines`, `purchase_orders`/`_lines` (`submitted_by_user_ids` and `edited_by_user_ids`, the order's makers besides its creator; an order waiting for approval at the upgrade that added them keeps whoever saved it last, its submitter), `goods_receipts`/`_lines` (unique
 vendor + vendor invoice number, filter `status <> 'Cancelled'`), `indents`, `indent_lines`, `indent_issues`,
 `indent_issue_lines`, `stock_transfers`/`_lines` (lines carry `received_quantity` when counted short), `store_item_levels`
-(unique store + item), `vendor_debit_notes`/`vendor_debit_note_lines`, `vendor_payable_adjustments`, `stock_adjustments`/`_lines`, `stock_counts`/`_lines` (`counted_by_user_ids`, who entered counts), `assets`
+(unique store + item), `vendor_debit_notes`/`vendor_debit_note_lines`, `vendor_payable_adjustments`, `vendor_payments`/`vendor_payment_allocations`, `vendor_opening_balances`, `stock_adjustments`/`_lines`, `stock_counts`/`_lines` (`counted_by_user_ids`, who entered counts), `assets`
 (unique tag), `asset_contracts`, `pm_plans`, `pm_visits`, `maintenance_tickets`, `calibration_records`,
 `condemnation_requests`, `cold_storage_units` (unique facility + code), `temperature_readings` (unique unit + time for
 logger readings; `while_out_of_use`: taken while the unit was out of use), `cold_chain_excursions` (`stock_moved_out`: what had left the store when it was found in readings sent late; `out_of_use_reason`, `out_of_use_by_user_id`, `out_of_use_by_name`: set when it ended because its unit was taken out of use), `cold_chain_batch_holds` (unique excursion + batch; `spent_at`: when a discard's stock was gone); `cold_storage_units.out_of_use_from` and `out_of_use_until` (when the unit was last taken out of use and put back in use, to the second: readings taken between are kept marked `while_out_of_use` and hold nothing); `stock_batches.cold_chain_hold_reason` (the batch's cold-chain hold, apart from its own `block_reason`). Items carry `ceiling_notification`; goods receipt lines the `ceiling_price`

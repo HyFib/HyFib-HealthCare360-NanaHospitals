@@ -152,6 +152,18 @@ public sealed class Charge : AuditableEntity, IFacilityScoped
         CancelledAt = now;
         return Result.Success();
     }
+
+    /// <summary>
+    /// Tells the visit's journey that the bill holding this consultation, charged at the visit's check-in, is settled (SRS
+    /// OPW-06, <see cref="VisitBillSettled"/>). Nothing for a charge of no visit.
+    /// </summary>
+    public void SettleConsultationForVisit(Guid billId, string billNumber, decimal billAmount, VisitBillSettlement settlement, Guid? userId, DateTimeOffset now)
+    {
+        if (VisitId is { } visitId)
+        {
+            Raise(new VisitBillSettled(visitId, PatientId, FacilityId, OutpatientBill.Consultation, billId, billNumber, billAmount, settlement, userId, now));
+        }
+    }
 }
 
 public sealed record ChargeAmountsResult(decimal Gross, decimal Discount, decimal Taxable, decimal Tax, decimal Cgst, decimal Sgst, decimal Net);

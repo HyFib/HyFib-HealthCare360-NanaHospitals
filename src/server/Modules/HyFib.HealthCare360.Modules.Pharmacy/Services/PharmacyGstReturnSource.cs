@@ -17,16 +17,18 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
         var start = HospitalClock.StartOfDayUtc(from);
         var end = HospitalClock.StartOfDayUtc(to.AddDays(1));
         var documents = new List<GstReturnDocument>();
+        var codes = new Dictionary<Guid, string>();
         var sales = await db.Set<PharmacySale>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(s => s.Items)
             .Where(s => facilityIds.Contains(s.FacilityId) && s.SoldAt >= start && s.SoldAt < end)
             .ToListAsync(cancellationToken);
+        await AddCodesAsync(codes, sales.SelectMany(s => s.Items.Select(i => i.ItemId)), cancellationToken);
         foreach (var sale in sales)
         {
             documents.Add(new GstReturnDocument(
                 PharmacyEInvoiceSource.Key, sale.Id, GstDocumentKind.Invoice, sale.InvoiceNumber, HospitalClock.ToLocalDate(sale.SoldAt), sale.BuyerGstin,
                 sale.BuyerLegalName ?? sale.CustomerName ?? "Patient", sale.PlaceOfSupply ?? string.Empty, sale.NetAmount, sale.Status == SaleStatus.Cancelled,
                 sale.Items.OrderBy(i => i.ItemName, StringComparer.Ordinal)
-                    .Select(i => Line(i.HsnCode, i.ItemName, i.Quantity, i.GstRate, i.TaxableAmount, i.IgstAmount, i.CgstAmount, i.SgstAmount))
+                    .Select(i => Line(i.HsnCode, i.ItemName, Unit(codes, i.ItemId), i.Quantity, i.GstRate, i.TaxableAmount, i.IgstAmount, i.CgstAmount, i.SgstAmount))
                     .ToList(),
                 "Pharmacy invoices"));
         }
@@ -38,6 +40,7 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
         var sold = await db.Set<PharmacySale>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(s => s.Items)
             .Where(s => saleIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, cancellationToken);
+        await AddCodesAsync(codes, returns.SelectMany(r => r.Items.Select(i => i.ItemId)), cancellationToken);
         foreach (var saleReturn in returns)
         {
             var sale = sold.GetValueOrDefault(saleReturn.SaleId);
@@ -50,7 +53,7 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
                     var line = sale.Items.FirstOrDefault(s => s.Id == i.SaleItemId);
                     var rate = line?.GstRate ?? 0m;
                     var split = GstCalculator.FromInclusive(i.RefundAmount, rate, sale.IsInterState);
-                    return Line(line?.HsnCode, i.ItemName, i.Quantity, rate, split.Taxable, split.Igst, split.Cgst, split.Sgst);
+                    return Line(line?.HsnCode, i.ItemName, Unit(codes, i.ItemId), i.Quantity, rate, split.Taxable, split.Igst, split.Cgst, split.Sgst);
                 }).ToList();
             documents.Add(new GstReturnDocument(
                 PharmacyReturnEInvoiceSource.Key, saleReturn.Id, GstDocumentKind.CreditNote, saleReturn.ReturnNumber, returnedOn, sale?.BuyerGstin,
@@ -61,6 +64,20 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
         return documents;
     }
 
-    private static GstReturnLine Line(string? hsn, string name, decimal quantity, decimal rate, decimal taxable, decimal igst, decimal cgst, decimal sgst) =>
-        new(hsn, name, IsService: false, "NOS", quantity, rate, rate > 0m ? GstSupplyKind.Taxable : GstSupplyKind.NilRated, taxable, igst, cgst, sgst);
+    /// <summary>The GST unit quantity code of each item sold (its own, else the one its base unit stands for).</summary>
+    private async Task AddCodesAsync(Dictionary<Guid, string> codes, IEnumerable<Guid> itemIds, CancellationToken cancellationToken)
+    {
+        var wanted = itemIds.Distinct().Where(id => !codes.ContainsKey(id)).ToList();
+        var items = await db.Set<Item>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter])
+            .Where(i => wanted.Contains(i.Id)).Select(i => new { i.Id, i.Uqc, i.BaseUnit }).ToListAsync(cancellationToken);
+        foreach (var item in items)
+        {
+            codes[item.Id] = GstUqc.Resolve(item.Uqc, item.BaseUnit);
+        }
+    }
+
+    private static string Unit(Dictionary<Guid, string> codes, Guid itemId) => codes.GetValueOrDefault(itemId, GstUqc.Default);
+
+    private static GstReturnLine Line(string? hsn, string name, string unit, decimal quantity, decimal rate, decimal taxable, decimal igst, decimal cgst, decimal sgst) =>
+        new(hsn, name, IsService: false, unit, quantity, rate, rate > 0m ? GstSupplyKind.Taxable : GstSupplyKind.NilRated, taxable, igst, cgst, sgst);
 }

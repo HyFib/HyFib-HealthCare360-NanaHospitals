@@ -9,7 +9,13 @@ import type {
   SpecialtyDto,
 } from '@/modules/masters/api';
 import type { NumberSeriesItem, NumberSeriesList } from '@/modules/numbering/api';
-import type { PrintTemplateItem, PrintTemplateList } from '@/modules/print-templates/api';
+import type { DocumentTemplateChoices } from '@/lib/documentChoice';
+import {
+  DEFAULT_TEMPLATE_OPTIONS,
+  type DocumentTemplateCatalog,
+  type DocumentTemplateSummary,
+  type DocumentTypeDto,
+} from '@/modules/print-templates/api';
 import { FACILITY_ID, paged, STAFF_USER, type FakeAnswers, type FakeRequest } from '../fakeApi';
 
 // Hospital setup: the organisation masters (facilities, departments, specialities, practitioners, the service
@@ -399,59 +405,76 @@ const NUMBER_SERIES: NumberSeriesList = {
 
 // ---------------------------------------------------------------------------------------------------- print templates
 
-const PRINTED = {
-  letterhead: 'Printed',
-  topSpaceMm: 0,
-  bottomSpaceMm: 0,
-  showLogo: true,
-  closingNote: null,
-  paper: null,
-} as const;
-
-const template = (
-  key: PrintTemplateItem['key'],
+const documentType = (
+  key: string,
   name: string,
   area: string,
   covers: string,
-  more: Partial<PrintTemplateItem> = {},
-): PrintTemplateItem => ({
+  more: Partial<DocumentTypeDto> = {},
+): DocumentTypeDto => ({
   key,
   name,
   area,
   covers,
+  kind: null,
   papers: [],
   allowsPreprinted: true,
-  hospitalWide: { ...PRINTED },
-  facility: null,
-  hospitalWideVersion: null,
-  facilityVersion: null,
+  sections: [],
+  statutoryCopies: 'None',
+  registered: false,
+  printedByStaffApp: false,
+  variants: [],
+  printsWith: null,
   ...more,
 });
 
-const PRINT_TEMPLATES: PrintTemplateList = {
+const STANDARD_BILL: DocumentTemplateSummary = {
+  id: id('7001'),
+  documentType: 'bill',
+  name: 'Standard',
+  forThisFacility: false,
+  isDefault: true,
+  isActive: true,
+  currentVersion: 2,
+  updatedAt: '2026-12-01T10:00:00Z',
+  updatedBy: 'Dr. Meera Iyer',
+  version: 4,
+};
+
+const PRINT_TEMPLATES: DocumentTemplateCatalog = {
   facilityId: FACILITY_ID,
   facilityName: 'Nana Hospitals, Pune',
   facilityCount: 2,
-  templates: [
-    template('bill', 'Bills', 'Billing', 'OP and IP bills, A4 and 80 mm.', {
-      hospitalWide: { ...PRINTED, closingNote: 'Thank you. Get well soon.' },
-      hospitalWideVersion: 2,
+  types: [
+    documentType('bill', 'Bills', 'Billing', 'Tax invoices and bills of supply.', {
+      papers: ['A4', 'Letter'],
+      variants: [STANDARD_BILL],
+      printsWith: { id: STANDARD_BILL.id, name: 'Standard', documentType: 'bill', forThisFacility: false },
     }),
-    template('receipt', 'Receipts', 'Billing', 'Payment and advance receipts.', { allowsPreprinted: false }),
-    template('prescription', 'Prescriptions', 'Doctor', 'Prescriptions and OPD case sheets.', {
-      papers: ['A5', 'A4'],
-      facility: {
-        ...PRINTED,
-        letterhead: 'Preprinted',
-        topSpaceMm: 40,
-        bottomSpaceMm: 15,
-        showLogo: false,
-        paper: 'A5',
-      },
-      facilityVersion: 1,
+    documentType('bill.op', 'OP bills', 'Billing', 'Outpatient tax invoices and bills of supply, on A4.', {
+      kind: 'bill',
+      papers: ['A4', 'Letter'],
+      sections: [
+        { key: 'tax-ids', name: 'GSTIN and PAN of the hospital', statutory: true },
+        { key: 'payments', name: 'Payments received', statutory: false },
+      ],
+      statutoryCopies: 'Services',
+      registered: true,
+      printsWith: { id: STANDARD_BILL.id, name: 'Standard', documentType: 'bill', forThisFacility: false },
     }),
-    template('report', 'Reports', 'Laboratory', 'Lab and radiology reports.'),
+    documentType('report', 'Reports', 'Diagnostics', 'Laboratory, radiology, cardiology and health check-up reports.', {
+      papers: ['A4', 'Letter'],
+    }),
   ],
+};
+
+/** What staff choose from when they print a document: the usual template, and the copies of a tax invoice. */
+const PRINT_CHOICES: DocumentTemplateChoices = {
+  documentType: 'bill.op',
+  name: 'OP bills',
+  variants: [{ id: STANDARD_BILL.id, name: 'Standard', documentType: 'bill', isDefault: true, forThisFacility: false }],
+  copies: [{ key: '1', label: 'Copy 1' }],
+  registered: false,
 };
 
 /** A Tamil Nadu hospital: services may be named in Tamil, and in any other language of India. */
@@ -477,5 +500,12 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/masters/lookups/local-languages': LOCAL_LANGUAGES,
   'GET /api/v1/admin/features': FEATURES,
   'GET /api/v1/admin/number-series': NUMBER_SERIES,
-  'GET /api/v1/admin/print-templates': PRINT_TEMPLATES,
+  'GET /api/v1/admin/document-templates': PRINT_TEMPLATES,
+  'GET /api/v1/admin/document-templates/variants/*': {
+    variant: STANDARD_BILL,
+    template: DEFAULT_TEMPLATE_OPTIONS,
+    versions: [],
+  },
+  // Every document printed with a choice of template and copy (DocumentButtons, the A4 bill).
+  'GET /api/v1/print/templates/*': PRINT_CHOICES,
 };

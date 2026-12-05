@@ -19,6 +19,7 @@ using HyFib.HealthCare360.Modules.Clinical.Features.Emr;
 using HyFib.HealthCare360.Modules.Clinical.Features.Encounters;
 using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
 using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
+using HyFib.HealthCare360.Modules.Clinical.Features.Vitals;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabOrders;
@@ -61,6 +62,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// checks what the step changed: statuses, the report, the stock, the bill and the payments. Two product rules set the
 /// order: an out-patient test is paid before its sample is drawn, so the OP bill (registration, consultation, lab test)
 /// is settled before the lab collects; and the pharmacy sells the medicines on its own GST invoice, paid at its counter.
+/// The journeys run with the out-patient steps mandatory, as the hospital runs them (SRS 2.3.D): the nurse takes the vital
+/// signs before the doctor starts, and the visit is completed only once its consultation bill and its medicines are settled.
 /// </summary>
 public sealed class OutpatientJourneyTests(HospitalServer server)
 {
@@ -78,11 +81,16 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
     {
         // Messages to the patient go to the integrations simulator, so the journey can see what the patient receives.
         await using var email = await EmailToSimulatorAsync();
+        await using var steps = await StepsMandatoryAsync();
 
         // Front office: registers a new patient, books today's slot with the doctor and checks the patient in.
         var patient = await FrontOfficeRegistersBooksAndChecksInAsync();
 
-        // Doctor: sees the patient, writes the notes and a diagnosis, orders a CRP and signs an e-prescription.
+        // Nurse: takes the patient's vital signs for the visit before the doctor sees the patient.
+        await NurseTakesTheVitalsAsync(patient);
+
+        // Doctor: sees the patient, writes the notes and a diagnosis, orders a CRP and signs an e-prescription; the
+        // consultation over, the visit waits for the bill and the medicines.
         var consultation = await DoctorConsultsAsync(patient);
 
         // Lab: the sample is waiting to be drawn, but an out-patient test is drawn only once it is paid.
@@ -106,6 +114,9 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         // The patient leaves owing nothing: every service of the visit is on the paid OP bill, and the medicines, which
         // the pharmacy sells on its own GST invoice (SRS MB-06, PH-01/02) rather than on the OP bill, are paid too.
         await NothingIsLeftToPayAsync(patient, bill, sale);
+
+        // Front office: completes the visit, every step of its journey done; the booking is completed with it.
+        await TheDeskCompletesTheVisitAsync(patient);
     }
 
     /// <summary>
@@ -118,6 +129,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
     public async Task A_patient_who_booked_and_paid_on_the_portal_is_followed_through_every_hand_off_to_the_visit_closing()
     {
         await using var gateway = await BookingPaidTwiceTests.PaymentsToSimulatorAsync(server);
+        await using var steps = await StepsMandatoryAsync();
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
 
         // Booking: the patient books on the portal and pays online; the desk sees the booking paid.
@@ -126,8 +138,9 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         (op.Id, op.Status).ShouldBe((patient.VisitId, JourneyStatus.Active));
         op.Current.ShouldNotBeNull().Key.ShouldBe("checked-in", "check-in hands the patient to the queue");
 
-        // Queue → consultation: the doctor calls the token, sees the patient, orders a CRP and prescribes; the visit stays
-        // open for the tests and the medicines.
+        // Queue → consultation: the nurse takes the vital signs; the doctor calls the token, sees the patient, orders a CRP
+        // and prescribes; the visit stays open for the tests and the medicines.
+        await NurseTakesTheVitalsAsync(patient);
         var consultation = await DoctorConsultsAsync(patient, endsVisit: false);
         op = await OutpatientAsync(frontOffice, patient.PatientId);
         op.Current.ShouldNotBeNull().Key.ShouldBe("consultation-signed");
@@ -155,7 +168,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         Reached(Stage(await OutpatientAsync(frontOffice, patient.PatientId), "dispensed")).ShouldBeTrue();
 
         // Visit closed: by the desk, once all of it is done; the booking is completed with it.
-        await frontOffice.PostAsync($"/api/v1/visits/{patient.VisitId}/complete");
+        await TheDeskCompletesTheVisitAsync(patient);
         op = await OutpatientAsync(frontOffice, patient.PatientId);
         (op.Status, op.Current).ShouldBe((JourneyStatus.Completed, (JourneyStage?)null));
         op.Stages.ShouldAllBe(s => s.State == StageState.Done, "every hand-off of the visit happened");
@@ -434,6 +447,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
             $"/api/v1/scheduling/appointments/{appointment.Id}/check-in", new CheckInAppointmentRequest());
         var visit = await frontOffice.GetAsync<VisitDetail>($"/api/v1/visits/{checkIn.VisitId}");
         (visit.Status, visit.Type, visit.AppointmentId).ShouldBe((VisitStatus.Open, VisitType.OutPatient, appointment.Id));
+        visit.Origin.ShouldBe(VisitOrigin.Appointment, "The visit came from the booking.");
         var token = visit.Token.ShouldNotBeNull("The desk's check-in hands the patient to the department queue.");
         token.Status.ShouldBe(TokenStatus.Waiting);
         return new CheckedInPatient(registered.Id, registered.Uhid, phone, doctor, appointment.Id, appointment.FeeAmount, appointment.Room, visit.Id, token.Id);
@@ -509,6 +523,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         visit.Status.ShouldBe(VisitStatus.Open, "A checked-in patient waits in an open visit.");
         visit.Type.ShouldBe(VisitType.OutPatient);
         visit.AppointmentId.ShouldBe(appointment.Id);
+        visit.Origin.ShouldBe(VisitOrigin.Appointment, "The patient was checked in from the appointment.");
         visit.PractitionerId.ShouldBe(doctor.Id);
         var token = visit.Token.ShouldNotBeNull("Check-in issues a queue token.");
         token.Label.ShouldBe(checkIn.TokenLabel);
@@ -518,7 +533,43 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         return new CheckedInPatient(registered.Id, registered.Uhid, phone, doctor, appointment.Id, appointment.FeeAmount, appointment.Room, visit.Id, token.Id);
     }
 
-    /// <param name="endsVisit">The doctor ends the consultation with the token, which completes the visit; otherwise it stays open.</param>
+    /// <summary>
+    /// The out-patient steps mandatory at the hospital's facility for the journey, as they ship: the run turns them off
+    /// hospital-wide for the tests that skip steps.
+    /// </summary>
+    private async Task<IAsyncDisposable> StepsMandatoryAsync() =>
+        await OutpatientJourneyGateTests.StepsMandatoryAsync(server, await server.SignInAsync(HospitalServer.Users.FrontOffice));
+
+    /// <summary>The nurse takes the patient's vital signs for the visit, which lets the doctor start (SRS OPW-02, OPW-03).</summary>
+    private async Task NurseTakesTheVitalsAsync(CheckedInPatient patient)
+    {
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var vitals = await nurse.PostAsync<VitalsDto>($"/api/v1/emr/patients/{patient.PatientId}/vitals", new RecordVitalsRequest(
+            null, null, 38.0m, TemperatureUnit.Celsius, 96, 18, 122, 78, 98, false, null, null, null, null, GlucoseTiming.Random, null, null,
+            Consciousness.Alert, SpO2Scale.Scale1, VisitId: patient.VisitId));
+        vitals.VisitId.ShouldBe(patient.VisitId);
+        var journey = await nurse.GetAsync<VisitJourneyDto>($"/api/v1/visits/{patient.VisitId}/journey");
+        (journey.Mandatory, journey.CurrentStep).ShouldBe((true, (OutpatientStep?)OutpatientStep.Consultation), "the doctor is next");
+    }
+
+    /// <summary>
+    /// The front office completes the visit once every step of its journey is done (SRS OPW-07): checked in, vitals, the
+    /// signed prescription, the medicines dispensed, the consultation bill and the pharmacy invoice paid.
+    /// </summary>
+    private async Task TheDeskCompletesTheVisitAsync(CheckedInPatient patient)
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        await frontOffice.PostAsync($"/api/v1/visits/{patient.VisitId}/complete");
+        var journey = await frontOffice.GetAsync<VisitJourneyDto>($"/api/v1/visits/{patient.VisitId}/journey");
+        (journey.Status, journey.CurrentStep).ShouldBe((VisitStatus.Completed, (OutpatientStep?)null));
+        journey.Steps.ShouldAllBe(s => s.Status == OutpatientStepStatus.Done, "every step of the journey was taken");
+        (await AppointmentAsync(frontOffice, patient.AppointmentId)).Status.ShouldBe(AppointmentStatus.Completed);
+    }
+
+    /// <param name="endsVisit">
+    /// The doctor ends the consultation with the token; the visit stays open for the bill and the medicines, and the desk
+    /// completes it once they are settled. Otherwise the token is left for the desk to close with the visit.
+    /// </param>
     private async Task<Consultation> DoctorConsultsAsync(CheckedInPatient patient, bool endsVisit = true)
     {
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
@@ -593,7 +644,8 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
             new SignPrescriptionRequest(OverrideReason: null, AcknowledgeWarnings: false, ConfirmControlledDrugs: false, prescription.Version));
         signed.Prescription.Status.ShouldBe(PrescriptionStatus.Signed);
 
-        // Signs the note and ends the consultation: the visit and the appointment are complete.
+        // Signs the note and ends the consultation, which the signed prescription concluded. The visit stays open: its bill
+        // and its medicines are still to be settled (SRS OPW-07).
         (await doctor.PostAsync<EncounterDetail>($"/api/v1/emr/encounters/{encounter.Id}/sign", new SignEncounterRequest(encounter.Version)))
             .Status.ShouldBe(EncounterStatus.Signed);
         if (!endsVisit)
@@ -603,8 +655,10 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         }
 
         (await doctor.PostAsync<QueueTokenDto>($"/api/v1/queue/{patient.TokenId}/complete")).Status.ShouldBe(TokenStatus.Completed);
-        (await doctor.GetAsync<VisitDetail>($"/api/v1/visits/{patient.VisitId}")).Status.ShouldBe(VisitStatus.Completed);
-        (await AppointmentAsync(doctor, patient.AppointmentId)).Status.ShouldBe(AppointmentStatus.Completed);
+        var journey = await doctor.GetAsync<VisitJourneyDto>($"/api/v1/visits/{patient.VisitId}/journey");
+        (journey.Status, journey.CurrentStep).ShouldBe((VisitStatus.InProgress, (OutpatientStep?)OutpatientStep.Pharmacy));
+        journey.Outstanding.Select(o => o.Step).ShouldBe([OutpatientStep.Pharmacy, OutpatientStep.ConsultationBill, OutpatientStep.PharmacyBill]);
+        (await AppointmentAsync(doctor, patient.AppointmentId)).Status.ShouldBe(AppointmentStatus.InConsultation);
 
         return new Consultation(order.Id, crp, signed.Prescription, drug);
     }

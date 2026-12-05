@@ -12,8 +12,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// The documents messages carry (a report's PDF): attached to e-mails, sent in WhatsApp document headers, and what
-/// happens when one can't be made. The delivery handlers run against the test server's database with fake senders; the
-/// outbox messages are built in memory, so the server's own dispatcher never sees them.
+/// happens when one can't be made; and what the log says of a message its provider asks to wait. The delivery handlers
+/// run against the test server's database with fake senders; the outbox messages are built in memory, so the server's
+/// own dispatcher never sees them.
 /// </summary>
 public sealed class NotificationDocumentTests(HospitalServer server)
 {
@@ -117,6 +118,34 @@ public sealed class NotificationDocumentTests(HospitalServer server)
         made.ShouldBe(0, "The document is not even made when the channel can't carry it.");
     }
 
+    /// <summary>
+    /// SRS WAW-04: a message its provider asks to wait (WhatsApp Web paces itself) stays Queued in the log while the wait
+    /// ends before the message expires. One that the wait would take past its expiry is marked Failed now: the outbox ends
+    /// it without coming back to the handler, which would otherwise leave it Queued for ever.
+    /// </summary>
+    [Fact]
+    public async Task A_message_its_provider_asks_to_wait_stays_queued_only_while_the_wait_ends_before_it_expires()
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var (key, kind) = await TemplatesAsync(scope, whatsAppHeader: false);
+        const string Paced = "WhatsApp Web sends one message at a time: this one goes in 40 seconds.";
+        var whatsApp = new FakeWhatsApp { Answer = SendResult.Later(Paced, TimeSpan.FromSeconds(40), pausesProvider: true) };
+
+        var (fits, fitsLog) = await DeliveryAsync(scope, key, NotificationChannel.WhatsApp, "+919876543210", kind);
+        var waits = await Should.ThrowAsync<ProviderRetryLaterException>(() =>
+            WhatsApp(scope, whatsApp, Source(kind, _ => Report)).HandleAsync(Message(NotificationService.WhatsAppType, fits, expiresIn: TimeSpan.FromHours(1)), Ct));
+        (waits.RetryAfter, waits.PausesProvider).ShouldBe((TimeSpan.FromSeconds(40), true));
+        var queued = await LogAsync(scope, fitsLog);
+        (queued.Status, queued.Error, queued.SentAt).ShouldBe((NotificationStatus.Queued, Paced, null));
+
+        var (late, lateLog) = await DeliveryAsync(scope, key, NotificationChannel.WhatsApp, "+919876543210", kind);
+        await Should.ThrowAsync<ProviderRetryLaterException>(() =>
+            WhatsApp(scope, whatsApp, Source(kind, _ => Report)).HandleAsync(Message(NotificationService.WhatsAppType, late, expiresIn: TimeSpan.FromSeconds(30)), Ct));
+        var failed = await LogAsync(scope, lateLog);
+        (failed.Status, failed.Error, failed.SentAt).ShouldBe((NotificationStatus.Failed, Paced, null));
+        whatsApp.Sent.Count.ShouldBe(2);
+    }
+
     [Fact]
     public async Task Text_messages_are_queued_without_the_document()
     {
@@ -169,8 +198,14 @@ public sealed class NotificationDocumentTests(HospitalServer server)
     private static async Task<NotificationLog> LogAsync(AsyncServiceScope scope, Guid id) =>
         await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<NotificationLog>().AsNoTracking().SingleAsync(l => l.Id == id, Ct);
 
-    private static OutboxMessage Message(string type, NotificationDelivery delivery, int attempts = 0) =>
-        new() { Type = type, Payload = JsonSerializer.Serialize(delivery, Json), Attempts = attempts };
+    private static OutboxMessage Message(string type, NotificationDelivery delivery, int attempts = 0, TimeSpan? expiresIn = null) => new()
+    {
+        Type = type,
+        Payload = JsonSerializer.Serialize(delivery, Json),
+        Attempts = attempts,
+        CreatedAt = DateTimeOffset.UtcNow,
+        ExpiresAt = DateTimeOffset.UtcNow + (expiresIn ?? OutboxRetryPolicy.DefaultLifetime),
+    };
 
     private static EmailDeliveryHandler Email(AsyncServiceScope scope, IEmailSender email, INotificationDocumentSource source) => new(
         scope.ServiceProvider.GetRequiredService<HospitalDbContext>(), scope.ServiceProvider.GetRequiredService<NotificationTemplateRenderer>(),
@@ -206,10 +241,13 @@ public sealed class NotificationDocumentTests(HospitalServer server)
 
         public List<WhatsAppTemplateMessage> Sent { get; } = [];
 
+        /// <summary>What the provider answers each message: sent, unless told otherwise.</summary>
+        public SendResult Answer { get; init; } = SendResult.Ok("wamid.1");
+
         public Task<SendResult> SendTemplateAsync(WhatsAppTemplateMessage message, CancellationToken cancellationToken)
         {
             Sent.Add(message);
-            return Task.FromResult(SendResult.Ok("wamid.1"));
+            return Task.FromResult(Answer);
         }
 
         public Task<SendResult> SendDocumentAsync(WhatsAppDocumentMessage message, CancellationToken cancellationToken) => throw new NotSupportedException();

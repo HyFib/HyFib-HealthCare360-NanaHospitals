@@ -83,19 +83,21 @@ internal static class RadiologyReportEndpoints
 
     /// <summary>The A4 report as the staff app prints it: the same document as the PDF and the patient's copy.</summary>
     private static async Task<IResult> Document(
-        Guid id, RadiologyReportService reports, ReportDocumentFrame frame, PatientAccessGuard guard, IAuditLogger audit, ICurrentUser user,
-        IPermissionService permissions, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, RadiologyReportService reports, ReportDocumentFrame frame, DocumentPrinter printer,
+        PatientAccessGuard guard, IAuditLogger audit, ICurrentUser user, IPermissionService permissions, CancellationToken ct)
     {
         var (view, problem) = await OpenAsync(id, n => $"Printed radiology report {n}", reports, guard, audit, user, permissions, ct);
-        return problem ?? TypedResults.Ok((await RadiologyReportDocument.BuildAsync(view!, frame, DocumentText.English, ct)).ToDto());
+        return problem ?? (await printer.PrintOrProblemAsync(PrintTemplateCatalog.RadiologyReport, view!.Letterhead.FacilityId, choice,
+            token => RadiologyReportDocument.BuildAsync(view, frame, DocumentText.English, token), ct)).ToDocumentResult();
     }
 
     private static async Task<IResult> Pdf(
-        Guid id, RadiologyReportService reports, ReportDocumentFrame frame, IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit,
-        ICurrentUser user, IPermissionService permissions, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, RadiologyReportService reports, ReportDocumentFrame frame, DocumentPrinter printer,
+        IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit, ICurrentUser user, IPermissionService permissions, CancellationToken ct)
     {
         var (view, problem) = await OpenAsync(id, n => $"Downloaded radiology report {n} as a PDF", reports, guard, audit, user, permissions, ct);
-        return problem ?? await (await RadiologyReportDocument.BuildAsync(view!, frame, DocumentText.English, ct)).ToPdfAsync(renderer, ct);
+        return problem ?? await (await printer.PrintOrProblemAsync(PrintTemplateCatalog.RadiologyReport, view!.Letterhead.FacilityId, choice,
+            token => RadiologyReportDocument.BuildAsync(view, frame, DocumentText.English, token), ct)).ToPdfResultAsync(renderer, ct);
     }
 
     // Every way of opening the printable report applies the same rules: the released report only for read-only users,

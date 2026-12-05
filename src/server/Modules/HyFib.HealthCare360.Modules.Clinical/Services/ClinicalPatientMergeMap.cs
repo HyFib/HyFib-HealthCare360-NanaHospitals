@@ -30,6 +30,7 @@ internal sealed class ClinicalPatientMergeMap : IPatientMergeMap
             .Moves<MedicalRecord>(nameof(MedicalRecord.PatientId), typeof(PatientsMergedHandler))
             .Moves<MlcRecord>(nameof(MlcRecord.PatientId), typeof(PatientsMergedHandler))
             .Moves<NoKnownAllergiesStatement>(nameof(NoKnownAllergiesStatement.PatientId), typeof(PatientsMergedHandler))
+            .Moves<NoMedicinesPrescribed>(nameof(NoMedicinesPrescribed.PatientId), typeof(PatientsMergedHandler))
             .Moves<NotifiableCase>(nameof(NotifiableCase.PatientId), typeof(PatientsMergedHandler))
             .Moves<PackageBooking>(nameof(PackageBooking.PatientId), typeof(PatientsMergedHandler))
             .Moves<PatientAlert>(nameof(PatientAlert.PatientId), typeof(PatientsMergedHandler))
@@ -38,5 +39,6 @@ internal sealed class ClinicalPatientMergeMap : IPatientMergeMap
             .Moves<RecordRequest>(nameof(RecordRequest.PatientId), typeof(PatientsMergedHandler))
             .Moves<ResultReview>(nameof(ResultReview.PatientId), typeof(PatientsMergedHandler))
             .Moves<VitalSigns>(nameof(VitalSigns.PatientId), typeof(PatientsMergedHandler))
+            .Moves<VitalsNotTaken>(nameof(VitalsNotTaken.PatientId), typeof(PatientsMergedHandler))
             .Moves<WoundCertificate>(nameof(WoundCertificate.PatientId), typeof(PatientsMergedHandler));
 }

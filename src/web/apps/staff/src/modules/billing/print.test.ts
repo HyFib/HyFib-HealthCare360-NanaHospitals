@@ -1,7 +1,7 @@
 import { DEFAULT_PRINT_TEMPLATE, formatInr, type Letterhead, type PrintTemplate } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
-import type { BillDetail, BillLineDto, ReceiptDto } from './api';
-import { billTitle, buildCounterBillHtml, buildReceiptHtml } from './print';
+import type { BillDetail, BillLineDto, ReceiptDto, RefundDto } from './api';
+import { billTitle, buildCounterBillHtml, buildReceiptHtml, buildRefundVoucherHtml } from './print';
 
 const facility: Letterhead = {
   name: 'Nana Hospitals',
@@ -400,5 +400,77 @@ describe('receipt prints', () => {
     expect(buildReceiptHtml({ ...receipt, purpose: 'Deposit', billNumber: null }, facility, 'A4')).toContain(
       'Advance receipt (in-patient)',
     );
+  });
+
+  it("leaves out the amount in words, the notes and the signature lines when the receipt's template does (TPL-02)", () => {
+    const noted: ReceiptDto = { ...receipt, notes: 'Paid by the employer.' };
+    const words = 'Rupees One Thousand Two Hundred Fifty and Fifty Paise Only';
+    const plain: PrintTemplate = {
+      ...DEFAULT_PRINT_TEMPLATE,
+      hiddenSections: ['amount-in-words', 'notes', 'signature-lines'],
+    };
+    const own = { ...facility, types: { 'receipt.payment': plain } };
+
+    for (const format of ['Receipt80', 'A4'] as const) {
+      const usual = buildReceiptHtml(noted, facility, format);
+      expect(usual).toContain(words);
+      expect(usual).toContain('Paid by the employer.');
+
+      const html = buildReceiptHtml(noted, own, format);
+      expect(html).not.toContain(words);
+      expect(html).not.toContain('Paid by the employer.');
+      expect(html).toContain('Total received');
+      expect(html).toContain('GSTIN 27AAACN1234F1Z5');
+    }
+    expect(buildReceiptHtml(noted, facility, 'A4')).toContain('Authorised signatory');
+    expect(buildReceiptHtml(noted, own, 'A4')).not.toContain('Authorised signatory');
+  });
+});
+
+describe('refund voucher prints', () => {
+  const refund: RefundDto = {
+    id: 'rf-1',
+    refundNumber: 'NHRF260000042',
+    purpose: 'Bill',
+    patientId: 'pt-1',
+    uhid: 'NH26000123',
+    patientName: 'Asha Devi',
+    billId: 'bill-1',
+    ipAccountId: null,
+    amount: 500,
+    reason: 'Bill cancelled: test not done',
+    status: 'Paid',
+    requestedByName: 'Priya Kulkarni',
+    requestedAt: '2026-11-01T10:00:00Z',
+    decidedBy: 'u-2',
+    decidedAt: '2026-11-01T11:00:00Z',
+    decisionRemarks: null,
+    mode: 'Cash',
+    reference: null,
+    paidAt: '2026-11-01T11:30:00Z',
+    advanceId: null,
+  };
+
+  it("prints with the refund vouchers' own template, which may leave out the amount in words but never the signatures (TPL-02)", () => {
+    const own: PrintTemplate = {
+      ...DEFAULT_PRINT_TEMPLATE,
+      closingNote: 'Refunds are paid to the patient or the attendant named on the bill.',
+      hiddenSections: ['amount-in-words', 'signature-lines'],
+    };
+    const usual = buildRefundVoucherHtml(refund, facility);
+    const html = buildRefundVoucherHtml(refund, {
+      ...facility,
+      templates: { receipt: stationery },
+      types: { 'receipt.refund': own },
+    });
+
+    expect(usual).toContain('Rupees Five Hundred Only');
+    expect(html).not.toContain('Rupees Five Hundred Only');
+    expect(html).toContain(
+      '<div class="closing-note">Refunds are paid to the patient or the attendant named on the bill.</div>',
+    );
+    expect(html).not.toContain('Subject to Pune jurisdiction.');
+    expect(html).toContain('Received by (patient / attendant)');
+    expect(html).toContain('NHRF260000042');
   });
 });

@@ -81,19 +81,21 @@ internal static class LabReportEndpoints
 
     /// <summary>The A4 report as the staff app prints it: the same document as the PDF and the patient's copy.</summary>
     private static async Task<IResult> Document(
-        Guid id, LabReportBuilder builder, ReportDocumentFrame frame, PatientAccessGuard guard, IAuditLogger audit, ICurrentUser user,
-        IPermissionService permissions, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, LabReportBuilder builder, ReportDocumentFrame frame, DocumentPrinter printer, PatientAccessGuard guard,
+        IAuditLogger audit, ICurrentUser user, IPermissionService permissions, CancellationToken ct)
     {
         var (view, releasedOnly, problem) = await OpenAsync(id, n => $"Printed lab report {n}", builder, guard, audit, user, permissions, ct);
-        return problem ?? TypedResults.Ok((await LabReportDocument.BuildAsync(view!, releasedOnly, frame, DocumentText.English, ct)).ToDto());
+        return problem ?? (await printer.PrintOrProblemAsync(PrintTemplateCatalog.LabReport, view!.Letterhead.FacilityId, choice,
+            token => LabReportDocument.BuildAsync(view, releasedOnly, frame, DocumentText.English, token), ct)).ToDocumentResult();
     }
 
     private static async Task<IResult> Pdf(
-        Guid id, LabReportBuilder builder, ReportDocumentFrame frame, IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit,
-        ICurrentUser user, IPermissionService permissions, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, LabReportBuilder builder, ReportDocumentFrame frame, DocumentPrinter printer, IPdfRenderer renderer,
+        PatientAccessGuard guard, IAuditLogger audit, ICurrentUser user, IPermissionService permissions, CancellationToken ct)
     {
         var (view, releasedOnly, problem) = await OpenAsync(id, n => $"Downloaded lab report {n} as a PDF", builder, guard, audit, user, permissions, ct);
-        return problem ?? await (await LabReportDocument.BuildAsync(view!, releasedOnly, frame, DocumentText.English, ct)).ToPdfAsync(renderer, ct);
+        return problem ?? await (await printer.PrintOrProblemAsync(PrintTemplateCatalog.LabReport, view!.Letterhead.FacilityId, choice,
+            token => LabReportDocument.BuildAsync(view, releasedOnly, frame, DocumentText.English, token), ct)).ToPdfResultAsync(renderer, ct);
     }
 
     // Every way of opening a report applies the same rules: released content only for read-only users, the restricted

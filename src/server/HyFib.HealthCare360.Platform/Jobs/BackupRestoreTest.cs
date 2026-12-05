@@ -370,7 +370,7 @@ internal sealed class BackupRestoreTest(
             return null;
         }
 
-        foreach (var directory in new[] { directories.Backups, options.Value.Backup.SecondaryDirectory })
+        foreach (var directory in new[] { directories.Backups, BackupSecondary.Of(options.Value.Backup, directories)?.StoreDirectory })
         {
             if (directory is { Length: > 0 } && Path.Combine(directory, fileName) is var path && File.Exists(path))
             {

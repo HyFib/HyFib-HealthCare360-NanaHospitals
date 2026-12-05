@@ -172,37 +172,50 @@ internal static class BillEndpoints
         return problem ?? TypedResults.Ok(detail);
     }
 
-    /// <summary>The A4 bill as the staff app prints it: the same document as the PDF the patient downloads.</summary>
+    /// <summary>
+    /// The A4 bill as the staff app prints it: the same document as the PDF the patient downloads. Staff may choose the
+    /// template and the copies (<see cref="DocumentChoice"/>); a finalized bill's first print is its original, and every
+    /// later print a reprint marked so, with the original's template (TPL-03, TPL-04).
+    /// </summary>
     private static async Task<IResult> Document(
-        Guid id, HospitalDbContext db, DocumentAssets assets, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
-        IEInvoiceRegister einvoices, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, HospitalDbContext db, DocumentAssets assets, DocumentPrinter printer, PatientAccessGuard guard,
+        IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
     {
         var (detail, problem) = await OpenAsync(id, number => $"Printed bill {number}", db, guard, audit, time, einvoices, ct);
-        return problem ?? TypedResults.Ok((await BillDocument.BuildAsync(detail!, assets, DocumentText.English, ct)).ToDto());
+        return problem ?? (await BillDocument.PrintAsync(detail!, choice, printer, db, assets, ct)).ToHttpResult(document => TypedResults.Ok(document.ToDto()));
     }
 
     private static async Task<IResult> Pdf(
-        Guid id, HospitalDbContext db, DocumentAssets assets, IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
-        IEInvoiceRegister einvoices, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, HospitalDbContext db, DocumentAssets assets, DocumentPrinter printer, IPdfRenderer renderer,
+        PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
     {
         var (detail, problem) = await OpenAsync(id, number => $"Downloaded bill {number} as a PDF", db, guard, audit, time, einvoices, ct);
-        return problem ?? await (await BillDocument.BuildAsync(detail!, assets, DocumentText.English, ct)).ToPdfAsync(renderer, ct);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var printed = await BillDocument.PrintAsync(detail!, choice, printer, db, assets, ct);
+        return printed.IsFailure ? printed.Error!.ToProblem() : await printed.Value.ToPdfAsync(renderer, ct);
     }
 
-    /// <summary>A credit note of the bill as the staff app prints it (rule 53(1A) particulars, its IRN once registered).</summary>
+    /// <summary>
+    /// A credit note of the bill as the staff app prints it (rule 53(1A) particulars, its IRN once registered), through the
+    /// issued-document register as the bill is (TPL-03).
+    /// </summary>
     private static async Task<IResult> CreditNoteDocumentAsync(
-        Guid id, Guid noteId, HospitalDbContext db, DocumentAssets assets, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
-        IEInvoiceRegister einvoices, CancellationToken ct)
+        Guid id, Guid noteId, [AsParameters] DocumentChoice choice, HospitalDbContext db, DocumentAssets assets, DocumentPrinter printer,
+        PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
     {
-        var (document, problem) = await CreditNoteAsync(id, noteId, "Printed", db, assets, guard, audit, time, einvoices, ct);
+        var (document, problem) = await CreditNoteAsync(id, noteId, "Printed", choice, db, assets, printer, guard, audit, time, einvoices, ct);
         return problem ?? TypedResults.Ok(document!.ToDto());
     }
 
     private static async Task<IResult> CreditNotePdf(
-        Guid id, Guid noteId, HospitalDbContext db, DocumentAssets assets, IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit,
-        TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
+        Guid id, Guid noteId, [AsParameters] DocumentChoice choice, HospitalDbContext db, DocumentAssets assets, DocumentPrinter printer,
+        IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
     {
-        var (document, problem) = await CreditNoteAsync(id, noteId, "Downloaded", db, assets, guard, audit, time, einvoices, ct);
+        var (document, problem) = await CreditNoteAsync(id, noteId, "Downloaded", choice, db, assets, printer, guard, audit, time, einvoices, ct);
         return problem ?? await document!.ToPdfAsync(renderer, ct);
     }
 
@@ -212,8 +225,8 @@ internal static class BillEndpoints
     /// e-invoice is the register's answer when it is printed: the live IRN, or why a note due one has none.
     /// </summary>
     private static async Task<(PrintableDocument? Document, IResult? Problem)> CreditNoteAsync(
-        Guid id, Guid noteId, string verb, HospitalDbContext db, DocumentAssets assets, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time,
-        IEInvoiceRegister einvoices, CancellationToken ct)
+        Guid id, Guid noteId, string verb, DocumentChoice choice, HospitalDbContext db, DocumentAssets assets, DocumentPrinter printer,
+        PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
     {
         var number = await db.Set<CreditNote>().Where(c => c.Id == noteId && c.BillId == id).Select(c => c.Number).FirstOrDefaultAsync(ct);
         if (number is null)
@@ -236,7 +249,12 @@ internal static class BillEndpoints
             ? new CreditNoteRecipient(payer.Name, payer.Gstin, payer.Address)
             : new CreditNoteRecipient(detail.PatientName ?? DocumentFormat.Missing, null, null);
         var einvoice = await einvoices.PrintAsync(CreditNoteEInvoiceSource.Key, noteId, ct);
-        return (await CreditNoteDocument.BuildAsync(detail, note with { EInvoice = einvoice.Stamp }, recipient, assets, einvoice.Missing, ct), null);
+        var printed = await printer.IssueAsync(
+            new DocumentIssue(PrintTemplateCatalog.CreditNote, noteId, note.Number, detail.FacilityId, PatientId: detail.PatientId),
+            choice,
+            token => CreditNoteDocument.BuildAsync(detail, note with { EInvoice = einvoice.Stamp }, recipient, assets, einvoice.Missing, token),
+            ct);
+        return printed.IsFailure ? (null, printed.Error!.ToProblem()) : (printed.Value, null);
     }
 
     // Viewing, printing and downloading a bill apply the same rules: the restricted record guard, and an entry in the PHI

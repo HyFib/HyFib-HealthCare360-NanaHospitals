@@ -28,25 +28,26 @@ internal static class HealthCheckupReportEndpoints
 
     /// <summary>The A4 report as the staff app prints it: the same document as the PDF.</summary>
     private static async Task<IResult> Document(
-        Guid id, HealthCheckupService checkups, HealthCheckupResultsBuilder results, ReportDocumentFrame frame, PatientAccessGuard guard,
-        IAuditLogger audit, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, HealthCheckupService checkups, HealthCheckupResultsBuilder results, ReportDocumentFrame frame,
+        DocumentPrinter printer, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
-        var (document, problem) = await BuildAsync(id, n => $"Printed health check-up report {n}", checkups, results, frame, guard, audit, ct);
+        var (document, problem) = await BuildAsync(id, n => $"Printed health check-up report {n}", choice, checkups, results, frame, printer, guard, audit, ct);
         return problem ?? TypedResults.Ok(document!.ToDto());
     }
 
     private static async Task<IResult> Pdf(
-        Guid id, HealthCheckupService checkups, HealthCheckupResultsBuilder results, ReportDocumentFrame frame, IPdfRenderer renderer,
-        PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, HealthCheckupService checkups, HealthCheckupResultsBuilder results, ReportDocumentFrame frame,
+        DocumentPrinter printer, IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
-        var (document, problem) = await BuildAsync(id, n => $"Downloaded health check-up report {n} as a PDF", checkups, results, frame, guard, audit, ct);
+        var (document, problem) = await BuildAsync(
+            id, n => $"Downloaded health check-up report {n} as a PDF", choice, checkups, results, frame, printer, guard, audit, ct);
         return problem ?? await document!.ToPdfAsync(renderer, ct);
     }
 
     // The booking is checked and the access recorded before any result is read.
     private static async Task<(PrintableDocument? Document, IResult? Problem)> BuildAsync(
-        Guid id, Func<string, string> action, HealthCheckupService checkups, HealthCheckupResultsBuilder results, ReportDocumentFrame frame,
-        PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+        Guid id, Func<string, string> action, DocumentChoice choice, HealthCheckupService checkups, HealthCheckupResultsBuilder results,
+        ReportDocumentFrame frame, DocumentPrinter printer, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
     {
         var report = await checkups.ReportAsync(id, ct);
         if (report.IsFailure)
@@ -62,7 +63,8 @@ internal static class HealthCheckupReportEndpoints
         }
 
         await audit.PatientRecordAccessedAsync(checkup.Booking.PatientId, action(checkup.Booking.BookingNumber), ct);
-        var document = await HealthCheckupReportDocument.BuildAsync(checkup, await results.BuildAsync(checkup.Booking.Id, ct), frame, ct);
-        return (document, null);
+        var lines = await results.BuildAsync(checkup.Booking.Id, ct);
+        return await printer.PrintOrProblemAsync(PrintTemplateCatalog.CheckupReport, checkup.Letterhead?.FacilityId, choice,
+            token => HealthCheckupReportDocument.BuildAsync(checkup, lines, frame, token), ct);
     }
 }

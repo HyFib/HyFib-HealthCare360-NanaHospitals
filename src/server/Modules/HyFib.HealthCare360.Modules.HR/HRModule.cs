@@ -58,6 +58,12 @@ public sealed class HRModule : IModule
         services.AddScoped<CurrentEmployee>();
         services.AddScoped<HrApprovers>();
         services.AddScoped<RosterService>();
+        services.AddScoped<RosterPeriodService>();
+        services.AddScoped<RosterRuleBook>();
+        services.AddScoped<RosterCoverageService>();
+        services.AddScoped<RotationService>();
+        services.AddScoped<RosterSwapService>();
+        services.AddScoped<DoctorDutyNotices>();
         services.AddScoped<BiometricIngestionService>();
         services.AddScoped<IHealthWarningSource, BiometricAddressWarnings>();
         services.AddScoped<BiometricPullService>();
@@ -81,6 +87,7 @@ public sealed class HRModule : IModule
 
         // A practitioner's council registration, for prescribing (Clinical) and ward orders (Inpatient), in place of Platform's stand-in.
         services.Replace(ServiceDescriptor.Scoped<IRegistrationStanding, RegistrationStanding>());
+        services.Replace(ServiceDescriptor.Scoped<IDoctorDutySource, DoctorDutySource>());
 
         // Both jobs return immediately on API-only nodes (PlatformOptions.RunsJobs).
         services.AddHostedService<AttendanceComputationJob>();
@@ -94,6 +101,8 @@ public sealed class HRModule : IModule
         DesignationEndpoints.Map(endpoints);
         CredentialEndpoints.Map(endpoints);
         RosterEndpoints.Map(endpoints);
+        RosterPeriodEndpoints.Map(endpoints);
+        RosterSwapEndpoints.Map(endpoints);
         AttendanceEndpoints.Map(endpoints);
         BiometricDeviceEndpoints.Map(endpoints);
         AdmsEndpoints.Map(endpoints);

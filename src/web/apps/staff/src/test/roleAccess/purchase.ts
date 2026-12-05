@@ -8,12 +8,13 @@ import type {
   VendorDetail,
   VendorListItem,
 } from '@/modules/purchase/api';
+import type { VendorPayment } from '@/modules/purchase/payments';
 import { IP_PHARMACY, ITEMS, OP_PHARMACY } from '../accessibility/fixtures/pharmacy';
 import { paged, type FakeAnswers, type FakeRequest } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
 
-// Purchase: vendors, requisitions (awaiting approval, approved, ordered), purchase orders in each open state and
-// goods receipts (a draft and a posted one). The records opened by id wait for the next step: the requisition and the
+// Purchase: vendors, requisitions (awaiting approval, approved, ordered), purchase orders in each open state, goods
+// receipts (a draft and a posted one) and a payment to the supplier that settles the posted receipt's invoice. The records opened by id wait for the next step: the requisition and the
 // order await approval, the goods receipt is a draft to send for approval (a second person posts it into stock).
 
 const now = Date.now();
@@ -360,6 +361,25 @@ const GRN: GoodsReceiptDetail = {
   approvalWaitingSince: null,
 };
 
+const PAYMENTS: VendorPayment[] = [
+  {
+    id: id('501'),
+    number: 'VP26000014',
+    vendorId: MICRO,
+    vendorName: 'Shree Ganesh Pharma Distributors',
+    paidOn: dateAgo(1),
+    mode: 'BankTransfer',
+    reference: 'NEFT SBIN226001873',
+    amount: 18_000,
+    advance: 2_180,
+    remarks: null,
+    status: 'Posted',
+    cancelReason: null,
+    allocations: [{ goodsReceiptId: id('402'), vendorInvoiceNumber: 'SGP/26-27/1811', amount: 15_820 }],
+    version: 1,
+  },
+];
+
 export const ANSWERS: FakeAnswers = {
   'GET /api/v1/purchase/vendors': paged(VENDORS),
   'GET /api/v1/purchase/vendors/*': (request: FakeRequest) => VENDOR_DETAILS.find((v) => request.path.endsWith(v.id)),
@@ -369,4 +389,5 @@ export const ANSWERS: FakeAnswers = {
   [`GET /api/v1/purchase/orders/${RECORD_ID}`]: ORDER,
   'GET /api/v1/purchase/grns': paged(GRNS),
   [`GET /api/v1/purchase/grns/${RECORD_ID}`]: GRN,
+  'GET /api/v1/purchase/payments': paged(PAYMENTS),
 };
