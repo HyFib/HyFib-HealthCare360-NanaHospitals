@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
 using HyFib.HealthCare360.Modules.Clinical.Seed;
 
@@ -207,6 +210,13 @@ public sealed class DoseReadingTests
         "250 mg/5 ml", "40 IU/ml", "\u096b\u0966\u0966 mg", "1 \u096b\u0966\u0966 mg",
     ];
 
+    /// <summary>Custom frequencies, read and not read, for the staff app's copy.</summary>
+    private static readonly string[] Frequencies =
+    [
+        "1-0-1", "2-0-2", "1-1-1-1", "0-0-1", "1-0-1 after food", "8 hourly", "q6h", "every 12 hours", "alternate day", "every other day",
+        "twice weekly", "thrice weekly", "once a week", "once daily", "twice a day", "as directed", "\u0967-\u0966-\u0967",
+    ];
+
     /// <summary>
     /// Each dose the repository writes, in its tests, its journeys and its seed data, with how it is read: the doses
     /// doctors type, as this code base has met them. The seed data's doses must be among them.
@@ -280,6 +290,63 @@ public sealed class DoseReadingTests
         TemplateCatalogue.Templates.SelectMany(t => t.Medications).Select(m => m.Dose).Distinct()
             .Where(dose => !AsWritten.ContainsKey(dose))
             .ShouldBeEmpty("a seed dose is not in the table of doses as written: add it with how it must be read");
+
+    /// <summary>
+    /// The staff app reads doses, strengths and frequencies as the server does, to show the quantity the server will work out
+    /// while the doctor types (src/web/apps/staff/src/modules/emr/dosing.ts). Its tests read the server's readings of the
+    /// doses, strengths and frequencies here from <c>doseReadings.json</c>, kept beside them; this test fails when that file
+    /// no longer says what the server reads. Write it again with HC360_WRITE_DOSE_FIXTURE=1.
+    /// </summary>
+    [Fact]
+    public void The_staff_apps_copy_of_the_readings_matches_the_server()
+    {
+        const string writeVariable = "HC360_WRITE_DOSE_FIXTURE";
+        var file = Path.Combine(RepositoryRoot(), "src", "web", "apps", "staff", "src", "test", "doseReadings.json");
+        var current = DescribeReadings();
+        if (Environment.GetEnvironmentVariable(writeVariable) == "1")
+        {
+            File.WriteAllText(file, current);
+        }
+
+        var committed = File.Exists(file) ? File.ReadAllText(file).ReplaceLineEndings("\n") : "";
+        committed.ShouldBe(current,
+            $"{Path.GetFileName(file)} no longer matches how the server reads doses. Run DoseReadingTests with {writeVariable}=1 to write it again, and commit it.");
+    }
+
+    /// <summary>The server's readings, by text, in ordinal order: a dose as its value and unit, a strength as mg per unit, a frequency as doses a day.</summary>
+    private static string DescribeReadings()
+    {
+        static IEnumerable<string> Sorted(IEnumerable<string> texts) => texts.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+        static JsonNode? Number(decimal? value) =>
+            value is { } v ? JsonValue.Create(decimal.Parse(v.ToString("G29", Invariant), Invariant)) : null;
+        static JsonNode? Dose(DoseAmount? amount) =>
+            amount is null ? null : new JsonObject { ["value"] = Number(amount.Value), ["unit"] = amount.Unit.ToString().ToLowerInvariant() };
+
+        var json = new JsonObject
+        {
+            ["doses"] = new JsonObject(Sorted([.. AsWritten.Keys, .. NotRead, .. InUnknownUnits, .. ReadPast.Keys])
+                .Select(d => KeyValuePair.Create(d, Dose(DoseCalculator.ParseDose(d))))),
+            ["strengths"] = new JsonObject(Sorted([.. StrengthsRead.Keys, .. StrengthsNotRead])
+                .Select(s => KeyValuePair.Create(s, (JsonNode?)new JsonArray([.. DoseCalculator.ParseStrengthMg(s).Select(mg => Number(mg))])))),
+            ["frequencies"] = new JsonObject(Sorted(Frequencies)
+                .Select(f => KeyValuePair.Create(f, Number(DoseCalculator.ParseCustomFrequency(f))))),
+        };
+        var options = new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        return json.ToJsonString(options).ReplaceLineEndings("\n") + "\n";
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "HyFib.HealthCare360.slnx")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("The repository root (HyFib.HealthCare360.slnx) was not found above the test's folder.");
+    }
 
     private static (string Text, DoseAmount Expected) Written(int n, string form)
     {
