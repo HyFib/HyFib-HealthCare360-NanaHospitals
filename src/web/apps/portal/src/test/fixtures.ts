@@ -1,5 +1,5 @@
 import type { AuthUser } from '@hc360/core';
-import type { FakeAnswers } from '@hc360/ui/testing/fake-api';
+import type { FakeAnswers, FakeRequest } from '@hc360/ui/testing/fake-api';
 import type {
   CommunicationPreferences,
   DirectoryFilters,
@@ -7,6 +7,7 @@ import type {
   PortalAppointment,
   PortalBillListItem,
   PortalPrescriptionListItem,
+  PortalReceipt,
   PortalRefund,
   PortalProfile,
   PortalReportItem,
@@ -166,6 +167,27 @@ export const BILLS: PortalBillListItem[] = [
     patientAmount: 1250,
     paidAmount: 500,
     dueAmount: 750,
+  },
+];
+
+/** An online payment (PP-02): ₹500 of the bill above, paid on the payment gateway from the portal. */
+export const RECEIPTS: PortalReceipt[] = [
+  {
+    id: 'rc1',
+    receiptNumber: 'NHRC2600000042',
+    purpose: 'BillPayment',
+    patientId: PATIENT_ID,
+    patientName: 'Asha Verma',
+    amount: 500,
+    modes: 'PaymentGateway',
+    paidOnline: true,
+    paymentReference: 'pay_Q1x2y3z4w5',
+    receivedAt: hours(-40),
+    billId: 'b1',
+    billNumber: 'OP2600001',
+    appointmentId: null,
+    appointmentNumber: null,
+    reversedAmount: 0,
   },
 ];
 
@@ -431,6 +453,11 @@ export const PORTAL_ANSWERS: FakeAnswers = {
   'GET /api/v1/portal/reports': REPORTS,
   'GET /api/v1/portal/bills': { items: BILLS, page: 1, pageSize: 50, totalCount: BILLS.length },
   'GET /api/v1/portal/refunds': REFUNDS,
+  // The bills page asks for the patient's online payments, and an appointment's page for its own, as the server answers.
+  'GET /api/v1/portal/receipts': ({ url }: FakeRequest) => {
+    const appointmentId = url.searchParams.get('appointmentId');
+    return appointmentId === null ? RECEIPTS : RECEIPTS.filter((receipt) => receipt.appointmentId === appointmentId);
+  },
   'GET /api/v1/portal/prescriptions': { items: PRESCRIPTIONS, page: 1, pageSize: 20, totalCount: PRESCRIPTIONS.length },
   'GET /api/v1/portal/telehealth/sessions': VIDEO,
   'GET /api/v1/portal/privacy/notices': [],
