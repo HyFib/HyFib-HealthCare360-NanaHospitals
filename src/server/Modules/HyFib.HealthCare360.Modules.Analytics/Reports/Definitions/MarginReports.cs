@@ -33,23 +33,8 @@ internal sealed class SalesMarginByProductReport : ReportDefinition
 
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
-        var (itemId, manufacturer) = (ctx.Args.ItemId, ctx.Args.Manufacturer);
         var groups = await ctx.ListAsync(
-            (from si in ctx.Db.Set<PharmacySaleItem>().AsNoTracking()
-             join s in SalesBooks.Invoices(ctx) on si.PharmacySaleId equals s.Id
-             join i in PurchaseBooks.Items(ctx) on si.ItemId equals i.Id
-             join b in ctx.Db.Set<StockBatch>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]) on si.BatchId equals b.Id
-             where (itemId == null || si.ItemId == itemId) && (manufacturer == null || i.Manufacturer == manufacturer)
-             select new
-             {
-                 si.ItemName,
-                 i.Manufacturer,
-                 si.BatchNumber,
-                 si.ExpiryDate,
-                 Kept = si.Quantity - si.ReturnedQuantity,
-                 Taxable = si.Quantity == 0 ? 0m : si.TaxableAmount * (si.Quantity - si.ReturnedQuantity) / si.Quantity,
-                 Cost = (si.Quantity - si.ReturnedQuantity) * (si.UnitCost ?? b.PurchaseRate),
-             })
+            SalesBooks.CostedLines(ctx)
             .GroupBy(x => new { x.ItemName, x.Manufacturer, x.BatchNumber, x.ExpiryDate })
             .Select(g => new Row(g.Key.ItemName, g.Key.Manufacturer, g.Key.BatchNumber, g.Key.ExpiryDate, g.Sum(x => x.Kept), g.Sum(x => x.Taxable), g.Sum(x => x.Cost))),
             ct);

@@ -21,9 +21,75 @@ internal static class PurchaseBooks
                         && (storeId == null || n.StoreId == storeId) && (vendorId == null || n.VendorId == vendorId));
     }
 
+    /// <summary>
+    /// The lines of the supplier invoices booked in the period for the chosen item and manufacturer (and, as for the invoices, store and
+    /// supplier). Quantity and free quantity are in purchase units (packs). <paramref name="filterManufacturer"/> false leaves the
+    /// manufacturer to the caller, which groups the free-text names that differ only in case.
+    /// </summary>
+    public static IQueryable<PurchaseLine> Lines(ReportContext ctx, bool filterManufacturer = true)
+    {
+        var (itemId, manufacturer) = (ctx.Args.ItemId, filterManufacturer ? ctx.Args.Manufacturer : null);
+        return from l in ctx.Db.Set<GoodsReceiptLine>().AsNoTracking()
+               join g in Invoices(ctx) on l.GoodsReceiptNoteId equals g.Id
+               join i in Items(ctx) on l.ItemId equals i.Id
+               where (itemId == null || l.ItemId == itemId) && (manufacturer == null || i.Manufacturer == manufacturer)
+               select new PurchaseLine
+               {
+                   GrnId = g.Id,
+                   GrnNumber = g.Number,
+                   VendorId = g.VendorId,
+                   VendorInvoiceNumber = g.VendorInvoiceNumber,
+                   VendorInvoiceDate = g.VendorInvoiceDate,
+                   ReceivedOn = g.ReceivedOn,
+                   ItemId = l.ItemId,
+                   CategoryId = i.CategoryId,
+                   Quantity = l.Quantity,
+                   FreeQuantity = l.FreeQuantity,
+                   UnitsPerPurchaseUnit = l.UnitsPerPurchaseUnit,
+                   Rate = l.Rate,
+                   TaxableAmount = l.TaxableAmount,
+                   Gst = l.CgstAmount + l.SgstAmount + l.IgstAmount,
+                   LineTotal = l.LineTotal,
+               };
+    }
+
     public static IQueryable<Vendor> Vendors(ReportContext ctx) => ctx.Db.Set<Vendor>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]).AsNoTracking();
 
     public static IQueryable<Item> Items(ReportContext ctx) => ctx.Db.Set<Item>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]).AsNoTracking();
+}
+
+/// <summary>A line of a supplier invoice booked in the period (<see cref="PurchaseBooks.Lines"/>).</summary>
+internal sealed class PurchaseLine
+{
+    public Guid GrnId { get; init; }
+
+    public string GrnNumber { get; init; } = string.Empty;
+
+    public Guid VendorId { get; init; }
+
+    public string VendorInvoiceNumber { get; init; } = string.Empty;
+
+    public DateOnly? VendorInvoiceDate { get; init; }
+
+    public DateOnly ReceivedOn { get; init; }
+
+    public Guid ItemId { get; init; }
+
+    public Guid? CategoryId { get; init; }
+
+    public decimal Quantity { get; init; }
+
+    public decimal FreeQuantity { get; init; }
+
+    public decimal UnitsPerPurchaseUnit { get; init; }
+
+    public decimal Rate { get; init; }
+
+    public decimal TaxableAmount { get; init; }
+
+    public decimal Gst { get; init; }
+
+    public decimal LineTotal { get; init; }
 }
 
 /// <summary>RPT-03: the purchase register, one row per supplier invoice.</summary>
@@ -187,15 +253,8 @@ internal sealed class ConsolidatedPurchaseListReport : ReportDefinition
 
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
-        var (itemId, manufacturer) = (ctx.Args.ItemId, ctx.Args.Manufacturer);
-        var lines =
-            from l in ctx.Db.Set<GoodsReceiptLine>().AsNoTracking()
-            join g in PurchaseBooks.Invoices(ctx) on l.GoodsReceiptNoteId equals g.Id
-            join i in PurchaseBooks.Items(ctx) on l.ItemId equals i.Id
-            where (itemId == null || l.ItemId == itemId) && (manufacturer == null || i.Manufacturer == manufacturer)
-            select new { l.ItemId, GrnId = g.Id, l.Quantity, l.FreeQuantity, l.TaxableAmount, Gst = l.CgstAmount + l.SgstAmount + l.IgstAmount, l.LineTotal };
         var groups = await ctx.ListAsync(
-            lines.GroupBy(l => l.ItemId)
+            PurchaseBooks.Lines(ctx).GroupBy(l => l.ItemId)
                 .Select(g => new ItemRow(g.Key, g.Sum(l => l.Quantity), g.Sum(l => l.FreeQuantity), g.Sum(l => l.TaxableAmount), g.Sum(l => l.Gst), g.Sum(l => l.LineTotal),
                     g.Select(l => l.GrnId).Distinct().Count())),
             ct);

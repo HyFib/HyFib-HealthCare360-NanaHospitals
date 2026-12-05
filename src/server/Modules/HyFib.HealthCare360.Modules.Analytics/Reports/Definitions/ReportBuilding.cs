@@ -18,8 +18,17 @@ internal static class Audience
 
     public static readonly string[] Finance = [AnalyticsPermissions.FinanceRead];
 
-    /// <summary>Stock value is reviewed by stores/MIS and by accounts.</summary>
-    public static readonly string[] Stock = [AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead];
+    /// <summary>
+    /// Stock, its value and the pharmacy's MIS reports: reviewed by stores/MIS and by accounts, and by the pharmacist, the front
+    /// office and the hospital admin (analytics.pharmacy.read), who run the stores.
+    /// </summary>
+    public static readonly string[] Stock = [AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead];
+
+    /// <summary>
+    /// The indent reports and the report of who did what to the pharmacy's documents: the pharmacy people and MIS, not accounts
+    /// (which reads the books, not the stores' requisitions).
+    /// </summary>
+    public static readonly string[] PharmacyOperations = [AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.MisRead];
 
     public static readonly string[] Mis = [AnalyticsPermissions.MisRead];
 
@@ -305,6 +314,14 @@ internal static class Names
         var list = Distinct(ids);
         return ToMapAsync(ctx, ctx.Db.Set<ItemCategory>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter])
             .Where(c => list.Contains(c.Id)).Select(c => new IdName(c.Id, c.Name)), ct);
+    }
+
+    /// <summary>Staff names by user id (who did what in a document's own record); a removed account still names its history.</summary>
+    public static Task<Dictionary<Guid, string>> UsersAsync(ReportContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)
+    {
+        var list = Distinct(ids);
+        return ToMapAsync(ctx, ctx.Db.Set<Platform.Identity.User>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]).AsNoTracking()
+            .Where(u => list.Contains(u.Id)).Select(u => new IdName(u.Id, u.DisplayName)), ct);
     }
 
     public static Task<Dictionary<Guid, string>> TheatresAsync(ReportContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)

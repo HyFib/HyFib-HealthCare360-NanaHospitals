@@ -15,15 +15,8 @@ public sealed class ReportCatalogTests
         Reports.Select(r => r.Id).ShouldBeUnique();
         Reports.Select(r => r.Title).ShouldBeUnique();
         Reports.ShouldAllBe(r => System.Text.RegularExpressions.Regex.IsMatch(r.Id, "^[a-z0-9-]{3,64}$"));
-        Enum.GetValues<ReportCategory>().Except(CategoriesStillEmpty).ShouldAllBe(c => Reports.Any(r => r.Category == c));
+        Enum.GetValues<ReportCategory>().ShouldAllBe(c => Reports.Any(r => r.Category == c));
     }
-
-    /// <summary>
-    /// Categories added with the pharmacy reports (RPT-02) whose reports are built later (the MIS, indent and stock reports,
-    /// RPT-30 onwards): the catalogue lists none of them until it has one. Remove an entry when its first report is added.
-    /// </summary>
-    private static readonly ReportCategory[] CategoriesStillEmpty =
-        [ReportCategory.Mis, ReportCategory.Indent, ReportCategory.Stock];
 
     [Theory]
     [InlineData("op-census")]
@@ -129,7 +122,7 @@ public sealed class ReportCatalogTests
         mis.ShouldNotContain(r => r.ContainsPatientIdentifiers);
         mis.ShouldContain(r => r.Id == "hr-headcount");
         ReportCategory[] financeCategories =
-            [ReportCategory.Revenue, ReportCategory.Pharmacy, ReportCategory.Statutory, ReportCategory.Purchase, ReportCategory.Sales, ReportCategory.Margin, ReportCategory.Tax];
+            [ReportCategory.Revenue, ReportCategory.Pharmacy, ReportCategory.Statutory, ReportCategory.Purchase, ReportCategory.Sales, ReportCategory.Margin, ReportCategory.Tax, ReportCategory.Mis, ReportCategory.Stock];
         finance.ShouldAllBe(r => financeCategories.Contains(r.Category));
         finance.ShouldNotContain(r => r.ContainsPatientIdentifiers, "accounts reads the books, not the patients in them");
         finance.Count(r => r.Category == ReportCategory.Statutory).ShouldBe(6);

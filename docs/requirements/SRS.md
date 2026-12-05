@@ -90,8 +90,38 @@ of their own, traced in TRACEABILITY.md under *Revision 2.3*.
 | RPT-27 | Every money figure of a report shall be rounded to the paisa, a totals row shall sum what is printed, and Excel, CSV and PDF shall carry the same figures as the screen. | Must |
 | RPT-28 | The Schedule H register's CSV on the Pharmacy screen shall carry the same Rule 65 columns as the report and withhold a restricted patient's address. | Must |
 | RPT-29 | A page of the module documentation shall map each of the 51 reports the hospital asked for to its report id, inputs, columns and data, marking those built in the second part (MIS, indent and stock). | Should |
+| RPT-30 | A Sales report by product consolidated shall total what was sold in the period by product, all batches together: quantity sold, returned and net, taxable value, GST and net value, by facility, store, item and manufacturer. | Must |
+| RPT-31 | A Top N report by product shall list the N products (20 unless changed) that sold the most net units in the period, with their net value and share of all sales. | Must |
+| RPT-32 | A Top N report by amount shall list the N products that brought in the most net value in the period, with their net quantity and share of all sales; its figures shall be the sales report's. | Must |
+| RPT-33 | A Batch Wise Product Sold vs Current Stock report shall set, for each batch, the quantity sold and returned in the period against the quantity on hand now and the days of stock that leaves at the rate sold. | Must |
+| RPT-34 | A Product Sold vs Current Stock report shall set, for each product, the quantity sold and returned in the period against the quantity on hand now and the days of stock that leaves at the rate sold. | Must |
+| RPT-35 | A Supplier Wise Medicine Purchase report shall total what was bought from each supplier item by item: quantity, free quantity, average rate, taxable value, GST and value, agreeing with the Consolidated Purchase List. | Must |
+| RPT-36 | A Medicine Wise Supplier Purchase report shall show, for each item, what each supplier charged: invoices, quantity, free quantity, lowest, highest and average rate, how far above the cheapest, value and when last bought. | Must |
+| RPT-37 | A Purchase Analysis report shall give supplier invoices less debit notes by supplier and month (or by month), with taxable value, GST, purchases, returns, net purchases and the change on the month before. | Must |
+| RPT-38 | A Product Inward Analysis report shall give, for each product, what came in over the period in base units: purchases (free quantity included), transfers in, returns to stock, positive adjustments and opening stock, with their value at cost. | Must |
+| RPT-39 | A Sales and Sales return HSN report shall give, by HSN code, unit and GST rate, the sales and the returns (quantity, taxable value and GST) and what remains after the returns, agreeing with the Sales Tax report by HSN. | Must |
+| RPT-40 | A Sales HSN Wise Tax Report with UQC shall give the outward supplies by HSN code with its unit quantity code, as one query with the Sales Tax report's HSN view. | Must |
+| RPT-41 | A Manufacturer Wise report shall give, for each manufacturer on the item master, its products, purchases, sales and the stock held at cost and at MRP. | Must |
+| RPT-42 | A Free-Qty-Details report shall list each goods receipt line that carried free quantity with its supplier, invoice, GRN, quantity paid for, free quantity (also in base units) and value. | Must |
+| RPT-43 | An Audit report shall show who did what to the pharmacy's, purchase's and stores' documents in the period (invoices cancelled, returns, price changes, stock adjustments and write-offs, receipts, debit notes, supplier payments) with the reason, and shall read no patient data and no patient-access audit event. | Must |
+| RPT-44 | An Indent report shall list the indents raised in the period with the issuing and requesting store, priority, state, and the quantity asked, approved, issued and still pending. | Must |
+| RPT-45 | An Inter-Branch Transfer Summary report shall give the stock transfers between the hospital's stores by sending and receiving store: transfers, quantity and value sent, received, short on receipt and in transit. | Must |
+| RPT-46 | A Branch Requisition Status report shall give each store's indents by state (waiting, partly issued, issued, rejected, cancelled, short-closed) with the age of the oldest open one, or each indent with its age. | Must |
+| RPT-47 | A Branch Dispatch Status report shall list what each store dispatched in the period, indent issues and stock transfers, and whether each was received, with how long what is in transit has been out. | Must |
+| RPT-48 | A Closing Stock report shall give the stock by store, item and batch at the end of a chosen day, with value at cost and at MRP: today the batches on hand, an earlier day the stock ledger replayed to that day. | Must |
+| RPT-49 | A Stock update History report shall list the manual changes to stock in the period (adjustments with their reasons, count variances, expiry write-offs, opening stock) with the quantity and value changed, who raised and who posted each. | Must |
+| RPT-50 | A Stock Valuation report shall value the stock on hand at purchase rate and at MRP, with the margin locked in it, by item, store or item category. | Must |
+| RPT-51 | A Location wise stock report shall give the stock by the location written on each store (the item has no finer location than its store), with the items, batches and value. | Must |
+| RPT-52 | A Warehouse wise stock report shall give each store's items, batches, value at cost and at MRP and share of the hospital's stock. | Must |
+| RPT-53 | A Stock Transaction report shall list every stock movement of the period with the document, the quantity in or out and the running balance, by store and item. | Must |
+| RPT-54 | A Product Analysis report shall give each product's opening stock, what came in and went out by kind, its closing stock (opening plus in less out) and what it sold for and earned. | Must |
+| RPT-55 | An Overall Medicine Inventory Surplus report shall list the items each store holds above its maximum level, with the excess and its value. | Must |
+| RPT-56 | An Overall Medicine Inventory Deficit report shall list the items each store is short of (under the minimum or at or below the reorder level), with the shortfall and the quantity to order as the reorder list gives it. | Must |
+| RPT-57 | An Expiry Report- Distributorwise shall list the batches expired or expiring within the chosen days under the supplier they were bought from. | Must |
+| RPT-58 | A Non moving Medicines report shall list the items in stock that have had no issue, sale, dispense or consumption in the chosen number of days, with their value. | Must |
+| RPT-59 | A Low Stock Supplier Wise report shall group the items each store is short of by the supplier each was last bought from, with what to order. | Must |
+| RPT-60 | An Excess Stock Supplier Wise report shall group the items each store holds above its maximum by the supplier each was last bought from, with the excess and its value. | Must |
 
-The MIS, indent and stock reports, numbered from the thirtieth requirement, follow with the second part of this enhancement.
 
 ### 2.3.G Task assignment and tracking across the journey
 
