@@ -112,6 +112,8 @@ import { Route as AppHrCredentialsRouteImport } from './routes/_app/hr/credentia
 import { Route as AppHrDesignationsRouteImport } from './routes/_app/hr/designations'
 import { Route as AppHrDevicesRouteImport } from './routes/_app/hr/devices'
 import { Route as AppHrRosterRouteImport } from './routes/_app/hr/roster'
+import { Route as AppHrRosterSetupRouteImport } from './routes/_app/hr/roster-setup'
+import { Route as AppHrRosterSwapsRouteImport } from './routes/_app/hr/roster-swaps'
 import { Route as AppHrShiftsRouteImport } from './routes/_app/hr/shifts'
 import { Route as AppInpatientIndexRouteImport } from './routes/_app/inpatient/index'
 import { Route as AppInpatientAdmitRouteImport } from './routes/_app/inpatient/admit'
@@ -285,6 +287,7 @@ import { Route as AppHrMeApplyLeaveRouteImport } from './routes/_app/hr/me/apply
 import { Route as AppHrMeAttendanceRouteImport } from './routes/_app/hr/me/attendance'
 import { Route as AppHrMeLeaveRouteImport } from './routes/_app/hr/me/leave'
 import { Route as AppHrMePayslipsRouteImport } from './routes/_app/hr/me/payslips'
+import { Route as AppHrMeRosterRouteImport } from './routes/_app/hr/me/roster'
 import { Route as AppHrMeTeamRouteImport } from './routes/_app/hr/me/team'
 import { Route as AppHrPayrollIndexRouteImport } from './routes/_app/hr/payroll/index'
 import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app/hr/payroll/components'
@@ -878,6 +881,16 @@ const AppHrDevicesRoute = AppHrDevicesRouteImport.update({
 const AppHrRosterRoute = AppHrRosterRouteImport.update({
   id: '/hr/roster',
   path: '/hr/roster',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrRosterSetupRoute = AppHrRosterSetupRouteImport.update({
+  id: '/hr/roster-setup',
+  path: '/hr/roster-setup',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrRosterSwapsRoute = AppHrRosterSwapsRouteImport.update({
+  id: '/hr/roster-swaps',
+  path: '/hr/roster-swaps',
   getParentRoute: () => AppRoute,
 } as any)
 const AppHrShiftsRoute = AppHrShiftsRouteImport.update({
@@ -1778,6 +1791,11 @@ const AppHrMePayslipsRoute = AppHrMePayslipsRouteImport.update({
   path: '/hr/me/payslips',
   getParentRoute: () => AppRoute,
 } as any)
+const AppHrMeRosterRoute = AppHrMeRosterRouteImport.update({
+  id: '/hr/me/roster',
+  path: '/hr/me/roster',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppHrMeTeamRoute = AppHrMeTeamRouteImport.update({
   id: '/hr/me/team',
   path: '/hr/me/team',
@@ -2259,6 +2277,8 @@ export interface FileRoutesByFullPath {
   '/hr/designations': typeof AppHrDesignationsRoute
   '/hr/devices': typeof AppHrDevicesRoute
   '/hr/roster': typeof AppHrRosterRoute
+  '/hr/roster-setup': typeof AppHrRosterSetupRoute
+  '/hr/roster-swaps': typeof AppHrRosterSwapsRoute
   '/hr/shifts': typeof AppHrShiftsRoute
   '/inpatient/admit': typeof AppInpatientAdmitRoute
   '/inpatient/beds': typeof AppInpatientBedsRoute
@@ -2428,6 +2448,7 @@ export interface FileRoutesByFullPath {
   '/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/hr/me/leave': typeof AppHrMeLeaveRoute
   '/hr/me/payslips': typeof AppHrMePayslipsRoute
+  '/hr/me/roster': typeof AppHrMeRosterRoute
   '/hr/me/team': typeof AppHrMeTeamRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
@@ -2609,6 +2630,8 @@ export interface FileRoutesByTo {
   '/hr/designations': typeof AppHrDesignationsRoute
   '/hr/devices': typeof AppHrDevicesRoute
   '/hr/roster': typeof AppHrRosterRoute
+  '/hr/roster-setup': typeof AppHrRosterSetupRoute
+  '/hr/roster-swaps': typeof AppHrRosterSwapsRoute
   '/hr/shifts': typeof AppHrShiftsRoute
   '/inpatient/admit': typeof AppInpatientAdmitRoute
   '/inpatient/beds': typeof AppInpatientBedsRoute
@@ -2778,6 +2801,7 @@ export interface FileRoutesByTo {
   '/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/hr/me/leave': typeof AppHrMeLeaveRoute
   '/hr/me/payslips': typeof AppHrMePayslipsRoute
+  '/hr/me/roster': typeof AppHrMeRosterRoute
   '/hr/me/team': typeof AppHrMeTeamRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
@@ -2961,6 +2985,8 @@ export interface FileRoutesById {
   '/_app/hr/designations': typeof AppHrDesignationsRoute
   '/_app/hr/devices': typeof AppHrDevicesRoute
   '/_app/hr/roster': typeof AppHrRosterRoute
+  '/_app/hr/roster-setup': typeof AppHrRosterSetupRoute
+  '/_app/hr/roster-swaps': typeof AppHrRosterSwapsRoute
   '/_app/hr/shifts': typeof AppHrShiftsRoute
   '/_app/inpatient/admit': typeof AppInpatientAdmitRoute
   '/_app/inpatient/beds': typeof AppInpatientBedsRoute
@@ -3130,6 +3156,7 @@ export interface FileRoutesById {
   '/_app/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/_app/hr/me/leave': typeof AppHrMeLeaveRoute
   '/_app/hr/me/payslips': typeof AppHrMePayslipsRoute
+  '/_app/hr/me/roster': typeof AppHrMeRosterRoute
   '/_app/hr/me/team': typeof AppHrMeTeamRoute
   '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/_app/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
@@ -3313,6 +3340,8 @@ export interface FileRouteTypes {
     | '/hr/designations'
     | '/hr/devices'
     | '/hr/roster'
+    | '/hr/roster-setup'
+    | '/hr/roster-swaps'
     | '/hr/shifts'
     | '/inpatient/admit'
     | '/inpatient/beds'
@@ -3482,6 +3511,7 @@ export interface FileRouteTypes {
     | '/hr/me/attendance'
     | '/hr/me/leave'
     | '/hr/me/payslips'
+    | '/hr/me/roster'
     | '/hr/me/team'
     | '/hr/payroll/components'
     | '/hr/payroll/minimum-wages'
@@ -3663,6 +3693,8 @@ export interface FileRouteTypes {
     | '/hr/designations'
     | '/hr/devices'
     | '/hr/roster'
+    | '/hr/roster-setup'
+    | '/hr/roster-swaps'
     | '/hr/shifts'
     | '/inpatient/admit'
     | '/inpatient/beds'
@@ -3832,6 +3864,7 @@ export interface FileRouteTypes {
     | '/hr/me/attendance'
     | '/hr/me/leave'
     | '/hr/me/payslips'
+    | '/hr/me/roster'
     | '/hr/me/team'
     | '/hr/payroll/components'
     | '/hr/payroll/minimum-wages'
@@ -4014,6 +4047,8 @@ export interface FileRouteTypes {
     | '/_app/hr/designations'
     | '/_app/hr/devices'
     | '/_app/hr/roster'
+    | '/_app/hr/roster-setup'
+    | '/_app/hr/roster-swaps'
     | '/_app/hr/shifts'
     | '/_app/inpatient/admit'
     | '/_app/inpatient/beds'
@@ -4183,6 +4218,7 @@ export interface FileRouteTypes {
     | '/_app/hr/me/attendance'
     | '/_app/hr/me/leave'
     | '/_app/hr/me/payslips'
+    | '/_app/hr/me/roster'
     | '/_app/hr/me/team'
     | '/_app/hr/payroll/components'
     | '/_app/hr/payroll/minimum-wages'
@@ -5011,6 +5047,20 @@ declare module '@tanstack/react-router' {
       path: '/hr/roster'
       fullPath: '/hr/roster'
       preLoaderRoute: typeof AppHrRosterRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/roster-setup': {
+      id: '/_app/hr/roster-setup'
+      path: '/hr/roster-setup'
+      fullPath: '/hr/roster-setup'
+      preLoaderRoute: typeof AppHrRosterSetupRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/roster-swaps': {
+      id: '/_app/hr/roster-swaps'
+      path: '/hr/roster-swaps'
+      fullPath: '/hr/roster-swaps'
+      preLoaderRoute: typeof AppHrRosterSwapsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/hr/shifts': {
@@ -6224,6 +6274,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrMePayslipsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/hr/me/roster': {
+      id: '/_app/hr/me/roster'
+      path: '/hr/me/roster'
+      fullPath: '/hr/me/roster'
+      preLoaderRoute: typeof AppHrMeRosterRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/hr/me/team': {
       id: '/_app/hr/me/team'
       path: '/hr/me/team'
@@ -6817,6 +6874,8 @@ interface AppRouteChildren {
   AppHrDesignationsRoute: typeof AppHrDesignationsRoute
   AppHrDevicesRoute: typeof AppHrDevicesRoute
   AppHrRosterRoute: typeof AppHrRosterRoute
+  AppHrRosterSetupRoute: typeof AppHrRosterSetupRoute
+  AppHrRosterSwapsRoute: typeof AppHrRosterSwapsRoute
   AppHrShiftsRoute: typeof AppHrShiftsRoute
   AppInpatientAdmitRoute: typeof AppInpatientAdmitRoute
   AppInpatientBedsRoute: typeof AppInpatientBedsRoute
@@ -6986,6 +7045,7 @@ interface AppRouteChildren {
   AppHrMeAttendanceRoute: typeof AppHrMeAttendanceRoute
   AppHrMeLeaveRoute: typeof AppHrMeLeaveRoute
   AppHrMePayslipsRoute: typeof AppHrMePayslipsRoute
+  AppHrMeRosterRoute: typeof AppHrMeRosterRoute
   AppHrMeTeamRoute: typeof AppHrMeTeamRoute
   AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
   AppHrPayrollMinimumWagesRoute: typeof AppHrPayrollMinimumWagesRoute
@@ -7166,6 +7226,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppHrDesignationsRoute: AppHrDesignationsRoute,
   AppHrDevicesRoute: AppHrDevicesRoute,
   AppHrRosterRoute: AppHrRosterRoute,
+  AppHrRosterSetupRoute: AppHrRosterSetupRoute,
+  AppHrRosterSwapsRoute: AppHrRosterSwapsRoute,
   AppHrShiftsRoute: AppHrShiftsRoute,
   AppInpatientAdmitRoute: AppInpatientAdmitRoute,
   AppInpatientBedsRoute: AppInpatientBedsRoute,
@@ -7341,6 +7403,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHrMeAttendanceRoute: AppHrMeAttendanceRoute,
   AppHrMeLeaveRoute: AppHrMeLeaveRoute,
   AppHrMePayslipsRoute: AppHrMePayslipsRoute,
+  AppHrMeRosterRoute: AppHrMeRosterRoute,
   AppHrMeTeamRoute: AppHrMeTeamRoute,
   AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
   AppHrPayrollMinimumWagesRoute: AppHrPayrollMinimumWagesRoute,

@@ -97,6 +97,13 @@ function ShiftsPage() {
               render: (s) => (s.isNightShift ? <WeatherMoonRegular aria-label="Night shift" /> : '—'),
             },
             {
+              key: 'opd',
+              header: 'OPD',
+              width: 70,
+              priority: 'low',
+              render: (s) => (s.allowsOpd ? 'Yes' : 'No'),
+            },
+            {
               key: 'active',
               header: 'Status',
               width: 100,
@@ -138,6 +145,7 @@ const schema = z.object({
   breakMinutes: z.number({ error: 'Enter the break in minutes (0 if none).' }).int().min(0).max(240),
   graceMinutes: z.number({ error: 'Enter the grace minutes.' }).int().min(0).max(120),
   isNightShift: z.boolean(),
+  allowsOpd: z.boolean(),
   halfDayMinutes: z.number().int().min(30).max(1440).nullable(),
   fullDayMinutes: z.number().int().min(30).max(1440).nullable(),
   overtimeThresholdMinutes: z.number({ error: 'Enter the overtime threshold.' }).int().min(0).max(240),
@@ -160,6 +168,7 @@ function ShiftDrawer({ shift, onClose }: { shift: ShiftDto | null; onClose: () =
       breakMinutes: shift?.breakMinutes ?? 30,
       graceMinutes: shift?.graceMinutes ?? 10,
       isNightShift: shift?.isNightShift ?? false,
+      allowsOpd: shift?.allowsOpd ?? true,
       halfDayMinutes: shift?.halfDayMinutes ?? null,
       fullDayMinutes: shift?.fullDayMinutes ?? null,
       overtimeThresholdMinutes: shift?.overtimeThresholdMinutes ?? 30,
@@ -243,6 +252,12 @@ function ShiftDrawer({ shift, onClose }: { shift: ShiftDto | null; onClose: () =
         />
       </FormGrid>
       <SwitchField control={form.control} name="isNightShift" label="Night shift (ends the next day)" />
+      <SwitchField
+        control={form.control}
+        name="allowsOpd"
+        label="Doctors see outpatients on this shift"
+        hint="Where a doctor is on a published roster, OPD slots open only within shifts that allow it."
+      />
       <SwitchField control={form.control} name="isActive" label="In use" />
     </EditorDrawer>
   );
