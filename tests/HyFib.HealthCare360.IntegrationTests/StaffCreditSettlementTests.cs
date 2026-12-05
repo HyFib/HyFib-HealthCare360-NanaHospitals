@@ -42,15 +42,24 @@ public sealed class StaffCreditSettlementTests(HospitalServer server)
     }
 
     /// <summary>
-    /// An employee of the clerk's hospital owing for canteen meals in a month long past, which no other test settles, so
-    /// the month's payroll is still open to the deduction.
+    /// An employee of the clerk's hospital owing for canteen meals in a month long past whose payroll is still open to the
+    /// deduction and whose credit nothing has settled. The month is of 2001 to 2014, years no other test's payroll uses:
+    /// AnalyticsTargetsAndStatutoryReportTests approves February 2019's for the same hospital, and a month whose payroll is
+    /// approved takes no deduction, so both settlements answered 200 with the employee skipped and nothing deducted. One
+    /// approved or settled before, by an earlier run against the same database, is not taken either.
     /// </summary>
     private async Task<(string Code, string Month)> CreditAsync(ApiClient clerk)
     {
         var facilityId = (await clerk.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId ?? throw new InvalidOperationException("The clerk has no facility.");
-        var month = new DateOnly(2015 + Random.Shared.Next(5), 1 + Random.Shared.Next(12), 1);
         await using var scope = server.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        DateOnly month;
+        do
+        {
+            month = new DateOnly(2001 + Random.Shared.Next(14), 1 + Random.Shared.Next(12), 1);
+        }
+        while (!await OpenToDeductionAsync(db, facilityId, month));
+
         var employee = await db.Set<Employee>().IgnoreQueryFilters().AsNoTracking()
             .Where(e => e.FacilityId == facilityId && !e.IsDeleted)
             .OrderBy(e => e.EmployeeCode)
@@ -67,6 +76,17 @@ public sealed class StaffCreditSettlementTests(HospitalServer server)
         });
         await db.SaveChangesAsync(Ct);
         return (employee, month.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Whether the hospital's payroll of the month takes a deduction (none made yet, or not approved) and no staff credit of it is settled.</summary>
+    private static async Task<bool> OpenToDeductionAsync(HospitalDbContext db, Guid facilityId, DateOnly month)
+    {
+        var period = month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var closed = await db.Set<PayrollRun>().IgnoreQueryFilters().AnyAsync(r => r.FacilityId == facilityId && r.Year == month.Year
+            && r.Month == month.Month && r.Status != PayrollRunStatus.Draft && r.Status != PayrollRunStatus.Processed, Ct);
+        var settled = await db.Set<StaffCreditEntry>().IgnoreQueryFilters()
+            .AnyAsync(e => e.Kind == StaffCreditEntryKind.PayrollDeduction && e.SettlesPeriod == period, Ct);
+        return !closed && !settled;
     }
 
     private static async Task<(HttpStatusCode Status, string? Code)> SettleAsync(ApiClient clerk, SettleStaffCreditRequest request)
