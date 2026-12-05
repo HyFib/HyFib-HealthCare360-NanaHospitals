@@ -32,6 +32,7 @@ internal sealed class PharmacyQueueEntryConfiguration : IEntityTypeConfiguration
         b.Ignore(x => x.RefillsRemaining);
         b.Ignore(x => x.IsOpen);
         b.Ignore(x => x.HasUnacknowledgedOverride);
+        b.Ignore(x => x.IsVisitPrescription);
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.QueueEntryId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
 
@@ -41,6 +42,9 @@ internal sealed class PharmacyQueueEntryConfiguration : IEntityTypeConfiguration
         b.HasIndex(x => new { x.PatientId, x.SignedAt });
         b.HasIndex(x => x.AdmissionId);
         b.HasIndex(x => x.RefillOfEntryId);
+
+        // A visit's prescriptions at the pharmacy, for its journey (SRS OPW-05).
+        b.HasIndex(x => x.VisitId).HasFilter("visit_id IS NOT NULL");
     }
 }
 
@@ -98,6 +102,9 @@ internal sealed class PharmacySaleConfiguration : IEntityTypeConfiguration<Pharm
         b.HasIndex(x => new { x.PatientId, x.SoldAt });
         b.HasIndex(x => x.QueueEntryId);
         b.HasIndex(x => new { x.Status, x.SoldAt });
+
+        // A visit's pharmacy bill, for its journey (SRS OPW-06).
+        b.HasIndex(x => x.VisitId).HasFilter("visit_id IS NOT NULL");
     }
 }
 

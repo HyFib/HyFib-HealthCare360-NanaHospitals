@@ -26,8 +26,7 @@ public sealed class OutpatientJourneyService(
     public static bool Covers(VisitType type) => type is VisitType.OutPatient or VisitType.Telehealth;
 
     /// <summary>Whether the facility enforces the steps (the setting, on unless set to false).</summary>
-    public async Task<bool> MandatoryAsync(Guid facilityId, CancellationToken ct) =>
-        await settings.GetAsync<bool?>(OutpatientJourneyRules.Setting, facilityId, ct) ?? true;
+    public Task<bool> MandatoryAsync(Guid facilityId, CancellationToken ct) => OutpatientJourneyRules.MandatoryAsync(settings, facilityId, ct);
 
     /// <summary>
     /// The refusal of <paramref name="gate"/> for the visit while a step it needs is pending, listing every such step; null

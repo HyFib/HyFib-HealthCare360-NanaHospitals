@@ -83,7 +83,8 @@ public sealed class SaleAdjustmentService(
             return cash;
         }
 
-        var collected = sale.CollectPayment(request.Mode, request.Amount, request.Reference, time.GetUtcNow(), currentUser.UserId, request.TerminalSaleId);
+        var now = time.GetUtcNow();
+        var collected = sale.CollectPayment(request.Mode, request.Amount, request.Reference, now, currentUser.UserId, request.TerminalSaleId);
         if (collected.IsSuccess)
         {
             var terminalPaid = await PharmacyTerminalPayments.UseAsync(terminal, sale, [sale.Payments[^1]], ct);
@@ -91,6 +92,9 @@ public sealed class SaleAdjustmentService(
             {
                 return terminalPaid;
             }
+
+            // A visit's pharmacy bill paid off settles that step of its journey (SRS OPW-06).
+            sale.SettleForVisit(payerCovers: false, currentUser.UserId, now);
 
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);

@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 290,
-    "guardedEndpoints": 1783,
+    "permissions": 291,
+    "guardedEndpoints": 1787,
     "approvalKinds": 94
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1783,
+      "endpoints": 1787,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -235,10 +235,11 @@
         "scheduling.schedules.manage",
         "telehealth.sessions.read",
         "visits.cancel.approve",
+        "visits.journey.override",
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1285,
+      "endpoints": 1287,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -334,7 +335,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 525,
+      "endpoints": 528,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -427,7 +428,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 559,
+      "endpoints": 561,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -476,7 +477,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 320,
+      "endpoints": 321,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -510,7 +511,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 228,
+      "endpoints": 229,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -537,7 +538,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 175,
+      "endpoints": 176,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -564,7 +565,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 200,
+      "endpoints": 201,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -605,7 +606,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 218,
+      "endpoints": 219,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -631,7 +632,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 140,
+      "endpoints": 141,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -658,7 +659,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 151,
+      "endpoints": 152,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -680,7 +681,7 @@
         "radiology.worklist",
         "visits.read"
       ],
-      "endpoints": 111,
+      "endpoints": 112,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -706,7 +707,7 @@
         "radiology.worklist",
         "visits.read"
       ],
-      "endpoints": 127,
+      "endpoints": 128,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -726,7 +727,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 98,
+      "endpoints": 99,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -746,7 +747,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 95,
+      "endpoints": 96,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -838,7 +839,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 287,
+      "endpoints": 288,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -867,7 +868,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 138,
+      "endpoints": 139,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -889,7 +890,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 105,
+      "endpoints": 106,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -910,7 +911,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 95,
+      "endpoints": 96,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -936,7 +937,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 117,
+      "endpoints": 118,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -959,7 +960,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 117,
+      "endpoints": 118,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1078,7 +1079,7 @@
         "scheduling.appointments.read",
         "visits.read"
       ],
-      "endpoints": 160,
+      "endpoints": 161,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1124,7 +1125,7 @@
         "quality.risks.manage",
         "visits.read"
       ],
-      "endpoints": 287,
+      "endpoints": 288,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1161,7 +1162,7 @@
         "quality.incidents.report",
         "visits.read"
       ],
-      "endpoints": 240,
+      "endpoints": 241,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -2200,7 +2201,7 @@
         "Doctor"
       ],
       "administrative": false,
-      "endpoints": 8
+      "endpoints": 9
     },
     {
       "name": "clinical.prescriptions.write",
@@ -2232,7 +2233,7 @@
         "Nurse"
       ],
       "administrative": false,
-      "endpoints": 5
+      "endpoints": 6
     },
     {
       "name": "crm.campaigns.approve",
@@ -4644,6 +4645,16 @@
       "endpoints": 0
     },
     {
+      "name": "visits.journey.override",
+      "area": "Visits",
+      "description": "Let a pending step of an out-patient visit go with a reason (vitals, prescription, pharmacy or a bill), audited as critical",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 1
+    },
+    {
       "name": "visits.manage",
       "area": "Visits",
       "description": "Create, cancel and complete visits",
@@ -4686,7 +4697,7 @@
         "Radiologist"
       ],
       "administrative": false,
-      "endpoints": 7
+      "endpoints": 8
     }
   ],
   "approvals": [

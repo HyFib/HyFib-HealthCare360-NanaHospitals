@@ -29,6 +29,13 @@ public sealed class PharmacySale : AuditableEntity, IFacilityScoped
     public string? CustomerPhone { get; set; }
     public Guid? QueueEntryId { get; set; }
     public Guid? PrescriptionId { get; set; }
+
+    /// <summary>
+    /// The out-patient visit whose prescription the sale dispenses (SRS OPW-05): the visit's pharmacy bill. Null for a counter
+    /// sale, a refill, and a sale made before sales named their visit.
+    /// </summary>
+    public Guid? VisitId { get; set; }
+
     public string? PrescriptionNumber { get; set; }
     public Guid? PractitionerId { get; set; }
     public string? PrescriberName { get; set; }
@@ -195,6 +202,26 @@ public sealed class PharmacySale : AuditableEntity, IFacilityScoped
         DueAmount -= amount;
         Status = SalePricing.StatusFor(PaidAmount, DueAmount);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Tells the visit's journey that this invoice of its medicines is settled (SRS OPW-06, <see cref="VisitBillSettled"/>):
+    /// nothing is left due, or it is left on credit to the payer the visit is on (<paramref name="payerCovers"/>: an insurer, a
+    /// corporate or a government scheme verified at check-in). Nothing for a sale of no visit, a cancelled one, or one with a
+    /// balance the patient still owes.
+    /// </summary>
+    public void SettleForVisit(bool payerCovers, Guid? userId, DateTimeOffset now)
+    {
+        if (VisitId is not { } visitId || PatientId is not { } patientId || Status == SaleStatus.Cancelled)
+        {
+            return;
+        }
+
+        VisitBillSettlement? settlement = DueAmount <= 0 ? VisitBillSettlement.Paid : payerCovers ? VisitBillSettlement.OnPayerCredit : null;
+        if (settlement is { } settled)
+        {
+            Raise(new VisitBillSettled(visitId, patientId, FacilityId, OutpatientBill.Pharmacy, Id, InvoiceNumber, NetAmount, settled, userId, now));
+        }
     }
 
     /// <summary>

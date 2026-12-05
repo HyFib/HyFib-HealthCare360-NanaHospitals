@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.Platform.Contracts;
@@ -124,6 +125,13 @@ public static class OutpatientJourneyRules
     /// nothing is refused and the journey is only shown. Turning it off waits for a second administrator (SettingGuard).
     /// </summary>
     public const string Setting = "patients.outpatientJourney.mandatory";
+
+    /// <summary>Whether the facility enforces the steps (<see cref="Setting"/>, on unless set to false).</summary>
+    public static async Task<bool> MandatoryAsync(ISettingsService settings, Guid facilityId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return await settings.GetAsync<bool?>(Setting, facilityId, cancellationToken) ?? true;
+    }
 
     /// <summary>The steps the gate needs done (or not applicable, or overridden).</summary>
     public static IReadOnlyList<OutpatientStep> Needs(OutpatientGate gate) => gate switch

@@ -66,40 +66,40 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-290 permissions are declared. 1783 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+291 permissions are declared. 1787 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1783 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1285 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 525 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 84 | 559 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 40 | 320 | If the user sets it up | Yes |
-| `Billing` | OP/IP billing and charge management | 25 | 228 | If the user sets it up | Yes |
-| `Cashier` | Payments, receipts and day-end closing | 18 | 175 | If the user sets it up | Yes |
-| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 18 | 200 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 32 | 218 | If the user sets it up | Yes |
-| `LabTechnician` | Sample collection, processing and result entry | 17 | 140 | If the user sets it up | Yes |
-| `Pathologist` | Laboratory result verification and sign-off | 18 | 151 | If the user sets it up | Yes |
-| `Radiographer` | Imaging acquisition and modality worklist | 13 | 111 | If the user sets it up | Yes |
-| `Radiologist` | Imaging reporting and sign-off | 17 | 127 | If the user sets it up | Yes |
-| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 11 | 98 | If the user sets it up | Yes |
-| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 11 | 95 | If the user sets it up | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1787 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 206 | 1287 | Required (role) | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 528 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 84 | 561 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 40 | 321 | If the user sets it up | Yes |
+| `Billing` | OP/IP billing and charge management | 25 | 229 | If the user sets it up | Yes |
+| `Cashier` | Payments, receipts and day-end closing | 18 | 176 | If the user sets it up | Yes |
+| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 18 | 201 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 32 | 219 | If the user sets it up | Yes |
+| `LabTechnician` | Sample collection, processing and result entry | 17 | 141 | If the user sets it up | Yes |
+| `Pathologist` | Laboratory result verification and sign-off | 18 | 152 | If the user sets it up | Yes |
+| `Radiographer` | Imaging acquisition and modality worklist | 13 | 112 | If the user sets it up | Yes |
+| `Radiologist` | Imaging reporting and sign-off | 17 | 128 | If the user sets it up | Yes |
+| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 11 | 99 | If the user sets it up | Yes |
+| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 11 | 96 | If the user sets it up | Yes |
 | `StoreKeeper` | Stores, stock issues and receipts | 18 | 181 | If the user sets it up | Yes |
 | `PurchaseOfficer` | Purchase requisitions, orders and vendors | 11 | 146 | If the user sets it up | Yes |
-| `MrdOfficer` | Medical records, coding and record requests | 36 | 287 | If the user sets it up | Yes |
-| `OtCoordinator` | Operation theatre scheduling and records | 20 | 138 | If the user sets it up | Yes |
-| `DialysisTechnician` | Dialysis sessions and machines | 13 | 105 | If the user sets it up | Yes |
-| `Physiotherapist` | Physiotherapy assessment and sessions | 12 | 95 | If the user sets it up | Yes |
-| `BloodBankOfficer` | Blood donors, inventory and issue | 17 | 117 | If the user sets it up | Yes |
-| `Dietitian` | Diet orders and meal planning | 14 | 117 | If the user sets it up | Yes |
+| `MrdOfficer` | Medical records, coding and record requests | 36 | 288 | If the user sets it up | Yes |
+| `OtCoordinator` | Operation theatre scheduling and records | 20 | 139 | If the user sets it up | Yes |
+| `DialysisTechnician` | Dialysis sessions and machines | 13 | 106 | If the user sets it up | Yes |
+| `Physiotherapist` | Physiotherapy assessment and sessions | 12 | 96 | If the user sets it up | Yes |
+| `BloodBankOfficer` | Blood donors, inventory and issue | 17 | 118 | If the user sets it up | Yes |
+| `Dietitian` | Diet orders and meal planning | 14 | 118 | If the user sets it up | Yes |
 | `CanteenManager` | Canteen menu and sales | 14 | 91 | If the user sets it up | Yes |
 | `CssdTechnician` | Sterilisation cycles and instrument sets | 13 | 101 | If the user sets it up | Yes |
 | `BiomedicalEngineer` | Assets, maintenance and calibration | 9 | 98 | If the user sets it up | Yes |
 | `HrManager` | Employees, attendance, leave and payroll | 15 | 174 | Required (role) | Yes |
-| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 160 | Required (administers) | Yes |
-| `QualityManager` | Incidents, risk register and quality indicators | 37 | 287 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 240 | Required (role) | Yes |
+| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 161 | Required (administers) | Yes |
+| `QualityManager` | Incidents, risk register and quality indicators | 37 | 288 | Required (administers) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 241 | Required (role) | Yes |
 | `MisAnalyst` | MIS reports and BI dashboards | 10 | 90 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 61 | If the user sets it up | No, always in use |
 
@@ -110,7 +110,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (205 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (206 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -161,7 +161,7 @@ Each permission is listed with its name, by the area that declares it.
 | Remote Monitoring | Be told when a critical remote monitoring alert goes unacknowledged past the head of department (`rpm.alerts.escalation`); Enrol patients, set thresholds, register devices and record readings (`rpm.manage`) |
 | Scheduling | Book appointments and add patients to a doctor's waitlist (`scheduling.appointments.book`); Confirm, reschedule, cancel, check in and mark no-shows; overbook full slots (`scheduling.appointments.manage`); View appointment calendars, slots and waitlists (`scheduling.appointments.read`); Set up doctor OPD sessions, leave, blocks and extra sessions (`scheduling.schedules.manage`) |
 | Telehealth | View video consultations, their participants and chat (`telehealth.sessions.read`) |
-| Visits | Show the queue display board (kiosk/TV) (`queue.display`); Call, start and complete queue tokens (`queue.manage`); Approve cancelling a visit the doctor has started, asked for by someone else (a doctor approves only the visits they treat) (`visits.cancel.approve`); Create, cancel and complete visits (`visits.manage`); View visits and queues (`visits.read`) |
+| Visits | Show the queue display board (kiosk/TV) (`queue.display`); Call, start and complete queue tokens (`queue.manage`); Approve cancelling a visit the doctor has started, asked for by someone else (a doctor approves only the visits they treat) (`visits.cancel.approve`); Let a pending step of an out-patient visit go with a reason (vitals, prescription, pharmacy or a bill), audited as critical (`visits.journey.override`); Create, cancel and complete visits (`visits.manage`); View visits and queues (`visits.read`) |
 
 </details>
 
