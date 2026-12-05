@@ -48,12 +48,25 @@ public sealed class WhatsAppWebBrowserTests : IAsyncDisposable
             await _fake.DisposeAsync();
         }
 
-        try
+        // The session has ended every process of the browser. On a busy Windows machine, one of them can finish exiting,
+        // and let go of its files, many seconds later (the session logs so after 30 seconds), and until then the folder
+        // cannot be deleted. It is a temporary folder: one still held after another minute is left behind rather than
+        // failing a test whose checks have passed.
+        for (var attempt = 1; Directory.Exists(_dataDirectory); attempt++)
         {
-            Directory.Delete(_dataDirectory, recursive: true);
-        }
-        catch (DirectoryNotFoundException)
-        {
+            try
+            {
+                Directory.Delete(_dataDirectory, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 60)
+                {
+                    return;
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(1));
+            }
         }
     }
 
