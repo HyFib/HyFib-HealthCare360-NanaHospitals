@@ -42,9 +42,16 @@
   const prefill = params.get('text') || '';
   let view = '';
   let qrRef = null;
+  let chats = [];
   let chatsJson = '';
   let messagesJson = '';
   let open = null;
+  // The chat whose messages are on screen: open names the one asked for, and the two differ while it opens.
+  let shown = null;
+  // The state requests sent, and the first of them whose chat list is shown: one sent before a chat finished opening
+  // can still have that chat unread.
+  let asked = 0;
+  let fresh = 0;
   let pendingFile = null;
   let reported = false;
 
@@ -66,6 +73,8 @@
     if (view !== 'qr') {
       view = 'qr';
       open = null;
+      shown = null;
+      chats = [];
       chatsJson = '';
       messagesJson = '';
       qrRef = null;
@@ -102,7 +111,7 @@
   }
 
   // The app, once linked: the menu, the offline warning, the chat list and the open chat.
-  function showApp(state) {
+  function showApp(state, current) {
     if (view !== 'app') {
       view = 'app';
       root.replaceChildren(
@@ -133,10 +142,15 @@
     }
 
     byId('offline').classList.toggle('hidden', !state.offline);
-    const json = JSON.stringify(state.chats);
+    if (current) showChats(state.chats);
+  }
+
+  function showChats(list) {
+    const json = JSON.stringify(list);
     if (json !== chatsJson) {
+      chats = list;
       chatsJson = json;
-      byId('pane-side').replaceChildren(...state.chats.map(row));
+      byId('pane-side').replaceChildren(...list.map(row));
     }
   }
 
@@ -159,6 +173,7 @@
     if (open !== key) return;
     if (!chat.onWhatsApp) {
       open = null;
+      shown = null;
       byId('main').replaceChildren();
       const popup = byId('popup');
       popup.replaceChildren(el('div', { text: 'Phone number shared via url is invalid.' }), el('button', { id: 'popup-ok', text: 'OK' }));
@@ -167,6 +182,11 @@
       return;
     }
 
+    // WhatsApp Web marks a chat read as it opens it: the chat's unread mark leaves the list then, before its messages
+    // show, not at the next look at the list, and a list asked for before then does not bring the mark back.
+    fresh = asked + 1;
+    showChats(chats.map(c => (c.key === chat.key ? { ...c, unread: 0 } : c)));
+    shown = key;
     const box = el('div', { contenteditable: 'true', role: 'textbox', title: 'Type a message', 'aria-label': 'Type a message' });
     box.textContent = text;
     const attach = el('button', { title: 'Attach', 'aria-label': 'Attach' }, el('span', { 'data-icon': 'plus' }));
@@ -189,6 +209,7 @@
 
   function closeChat() {
     open = null;
+    shown = null;
     messagesJson = '';
     const main = byId('main');
     if (main) main.replaceChildren();
@@ -263,11 +284,12 @@
     await refresh();
   }
 
+  // The open chat's messages, as they change. None while another chat opens: the one on screen is not that chat.
   async function refresh() {
-    if (!open) return;
+    if (!open || open !== shown) return;
     const key = open;
     const chat = await get('/__chat?key=' + encodeURIComponent(key));
-    if (open === key && chat.onWhatsApp) render(chat.messages);
+    if (open === key && shown === key && chat.onWhatsApp) render(chat.messages);
   }
 
   document.addEventListener('keydown', e => {
@@ -276,10 +298,11 @@
 
   async function poll() {
     try {
+      const request = ++asked;
       const state = await get('/__state' + (reported ? '' : '?ua=' + encodeURIComponent(navigator.userAgent)));
       reported = true;
       if (state.linked) {
-        showApp(state);
+        showApp(state, request >= fresh);
         await refresh();
       } else {
         showQr(state);

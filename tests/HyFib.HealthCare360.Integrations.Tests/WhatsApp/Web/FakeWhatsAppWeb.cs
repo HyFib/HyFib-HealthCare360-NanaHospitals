@@ -168,6 +168,7 @@ internal sealed class FakeWhatsAppWeb : IAsyncDisposable
         return new JsonObject
         {
             ["onWhatsApp"] = true,
+            ["key"] = chat.Key,
             ["title"] = chat.Title ?? "+" + chat.Phone,
             ["messages"] = new JsonArray([.. chat.Messages.Select(m => (JsonNode)new JsonObject
             {
