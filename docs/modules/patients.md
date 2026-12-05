@@ -162,6 +162,15 @@ step, null when none), `steps[]` (`step`, `status` Pending/Done/Overridden/NotAp
 completion still needs, as a refusal lists it). It is the authority on a visit's steps: the journey's events tell other
 modules a step was resolved, but a step with several facts (two prescriptions, two invoices) is complete only when all are.
 
+**In the staff app.** The patient's page shows the steps of their out-patient visit in progress under the journey card
+(`OutpatientStepsCard`, for `visits.read`): each step's status, who did it and when, the current step, and any override
+with its reason. Where the steps are mandatory, a pending step offers what lets it go on: "Vital signs not taken…"
+(`clinical.vitals.record`), "No medicines prescribed…" (`clinical.prescriptions.sign`) and "Override…"
+(`visits.journey.override`). The front desk's check-in registers the patient as a walk-in (`origin: WalkIn`; a booking is
+checked in from its appointment), and closing a visit's prescription at the pharmacy asks why the rest was not dispensed.
+The queue, the visit list and the other screens show a refusal's message, with the steps outstanding, as they show any
+other refusal; they do not yet show the visit's current step themselves.
+
 **Events.** Each is raised by the module that owns the fact, in the transaction that records it (Platform contract):
 `VisitVitalsResolved` and `VisitConsultationConcluded` (Clinical), `VisitPharmacyResolved` and `VisitBillSettled`
 for the pharmacy bill (Pharmacy), `VisitBillSettled` for the consultation bill (Billing), `VisitJourneyHoldOverridden`
