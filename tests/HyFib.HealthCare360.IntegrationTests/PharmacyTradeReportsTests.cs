@@ -22,8 +22,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// what it entered: purchases less returns are the supplier ledger's purchase movement and a payment settles its invoices;
 /// sales less returns are what was collected and what is still due; the GST by invoice, by rate and by HSN code add up to the
 /// same totals as the invoice lines; and the margin is net sales less what the goods cost when they were sold, which a later
-/// change of the batch's rate does not move. The pharmacist, the front office and the hospital administrator may open all of
-/// them, the Schedule H register and the patient-wise sales included; no one else may.
+/// change of the batch's rate does not move. The pharmacist, the front office and the hospital administrator may open and
+/// download all of them, the Schedule H register and the patient-wise sales included; no one else may.
 /// </summary>
 public sealed class PharmacyTradeReportsTests(HospitalServer server)
 {
@@ -258,7 +258,7 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task The_pharmacist_the_front_office_and_the_hospital_administrator_open_every_pharmacy_report_and_no_one_else_does()
+    public async Task The_pharmacist_the_front_office_and_the_hospital_administrator_open_and_download_every_pharmacy_report_and_no_one_else_does()
     {
         var all = new[]
         {
@@ -266,15 +266,20 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
             "sales-register", "sales-return-register", "sales-collection", "sales-by-product", "schedule-h-register", "sales-patient-wise", "detailed-sales",
             "pharmacy-sales-margin", "sales-margin-by-product", "purchase-margin-by-invoice", "gst-report", "sales-tax", "purchase-tax",
         };
-        foreach (var user in new[] { HospitalServer.Users.Pharmacist, HospitalServer.Users.FrontOffice, HospitalServer.Users.HospitalAdmin })
+        // Each of them opens every report and downloads it: across the three of them, every report in Excel, CSV and PDF.
+        string[] users = [HospitalServer.Users.Pharmacist, HospitalServer.Users.FrontOffice, HospitalServer.Users.HospitalAdmin];
+        for (var person = 0; person < users.Length; person++)
         {
+            var user = users[person];
             var client = await server.SignInAsync(user);
             var listed = await ListedAsync(client);
-            foreach (var id in all)
+            for (var report = 0; report < all.Length; report++)
             {
+                var id = all[report];
                 listed.ShouldContain(id, $"{user} should be offered {id}");
                 using var run = await client.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/{id}/run?{Period}&pageSize=50");
                 run.StatusCode.ShouldBe(HttpStatusCode.OK, $"{user} running {id}: {await run.Content.ReadAsStringAsync(Ct)}");
+                await ReportDownloads.ShouldDownloadAsync(client, user, id, Period, ReportDownloads.Rotating(person, report));
             }
         }
 
@@ -288,6 +293,7 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
         {
             using var refused = await accountant.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/{id}/run?{Period}");
             refused.StatusCode.ShouldBeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+            await ReportDownloads.ShouldBeRefusedAsync(accountant, HospitalServer.Users.Accountant, id, Period);
         }
 
         foreach (var user in new[] { HospitalServer.Users.Doctor, HospitalServer.Users.Nurse, HospitalServer.Users.Cashier })
@@ -297,6 +303,7 @@ public sealed class PharmacyTradeReportsTests(HospitalServer server)
             {
                 using var refused = await client.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/{id}/run?{Period}");
                 refused.StatusCode.ShouldBeOneOf([HttpStatusCode.Forbidden, HttpStatusCode.NotFound], $"{user} running {id}");
+                await ReportDownloads.ShouldBeRefusedAsync(client, user, id, Period);
             }
         }
     }

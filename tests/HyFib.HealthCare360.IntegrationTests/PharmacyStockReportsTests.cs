@@ -29,7 +29,7 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// is its closing and the stock transactions say the same, what was sold agrees with the sales report and the shelf, the HSN
 /// reports are the sales tax register, the supplier-wise purchases are the consolidated purchase list, and the levels set on the
 /// items decide the surplus, deficit, low and excess lists. The pharmacist, the front office and the hospital administrator open
-/// all of them, the MIS analyst the stock, indent and MIS ones, and a doctor, a nurse and a cashier none.
+/// and download all of them, the MIS analyst opens the stock, indent and MIS ones, and a doctor, a nurse and a cashier none.
 /// </summary>
 public sealed class PharmacyStockReportsTests(HospitalServer server)
 {
@@ -450,7 +450,7 @@ public sealed class PharmacyStockReportsTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task The_pharmacist_the_front_office_and_the_administrator_open_all_thirty_one_reports_the_mis_analyst_the_stock_ones_and_the_clinical_roles_none()
+    public async Task The_pharmacist_the_front_office_and_the_administrator_open_and_download_all_thirty_one_reports_the_mis_analyst_the_stock_ones_and_the_clinical_roles_none()
     {
         string[] mis =
         [
@@ -466,15 +466,20 @@ public sealed class PharmacyStockReportsTests(HospitalServer server)
         string[] all = [.. mis, .. indent, .. stock];
         all.Length.ShouldBe(31);
 
-        foreach (var user in new[] { HospitalServer.Users.Pharmacist, HospitalServer.Users.FrontOffice, HospitalServer.Users.HospitalAdmin })
+        // Each of them opens every report and downloads it: across the three of them, every report in Excel, CSV and PDF.
+        string[] users = [HospitalServer.Users.Pharmacist, HospitalServer.Users.FrontOffice, HospitalServer.Users.HospitalAdmin];
+        for (var person = 0; person < users.Length; person++)
         {
+            var user = users[person];
             var client = await server.SignInAsync(user);
             var listed = await ListedAsync(client);
-            foreach (var id in all)
+            for (var report = 0; report < all.Length; report++)
             {
+                var id = all[report];
                 listed.ShouldContain(id, $"{user} should be offered {id}");
                 using var run = await client.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/{id}/run?{Period}&pageSize=50");
                 run.StatusCode.ShouldBe(HttpStatusCode.OK, $"{user} running {id}: {await run.Content.ReadAsStringAsync(Ct)}");
+                await ReportDownloads.ShouldDownloadAsync(client, user, id, Period, ReportDownloads.Rotating(person, report));
             }
         }
 
@@ -507,6 +512,7 @@ public sealed class PharmacyStockReportsTests(HospitalServer server)
             {
                 using var refused = await client.SendRawAsync(HttpMethod.Get, $"/api/v1/analytics/reports/{id}/run?{Period}");
                 refused.StatusCode.ShouldBeOneOf([HttpStatusCode.Forbidden, HttpStatusCode.NotFound], $"{user} running {id}");
+                await ReportDownloads.ShouldBeRefusedAsync(client, user, id, Period);
             }
         }
     }
