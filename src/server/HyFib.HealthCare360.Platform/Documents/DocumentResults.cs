@@ -5,7 +5,7 @@ namespace HyFib.HealthCare360.Platform.Documents;
 /// <summary>
 /// A document for the staff app to print as it is (HTML with its page settings). The same HTML makes the document's PDF.
 /// </summary>
-/// <param name="PageSize">"A4" or "A5", as the desktop printer bridge expects.</param>
+/// <param name="PageSize">"A4", "A5", "Letter" or "Receipt80", as the desktop printer bridge names its papers.</param>
 public sealed record PrintableDocumentDto(string Title, string FileName, string PageSize, bool Landscape, string Html);
 
 /// <summary>How document endpoints answer: the printable HTML, or the PDF.</summary>
@@ -14,7 +14,7 @@ public static class DocumentResults
     public static PrintableDocumentDto ToDto(this PrintableDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return new PrintableDocumentDto(document.Title, document.FileName, document.PageSize.ToString(), document.Landscape, document.ToHtml());
+        return new PrintableDocumentDto(document.Title, document.FileName, document.PrintedPageSize.ToString(), document.PrintedLandscape, document.ToHtml());
     }
 
     /// <summary>

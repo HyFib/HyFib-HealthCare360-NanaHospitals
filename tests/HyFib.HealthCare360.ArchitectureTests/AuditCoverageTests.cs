@@ -76,6 +76,7 @@ public sealed class AuditCoverageTests
         ["ConsentManagerEvent"] = "The ids of a consent manager's events, kept so a repeat is acted on once; what each event changed is audited on its artefact (privacy.cm_*).",
         ["RetentionChange"] = "A change to a retention period, also audited as privacy.retention.changed.",
         ["RecordCopyFile"] = "A document of an issued copy, with its SHA-256; the database refuses changes and the issue is audited (record.copy_issued).",
+        ["IssuedDocument"] = "The issued-document register: a financial document's original, with its SHA-256, and a count of its reprints; the database refuses any other change, and the first print and every reprint are audited one by one (document.issued, document.reprinted).",
         ["ReportDelivery"] = "A generated scheduled report file (encrypted) and its e-mails; downloading it is audited.",
         ["ReportDeliveryRecipient"] = "One e-mail of a scheduled report's delivery, sent through the outbox.",
         ["TallyExport"] = "The day book posting log for Tally; posting, export and checks are audited (billing.tally.*).",
