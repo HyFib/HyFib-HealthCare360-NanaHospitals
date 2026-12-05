@@ -32,7 +32,19 @@ export type ReportCategory =
 export type ReportValueType =
   'Text' | 'Integer' | 'Decimal' | 'Money' | 'Percent' | 'Days' | 'Minutes' | 'Date' | 'DateTime' | 'Month';
 export type ReportParameterKind =
-  'Period' | 'Facility' | 'Department' | 'Practitioner' | 'Payer' | 'Ward' | 'Store' | 'Theatre' | 'Vendor' | 'Item' | 'Manufacturer' | 'Choice' | 'Number';
+  | 'Period'
+  | 'Facility'
+  | 'Department'
+  | 'Practitioner'
+  | 'Payer'
+  | 'Ward'
+  | 'Store'
+  | 'Theatre'
+  | 'Vendor'
+  | 'Item'
+  | 'Manufacturer'
+  | 'Choice'
+  | 'Number';
 export type ReportChartType = 'Bar' | 'StackedBar' | 'Line' | 'Area' | 'Pie' | 'Table' | 'Summary';
 
 export interface ReportChoice {
@@ -477,7 +489,17 @@ export interface AnalyticsStatus {
   lastExtractRefreshAt: string | null;
 }
 
-export type LookupKind = 'facilities' | 'departments' | 'practitioners' | 'payers' | 'wards' | 'stores' | 'theatres' | 'vendors' | 'items' | 'manufacturers';
+export type LookupKind =
+  | 'facilities'
+  | 'departments'
+  | 'practitioners'
+  | 'payers'
+  | 'wards'
+  | 'stores'
+  | 'theatres'
+  | 'vendors'
+  | 'items'
+  | 'manufacturers';
 
 // ------------------------------------------------------------------------------------------------ queries
 
