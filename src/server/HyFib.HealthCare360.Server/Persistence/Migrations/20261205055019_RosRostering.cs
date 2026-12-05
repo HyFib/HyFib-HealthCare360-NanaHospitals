@@ -12,6 +12,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<bool>(
+                name: "allows_opd",
+                schema: "hr",
+                table: "shifts",
+                type: "boolean",
+                nullable: false,
+                defaultValue: true);
+
             migrationBuilder.AddColumn<Guid>(
                 name: "period_id",
                 schema: "hr",
@@ -433,6 +441,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 name: "ix_roster_entries_period_id_employee_id",
                 schema: "hr",
                 table: "roster_entries");
+
+            migrationBuilder.DropColumn(
+                name: "allows_opd",
+                schema: "hr",
+                table: "shifts");
 
             migrationBuilder.DropColumn(
                 name: "period_id",

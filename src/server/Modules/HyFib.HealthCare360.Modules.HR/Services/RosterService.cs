@@ -14,7 +14,13 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 /// period needs a reason and is recorded as a revision, and the staff it touches are told; a locked period never changes.
 /// </summary>
 public sealed class RosterService(
-    HospitalDbContext db, IAuditLogger audit, ICurrentUser currentUser, TimeProvider time, INotificationService notifications, RosterRuleBook ruleBook)
+    HospitalDbContext db,
+    IAuditLogger audit,
+    ICurrentUser currentUser,
+    TimeProvider time,
+    INotificationService notifications,
+    RosterRuleBook ruleBook,
+    DoctorDutyNotices duty)
 {
     /// <summary>The refusal of a save that puts someone on a shift on a day their council registration has lapsed, without a reason.</summary>
     public const string RegistrationLapsedCode = "roster.registration_lapsed";
@@ -124,6 +130,15 @@ public sealed class RosterService(
 
         var revisions = RecordRevisions(plan, published, request.ChangeReason, binding, revisionKind);
         await db.SaveChangesAsync(ct);
+
+        // A doctor's published duty changed: their bookings it leaves outside duty are found, and the patients told, with it.
+        if (revisions.Count > 0)
+        {
+            await duty.ChangedAsync(
+                revisions.SelectMany(r => r.Revision.Changes.Select(c => (c.EmployeeId, c.Date))),
+                $"roster {string.Join(", ", revisions.Select(r => r.Period.Name))} changed: {request.ChangeReason?.Trim()}", nameof(RosterPeriod), revisions[0].Period.Id, ct);
+        }
+
         if (transaction is not null)
         {
             await transaction.CommitAsync(ct);

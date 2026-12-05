@@ -18,9 +18,13 @@ public sealed record ShiftDto(
     int DurationMinutes,
     string? Color,
     bool IsActive,
-    uint Version);
+    uint Version,
+    bool AllowsOpd);
 
-/// <summary>Half/full-day thresholds default to half the net shift and the net shift minus 30 minutes.</summary>
+/// <summary>
+/// Half/full-day thresholds default to half the net shift and the net shift minus 30 minutes. <see cref="AllowsOpd"/>: whether
+/// a doctor rostered on it sees outpatients.
+/// </summary>
 public sealed record SaveShiftRequest(
     string Code,
     string Name,
@@ -34,7 +38,8 @@ public sealed record SaveShiftRequest(
     int OvertimeThresholdMinutes,
     string? Color,
     bool IsActive,
-    uint? Version);
+    uint? Version,
+    bool AllowsOpd = true);
 
 public sealed record RosterEntryDto(
     Guid Id,
@@ -96,6 +101,22 @@ public sealed record RosterConflictDto(Guid EmployeeId, string? EmployeeName, Da
 public sealed record RosterCheckResult(bool CanSave, bool HasWarnings, IReadOnlyList<RosterConflictDto> Conflicts, bool NeedsOverrideReason = false);
 
 public sealed record RosterSaveResult(int Saved, int Replaced, IReadOnlyList<RosterConflictDto> Warnings);
+
+/// <summary>
+/// One person's row of the roster board (ROS-08): who they are, where they work, and their cells in the range (each cell's
+/// period says whether it is draft, published or locked). <see cref="IsDoctor"/>: linked to a practitioner, so a published
+/// roster of theirs decides their OPD slots (ROS-07).
+/// </summary>
+public sealed record RosterBoardRowDto(
+    Guid EmployeeId,
+    string EmployeeCode,
+    string EmployeeName,
+    Guid? DepartmentId,
+    string? DepartmentName,
+    string? DesignationName,
+    StaffCategory? Category,
+    bool IsDoctor,
+    IReadOnlyList<RosterEntryDto> Entries);
 
 public sealed class SaveShiftRequestValidator : AbstractValidator<SaveShiftRequest>
 {

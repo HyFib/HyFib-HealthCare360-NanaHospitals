@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Hosting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -66,7 +67,8 @@ internal sealed class AppointmentReminderRunner(
     AppointmentNotifier notifier,
     WaitlistService waitlist,
     TimeProvider time,
-    ILogger<AppointmentReminderRunner> logger)
+    ILogger<AppointmentReminderRunner> logger,
+    IDoctorDutySource duties)
 {
     private const int BatchSize = 100;
 
@@ -81,7 +83,7 @@ internal sealed class AppointmentReminderRunner(
 
         // Left out of the batch, not just unsent: never claimed, they would fill every pass's batch and starve the rest. So are
         // the bookings of a patient who has died (their family gets no reminder), and of a record no longer in use.
-        var away = await StrandedLookup.StrandedBetweenAsync(db, now, dayAhead, ct);
+        var away = await StrandedLookup.StrandedBetweenAsync(db, now, dayAhead, duties, ct);
         var notPatients = db.Set<Patient>().Where(p => p.IsDeceased || !p.IsActive || p.MergedIntoPatientId != null).Select(p => p.Id);
         var due = await db.Set<Appointment>().AsNoTracking()
             .Where(a => (a.Status == AppointmentStatus.Booked || a.Status == AppointmentStatus.Confirmed)
@@ -96,7 +98,7 @@ internal sealed class AppointmentReminderRunner(
         // batch was read is seen now, and one saved from now waits for this pass to commit, then tells its patients.
         await AdvisoryLocks.AcquireSharedAsync(db, due.Select(a => AdvisoryLocks.DoctorKey(a.PractitionerId)), ct);
         var stillAway = await StrandedLookup.StrandedAmongAsync(
-            db, [.. due.Select(a => (a.Id, new BookedSlot(a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId)))], ct);
+            db, [.. due.Select(a => (a.Id, new BookedSlot(a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId)))], duties, ct);
         var ids = due.Select(a => a.Id).ToList();
         var already = (await reminders.AsNoTracking().Where(r => ids.Contains(r.AppointmentId)).ToListAsync(ct))
             .ToLookup(r => r.AppointmentId);

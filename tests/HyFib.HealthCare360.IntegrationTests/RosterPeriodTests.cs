@@ -3,6 +3,7 @@ using System.Text.Json;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Features.Rostering;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static HyFib.HealthCare360.IntegrationTests.RosterSteps;
@@ -132,6 +133,44 @@ public sealed class RosterPeriodTests(HospitalServer server)
         (await EntriesAsync(hr, meena.Id, probe.FromDate, probe.FromDate)).ShouldHaveSingleItem().PeriodId.ShouldBe(period.Id);
 
         using var refused = await nurse.SendRawAsync(HttpMethod.Post, $"{Periods}/", new CreateRosterPeriodRequest(department, probe.FromDate.AddDays(10), probe.FromDate.AddDays(12), null));
+        refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task The_board_pages_the_staff_on_the_server_and_filters_by_department_and_category()
+    {
+        var hr = await server.SignInAsync(HospitalServer.Users.HrManager);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var department = await DepartmentAsync(server);
+        var shifts = await ShiftsAsync(hr);
+        var designations = await DesignationsAsync(hr);
+        var anu = await EmployeeAsync(hr, department, "Anu", designations["SN"]);
+        var bindu = await EmployeeAsync(hr, department, "Bindu", designations["SN"]);
+        var chitra = await EmployeeAsync(hr, department, "Chitra", designations["SN"]);
+        var deepak = await EmployeeAsync(hr, department, "Deepak", designations["CONS"]);
+        var period = await PeriodAsync(hr, department, days: 7);
+        var day = period.FromDate;
+        await hr.PutAsync<RosterSaveResult>(Roster, new SaveRosterRequest([Duty(anu.Id, day, shifts["GEN"]), Off(anu.Id, day.AddDays(1))]));
+
+        // ROS-08: the department's four, two a page, each once; no cap but the page.
+        var board = $"{Roster}/board?from={day:yyyy-MM-dd}&to={day.AddDays(6):yyyy-MM-dd}&departmentId={department}";
+        var first = await hr.GetAsync<PagedResult<RosterBoardRowDto>>($"{board}&pageSize=2");
+        var second = await hr.GetAsync<PagedResult<RosterBoardRowDto>>($"{board}&pageSize=2&page=2");
+        (first.TotalCount, first.Items.Count, second.Items.Count).ShouldBe((4L, 2, 2));
+        first.Items.Concat(second.Items).Select(r => r.EmployeeId).ShouldBe([anu.Id, bindu.Id, chitra.Id, deepak.Id], ignoreOrder: true);
+
+        // By staff category (the designation's), with each one's cells and the period they belong to.
+        var nursing = await hr.GetAsync<PagedResult<RosterBoardRowDto>>($"{board}&category=Nursing");
+        nursing.Items.Select(r => r.EmployeeId).ShouldBe([anu.Id, bindu.Id, chitra.Id], ignoreOrder: true);
+        nursing.Items.ShouldAllBe(r => r.Category == StaffCategory.Nursing && r.DepartmentId == department);
+        nursing.Items.Single(r => r.EmployeeId == anu.Id).Entries.Select(e => (e.Date, e.ShiftCode, e.IsWeekOff, e.PeriodId))
+            .ShouldBe([(day, "GEN", false, (Guid?)period.Id), (day.AddDays(1), null, true, (Guid?)period.Id)]);
+        (await hr.GetAsync<PagedResult<RosterBoardRowDto>>($"{board}&category=Medical")).Items.ShouldHaveSingleItem().EmployeeId.ShouldBe(deepak.Id);
+        (await hr.GetAsync<PagedResult<RosterBoardRowDto>>($"{board}&search=Bindu")).Items.ShouldHaveSingleItem().EmployeeId.ShouldBe(bindu.Id);
+
+        // At most six weeks at a time; and the board is HR's (and attendance's), not every member of staff's.
+        await RefusedAsync(hr, HttpMethod.Get, $"{Roster}/board?from={day:yyyy-MM-dd}&to={day.AddDays(42):yyyy-MM-dd}", null, HttpStatusCode.BadRequest, "validation");
+        using var refused = await nurse.SendRawAsync(HttpMethod.Get, board);
         refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 

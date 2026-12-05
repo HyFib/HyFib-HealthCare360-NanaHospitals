@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Platform.Contracts;
+
 namespace HyFib.HealthCare360.Modules.Scheduling.Domain;
 
 /// <summary>
@@ -17,13 +19,16 @@ public readonly record struct BookedSlot(
 }
 
 /// <summary>A doctor's weekly sessions and dated leave, blocks and extra sessions as they are now (one doctor's or several).</summary>
-public sealed record Timetable(IReadOnlyCollection<DoctorSchedule> Sessions, IReadOnlyCollection<ScheduleException> Exceptions)
+/// <param name="Duty">The doctors' duty from HR (ROS-07), when read: a booking in their approved leave, or outside OPD duty on a rostered day, is stranded too.</param>
+public sealed record Timetable(
+    IReadOnlyCollection<DoctorSchedule> Sessions, IReadOnlyCollection<ScheduleException> Exceptions, IReadOnlyDictionary<Guid, DoctorDuty>? Duty = null)
 {
     public static Timetable Empty { get; } = new([], []);
 
     /// <summary>Whether the timetable leaves the open booking without its doctor (<see cref="StrandedBookings"/>).</summary>
     public bool Strands(BookedSlot booking, HospitalCalendar calendar) =>
-        StrandedBookings.OnLeave(booking, Exceptions, calendar) || StrandedBookings.Unscheduled(booking, Sessions, Exceptions, calendar);
+        StrandedBookings.OnLeave(booking, Exceptions, calendar) || StrandedBookings.Unscheduled(booking, Sessions, Exceptions, calendar)
+        || StrandedBookings.OffDuty(booking, Duty?.GetValueOrDefault(booking.PractitionerId), calendar);
 }
 
 /// <summary>
@@ -39,6 +44,10 @@ public sealed record Timetable(IReadOnlyCollection<DoctorSchedule> Sessions, IRe
 /// </summary>
 public static class StrandedBookings
 {
+    /// <summary>Whether the doctor's duty from HR (ROS-07) leaves the open booking without them: in their approved leave, or outside OPD duty on a rostered day.</summary>
+    public static bool OffDuty(BookedSlot booking, DoctorDuty? duty, HospitalCalendar calendar) =>
+        booking.IsOpen && duty is not null && !duty.Allows(booking.FacilityId, calendar.DateOf(booking.StartsAt), booking.StartsAt, booking.EndsAt);
+
     /// <summary>Whether one of <paramref name="exceptions"/> (a leave or a block of the booking's doctor) takes the open booking away.</summary>
     public static bool OnLeave(BookedSlot booking, IEnumerable<ScheduleException> exceptions, HospitalCalendar calendar) =>
         booking.IsOpen && exceptions.Any(e => e.PractitionerId == booking.PractitionerId

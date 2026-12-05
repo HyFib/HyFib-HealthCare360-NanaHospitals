@@ -433,6 +433,8 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<IProcedureCatalogue, NullProcedureCatalogue>();
         services.TryAddScoped<IPatientLanguageSource, NullPatientLanguageSource>();
         services.TryAddScoped<IRegistrationStanding, NullRegistrationStanding>();
+        services.TryAddScoped<IDoctorDutySource, NullDoctorDutySource>();
+        services.TryAddScoped<IDoctorDutyListener, NullDoctorDutyListener>();
 
         services.AddSignalR(hub =>
         {

@@ -66,12 +66,12 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-290 permissions are declared. 1810 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+290 permissions are declared. 1811 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1810 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1312 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1811 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1313 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 531 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 84 | 565 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 40 | 326 | If the user sets it up | Yes |
@@ -96,7 +96,7 @@ all-access); the table shows the defaults.
 | `CanteenManager` | Canteen menu and sales | 14 | 97 | If the user sets it up | Yes |
 | `CssdTechnician` | Sterilisation cycles and instrument sets | 13 | 107 | If the user sets it up | Yes |
 | `BiomedicalEngineer` | Assets, maintenance and calibration | 9 | 104 | If the user sets it up | Yes |
-| `HrManager` | Employees, attendance, leave and payroll | 15 | 201 | Required (role) | Yes |
+| `HrManager` | Employees, attendance, leave and payroll | 15 | 202 | Required (role) | Yes |
 | `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 23 | 166 | Required (administers) | Yes |
 | `QualityManager` | Incidents, risk register and quality indicators | 37 | 293 | Required (administers) | Yes |
 | `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 246 | Required (role) | Yes |

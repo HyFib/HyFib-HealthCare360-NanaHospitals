@@ -3,6 +3,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Scheduling.Domain;
 using HyFib.HealthCare360.Modules.Scheduling.Features.Schedules;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Settings;
@@ -76,7 +77,8 @@ public sealed class StrandedPatientNotifier(
     IAuditLogger audit,
     PatientAccessGuard guard,
     TimeProvider time,
-    ILogger<StrandedPatientNotifier> logger)
+    ILogger<StrandedPatientNotifier> logger,
+    IDoctorDutySource duties)
 {
     public const string Template = "appointment.doctor_unavailable";
 
@@ -275,7 +277,7 @@ public sealed class StrandedPatientNotifier(
         {
             // Stranded no longer: the leave shortened, edited or withdrawn off the booking, or a session covers it again.
             var stillStranded = await StrandedAmongAsync(
-                db, [.. noticed.Select(a => (a.Id, new BookedSlot(a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId)))], ct);
+                db, [.. noticed.Select(a => (a.Id, new BookedSlot(a.PractitionerId, a.FacilityId, a.StartsAt, a.EndsAt, a.Status, a.ScheduleId)))], duties, ct);
             var noLonger = noticed.Select(a => a.Id).Where(id => !stillStranded.Contains(id)).ToArray();
             if (noLonger.Length > 0)
             {

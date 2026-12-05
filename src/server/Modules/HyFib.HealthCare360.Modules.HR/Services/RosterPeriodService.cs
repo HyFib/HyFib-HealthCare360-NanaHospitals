@@ -18,7 +18,8 @@ public sealed class RosterPeriodService(
     INotificationService notifications,
     RosterService roster,
     RosterRuleBook ruleBook,
-    RosterCoverageService coverage)
+    RosterCoverageService coverage,
+    DoctorDutyNotices duty)
 {
     public const string OverlapCode = "roster.period_overlap";
     public const string BlockedCode = "roster.publish_blocked";
@@ -169,6 +170,11 @@ public sealed class RosterPeriodService(
             Details = new { warnings = review.Conflicts.Count, gaps = review.Gaps.Count, reason },
         });
         await db.SaveChangesAsync(ct);
+
+        // From now the doctors in it see outpatients only within their duty: bookings outside it are found, and the patients told.
+        var rostered = await db.Set<RosterEntry>().AsNoTracking().Where(r => r.PeriodId == period.Value.Id).Select(r => r.EmployeeId).Distinct().ToListAsync(ct);
+        await duty.ChangedAsync(
+            rostered.SelectMany(e => new[] { (e, period.Value.FromDate), (e, period.Value.ToDate) }), $"roster {period.Value.Name} published", nameof(RosterPeriod), period.Value.Id, ct);
         if (transaction is not null)
         {
             await transaction.CommitAsync(ct);

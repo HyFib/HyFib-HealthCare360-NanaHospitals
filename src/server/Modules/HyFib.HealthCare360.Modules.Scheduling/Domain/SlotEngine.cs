@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.Platform.Contracts;
+
 namespace HyFib.HealthCare360.Modules.Scheduling.Domain;
 
 /// <summary>An interval already taken by an active appointment of the practitioner.</summary>
@@ -42,7 +44,9 @@ public sealed record Slot(
 /// Pure availability calculation for ONE practitioner (PMS-01, OA-02): weekly sessions plus extra sessions, minus
 /// leave and blocks, minus seats already taken by active appointments — on the hospital's local calendar, never in
 /// the past and never inside the online cut-off. Everything it needs is passed in, so the same code serves the staff
-/// calendar, the public directory, the portal and the booking transaction (which re-runs it under a lock).
+/// calendar, the public directory, the portal and the booking transaction (which re-runs it under a lock). The doctor's
+/// duty from HR (ROS-07), when given, takes their approved leave away too, and on a day a published roster has them in it
+/// keeps only the slots inside duty that allows OPD.
 /// </summary>
 public static class SlotEngine
 {
@@ -56,7 +60,8 @@ public static class SlotEngine
         IReadOnlyCollection<ScheduleException> exceptions,
         IReadOnlyCollection<BusyInterval> busy,
         SlotQuery query,
-        HospitalCalendar calendar)
+        HospitalCalendar calendar,
+        DoctorDuty? duty = null)
     {
         if (query.To < query.From)
         {
@@ -92,6 +97,11 @@ public static class SlotEngine
 
                     var startsAt = calendar.ToUtc(date, localStart);
                     var endsAt = startsAt.AddMinutes(session.SlotMinutes);
+                    if (duty is not null && !duty.Allows(session.FacilityId, date, startsAt, endsAt))
+                    {
+                        continue;
+                    }
+
                     if (startsAt < query.NotBefore || !taken.Add(startsAt))
                     {
                         continue;

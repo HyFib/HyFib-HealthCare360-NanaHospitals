@@ -23561,6 +23561,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AllowsOpd")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("allows_opd");
+
                     b.Property<int>("BreakMinutes")
                         .HasColumnType("integer")
                         .HasColumnName("break_minutes");

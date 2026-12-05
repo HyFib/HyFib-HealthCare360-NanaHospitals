@@ -10,6 +10,9 @@ internal sealed class ShiftConfiguration : IEntityTypeConfiguration<Shift>
         b.Property(x => x.Code).HasMaxLength(16);
         b.Property(x => x.Name).HasMaxLength(100);
         b.Property(x => x.Color).HasMaxLength(7);
+
+        // A shift a hospital had before ROS-07 still allows OPD, so rostering doctors takes no slot away until HR says so.
+        b.Property(x => x.AllowsOpd).HasDefaultValue(true).HasSentinel(true);
         b.HasIndex(x => new { x.FacilityId, x.Code }).IsUnique().HasFilter(HrSchema.NotDeleted);
     }
 }
