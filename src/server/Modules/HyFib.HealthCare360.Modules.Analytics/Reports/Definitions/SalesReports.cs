@@ -70,6 +70,64 @@ internal static class SalesBooks
                };
     }
 
+    /// <summary>
+    /// The lines of the invoices sold in the period (cancelled ones left out) for the chosen item and manufacturer, with the fraction of
+    /// each kept after returns. Every product report of the pharmacy adds these up, so they cannot disagree.
+    /// </summary>
+    public static IQueryable<SaleLine> Lines(ReportContext ctx, bool filterManufacturer = true)
+    {
+        var (itemId, manufacturer) = (ctx.Args.ItemId, filterManufacturer ? ctx.Args.Manufacturer : null);
+        return from si in ctx.Db.Set<PharmacySaleItem>().AsNoTracking()
+               join s in Invoices(ctx) on si.PharmacySaleId equals s.Id
+               join i in PurchaseBooks.Items(ctx) on si.ItemId equals i.Id
+               where (itemId == null || si.ItemId == itemId) && (manufacturer == null || i.Manufacturer == manufacturer)
+               select new SaleLine
+               {
+                   SaleId = s.Id,
+                   ItemId = si.ItemId,
+                   ItemName = si.ItemName,
+                   Manufacturer = i.Manufacturer,
+                   BatchId = si.BatchId,
+                   BatchNumber = si.BatchNumber,
+                   ExpiryDate = si.ExpiryDate,
+                   Quantity = si.Quantity,
+                   ReturnedQuantity = si.ReturnedQuantity,
+                   Kept = si.Quantity == 0 ? 0m : (si.Quantity - si.ReturnedQuantity) / si.Quantity,
+                   DiscountAmount = si.DiscountAmount,
+                   TaxableAmount = si.TaxableAmount,
+                   CgstAmount = si.CgstAmount,
+                   SgstAmount = si.SgstAmount,
+                   IgstAmount = si.IgstAmount,
+                   NetAmount = si.NetAmount,
+                   RefundedAmount = si.RefundedAmount,
+               };
+    }
+
+    /// <summary>
+    /// The same lines with what was kept after returns and what it cost: quantity kept, its taxable value and quantity kept times the
+    /// unit cost fixed on the line when it was sold (the batch's purchase rate for a line sold before that was kept).
+    /// </summary>
+    public static IQueryable<CostedLine> CostedLines(ReportContext ctx)
+    {
+        var (itemId, manufacturer) = (ctx.Args.ItemId, ctx.Args.Manufacturer);
+        return from si in ctx.Db.Set<PharmacySaleItem>().AsNoTracking()
+               join s in Invoices(ctx) on si.PharmacySaleId equals s.Id
+               join i in PurchaseBooks.Items(ctx) on si.ItemId equals i.Id
+               join b in ctx.Db.Set<StockBatch>().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter]) on si.BatchId equals b.Id
+               where (itemId == null || si.ItemId == itemId) && (manufacturer == null || i.Manufacturer == manufacturer)
+               select new CostedLine
+               {
+                   ItemId = si.ItemId,
+                   ItemName = si.ItemName,
+                   Manufacturer = i.Manufacturer,
+                   BatchNumber = si.BatchNumber,
+                   ExpiryDate = si.ExpiryDate,
+                   Kept = si.Quantity - si.ReturnedQuantity,
+                   Taxable = si.Quantity == 0 ? 0m : si.TaxableAmount * (si.Quantity - si.ReturnedQuantity) / si.Quantity,
+                   Cost = (si.Quantity - si.ReturnedQuantity) * (si.UnitCost ?? b.PurchaseRate),
+               };
+    }
+
     /// <summary>The taxable value and GST a return took back, by return: each line at its share of the invoice line it returns.</summary>
     public static IQueryable<ReturnTax> ReturnTax(ReportContext ctx) =>
         (from ri in ctx.Db.Set<PharmacySaleReturnItem>().AsNoTracking()
@@ -81,6 +139,64 @@ internal static class SalesBooks
 }
 
 internal sealed record ReturnTax(Guid Id, decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst);
+
+/// <summary>A line of an invoice that stands (<see cref="SalesBooks.Lines"/>); <see cref="Kept"/> is the fraction of it not returned.</summary>
+internal sealed class SaleLine
+{
+    public Guid SaleId { get; init; }
+
+    public Guid ItemId { get; init; }
+
+    public string ItemName { get; init; } = string.Empty;
+
+    public string? Manufacturer { get; init; }
+
+    public Guid BatchId { get; init; }
+
+    public string BatchNumber { get; init; } = string.Empty;
+
+    public DateOnly? ExpiryDate { get; init; }
+
+    public decimal Quantity { get; init; }
+
+    public decimal ReturnedQuantity { get; init; }
+
+    public decimal Kept { get; init; }
+
+    public decimal DiscountAmount { get; init; }
+
+    public decimal TaxableAmount { get; init; }
+
+    public decimal CgstAmount { get; init; }
+
+    public decimal SgstAmount { get; init; }
+
+    public decimal IgstAmount { get; init; }
+
+    public decimal NetAmount { get; init; }
+
+    public decimal RefundedAmount { get; init; }
+}
+
+/// <summary>A line of an invoice as kept after returns, with its cost (<see cref="SalesBooks.CostedLines"/>).</summary>
+internal sealed class CostedLine
+{
+    public Guid ItemId { get; init; }
+
+    public string ItemName { get; init; } = string.Empty;
+
+    public string? Manufacturer { get; init; }
+
+    public string BatchNumber { get; init; } = string.Empty;
+
+    public DateOnly? ExpiryDate { get; init; }
+
+    public decimal Kept { get; init; }
+
+    public decimal Taxable { get; init; }
+
+    public decimal Cost { get; init; }
+}
 
 /// <summary>RPT-10: the sales register, one row per invoice.</summary>
 internal sealed class SalesRegisterReport : ReportDefinition
@@ -351,29 +467,8 @@ internal sealed class SalesByProductReport : ReportDefinition
 
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
-        var (itemId, manufacturer) = (ctx.Args.ItemId, ctx.Args.Manufacturer);
         var groups = await ctx.ListAsync(
-            (from si in ctx.Db.Set<PharmacySaleItem>().AsNoTracking()
-             join s in SalesBooks.Invoices(ctx) on si.PharmacySaleId equals s.Id
-             join i in PurchaseBooks.Items(ctx) on si.ItemId equals i.Id
-             where (itemId == null || si.ItemId == itemId) && (manufacturer == null || i.Manufacturer == manufacturer)
-             select new
-             {
-                 si.ItemName,
-                 i.Manufacturer,
-                 si.BatchNumber,
-                 si.ExpiryDate,
-                 si.Quantity,
-                 si.ReturnedQuantity,
-                 Kept = si.Quantity == 0 ? 0m : (si.Quantity - si.ReturnedQuantity) / si.Quantity,
-                 si.DiscountAmount,
-                 si.TaxableAmount,
-                 si.CgstAmount,
-                 si.SgstAmount,
-                 si.IgstAmount,
-                 si.NetAmount,
-                 si.RefundedAmount,
-             })
+            SalesBooks.Lines(ctx)
             .GroupBy(x => new { x.ItemName, x.Manufacturer, x.BatchNumber, x.ExpiryDate })
             .Select(g => new ProductRow(
                 g.Key.ItemName, g.Key.Manufacturer, g.Key.BatchNumber, g.Key.ExpiryDate, g.Sum(x => x.Quantity), g.Sum(x => x.ReturnedQuantity), g.Sum(x => x.DiscountAmount * x.Kept),

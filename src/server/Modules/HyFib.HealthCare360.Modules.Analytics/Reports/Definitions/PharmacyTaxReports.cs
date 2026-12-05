@@ -38,6 +38,13 @@ internal static class TaxBooks
     /// <summary>Outward supplies of the period by item, HSN and rate: invoice lines, less what credit notes took back (negative).</summary>
     public static async Task<List<TaxBucket>> OutwardAsync(ReportContext ctx, CancellationToken ct)
     {
+        var (sold, returned) = await OutwardPartsAsync(ctx, ct);
+        return [.. sold, .. returned];
+    }
+
+    /// <summary>The outward supplies of the period as two lists: what invoices charged (positive) and what credit notes took back (negative).</summary>
+    public static async Task<(List<TaxBucket> Sold, List<TaxBucket> Returned)> OutwardPartsAsync(ReportContext ctx, CancellationToken ct)
+    {
         var sold = await ctx.ListAsync(
             (from si in ctx.Db.Set<PharmacySaleItem>().AsNoTracking()
              join s in SalesBooks.Invoices(ctx) on si.PharmacySaleId equals s.Id
@@ -63,7 +70,7 @@ internal static class TaxBooks
             .GroupBy(x => new { x.ItemId, x.HsnCode, x.GstRate })
             .Select(g => new TaxBucket(g.Key.ItemId, g.Key.HsnCode, g.Key.GstRate, -g.Sum(x => x.Quantity), -g.Sum(x => x.Taxable), -g.Sum(x => x.Cgst), -g.Sum(x => x.Sgst), -g.Sum(x => x.Igst))),
             ct);
-        return [.. sold, .. returned];
+        return (sold, returned);
     }
 
     /// <summary>Inward supplies of the period by item, HSN and rate: supplier invoice lines, less the lines of the debit notes (negative). Quantities are base units.</summary>
@@ -139,13 +146,16 @@ internal abstract class TaxRegisterReport : ReportDefinition
 
     protected abstract string Direction { get; }
 
+    /// <summary>Which of the three views this run shows: the one chosen, or a fixed one for a report that is that view only.</summary>
+    protected virtual string View(ReportContext ctx) => ctx.Args.Text(ReportKeys.GroupBy) ?? ByInvoice;
+
     protected abstract Task<List<TaxDocument>> DocumentsAsync(ReportContext ctx, CancellationToken ct);
 
     protected abstract Task<List<TaxBucket>> BucketsAsync(ReportContext ctx, CancellationToken ct);
 
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
-        var view = ctx.Args.Text(ReportKeys.GroupBy) ?? ByInvoice;
+        var view = View(ctx);
         List<object?[]> rows;
         IReadOnlyList<ReportColumn>? columns = null;
         decimal taxable, cgst, sgst, igst;
@@ -354,4 +364,31 @@ internal sealed class GstReport : ReportDefinition
 
         public decimal InTax => InCgst + InSgst + InIgst;
     }
+}
+
+/// <summary>
+/// RPT-40: "Sales HSN wise tax report with UQC": the sales tax register's "HSN code and unit" view, fixed. It reads the same
+/// outward supplies by the same code as <see cref="SalesTaxReport"/>, so the two cannot disagree.
+/// </summary>
+internal sealed class SalesHsnTaxReport : TaxRegisterReport
+{
+    public override ReportDescriptor Descriptor { get; } = new(
+        "sales-hsn-tax",
+        "Sales HSN wise tax report with UQC",
+        ReportCategory.Mis,
+        "The HSN summary of the pharmacy's sales: for each HSN code, unit quantity code (UQC) and GST rate, the quantity, taxable value, CGST, SGST and IGST of the period, as the HSN table of a GSTR-1.",
+        "The Sales tax report shown by HSN code and unit, nothing else: pharmacy invoices sold in the period (cancelled invoices left out) less the credit notes of the sales returns made in it. HSN code is the code on the sale line; " +
+        "unit is the item's GST unit quantity code (set on the item, else from its issue unit: TAB is TBS, ML is MLT, others NOS). Value = taxable value + GST, before the invoice's rupee round-off.",
+        Audience.Stock,
+        [P.Period(), P.Facility(), P.Store()],
+        TaxColumns("HSN code", "Buyer GSTIN"),
+        null);
+
+    protected override string Direction => "outward";
+
+    protected override string View(ReportContext ctx) => ByHsn;
+
+    protected override Task<List<TaxDocument>> DocumentsAsync(ReportContext ctx, CancellationToken ct) => Task.FromResult(new List<TaxDocument>());
+
+    protected override Task<List<TaxBucket>> BucketsAsync(ReportContext ctx, CancellationToken ct) => TaxBooks.OutwardAsync(ctx, ct);
 }
