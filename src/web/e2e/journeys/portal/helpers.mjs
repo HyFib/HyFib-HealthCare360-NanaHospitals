@@ -473,6 +473,8 @@ export async function arrangeSeenPatient(api, db, { refills = 0 } = {}) {
       id: consult.prescription.id,
     }),
     billId: bill.id,
+    // The cash receipt of the bill, paid at the counter.
+    receiptId: db.value(`select id from billing.receipts where bill_id = :'id'`, { id: bill.id }),
   };
   return { person, ids, values, consult, checkIn };
 }

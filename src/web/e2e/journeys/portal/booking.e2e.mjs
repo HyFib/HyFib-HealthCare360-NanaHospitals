@@ -129,34 +129,49 @@ test('PP-03: a patient books a slot with a doctor and pays online, and the hospi
     expect(events.some((e) => e.user_name === `p91${person.phone}`)).toBe(true);
   });
 
-  await test.step('the patient sees the appointment as paid', async () => {
+  await test.step('the patient sees the appointment as paid, with the receipt of the online payment and its PDF', async () => {
     await page.goto(`/portal/appointments/${appointment.id}`);
     await expect(page.getByRole('heading', { name: doctor.display_name })).toBeVisible();
-    await expect(page.getByText('Paid online')).toBeVisible();
+    await expect(page.getByText('Paid online').first()).toBeVisible();
     await expect(page.getByText(appointment.number).first()).toBeVisible();
-    // Whether the portal offers a receipt for the online payment is recorded, not judged: no requirement names one
-    // (PP-02 lists bills, docs/modules/portal.md puts receipts on a bill's page, and this payment has no bill). A receipt
-    // the portal does offer must be this payment's.
-    const receiptNumber = db.value(`select receipt_number from billing.patient_advances where appointment_id = :'id'`, {
-      id: appointment.id,
-    });
-    const control = page.getByRole('button', { name: /receipt/i }).or(page.getByRole('link', { name: /receipt/i }));
-    const offered = await control
-      .first()
-      .isVisible()
-      .catch(() => false);
-    if (offered) {
-      const pdf = await capturePdf(page, () => control.first().click());
-      expect(pdf.text).toContain(receiptNumber);
-    }
+    // PP-02 (SRS revision 2.3): the receipt of money paid online before any bill, on the appointment's page, from the
+    // counter's receipt number series and with the gateway's payment reference.
+    const advance = db.one(
+      `select receipt_number, gateway_payment_id from billing.patient_advances where appointment_id = :'id'`,
+      { id: appointment.id },
+    );
+    const amount = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(fee);
+    const receipt = page.getByRole('region', { name: 'Payment receipt' });
+    await expect(receipt).toContainText(advance.receipt_number);
+    await expect(receipt).toContainText(`₹${amount}`);
+    await expect(receipt).toContainText(advance.gateway_payment_id);
+    const pdf = await capturePdf(page, () =>
+      receipt.getByRole('button', { name: `Download PDF of receipt ${advance.receipt_number}` }).click(),
+    );
+    await evidence('receipt.txt', pdf.text);
+    expect(pdf.buffer.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdf.url).toContain('/api/v1/portal/receipts/');
+    expect(pdf.text).toContain(advance.receipt_number);
+    expect(pdf.text).toContain(amount);
+    expect(pdf.text).toContain(advance.gateway_payment_id);
+    expect(pdf.text).toContain(appointment.number);
+    expect(pdf.text).toContain(person.uhid);
+
+    // Under Bills, among the patient's online payments, with the same PDF.
     await page.goto('/portal/bills');
-    await page.waitForLoadState('networkidle');
-    const listed = await page
-      .getByText(receiptNumber)
-      .first()
-      .isVisible()
-      .catch(() => false);
-    await evidence('receipt-in-portal.json', { receiptNumber, onTheAppointment: offered, underBills: listed });
+    const payments = page.getByRole('region', { name: 'Online payments' });
+    await expect(payments).toContainText(advance.receipt_number);
+    await expect(payments).toContainText(`₹${amount}`);
+    const listed = await capturePdf(page, () =>
+      payments.getByRole('button', { name: `Download PDF of receipt ${advance.receipt_number}` }).click(),
+    );
+    expect(listed.text).toContain(advance.receipt_number);
+    expect(listed.text).toContain(advance.gateway_payment_id);
+    await evidence('receipt-in-portal.json', {
+      receiptNumber: advance.receipt_number,
+      pdf: pdf.url,
+      listed: listed.url,
+    });
   });
 
   await test.step('the front office sees the booking as paid in the appointment list', async () => {

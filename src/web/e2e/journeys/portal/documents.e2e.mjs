@@ -133,11 +133,17 @@ test("PP-02: a patient cannot reach another patient's documents or appointments 
     ['bill', `/api/v1/portal/bills/${theirs.ids.billId}`],
     ['bill PDF', `/api/v1/portal/bills/${theirs.ids.billId}/pdf`],
     ['appointment', `/api/v1/portal/appointments/${theirs.ids.appointmentId}`],
+    ['receipt', `/api/v1/portal/receipts/${theirs.ids.receiptId}`],
+    ['receipt PDF', `/api/v1/portal/receipts/${theirs.ids.receiptId}/pdf`],
+    ['receipts', `/api/v1/portal/receipts?patientId=${theirs.person.id}`],
+    ["appointment's receipts", `/api/v1/portal/receipts?appointmentId=${theirs.ids.appointmentId}`],
   ];
   const own = [
     ['report', `/api/v1/portal/reports/lab/${mine.ids.reportId}`],
     ['prescription', `/api/v1/portal/prescriptions/${mine.ids.prescriptionId}`],
     ['appointment', `/api/v1/portal/appointments/${mine.ids.appointmentId}`],
+    ['receipt', `/api/v1/portal/receipts/${mine.ids.receiptId}`],
+    ["appointment's receipts", `/api/v1/portal/receipts?appointmentId=${mine.ids.appointmentId}`],
   ];
 
   await test.step('control: the patient reads their own documents with the same calls', async () => {
