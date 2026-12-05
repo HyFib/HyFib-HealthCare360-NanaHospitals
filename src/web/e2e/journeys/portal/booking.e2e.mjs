@@ -137,7 +137,7 @@ test('PP-03: a patient books a slot with a doctor and pays online, and the hospi
     // PP-02 (SRS revision 2.3): the receipt of money paid online before any bill, on the appointment's page, from the
     // counter's receipt number series and with the gateway's payment reference.
     const advance = db.one(
-      `select receipt_number, gateway_payment_id from billing.patient_advances where appointment_id = :'id'`,
+      `select receipt_id, receipt_number, gateway_payment_id from billing.patient_advances where appointment_id = :'id'`,
       { id: appointment.id },
     );
     const amount = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(fee);
@@ -145,12 +145,18 @@ test('PP-03: a patient books a slot with a doctor and pays online, and the hospi
     await expect(receipt).toContainText(advance.receipt_number);
     await expect(receipt).toContainText(`₹${amount}`);
     await expect(receipt).toContainText(advance.gateway_payment_id);
+    // The server makes the PDF (ADR-009): the portal fetches it with the patient's token and saves it from a blob, so
+    // the proof is the server's answer for this receipt, not the download's address.
+    const pdfPath = `/api/v1/portal/receipts/${advance.receipt_id}/pdf`;
+    const served = page.waitForResponse((r) => new URL(r.url()).pathname === pdfPath);
     const pdf = await capturePdf(page, () =>
       receipt.getByRole('button', { name: `Download PDF of receipt ${advance.receipt_number}` }).click(),
     );
+    const response = await served;
     await evidence('receipt.txt', pdf.text);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('application/pdf');
     expect(pdf.buffer.subarray(0, 5).toString()).toBe('%PDF-');
-    expect(pdf.url).toContain('/api/v1/portal/receipts/');
     expect(pdf.text).toContain(advance.receipt_number);
     expect(pdf.text).toContain(amount);
     expect(pdf.text).toContain(advance.gateway_payment_id);
@@ -162,15 +168,17 @@ test('PP-03: a patient books a slot with a doctor and pays online, and the hospi
     const payments = page.getByRole('region', { name: 'Online payments' });
     await expect(payments).toContainText(advance.receipt_number);
     await expect(payments).toContainText(`₹${amount}`);
+    const listedServed = page.waitForResponse((r) => new URL(r.url()).pathname === pdfPath);
     const listed = await capturePdf(page, () =>
       payments.getByRole('button', { name: `Download PDF of receipt ${advance.receipt_number}` }).click(),
     );
+    expect((await listedServed).status()).toBe(200);
     expect(listed.text).toContain(advance.receipt_number);
     expect(listed.text).toContain(advance.gateway_payment_id);
     await evidence('receipt-in-portal.json', {
       receiptNumber: advance.receipt_number,
-      pdf: pdf.url,
-      listed: listed.url,
+      pdf: pdfPath,
+      contentType: response.headers()['content-type'],
     });
   });
 
