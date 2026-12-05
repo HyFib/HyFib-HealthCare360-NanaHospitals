@@ -23002,6 +23002,126 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("roster_revision_changes", "hr");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.RosterRuleSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DailySeverity")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("daily_severity");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("LeaveSeverity")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("leave_severity");
+
+                    b.Property<int?>("MaxConsecutiveNights")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_consecutive_nights");
+
+                    b.Property<int?>("MaxHoursPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_hours_per_day");
+
+                    b.Property<int?>("MaxHoursPerWeek")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_hours_per_week");
+
+                    b.Property<int>("MinimumRestHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("minimum_rest_hours");
+
+                    b.Property<string>("NightsSeverity")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("nights_severity");
+
+                    b.Property<string>("RegistrationSeverity")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("registration_severity");
+
+                    b.Property<string>("RestSeverity")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("rest_severity");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("WeeklySeverity")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("weekly_severity");
+
+                    b.HasKey("Id")
+                        .HasName("pk_roster_rule_sets");
+
+                    b.HasIndex("FacilityId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_roster_rule_sets_facility_id")
+                        .HasFilter("category IS NULL AND is_deleted = false");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_roster_rule_sets_is_deleted");
+
+                    b.HasIndex("FacilityId", "Category")
+                        .IsUnique()
+                        .HasDatabaseName("ix_roster_rule_sets_facility_id_category")
+                        .HasFilter("category IS NOT NULL AND is_deleted = false");
+
+                    b.ToTable("roster_rule_sets", "hr");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.SalaryComponent", b =>
                 {
                     b.Property<Guid>("Id")

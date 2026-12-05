@@ -27,5 +27,15 @@ internal static class RosterPeriodEndpoints
             .RequirePermission(HRPermissions.RosterManage).WithValidation<LockRosterPeriodRequest>();
         periods.MapGet("/{id:guid}/revisions", async (Guid id, RosterPeriodService service, CancellationToken ct) => (await service.RevisionsAsync(id, ct)).ToOk())
             .RequireAnyPermission(HRPermissions.RosterManage, HRPermissions.AttendanceManage);
+
+        // The current facility's rules (ROS-03): for everyone ("default") and per staff category.
+        var rules = app.MapGroup("/api/v1/hr/roster/rules").WithTags("HR");
+        rules.MapGet("/", async (RosterRuleBook book, CancellationToken ct) => TypedResults.Ok(await book.ListAsync(ct)))
+            .RequirePermission(HRPermissions.RosterManage);
+        rules.MapPut("/{scope}", async (string scope, SaveRosterRulesRequest r, RosterRuleBook book, ICurrentUser user, CancellationToken ct) =>
+                (await book.SaveAsync(scope, r, user.FacilityId, ct)).ToOk())
+            .RequirePermission(HRPermissions.RosterManage).WithValidation<SaveRosterRulesRequest>().FirstSaveCreates();
+        rules.MapDelete("/{scope}", async (string scope, RosterRuleBook book, CancellationToken ct) => (await book.ClearAsync(scope, ct)).ToNoContent())
+            .RequirePermission(HRPermissions.RosterManage);
     }
 }

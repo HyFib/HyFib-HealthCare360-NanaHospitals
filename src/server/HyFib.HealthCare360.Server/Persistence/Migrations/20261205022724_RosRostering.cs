@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace HyFib.HealthCare360.Server.Persistence.Migrations
 {
     /// <inheritdoc />
-    public partial class RosRosterPeriods : Migration
+    public partial class RosRostering : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -47,6 +47,38 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("pk_roster_periods", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "roster_rule_sets",
+                schema: "hr",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    facility_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    category = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                    minimum_rest_hours = table.Column<int>(type: "integer", nullable: false),
+                    rest_severity = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    max_hours_per_day = table.Column<int>(type: "integer", nullable: true),
+                    daily_severity = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    max_hours_per_week = table.Column<int>(type: "integer", nullable: true),
+                    weekly_severity = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    max_consecutive_nights = table.Column<int>(type: "integer", nullable: true),
+                    nights_severity = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    leave_severity = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    registration_severity = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    updated_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    is_deleted = table.Column<bool>(type: "boolean", nullable: false),
+                    deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    deleted_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_roster_rule_sets", x => x.id);
                 });
 
             migrationBuilder.CreateTable(
@@ -160,6 +192,28 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 unique: true,
                 filter: "is_deleted = false");
 
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_rule_sets_facility_id",
+                schema: "hr",
+                table: "roster_rule_sets",
+                column: "facility_id",
+                unique: true,
+                filter: "category IS NULL AND is_deleted = false");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_rule_sets_facility_id_category",
+                schema: "hr",
+                table: "roster_rule_sets",
+                columns: new[] { "facility_id", "category" },
+                unique: true,
+                filter: "category IS NOT NULL AND is_deleted = false");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_rule_sets_is_deleted",
+                schema: "hr",
+                table: "roster_rule_sets",
+                column: "is_deleted");
+
             migrationBuilder.AddForeignKey(
                 name: "fk_roster_entries_roster_period_period_id",
                 schema: "hr",
@@ -181,6 +235,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
 
             migrationBuilder.DropTable(
                 name: "roster_revision_changes",
+                schema: "hr");
+
+            migrationBuilder.DropTable(
+                name: "roster_rule_sets",
                 schema: "hr");
 
             migrationBuilder.DropTable(

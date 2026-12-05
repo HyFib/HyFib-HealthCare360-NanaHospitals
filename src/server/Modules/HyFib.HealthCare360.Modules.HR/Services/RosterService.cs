@@ -13,7 +13,8 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 /// facility) covering its date: in a draft period warnings and rule breaches wait for publishing; a change to a published
 /// period needs a reason and is recorded as a revision, and the staff it touches are told; a locked period never changes.
 /// </summary>
-public sealed class RosterService(HospitalDbContext db, IAuditLogger audit, ICurrentUser currentUser, TimeProvider time, INotificationService notifications)
+public sealed class RosterService(
+    HospitalDbContext db, IAuditLogger audit, ICurrentUser currentUser, TimeProvider time, INotificationService notifications, RosterRuleBook ruleBook)
 {
     /// <summary>The refusal of a save that puts someone on a shift on a day their council registration has lapsed, without a reason.</summary>
     public const string RegistrationLapsedCode = "roster.registration_lapsed";
@@ -384,11 +385,12 @@ public sealed class RosterService(HospitalDbContext db, IAuditLogger audit, ICur
             return new Plan([], [], [], removeIds.Count, [], [], new Dictionary<Guid, RosterEmployee>(), [], new Dictionary<Guid, Shift>());
         }
 
-        var from = dates.Min().AddDays(-ContextDays);
-        var to = dates.Max().AddDays(ContextDays);
-
         var employees = await RosterEmployee.Query(db, db.Set<Employee>().Where(e => employeeIds.Contains(e.Id))).ToDictionaryAsync(e => e.Id, ct);
         var employment = employees.Values.ToDictionary(e => e.Id, e => new EmploymentWindow(e.JoiningDate, e.LeavingDate, e.Status != EmployeeStatus.Separated));
+        var rules = await ruleBook.ForAsync(employees.Values, ct);
+        var context = employees.Keys.Select(id => rules(id).ContextDays).DefaultIfEmpty(ContextDays).Max();
+        var from = dates.Min().AddDays(-context);
+        var to = dates.Max().AddDays(context);
 
         // The removed entries are tracked once: the window's query returns the same instances for them.
         var existing = await db.Set<RosterEntry>()
@@ -432,7 +434,8 @@ public sealed class RosterService(HospitalDbContext db, IAuditLogger audit, ICur
             kept.Select(r => ToAssignment(r.EmployeeId, r.Date, r.ShiftId, r.IsWeekOff, shifts)).ToList(),
             employment,
             onLeave,
-            registrations: registrations));
+            registrations: registrations,
+            rules: rules));
 
         var dtos = conflicts
             .Select(c => new RosterConflictDto(c.EmployeeId, employees.GetValueOrDefault(c.EmployeeId)?.Name, c.Date, c.Kind, c.Severity, c.Message))
@@ -462,7 +465,9 @@ public sealed class RosterService(HospitalDbContext db, IAuditLogger audit, ICur
     }
 
     internal static RosterAssignment ToAssignment(Guid employeeId, DateOnly date, Guid? shiftId, bool isWeekOff, IReadOnlyDictionary<Guid, Shift> shifts) =>
-        new(employeeId, date, shiftId, shiftId is { } id && shifts.TryGetValue(id, out var shift) ? shift.ToTimes() : null, isWeekOff);
+        shiftId is { } id && shifts.TryGetValue(id, out var shift)
+            ? new(employeeId, date, shiftId, shift.ToTimes(), isWeekOff, shift.IsNightShift)
+            : new(employeeId, date, shiftId, null, isWeekOff);
 }
 
 /// <summary>What the roster reads of an employee.</summary>

@@ -11,6 +11,15 @@ public enum RosterConflictKind
 
     /// <summary>A clinician put on a shift on a day their medical or nursing council registration has lapsed.</summary>
     RegistrationLapsed,
+
+    /// <summary>More hours of duty starting on one day than the rules allow.</summary>
+    ExcessDailyHours,
+
+    /// <summary>More hours of duty in a Monday-to-Sunday week than the rules allow.</summary>
+    ExcessWeeklyHours,
+
+    /// <summary>More night duties on consecutive days than the rules allow.</summary>
+    ConsecutiveNights,
 }
 
 public enum ConflictSeverity
@@ -29,7 +38,8 @@ public enum ConflictSeverity
 }
 
 /// <summary>A roster cell as seen by the conflict detector (<paramref name="Shift"/> is null for a week off).</summary>
-public sealed record RosterAssignment(Guid EmployeeId, DateOnly Date, Guid? ShiftId, ShiftTimes? Shift, bool IsWeekOff);
+/// <param name="IsNight">A night duty, for the rule on consecutive nights.</param>
+public sealed record RosterAssignment(Guid EmployeeId, DateOnly Date, Guid? ShiftId, ShiftTimes? Shift, bool IsWeekOff, bool IsNight = false);
 
 public sealed record RosterConflict(Guid EmployeeId, DateOnly Date, RosterConflictKind Kind, ConflictSeverity Severity, string Message);
 
@@ -54,7 +64,9 @@ public sealed record EmploymentWindow(DateOnly JoiningDate, DateOnly? LeavingDat
 /// off, rostering someone who is not on the rolls) block saving; warnings (less than the minimum rest between
 /// duties, duty during approved leave) must be acknowledged; a shift on a day the employee's medical or nursing council
 /// registration has lapsed (<see cref="CouncilRegistrations"/>) needs the planner's reason for going ahead. Only conflicts
-/// that involve a proposed cell are reported, so an old problem never blocks an unrelated change.
+/// that involve a proposed cell are reported, so an old problem never blocks an unrelated change. Given each employee's
+/// <see cref="RosterRules"/>, rest, leave and registrations take the severity the rules set, and the limits on hours a day,
+/// hours a week and consecutive nights are checked too; without them, only the rules from before they could be set apply.
 /// </summary>
 public static class RosterConflictDetector
 {
@@ -67,9 +79,12 @@ public static class RosterConflictDetector
         IReadOnlyDictionary<Guid, EmploymentWindow> employment,
         IReadOnlySet<(Guid EmployeeId, DateOnly Date)> approvedLeave,
         int minimumRestHours = DefaultMinimumRestHours,
-        IReadOnlyDictionary<Guid, IReadOnlyList<Credential>>? registrations = null)
+        IReadOnlyDictionary<Guid, IReadOnlyList<Credential>>? registrations = null,
+        Func<Guid, RosterRules>? rules = null)
     {
         var conflicts = new List<RosterConflict>();
+        var legacy = RosterRules.Legacy(minimumRestHours);
+        RosterRules RulesOf(Guid employeeId) => rules?.Invoke(employeeId) ?? legacy;
 
         foreach (var cell in proposed)
         {
@@ -81,7 +96,7 @@ public static class RosterConflictDetector
 
             if (cell.Shift is not null && approvedLeave.Contains((cell.EmployeeId, cell.Date)))
             {
-                conflicts.Add(new(cell.EmployeeId, cell.Date, RosterConflictKind.OnLeave, ConflictSeverity.Warning,
+                conflicts.Add(new(cell.EmployeeId, cell.Date, RosterConflictKind.OnLeave, RosterRules.Of(RulesOf(cell.EmployeeId).LeaveSeverity),
                     "The employee has approved leave on this date."));
             }
 
@@ -90,7 +105,8 @@ public static class RosterConflictDetector
                 && (cell.Shift is { CrossesMidnight: true } ? new[] { cell.Date, cell.Date.AddDays(1) } : new[] { cell.Date })
                     .SelectMany(day => CouncilRegistrations.LapsedOn(recorded, day)).Distinct().ToList() is { Count: > 0 } lapsed)
             {
-                conflicts.Add(new(cell.EmployeeId, cell.Date, RosterConflictKind.RegistrationLapsed, ConflictSeverity.Override,
+                conflicts.Add(new(cell.EmployeeId, cell.Date, RosterConflictKind.RegistrationLapsed,
+                    RulesOf(cell.EmployeeId).RegistrationSeverity == RuleSeverity.Block ? ConflictSeverity.Error : ConflictSeverity.Override,
                     string.Concat(lapsed.Select(r => $"Their {CouncilRegistrations.ToLapsed(r).Describe()}. "))
                     + "No renewal is on record: give the reason for rostering them anyway."));
             }
@@ -103,7 +119,10 @@ public static class RosterConflictDetector
         foreach (var employee in all.GroupBy(x => x.Cell.EmployeeId))
         {
             DetectDuplicatesAndWeekOffs(employee.ToList(), conflicts);
-            DetectOverlapsAndRest(employee.ToList(), minimumRestHours, conflicts);
+            var own = RulesOf(employee.Key);
+            DetectOverlapsAndRest(employee.ToList(), own.MinimumRestHours, RosterRules.Of(own.RestSeverity), conflicts);
+            DetectHours(employee.ToList(), own, conflicts);
+            DetectNights(employee.ToList(), own, conflicts);
         }
 
         return conflicts
@@ -139,7 +158,8 @@ public static class RosterConflictDetector
         }
     }
 
-    private static void DetectOverlapsAndRest(List<(RosterAssignment Cell, bool IsProposed)> cells, int minimumRestHours, List<RosterConflict> conflicts)
+    private static void DetectOverlapsAndRest(
+        List<(RosterAssignment Cell, bool IsProposed)> cells, int minimumRestHours, ConflictSeverity restSeverity, List<RosterConflict> conflicts)
     {
         var duties = cells
             .Where(x => x.Cell.Shift is not null)
@@ -175,7 +195,7 @@ public static class RosterConflictDetector
                 var rest = later.Start - earlier.End;
                 if (rest < TimeSpan.FromHours(minimumRestHours) && IsBackToBackDuty(earlier.Cell, later.Cell))
                 {
-                    conflicts.Add(new(reportOn.EmployeeId, reportOn.Date, RosterConflictKind.InsufficientRest, ConflictSeverity.Warning,
+                    conflicts.Add(new(reportOn.EmployeeId, reportOn.Date, RosterConflictKind.InsufficientRest, restSeverity,
                         $"Only {rest.TotalHours:0.#} hours of rest after the previous duty (minimum {minimumRestHours})."));
                 }
 
@@ -187,6 +207,78 @@ public static class RosterConflictDetector
             }
         }
     }
+
+    /// <summary>
+    /// The hours of duty starting on each day, and in each Monday-to-Sunday week, against the employee's limits: reported on the
+    /// day (for a week, the last day of it the change touches).
+    /// </summary>
+    private static void DetectHours(List<(RosterAssignment Cell, bool IsProposed)> cells, RosterRules rules, List<RosterConflict> conflicts)
+    {
+        var duties = cells.Where(x => x.Cell.Shift is not null).ToList();
+        if (rules.MaxHoursPerDay is { } daily)
+        {
+            foreach (var day in duties.GroupBy(x => x.Cell.Date).Where(d => d.Any(x => x.IsProposed)))
+            {
+                var minutes = day.Sum(x => x.Cell.Shift!.NetMinutes);
+                if (minutes > daily * 60)
+                {
+                    var first = day.First().Cell;
+                    conflicts.Add(new(first.EmployeeId, day.Key, RosterConflictKind.ExcessDailyHours, RosterRules.Of(rules.DailySeverity),
+                        $"{minutes / 60m:0.#} hours of duty on this day (limit {daily})."));
+                }
+            }
+        }
+
+        if (rules.MaxHoursPerWeek is { } weekly)
+        {
+            foreach (var week in duties.GroupBy(x => WeekStart(x.Cell.Date)).Where(w => w.Any(x => x.IsProposed)))
+            {
+                var minutes = week.Sum(x => x.Cell.Shift!.NetMinutes);
+                if (minutes > weekly * 60)
+                {
+                    var last = week.Where(x => x.IsProposed).MaxBy(x => x.Cell.Date).Cell;
+                    conflicts.Add(new(last.EmployeeId, last.Date, RosterConflictKind.ExcessWeeklyHours, RosterRules.Of(rules.WeeklySeverity),
+                        $"{minutes / 60m:0.#} hours of duty in the week from {week.Key:dd MMM} (limit {weekly})."));
+                }
+            }
+        }
+    }
+
+    /// <summary>Runs of night duties on consecutive days longer than the limit, reported on the first night past it.</summary>
+    private static void DetectNights(List<(RosterAssignment Cell, bool IsProposed)> cells, RosterRules rules, List<RosterConflict> conflicts)
+    {
+        if (rules.MaxConsecutiveNights is not { } limit)
+        {
+            return;
+        }
+
+        var nights = cells.Where(x => x.Cell.Shift is not null && x.Cell.IsNight)
+            .GroupBy(x => x.Cell.Date)
+            .Select(g => (Date: g.Key, IsProposed: g.Any(x => x.IsProposed), g.First().Cell.EmployeeId))
+            .OrderBy(n => n.Date)
+            .ToList();
+        var start = 0;
+        for (var i = 1; i <= nights.Count; i++)
+        {
+            if (i < nights.Count && nights[i].Date == nights[i - 1].Date.AddDays(1))
+            {
+                continue;
+            }
+
+            var run = nights[start..i];
+            if (run.Count > limit && run.Any(n => n.IsProposed))
+            {
+                var past = run[limit];
+                conflicts.Add(new(past.EmployeeId, past.Date, RosterConflictKind.ConsecutiveNights, RosterRules.Of(rules.NightsSeverity),
+                    $"{run.Count} nights in a row from {run[0].Date:dd MMM} (limit {limit})."));
+            }
+
+            start = i;
+        }
+    }
+
+    /// <summary>The Monday of the week <paramref name="date"/> falls in.</summary>
+    public static DateOnly WeekStart(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
 
     /// <summary>Two shifts on the same date form one double duty by design; the rest rule applies between duty days.</summary>
     private static bool IsBackToBackDuty(RosterAssignment earlier, RosterAssignment later) => earlier.Date != later.Date;

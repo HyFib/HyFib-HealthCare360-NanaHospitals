@@ -16,7 +16,8 @@ public sealed class RosterPeriodService(
     TimeProvider time,
     IAuditLogger audit,
     INotificationService notifications,
-    RosterService roster)
+    RosterService roster,
+    RosterRuleBook ruleBook)
 {
     public const string OverlapCode = "roster.period_overlap";
     public const string BlockedCode = "roster.publish_blocked";
@@ -256,8 +257,11 @@ public sealed class RosterPeriodService(
     {
         var entries = await db.Set<RosterEntry>().AsNoTracking().Where(r => r.PeriodId == period.Id).ToListAsync(ct);
         var employeeIds = entries.Select(e => e.EmployeeId).Distinct().ToList();
-        var from = period.FromDate.AddDays(-RosterService.ContextDays);
-        var to = period.ToDate.AddDays(RosterService.ContextDays);
+        var employees = await RosterEmployee.Query(db, db.Set<Employee>().Where(e => employeeIds.Contains(e.Id))).ToDictionaryAsync(e => e.Id, ct);
+        var rules = await ruleBook.ForAsync(employees.Values, ct);
+        var contextDays = employees.Keys.Select(id => rules(id).ContextDays).DefaultIfEmpty(RosterService.ContextDays).Max();
+        var from = period.FromDate.AddDays(-contextDays);
+        var to = period.ToDate.AddDays(contextDays);
         var context = await db.Set<RosterEntry>().AsNoTracking()
             .Where(r => employeeIds.Contains(r.EmployeeId) && r.Date >= from && r.Date <= to && r.PeriodId != period.Id)
             .ToListAsync(ct);
@@ -265,7 +269,6 @@ public sealed class RosterPeriodService(
         var shiftIds = entries.Concat(context).Where(r => r.ShiftId is not null).Select(r => r.ShiftId!.Value).Distinct().ToList();
         var shifts = await db.Set<Shift>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(s => shiftIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct);
-        var employees = await RosterEmployee.Query(db, db.Set<Employee>().Where(e => employeeIds.Contains(e.Id))).ToDictionaryAsync(e => e.Id, ct);
         var employment = employees.Values.ToDictionary(e => e.Id, e => new EmploymentWindow(e.JoiningDate, e.LeavingDate, e.Status != EmployeeStatus.Separated));
         var onLeave = await RosterService.FullDayLeaveAsync(db, employeeIds, from, to, ct);
         var registrations = RosterService.RegistrationsByEmployee(await RegistrationStanding.Recorded(db, employeeIds).ToListAsync(ct));
@@ -275,7 +278,8 @@ public sealed class RosterPeriodService(
                 context.Select(r => RosterService.ToAssignment(r.EmployeeId, r.Date, r.ShiftId, r.IsWeekOff, shifts)).ToList(),
                 employment,
                 onLeave,
-                registrations: registrations)
+                registrations: registrations,
+                rules: rules)
             .Select(c => new RosterConflictDto(c.EmployeeId, employees.GetValueOrDefault(c.EmployeeId)?.Name, c.Date, c.Kind, c.Severity, c.Message))
             .ToList();
         IReadOnlyList<CoverageGapDto> gaps = [];

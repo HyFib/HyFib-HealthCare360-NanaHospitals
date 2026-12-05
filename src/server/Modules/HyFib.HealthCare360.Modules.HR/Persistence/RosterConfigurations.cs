@@ -36,3 +36,15 @@ internal sealed class RosterRevisionChangeConfiguration : IEntityTypeConfigurati
         b.Property(x => x.After).HasMaxLength(200);
     }
 }
+
+internal sealed class RosterRuleSetConfiguration : IEntityTypeConfiguration<RosterRuleSet>
+{
+    public void Configure(EntityTypeBuilder<RosterRuleSet> b)
+    {
+        b.ToTable("roster_rule_sets", HrSchema.Name);
+
+        // One set per facility and staff category, and one for the facility's everyone-else.
+        b.HasIndex(x => new { x.FacilityId, x.Category }).IsUnique().HasFilter("category IS NOT NULL AND " + HrSchema.NotDeleted);
+        b.HasIndex(x => x.FacilityId).IsUnique().HasFilter("category IS NULL AND " + HrSchema.NotDeleted);
+    }
+}
