@@ -43,7 +43,10 @@ export async function doctorProfile(doctor, frontoffice) {
   return { practitionerId: me.practitionerId, departmentId: practitioner.departmentId, name: practitioner.displayName };
 }
 
-/** A walk-in out-patient visit with the doctor. */
+/**
+ * A walk-in out-patient visit with the doctor. It says so (`origin: 'WalkIn'`): an out-patient visit comes from an
+ * appointment or is registered as a walk-in (SRS OPW-01).
+ */
 export async function openVisit(frontoffice, patientId, profile, complaint = 'Fever for three days') {
   return frontoffice.post('/api/v1/visits', {
     patientId,
@@ -51,6 +54,7 @@ export async function openVisit(frontoffice, patientId, profile, complaint = 'Fe
     departmentId: profile.departmentId,
     practitionerId: profile.practitionerId,
     appointmentId: null,
+    origin: 'WalkIn',
     payerType: 'Self',
     payerId: null,
     referralSource: 'Self',
@@ -63,11 +67,27 @@ export async function openVisit(frontoffice, patientId, profile, complaint = 'Fe
   });
 }
 
-/** A registered patient with an open visit and an encounter in progress with the doctor. */
+/**
+ * A set of vital signs taken for the visit (SRS OPW-02): the doctor may not start an out-patient visit's consultation
+ * before its vital signs are taken, or a reason is recorded for not taking them (OPW-03). The doctor's role may record
+ * them as well as the nurse's.
+ */
+export async function recordVisitVitals(recorder, patientId, visitId) {
+  return recorder.post(`/api/v1/emr/patients/${patientId}/vitals`, {
+    visitId,
+    pulse: 84,
+    systolicBp: 122,
+    diastolicBp: 78,
+    spO2: 98,
+  });
+}
+
+/** A registered patient with an open visit, its vital signs taken, and an encounter in progress with the doctor. */
 export async function openConsultation({ frontoffice, doctor }, patientOverrides = {}) {
   const profile = await doctorProfile(doctor, frontoffice);
   const patient = await registerPatient(frontoffice, patientOverrides);
   const visit = await openVisit(frontoffice, patient.id, profile);
+  await recordVisitVitals(doctor, patient.id, visit.id);
   const encounter = await doctor.post('/api/v1/emr/encounters', {
     patientId: patient.id,
     visitId: visit.id,
@@ -243,6 +263,7 @@ export async function labTestReceived(
     await doctor.post(`/api/v1/patients/${patient.id}/break-glass`, {
       reason: 'Arranging an urgent test for this patient',
     });
+  await recordVisitVitals(doctor, patient.id, visit.id);
   const encounter = await doctor.post('/api/v1/emr/encounters', {
     patientId: patient.id,
     visitId: visit.id,

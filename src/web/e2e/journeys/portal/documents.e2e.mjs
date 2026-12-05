@@ -5,6 +5,7 @@ import {
   billAndPayApi,
   bookableDoctor,
   bookAndPayOnPortal,
+  completeVisitApi,
   confirmWithUhid,
   doctorConsultApi,
   doctorOf,
@@ -262,11 +263,12 @@ test("PP-03, PMS-03, PP-02: a patient books for today on the portal, the front o
     await expect(page.getByText('Dr. Arjun Mehta')).toBeVisible();
   });
 
-  await test.step('the doctor sees the patient, the bill is paid and the lab reports', async () => {
+  await test.step('the doctor sees the patient, the bill is paid, the lab reports and the visit is over', async () => {
     const checkIn = { visitId: visit.id };
     await doctorConsultApi(api, person, checkIn);
     await billAndPayApi(api, visit.id);
     await releaseLabReportApi(api, person);
+    await completeVisitApi(api, db, visit.id);
   });
 
   await test.step("the visit's report, prescription and completed appointment reach the patient", async () => {

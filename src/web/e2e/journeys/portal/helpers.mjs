@@ -302,6 +302,15 @@ export async function doctorConsultApi(api, patient, checkIn, { finish = true, r
   const token = await api('frontoffice')
     .then((fo) => fo.get(`/api/v1/visits/${checkIn.visitId}`))
     .then((v) => v.token);
+  // The nurse takes the visit's vital signs first: without them the doctor may not start (SRS OPW-02, OPW-03).
+  const nurse = await api('nurse');
+  await nurse.post(`/api/v1/emr/patients/${patient.id}/vitals`, {
+    visitId: checkIn.visitId,
+    pulse: 84,
+    systolicBp: 122,
+    diastolicBp: 78,
+    spO2: 98,
+  });
   await doctor.post(`/api/v1/queue/${token.id}/call`, { room: null });
   const encounter = await doctor.post('/api/v1/emr/encounters', {
     patientId: patient.id,
@@ -465,8 +474,32 @@ export async function releaseLabReportApi(api, patient) {
 }
 
 /**
+ * The out-patient visit over, through the API. A visit completes only once none of its steps is outstanding (SRS
+ * OPW-05, OPW-07), and the visit's prescription waits at the pharmacy until it is dispensed or closed. So the
+ * pharmacist records that the patient bought the medicines outside, and the front office completes the visit at the
+ * desk, which completes its appointment in the same transaction. (The OPD journey shows a visit completing by itself
+ * once its steps are done.)
+ */
+export async function completeVisitApi(api, db, visitId) {
+  const pharmacist = await api('pharmacist');
+  const open = db.rows(
+    `select id from pharmacy.queue_entries where visit_id = :'id' and status in ('Pending', 'PartiallyDispensed')`,
+    { id: visitId },
+  );
+  for (const entry of open) {
+    await pharmacist.post(`/api/v1/pharmacy/queue/${entry.id}/close`, {
+      reason: 'The patient bought the medicines outside',
+      remainder: 'BoughtOutside',
+    });
+  }
+  const frontoffice = await api('frontoffice');
+  await frontoffice.post(`/api/v1/visits/${visitId}/complete`);
+}
+
+/**
  * A patient seen at the hospital, arranged through the API: booked today, checked in, seen by the doctor (diagnosis, a
- * CRP, a signed prescription), the OP bill paid, and the lab's report released by the pathologist.
+ * CRP, a signed prescription), the OP bill paid, the lab's report released by the pathologist, and the visit over
+ * (`completeVisitApi`).
  */
 export async function arrangeSeenPatient(api, db, { refills = 0 } = {}) {
   const frontoffice = await api('frontoffice');
@@ -475,6 +508,7 @@ export async function arrangeSeenPatient(api, db, { refills = 0 } = {}) {
   const consult = await doctorConsultApi(api, person, checkIn, { refills });
   const bill = await billAndPayApi(api, checkIn.visitId);
   const values = await releaseLabReportApi(api, person);
+  await completeVisitApi(api, db, checkIn.visitId);
   const ids = {
     appointmentId: appointment.id,
     reportId: db.value(`select id from diagnostics.lab_reports where patient_id = :'id'`, { id: person.id }),

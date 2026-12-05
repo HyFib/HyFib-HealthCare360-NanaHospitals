@@ -250,6 +250,35 @@ test('OPD journey: register, appointment, check-in, consultation, bill, lab, pha
   });
 
   // ---------------------------------------------------------------------------------------------------------------
+  await test.step("c2. the nurse records the vital signs, which the doctor's start needs (OPW-02, OPW-03)", async () => {
+    // Taken from the patient's chart, outside an encounter: the server gives the set to the patient's one open
+    // out-patient visit of the day, so the visit's vitals step is done and the doctor may start.
+    const nurse = await staff('nurse');
+    await nurse.goto(`/emr/patients/${patient.id}`);
+    await nurse
+      .getByRole('region', { name: new RegExp(`^Patient ${fullName}`) })
+      .getByRole('button', { name: 'Record vitals' })
+      .click();
+    const form = nurse.getByRole('dialog', { name: 'Record vitals' });
+    await expect(form).toBeVisible();
+    await form.getByLabel('Temperature (°F)', { exact: true }).fill('100.4');
+    await form.getByLabel('Pulse (per min)', { exact: true }).fill('96');
+    await form.getByLabel('Systolic', { exact: true }).fill('118');
+    await form.getByLabel('Diastolic', { exact: true }).fill('76');
+    await form.getByLabel('SpO₂ (%)', { exact: true }).fill('98');
+    await form.getByRole('button', { name: 'Record vitals' }).click();
+    await expect(form).toBeHidden();
+
+    const vitals = db.one(`select * from clinical.vital_signs where patient_id = :'id'`, { id: patient.id });
+    expect(vitals, 'the vital signs row').toBeTruthy();
+    expect(vitals.visit_id, 'taken for the visit (OPW-02)').toBe(visit.id);
+    expect(vitals.pulse).toBe(96);
+    expect(vitals.systolic_bp).toBe(118);
+    const audit = db.audit({ since: sinceMinus, patientId: patient.id });
+    expect(audit.some((e) => e.user_name === 'nurse' && e.action === 'VitalSigns.create')).toBe(true);
+  });
+
+  // ---------------------------------------------------------------------------------------------------------------
   const room = await staff('doctor');
 
   await test.step('d. the doctor opens the patient from the queue, consults, orders a CRP and signs the prescription (EMR, ERX-01..04)', async () => {
@@ -852,8 +881,20 @@ test('OPD journey: register, appointment, check-in, consultation, bill, lab, pha
 
   // ---------------------------------------------------------------------------------------------------------------
   await test.step("h. the visit's state at the end, and the patient's record in the staff app", async () => {
+    // No step of the visit is left (OPW-07, OPW-09). The doctor's finish left the visit open while the bill and the
+    // pharmacy were; it completes by itself once nothing is outstanding, when the server's job next runs (every two
+    // minutes).
+    const steps = await (await api('frontoffice')).get(`/api/v1/visits/${visit.id}/journey`);
+    await evidence('visit-steps.json', steps);
+    expect(steps.outstanding, 'no step of the visit is outstanding').toEqual([]);
+    await expect
+      .poll(() => db.value(`select status from patients.visits where id = :'id'`, { id: visit.id }), {
+        message: 'the visit completes by itself once no step is outstanding (OPW-07)',
+        timeout: 150_000,
+        intervals: [5_000],
+      })
+      .toBe('Completed');
     const finalVisit = db.one(`select status, completed_at from patients.visits where id = :'id'`, { id: visit.id });
-    expect(finalVisit.status, 'the doctor finished the consultation, which completes the visit').toBe('Completed');
     expect(finalVisit.completed_at).toBeTruthy();
     expect(db.value(`select status from patients.queue_tokens where id = :'id'`, { id: token.id })).toBe('Completed');
     expect(db.value(`select status from scheduling.appointments where id = :'id'`, { id: appointment.id })).toBe(

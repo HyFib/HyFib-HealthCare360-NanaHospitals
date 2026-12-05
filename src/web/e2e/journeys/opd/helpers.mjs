@@ -180,6 +180,15 @@ export async function doctorConsultApi(api, patient, checkIn, { finish = true } 
   const token = await api('frontoffice')
     .then((fo) => fo.get(`/api/v1/visits/${checkIn.visitId}`))
     .then((v) => v.token);
+  // The nurse takes the visit's vital signs first: without them the doctor may not start (SRS OPW-02, OPW-03).
+  const nurse = await api('nurse');
+  await nurse.post(`/api/v1/emr/patients/${patient.id}/vitals`, {
+    visitId: checkIn.visitId,
+    pulse: 84,
+    systolicBp: 122,
+    diastolicBp: 78,
+    spO2: 98,
+  });
   await doctor.post(`/api/v1/queue/${token.id}/call`, { room: null });
   const encounter = await doctor.post('/api/v1/emr/encounters', {
     patientId: patient.id,
