@@ -53,6 +53,35 @@ internal sealed class TaskAutomation(HospitalDbContext db, TaskSettings settings
         return item;
     }
 
+    /// <summary>
+    /// Opens the task, or reopens the one of this kind for the record that closed before <paramref name="since"/>: the
+    /// record's step began again, as a discharge initiated again after it was revoked. A reopened task gets a new due time
+    /// and its escalation is cleared. A task still open, or closed at or after <paramref name="since"/>, is left as it is,
+    /// so a late copy of the event changes nothing. Returns the task when it was opened or reopened.
+    /// </summary>
+    public async Task<WorkItem?> OpenOrReopenAsync(AutomaticTask request, DateTimeOffset since, string reason, CancellationToken ct)
+    {
+        if (await FindAsync(request.TypeCode, request.SourceReference, ct) is not { } existing)
+        {
+            return await OpenOnceAsync(request, ct);
+        }
+
+        if (existing.IsOpen || existing.CompletedAt is not { } closedAt || closedAt >= since)
+        {
+            return null;
+        }
+
+        var now = time.GetUtcNow();
+        var due = await settings.DueAtAsync(existing.TypeCode, existing.FacilityId, now, ct);
+        if (existing.Reopen(reason, due, user.UserId, now).IsFailure)
+        {
+            return null;
+        }
+
+        TasksRealtime.ChangedAfterCommit(outbox, existing);
+        return existing;
+    }
+
     /// <summary>Completes the open task of this kind for the record, if there is one.</summary>
     public async Task<bool> CompleteAsync(string typeCode, string sourceReference, string note, CancellationToken ct)
     {

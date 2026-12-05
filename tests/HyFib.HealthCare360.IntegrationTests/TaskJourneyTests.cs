@@ -10,6 +10,7 @@ using HyFib.HealthCare360.Modules.Clinical.Features.Encounters;
 using HyFib.HealthCare360.Modules.Clinical.Features.Journey;
 using HyFib.HealthCare360.Modules.Clinical.Features.Prescriptions;
 using HyFib.HealthCare360.Modules.Clinical.Features.Vitals;
+using HyFib.HealthCare360.Modules.Inpatient.Features.Discharge;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
@@ -19,6 +20,7 @@ using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
 using HyFib.HealthCare360.Modules.Tasks.Domain;
 using HyFib.HealthCare360.Modules.Tasks.Features.Tasks;
 using HyFib.HealthCare360.Modules.Tasks.Services;
+using HyFib.HealthCare360.Modules.Tasks.Services.Handlers;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Messaging;
@@ -424,6 +426,50 @@ public sealed class TaskJourneyTests(HospitalServer server)
         row.P90Minutes.ShouldBeGreaterThanOrEqualTo(row.MedianMinutes);
     }
 
+    [Fact]
+    public async Task A_discharge_revoked_and_initiated_again_reopens_its_task_and_a_late_copy_of_an_initiation_changes_nothing()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var patient = await RegisterAsync(frontOffice);
+        var admission = await AbdmExportTests.AdmitAsync(server, patient.Id);
+        var discharge = $"/api/v1/inpatient/admissions/{admission.Id}/discharge";
+        var reference = admission.Id.ToString("D");
+
+        // Initiated: "Complete the discharge" waits in the nurses' queue. Revoked: it is cancelled, and a late copy of the
+        // initiation opens nothing while the patient stays.
+        var first = await nurse.PostAsync<DischargeResult>($"{discharge}/initiate", new InitiateDischargeRequest(server.Today, "Discharge advised on the ward round"));
+        var firstAt = first.DischargeInitiatedAt.ShouldNotBeNull();
+        var task = await DischargeTaskAsync(admin, reference);
+        task.Status.ShouldBe(WorkItemStatus.Open);
+        await nurse.PostAsync<DischargeResult>($"{discharge}/revoke", new RevokeDischargeRequest("Fever spiked on the evening round"));
+        await ReplayAsync(new DischargeInitiated(admission.Id, patient.Id, firstAt));
+        (await DischargeTaskAsync(admin, reference)).Status.ShouldBe(WorkItemStatus.Cancelled);
+
+        // Initiated again: the same task reopens, due afresh and not escalated, back in the nurses' queue. It stays one task per admission.
+        var again = await nurse.PostAsync<DischargeResult>($"{discharge}/initiate", new InitiateDischargeRequest(server.Today, "Fever settled"));
+        var againAt = again.DischargeInitiatedAt.ShouldNotBeNull();
+        var reopened = await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{task.Id}");
+        (reopened.Task.Status, reopened.Task.EscalationLevel, reopened.CancelReason).ShouldBe((WorkItemStatus.Open, 0, null));
+        reopened.Task.DueAt.ShouldNotBeNull().ShouldBeGreaterThan(againAt);
+        reopened.History.Where(h => h.Action == WorkItemAction.Reopened).ShouldHaveSingleItem().Detail.ShouldBe(DischargeInitiatedTaskHandler.InitiatedAgain);
+        (await AdmissionJourney(admin, reference)).Steps.Count(s => s.TypeCode == TaskTypes.IpDischarge).ShouldBe(1);
+        (await nurse.GetAsync<PagedResult<TaskListItem>>("/api/v1/tasks/queues")).Items.ShouldContain(t => t.Id == task.Id);
+
+        // Late copies of either initiation change nothing: not while the task is open, nor once the nurse has done it.
+        await ReplayAsync(new DischargeInitiated(admission.Id, patient.Id, firstAt));
+        await nurse.PostAsync($"/api/v1/tasks/{task.Id}/complete", new CompleteTaskRequest(null));
+        await ReplayAsync(new DischargeInitiated(admission.Id, patient.Id, againAt));
+        var done = await admin.GetAsync<TaskDetail>($"/api/v1/tasks/{task.Id}");
+        done.Task.Status.ShouldBe(WorkItemStatus.Done);
+        done.History.Count(h => h.Action == WorkItemAction.Reopened).ShouldBe(1);
+
+        // The bed goes back for the tests that follow.
+        await nurse.PostAsync<DischargeResult>($"{discharge}/revoke", new RevokeDischargeRequest("The test is over"));
+        await AbdmExportTests.CancelAdmissionAsync(server, admission);
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private async Task<PatientCreated> RegisterAsync(ApiClient frontOffice) =>
@@ -434,6 +480,12 @@ public sealed class TaskJourneyTests(HospitalServer server)
 
     private static async Task<JourneyStep> StepAsync(ApiClient admin, string reference, string typeCode) =>
         (await Journey(admin, reference)).Steps.Single(s => s.TypeCode == typeCode);
+
+    private static Task<SourceJourney> AdmissionJourney(ApiClient admin, string reference) =>
+        admin.GetAsync<SourceJourney>($"/api/v1/tasks/source/{TaskTypes.AdmissionSource}/{reference}");
+
+    private static async Task<JourneyStep> DischargeTaskAsync(ApiClient admin, string reference) =>
+        (await AdmissionJourney(admin, reference)).Steps.Single(s => s.TypeCode == TaskTypes.IpDischarge);
 
     private static string Letters(int count) => new(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))).ToArray());
 
