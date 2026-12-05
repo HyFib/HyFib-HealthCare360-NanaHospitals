@@ -17,3 +17,10 @@ medication-safety-3 (`63e227d5`) needs no patch. Reverse the commit but for its 
 ```
 git show 63e227d5 -- src ':!*DoseInterval.cs' | git apply -R --3way
 ```
+
+On the merged code (after main's PR #451), first put back the revision numbers that `8d062878` changed in its files'
+comments, or the revert stops on them:
+
+```
+git show 8d062878 -- $(git show --name-only --format= 63e227d5 -- src ':!*.test.ts' ':!*.test.tsx') | git apply -R --index
+```
