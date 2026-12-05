@@ -4,11 +4,25 @@
 |---|---|
 | Product | HyFib HealthCare360 (HC360) — Hospital Information & Management System |
 | Customer | Nana Hospitals |
-| Document revision | **2.2 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
+| Document revision | **2.3 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
 | Status | Baseline for implementation |
 | Owner | HyFib Product Engineering |
 
 ---
+
+## Revision 2.3 (5 December 2026) — receipts for online payments, and batches in expiry order
+
+HyFib decided on 5 December 2026 two questions that the end-to-end functional test of 4 December left open
+(docs/reviews/FUNCTIONAL-E2E-2026-12-04.md):
+
+* **A receipt for every online payment (PP-02).** The patient can open and print from the portal the receipt for money
+  paid online before any bill exists (an appointment's prepayment), on the appointment's page and under Bills. Until
+  then the portal showed receipts only inside a bill, so this one was never shown.
+* **The server keeps batches in expiry order (PH-01, PH-02, PH-03).** On OP dispensing, counter sales and in-patient
+  issues, a batch the screen names is refused while a usable batch of the same medicine in the same store expires
+  earlier and has stock the issue leaves behind, judged by the same shelf-life rule. The pharmacist may still give the
+  later batch, for example the box in their hand, with a written reason that the server audits. Until then the server
+  took any usable batch a screen named, so the expiry order rested on the browser alone.
 
 ## Revision 2.2 (25 November 2026) — no disk encryption
 
@@ -280,9 +294,9 @@ Priority uses MoSCoW. "Must" items make up the release-1 scope.
 #### 4.3.2 Pharmacy Management (OP & IP)
 | ID | Requirement | Priority |
 |---|---|---|
-| PH-01 | The OP pharmacy queue receives e-prescriptions; the pharmacist dispenses with batch/expiry selection (FEFO), substitution (with doctor consent) and counselling notes. | Must |
-| PH-02 | OP counter sales (with or without prescription as the schedule allows), GST invoice, returns. | Must |
-| PH-03 | IP pharmacy: ward indents, patient-wise issue to the IP account, returns from wards, and a medication administration record (MAR) feed. | Must |
+| PH-01 | The OP pharmacy queue receives e-prescriptions; the pharmacist dispenses with batch/expiry selection (FEFO, which the server checks for every batch the screen names; a later batch needs the pharmacist's reason, audited), substitution (with doctor consent) and counselling notes. | Must |
+| PH-02 | OP counter sales (with or without prescription as the schedule allows), GST invoice, returns; batches in expiry order as in PH-01. | Must |
+| PH-03 | IP pharmacy: ward indents, patient-wise issue to the IP account (batches in expiry order as in PH-01), returns from wards, and a medication administration record (MAR) feed. | Must |
 | PH-04 | Stock per pharmacy store, reorder levels, near-expiry and expired stock reports, stock transfer. | Must |
 | PH-05 | Prescription refills for chronic patients, with reminders. | Should |
 | PH-06 | Schedule H/H1/X registers, narcotics balance tracking. | Must |
@@ -291,7 +305,7 @@ Priority uses MoSCoW. "Must" items make up the release-1 scope.
 | ID | Requirement | Priority |
 |---|---|---|
 | PP-01 | Patient login by mobile OTP, also from a link staff send to the registered number by SMS or WhatsApp (the link only sends the code to that number); link family members. | Must |
-| PP-02 | View appointments, prescriptions, lab/radiology reports, discharge summaries and bills; download PDFs. | Must |
+| PP-02 | View appointments, prescriptions, lab/radiology reports, discharge summaries, bills and receipts, including the receipt for money paid online before any bill; download PDFs. | Must |
 | PP-03 | Book, reschedule or cancel appointments online and pay online (payment gateway). | Must |
 | PP-04 | Join telehealth consultations. | Must |
 | PP-05 | Submit feedback, and request records or refills. | Must |
