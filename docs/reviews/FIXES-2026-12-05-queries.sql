@@ -260,14 +260,18 @@ order by worked.true_daily_mg > worked.max_daily_dose_mg desc nulls last, worked
 
 -- medication-safety-4: medicines that reached an in-patient with no doctor's order, and no allergy check ---- exact
 --
--- A dose the ward charted as given with no order, and a ward indent or an issue of a medicine no doctor had ordered
--- for the stay, had no allergy or interaction check. Lists each of them for a patient with a drug allergy on record
--- (active, of type Drug or Other), with what the fixed check finds, matched as the server matches: the allergen
--- itself, its class (a penicillin allergy and amoxicillin), or a known cross-sensitivity (penicillins and
--- cephalosporins). 'allergen' and 'class' are what the fixed server now refuses, and come first: those patients were
--- given a medicine they are recorded as allergic to, and the ward looks for a reaction (and reports one as an adverse
--- drug reaction). allergy_recorded tells whether the allergy was on record at the time, or recorded later (a reaction
--- may be why). Interactions are not matched here: every row of the list went without that check as well.
+-- A dose the ward charted as given with no order, and an issue (on a ward indent, or direct) of a medicine no doctor
+-- had ordered for the stay, had no allergy or interaction check. The fixed server checks both when they are recorded
+-- (MarService, InpatientPharmacyService). An issue is listed when its line carries no prescription line and no doctor's
+-- order of the stay (a ward order, or a prescription's line on the chart) names its medicine by item or by generic
+-- name; a repeat of a medicine issued before is listed too: the fixed server checks the first, and none was checked
+-- then. Lists each of them for a patient with a drug allergy on record (active, of type Drug or Other), with what the
+-- fixed check finds, matched as the server matches: the allergen itself, its class (a penicillin allergy and
+-- amoxicillin), or a known cross-sensitivity (penicillins and cephalosporins). 'allergen' and 'class' are what the
+-- fixed server now refuses, and come first: those patients were given a medicine they are recorded as allergic to, and
+-- the ward looks for a reaction (and reports one as an adverse drug reaction). allergy_recorded tells whether the
+-- allergy was on record at the time, or recorded later (a reaction may be why). Interactions are not matched here:
+-- every row of the list went without that check as well.
 
 with given as (
     -- a dose charted as given with no order (MarService: the extra-dose dialog's free text)
@@ -280,23 +284,6 @@ with given as (
            m.recorded_by_name                                            as by_whom
     from inpatient.medication_administrations m
     where m.medication_order_id is null and m.status = 'Given' and not m.is_deleted
-    union all
-    -- a ward indent line no doctor's order covered when it was raised (IWardMedicines.OrderedItemsAsync)
-    select 'ward indent ' || w.number,
-           w.patient_id,
-           w.raised_at,
-           it.name,
-           it.generic_name,
-           l.requested_quantity::text || ' requested',
-           u.display_name
-    from pharmacy.ward_indent_lines l
-    join pharmacy.ward_indents w on w.id = l.ward_indent_id and not w.is_deleted
-    join supplychain.items it on it.id = l.item_id and it.type = 'Drug'
-    left join identity.users u on u.id = w.raised_by_user_id
-    where not exists (select 1 from inpatient.medication_orders o
-                      where o.admission_id = w.admission_id and o.drug_item_id = l.item_id and o.source <> 'Pharmacy'
-                        and not o.is_deleted and o.created_at <= w.raised_at
-                        and (o.stopped_at is null or o.stopped_at > w.raised_at) and (o.end_at is null or o.end_at > w.raised_at))
     union all
     -- an issue line supplying no prescription line, of a medicine no doctor's order covered when it was issued
     select 'issue ' || ii.number,
@@ -312,7 +299,9 @@ with given as (
     left join identity.users u on u.id = ii.issued_by_user_id
     where il.queue_line_id is null and il.prescription_line_id is null
       and not exists (select 1 from inpatient.medication_orders o
-                      where o.admission_id = ii.admission_id and o.drug_item_id = il.item_id and o.source <> 'Pharmacy'
+                      where o.admission_id = ii.admission_id and o.source <> 'Pharmacy'
+                        and (o.drug_item_id = il.item_id
+                             or (nullif(btrim(o.generic_name), '') is not null and upper(btrim(o.generic_name)) = upper(btrim(it.generic_name))))
                         and not o.is_deleted and o.created_at <= ii.issued_at
                         and (o.stopped_at is null or o.stopped_at > ii.issued_at) and (o.end_at is null or o.end_at > ii.issued_at))),
 classes(key, name, aliases, members) as (values
@@ -489,8 +478,8 @@ order by fb.run_from;
 -- With the clock at 07:50, a nurse could press Given on the 8 pm dose and chart it as given at 07:50, which leaves the
 -- evening dose looking given, or doubles the morning one. Lists the doses of the round charted as given more than the
 -- ward's grace period before their slot (inpatient.marGraceMinutes, 30 minutes unless the facility set 5 to 240), or
--- before their order was written: the fixed server refuses both (MarRules.SlotTimeError). The ward checks what the
--- patient was really given that day.
+-- before their order was written: the fixed server refuses both (MedicationAdministration.Record, MarRules.TooEarly).
+-- The ward checks what the patient was really given that day.
 
 with grace as (
     select f.id                                                          as facility_id,
@@ -536,53 +525,66 @@ order by m.scheduled_at;
 -- lacks. A merge into a record later merged itself is followed to the record in use.
 
 -- (a) For every column of the database that names a patient: the rows on records merged away. kept_by_design names the
--- reason a merge leaves the column where it is (PatientMergeCoverageTests, KeptOnTheDuplicate); every other count is
--- left behind by the defect. No screen moves rows for a merge already made: the module that owns each table moves its
--- rows as its fixed merge handler would, with medical records. The audit trail is not counted: it is append-only and
--- names the record as it was.
+-- reason a merge leaves the column where it is (the Keeps rules of each module's IPatientMergeMap, which
+-- PatientMergeCoverageTests checks). Four tables a merge moves keep a duplicate's row where the record it was merged
+-- into has its own, as a patient holds one: a dialysis profile in each unit, a nominee, a verified guardian consent and
+-- a death certificate. Those rows are counted on a line of their own, with the rule. Every other count is left behind
+-- by the defect. No screen moves rows for a merge already made: the module that owns each table moves its rows as its
+-- fixed merge handler would, with medical records. The audit trail is not counted: it is append-only and names the
+-- record as it was.
 
 with kept(table_schema, table_name, column_name, reason) as (values
-    ('diagnostics', 'lab_orders', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'lab_samples', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'lab_results', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'lab_unmatched_results', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'lab_reports', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'imaging_studies', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'radiology_reports', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'form_f', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'cardiology_studies', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'cardiology_reports', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('diagnostics', 'critical_call_logs', 'patient_id', 'Kept under the UHID it was issued with (the tube''s label, the printed report)'),
-    ('interop', 'abdm_abha_verifications', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_consents', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_consent_artefacts', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_consent_requests', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_discoveries', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_health_information_requests', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_link_requests', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_care_contexts', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_profile_shares', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_transfers', 'patient_id', 'An exchange with ABDM, kept as made for the record it named to ABDM'),
-    ('interop', 'abdm_received_records', 'patient_id', 'Kept with the consent request it answered, made for the duplicate, and erased with that consent. Open: the record kept does not list it (AbdmHealthInformationService.ListAsync reads by the record''s own id); see the fixes report'),
-    ('interop', 'smart_authorization_codes', 'patient_id', 'An app''s authorization for the record chosen, refused once that record is merged'),
-    ('interop', 'smart_access_tokens', 'patient_id', 'An app''s authorization for the record chosen, refused once that record is merged'),
-    ('patients', 'break_glass_grants', 'patient_id', 'A time-boxed emergency opening of the record named; opening the record kept takes its own'),
-    ('identity', 'witness_confirmations', 'patient_id', 'Used once, within minutes, for the record it named, then kept as who witnessed what'),
-    ('audit', 'audit_events', 'patient_id', 'The audit trail is append-only (the database refuses an update): an entry names the record as it was then'),
-    ('platform', 'notification_logs', 'patient_id', 'A message as it was sent, to whom it was sent for'),
-    ('ai', 'usage_records', 'patient_id', 'A use of the AI assistant, append-only, as it was used'),
-    ('privacy', 'erasure_replays', 'patient_id', 'An erasure applied again after a restore from a backup: ids only, as applied'),
-    ('platform', 'whatsapp_opt_ins', 'patient_id', 'A mobile number''s agreement, only ever added to: it is the number''s, naming the record it was given at'),
-    ('patients', 'portal_family_codes', 'patient_id', 'A 10-minute code for the duplicate that the portal refuses once it is merged, so it expires unused (MovePortalFamilyLinksAsync)'),
-    ('patients', 'portal_links', 'patient_id', 'A link to the portal for the record named, which opens only a record in use, not a merged one (PortalLink)'),
-    ('identity', 'users', 'patient_id', 'A portal account''s record: at its next sign-in an account leaves a record it is no longer shown, as a merged one is not, for the one its number finds now (PortalAccountPatient)'),
-    ('patients', 'visitor_passes', 'patient_id', 'A pass as printed, with that UHID; judged by the record kept (patients.md, Privacy: documents and visitor passes)'),
-    ('platform', 'stored_files', 'patient_id', 'Served by the rule of the record kept (EnsureCanOpenDocumentsOfRecordKeptAsync); the document naming it moves'),
-    ('privacy', 'data_requests', 'patient_id', 'A privacy request as logged, with that UHID; judged by the record kept (privacy.md, Restricted principals)'),
-    ('privacy', 'breach_affected_patients', 'patient_id', 'A breach register entry as notified; judged by the record kept (privacy.md, Restricted principals)'),
-    ('platform', 'approval_requests', 'patient_id', 'Names the record a change was asked against, with its version; the module that owns the record moves the record itself'),
-    ('patients', 'downtime_numbers', 'patient_id', 'The paper kit''s register, as entered: each number names the visit, bill, receipt or sale entered under it, which moves'),
-    ('patients', 'downtime_uhids', 'patient_id', 'The paper kit''s register of pre-printed UHIDs: each names the record registered under it, which keeps that UHID')),
+    ('ai', 'usage_records', 'patient_id', 'A log of what an AI call cost and for whom, kept as it was made.'),
+    ('audit', 'audit_events', 'patient_id', 'The audit trail: append-only and hash-chained. The merge''s own entry names both records.'),
+    ('diagnostics', 'cardiology_reports', 'patient_id', 'Kept as issued: a tube, an image or a report carries the UHID it was issued under, which the analyser''s identity check, the PACS link and the statutory registers rely on; the record kept shows it through MergedRecords.'),
+    ('diagnostics', 'cardiology_studies', 'patient_id', 'Kept as issued: a tube, an image or a report carries the UHID it was issued under, which the analyser''s identity check, the PACS link and the statutory registers rely on; the record kept shows it through MergedRecords.'),
+    ('diagnostics', 'critical_call_logs', 'patient_id', 'The record of a critical value telephoned, kept with the result it was for, which is kept as issued.'),
+    ('diagnostics', 'form_f', 'patient_id', 'A PCPNDT Form F: a statutory register entry, kept as filed with the scan it was for.'),
+    ('diagnostics', 'imaging_studies', 'patient_id', 'Kept as issued: a tube, an image or a report carries the UHID it was issued under, which the analyser''s identity check, the PACS link and the statutory registers rely on; the record kept shows it through MergedRecords.'),
+    ('diagnostics', 'lab_orders', 'patient_id', 'Kept as issued: a tube, an image or a report carries the UHID it was issued under, which the analyser''s identity check, the PACS link and the statutory registers rely on; the record kept shows it through MergedRecords.'),
+    ('diagnostics', 'lab_reports', 'patient_id', 'Kept as issued: a tube, an image or a report carries the UHID it was issued under, which the analyser''s identity check, the PACS link and the statutory registers rely on; the record kept shows it through MergedRecords.'),
+    ('diagnostics', 'lab_results', 'patient_id', 'Kept as issued: a tube, an image or a report carries the UHID it was issued under, which the analyser''s identity check, the PACS link and the statutory registers rely on; the record kept shows it through MergedRecords.'),
+    ('diagnostics', 'lab_samples', 'patient_id', 'Kept as issued: a tube, an image or a report carries the UHID it was issued under, which the analyser''s identity check, the PACS link and the statutory registers rely on; the record kept shows it through MergedRecords.'),
+    ('diagnostics', 'lab_unmatched_results', 'patient_id', 'An analyser''s result that matched no tube: the patient it was thought to be is the lab''s clue, kept as recorded.'),
+    ('diagnostics', 'radiology_reports', 'patient_id', 'Kept as issued: a tube, an image or a report carries the UHID it was issued under, which the analyser''s identity check, the PACS link and the statutory registers rely on; the record kept shows it through MergedRecords.'),
+    ('identity', 'users', 'patient_id', 'A portal account''s patient is followed forward at sign-in (PortalAccountPatient.FollowAsync).'),
+    ('identity', 'witness_confirmations', 'patient_id', 'Who witnessed what, for the record it was used for within minutes of being given.'),
+    ('interop', 'abdm_abha_verifications', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'abdm_care_contexts', 'patient_id', 'A care context linked to the patient''s ABHA under its reference number, which their PHR app holds; the export follows the merge link forward.'),
+    ('interop', 'abdm_consent_artefacts', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'abdm_consent_requests', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'abdm_consents', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'abdm_discoveries', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'abdm_health_information_requests', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'abdm_link_requests', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'abdm_profile_shares', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'abdm_received_records', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService). Open: the record kept does not list it (AbdmHealthInformationService.ListAsync reads by the record''s own id); see the fixes report.'),
+    ('interop', 'abdm_transfers', 'patient_id', 'An exchange with the ABDM gateway, kept as it was made for that UHID; the export follows the merge link forward to the record kept (AbdmBundleService).'),
+    ('interop', 'smart_access_tokens', 'patient_id', 'A minutes-long SMART token, refused once its patient is merged (SmartAuthorization).'),
+    ('interop', 'smart_authorization_codes', 'patient_id', 'A single-use, ten-minute SMART code, refused once its patient is merged (SmartAuthorization).'),
+    ('patients', 'break_glass_grants', 'patient_id', 'An audited emergency opening of that record by one user: a record of access to it, not of the patient''s care.'),
+    ('patients', 'downtime_numbers', 'patient_id', 'A number of a paper downtime block: the register of what was issued, and for which record it was entered.'),
+    ('patients', 'downtime_uhids', 'patient_id', 'The UHID issued on paper for that record: the duplicate''s own number.'),
+    ('patients', 'portal_family_codes', 'patient_id', 'A minutes-long code for a family member, left to expire.'),
+    ('patients', 'portal_links', 'patient_id', 'A seven-day link to the portal sent to the record''s number, no longer honoured once the record is merged.'),
+    ('platform', 'approval_requests', 'patient_id', 'A decision asked for about that record (the merge itself among them), kept as it was asked.'),
+    ('platform', 'notification_logs', 'patient_id', 'A log of messages as they were sent to that UHID''s contacts, with their delivery receipts.'),
+    ('platform', 'whatsapp_opt_ins', 'patient_id', 'Consent to WhatsApp reminders goes by phone number; the patient is noted for context only.'),
+    ('privacy', 'breach_affected_patients', 'patient_id', 'Who a breach affected, as notified at the time: a record of the breach, not of the patient''s care.'),
+    ('privacy', 'erasure_replays', 'patient_id', 'An erasure to replay after a restore, for exactly the record it erased.')),
+kept_when(table_schema, table_name, column_name, condition, reason) as (values
+    ('specialtycare', 'dialysis_profiles', 'patient_id',
+     'exists (select 1 from specialtycare.dialysis_profiles t where t.patient_id = p.merged_into_patient_id and t.facility_id = x.facility_id)',
+     'Kept, deactivated, where the record kept has a profile in the same unit: one profile per patient in a unit (PatientMergeHandler, SpecialtyCare)'),
+    ('privacy', 'nominees', 'patient_id',
+     'not x.is_deleted and exists (select 1 from privacy.nominees t where t.patient_id = p.merged_into_patient_id and not t.is_deleted)',
+     'Kept where the record kept has its own nominee: one per patient (PrivacyPatientsMergedHandler)'),
+    ('privacy', 'guardian_consents', 'patient_id',
+     'not x.is_deleted and x.status = ''Verified'' and exists (select 1 from privacy.guardian_consents t where t.patient_id = p.merged_into_patient_id and t.status = ''Verified'' and not t.is_deleted)',
+     'Kept where the record kept has its own verified guardian consent: one per patient (PrivacyPatientsMergedHandler)'),
+    ('clinical', 'death_records', 'patient_id',
+     'x.status <> ''EnteredInError'' and exists (select 1 from clinical.death_records t where t.patient_id = p.merged_into_patient_id and t.status <> ''EnteredInError'')',
+     'Kept where the record kept has its own death certificate: medical records enter one of them in error (PatientsMergedHandler, Clinical)')),
 patient_column as (
     select c.table_schema, c.table_name, c.column_name,
            exists (select 1 from information_schema.columns d
@@ -600,23 +602,35 @@ patient_column as (
                       where n.nspname = c.table_schema and r.relname = c.table_name and r.relispartition)),
 counted as (
     select pc.*,
+           kw.reason                                                     as rule,
            (xpath('/row/n/text()', query_to_xml(format(
-               'select count(*) as n from %I.%I x join patients.patients p on p.id = x.%I where p.merged_into_patient_id is not null%s',
-               pc.table_schema, pc.table_name, pc.column_name, case when pc.soft_deletes then ' and not x.is_deleted' else '' end),
+               'select count(*) as n from %I.%I x join patients.patients p on p.id = x.%I where p.merged_into_patient_id is not null%s%s',
+               pc.table_schema, pc.table_name, pc.column_name, case when pc.soft_deletes then ' and not x.is_deleted' else '' end,
+               case when kw.condition is not null then ' and not (' || kw.condition || ')' else '' end),
                false, true, '')))[1]::text::bigint                       as live_rows,
            case when pc.soft_deletes then (xpath('/row/n/text()', query_to_xml(format(
                'select count(*) as n from %I.%I x join patients.patients p on p.id = x.%I where p.merged_into_patient_id is not null and x.is_deleted',
-               pc.table_schema, pc.table_name, pc.column_name), false, true, '')))[1]::text::bigint end as deleted_rows
-    from patient_column pc)
-select c.table_schema || '.' || c.table_name                             as "table",
-       c.column_name,
-       c.live_rows,
-       c.deleted_rows,
-       k.reason                                                          as kept_by_design
-from counted c
-left join kept k using (table_schema, table_name, column_name)
-where c.live_rows > 0 or c.deleted_rows > 0
-order by k.reason is not null, c.live_rows desc, c.table_schema, c.table_name;
+               pc.table_schema, pc.table_name, pc.column_name), false, true, '')))[1]::text::bigint end as deleted_rows,
+           case when kw.condition is not null then (xpath('/row/n/text()', query_to_xml(format(
+               'select count(*) as n from %I.%I x join patients.patients p on p.id = x.%I where p.merged_into_patient_id is not null%s and (%s)',
+               pc.table_schema, pc.table_name, pc.column_name, case when pc.soft_deletes then ' and not x.is_deleted' else '' end, kw.condition),
+               false, true, '')))[1]::text::bigint end                   as rule_rows
+    from patient_column pc
+    left join kept_when kw using (table_schema, table_name, column_name))
+select "table", column_name, live_rows, deleted_rows, kept_by_design
+from (select c.table_schema || '.' || c.table_name                       as "table",
+             c.column_name,
+             c.live_rows,
+             c.deleted_rows,
+             k.reason                                                    as kept_by_design
+      from counted c
+      left join kept k using (table_schema, table_name, column_name)
+      where c.live_rows > 0 or c.deleted_rows > 0
+      union all
+      select c.table_schema || '.' || c.table_name, c.column_name, c.rule_rows, null, c.rule
+      from counted c
+      where c.rule_rows > 0) r
+order by kept_by_design is not null, live_rows desc, "table";
 
 -- (b) The medico-legal and notifiable records left on a duplicate, each with the record kept: emergency cases, MLC
 -- register entries, wound certificates and IDSP notifiable cases.
