@@ -88,6 +88,17 @@ import {
   reasonToSend,
   type KeyedAlerts,
 } from '@/modules/pharmacy/dispensingSafety';
+import { LaterBatchReview } from '@/modules/pharmacy/LaterBatchReview';
+import {
+  EXPIRY_ORDER,
+  expiryOrderFromProblem,
+  expiryOrderKey,
+  laterBatchReasonFor,
+  laterBatchReasonProblem,
+  refusalsInPlay,
+  rememberRefusals,
+  type ExpiryOrderRefusals,
+} from '@/modules/pharmacy/expiryOrder';
 import { priceSaleLine, saleTotals } from '@/modules/pharmacy/pricing';
 import { useFacilityGstin } from '@/modules/purchase/hooks';
 import { printReceipt } from '@/modules/pharmacy/print';
@@ -183,6 +194,9 @@ function CounterSalePage() {
   // pharmacist's reason for selling anyway. Another customer or another medicine is checked afresh.
   const [safety, setSafety] = useState<KeyedAlerts | null>(null);
   const [safetyReason, setSafetyReason] = useState('');
+  // Batches the server refused because one of the medicine that expires earlier has stock, and the reasons given for them.
+  const [laterBatches, setLaterBatches] = useState<ExpiryOrderRefusals>({});
+  const [laterReasons, setLaterReasons] = useState<Record<string, string>>({});
 
   const draft = useDraft<CounterDraft>('pharmacy-counter-sale', { cart }, { enabled: cart.length > 0 });
   const [savedDraft, setSavedDraft] = useState(() => draft.restore());
@@ -209,6 +223,12 @@ function CounterSalePage() {
   });
 
   const totals = saleTotals(lines.flatMap((l) => l.priced));
+  const laterRefusals = refusalsInPlay(
+    laterBatches,
+    lines.flatMap((l) =>
+      l.plan.allocation.allocations.map((a) => ({ itemId: l.line.item.itemId, batchId: a.batchId })),
+    ),
+  );
   const rxItems = cart.filter((l) => l.item.requiresPrescription).map((l) => l.item.name);
   const registerItems = controlledItems(
     cart.map((l) => ({ name: l.item.name, schedule: l.item.schedule, isControlled: l.item.isControlled })),
@@ -278,6 +298,12 @@ function CounterSalePage() {
   const safetyProblem = safetyBlocked ? overrideReasonProblem(safetyReason, SELLING_ANYWAY) : null;
   if (safetyProblem) {
     blockers.push(safetyProblem);
+  }
+  for (const refusal of laterRefusals) {
+    const problem = laterBatchReasonProblem(refusal, laterReasons[expiryOrderKey(refusal.itemId, refusal.batchId)]);
+    if (problem) {
+      blockers.push(problem);
+    }
   }
   const pending = lines.some((l) => l.plan.pending) || (checkable && safetyCheck.isLoading);
   const ready =
@@ -349,6 +375,8 @@ function CounterSalePage() {
     setPaperSale(NOT_A_PAPER_SALE);
     setSafety(null);
     setSafetyReason('');
+    setLaterBatches({});
+    setLaterReasons({});
     setSessionKey((k) => k + 1);
     setDone(null);
     draft.clear();
@@ -375,6 +403,7 @@ function CounterSalePage() {
             itemId: l.line.item.itemId,
             quantity: a.quantity,
             batchId: a.batchId,
+            laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, l.line.item.itemId, a.batchId),
           })),
         ),
         discountPercent,
@@ -409,6 +438,11 @@ function CounterSalePage() {
       const alerts = isApiError(error) ? dispensingAlertsFromProblem(error.code, error.data) : null;
       if (alerts) {
         setSafety({ key: checkedKey, alerts });
+      }
+      // A batch named while one that expires earlier has stock: the way out is asked for under the bill.
+      const outOfOrder = isApiError(error) ? expiryOrderFromProblem(error.code, error.data) : null;
+      if (outOfOrder) {
+        setLaterBatches((known) => rememberRefusals(known, outOfOrder));
       }
       if (
         isApiError(error) &&
@@ -813,24 +847,40 @@ function CounterSalePage() {
                 what={SELLING_ANYWAY}
                 disabled={!canSell || sell.isPending}
               />
+              <LaterBatchReview
+                refusals={laterRefusals}
+                reasons={laterReasons}
+                onReasonChange={(key, reason) => setLaterReasons((known) => ({ ...known, [key]: reason }))}
+                onPickInOrder={(refusal) =>
+                  setCart(
+                    cart.map((l) =>
+                      l.item.itemId === refusal.itemId && l.batchId === refusal.batchId ? { ...l, batchId: null } : l,
+                    ),
+                  )
+                }
+                disabled={!canSell || sell.isPending}
+              />
               {checkable && safetyCheck.isError && (
                 <Caption1>
                   The allergy and interaction check could not be run now. It runs again when you sell.
                 </Caption1>
               )}
-              {sell.error && !(isApiError(sell.error) && sell.error.code === DISPENSING_SAFETY_BLOCK) && (
-                <MessageBar intent="error" layout="multiline">
-                  <MessageBarBody>
-                    <MessageBarTitle>{isApiError(sell.error) ? sell.error.title : 'Not saved'}</MessageBarTitle>
-                    {isApiError(sell.error) && sell.error.code === 'payment.mismatch'
-                      ? `${sell.error.userMessage} The bill has been refreshed: check it and the payment, then try again.`
-                      : isApiError(sell.error)
-                        ? sell.error.userMessage
-                        : 'Nothing was saved. Try again.'}
-                    {errorItems.length > 0 && <div>Items: {errorItems.join(', ')}</div>}
-                  </MessageBarBody>
-                </MessageBar>
-              )}
+              {sell.error &&
+                !(
+                  isApiError(sell.error) && [DISPENSING_SAFETY_BLOCK, EXPIRY_ORDER].includes(sell.error.code ?? '')
+                ) && (
+                  <MessageBar intent="error" layout="multiline">
+                    <MessageBarBody>
+                      <MessageBarTitle>{isApiError(sell.error) ? sell.error.title : 'Not saved'}</MessageBarTitle>
+                      {isApiError(sell.error) && sell.error.code === 'payment.mismatch'
+                        ? `${sell.error.userMessage} The bill has been refreshed: check it and the payment, then try again.`
+                        : isApiError(sell.error)
+                          ? sell.error.userMessage
+                          : 'Nothing was saved. Try again.'}
+                      {errorItems.length > 0 && <div>Items: {errorItems.join(', ')}</div>}
+                    </MessageBarBody>
+                  </MessageBar>
+                )}
               {cart.length > 0 && blockers.length > 0 && (
                 <div>
                   {blockers.slice(0, 4).map((b) => (

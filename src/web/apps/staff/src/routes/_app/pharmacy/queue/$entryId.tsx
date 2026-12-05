@@ -143,6 +143,18 @@ import {
   type FormMismatch,
   type KeyedAlerts,
 } from '@/modules/pharmacy/dispensingSafety';
+import { LaterBatchReview } from '@/modules/pharmacy/LaterBatchReview';
+import {
+  EXPIRY_ORDER,
+  expiryOrderFromProblem,
+  expiryOrderKey,
+  laterBatchReasonFor,
+  laterBatchReasonProblem,
+  refusalsInPlay,
+  rememberRefusals,
+  type ExpiryOrderRefusal,
+  type ExpiryOrderRefusals,
+} from '@/modules/pharmacy/expiryOrder';
 import { SafetyOverrides } from '@/modules/pharmacy/SafetyOverrides';
 import { unacknowledgedOverrides } from '@/modules/pharmacy/overrideAcknowledgement';
 import { ipIssueAmount, priceSaleLine, saleTotals, type SaleLinePrice } from '@/modules/pharmacy/pricing';
@@ -353,6 +365,9 @@ function EntryScreen({
   const [safetyReason, setSafetyReason] = useState('');
   // Products the server refused for their dosage form or release, by line (and the product, which another choice clears).
   const [formMismatches, setFormMismatches] = useState<Record<string, FormMismatch & { itemId: string }>>({});
+  // Batches the server refused because one of the medicine that expires earlier has stock, and the reasons given for them.
+  const [laterBatches, setLaterBatches] = useState<ExpiryOrderRefusals>({});
+  const [laterReasons, setLaterReasons] = useState<Record<string, string>>({});
 
   const open = entry.status === 'Pending' || entry.status === 'PartiallyDispensed';
   const openLines = entry.lines.filter((l) => l.status === 'Pending' || l.status === 'PartiallyDispensed');
@@ -469,6 +484,16 @@ function EntryScreen({
   const pending = active.some((p) => p.plan?.pending);
   const overridesWaiting = unacknowledgedOverrides(active.map((p) => p.line)).length > 0;
   const problems = active.flatMap((p) => p.problems.map((problem) => `${p.item?.name ?? p.line.drugName}: ${problem}`));
+  // A batch refused for expiry order stands while a line names it: pick in expiry order, or give the reason for it.
+  const laterRefusals = refusalsInPlay(
+    laterBatches,
+    active.flatMap((p) =>
+      p.item ? (p.plan?.allocation.allocations ?? []).map((a) => ({ itemId: p.item!.itemId, batchId: a.batchId })) : [],
+    ),
+  );
+  const laterProblems = laterRefusals.flatMap(
+    (r) => laterBatchReasonProblem(r, laterReasons[expiryOrderKey(r.itemId, r.batchId)]) ?? [],
+  );
   const shortDated: { itemName: string; batch: ShortDatedBatch }[] = active.flatMap((p) =>
     (p.plan?.shortDated ?? []).map((batch) => ({ itemName: p.item?.name ?? p.line.drugName, batch })),
   );
@@ -511,6 +536,7 @@ function EntryScreen({
     !pending &&
     !overridesWaiting &&
     problems.length === 0 &&
+    laterProblems.length === 0 &&
     (controlled.length === 0 || confirmControlled) &&
     !(safetyLines.length > 0 && safetyCheck.isLoading) &&
     safetyProblem === null &&
@@ -519,6 +545,18 @@ function EntryScreen({
 
   const setChoice = (lineId: string, patch: Partial<LineChoice>) =>
     setChoices((prev) => ({ ...prev, [lineId]: { ...prev[lineId], ...patch } }));
+
+  // The lines naming a batch refused for expiry order take their batches in that order (first expiry first out) instead.
+  const pickInExpiryOrder = (refusal: ExpiryOrderRefusal) => {
+    for (const p of plans) {
+      if (
+        p.item?.itemId === refusal.itemId &&
+        (p.plan?.allocation.allocations ?? []).some((a) => a.batchId === refusal.batchId)
+      ) {
+        setChoice(p.line.id, { batchId: null });
+      }
+    }
+  };
 
   // A scanned strip or pharmacy tag (INT-BAR): is it on this prescription, and which batch is in hand?
   const checkScanned = (row: PharmacyStockRow) => {
@@ -596,6 +634,7 @@ function EntryScreen({
             substitutionReason: p.kind === 'substitution' ? (p.choice.reason ?? '').trim() : null,
             prescriberConsent: p.kind === 'substitution' && Boolean(p.choice.consent),
             ...(p.formMismatch ? { formOverrideReason: reasonToSend(true, p.choice.formReason ?? '') } : {}),
+            laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, p.item!.itemId, a.batchId),
           })),
         );
         const issued = await pharmacyApi.issueToWard({
@@ -620,6 +659,7 @@ function EntryScreen({
           substitutionReason: p.kind === 'substitution' ? (p.choice.reason ?? '').trim() : null,
           prescriberConsent: p.kind === 'substitution' && Boolean(p.choice.consent),
           ...(p.formMismatch ? { formOverrideReason: reasonToSend(true, p.choice.formReason ?? '') } : {}),
+          laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, p.item!.itemId, a.batchId),
         })),
       );
       const sale = await pharmacyApi.dispense(entry.id, {
@@ -664,6 +704,11 @@ function EntryScreen({
           ...known,
           [refusedLine.line.id]: { ...mismatch, itemId: refusedLine.item!.itemId },
         }));
+      }
+      // A batch named while one that expires earlier has stock: the way out is asked for under the lines.
+      const outOfOrder = isApiError(error) ? expiryOrderFromProblem(error.code, error.data) : null;
+      if (outOfOrder) {
+        setLaterBatches((known) => rememberRefusals(known, outOfOrder));
       }
       if (
         isApiError(error) &&
@@ -1195,6 +1240,13 @@ function EntryScreen({
                   what={dispensingAnywayWords}
                   disabled={!canDispense || submit.isPending}
                 />
+                <LaterBatchReview
+                  refusals={laterRefusals}
+                  reasons={laterReasons}
+                  onReasonChange={(key, reason) => setLaterReasons((known) => ({ ...known, [key]: reason }))}
+                  onPickInOrder={pickInExpiryOrder}
+                  disabled={!canDispense || submit.isPending}
+                />
                 {safetyLines.length > 0 && safetyCheck.isError && (
                   <Caption1>
                     The allergy and interaction check could not be run now. It runs again when you dispense.
@@ -1203,7 +1255,7 @@ function EntryScreen({
                 {submit.error &&
                   !(
                     isApiError(submit.error) &&
-                    [DISPENSING_SAFETY_BLOCK, FORM_MISMATCH].includes(submit.error.code ?? '')
+                    [DISPENSING_SAFETY_BLOCK, FORM_MISMATCH, EXPIRY_ORDER].includes(submit.error.code ?? '')
                   ) && (
                     <MessageBar intent="error" layout="multiline">
                       <MessageBarBody>

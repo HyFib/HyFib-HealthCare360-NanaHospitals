@@ -148,6 +148,11 @@ export interface DispenseLineRequest {
    * prescribed; sent only once the server refused it (`pharmacy.substitution_form_mismatch`). Audited at Critical.
    */
   formOverrideReason?: string | null;
+  /**
+   * The reason (at least 10 characters) for giving the batch named while one that expires earlier has stock; sent only once
+   * the server refused it (`stock.expiry_order`, modules/pharmacy/expiryOrder.ts). Audited.
+   */
+  laterBatchReason?: string | null;
 }
 
 export interface DispenseRequest {
@@ -236,7 +241,8 @@ export interface CounterSaleRequest {
   customerName: string | null;
   customerPhone: string | null;
   prescription: ExternalPrescription | null;
-  lines: { itemId: string; quantity: number; batchId: string | null }[];
+  /** `laterBatchReason`: as on a dispensing line, for a batch sold while one that expires earlier has stock. */
+  lines: { itemId: string; quantity: number; batchId: string | null; laterBatchReason?: string | null }[];
   discountPercent: number;
   payments: SalePayment[];
   confirmControlledDrugs: boolean;
@@ -518,6 +524,8 @@ export interface IpIssueLineInput {
   prescriberConsent: boolean;
   /** As on a dispensing line: the clinical reason for issuing another dosage form or release than the one prescribed. */
   formOverrideReason?: string | null;
+  /** As on a dispensing line: the reason for issuing the batch named while one that expires earlier has stock. */
+  laterBatchReason?: string | null;
 }
 
 export interface IpIssueRequest {
