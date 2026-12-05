@@ -573,7 +573,8 @@ public sealed class SyncedFolderOptions
     /// How often, at most, the sidecars in the folder (the number series' high-water mark) are replaced when they changed:
     /// every 15 minutes by default, and not more often, so OneDrive does not upload a new version every minute. The mark
     /// read from the folder after a disaster is therefore up to this old, and start-up moves the series past it by a margin
-    /// that covers it.
+    /// that covers it (<see cref="Numbering.NumberSeriesHighWater.MarginFor"/>). The erasure ledger's copy, which changes only
+    /// with an erasure, is replaced at once (<see cref="Jobs.ErasureLedgerFiles.ReplaceMirror"/>).
     /// </summary>
     public int SidecarRefreshMinutes { get; set; } = MinSidecarRefreshMinutes;
 
