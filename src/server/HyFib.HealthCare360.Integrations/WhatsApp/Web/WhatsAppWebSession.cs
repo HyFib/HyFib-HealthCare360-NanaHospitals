@@ -53,8 +53,11 @@ internal enum WhatsAppWebSendStatus
 
 internal sealed record WhatsAppWebSendOutcome(WhatsAppWebSendStatus Status, WhatsAppWebTick Tick = WhatsAppWebTick.None, string? Detail = null);
 
-/// <summary>An unread chat's STOP or START: the sender's number when it could be read, and the keyword.</summary>
-internal sealed record WhatsAppWebKeywordMessage(string? Phone, string Keyword);
+/// <summary>
+/// An unread chat's STOP or START: the sender's number when it could be read, the keyword, and WhatsApp Web's id of the
+/// message when the page showed one (it tells a second STOP from the first; it is hashed, never kept).
+/// </summary>
+internal sealed record WhatsAppWebKeywordMessage(string? Phone, string Keyword, string? MessageId = null);
 
 /// <summary>The session as the provider sees it (WAW-02, WAW-03).</summary>
 internal interface IWhatsAppWebSession
@@ -322,10 +325,13 @@ internal sealed class WhatsAppWebSession(
                 }
             }
 
-            var tick = await ConfirmAsync(page, s, before, message.Identity, settings.Timings.SendConfirm, cancellationToken);
-            return tick is { } shown
-                ? new WhatsAppWebSendOutcome(WhatsAppWebSendStatus.Sent, shown)
-                : new WhatsAppWebSendOutcome(WhatsAppWebSendStatus.Uncertain, Detail: "WhatsApp Web did not show the message as sent in time; the next try checks the chat first.");
+            if (await ConfirmAsync(page, s, before, message.Identity, settings.Timings.SendConfirm, cancellationToken) is not { } tick)
+            {
+                return new WhatsAppWebSendOutcome(WhatsAppWebSendStatus.Uncertain, Detail: "WhatsApp Web did not show the message as sent in time; the next try checks the chat first.");
+            }
+
+            await CloseChatAsync(page);
+            return new WhatsAppWebSendOutcome(WhatsAppWebSendStatus.Sent, tick);
         }
         catch (DevToolsException)
         {
@@ -366,7 +372,9 @@ internal sealed class WhatsAppWebSession(
                 case "compose":
                     // Bubbles render a moment after the box.
                     await Task.Delay(500, cancellationToken);
-                    return (await page.OutgoingAsync(settings.Selectors, 10, cancellationToken))?.Last;
+                    var bubbles = (await page.OutgoingAsync(settings.Selectors, 10, cancellationToken))?.Last;
+                    await CloseChatAsync(page);
+                    return bubbles;
                 default:
                     return null;
             }
@@ -407,7 +415,12 @@ internal sealed class WhatsAppWebSession(
             {
                 seen.Add(chat.Title);
                 var id = await page.OpenKeywordChatAsync(s, keywords, chat.Title, settings.Timings.ChatOpen, cancellationToken);
-                found.Add(new WhatsAppWebKeywordMessage(SenderOf(chat.Title, id, s.SenderPattern), chat.Keyword));
+                found.Add(new WhatsAppWebKeywordMessage(SenderOf(chat.Title, id, s.SenderPattern), chat.Keyword, id));
+            }
+
+            if (seen.Count > 0)
+            {
+                await CloseChatAsync(page);
             }
 
             return found;
@@ -445,7 +458,7 @@ internal sealed class WhatsAppWebSession(
             }
 
             await StopBrowserAsync();
-            if (!WhatsAppWebProfile.Delete(directories))
+            if (!await WhatsAppWebProfile.DeleteAsync(directories))
             {
                 logger.LogWarning("The WhatsApp Web profile could not be deleted after logging out; it is tried again at the next log out");
             }
@@ -501,7 +514,7 @@ internal sealed class WhatsAppWebSession(
     internal static string? SenderOf(string title, string? messageId, string pattern)
     {
         var digits = title.Count(char.IsAsciiDigit);
-        if (digits >= 8 && title.All(c => char.IsAsciiDigit(c) || c is '+' or ' ' or '-' or '(' or ')' or ' '))
+        if (digits >= 8 && title.All(c => char.IsAsciiDigit(c) || c is '+' or ' ' or '-' or '(' or ')' or '\u00A0'))
         {
             return Phone.Normalize(title.Trim());
         }
@@ -519,6 +532,23 @@ internal sealed class WhatsAppWebSession(
         catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Closes the open chat, so that a reply to it arrives unread, where the STOP scan looks, rather than in a chat on
+    /// screen that WhatsApp marks read at once. Best effort: it changes nothing that was sent.
+    /// </summary>
+    private static async Task CloseChatAsync(WhatsAppWebPage page)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            await page.PressEscapeAsync(limit.Token);
+        }
+        catch (Exception ex) when (ex is DevToolsException or OperationCanceledException)
+        {
+            // The next navigation leaves the chat anyway.
         }
     }
 

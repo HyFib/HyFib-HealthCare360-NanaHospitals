@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json.Nodes;
 
 namespace HyFib.HealthCare360.Integrations.WhatsApp.Web;
 
@@ -51,10 +50,27 @@ internal sealed class WhatsAppWebProvider(WhatsAppWebSender sender, IntegrationT
         return string.Equals(message.TemplateName, settings.TestTemplateName, StringComparison.OrdinalIgnoreCase) ? TestText : null;
     }
 
+    /// <summary>
+    /// The document's name as the browser attaches it, and as the patient sees it: the last part of any path (with either
+    /// separator), letters, digits, dots, dashes, underscores and spaces only, at most 120 characters with its extension kept.
+    /// </summary>
     internal static string SafeFileName(string name)
     {
-        var cleaned = new string(Path.GetFileName(name).Where(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or ' ').ToArray()).Trim().TrimStart('.');
-        return string.IsNullOrEmpty(cleaned) ? "document.pdf" : IntegrationTrace.Truncate(cleaned, 120)!;
+        var last = name.Replace('\\', '/');
+        last = last[(last.LastIndexOf('/') + 1)..];
+        var cleaned = new string([.. last.Where(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or ' ')]).Trim().TrimStart('.');
+        if (string.IsNullOrEmpty(cleaned))
+        {
+            return "document.pdf";
+        }
+
+        if (cleaned.Length <= 120)
+        {
+            return cleaned;
+        }
+
+        var extension = Path.GetExtension(cleaned) is { Length: <= 10 } kept ? kept : string.Empty;
+        return cleaned[..(120 - extension.Length)].TrimEnd() + extension;
     }
 
     private Task<SendResult> SendDocumentAsync(
@@ -78,12 +94,12 @@ internal sealed class WhatsAppWebProvider(WhatsAppWebSender sender, IntegrationT
     private async Task<SendResult> SendAsync(string operation, WhatsAppWebOutgoing message, string? reference, WhatsAppSettings settings, CancellationToken cancellationToken)
     {
         var started = trace.Start();
-        var summary = new JsonObject
-        {
-            ["to"] = Phone.Mask(message.Phone),
-            ["length"] = message.Text.Length,
-            ["document"] = message.Document is { } document ? $"{document.FileName} ({document.Content.Length.ToString(CultureInfo.InvariantCulture)} bytes)" : null,
-        }.ToJsonString();
+
+        // As the other providers' traces: the masked number and sizes. A document's name is safe here (SafeFileName).
+        var summary = message.Document is { } document
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{{\"to\":\"{Phone.Mask(message.Phone)}\",\"length\":{message.Text.Length},\"file\":\"{document.FileName}\",\"bytes\":{document.Content.Length}}}")
+            : string.Create(CultureInfo.InvariantCulture, $"{{\"to\":\"{Phone.Mask(message.Phone)}\",\"length\":{message.Text.Length}}}");
         var result = await sender.SendAsync(message, reference, settings.Web ?? new WhatsAppWebSettings(), cancellationToken);
         if (result.RetryAfter is null || result.Success)
         {

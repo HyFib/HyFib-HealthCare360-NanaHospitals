@@ -39,8 +39,15 @@ internal sealed class WhatsAppWebPage
         return page;
     }
 
-    public Task NavigateAsync(string url, CancellationToken cancellationToken) =>
-        SendAsync("Page.navigate", new JsonObject { ["url"] = url }, cancellationToken);
+    /// <summary>
+    /// Goes to an address. The document being left is marked first, and every script reads nothing from a marked one, so
+    /// nothing the old page still shows while the new one loads (an open chat, its compose box) is taken for the new one's.
+    /// </summary>
+    public async Task NavigateAsync(string url, CancellationToken cancellationToken)
+    {
+        await EvaluateAsync(Scripts.Leave, new JsonObject(), cancellationToken);
+        await SendAsync("Page.navigate", new JsonObject { ["url"] = url }, cancellationToken);
+    }
 
     /// <summary>What the page shows now, and its QR code as a PNG data URL when it shows one.</summary>
     public async Task<(WhatsAppWebScreen Screen, string? Qr, bool QrExpired)> ScreenAsync(WhatsAppWebSelectors s, CancellationToken cancellationToken)
@@ -135,14 +142,19 @@ internal sealed class WhatsAppWebPage
         await EvaluateAsync(Scripts.Click, new JsonObject { ["selector"] = selector }, cancellationToken) is { ValueKind: JsonValueKind.True };
 
     /// <summary>Presses Enter in whatever has the focus.</summary>
-    public async Task PressEnterAsync(CancellationToken cancellationToken)
+    public Task PressEnterAsync(CancellationToken cancellationToken) => PressAsync("Enter", 13, "\r", cancellationToken);
+
+    /// <summary>Presses Escape, which closes the open chat.</summary>
+    public Task PressEscapeAsync(CancellationToken cancellationToken) => PressAsync("Escape", 27, null, cancellationToken);
+
+    private async Task PressAsync(string name, int keyCode, string? text, CancellationToken cancellationToken)
     {
         foreach (var type in new[] { "keyDown", "keyUp" })
         {
-            var key = new JsonObject { ["type"] = type, ["key"] = "Enter", ["code"] = "Enter", ["windowsVirtualKeyCode"] = 13, ["nativeVirtualKeyCode"] = 13 };
-            if (type == "keyDown")
+            var key = new JsonObject { ["type"] = type, ["key"] = name, ["code"] = name, ["windowsVirtualKeyCode"] = keyCode, ["nativeVirtualKeyCode"] = keyCode };
+            if (type == "keyDown" && text is not null)
             {
-                key["text"] = "\r";
+                key["text"] = text;
             }
 
             await SendAsync("Input.dispatchKeyEvent", key, cancellationToken);
@@ -257,10 +269,16 @@ internal sealed class WhatsAppWebPage
             : null;
     }
 
-    /// <summary>Opens that chat (which marks it read on the phone too) and gives the id of its last incoming message.</summary>
+    /// <summary>
+    /// Opens that chat (which marks it read on the phone too) and gives the id of its last incoming message: null when the
+    /// chat did not open in time. The chat open before (another patient's) shows until this one replaces it, so the id
+    /// counts only once it differs from the one shown before the click.
+    /// </summary>
     public async Task<string?> OpenKeywordChatAsync(
         WhatsAppWebSelectors s, IReadOnlyList<string> keywords, string title, TimeSpan limit, CancellationToken cancellationToken)
     {
+        var lastId = new JsonObject { ["incoming"] = s.IncomingMessage, ["attribute"] = s.MessageIdAttribute };
+        var before = await EvaluateAsync(Scripts.LastIncomingId, lastId, cancellationToken) is { ValueKind: JsonValueKind.String } shown ? shown.GetString() : null;
         await EvaluateAsync(Scripts.KeywordChat, new JsonObject
         {
             ["unread"] = s.UnreadChat,
@@ -271,13 +289,22 @@ internal sealed class WhatsAppWebPage
             ["only"] = title,
             ["click"] = true,
         }, cancellationToken);
-        if (!await WaitForAsync(s.IncomingMessage, limit, cancellationToken))
+        var started = Stopwatch.GetTimestamp();
+        while (true)
         {
-            return null;
-        }
+            if (await EvaluateAsync(Scripts.LastIncomingId, lastId, cancellationToken) is { ValueKind: JsonValueKind.String } value
+                && value.GetString() is { Length: > 0 } id && id != before)
+            {
+                return id;
+            }
 
-        var id = await EvaluateAsync(Scripts.LastIncomingId, new JsonObject { ["incoming"] = s.IncomingMessage, ["attribute"] = s.MessageIdAttribute }, cancellationToken);
-        return id is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+            if (Stopwatch.GetElapsedTime(started) >= limit)
+            {
+                return null;
+            }
+
+            await Task.Delay(250, cancellationToken);
+        }
     }
 
     /// <summary>Logs out through WhatsApp Web's menu, as a person would: menu, "Log out", and "Log out" again to confirm.</summary>
@@ -329,10 +356,16 @@ internal sealed class WhatsAppWebPage
     private Task<JsonElement> SendAsync(string method, JsonObject? parameters, CancellationToken cancellationToken) =>
         _pipe.SendAsync(method, parameters, _session, cancellationToken);
 
-    /// <summary>The page scripts. Each is a function of one argument, the JSON object of selectors and values it needs.</summary>
+    /// <summary>
+    /// The page scripts. Each is a function of one argument, the JSON object of selectors and values it needs, and reads
+    /// nothing (null) from a document that is being left (<see cref="Leave"/>).
+    /// </summary>
     private static class Scripts
     {
+        public const string Leave = "a => { window.__hc360Left = true; return true; }";
+
         private const string Helpers =
+            "if (window.__hc360Left) return null;" +
             "const q = (s, r) => { try { return (r || document).querySelector(s); } catch { return null; } };" +
             "const qa = (s, r) => { try { return [...(r || document).querySelectorAll(s)]; } catch { return []; } };" +
             "const shown = e => !!e && !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);" +

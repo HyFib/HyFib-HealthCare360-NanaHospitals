@@ -221,7 +221,7 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
         {
             if (profile.LogOutput && !string.IsNullOrWhiteSpace(line.Data))
             {
-                logger.LogTrace("PDF browser: {Line}", line.Data);
+                logger.LogTrace("{Browser}: {Line}", profile.Name, line.Data);
             }
         };
         process.BeginErrorReadLine();

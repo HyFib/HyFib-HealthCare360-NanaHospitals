@@ -45,22 +45,32 @@ internal static class WhatsAppWebProfile
         }
     }
 
-    /// <summary>Deletes the folder and the linked device's keys in it. False when something kept a file open.</summary>
-    public static bool Delete(DataDirectories directories)
+    /// <summary>
+    /// Deletes the folder and the linked device's keys in it. The browser's last processes may still be closing their
+    /// files, so it tries a few times over a few seconds; false when something kept a file open throughout.
+    /// </summary>
+    public static async Task<bool> DeleteAsync(DataDirectories directories)
     {
         var path = PathIn(directories);
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            if (Directory.Exists(path))
+            try
             {
-                Directory.Delete(path, recursive: true);
-            }
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
 
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
+                return true;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 7)
+            {
+                await Task.Delay(250 * (attempt + 1));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
     }
 

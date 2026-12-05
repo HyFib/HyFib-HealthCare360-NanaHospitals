@@ -335,17 +335,10 @@ internal sealed class WhatsAppWebHost(
             return;
         }
 
-        var protector = services.GetRequiredService<IFieldProtector>();
-        var day = WhatsAppWebDay.StartOf(now).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        var messages = found
-            .Where(f => f.Phone is not null && WhatsAppWebhookParser.Classify(f.Keyword) != WhatsAppKeyword.None)
-            .Select(f => new WhatsAppInbound(
-                "waweb-in-" + protector.FixedBlindIndex($"{f.Phone}|{f.Keyword}|{day}")[..40], f.Phone!.TrimStart('+'), null, "text", f.Keyword, null, null, now, null))
-            .ToList();
-        var unread = found.Count - messages.Count;
-        if (unread > 0)
+        var (messages, unreadable) = InboundOf(found, services.GetRequiredService<IFieldProtector>(), now);
+        if (unreadable > 0)
         {
-            logger.LogWarning("{Count} STOP or START messages on WhatsApp Web came from a chat whose number could not be read; handle them on the phone", unread);
+            logger.LogWarning("{Count} STOP or START messages on WhatsApp Web came from a chat whose number could not be read; handle them on the phone", unreadable);
         }
 
         if (messages.Count > 0)
@@ -353,6 +346,25 @@ internal sealed class WhatsAppWebHost(
             var saved = await services.GetRequiredService<WhatsAppInboundStore>().SaveAsync(messages, null, cancellationToken);
             logger.LogInformation("WhatsApp Web found {Count} STOP or START messages ({Saved} new)", messages.Count, saved);
         }
+    }
+
+    /// <summary>
+    /// The keywords found as the inbound messages the Cloud API's webhook would have stored, with the keyword as their only
+    /// text, and how many could not be (no number). Each gets an id of its own, a keyed hash of the number, the keyword and
+    /// WhatsApp Web's id of the message (else the hospital's day), so the same message found twice is stored once while a
+    /// second STOP, after a START, still counts.
+    /// </summary>
+    internal static (IReadOnlyList<WhatsAppInbound> Messages, int Unreadable) InboundOf(
+        IReadOnlyList<WhatsAppWebKeywordMessage> found, IFieldProtector protector, DateTimeOffset now)
+    {
+        var day = WhatsAppWebDay.StartOf(now).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var messages = found
+            .Where(f => f.Phone is not null && WhatsAppWebhookParser.Classify(f.Keyword) != WhatsAppKeyword.None)
+            .Select(f => new WhatsAppInbound(
+                "waweb-in-" + protector.FixedBlindIndex($"{f.Phone}|{f.Keyword}|{f.MessageId ?? day}")[..40], f.Phone!.TrimStart('+'), null, "text", f.Keyword,
+                null, null, now, null))
+            .ToList();
+        return (messages, found.Count - messages.Count);
     }
 
     /// <summary>Publishes the state when it changed, and every half minute so the other servers know this one still runs it.</summary>

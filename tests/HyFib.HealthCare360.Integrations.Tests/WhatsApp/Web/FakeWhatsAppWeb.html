@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WhatsApp (test page)</title>
+<!--
+  A stand-in for WhatsApp Web in the WhatsApp Web provider's browser tests (WhatsAppWebBrowserTests). It mimics only what
+  the provider relies on, with the markup its shipped selectors (WhatsAppWebSelectors) look for: the QR screen and its
+  reload button, the chat list with unread chats, a chat opened from a click-to-chat address (/send?phone=&text=) with
+  its compose box, the "invalid number" pop-up, the attach menu's document input and caption box, the hospital's messages
+  with their ticks, the offline warning, and the menu's "Log out". What it shows comes from the test's server
+  (FakeWhatsAppWeb), which keeps it across page loads as WhatsApp's servers would.
+-->
+<style>
+  body { font-family: sans-serif; margin: 0; }
+  .hidden { display: none !important; }
+  #side { position: absolute; left: 0; top: 0; bottom: 0; width: 320px; border-right: 1px solid #ccc; }
+  #main { position: absolute; left: 330px; top: 0; right: 0; bottom: 0; }
+  #messages { padding: 8px; }
+  .row { padding: 6px; border-bottom: 1px solid #eee; cursor: pointer; }
+  .message-in, .message-out { margin: 4px 0; padding: 4px 8px; border: 1px solid #ddd; max-width: 60%; }
+  .message-out { margin-left: auto; background: #dcf8c6; }
+  .selectable-text, div[contenteditable] { white-space: pre-wrap; }
+  .meta { font-size: 11px; color: #666; }
+  span[data-icon] { display: inline-block; width: 16px; height: 11px; background: #888; }
+  span[data-icon='msg-dblcheck'][aria-label*='Read'] { background: #34b7f1; }
+  footer { display: flex; gap: 4px; padding: 8px; border-top: 1px solid #ccc; }
+  footer div[contenteditable] { flex: 1; min-height: 20px; border: 1px solid #999; padding: 4px; }
+  #media, #popup, #confirm { position: fixed; left: 20%; top: 20%; width: 60%; padding: 16px; background: #fff; border: 1px solid #333; }
+  #media div[contenteditable] { min-height: 20px; border: 1px solid #999; padding: 4px; }
+  canvas { border: 1px solid #333; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+'use strict';
+(() => {
+  const root = document.getElementById('root');
+  const params = new URLSearchParams(location.search);
+  const target = location.pathname === '/send' ? (params.get('phone') || '') : null;
+  const prefill = params.get('text') || '';
+  let view = '';
+  let qrRef = null;
+  let chatsJson = '';
+  let messagesJson = '';
+  let open = null;
+  let pendingFile = null;
+  let reported = false;
+
+  const el = (tag, attributes, ...children) => {
+    const e = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes || {})) {
+      if (name === 'text') e.textContent = value; else e.setAttribute(name, value);
+    }
+    for (const child of children) e.appendChild(child);
+    return e;
+  };
+  const byId = id => document.getElementById(id);
+  const get = async path => (await fetch(path, { cache: 'no-store' })).json();
+  const post = async (path, body) =>
+    (await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
+
+  // The QR screen, while no phone has linked this device. A QR code that timed out shows its reload button.
+  function showQr(state) {
+    if (view !== 'qr') {
+      view = 'qr';
+      open = null;
+      chatsJson = '';
+      messagesJson = '';
+      qrRef = null;
+      root.replaceChildren(el('div', { id: 'landing' },
+        el('h1', { text: 'Use WhatsApp on your computer' }),
+        el('div', { 'data-ref': '' },
+          el('canvas', { width: '160', height: '160', role: 'img', 'aria-label': 'Scan this QR code to link a device!' }),
+          el('button', { id: 'reload', class: 'hidden', 'aria-label': 'Click to reload QR code', text: 'Reload' }))));
+      byId('reload').addEventListener('click', () => post('/__reloadqr'));
+    }
+
+    if (state.qrRef !== qrRef) {
+      qrRef = state.qrRef;
+      root.querySelector('div[data-ref]').setAttribute('data-ref', state.qrRef);
+      draw(root.querySelector('canvas'), state.qrRef);
+    }
+
+    byId('reload').classList.toggle('hidden', !state.qrExpired);
+  }
+
+  function draw(canvas, ref) {
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 160, 160);
+    g.fillStyle = '#000';
+    let seed = 7;
+    for (const c of ref) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+        if (seed & 0x10000) g.fillRect(x * 10, y * 10, 10, 10);
+      }
+    }
+  }
+
+  // The app, once linked: the menu, the offline warning, the chat list and the open chat.
+  function showApp(state) {
+    if (view !== 'app') {
+      view = 'app';
+      root.replaceChildren(
+        el('div', { id: 'side' },
+          el('header', {},
+            el('button', { id: 'menu-button', title: 'Menu', 'aria-label': 'Menu' }, el('span', { 'data-icon': 'menu' })),
+            el('span', { id: 'offline', class: 'hidden', 'data-icon': 'alert-phone', 'aria-label': 'Phone not connected' })),
+          el('div', { id: 'menu', class: 'hidden' },
+            el('div', { id: 'logout-item', role: 'button', 'aria-label': 'Log out', text: 'Log out' })),
+          el('div', { id: 'pane-side', role: 'grid', 'aria-label': 'Chat list' })),
+        el('div', { id: 'main' }),
+        el('div', { id: 'popup', class: 'hidden', 'data-animate-modal-popup': 'true' }),
+        el('div', { id: 'confirm', class: 'hidden', role: 'dialog' },
+          el('div', { text: 'Log out? You can link this device again with a new QR code.' }),
+          el('button', { id: 'confirm-cancel', text: 'Cancel' }),
+          el('button', { id: 'confirm-logout', text: 'Log out' })));
+      byId('menu-button').addEventListener('click', () => byId('menu').classList.toggle('hidden'));
+      byId('logout-item').addEventListener('click', () => {
+        byId('menu').classList.add('hidden');
+        byId('confirm').classList.remove('hidden');
+      });
+      byId('confirm-cancel').addEventListener('click', () => byId('confirm').classList.add('hidden'));
+      byId('confirm-logout').addEventListener('click', () => {
+        byId('confirm').classList.add('hidden');
+        post('/__logout');
+      });
+      if (target !== null) setTimeout(() => openChat('phone:' + target, prefill), 150);
+    }
+
+    byId('offline').classList.toggle('hidden', !state.offline);
+    const json = JSON.stringify(state.chats);
+    if (json !== chatsJson) {
+      chatsJson = json;
+      byId('pane-side').replaceChildren(...state.chats.map(row));
+    }
+  }
+
+  function row(chat) {
+    const cell = el('div', { class: 'row', role: 'gridcell', tabindex: '-1' },
+      el('div', {}, el('span', { dir: 'auto', title: chat.title, text: chat.title })),
+      el('div', {}, el('span', { title: chat.preview, text: chat.preview })));
+    if (chat.unread > 0) {
+      cell.appendChild(el('span', { 'aria-label': chat.unread + (chat.unread > 1 ? ' unread messages' : ' unread message'), text: String(chat.unread) }));
+    }
+
+    cell.addEventListener('mousedown', () => openChat(chat.key, ''));
+    return el('div', { role: 'listitem' }, cell);
+  }
+
+  async function openChat(key, text) {
+    open = key;
+    messagesJson = '';
+    const chat = await get('/__chat?open=1&key=' + encodeURIComponent(key));
+    if (open !== key) return;
+    if (!chat.onWhatsApp) {
+      open = null;
+      byId('main').replaceChildren();
+      const popup = byId('popup');
+      popup.replaceChildren(el('div', { text: 'Phone number shared via url is invalid.' }), el('button', { id: 'popup-ok', text: 'OK' }));
+      popup.classList.remove('hidden');
+      byId('popup-ok').addEventListener('click', () => popup.classList.add('hidden'));
+      return;
+    }
+
+    const box = el('div', { contenteditable: 'true', role: 'textbox', title: 'Type a message', 'aria-label': 'Type a message' });
+    box.textContent = text;
+    const attach = el('button', { title: 'Attach', 'aria-label': 'Attach' }, el('span', { 'data-icon': 'plus' }));
+    const send = el('button', { 'aria-label': 'Send' }, el('span', { 'data-icon': 'send' }));
+    byId('main').replaceChildren(
+      el('header', { text: chat.title }),
+      el('div', { id: 'messages' }),
+      el('div', { id: 'attach-menu', class: 'hidden' }),
+      el('footer', {}, attach, box, send));
+    render(chat.messages);
+    attach.addEventListener('click', showAttachMenu);
+    send.addEventListener('click', sendText);
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendText();
+      }
+    });
+  }
+
+  function closeChat() {
+    open = null;
+    messagesJson = '';
+    const main = byId('main');
+    if (main) main.replaceChildren();
+  }
+
+  function render(messages) {
+    const json = JSON.stringify(messages);
+    const container = byId('messages');
+    if (json === messagesJson || !container) return;
+    messagesJson = json;
+    container.replaceChildren(...messages.map(bubble));
+  }
+
+  const ticks = {
+    pending: ['msg-time', ' Pending '],
+    sent: ['msg-check', ' Sent '],
+    delivered: ['msg-dblcheck', ' Delivered '],
+    read: ['msg-dblcheck', ' Read '],
+  };
+
+  function bubble(message) {
+    const b = el('div', { class: message.out ? 'message-out' : 'message-in' });
+    if (message.file) b.appendChild(el('div', { class: 'document', text: message.file }));
+    if (message.text) b.appendChild(el('div', {}, el('span', { class: 'selectable-text copyable-text', dir: 'ltr', text: message.text })));
+    const meta = el('div', { class: 'meta' }, el('span', { text: message.time }));
+    if (message.out) meta.appendChild(el('span', { 'data-icon': ticks[message.tick][0], 'aria-label': ticks[message.tick][1] }));
+    b.appendChild(meta);
+    return el('div', { 'data-id': message.id }, b);
+  }
+
+  async function sendText() {
+    const box = document.querySelector('footer div[contenteditable="true"]');
+    const text = box ? (box.innerText || '').trim() : '';
+    if (!text || !open) return;
+    box.textContent = '';
+    await post('/__send', { key: open, text });
+    await refresh();
+  }
+
+  // The attach menu brings the document input; a chosen file brings the caption box and its send button.
+  function showAttachMenu() {
+    const menu = byId('attach-menu');
+    if (!menu.querySelector('input')) {
+      const input = el('input', { type: 'file', accept: '*' });
+      input.addEventListener('change', () => {
+        pendingFile = input.files[0] || null;
+        if (!pendingFile) return;
+        menu.classList.add('hidden');
+        const media = el('div', { id: 'media' },
+          el('div', { class: 'file-name', text: pendingFile.name }),
+          el('div', { contenteditable: 'true', role: 'textbox', 'aria-label': 'Add a caption', 'aria-placeholder': 'Add a caption' }),
+          el('div', { role: 'button', tabindex: '0', 'aria-label': 'Send' }, el('span', { 'data-icon': 'send' })));
+        document.body.appendChild(media);
+        media.querySelector('div[role="button"]').addEventListener('click', sendDocument);
+      });
+      menu.appendChild(el('li', {}, el('span', { text: 'Document' }), input));
+    }
+
+    menu.classList.remove('hidden');
+  }
+
+  async function sendDocument() {
+    const media = byId('media');
+    const caption = (media.querySelector('div[contenteditable]').innerText || '').trim();
+    const file = pendingFile;
+    pendingFile = null;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    media.remove();
+    await post('/__send', { key: open, text: caption, fileName: file.name, content: btoa(binary) });
+    await refresh();
+  }
+
+  async function refresh() {
+    if (!open) return;
+    const key = open;
+    const chat = await get('/__chat?key=' + encodeURIComponent(key));
+    if (open === key && chat.onWhatsApp) render(chat.messages);
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && view === 'app') closeChat();
+  });
+
+  async function poll() {
+    try {
+      const state = await get('/__state' + (reported ? '' : '?ua=' + encodeURIComponent(navigator.userAgent)));
+      reported = true;
+      if (state.linked) {
+        showApp(state);
+        await refresh();
+      } else {
+        showQr(state);
+      }
+    } catch {
+      // The test's server has stopped.
+    }
+
+    setTimeout(poll, 200);
+  }
+
+  poll();
+})();
+</script>
+</body>
+</html>
