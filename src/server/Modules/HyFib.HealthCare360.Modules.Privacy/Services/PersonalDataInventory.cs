@@ -365,6 +365,7 @@ public sealed class PersonalDataInventory(
         "twilio" => "Twilio",
         "gupshup" => "Gupshup",
         "meta" or "cloudapi" => "Meta (WhatsApp Business)",
+        "whatsapp-web" => "Meta (WhatsApp, through the hospital's own WhatsApp Business app)",
         "smtp" => "The hospital's e-mail server",
         "razorpay" => "Razorpay",
         "anthropic" => "Anthropic",

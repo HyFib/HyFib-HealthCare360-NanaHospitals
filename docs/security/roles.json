@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 299,
-    "guardedEndpoints": 1820,
+    "guardedEndpoints": 1827,
     "approvalKinds": 94
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1820,
+      "endpoints": 1827,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -1364,7 +1364,7 @@
       "description": "Configure integrations and credentials",
       "defaultRoles": [],
       "administrative": true,
-      "endpoints": 8
+      "endpoints": 15
     },
     {
       "name": "admin.notifications.manage",

@@ -31,8 +31,7 @@ internal sealed class WhatsAppReplyConfirmationHandler(HospitalDbContext db, IWh
             cancellationToken);
         if (!result.Success)
         {
-            var error = result.Error ?? "The WhatsApp confirmation was not sent.";
-            throw result.ProviderUnreachable ? new ProviderUnreachableException(error) : new InvalidOperationException(error);
+            throw result.ToException("The WhatsApp confirmation was not sent.");
         }
     }
 

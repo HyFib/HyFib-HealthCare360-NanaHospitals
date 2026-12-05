@@ -709,23 +709,31 @@ internal abstract class NotificationDeliveryHandler(
         var (file, missing) = await DocumentAsync(delivery, rendered.Template, message.Attempts, cancellationToken);
 
         var result = await SendAsync(delivery, rendered, file, cancellationToken);
+        var now = time.GetUtcNow();
+
+        // A message its provider asked to wait (it paces itself, or a cap was reached) is still queued, unless the wait
+        // takes it past its expiry: the outbox then ends it without coming back here, so the log says now that it failed.
+        var waits = result is { Success: false, Permanent: false, RetryAfter: { } wait } && now + wait < OutboxRetryPolicy.ExpiryOf(message);
         if (log is not null)
         {
-            log.Status = result.Success ? NotificationStatus.Sent : NotificationStatus.Failed;
+            log.Status = result.Success ? NotificationStatus.Sent : waits ? NotificationStatus.Queued : NotificationStatus.Failed;
             log.ProviderMessageId = result.ProviderMessageId;
             // Providers quote the recipient back in their errors (Twilio: "The 'To' number +91… is not valid").
             log.Error = SensitiveText.RedactOrNull(result.Error) ?? missing;
-            log.SentAt = result.Success ? time.GetUtcNow() : null;
+            log.SentAt = result.Success ? now : null;
             await db.SaveChangesAsync(cancellationToken);
         }
 
         if (!result.Success)
         {
-            logger.LogWarning("Notification {TemplateKey} via {Channel} failed: {Error}", delivery.TemplateKey, delivery.Channel, result.Error);
+            if (!waits)
+            {
+                logger.LogWarning("Notification {TemplateKey} via {Channel} failed: {Error}", delivery.TemplateKey, delivery.Channel, result.Error);
+            }
 
-            // A provider that did not answer is told apart from one that refused, so the outbox can let it cool down.
-            var error = result.Error ?? "Delivery failed.";
-            throw result.ProviderUnreachable ? new ProviderUnreachableException(error) : new InvalidOperationException(error);
+            // What the failure means decides what the outbox does: a provider that did not answer cools down, one that
+            // refused for good is not tried again, one that asked to wait is tried when it said.
+            throw result.ToException("Delivery failed.");
         }
     }
 

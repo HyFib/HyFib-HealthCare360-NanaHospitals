@@ -1,12 +1,20 @@
+using HyFib.HealthCare360.Integrations.WhatsApp.Web;
+
 namespace HyFib.HealthCare360.Integrations.WhatsApp;
 
-/// <summary>Non-secret WhatsApp configuration (<c>integrations.whatsapp</c>) for the Meta WhatsApp Cloud API (INT-WA).</summary>
+/// <summary>
+/// Non-secret WhatsApp configuration (<c>integrations.whatsapp</c>) for the Meta WhatsApp Cloud API (INT-WA), or for the
+/// hospital's own WhatsApp Business app linked through WhatsApp Web (<see cref="Web"/>, WAW-01).
+/// </summary>
 internal sealed record WhatsAppSettings : IIntegrationSettings
 {
     public bool Enabled { get; init; }
 
-    /// <summary><c>meta</c> or <c>simulator</c>.</summary>
+    /// <summary><c>meta</c>, <c>whatsapp-web</c> or <c>simulator</c>.</summary>
     public string? Provider { get; init; }
+
+    /// <summary>The WhatsApp Web provider's pacing, caps and page selectors; unused by the other providers.</summary>
+    public WhatsAppWebSettings Web { get; init; } = new();
 
     public string GraphBaseUrl { get; init; } = "https://graph.facebook.com";
 

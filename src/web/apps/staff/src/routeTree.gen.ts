@@ -222,6 +222,7 @@ import { Route as AppAdminIntegrationsIndexRouteImport } from './routes/_app/adm
 import { Route as AppAdminIntegrationsInboundRouteImport } from './routes/_app/admin/integrations/inbound'
 import { Route as AppAdminIntegrationsLogsRouteImport } from './routes/_app/admin/integrations/logs'
 import { Route as AppAdminIntegrationsSimulatorRouteImport } from './routes/_app/admin/integrations/simulator'
+import { Route as AppAdminIntegrationsWhatsappWebRouteImport } from './routes/_app/admin/integrations/whatsapp-web'
 import { Route as AppAnalyticsDashboardsIndexRouteImport } from './routes/_app/analytics/dashboards/index'
 import { Route as AppAnalyticsDashboardsDashboardIdRouteImport } from './routes/_app/analytics/dashboards/$dashboardId'
 import { Route as AppAnalyticsReportsIndexRouteImport } from './routes/_app/analytics/reports/index'
@@ -1440,6 +1441,12 @@ const AppAdminIntegrationsSimulatorRoute =
     path: '/admin/integrations/simulator',
     getParentRoute: () => AppRoute,
   } as any)
+const AppAdminIntegrationsWhatsappWebRoute =
+  AppAdminIntegrationsWhatsappWebRouteImport.update({
+    id: '/admin/integrations/whatsapp-web',
+    path: '/admin/integrations/whatsapp-web',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppAnalyticsDashboardsIndexRoute =
   AppAnalyticsDashboardsIndexRouteImport.update({
     id: '/analytics/dashboards/',
@@ -2408,6 +2415,7 @@ export interface FileRoutesByFullPath {
   '/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
   '/admin/integrations/simulator': typeof AppAdminIntegrationsSimulatorRoute
+  '/admin/integrations/whatsapp-web': typeof AppAdminIntegrationsWhatsappWebRoute
   '/analytics/dashboards/$dashboardId': typeof AppAnalyticsDashboardsDashboardIdRoute
   '/analytics/reports/$reportId': typeof AppAnalyticsReportsReportIdRoute
   '/billing/bills/$billId': typeof AppBillingBillsBillIdRoute
@@ -2761,6 +2769,7 @@ export interface FileRoutesByTo {
   '/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
   '/admin/integrations/simulator': typeof AppAdminIntegrationsSimulatorRoute
+  '/admin/integrations/whatsapp-web': typeof AppAdminIntegrationsWhatsappWebRoute
   '/analytics/dashboards/$dashboardId': typeof AppAnalyticsDashboardsDashboardIdRoute
   '/analytics/reports/$reportId': typeof AppAnalyticsReportsReportIdRoute
   '/billing/bills/$billId': typeof AppBillingBillsBillIdRoute
@@ -3116,6 +3125,7 @@ export interface FileRoutesById {
   '/_app/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/_app/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
   '/_app/admin/integrations/simulator': typeof AppAdminIntegrationsSimulatorRoute
+  '/_app/admin/integrations/whatsapp-web': typeof AppAdminIntegrationsWhatsappWebRoute
   '/_app/analytics/dashboards/$dashboardId': typeof AppAnalyticsDashboardsDashboardIdRoute
   '/_app/analytics/reports/$reportId': typeof AppAnalyticsReportsReportIdRoute
   '/_app/billing/bills/$billId': typeof AppBillingBillsBillIdRoute
@@ -3471,6 +3481,7 @@ export interface FileRouteTypes {
     | '/admin/integrations/inbound'
     | '/admin/integrations/logs'
     | '/admin/integrations/simulator'
+    | '/admin/integrations/whatsapp-web'
     | '/analytics/dashboards/$dashboardId'
     | '/analytics/reports/$reportId'
     | '/billing/bills/$billId'
@@ -3824,6 +3835,7 @@ export interface FileRouteTypes {
     | '/admin/integrations/inbound'
     | '/admin/integrations/logs'
     | '/admin/integrations/simulator'
+    | '/admin/integrations/whatsapp-web'
     | '/analytics/dashboards/$dashboardId'
     | '/analytics/reports/$reportId'
     | '/billing/bills/$billId'
@@ -4178,6 +4190,7 @@ export interface FileRouteTypes {
     | '/_app/admin/integrations/inbound'
     | '/_app/admin/integrations/logs'
     | '/_app/admin/integrations/simulator'
+    | '/_app/admin/integrations/whatsapp-web'
     | '/_app/analytics/dashboards/$dashboardId'
     | '/_app/analytics/reports/$reportId'
     | '/_app/billing/bills/$billId'
@@ -5819,6 +5832,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminIntegrationsSimulatorRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin/integrations/whatsapp-web': {
+      id: '/_app/admin/integrations/whatsapp-web'
+      path: '/admin/integrations/whatsapp-web'
+      fullPath: '/admin/integrations/whatsapp-web'
+      preLoaderRoute: typeof AppAdminIntegrationsWhatsappWebRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/analytics/dashboards/': {
       id: '/_app/analytics/dashboards/'
       path: '/analytics/dashboards'
@@ -7005,6 +7025,7 @@ interface AppRouteChildren {
   AppAdminIntegrationsInboundRoute: typeof AppAdminIntegrationsInboundRoute
   AppAdminIntegrationsLogsRoute: typeof AppAdminIntegrationsLogsRoute
   AppAdminIntegrationsSimulatorRoute: typeof AppAdminIntegrationsSimulatorRoute
+  AppAdminIntegrationsWhatsappWebRoute: typeof AppAdminIntegrationsWhatsappWebRoute
   AppAnalyticsDashboardsDashboardIdRoute: typeof AppAnalyticsDashboardsDashboardIdRoute
   AppAnalyticsReportsReportIdRoute: typeof AppAnalyticsReportsReportIdRoute
   AppBillingBillsBillIdRoute: typeof AppBillingBillsBillIdRoute
@@ -7357,6 +7378,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminIntegrationsInboundRoute: AppAdminIntegrationsInboundRoute,
   AppAdminIntegrationsLogsRoute: AppAdminIntegrationsLogsRoute,
   AppAdminIntegrationsSimulatorRoute: AppAdminIntegrationsSimulatorRoute,
+  AppAdminIntegrationsWhatsappWebRoute: AppAdminIntegrationsWhatsappWebRoute,
   AppAnalyticsDashboardsDashboardIdRoute:
     AppAnalyticsDashboardsDashboardIdRoute,
   AppAnalyticsReportsReportIdRoute: AppAnalyticsReportsReportIdRoute,

@@ -6,6 +6,7 @@ using System.IO.Pipes;
 using System.Security.Cryptography;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.WindowsInterop;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace HyFib.HealthCare360.Integrations.Pdf;
 
@@ -38,7 +39,7 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
     private readonly Process _process;
     private readonly ProcessJob? _job;
     private readonly DevToolsPipe _pipe;
-    private readonly string _profile;
+    private readonly BrowserProfile _profile;
     private readonly ILogger _logger;
     private readonly ConcurrentBag<EdgePdfRenderer.BrowserTab> _idleTabs = [];
     private readonly Lock _state = new();
@@ -47,7 +48,7 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
     private int _renders;
     private int _disposed;
 
-    private HeadlessBrowser(Process process, ProcessJob? job, DevToolsPipe pipe, string profile, ILogger logger)
+    private HeadlessBrowser(Process process, ProcessJob? job, DevToolsPipe pipe, BrowserProfile profile, ILogger logger)
     {
         _process = process;
         _job = job;
@@ -59,26 +60,62 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
     /// <summary>The browser's own name and version, for the log and the health report.</summary>
     public string? Product { get; private set; }
 
+    /// <summary>The identity the browser gives web pages (it says "HeadlessChrome" when headless).</summary>
+    public string? UserAgent { get; private set; }
+
     public int Renders => Volatile.Read(ref _renders);
 
-    public static async Task<HeadlessBrowser> StartAsync(string browserPath, string profileRoot, ILogger logger, CancellationToken cancellationToken)
+    /// <summary>The DevTools connection, for a caller that drives pages of its own (the WhatsApp Web session).</summary>
+    public DevToolsPipe Pipe => _pipe;
+
+    /// <summary>Completes when the browser has gone (it exited or crashed).</summary>
+    public Task Closed => _pipe.Closed;
+
+    public static Task<HeadlessBrowser> StartAsync(string browserPath, string profileRoot, ILogger logger, CancellationToken cancellationToken)
     {
         // The process id in the name lets a later start tell a crashed run's folder from a live one.
         var profile = Path.Combine(profileRoot, $"{Environment.ProcessId}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}");
-        Directory.CreateDirectory(profile);
-        var pipe = new DevToolsPipe();
+        return StartAsync(browserPath, new BrowserProfile(profile), logger, cancellationToken);
+    }
+
+    /// <summary>
+    /// Starts a browser with the given profile: a PDF browser's throw-away folder, or one that stays with switches of its own
+    /// (the WhatsApp Web session's, whose folder holds the linked device). On Windows the browser gets the pipe's handles;
+    /// elsewhere a shell gives it its standard input and output as the descriptors 3 and 4 that
+    /// <c>--remote-debugging-pipe</c> uses there.
+    /// </summary>
+    public static async Task<HeadlessBrowser> StartAsync(string browserPath, BrowserProfile profile, ILogger logger, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(profile.Directory);
+        var posix = !OperatingSystem.IsWindows();
+        var pipe = posix ? null : new DevToolsPipe(profile.Name);
         var job = ProcessJob.TryCreateKillOnClose();
-        string[] arguments = [.. Switches, $"--user-data-dir={profile}", .. pipe.BrowserArguments, "about:blank"];
+        string[] arguments =
+            [.. Switches, .. profile.Switches ?? [], $"--user-data-dir={profile.Directory}", .. pipe?.BrowserArguments ?? ["--remote-debugging-pipe"], "about:blank"];
         Process process;
         try
         {
-            process = job is null ? Start(browserPath, arguments, logger) : StartInJob(job, browserPath, arguments, pipe, logger);
+            if (pipe is null)
+            {
+                process = StartWithStandardStreams(browserPath, arguments, profile, logger);
+                pipe = new DevToolsPipe(process.StandardInput.BaseStream, process.StandardOutput.BaseStream, profile.Name);
+            }
+            else
+            {
+                // The output logger only logs the browser's diagnostics, which a browser like WhatsApp Web's must not have logged.
+                var output = profile.LogOutput ? logger : NullLogger.Instance;
+                process = job is null ? Start(browserPath, arguments, output) : StartInJob(job, browserPath, arguments, pipe, output);
+            }
         }
         catch
         {
-            pipe.Dispose();
+            pipe?.Dispose();
             job?.Dispose();
-            TryDeleteDirectory(profile);
+            if (!profile.Persistent)
+            {
+                TryDeleteDirectory(profile.Directory);
+            }
+
             throw;
         }
 
@@ -89,6 +126,7 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
         {
             var version = await pipe.SendAsync("Browser.getVersion", null, null, cancellationToken);
             browser.Product = version.GetProperty("product").GetString();
+            browser.UserAgent = version.TryGetProperty("userAgent", out var userAgent) ? userAgent.GetString() : null;
             return browser;
         }
         catch
@@ -150,6 +188,42 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
             }
         };
         process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        return process;
+    }
+
+    // Chromium on Linux and macOS reads DevTools commands from descriptor 3 and answers on 4, and takes no handles on its
+    // command line. .NET cannot give a child descriptors by number, so a shell moves the browser's standard input and output
+    // there and becomes the browser (exec); the browser's own standard output goes to its standard error.
+    private static Process StartWithStandardStreams(string browserPath, IReadOnlyList<string> arguments, BrowserProfile profile, ILogger logger)
+    {
+        var start = new ProcessStartInfo("/bin/sh")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("exec \"$0\" \"$@\" 3<&0 4>&1 </dev/null >&2");
+        start.ArgumentList.Add(browserPath);
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        var process = Process.Start(start) ?? throw new InvalidOperationException($"{browserPath} did not start.");
+
+        // The diagnostics must be drained or the browser blocks once the buffer fills. A browser whose pages carry what must
+        // not be logged (WhatsApp Web's addresses hold the message) has them dropped.
+        process.ErrorDataReceived += (_, line) =>
+        {
+            if (profile.LogOutput && !string.IsNullOrWhiteSpace(line.Data))
+            {
+                logger.LogTrace("{Browser}: {Line}", profile.Name, line.Data);
+            }
+        };
         process.BeginErrorReadLine();
         return process;
     }
@@ -258,7 +332,7 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
         }
         catch (Exception ex) when (ex is DevToolsException or OperationCanceledException or InvalidOperationException)
         {
-            _logger.LogDebug(ex, "The PDF browser did not close on request");
+            _logger.LogDebug(ex, "The {Browser} did not close on request", _profile.Name);
         }
 
         _pipe.Dispose();
@@ -268,7 +342,7 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
             // only once it has finished exiting, and on a busy machine that takes many seconds after it is ended.
             if (!await _job.TerminateAndWaitAsync(TimeSpan.FromSeconds(30)))
             {
-                _logger.LogWarning("Some PDF browser processes were still exiting 30 seconds after they were ended");
+                _logger.LogWarning("Some {Browser} processes were still exiting 30 seconds after they were ended", _profile.Name);
             }
 
             _job.Dispose();
@@ -282,7 +356,7 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
             }
             catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException or AggregateException)
             {
-                _logger.LogDebug(ex, "The PDF browser could not be stopped");
+                _logger.LogDebug(ex, "The {Browser} could not be stopped", _profile.Name);
             }
         }
 
@@ -295,10 +369,16 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
 
         _process.Dispose();
 
-        // Edge's processes have all exited by now; a virus scanner or the search indexer may still hold a file a moment.
-        for (var attempt = 0; attempt < 8 && Directory.Exists(_profile); attempt++)
+        // A profile that stays (WhatsApp Web's linked device) is kept, and its folder is never named in the log.
+        if (_profile.Persistent)
         {
-            if (TryDeleteDirectory(_profile))
+            return;
+        }
+
+        // Edge's processes have all exited by now; a virus scanner or the search indexer may still hold a file a moment.
+        for (var attempt = 0; attempt < 8 && Directory.Exists(_profile.Directory); attempt++)
+        {
+            if (TryDeleteDirectory(_profile.Directory))
             {
                 break;
             }
@@ -306,9 +386,9 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
             await Task.Delay(250 * (attempt + 1));
         }
 
-        if (Directory.Exists(_profile))
+        if (Directory.Exists(_profile.Directory))
         {
-            _logger.LogWarning("The PDF browser's folder {Folder} could not be deleted; the next start removes it", _profile);
+            _logger.LogWarning("The PDF browser's folder {Folder} could not be deleted; the next start removes it", _profile.Directory);
         }
     }
 
@@ -394,3 +474,15 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
         }
     }
 }
+
+/// <summary>
+/// A browser's profile folder and what goes with it. A PDF browser's folder is its own, thrown away when it closes; a
+/// <see cref="Persistent"/> one stays (WhatsApp Web keeps its linked device there) and is never named in the log.
+/// </summary>
+/// <param name="Directory">The profile folder.</param>
+/// <param name="Name">What the browser is called in the log and in errors.</param>
+/// <param name="Persistent">Whether the folder stays when the browser closes.</param>
+/// <param name="Switches">Command-line switches besides the headless ones every browser gets.</param>
+/// <param name="LogOutput">Whether the browser's own diagnostics may be logged (at trace level).</param>
+internal sealed record BrowserProfile(
+    string Directory, string Name = "PDF browser", bool Persistent = false, IReadOnlyList<string>? Switches = null, bool LogOutput = true);
