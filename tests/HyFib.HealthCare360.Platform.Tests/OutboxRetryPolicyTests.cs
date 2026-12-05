@@ -83,6 +83,27 @@ public sealed class OutboxRetryPolicyTests
         keptFailing.ProcessedAt.ShouldBe(expires);
     }
 
+    /// <summary>SRS WAW-04: a provider's own "come back later" replaces the back-off, within the message's lifetime.</summary>
+    [Fact]
+    public void A_try_its_provider_asked_to_wait_comes_back_then_unless_the_message_has_expired_by_then()
+    {
+        var expires = Queued + TimeSpan.FromHours(10);
+        var paced = Message(expiresAt: expires);
+        OutboxDispatcher.Fail(paced, Queued, "This one waits its turn.", permanent: false, TimeSpan.Zero);
+        OutboxDispatcher.RetryAfter(paced, Queued, TimeSpan.FromSeconds(45));
+        (paced.Status, paced.NextAttemptAt).ShouldBe((OutboxStatus.Pending, Queued + TimeSpan.FromSeconds(45)));
+
+        var capped = Message(expiresAt: expires);
+        OutboxDispatcher.Fail(capped, Queued, "The day's cap is reached.", permanent: false, TimeSpan.Zero);
+        OutboxDispatcher.RetryAfter(capped, Queued, TimeSpan.FromHours(11));
+        (capped.Status, capped.ProcessedAt, capped.LastError).ShouldBe((OutboxStatus.Failed, Queued, "The day's cap is reached."));
+
+        var refused = Message(expiresAt: expires);
+        OutboxDispatcher.Fail(refused, Queued, "Not on WhatsApp.", permanent: true, TimeSpan.Zero);
+        OutboxDispatcher.RetryAfter(refused, Queued, TimeSpan.FromSeconds(45));
+        refused.Status.ShouldBe(OutboxStatus.Failed);
+    }
+
     [Fact]
     public void A_message_with_time_left_is_tried()
     {

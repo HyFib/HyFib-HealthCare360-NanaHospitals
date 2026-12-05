@@ -115,7 +115,7 @@ internal enum WhatsAppWebScreen
 /// <summary>
 /// The session's state from what its page shows (WAW-02). It decides nothing about the browser itself: the host starts,
 /// stops and restarts that, and tells this what happened. <see cref="Since"/> is when the state began; a browser that
-/// keeps failing and starting again is one spell, from its first failure, so that system health can tell how long
+/// keeps failing and starting again is one spell, from when it first went down, so that system health can tell how long
 /// WhatsApp Web has been down.
 /// </summary>
 internal sealed class WhatsAppWebStateMachine(TimeProvider time)
@@ -244,7 +244,7 @@ internal static class WhatsAppWebText
                 continue;
             }
 
-            if (c is '*' or '_' or '~' or '`' or '‎' or '‏')
+            if (c is '*' or '_' or '~' or '`' or '\u200E' or '\u200F')
             {
                 continue;
             }

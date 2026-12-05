@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -47,6 +49,14 @@ public sealed class OutboxDispatcherTests
         {
             await hanging.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
             await fridge.Delivered.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+            // The handler returns before the dispatcher commits what it did: the commit gets a moment, never the SMS's hang.
+            var committing = Stopwatch.StartNew();
+            while (outbox.Table.Committed(alert.Id).Status != OutboxStatus.Succeeded && committing.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                await Task.Delay(10, Ct);
+            }
+
             outbox.Table.Committed(alert.Id).Status.ShouldBe(OutboxStatus.Succeeded);
         }
         finally
@@ -189,6 +199,82 @@ public sealed class OutboxDispatcherTests
         // Each was tried, and each will be tried again: a refusal is an answer, which says nothing of the link.
         texts.ShouldAllBe(t => outbox.Table.Committed(t.Id).Attempts == 1 && outbox.Table.Committed(t.Id).Status == OutboxStatus.Pending);
         outbox.Dispatcher.CoolDowns.CoolingUntil(OutboxProviders.Sms, Start).ShouldBeNull();
+    }
+
+    /// <summary>SRS WAW-03: a number that is not on WhatsApp is refused for good, so the message is not tried for days.</summary>
+    [Fact]
+    public async Task A_message_its_provider_refuses_for_good_fails_at_once_and_cools_nothing_down()
+    {
+        var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp)
+        {
+            Behaviour = (_, _) => throw new ProviderRejectedException("The number is not on WhatsApp."),
+        };
+        using var outbox = new TestOutbox(whatsApp);
+        var message = outbox.Table.Add(whatsApp.Type, Start);
+
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+
+        outbox.Table.Committed(message.Id).ShouldSatisfyAllConditions(
+            m => m.Status.ShouldBe(OutboxStatus.Failed),
+            m => m.Attempts.ShouldBe(1),
+            m => m.LastError.ShouldBe("The number is not on WhatsApp."));
+        outbox.Dispatcher.CoolDowns.CoolingUntil(OutboxProviders.WhatsApp, Start).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// SRS WAW-04: a provider that paces itself says when each message may go; the message comes back then, not after the
+    /// usual back-off, and waiting its turn is no sign of a provider that cannot be reached.
+    /// </summary>
+    [Fact]
+    public async Task A_message_its_provider_asks_to_wait_comes_back_when_asked_without_cooling_the_provider_down()
+    {
+        var wait = TimeSpan.FromSeconds(47);
+        var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp)
+        {
+            Behaviour = (_, _) => throw new ProviderRetryLaterException("This one waits its turn.", wait, unreachable: false),
+        };
+        using var outbox = new TestOutbox(whatsApp);
+        var messages = Enumerable.Range(0, 5).Select(i => outbox.Table.Add(whatsApp.Type, Start - TimeSpan.FromMinutes(5 - i))).ToList();
+
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+
+        messages.ShouldAllBe(m => outbox.Table.Committed(m.Id).Status == OutboxStatus.Pending && outbox.Table.Committed(m.Id).NextAttemptAt == Start + wait);
+        outbox.Dispatcher.CoolDowns.CoolingUntil(OutboxProviders.WhatsApp, Start).ShouldBeNull();
+    }
+
+    /// <summary>SRS WAW-04: a daily cap reached is a provider that cannot take more for now, and cools down as one.</summary>
+    [Fact]
+    public async Task A_provider_that_asks_to_wait_because_it_cannot_take_more_counts_towards_its_cool_down()
+    {
+        var tomorrow = TimeSpan.FromHours(9);
+        var whatsApp = new Handler("notify.whatsapp", OutboxLane.Internet, OutboxProviders.WhatsApp)
+        {
+            Behaviour = (_, _) => throw new ProviderRetryLaterException("The day's cap is reached.", tomorrow, unreachable: true),
+        };
+        using var outbox = new TestOutbox(whatsApp);
+        var messages = Enumerable.Range(0, 4).Select(i => outbox.Table.Add(whatsApp.Type, Start - TimeSpan.FromMinutes(4 - i))).ToList();
+
+        await outbox.Dispatcher.DispatchOnceAsync(Ct);
+
+        whatsApp.Seen.Count.ShouldBe(OutboxCoolDowns.FailuresBeforeCoolDown);
+        messages.Take(3).ShouldAllBe(m => outbox.Table.Committed(m.Id).NextAttemptAt == Start + tomorrow);
+        outbox.Dispatcher.CoolDowns.CoolingUntil(OutboxProviders.WhatsApp, Start).ShouldBe(Start + OutboxCoolDowns.FirstCoolDown);
+    }
+
+    [Fact]
+    public void A_failed_send_result_becomes_the_exception_that_says_what_the_outbox_does_next()
+    {
+        SendResult.Rejected("Not on WhatsApp.").ToException("x").ShouldBeOfType<ProviderRejectedException>().Message.ShouldBe("Not on WhatsApp.");
+        var later = SendResult.Later("Waits.", TimeSpan.FromSeconds(40)).ToException("x").ShouldBeOfType<ProviderRetryLaterException>();
+        (later.RetryAfter, later.Unreachable).ShouldBe((TimeSpan.FromSeconds(40), false));
+        SendResult.Later("Cap.", TimeSpan.FromHours(1), unreachable: true).ToException("x").ShouldBeOfType<ProviderRetryLaterException>().Unreachable.ShouldBeTrue();
+        SendResult.Unreachable("No answer.").ToException("x").ShouldBeOfType<ProviderUnreachableException>();
+        SendResult.Fail("Refused.").ToException("x").ShouldBeOfType<InvalidOperationException>().Message.ShouldBe("Refused.");
+        new SendResult(false, null, null).ToException("Delivery failed.").Message.ShouldBe("Delivery failed.");
+
+        OutboxFailures.IsUnreachable(new ProviderRetryLaterException("Waits.", TimeSpan.FromSeconds(40), unreachable: false)).ShouldBeFalse();
+        OutboxFailures.IsUnreachable(new ProviderRetryLaterException("Cap.", TimeSpan.FromHours(1), unreachable: true)).ShouldBeTrue();
+        OutboxFailures.IsUnreachable(new ProviderRejectedException("Not on WhatsApp.")).ShouldBeFalse();
     }
 
     [Fact]
