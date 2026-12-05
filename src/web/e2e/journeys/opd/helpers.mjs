@@ -1,6 +1,6 @@
 // Helpers of the opd journey: random names, and what a scenario arranges through the API before its steps.
 
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { istDate, uniquePhone } from '../../lib/fixtures.mjs';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
@@ -8,7 +8,7 @@ const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 /** A name no other patient has: random letters, so the duplicate check stays quiet. */
 export function randomName(length) {
   let name = '';
-  for (let i = 0; i < length; i++) name += LETTERS[Math.floor(Math.random() * LETTERS.length)];
+  for (let i = 0; i < length; i++) name += LETTERS[randomInt(LETTERS.length)];
   return name[0].toUpperCase() + name.slice(1);
 }
 

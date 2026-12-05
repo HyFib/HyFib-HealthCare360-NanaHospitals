@@ -1,6 +1,7 @@
 // Helpers of the casualty journey: names, what a scenario arranges through the API, and the screens every file uses.
 // The step under test always goes through the screens; only what a scenario needs beforehand is arranged here.
 
+import { randomBytes, randomInt } from 'node:crypto';
 import { expect, uniquePhone } from '../../lib/fixtures.mjs';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
@@ -8,7 +9,7 @@ const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 /** Random letters, capitalised: a name no other patient has, so the duplicate check stays quiet. */
 export function randomName(length) {
   let name = '';
-  for (let i = 0; i < length; i++) name += LETTERS[Math.floor(Math.random() * LETTERS.length)];
+  for (let i = 0; i < length; i++) name += LETTERS[randomInt(LETTERS.length)];
   return name[0].toUpperCase() + name.slice(1);
 }
 
@@ -142,7 +143,7 @@ export async function ensureAccount(api, { userName, displayName, roleName }, pa
   const role = roles.find((r) => r.name === roleName);
   if (!role) throw new Error(`No role ${roleName} on this server.`);
   const facilityId = admin.user.facilityId ?? admin.user.defaultFacilityId;
-  const temporary = `E2e-first-${Math.random().toString(36).slice(2, 14)}`;
+  const temporary = `E2e-first-${randomBytes(6).toString('hex')}`;
   const created = await admin.post('/api/v1/admin/users', {
     userName,
     displayName,

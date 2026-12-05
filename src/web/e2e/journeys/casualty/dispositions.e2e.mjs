@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { capturePrint, evidence, expect, test } from '../../lib/fixtures.mjs';
 import {
   ensureAccount,
@@ -40,7 +41,7 @@ async function triagedAndSeen(api, db, { level = 4 } = {}) {
   return { ...patient, caseId: erCase.id };
 }
 
-const randomLetters = () => Math.random().toString(36).slice(2, 7).replace(/[0-9]/g, 'q');
+const randomLetters = () => Array.from({ length: 5 }, () => 'abcdefghijklmnopqrstuvwxyz'[randomInt(26)]).join('');
 
 test('ER disposition: a patient is discharged from casualty and the consultation summary prints', async ({
   staff,

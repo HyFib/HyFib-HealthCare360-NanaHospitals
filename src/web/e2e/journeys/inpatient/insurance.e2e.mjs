@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { capturePdf, evidence, expect, istAt, istDate, test } from '../../lib/fixtures.mjs';
 import {
   INSURANCE_DESK,
@@ -61,7 +62,7 @@ test('INS journey: payer admission, pre-auth, enhancement, final bill split, cla
   const payers = await desk.get('/api/v1/insurance/payers');
   const insurer = payers.find((p) => p.code === 'STAR');
   const tpa = payers.find((p) => p.code === 'MEDIASSIST');
-  const policyNumber = `SH/${Math.floor(1e9 + Math.random() * 9e9)}`;
+  const policyNumber = `SH/${randomInt(1e9, 1e10)}`;
   const state = {};
 
   await test.step('arranged: the policy is recorded by the desk and verified by someone else; the patient is admitted cashless as a late entry two days back; the dressing is non-payable for this insurer', async () => {
@@ -70,7 +71,7 @@ test('INS journey: payer admission, pre-auth, enhancement, final bill split, cla
       payerId: insurer.id,
       tpaId: tpa.id,
       policyNumber,
-      memberId: `MA${Math.floor(1e7 + Math.random() * 9e7)}`,
+      memberId: `MA${randomInt(1e7, 1e8)}`,
       policyHolderName: null,
       relationToHolder: 'Self',
       validFrom: istDate(istAt(now, -180, '10:00')),
@@ -182,7 +183,7 @@ test('INS journey: payer admission, pre-auth, enhancement, final bill split, cla
     const submitted = await desk.get(`/api/v1/insurance/preauths/${created.id}`);
     await desk.post(`/api/v1/insurance/preauths/${created.id}/approve`, {
       approvedAmount: PRE_AUTH_APPROVED,
-      reference: `MA-PA-${Math.floor(1e5 + Math.random() * 9e5)}`,
+      reference: `MA-PA-${randomInt(1e5, 1e6)}`,
       version: submitted.version,
     });
     // Nothing is approved until a second person checks the amount.

@@ -1,11 +1,11 @@
 // Arranging and judging helpers of the inpatient journey (what a test needs beforehand goes through the API, as
 // lib/setup.mjs does; the step under test goes through the screens).
 
+import { randomBytes, randomInt } from 'node:crypto';
 import { uniquePhone } from '../../lib/fixtures.mjs';
 
 /** A newly registered patient (the front office's API), with a name and number no other test uses. */
-const letters = (n) =>
-  Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz'[Math.floor(Math.random() * 26)]).join('');
+const letters = (n) => Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz'[randomInt(26)]).join('');
 const capital = (word) => word[0].toUpperCase() + word.slice(1);
 
 export async function registerPatient(api, { gender = 'Male', ageYears = 52 } = {}) {
@@ -181,7 +181,7 @@ export async function ensureAccount(api, { userName, displayName, roleName }, pa
   const role = roles.find((r) => r.name === roleName);
   if (!role) throw new Error(`No role ${roleName} on this server.`);
   const facilityId = admin.user.facilityId ?? admin.user.defaultFacilityId;
-  const temporary = `E2e-first-${Math.random().toString(36).slice(2, 14)}`;
+  const temporary = `E2e-first-${randomBytes(6).toString('hex')}`;
   const created = await admin.post('/api/v1/admin/users', {
     userName,
     displayName,

@@ -1,7 +1,7 @@
 // Helpers of the portal journey: patients, the training payment gateway and the doctor's free slots, arranged through
 // the API (never the step under test).
 
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { expect, istDate, uniquePhone } from '../../lib/fixtures.mjs';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
@@ -23,7 +23,7 @@ export async function settled(page) {
 
 export function randomName(length) {
   let name = '';
-  for (let i = 0; i < length; i++) name += LETTERS[Math.floor(Math.random() * LETTERS.length)];
+  for (let i = 0; i < length; i++) name += LETTERS[randomInt(LETTERS.length)];
   return name[0].toUpperCase() + name.slice(1);
 }
 
