@@ -142,6 +142,15 @@ outstanding (a consultation with no medicines and a free follow-up, say); otherw
 pharmacy and the bills, the appointment stays in consultation, and the front desk completes the visit once they are done.
 With the rule off, the finish completes the visit as before.
 
+A visit left in progress that way also completes by itself. `OutpatientVisitCloserJob` runs every 2 minutes on nodes that run
+jobs and calls `OutpatientVisitCloser.RunOnceAsync`, which completes an out-patient visit or teleconsultation that is in
+progress at a facility enforcing the steps, was visited in the last 7 days, whose doctor is done (its queue token is
+completed, or, with no token, the consultation is done or overridden) and which has no step outstanding for the visit's
+completion. It goes oldest first, at most 200 a run. Each visit is completed as the desk completes it: under the visit's lock,
+the journey read again, the token finished, `VisitCompleted` raised, and the queue screens told. The audit entry
+(`patients.visit.completed`) says the visit was completed automatically once every step was resolved. A visit that fails is
+logged and skipped, and the others carry on.
+
 **Exceptions to the vitals (OPW-03).** An emergency or priority token and a teleconsultation need no vitals before the
 doctor (the step is not applicable). Otherwise a nurse or doctor may record why they were not taken
 (`POST /api/v1/emr/visits/{visitId}/vitals-not-taken`, see [clinical.md](clinical.md)), which stands for the vitals.
