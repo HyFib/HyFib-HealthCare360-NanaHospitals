@@ -154,6 +154,8 @@ export function CheckInDialog({
         priority: values.priority,
         issueToken: true,
         notifyPatient: values.notifyPatient,
+        // The desk checks in the patients who come without a booking; a booking is checked in from the appointment.
+        origin: values.type === 'OutPatient' ? 'WalkIn' : null,
       }),
     onSuccess: (result) => {
       setVisit(result);

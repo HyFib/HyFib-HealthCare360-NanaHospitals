@@ -39,6 +39,7 @@ import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
 import { printUhidCard } from '@/lib/print';
 import { CheckInDialog } from '@/modules/front-office/CheckInDialog';
 import { PatientJourneyCard } from '@/modules/front-office/JourneyCard';
+import { OutpatientStepsCard } from '@/modules/front-office/OutpatientStepsCard';
 import { useVisitActions } from '@/modules/front-office/VisitActions';
 import { HistoryButton } from '@/modules/history/RecordHistory';
 import { guardianRelationLabel, patientApi, patientQueries, type PatientDetail } from '@/modules/patients/api';
@@ -246,6 +247,7 @@ function PatientProfilePage() {
         <PendingApprovals subjectType="Patient" subjectId={p.id} kinds={['patients.merge']} />
       )}
       <PatientJourneyCard patientId={p.id} />
+      <OutpatientStepsCard patientId={p.id} />
 
       <Section flush>
         <div style={{ padding: '0 8px' }}>

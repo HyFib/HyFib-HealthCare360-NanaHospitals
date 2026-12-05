@@ -15,7 +15,7 @@ import type {
   LateBackEntryGrantDto,
 } from '@/modules/downtime/continuityApi';
 import type { DowntimeUhidBlockSummary } from '@/modules/patients/downtimeApi';
-import { patientJourneys } from '../accessibility/fixtures/frontOffice';
+import { ASHA_VISIT, patientJourneys, visitJourney } from '../accessibility/fixtures/frontOffice';
 import { FACILITY_ID, paged, STAFF_USER, type FakeAnswers } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
 
@@ -368,4 +368,5 @@ export const ANSWERS: FakeAnswers = {
   [`GET /api/v1/patients/${RECORD_ID}/documents`]: DOCUMENTS,
   [`GET /api/v1/patients/${RECORD_ID}/identity-checks`]: IDENTITY_CHECKS,
   [`GET /api/v1/patients/${RECORD_ID}/journey`]: patientJourneys(RECORD_ID),
+  [`GET /api/v1/visits/${ASHA_VISIT.id}/journey`]: visitJourney(RECORD_ID),
 };

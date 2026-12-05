@@ -136,6 +136,7 @@ describe('check-in with a queue token', () => {
         priority: 'Normal',
         issueToken: true,
         notifyPatient: true,
+        origin: 'WalkIn',
       },
     ]);
   });

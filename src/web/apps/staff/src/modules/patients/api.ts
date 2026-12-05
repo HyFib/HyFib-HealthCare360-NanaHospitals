@@ -249,6 +249,8 @@ export type VisitType = 'OutPatient' | 'InPatient' | 'Emergency' | 'DayCare' | '
 export type VisitStatus = 'Open' | 'InProgress' | 'Completed' | 'Cancelled';
 export type TokenStatus = 'Waiting' | 'Called' | 'InService' | 'Completed' | 'Skipped' | 'NoShow' | 'Cancelled';
 export type TokenPriority = 'Normal' | 'Priority' | 'Emergency';
+/** How an out-patient came (SRS OPW-01): checked in from an appointment, or registered by the front desk as a walk-in. */
+export type VisitOrigin = 'Appointment' | 'WalkIn';
 export type ReferralSource =
   'Self' | 'Doctor' | 'Hospital' | 'HealthCamp' | 'Online' | 'Corporate' | 'Advertisement' | 'Other';
 
@@ -335,6 +337,8 @@ export interface VisitDetail {
   cancelReason: string | null;
   token: QueueTokenDto | null;
   version: number;
+  /** Null for a visit from before visits said how the patient came, and for other visit types. */
+  origin?: VisitOrigin | null;
 }
 
 export interface CreateVisitRequest {
@@ -354,6 +358,11 @@ export interface CreateVisitRequest {
   priority: TokenPriority;
   issueToken: boolean;
   notifyPatient: boolean;
+  /**
+   * Required for an out-patient visit with no appointment where the out-patient steps are mandatory (400 on `origin`);
+   * a visit checked in from its appointment is `Appointment` whatever is sent.
+   */
+  origin?: VisitOrigin | null;
 }
 
 export const CONSENT_TYPES = [
