@@ -279,7 +279,10 @@ three days that grew an organism: blood on a patient with a central line, urine 
 ventilator (in place on the collection day or removed the day before), and a swab, tissue or body fluid within 90 days of
 an operation. Each raises a *Suspected* case (origin CultureAlert, linked to the episode or the operation, date of event the
 collection day) and alerts the `quality.hai.manage` holders. A culture raises a case of a type once (unique index). The
-laboratory raises no event when it verifies a result, so the alert comes within minutes, not at once.
+laboratory raises no event when it verifies a result, so the alert comes within minutes, not at once. A culture ordered
+under a record later merged into another stays under the UHID it was issued with (Diagnostics keeps it), while the
+patient's devices, operations and cases move to the record kept: the job matches it, and raises its case, on the record
+the patient is kept under now.
 
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|

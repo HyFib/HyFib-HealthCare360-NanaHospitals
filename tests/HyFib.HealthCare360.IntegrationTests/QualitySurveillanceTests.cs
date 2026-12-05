@@ -201,6 +201,51 @@ public sealed class QualitySurveillanceTests(HospitalServer server)
             .ShouldBe("hai.device_removed");
     }
 
+    /// <summary>
+    /// A catheter recorded under a duplicate UHID follows the patient when the duplicate is merged into the record kept
+    /// (review platform-integrity-1). A culture ordered for the record kept afterwards finds it and alerts infection control,
+    /// which it missed while the catheter stayed on the duplicate; a culture ordered for the duplicate, reported after the
+    /// merge (the laboratory keeps it under the UHID it was issued for), is matched on the record kept, where the catheter
+    /// now is. Both cases are the record kept's.
+    /// </summary>
+    [Fact]
+    public async Task A_catheter_recorded_under_a_duplicate_moves_with_the_merge_and_a_culture_under_either_record_finds_it()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var quality = await server.SignInAsync(HospitalServer.Users.QualityManager);
+        var (duplicate, stay) = await AdmitAsync(server, frontOffice, doctor);
+        var now = DateTimeOffset.UtcNow;
+        await MoveAdmissionBackAsync(stay.Id, TimeSpan.FromDays(6));
+        var catheter = await nurse.PostAsync<DeviceEpisodeDto>($"{Hai}/devices",
+            new InsertDeviceRequest(null, stay.AdmissionNumber, InvasiveDevice.UrinaryCatheter, "Foley 14 Fr", now.AddDays(-5), null));
+
+        var (kept, _) = await FrontOfficeTestKit.RegisterAsync(frontOffice, "Murugan");
+        await MakerChecker.MergeAsync(
+            await server.SignInAsync(HospitalServer.Users.MrdOfficer), await server.SignInAsync(HospitalServer.Users.MrdVerifier), duplicate.Id, kept.Id,
+            "Registered twice");
+
+        var device = (await nurse.GetAsync<List<DeviceEpisodeDto>>($"{Hai}/devices?inPlace=true")).Single(d => d.Id == catheter.Id);
+        (device.PatientId, device.Uhid).ShouldBe((kept.Id, kept.Uhid));
+
+        await VerifiedUrineCultureAsync(kept.Id, stay.Id, now.AddHours(-3), "Escherichia coli");
+        await VerifiedUrineCultureAsync(duplicate.Id, stay.Id, now.AddHours(-2), "Klebsiella pneumoniae");
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HaiService>().ScanCulturesAsync(Ct)).ShouldBeGreaterThanOrEqualTo(2);
+        }
+
+        var cases = await quality.GetAsync<List<HaiCaseListItem>>($"{Hai}/cases?status=Suspected&type=Cauti");
+        cases.Where(c => c.Uhid == duplicate.Uhid).ShouldBeEmpty("a case is raised on the record the patient is kept under");
+        var raised = cases.Where(c => c.Uhid == kept.Uhid).ToList();
+        raised.Select(c => c.Organism).ShouldBe(["Escherichia coli", "Klebsiella pneumoniae"], ignoreOrder: true);
+        foreach (var listed in raised)
+        {
+            (await quality.GetAsync<HaiCaseDetail>($"{Hai}/cases/{listed.Id}")).Device!.Id.ShouldBe(catheter.Id);
+        }
+    }
+
     [Fact]
     public async Task An_internal_audit_closes_only_when_its_capas_are_verified_by_someone_other_than_their_owner()
     {
