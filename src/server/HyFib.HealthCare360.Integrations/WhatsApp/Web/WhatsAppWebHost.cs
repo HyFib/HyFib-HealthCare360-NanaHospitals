@@ -27,6 +27,9 @@ internal sealed class WhatsAppWebHost(
 {
     public const string LoggedOutDetail = "An administrator logged WhatsApp Web out. Press Relink to link it again.";
 
+    public const string NotChosenDetail =
+        "WhatsApp Web is not the provider of the WhatsApp settings for all facilities (or WhatsApp is off there), so its session does not run.";
+
     /// <summary>How long after a start a QR code that timed out is brought back; after that, Relink brings a new one.</summary>
     private static readonly TimeSpan QrWindow = TimeSpan.FromMinutes(15);
 
@@ -108,7 +111,7 @@ internal sealed class WhatsAppWebHost(
         await using var scope = scopes.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var config = await services.GetRequiredService<IntegrationSettingsReader>()
-            .ReadAsync<WhatsAppSettings, WhatsAppSecrets>(IntegrationNames.WhatsApp, null, requireEnabled: true, cancellationToken);
+            .ReadForAllFacilitiesAsync<WhatsAppSettings, WhatsAppSecrets>(IntegrationNames.WhatsApp, requireEnabled: true, cancellationToken);
         var web = config.Settings?.Web ?? new WhatsAppWebSettings();
         _selectorVersion = IntegrationTrace.Truncate(web.Selectors?.Version, 32) ?? WhatsAppWebSelectors.ShippedVersion;
         var commands = services.GetRequiredService<WhatsAppWebCommands>();
@@ -124,7 +127,7 @@ internal sealed class WhatsAppWebHost(
         if (!chosen || !acknowledged || loggedOut)
         {
             var heldLoggedOut = chosen && acknowledged;
-            var detail = !chosen ? "WhatsApp Web is not the chosen WhatsApp provider."
+            var detail = !chosen ? NotChosenDetail
                 : !acknowledged ? WhatsAppWebSender.NotAcknowledged
                 : LoggedOutDetail;
             var held = heldLoggedOut ? WhatsAppWebState.LoggedOut : WhatsAppWebState.Stopped;

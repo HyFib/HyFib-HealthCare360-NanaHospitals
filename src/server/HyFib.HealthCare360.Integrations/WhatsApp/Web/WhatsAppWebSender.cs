@@ -58,7 +58,9 @@ internal sealed class WhatsAppWebSender(IWhatsAppWebSession session, IWhatsAppWe
 
         if (!session.IsRunningHere)
         {
-            return SendResult.Unreachable(NotHere);
+            // On the server that runs the jobs the session says why it does not run (not chosen, logged out, failing);
+            // on any other server it never runs.
+            return SendResult.Unreachable(session.Detail ?? NotHere);
         }
 
         if (session.State != WhatsAppWebState.Linked)

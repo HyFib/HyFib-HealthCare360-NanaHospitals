@@ -114,11 +114,14 @@ internal enum WhatsAppWebScreen
 
 /// <summary>
 /// The session's state from what its page shows (WAW-02). It decides nothing about the browser itself: the host starts,
-/// stops and restarts that, and tells this what happened.
+/// stops and restarts that, and tells this what happened. <see cref="Since"/> is when the state began; a browser that
+/// keeps failing and starting again is one spell, from its first failure, so that system health can tell how long
+/// WhatsApp Web has been down.
 /// </summary>
 internal sealed class WhatsAppWebStateMachine(TimeProvider time)
 {
     private bool _wasLinked;
+    private DateTimeOffset _startedAt = time.GetUtcNow();
 
     public WhatsAppWebState State { get; private set; } = WhatsAppWebState.Stopped;
 
@@ -127,7 +130,11 @@ internal sealed class WhatsAppWebStateMachine(TimeProvider time)
     public string? Detail { get; private set; }
 
     /// <summary>The browser is starting.</summary>
-    public void Starting() => Set(WhatsAppWebState.Starting, null);
+    public void Starting()
+    {
+        _startedAt = time.GetUtcNow();
+        Set(WhatsAppWebState.Starting, "WhatsApp Web is starting.");
+    }
 
     /// <summary>What the page shows now. A page that keeps loading past <paramref name="startLimit"/> fails the start.</summary>
     public void Observe(WhatsAppWebScreen screen, TimeSpan startLimit)
@@ -147,7 +154,7 @@ internal sealed class WhatsAppWebStateMachine(TimeProvider time)
             case WhatsAppWebScreen.Offline:
                 Set(WhatsAppWebState.Disconnected, "The phone or this server is offline. Messages wait until it is back.");
                 break;
-            case WhatsAppWebScreen.Loading when State == WhatsAppWebState.Starting && time.GetUtcNow() - Since > startLimit:
+            case WhatsAppWebScreen.Loading when State == WhatsAppWebState.Starting && time.GetUtcNow() - _startedAt > startLimit:
                 Set(WhatsAppWebState.Failed, "WhatsApp Web did not load. Check the server's internet connection.");
                 break;
         }
@@ -169,12 +176,18 @@ internal sealed class WhatsAppWebStateMachine(TimeProvider time)
     {
         if (state != State)
         {
+            if (!(Down(state) && Down(State)))
+            {
+                Since = time.GetUtcNow();
+            }
+
             State = state;
-            Since = time.GetUtcNow();
         }
 
         Detail = detail;
     }
+
+    private static bool Down(WhatsAppWebState state) => state is WhatsAppWebState.Starting or WhatsAppWebState.Failed;
 }
 
 /// <summary>When a browser that failed may be started again: after 5 s, then 15 s, 30 s, 1, 2 and 5 minutes.</summary>

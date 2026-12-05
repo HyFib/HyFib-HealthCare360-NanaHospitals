@@ -13,7 +13,7 @@ internal sealed class WhatsAppWebHealthWarnings(
 {
     public async Task<IReadOnlyList<HealthWarning>> WarningsAsync(CancellationToken cancellationToken)
     {
-        var config = await settings.ReadAsync<WhatsAppSettings, WhatsAppSecrets>(IntegrationNames.WhatsApp, null, requireEnabled: true, cancellationToken);
+        var config = await settings.ReadForAllFacilitiesAsync<WhatsAppSettings, WhatsAppSecrets>(IntegrationNames.WhatsApp, requireEnabled: true, cancellationToken);
         if (config.ActiveProvider != ProviderKeys.WhatsAppWeb)
         {
             return [];
@@ -41,7 +41,8 @@ internal sealed class WhatsAppWebHealthWarnings(
             nameof(WhatsAppWebState.NeedsQr) => "WhatsApp Web is waiting for its QR code to be scanned: Administration, Integrations, WhatsApp Web.",
             nameof(WhatsAppWebState.LoggedOut) => "WhatsApp Web is logged out, and its messages wait: link it again in Administration, Integrations, WhatsApp Web.",
             nameof(WhatsAppWebState.Disconnected) => "WhatsApp Web is disconnected: the hospital's phone or the server is offline, and messages wait.",
-            nameof(WhatsAppWebState.Failed) or nameof(WhatsAppWebState.Starting) => "WhatsApp Web's browser does not start or keeps failing: " + (status.Detail ?? "see the server's log."),
+            nameof(WhatsAppWebState.Failed) => "WhatsApp Web's browser does not start or keeps failing: " + (status.Detail ?? "see the server's log."),
+            nameof(WhatsAppWebState.Starting) => "WhatsApp Web has been loading for a long time: check the server's internet connection, and its log.",
             _ => null,
         };
         if (stuck && message is not null)

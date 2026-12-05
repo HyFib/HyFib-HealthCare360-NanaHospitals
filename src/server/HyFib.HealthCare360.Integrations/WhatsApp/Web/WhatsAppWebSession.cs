@@ -64,6 +64,9 @@ internal interface IWhatsAppWebSession
 
     WhatsAppWebState State { get; }
 
+    /// <summary>Why the session is in its state, when that is not plain (such as why it does not run); null otherwise.</summary>
+    string? Detail { get; }
+
     Task<WhatsAppWebSendOutcome> SendAsync(WhatsAppWebOutgoing message, WhatsAppWebSettings settings, CancellationToken cancellationToken);
 
     /// <summary>The hospital's last messages in the chat with <paramref name="phone"/>; null when the chat could not be opened.</summary>
