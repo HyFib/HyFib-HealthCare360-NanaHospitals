@@ -238,7 +238,8 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);
         var doctor = await server.SignInAsync(Users.Doctor);
-        var nurse = await server.SignInAsync(Users.Nurse);
+        // From the test's own address: the witness's password counts against the address's sign-in limit (as in MarWitnessTests).
+        var nurse = server.FromOwnAddress(await server.SignInAsync(Users.Nurse));
         var (patient, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
         await doctor.PostAsync<AllergyDto>($"/api/v1/emr/patients/{patient.Id}/allergies",
             new RecordAllergyRequest("Penicillin", AllergyType.Drug, "Anaphylaxis", AllergySeverity.Anaphylaxis, null, null));
