@@ -76,6 +76,11 @@ public sealed record WardIndentDetail(
 /// the one prescribed, or one whose form or release cannot be read; audited at Critical. Without it such a line is refused
 /// (422 <c>pharmacy.substitution_form_mismatch</c>).
 /// </param>
+/// <param name="LaterBatchReason">
+/// The pharmacist's reason (at least 10 characters) for issuing the batch named while a batch of the medicine in the store that
+/// expires earlier, and lasts as long as the issue must, has stock this issue leaves behind; audited. Without it such a line is
+/// refused (422 <c>stock.expiry_order</c>, naming the earlier batch).
+/// </param>
 public sealed record IpIssueLineInput(
     Guid ItemId,
     decimal Quantity,
@@ -84,7 +89,8 @@ public sealed record IpIssueLineInput(
     Guid? QueueLineId,
     string? SubstitutionReason,
     bool PrescriberConsent,
-    string? FormOverrideReason = null);
+    string? FormOverrideReason = null,
+    string? LaterBatchReason = null);
 
 /// <summary>Issue to one admitted patient: against a ward indent, an in-patient prescription, or directly.</summary>
 /// <param name="ShortExpiryReason">
@@ -197,6 +203,7 @@ public sealed class IpIssueRequestValidator : AbstractValidator<IpIssueRequest>
             line.RuleFor(l => l.Quantity).GreaterThan(0);
             line.RuleFor(l => l.SubstitutionReason).SafeText(300);
             line.RuleFor(l => l.FormOverrideReason).OverrideReason("issuing another dosage form or release");
+            line.RuleFor(l => l.LaterBatchReason).LaterBatchReason();
         });
         RuleFor(x => x.ShortExpiryReason).SafeText(300);
     }

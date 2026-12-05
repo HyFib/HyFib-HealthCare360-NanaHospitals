@@ -513,7 +513,7 @@ public sealed class InpatientPharmacyService(
         };
         var reference = new StockReference(PharmacyStockReferences.IpIssue, issue.Id, issue.Number);
         var issued = await stock.IssueAsync(
-            new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference, shelfLife.Value.Demands), ct);
+            new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference, shelfLife.Value.Demands, KeepExpiryOrder: true), ct);
         if (issued.IsFailure)
         {
             return issued.Error!;
@@ -709,7 +709,7 @@ public sealed class InpatientPharmacyService(
                     }
                 }
 
-                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days)));
+                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days, p.Input.LaterBatchReason)));
                 continue;
             }
 
@@ -719,7 +719,7 @@ public sealed class InpatientPharmacyService(
             if (shortDated.Count == 0)
             {
                 // Simply not enough: the stock refuses it, as any shortage.
-                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days)));
+                demands.AddRange(group.Select(p => new StockDemand(itemId, p.Input.Quantity, p.Input.BatchId, p.Key, days, p.Input.LaterBatchReason)));
                 continue;
             }
 
@@ -759,7 +759,7 @@ public sealed class InpatientPharmacyService(
                         lastingLeft = Math.Max(lastingLeft - p.Input.Quantity, 0m);
                     }
 
-                    demands.Add(new StockDemand(itemId, p.Input.Quantity, batchId, p.Key, lasts ? days : 0));
+                    demands.Add(new StockDemand(itemId, p.Input.Quantity, batchId, p.Key, lasts ? days : 0, p.Input.LaterBatchReason));
                 }
             }
 

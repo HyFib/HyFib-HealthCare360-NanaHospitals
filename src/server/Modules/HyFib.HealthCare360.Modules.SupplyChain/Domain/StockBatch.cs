@@ -2,6 +2,21 @@ using System.Globalization;
 
 namespace HyFib.HealthCare360.Modules.SupplyChain.Domain;
 
+/// <summary>
+/// A batch named out of expiry order (<see cref="StockErrors.ExpiryOrder"/>): the line's item and batch, and the earliest
+/// usable batch of the item that expires before it, with what that batch has left once the issue is taken.
+/// </summary>
+public sealed record ExpiryOrderRefusal(
+    Guid ItemId,
+    string ItemName,
+    Guid BatchId,
+    string BatchNumber,
+    DateOnly? ExpiryDate,
+    Guid EarlierBatchId,
+    string EarlierBatchNumber,
+    DateOnly? EarlierExpiryDate,
+    decimal EarlierAvailable);
+
 /// <summary>Stock rule failures with stable codes the UI can react to (for example "stock.insufficient").</summary>
 public static class StockErrors
 {
@@ -33,6 +48,21 @@ public static class StockErrors
         Error.Rule("stock.batch_blocked", $"Batch {batchNumber} is blocked{(string.IsNullOrWhiteSpace(reason) ? string.Empty : " (" + reason + ")")} and cannot be issued.");
 
     public static Error WrongBatch { get; } = Error.Rule("stock.wrong_batch", "The selected batch does not belong to this item and store.");
+
+    /// <summary>
+    /// Batches named while a usable batch of the item expires earlier and has stock the issue leaves behind (PH-01): every
+    /// such line in <c>data</c>, with the earlier batch, so the screen can ask for the reason or give the earlier batch.
+    /// </summary>
+    public static Error ExpiryOrder(IReadOnlyList<ExpiryOrderRefusal> refusals) =>
+        new Error("stock.expiry_order", string.Join(" ", refusals.Select(r => ExpiryOrderWords(r) + $" Give batch {r.EarlierBatchNumber} first, or give the reason for batch {r.BatchNumber}.")))
+        {
+            Data = refusals,
+        };
+
+    /// <summary>"Paracetamol 500 mg Tablet: batch A12 (expires 30-Jun-2027) has 5 left and expires before batch B34 (expires 31-Dec-2028)."</summary>
+    public static string ExpiryOrderWords(ExpiryOrderRefusal refusal) =>
+        $"{refusal.ItemName}: batch {refusal.EarlierBatchNumber} (expires {FormatDate(refusal.EarlierExpiryDate)}) has {Format(refusal.EarlierAvailable)} left "
+        + $"and expires before batch {refusal.BatchNumber} ({(refusal.ExpiryDate is null ? "no expiry date" : "expires " + FormatDate(refusal.ExpiryDate))}).";
 
     public static Error LotNotFound(string batchNumber) => Error.Rule(
         "stock.batch_not_found",

@@ -100,6 +100,11 @@ public sealed record AcknowledgeOverrideRequest(string? Note);
 /// than the one prescribed, or one whose form or release cannot be read; audited at Critical. Without it such a line is
 /// refused (422 <c>pharmacy.substitution_form_mismatch</c>).
 /// </param>
+/// <param name="LaterBatchReason">
+/// The pharmacist's reason (at least 10 characters) for giving the batch named while a batch of the medicine in the store that
+/// expires earlier, and lasts the course as well, has stock this dispensing leaves behind; audited. Without it such a line is
+/// refused (422 <c>stock.expiry_order</c>, naming the earlier batch).
+/// </param>
 public sealed record DispenseLineRequest(
     Guid QueueLineId,
     Guid ItemId,
@@ -107,7 +112,8 @@ public sealed record DispenseLineRequest(
     Guid? BatchId,
     string? SubstitutionReason,
     bool PrescriberConsent,
-    string? FormOverrideReason = null);
+    string? FormOverrideReason = null,
+    string? LaterBatchReason = null);
 
 /// <param name="ConfirmControlledDrugs">Explicit confirmation for Schedule H1/X or narcotic medicines (ERX-06).</param>
 /// <param name="Paper">
@@ -211,6 +217,15 @@ public static class PharmacyRules
         rule.SafeText(1000)
             .Must(r => string.IsNullOrWhiteSpace(r) || r.Trim().Length >= SubstitutionPolicy.MinimumOverrideReason)
             .WithMessage($"Give the clinical reason for {what} (at least {SubstitutionPolicy.MinimumOverrideReason} characters).");
+
+    /// <summary>
+    /// The reason for giving a batch while one that expires earlier has stock (PH-01, <c>stock.expiry_order</c>): optional, and
+    /// when given at least <see cref="SubstitutionPolicy.MinimumOverrideReason"/> characters of plain text, kept in the audit trail.
+    /// </summary>
+    public static IRuleBuilderOptions<T, string?> LaterBatchReason<T>(this IRuleBuilder<T, string?> rule) =>
+        rule.SafeText(300)
+            .Must(r => string.IsNullOrWhiteSpace(r) || r.Trim().Length >= SubstitutionPolicy.MinimumOverrideReason)
+            .WithMessage($"Give the reason for giving a batch that expires after one still in stock (at least {SubstitutionPolicy.MinimumOverrideReason} characters).");
 }
 
 public sealed class PharmacyReasonRequestValidator : AbstractValidator<PharmacyReasonRequest>
@@ -253,6 +268,7 @@ public sealed class DispenseRequestValidator : AbstractValidator<DispenseRequest
             line.RuleFor(l => l.Quantity).GreaterThan(0);
             line.RuleFor(l => l.SubstitutionReason).SafeText(300);
             line.RuleFor(l => l.FormOverrideReason).OverrideReason("giving another dosage form or release");
+            line.RuleFor(l => l.LaterBatchReason).LaterBatchReason();
         });
         RuleFor(x => x.SafetyOverrideReason).OverrideReason("dispensing it over the safety check");
         RuleFor(x => x.CounsellingNotes).SafeText(2000);

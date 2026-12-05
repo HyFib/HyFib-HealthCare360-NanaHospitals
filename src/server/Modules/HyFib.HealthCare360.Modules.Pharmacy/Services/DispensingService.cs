@@ -368,7 +368,9 @@ public sealed class DispensingService(
         var reference = new StockReference(PharmacyStockReferences.Dispense, sale.Id, sale.InvoiceNumber, sale.RegisterRemark);
         var issued = await stock.IssueAsync(
             new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference,
-                planned.Select(p => new StockDemand(p.Item.Id, p.Request.Quantity, p.Request.BatchId, p.Key, Math.Min(p.Line.DurationDays, MaxShelfLifeDays))).ToList()),
+                planned.Select(p => new StockDemand(
+                    p.Item.Id, p.Request.Quantity, p.Request.BatchId, p.Key, Math.Min(p.Line.DurationDays, MaxShelfLifeDays), p.Request.LaterBatchReason)).ToList(),
+                KeepExpiryOrder: true),
             ct);
         if (issued.IsFailure)
         {
@@ -623,7 +625,8 @@ public sealed class DispensingService(
         var reference = new StockReference(PharmacyStockReferences.CounterSale, sale.Id, sale.InvoiceNumber, sale.RegisterRemark);
         var issued = await stock.IssueAsync(
             new StockIssueRequest(store.Value.Id, StockMovementType.Sale, reference,
-                request.Lines.Select(l => new StockDemand(l.ItemId, l.Quantity, l.BatchId)).ToList()),
+                request.Lines.Select(l => new StockDemand(l.ItemId, l.Quantity, l.BatchId, LaterBatchReason: l.LaterBatchReason)).ToList(),
+                KeepExpiryOrder: true),
             ct);
         if (issued.IsFailure)
         {
