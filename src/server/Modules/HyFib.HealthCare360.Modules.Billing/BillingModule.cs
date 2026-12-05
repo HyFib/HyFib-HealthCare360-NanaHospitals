@@ -144,5 +144,6 @@ public sealed class BillingModule : IModule
         EInvoiceEndpoints.Map(endpoints);
         GstReturnEndpoints.Map(endpoints);
         PortalBillEndpoints.Map(endpoints);
+        PortalReceiptEndpoints.Map(endpoints);
     }
 }

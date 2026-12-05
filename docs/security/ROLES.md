@@ -66,11 +66,11 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-290 permissions are declared. 1783 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+290 permissions are declared. 1786 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1783 | Required (role) | No, always in use |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1786 | Required (role) | No, always in use |
 | `HospitalAdmin` | Hospital administration, masters, users and reports | 205 | 1285 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 87 | 525 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 84 | 559 | If the user sets it up | Yes |
@@ -101,7 +101,7 @@ all-access); the table shows the defaults.
 | `QualityManager` | Incidents, risk register and quality indicators | 37 | 287 | Required (administers) | Yes |
 | `Accountant` | Accounts hand-off, doctor fees and Tally | 28 | 240 | Required (role) | Yes |
 | `MisAnalyst` | MIS reports and BI dashboards | 10 | 90 | If the user sets it up | Yes |
-| `Patient` | Patient portal user | 1 | 61 | If the user sets it up | No, always in use |
+| `Patient` | Patient portal user | 1 | 64 | If the user sets it up | No, always in use |
 
 ### What each role may do on a new installation
 
