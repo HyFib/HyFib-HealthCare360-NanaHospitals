@@ -1,6 +1,6 @@
 import type * as Core from '@hc360/core';
 import { expectNoAxeViolations } from '@hc360/ui/testing';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -147,9 +147,15 @@ describe('WhatsApp Web screen', SCREEN_TESTS, () => {
 
     await user.click(screen.getByRole('button', { name: 'Relink' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Relink WhatsApp Web?' });
+    // The confirmation hides the rest of the page a moment after it opens, and shows it again a moment after it closes
+    // (Fluent's modal, 250 ms each way). The relink's outcome can show before then: confirmed once the page is hidden,
+    // as on a slow machine (CI), the page is read only once it shows again.
+    await waitFor(() => expect(document.querySelector('body > div[aria-hidden="true"]')).not.toBeNull(), SLOW);
     await user.click(within(dialog).getByRole('button', { name: 'Relink' }));
     expect(await screen.findByText(/Relinking: scan the new QR code/)).toBeInTheDocument();
     expect(posted(`${BASE}/relink`)).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector('body > div[aria-hidden="true"]')).toBeNull(), SLOW);
 
     await user.click(screen.getByRole('button', { name: 'Send test' }));
     expect(await screen.findByText(/Enter the mobile number to send the test to/)).toBeInTheDocument();
