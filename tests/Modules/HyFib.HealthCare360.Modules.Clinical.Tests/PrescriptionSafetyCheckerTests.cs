@@ -363,8 +363,14 @@ public sealed class PrescriptionSafetyCheckerTests
     {
         var item = new PrescriptionItem
         {
-            DrugName = "Tab. Paracetamol 500 mg", GenericName = "Paracetamol", Strength = "500 mg", Route = "Oral",
-            Dose = "1000 mg", Frequency = DoseFrequency.SOS, MinIntervalHours = 2, DosesPerDay = null,
+            DrugName = "Tab. Paracetamol 500 mg",
+            GenericName = "Paracetamol",
+            Strength = "500 mg",
+            Route = "Oral",
+            Dose = "1000 mg",
+            Frequency = DoseFrequency.SOS,
+            MinIntervalHours = 2,
+            DosesPerDay = null,
         };
 
         Check([PrescriptionSafetyService.ToSafetyDrug(item)]).Alerts.ShouldContain(a => a.Kind == SafetyAlertKind.MaxDose && a.IsBlocking);
