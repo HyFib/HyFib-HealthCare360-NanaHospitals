@@ -3,6 +3,7 @@ import {
   alertsToShow,
   dispensingAlertsFromProblem,
   formMismatchFromProblem,
+  orderRequiredAlertsFromProblem,
   overrideReasonProblem,
   reasonToSend,
   splitAlerts,
@@ -37,6 +38,16 @@ describe('the dispensing safety check', () => {
     expect(dispensingAlertsFromProblem('pharmacy.safety_block', undefined)).toEqual([]);
     expect(dispensingAlertsFromProblem('medication.safety_block', [allergy])).toBeNull();
     expect(dispensingAlertsFromProblem(undefined, [allergy])).toBeNull();
+  });
+
+  it('reads the findings of a medicine refused for want of a doctor’s order, blocking ones first, and nothing else', () => {
+    expect(
+      orderRequiredAlertsFromProblem('medication.order_required', [duplicate, allergy, { unrelated: true }]),
+    ).toEqual([allergy, duplicate]);
+    expect(orderRequiredAlertsFromProblem('medication.order_required', undefined)).toEqual([]);
+    expect(orderRequiredAlertsFromProblem('pharmacy.safety_block', [allergy])).toBeNull();
+    expect(orderRequiredAlertsFromProblem('medication.safety_block', [allergy])).toBeNull();
+    expect(dispensingAlertsFromProblem('medication.order_required', [allergy])).toBeNull();
   });
 
   it('reads the line and both forms a substitute was refused for', () => {

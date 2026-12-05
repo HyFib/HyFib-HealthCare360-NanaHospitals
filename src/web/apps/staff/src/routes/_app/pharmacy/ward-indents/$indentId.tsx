@@ -90,12 +90,10 @@ import {
 import { IP_READERS, PHARMACY_PERMISSIONS as P } from '@/modules/pharmacy/permissions';
 import { ipIssueAmount } from '@/modules/pharmacy/pricing';
 import { printIpIssueSlip } from '@/modules/pharmacy/print';
-import { DispensingSafetyReview } from '@/modules/pharmacy/DispensingSafetyReview';
+import { UnorderedMedicineReview } from '@/modules/pharmacy/DispensingSafetyReview';
 import {
-  DISPENSING_SAFETY_BLOCK,
-  dispensingAlertsFromProblem,
-  overrideReasonProblem,
-  reasonToSend,
+  ORDER_REQUIRED,
+  orderRequiredAlertsFromProblem,
   type DispensingAlert,
 } from '@/modules/pharmacy/dispensingSafety';
 import { ShortDatedDialog } from '@/modules/pharmacy/ShortDatedDialog';
@@ -193,12 +191,10 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   // Batches that do not last to the end of tomorrow go out only with the pharmacist's reason (review finding PH-3).
   const [askingShortReason, setAskingShortReason] = useState(false);
   const [sentShort, setSentShort] = useState<{ itemName: string; batch: ShortDatedBatch }[]>([]);
-  // A medicine on an indent with no prescription, not on the ward chart, gets the allergy and interaction check: what stops
-  // it goes only with the pharmacist's clinical reason (review finding medication-safety-4).
+  // A medicine on an indent with no prescription, not on the ward chart, gets the allergy and interaction check. What stops
+  // it does not go at all: no doctor ordered it, so the doctor writes the order over the alert, and the same issue then goes
+  // (review finding medication-safety-4).
   const [safetyAlerts, setSafetyAlerts] = useState<DispensingAlert[]>([]);
-  const [safetyReason, setSafetyReason] = useState('');
-  const safetyStopped = safetyAlerts.some((a) => a.isBlocking);
-  const safetyWhat = 'issuing it anyway';
 
   const open = indent.status === 'Pending' || indent.status === 'PartiallyIssued';
   const openLines = indent.lines.filter((l) => l.remainingQuantity > 0);
@@ -283,10 +279,10 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
         ),
         confirmControlledDrugs: confirmControlled,
         shortExpiryReason,
-        safetyOverrideReason: reasonToSend(safetyStopped, safetyReason),
       }),
     onSuccess: (result, shortExpiryReason) => {
       setAskingShortReason(false);
+      setSafetyAlerts([]);
       setSentShort(shortExpiryReason ? shortDated : []);
       setDone(result);
       void readStay().then((now) => setDestination(wardDestination(raisedFrom, now)));
@@ -295,10 +291,10 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
     },
     onError: (error) => {
-      const found = isApiError(error) ? dispensingAlertsFromProblem(error.code, error.data) : null;
+      const found = isApiError(error) ? orderRequiredAlertsFromProblem(error.code, error.data) : null;
+      setSafetyAlerts(found ?? []);
       if (found) {
         setAskingShortReason(false);
-        setSafetyAlerts(found);
         return;
       }
       // A batch named while one that expires earlier has stock: the way out is asked for above the issue button.
@@ -342,8 +338,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
     problems.length === 0 &&
     laterProblems.length === 0 &&
     !pending &&
-    (controlled.length === 0 || confirmControlled) &&
-    (!safetyStopped || overrideReasonProblem(safetyReason, safetyWhat) === null);
+    (controlled.length === 0 || confirmControlled);
   const submit = () => {
     if (ready && !issue.isPending) {
       if (shortDated.length > 0) {
@@ -560,13 +555,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
                 }
               />
             )}
-            <DispensingSafetyReview
-              alerts={safetyAlerts}
-              reason={safetyReason}
-              onReasonChange={setSafetyReason}
-              what={safetyWhat}
-              disabled={issue.isPending}
-            />
+            <UnorderedMedicineReview alerts={safetyAlerts} then="then issue it again" />
             <LaterBatchReview
               refusals={laterRefusals}
               reasons={laterReasons}
@@ -577,7 +566,7 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
             {issue.error &&
               !(
                 isApiError(issue.error) &&
-                (issue.error.code === DISPENSING_SAFETY_BLOCK || issue.error.code === EXPIRY_ORDER)
+                (issue.error.code === ORDER_REQUIRED || issue.error.code === EXPIRY_ORDER)
               ) && (
                 <MessageBar intent="error">
                   <MessageBarBody>

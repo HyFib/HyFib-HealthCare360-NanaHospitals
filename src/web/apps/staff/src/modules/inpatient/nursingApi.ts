@@ -421,12 +421,6 @@ export interface AddAdHocDoseRequest {
   /** A second nurse's confirmation at this screen (WitnessPanel), for a controlled drug given. */
   witnessConfirmationId: string | null;
   notes: string | null;
-  /**
-   * The clinical reason for charting a medicine typed in with no order that the prescribing safety check stops (an
-   * allergy, a major interaction): without it the server refuses with `medication.safety_block`, the findings in `data`.
-   * Audited at Critical.
-   */
-  overrideReason?: string | null;
 }
 
 export interface RecordAdministrationRequest {
@@ -611,6 +605,11 @@ export const nursingApi = {
     api.post<{ medicationOrderId: string; dosesAdded: number }>(
       `/api/v1/nursing/medication-orders/${orderId}/schedule`,
     ),
+  /**
+   * An extra dose. One typed in with no order gets the prescribing safety check a ward order gets: what stops it (an allergy,
+   * a major interaction) is refused with no way over it (422 `medication.order_required`, the findings in `data`), as nobody
+   * ordered it; the doctor writes the order over the alert, and the dose is charted against that order.
+   */
   addAdHocDose: (admissionId: string, body: AddAdHocDoseRequest) =>
     api.post<MarEntryDto>(`/api/v1/nursing/admissions/${admissionId}/mar`, body),
   recordDose: (entryId: string, body: RecordAdministrationRequest) =>

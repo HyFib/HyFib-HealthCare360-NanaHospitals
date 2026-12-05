@@ -10,10 +10,19 @@
  * A substitute of another dosage form or release than the one prescribed (or one whose form cannot be read) is refused
  * (`pharmacy.substitution_form_mismatch`, the line and both forms in `data`) until the pharmacist gives the clinical reason
  * for giving it, audited at Critical too.
+ *
+ * A medicine that would reach an in-patient with no doctor's order behind it (a dose the ward types in on the medication
+ * chart; a medicine on an indent or issue with no prescription that is not on the ward chart) gets the same check, and what
+ * stops it is refused with no way over it (`medication.order_required`, every finding in `data`): the doctor writes the
+ * order over the alert, with the clinical reason, and it is given or issued against that order (review finding
+ * medication-safety-4; SRS revision 2.4).
  */
 
 /** The refusal of a hand-over the allergy and interaction check stops. */
 export const DISPENSING_SAFETY_BLOCK = 'pharmacy.safety_block';
+
+/** The refusal of a medicine no doctor ordered for the in-patient, over what stops it: no reason lets it go. */
+export const ORDER_REQUIRED = 'medication.order_required';
 
 /** The refusal of a substitute of another dosage form or release than the one prescribed. */
 export const FORM_MISMATCH = 'pharmacy.substitution_form_mismatch';
@@ -87,13 +96,20 @@ function isAlert(value: unknown): value is DispensingAlert {
   );
 }
 
-/** The findings a refused hand-over carries, blocking ones first; null when it was refused for something else. */
-export function dispensingAlertsFromProblem(code: string | undefined, data: unknown): DispensingAlert[] | null {
-  if (code !== DISPENSING_SAFETY_BLOCK) {
-    return null;
-  }
+/** The findings a refusal carries, blocking ones first. */
+function blockingFirst(data: unknown): DispensingAlert[] {
   const alerts = Array.isArray(data) ? data.filter(isAlert) : [];
   return [...alerts.filter((a) => a.isBlocking), ...alerts.filter((a) => !a.isBlocking)];
+}
+
+/** The findings a refused hand-over carries, blocking ones first; null when it was refused for something else. */
+export function dispensingAlertsFromProblem(code: string | undefined, data: unknown): DispensingAlert[] | null {
+  return code === DISPENSING_SAFETY_BLOCK ? blockingFirst(data) : null;
+}
+
+/** The findings a medicine no doctor ordered was refused with, blocking ones first; null when it was refused for something else. */
+export function orderRequiredAlertsFromProblem(code: string | undefined, data: unknown): DispensingAlert[] | null {
+  return code === ORDER_REQUIRED ? blockingFirst(data) : null;
 }
 
 /** The line a refused substitute names, with both forms; null when the refusal was for something else. */

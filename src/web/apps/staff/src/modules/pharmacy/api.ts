@@ -542,11 +542,6 @@ export interface IpIssueRequest {
    * lasts that long (review finding PH-3); without it the server refuses with `ip_issue.short_expiry`.
    */
   shortExpiryReason?: string | null;
-  /**
-   * The pharmacist's clinical reason for issuing a medicine the allergy and interaction check stops: one with no prescription
-   * line behind it that is not on the patient's ward chart (`pharmacy.safety_block`, the findings in `data`). Audited at Critical.
-   */
-  safetyOverrideReason?: string | null;
 }
 
 export interface IpIssueCreated {
@@ -959,6 +954,12 @@ export const pharmacyApi = {
   raiseWardIndent: (body: RaiseWardIndentRequest) =>
     api.post<{ id: string; number: string }>(`${BASE}/ward-indents`, body),
   cancelWardIndent: (id: string, reason: string) => api.post<void>(`${BASE}/ward-indents/${id}/cancel`, { reason }),
+  /**
+   * Issues to an admitted patient. A medicine with no prescription line behind it that is not on the patient's ward chart gets
+   * the allergy and interaction check: what stops it is refused with no way over it (422 `medication.order_required`, the
+   * findings in `data`), as no doctor ordered it; once the doctor has written the order, it is issued as any medicine on the
+   * chart.
+   */
   issueToWard: (body: IpIssueRequest) => api.post<IpIssueCreated>(`${BASE}/ip-issues`, body),
   /** A ward return: made at once (201) when restocked; asked for (202) when a line is not restocked, for a second pharmacist. */
   wardReturn: (issueId: string, body: WardReturnRequest) =>
