@@ -232,4 +232,7 @@ export const APPROVAL_PERMISSIONS = [
   'hr.payroll.process',
   'hr.payroll.approve',
   'hr.leave.approve',
+  // The roster (ROS-06): a swap two colleagues agreed, or a change one asked for, is approved by whoever plans the
+  // roster; the staff member asks and withdraws from self-service.
+  'hr.roster.manage',
 ] as const;

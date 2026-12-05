@@ -39,6 +39,24 @@ const manifest: ModuleManifest = {
     },
     { label: 'Shifts', to: '/hr/shifts', permission: P.rosterManage, keywords: ['shift timings', 'night shift'] },
     {
+      label: 'Roster swap requests',
+      to: '/hr/roster-swaps',
+      permission: P.rosterManage,
+      keywords: ['swap', 'shift change', 'duty change request'],
+    },
+    {
+      label: 'Roster rules and coverage',
+      to: '/hr/roster-setup',
+      permission: P.rosterManage,
+      keywords: ['rest hours', 'working hours', 'coverage minimum', 'rotation', 'shift pattern'],
+    },
+    {
+      label: 'My roster',
+      to: '/hr/me/roster',
+      permission: P.self,
+      keywords: ['my duty', 'my shifts', 'swap my shift'],
+    },
+    {
       label: 'Attendance',
       to: '/hr/attendance',
       permission: P.attendanceManage,

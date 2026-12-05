@@ -1,5 +1,12 @@
 /** Pure roster-grid logic (painting cells, working out what to save or delete, day coverage). */
-import type { RosterAssignmentInput, RosterConflictDto, RosterEntryDto, RosterEntryVersion } from './api';
+import { formatDateOnly } from '@hc360/core';
+import type {
+  RosterAssignmentInput,
+  RosterConflictDto,
+  RosterEntryDto,
+  RosterEntryVersion,
+  RosterSwapDto,
+} from './api';
 
 /** One duty in a cell: a shift or a week off. Two shifts in one cell are a double duty. */
 export interface CellItem {
@@ -240,4 +247,95 @@ export function coverage(cells: Cells, dates: string[]): Record<string, Record<s
 /** Merges the saved roster with the planner's edits (edits win). */
 export function mergeCells(saved: Cells, draft: Cells): Cells {
   return { ...saved, ...draft };
+}
+
+/** The refusal of a change to a published roster without the planner's reason (each change there is a revision). */
+export const ROSTER_REASON_REQUIRED = 'roster.reason_required';
+
+/** The refusal of a change to a locked roster: attendance and payroll rely on it. */
+export const ROSTER_PERIOD_LOCKED = 'roster.period_locked';
+
+/** The first day of the month `iso` falls in. */
+export function monthOf(iso: string): string {
+  return `${iso.slice(0, 7)}-01`;
+}
+
+/** A roster period as far as working out which one a cell belongs to. */
+export interface PeriodSpan {
+  departmentId: string | null;
+  fromDate: string;
+  toDate: string;
+}
+
+/**
+ * The period a cell of someone in `departmentId` on `date` belongs to, as the server works it out: the department's own
+ * period covering the date, else the whole facility's.
+ */
+export function periodFor<T extends PeriodSpan>(
+  periods: readonly T[],
+  departmentId: string | null,
+  date: string,
+): T | undefined {
+  const covering = periods.filter((p) => p.fromDate <= date && date <= p.toDate);
+  return (
+    covering.find((p) => departmentId !== null && p.departmentId === departmentId) ??
+    covering.find((p) => p.departmentId === null)
+  );
+}
+
+/** The saved entries of the cells the planner cleared, with the versions first seen: the save takes them away. */
+export function removedEntries(seen: SeenCells, deleteIds: readonly string[]): RosterEntryVersion[] {
+  const ids = new Set(deleteIds);
+  return Object.values(seen)
+    .flat()
+    .filter((entry) => ids.has(entry.id))
+    .map((entry) => ({ id: entry.id, version: entry.version }));
+}
+
+/** What a swap or change asked for gives each person, in a line (ROS-06). */
+export function swapText(swap: RosterSwapDto): string {
+  if (swap.kind === 'Change') {
+    return `${formatDateOnly(swap.requesterDate)}: ${swap.requesterDuty} → ${swap.requestedDuty ?? 'a change'}`;
+  }
+  const theirs = swap.colleagueDate ? `${formatDateOnly(swap.colleagueDate)} ${swap.colleagueDuty ?? ''}`.trim() : '';
+  return `${swap.requesterName} gives ${formatDateOnly(swap.requesterDate)} ${swap.requesterDuty}; ${swap.colleagueName ?? 'the colleague'} gives ${theirs}`;
+}
+
+/** A rotation's steps as typed ("mor, MOR eve off"): shift codes in capitals, OFF for a week off (ROS-05). */
+export function parseRotationSteps(text: string): string[] {
+  return text
+    .split(/[\s,;]+/)
+    .map((step) => step.trim().toUpperCase())
+    .filter((step) => step.length > 0);
+}
+
+/**
+ * A rule's limit as typed: empty means no limit (`value` null), else a whole number from `min` to `max`; `ok` false for
+ * anything else.
+ */
+export function ruleLimit(text: string, min: number, max: number): { ok: boolean; value: number | null } {
+  const trimmed = text.trim();
+  if (trimmed === '') {
+    return { ok: true, value: null };
+  }
+  const value = Number(trimmed);
+  return Number.isInteger(value) && value >= min && value <= max ? { ok: true, value } : { ok: false, value: null };
+}
+
+/** Who a set of roster rules applies to: everyone at the facility, or a staff category (ROS-03). */
+export function ruleScopeLabel(rules: { category: string | null }): string {
+  return rules.category ? `${rules.category} staff` : 'Everyone';
+}
+
+/** The coverage requirements each day falls short of, by date (ROS-04). */
+export function gapsByDay<T extends { date: string; rostered: number; required: number }>(
+  rows: readonly T[],
+): Record<string, T[]> {
+  const byDay: Record<string, T[]> = {};
+  for (const row of rows) {
+    if (row.rostered < row.required) {
+      (byDay[row.date] ??= []).push(row);
+    }
+  }
+  return byDay;
 }

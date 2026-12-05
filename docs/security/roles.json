@@ -4,8 +4,8 @@
   "totals": {
     "roles": 32,
     "permissions": 299,
-    "guardedEndpoints": 1828,
-    "approvalKinds": 94
+    "guardedEndpoints": 1856,
+    "approvalKinds": 95
   },
   "security": {
     "enforceMfa": true,
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1828,
+      "endpoints": 1856,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -247,7 +247,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1320,
+      "endpoints": 1348,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -346,7 +346,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 541,
+      "endpoints": 547,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -442,7 +442,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 575,
+      "endpoints": 581,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -496,7 +496,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 346,
+      "endpoints": 352,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -533,7 +533,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 242,
+      "endpoints": 248,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -563,7 +563,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 189,
+      "endpoints": 195,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -593,7 +593,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 214,
+      "endpoints": 220,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -639,7 +639,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 245,
+      "endpoints": 251,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -668,7 +668,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 154,
+      "endpoints": 160,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -698,7 +698,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 165,
+      "endpoints": 171,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -723,7 +723,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 125,
+      "endpoints": 131,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -752,7 +752,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 141,
+      "endpoints": 147,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -775,7 +775,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 112,
+      "endpoints": 118,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -798,7 +798,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 109,
+      "endpoints": 115,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -828,7 +828,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 198,
+      "endpoints": 204,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -852,7 +852,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 166,
+      "endpoints": 172,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -900,7 +900,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 301,
+      "endpoints": 307,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -932,7 +932,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 152,
+      "endpoints": 158,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -957,7 +957,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 119,
+      "endpoints": 125,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -981,7 +981,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 109,
+      "endpoints": 115,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1010,7 +1010,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 131,
+      "endpoints": 137,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1036,7 +1036,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 131,
+      "endpoints": 137,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1062,7 +1062,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 104,
+      "endpoints": 110,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1087,7 +1087,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 114,
+      "endpoints": 120,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1108,7 +1108,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 111,
+      "endpoints": 117,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1135,7 +1135,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 187,
+      "endpoints": 215,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1170,7 +1170,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 174,
+      "endpoints": 180,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1219,7 +1219,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 301,
+      "endpoints": 307,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1260,7 +1260,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 262,
+      "endpoints": 268,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1282,7 +1282,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 103,
+      "endpoints": 109,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -2899,7 +2899,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 22
+      "endpoints": 28
     },
     {
       "name": "hr.credentials.manage",
@@ -2976,7 +2976,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 8
+      "endpoints": 30
     },
     {
       "name": "hr.self",
@@ -3015,7 +3015,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 24
+      "endpoints": 30
     },
     {
       "name": "inpatient.admissions.admit",
@@ -5194,6 +5194,11 @@
       "kind": "hr.payroll_input_remove",
       "title": "Payroll deduction removed",
       "approvePermission": "hr.payroll.approve"
+    },
+    {
+      "kind": "hr.roster_swap",
+      "title": "Roster swap or change",
+      "approvePermission": "hr.roster.manage"
     },
     {
       "kind": "hr.salary_structure",

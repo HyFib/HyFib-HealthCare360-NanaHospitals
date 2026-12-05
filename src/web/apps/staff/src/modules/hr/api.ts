@@ -20,6 +20,11 @@ import type {
   PunchSource,
   RegularisationKind,
   RosterConflictKind,
+  RosterPeriodStatus,
+  RosterRevisionKind,
+  RosterSwapKind,
+  RosterSwapStatus,
+  RuleSeverity,
   SalaryCalculationType,
   SalaryComponentKind,
   SalaryPaymentMode,
@@ -352,6 +357,8 @@ export interface ShiftDto {
   color: string | null;
   isActive: boolean;
   version: number;
+  /** A doctor on this duty sees outpatients: their OPD slots on a rostered day are within it (ROS-07). */
+  allowsOpd: boolean;
 }
 
 export interface SaveShiftRequest {
@@ -368,6 +375,7 @@ export interface SaveShiftRequest {
   color: string | null;
   isActive: boolean;
   version: number | null;
+  allowsOpd: boolean;
 }
 
 export interface RosterEntryDto {
@@ -385,6 +393,8 @@ export interface RosterEntryDto {
   isWeekOff: boolean;
   notes: string | null;
   version: number;
+  /** The roster period the cell belongs to (null for a cell planned before periods). */
+  periodId?: string | null;
 }
 
 export interface RosterAssignmentInput {
@@ -412,6 +422,13 @@ export interface SaveRosterRequest {
    * council registration has lapsed; without it such a save is refused (`roster.registration_lapsed`). Audited.
    */
   overrideReason?: string | null;
+  /**
+   * Why a published roster changes (at least 10 characters): each change to a published period is a revision with its
+   * reason, and without one it is refused (`roster.reason_required`). It also acknowledges the change's warnings.
+   */
+  changeReason?: string | null;
+  /** Cells to take away, with the versions the planner saw. */
+  remove?: RosterEntryVersion[];
 }
 
 export interface CopyRosterWeekRequest {
@@ -421,6 +438,7 @@ export interface CopyRosterWeekRequest {
   acknowledgeWarnings: boolean;
   /** As for a save: the reason for rostering someone whose council registration has lapsed. */
   overrideReason?: string | null;
+  changeReason?: string | null;
 }
 
 export interface RosterConflictDto {
@@ -444,6 +462,189 @@ export interface RosterSaveResult {
   saved: number;
   replaced: number;
   warnings: RosterConflictDto[];
+}
+
+// ------------------------------------------------------------------ roster periods, rules, coverage, rotations, swaps
+
+/** One person's row of the roster board, with their cells in the range (ROS-08). */
+export interface RosterBoardRowDto {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  designationName: string | null;
+  category: StaffCategory | null;
+  /** Linked to a practitioner: a published roster of theirs decides their OPD slots. */
+  isDoctor: boolean;
+  entries: RosterEntryDto[];
+}
+
+export interface RosterBoardFilters {
+  from: string;
+  to: string;
+  departmentId?: string;
+  category?: StaffCategory;
+  search?: string;
+  page?: number;
+}
+
+export interface RosterPeriodDto {
+  id: string;
+  /** Null: the whole facility. */
+  departmentId: string | null;
+  departmentName: string | null;
+  fromDate: string;
+  toDate: string;
+  name: string;
+  status: RosterPeriodStatus;
+  publishedAt: string | null;
+  lockedAt: string | null;
+  revisionCount: number;
+  entries: number;
+  version: number;
+}
+
+export interface CreateRosterPeriodRequest {
+  departmentId: string | null;
+  fromDate: string;
+  toDate: string;
+  name: string | null;
+}
+
+export interface RosterRevisionChangeDto {
+  employeeId: string;
+  employeeName: string;
+  date: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface RosterRevisionDto {
+  id: string;
+  number: number;
+  kind: RosterRevisionKind;
+  reason: string;
+  changedByName: string;
+  changedAt: string;
+  /** The warnings or coverage gaps the change went ahead with. */
+  acknowledged: string | null;
+  changes: RosterRevisionChangeDto[];
+}
+
+export interface CoverageDayDto {
+  date: string;
+  departmentId: string;
+  departmentName: string | null;
+  shiftId: string;
+  shiftCode: string;
+  category: StaffCategory;
+  required: number;
+  rostered: number;
+  isShort: boolean;
+}
+
+/** Whether a period can be published now (ROS-03, ROS-04): every Block fixed; warnings and gaps need a reason. */
+export interface RosterPeriodReview {
+  canPublish: boolean;
+  needsReason: boolean;
+  conflicts: RosterConflictDto[];
+  gaps: CoverageDayDto[];
+}
+
+export interface CoverageMinimumDto {
+  id: string;
+  departmentId: string;
+  departmentName: string | null;
+  shiftId: string;
+  shiftCode: string | null;
+  category: StaffCategory;
+  minimum: number;
+  version: number;
+}
+
+/** The roster rules of one scope: `default` (everyone at the facility), or a staff category (`Nursing`); unset ones show what applies. */
+export interface RosterRulesDto {
+  scope: string;
+  category: StaffCategory | null;
+  isSet: boolean;
+  minimumRestHours: number;
+  restSeverity: RuleSeverity;
+  maxHoursPerDay: number | null;
+  dailySeverity: RuleSeverity;
+  maxHoursPerWeek: number | null;
+  weeklySeverity: RuleSeverity;
+  maxConsecutiveNights: number | null;
+  nightsSeverity: RuleSeverity;
+  leaveSeverity: RuleSeverity;
+  registrationSeverity: RuleSeverity;
+  version: number | null;
+}
+
+export type SaveRosterRulesRequest = Omit<RosterRulesDto, 'scope' | 'category' | 'isSet'>;
+
+export interface RotationPatternDto {
+  id: string;
+  name: string;
+  /** Shift codes, OFF for a week off, repeated in order. */
+  steps: string[];
+  isActive: boolean;
+  version: number;
+}
+
+export interface SaveRotationPatternRequest {
+  name: string;
+  steps: string[];
+  isActive: boolean;
+  version: number | null;
+}
+
+export interface ApplyRotationRequest {
+  patternId: string;
+  members: { employeeId: string; startStep: number }[];
+  from: string | null;
+  to: string | null;
+  overwrite: boolean;
+}
+
+/** A swap or change one employee asked for (ROS-06): the colleague agrees to a swap, then HR approves. */
+export interface RosterSwapDto {
+  id: string;
+  kind: RosterSwapKind;
+  status: RosterSwapStatus;
+  requesterId: string;
+  requesterName: string;
+  requesterDate: string;
+  requesterDuty: string;
+  colleagueId: string | null;
+  colleagueName: string | null;
+  colleagueDate: string | null;
+  colleagueDuty: string | null;
+  requestedDuty: string | null;
+  reason: string;
+  responseNote: string | null;
+  requestedAt: string;
+  approvalId: string | null;
+  approvalVersion: number | null;
+  version: number;
+}
+
+export interface CreateRosterSwapRequest {
+  kind: RosterSwapKind;
+  entryId: string;
+  colleagueEntryId: string | null;
+  shiftId: string | null;
+  weekOff: boolean;
+  reason: string;
+}
+
+/** A published duty of a colleague in one's department, to ask to swap with. */
+export interface ColleagueDutyDto {
+  entryId: string;
+  employeeId: string;
+  employeeName: string;
+  date: string;
+  duty: string;
 }
 
 // ------------------------------------------------------------------ biometric attendance
@@ -1106,6 +1307,61 @@ export const hrQueries = {
       queryFn: ({ signal }) =>
         api.get<RosterEntryDto[]>('/api/v1/hr/roster', { query: { from, to, departmentId, employeeId }, signal }),
     }),
+  rosterBoard: (filters: RosterBoardFilters, pageSize = 50) =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'board', filters, pageSize],
+      queryFn: ({ signal }) =>
+        api.get<PagedResult<RosterBoardRowDto>>('/api/v1/hr/roster/board', { query: { ...filters, pageSize }, signal }),
+      placeholderData: keepPreviousData,
+    }),
+  rosterPeriods: (from: string, to: string, departmentId?: string | null) =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'periods', from, to, departmentId ?? 'all'],
+      queryFn: ({ signal }) =>
+        api.get<RosterPeriodDto[]>('/api/v1/hr/roster/periods', { query: { from, to, departmentId }, signal }),
+    }),
+  rosterReview: (periodId: string) =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'periods', periodId, 'review'],
+      queryFn: ({ signal }) => api.get<RosterPeriodReview>(`/api/v1/hr/roster/periods/${periodId}/review`, { signal }),
+    }),
+  rosterRevisions: (periodId: string) =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'periods', periodId, 'revisions'],
+      queryFn: ({ signal }) =>
+        api.get<RosterRevisionDto[]>(`/api/v1/hr/roster/periods/${periodId}/revisions`, { signal }),
+    }),
+  rosterCoverage: (from: string, to: string, departmentId?: string | null, shortOnly = true) =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'coverage', from, to, departmentId ?? 'all', shortOnly],
+      queryFn: ({ signal }) =>
+        api.get<CoverageDayDto[]>('/api/v1/hr/roster/coverage', {
+          query: { from, to, departmentId, shortOnly },
+          signal,
+        }),
+    }),
+  coverageMinimums: (departmentId?: string | null) =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'minimums', departmentId ?? 'all'],
+      queryFn: ({ signal }) =>
+        api.get<CoverageMinimumDto[]>('/api/v1/hr/roster/coverage/minimums', { query: { departmentId }, signal }),
+    }),
+  rosterRules: () =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'rules'],
+      queryFn: ({ signal }) => api.get<RosterRulesDto[]>('/api/v1/hr/roster/rules', { signal }),
+    }),
+  rotations: (includeInactive = false) =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'rotations', includeInactive],
+      queryFn: ({ signal }) =>
+        api.get<RotationPatternDto[]>('/api/v1/hr/roster/rotations', { query: { includeInactive }, signal }),
+    }),
+  rosterSwaps: (status?: RosterSwapStatus) =>
+    queryOptions({
+      queryKey: ['hr', 'roster', 'swaps', status ?? 'all'],
+      queryFn: ({ signal }) => api.get<RosterSwapDto[]>('/api/v1/hr/roster/swaps', { query: { status }, signal }),
+    }),
   devices: () =>
     queryOptions({
       queryKey: ['hr', 'devices'],
@@ -1298,6 +1554,17 @@ export const hrQueries = {
       queryKey: ['hr', 'me', 'roster', from, to],
       queryFn: ({ signal }) => api.get<RosterEntryDto[]>('/api/v1/hr/me/roster', { query: { from, to }, signal }),
     }),
+  mySwaps: () =>
+    queryOptions({
+      queryKey: ['hr', 'me', 'swaps'],
+      queryFn: ({ signal }) => api.get<RosterSwapDto[]>('/api/v1/hr/me/roster/swaps', { signal }),
+    }),
+  myColleagues: (from: string, to: string) =>
+    queryOptions({
+      queryKey: ['hr', 'me', 'colleagues', from, to],
+      queryFn: ({ signal }) =>
+        api.get<ColleagueDutyDto[]>('/api/v1/hr/me/roster/colleagues', { query: { from, to }, signal }),
+    }),
   myAttendance: (from: string, to: string) =>
     queryOptions({
       queryKey: ['hr', 'me', 'attendance', from, to],
@@ -1376,7 +1643,33 @@ export const hrApi = {
   saveRoster: (request: SaveRosterRequest) => api.put<RosterSaveResult>('/api/v1/hr/roster', request),
   copyRosterWeek: (request: CopyRosterWeekRequest) =>
     api.post<RosterSaveResult>('/api/v1/hr/roster/copy-week', request),
-  deleteRosterEntry: (id: string) => api.delete<void>(`/api/v1/hr/roster/${id}`),
+  deleteRosterEntry: (id: string, reason?: string | null) =>
+    api.delete<void>(`/api/v1/hr/roster/${id}`, reason ? { query: { reason } } : undefined),
+  createRosterPeriod: (request: CreateRosterPeriodRequest) => api.post<string>('/api/v1/hr/roster/periods', request),
+  /** 422 `roster.publish_blocked` while a Block stands; `roster.publish_unacknowledged` for warnings or gaps without a reason. */
+  publishRosterPeriod: (id: string, version: number, reason: string | null) =>
+    api.post<RosterPeriodDto>(`/api/v1/hr/roster/periods/${id}/publish`, { version, reason }),
+  lockRosterPeriod: (id: string, version: number) =>
+    api.post<RosterPeriodDto>(`/api/v1/hr/roster/periods/${id}/lock`, { version }),
+  applyRotation: (periodId: string, request: ApplyRotationRequest) =>
+    api.post<RosterSaveResult>(`/api/v1/hr/roster/periods/${periodId}/rotation`, request),
+  saveRotation: (id: string | null, request: SaveRotationPatternRequest) =>
+    id
+      ? api.put<void>(`/api/v1/hr/roster/rotations/${id}`, request)
+      : api.post<string>('/api/v1/hr/roster/rotations', request),
+  deleteRotation: (id: string) => api.delete<void>(`/api/v1/hr/roster/rotations/${id}`),
+  saveRosterRules: (scope: string, request: SaveRosterRulesRequest) =>
+    api.put<void>(`/api/v1/hr/roster/rules/${scope}`, request),
+  clearRosterRules: (scope: string) => api.delete<void>(`/api/v1/hr/roster/rules/${scope}`),
+  createCoverageMinimum: (request: {
+    departmentId: string;
+    shiftId: string;
+    category: StaffCategory;
+    minimum: number;
+  }) => api.post<string>('/api/v1/hr/roster/coverage/minimums', request),
+  updateCoverageMinimum: (id: string, minimum: number, version: number) =>
+    api.put<void>(`/api/v1/hr/roster/coverage/minimums/${id}`, { minimum, version }),
+  deleteCoverageMinimum: (id: string) => api.delete<void>(`/api/v1/hr/roster/coverage/minimums/${id}`),
 
   registerDevice: (request: SaveBiometricDeviceRequest) =>
     api.post<DeviceKeyIssued>('/api/v1/hr/biometric-devices', request),
@@ -1466,6 +1759,9 @@ export const hrApi = {
   myRequestRegularisation: (request: RequestRegularisationRequest) =>
     api.post<string>('/api/v1/hr/me/attendance/regularisations', request),
   myCancelRegularisation: (id: string) => api.post<void>(`/api/v1/hr/me/attendance/regularisations/${id}/cancel`),
+  myAskSwap: (request: CreateRosterSwapRequest) => api.post<string>('/api/v1/hr/me/roster/swaps', request),
+  myAnswerSwap: (id: string, answer: 'accept' | 'decline' | 'cancel', version: number, note: string | null = null) =>
+    api.post<void>(`/api/v1/hr/me/roster/swaps/${id}/${answer}`, { version, note }),
   teamDecideLeave: (id: string, approve: boolean, note: string | null) =>
     api.post<void>(`/api/v1/hr/me/team/leave-requests/${id}/${approve ? 'approve' : 'reject'}`, { note }),
   teamDecideRegularisation: (id: string, approve: boolean, note: string | null) =>
