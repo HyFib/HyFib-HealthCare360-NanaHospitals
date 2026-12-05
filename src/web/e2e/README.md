@@ -115,9 +115,9 @@ node e2e/stack.mjs down opd
 | `safety`    | `prescribing`, `restricted`, `restricted-lab`, `roles`, `idempotency`, `midnight` | Checks before a prescription is signed (ERX-02, ERX-06). Restricted records and break-the-glass (EHR-07). What each role is refused. Double clicks and retries (DED-08). The hospital day at midnight.                                                                                                                                                           |
 | `smoke`     | `smoke`, `portal-and-clock`                                                       | The harness itself.                                                                                                                                                                                                                                                                                                                                              |
 
-Some tests fail today on purpose. Each pins a defect that the functional test or the code review of 4 December 2026
-found, and passes once that defect is fixed, whatever form the fix takes. `docs/reviews/FUNCTIONAL-E2E-2026-12-04.md`
-lists them.
+Some tests pin a defect that the functional test or the code review of 4 December 2026 found. Each failed until its
+defect was fixed, whatever form the fix took, and now keeps it fixed. `docs/reviews/FUNCTIONAL-E2E-2026-12-04.md` lists
+them, and `docs/reviews/FIXES-2026-12-05.md` says how each was fixed.
 
 ## Writing a journey
 
