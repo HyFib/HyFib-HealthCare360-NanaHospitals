@@ -187,13 +187,14 @@ public sealed class WhatsAppWebSenderTests
     }
 
     [Fact]
-    public async Task A_message_whose_turn_is_far_off_goes_back_to_the_outbox_until_then()
+    public async Task A_message_whose_turn_is_far_off_goes_back_to_the_outbox_which_holds_the_provider_until_then()
     {
         _ledger.NextSendAfter = Now + TimeSpan.FromSeconds(40);
 
         var result = await Sender.SendAsync(Text, Reference, new WhatsAppWebSettings(), Ct);
 
-        (result.Success, result.ProviderUnreachable, result.RetryAfter).ShouldBe((false, false, TimeSpan.FromSeconds(40)));
+        // The pace is the provider's: the outbox holds all its messages until then, and this one keeps its place.
+        (result.Success, result.ProviderUnreachable, result.PausesProvider, result.RetryAfter).ShouldBe((false, false, true, TimeSpan.FromSeconds(40)));
         _ledger.Rows.ShouldBeEmpty("nothing is recorded for a message that only waits");
     }
 
@@ -208,13 +209,13 @@ public sealed class WhatsAppWebSenderTests
     }
 
     [Fact]
-    public async Task The_day_s_cap_holds_the_message_as_a_provider_that_can_take_no_more()
+    public async Task The_day_s_cap_holds_all_the_provider_s_messages_until_tomorrow_without_counting_as_no_answer()
     {
         _ledger.SentToday = 3;
 
         var result = await Sender.SendAsync(Text, Reference, new WhatsAppWebSettings { DailyCap = 3 }, Ct);
 
-        (result.Success, result.ProviderUnreachable).ShouldBe((false, true));
+        (result.Success, result.ProviderUnreachable, result.PausesProvider).ShouldBe((false, false, true));
         result.RetryAfter.ShouldNotBeNull().ShouldBeGreaterThan(TimeSpan.FromHours(13));
         result.Error.ShouldBe("WhatsApp Web has sent its 3 messages for today; the rest go tomorrow.");
     }
@@ -226,7 +227,7 @@ public sealed class WhatsAppWebSenderTests
 
         var result = await Sender.SendAsync(Text, Reference, new WhatsAppWebSettings(), Ct);
 
-        (result.Success, result.ProviderUnreachable).ShouldBe((false, false));
+        (result.Success, result.ProviderUnreachable, result.PausesProvider).ShouldBe((false, false, false));
         result.RetryAfter.ShouldNotBeNull();
     }
 

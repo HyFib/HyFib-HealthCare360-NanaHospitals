@@ -22,8 +22,9 @@ internal sealed class WhatsAppWebAcknowledgements(HospitalDbContext db) : IWhats
 /// Sends one message through WhatsApp Web as close to exactly once as a browser allows (WAW-03 to WAW-05): the ledger
 /// says what is known about each reference; the caps and pacing decide when; and a try that finds an earlier one cut
 /// short mid-send looks for the message in the chat before sending it again. What it answers tells the outbox what to
-/// do: not linked, busy or the day's cap reached, it is unreachable for now; a number not on WhatsApp is refused for good;
-/// a message that must wait its turn is tried again when its turn comes.
+/// do: not linked or busy, it is unreachable for now; a number not on WhatsApp is refused for good; a message that must
+/// wait its turn, or for tomorrow once the day's cap is reached, waits with all the provider's messages, keeping its
+/// place; one whose number has had its day's messages waits alone.
 /// </summary>
 internal sealed class WhatsAppWebSender(IWhatsAppWebSession session, IWhatsAppWebLedger ledger, IWhatsAppWebAcknowledgements acknowledgements, TimeProvider time)
 {
@@ -89,12 +90,14 @@ internal sealed class WhatsAppWebSender(IWhatsAppWebSession session, IWhatsAppWe
         var pace = WhatsAppWebPacer.Check(now, await ledger.UsageAsync(message.Phone, now, cancellationToken), settings);
         switch (pace.Gate)
         {
+            // The pace and the day's cap are the provider's: the outbox holds all of its messages until then, and this one
+            // keeps its place. One number's cap holds only the messages to that number.
             case WhatsAppWebGate.DailyCapReached:
-                return SendResult.Later(pace.Reason!, pace.Wait, unreachable: true);
+                return SendResult.Later(pace.Reason!, pace.Wait, pausesProvider: true);
             case WhatsAppWebGate.RecipientCapReached:
                 return SendResult.Later(pace.Reason!, pace.Wait);
             case WhatsAppWebGate.Wait when pace.Wait > WhatsAppWebPacer.WaitInPlace:
-                return SendResult.Later(pace.Reason!, pace.Wait);
+                return SendResult.Later(pace.Reason!, pace.Wait, pausesProvider: true);
             case WhatsAppWebGate.Wait:
                 await Task.Delay(pace.Wait, time, cancellationToken);
                 break;

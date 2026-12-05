@@ -139,7 +139,8 @@ public sealed class WhatsAppWebProviderTests
 
         var result = await provider.SendTextAsync(new WhatsAppTextMessage(To, "Your token is 42.", "log-9"), Settings, Secrets, Ct);
 
-        (result.Success, result.ProviderUnreachable).ShouldBe((false, false));
+        // The pace's wait reaches the outbox as the provider's, untouched by the provider in between.
+        (result.Success, result.ProviderUnreachable, result.PausesProvider).ShouldBe((false, false, true));
         result.RetryAfter.ShouldNotBeNull().ShouldBeGreaterThan(TimeSpan.FromSeconds(50));
         _tracing.Entries.ShouldBeEmpty();
         _sent.ShouldBeEmpty();
