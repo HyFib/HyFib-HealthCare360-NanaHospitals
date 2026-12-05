@@ -405,10 +405,28 @@ export function AdHocDoseDialog({
               )}
               <div className={styles.two}>
                 <Field label="Dose" required>
-                  <Input value={dose} onChange={(_, d) => setDose(d.value)} maxLength={64} placeholder="e.g. 500 mg" />
+                  {/* What the check found holds for the medicine, dose and route it checked: a change to any of them goes
+                      back to the server, which checks it afresh (a dose corrected below the maximum, say). */}
+                  <Input
+                    value={dose}
+                    onChange={(_, d) => {
+                      setDose(d.value);
+                      setSafetyAlerts([]);
+                    }}
+                    maxLength={64}
+                    placeholder="e.g. 500 mg"
+                  />
                 </Field>
                 <Field label="Route">
-                  <Input value={route} onChange={(_, d) => setRoute(d.value)} maxLength={32} list="mar-routes" />
+                  <Input
+                    value={route}
+                    onChange={(_, d) => {
+                      setRoute(d.value);
+                      setSafetyAlerts([]);
+                    }}
+                    maxLength={32}
+                    list="mar-routes"
+                  />
                   <datalist id="mar-routes">
                     {COMMON_ROUTES.map((r) => (
                       <option key={r} value={r} />
