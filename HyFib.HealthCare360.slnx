@@ -24,6 +24,7 @@
     <Project Path="src/server/Modules/HyFib.HealthCare360.Modules.SpecialtyCare/HyFib.HealthCare360.Modules.SpecialtyCare.csproj" />
     <Project Path="src/server/Modules/HyFib.HealthCare360.Modules.SupplyChain/HyFib.HealthCare360.Modules.SupplyChain.csproj" />
     <Project Path="src/server/Modules/HyFib.HealthCare360.Modules.SupportServices/HyFib.HealthCare360.Modules.SupportServices.csproj" />
+    <Project Path="src/server/Modules/HyFib.HealthCare360.Modules.Tasks/HyFib.HealthCare360.Modules.Tasks.csproj" />
     <Project Path="src/server/Modules/HyFib.HealthCare360.Modules.VirtualCare/HyFib.HealthCare360.Modules.VirtualCare.csproj" />
   </Folder>
   <Folder Name="/src/desktop/">
@@ -70,6 +71,7 @@
     <Project Path="tests/Modules/HyFib.HealthCare360.Modules.SpecialtyCare.Tests/HyFib.HealthCare360.Modules.SpecialtyCare.Tests.csproj" />
     <Project Path="tests/Modules/HyFib.HealthCare360.Modules.SupplyChain.Tests/HyFib.HealthCare360.Modules.SupplyChain.Tests.csproj" />
     <Project Path="tests/Modules/HyFib.HealthCare360.Modules.SupportServices.Tests/HyFib.HealthCare360.Modules.SupportServices.Tests.csproj" />
+    <Project Path="tests/Modules/HyFib.HealthCare360.Modules.Tasks.Tests/HyFib.HealthCare360.Modules.Tasks.Tests.csproj" />
     <Project Path="tests/Modules/HyFib.HealthCare360.Modules.VirtualCare.Tests/HyFib.HealthCare360.Modules.VirtualCare.Tests.csproj" />
   </Folder>
 </Solution>

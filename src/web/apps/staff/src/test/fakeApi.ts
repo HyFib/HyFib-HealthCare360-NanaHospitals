@@ -39,6 +39,8 @@ export const SHELL_ANSWERS: FakeAnswers = {
   'GET /api/v1/settings/public': {},
   'GET /api/v1/notifications/unread-count': { count: 2 },
   'GET /api/v1/notifications': paged([]),
+  // The count beside the Tasks menu entry.
+  'GET /api/v1/tasks/summary': { mineOpen: 0, mineOverdue: 0, queueOpen: 0 },
 };
 
 /**

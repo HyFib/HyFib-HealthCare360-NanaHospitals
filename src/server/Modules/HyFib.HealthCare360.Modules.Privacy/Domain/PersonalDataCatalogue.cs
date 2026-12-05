@@ -261,6 +261,7 @@ public static class PersonalDataCatalogue
             [
                 new("platform.notification_logs", "Messages sent to you"),
                 new("engagement.follow_up_tasks", "Follow-up calls"),
+                new("tasks.work_items", "Hospital tasks about your visit (vitals, consultation, dispensing, billing)"),
                 new("engagement.feedback_invitations", "Feedback invitations", Counted: false),
                 new("engagement.feedback_responses", "Feedback you gave"),
                 new("engagement.complaints", "Complaints"),
