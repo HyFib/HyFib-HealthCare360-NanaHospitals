@@ -427,9 +427,7 @@ internal sealed class BackupService(
         Directory.CreateDirectory(directories.Temp);
         Directory.CreateDirectory(directories.Backups);
         RemoveLeftoverDumps();
-        var fileName = $"hc360-{startedAt:yyyyMMdd-HHmmss}-{kind.ToString().ToLowerInvariant()}{FileExtension}";
-        var target = Path.Combine(directories.Backups, fileName);
-        var partial = target + PartialExtension;
+        string? partial = null;
         var dump = Path.Combine(directories.Temp, $"{Guid.NewGuid():N}.dump");
         var recoveryKey = recoveryKeys.Current();
         var backupKey = recoveryKey.Key;
@@ -441,6 +439,12 @@ internal sealed class BackupService(
             // archive lists the documents it needs. Holding the folder keeps a second backup on this server out of it.
             var store = BackupStore.Open(directories.Backups, keys.Fingerprint, referencesKey, time);
             using var held = store.Lock();
+
+            // Named while the folder is held, so no other backup is naming one, and only this run's unfinished archive is
+            // ever removed below: one refused the folder never had a name.
+            var fileName = FreeFileName(store, kind, startedAt);
+            var target = Path.Combine(directories.Backups, fileName);
+            partial = target + PartialExtension;
             var hashesPath = Path.Combine(directories.Backups, BackupHashCache.FileName);
             var hashes = includeDocuments ? BackupHashCache.Load(hashesPath) : BackupHashCache.Empty();
 
@@ -602,8 +606,33 @@ internal sealed class BackupService(
             CryptographicOperations.ZeroMemory(backupKey);
             CryptographicOperations.ZeroMemory(referencesKey);
             File.Delete(dump);
-            File.Delete(partial);
+            if (partial is not null)
+            {
+                File.Delete(partial);
+            }
         }
+    }
+
+    /// <summary>
+    /// The archive's name, from its kind and the second it started (<c>hc360-yyyyMMdd-HHmmss-kind.hc360bak</c>). A backup
+    /// that waited for the one before it (<see cref="Gate"/>) starts in the same second when that one was quick, as on a
+    /// small database: it takes the next second free of an archive, an unfinished one and a list of documents, so two
+    /// archives never share a name and one never writes its list over another's. Called while the folder is held.
+    /// </summary>
+    private string FreeFileName(BackupStore store, BackupKind kind, DateTimeOffset startedAt)
+    {
+        const int Seconds = 60;
+        for (var at = startedAt; at < startedAt.AddSeconds(Seconds); at = at.AddSeconds(1))
+        {
+            var fileName = $"hc360-{at:yyyyMMdd-HHmmss}-{kind.ToString().ToLowerInvariant()}{FileExtension}";
+            var target = Path.Combine(directories.Backups, fileName);
+            if (!File.Exists(target) && !File.Exists(target + PartialExtension) && !File.Exists(store.ReferencesPath(fileName)))
+            {
+                return fileName;
+            }
+        }
+
+        throw new IOException($"No name is free in the backup folder {directories.Backups}: it has a {kind} backup for each of the {Seconds} seconds from {startedAt:u}.");
     }
 
     private TimeZoneInfo Zone => PlatformServiceCollectionExtensions.ResolveTimeZone(options.Value.TimeZone);
