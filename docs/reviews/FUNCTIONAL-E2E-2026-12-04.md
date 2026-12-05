@@ -8,6 +8,10 @@ clock of its own. Every file then ran a second time, again from an empty databas
 behind (the database, the audit trail, the queued messages and the printed documents), not only by what the screen
 said.
 
+_Added on 5 December 2026:_ the hospital answered both questions under "Next steps" yes. Both are built, and the
+runs after them are in "5 December 2026: the two decisions, built and proved", at the end. Each statement here that
+the section supersedes is marked where it stands.
+
 Claude only: 5 agents each wrote and ran one journey. The session read every spec and every failure, and rewrote the
 tests that were weak or that drove the step under test through the API. 3 more agents, independent of them, then tried
 to refute every failure: one reproduced the new defects on an instance of its own, one looked for flaws in the tests,
@@ -35,7 +39,9 @@ The suite is in `src/web/e2e/journeys/`, and `src/web/e2e/README.md` says how to
 - **The suite fails when it should.** With the break-glass audit entry removed, both break-glass tests fail at the audit
   check, and the test without break-glass still passes. With the expiry order reversed in the browser's batch
   allocator, the OPD journey fails at the batch it dispenses. With the same reversal in the server's allocator instead,
-  nothing fails, because the screens never ask the server to choose a batch.
+  nothing fails, because the screens never ask the server to choose a batch. _Since 5 December the server checks
+  every batch the screens name, and refuses the browser's wrong batch before the sale (see the section of that
+  date)._
 
 ## How it was done
 
@@ -172,7 +178,9 @@ by design for a batch scanned or picked by hand, but the dispensing screen names
 refuses expired and short-dated batches, so a fault in the browser's allocator would not reach a patient. It would
 hand out the later stock first and leave the earlier batch to expire on the shelf, and the server would not notice.
 Either the dispense request should tell a batch the pharmacist picked from one the screen suggested, so that the server
-can check the suggestion, or `fefo.test.ts` should be treated as the guard it is.
+can check the suggestion, or `fefo.test.ts` should be treated as the guard it is. _On 5 December the hospital chose
+a server check of every batch a screen names, with a written and audited reason for a later one. With the browser's
+allocator reversed again, the server now refuses the sale (see the section of that date)._
 
 The planted builds were not committed. Each was one change: `ThenBy(c => c.ExpiryDate)` to
 `ThenByDescending(c => c.ExpiryDate)`; the audit entry in `BreakGlassAsync` removed; and the comparison in `fefoOrder`
@@ -272,7 +280,8 @@ The refuters found six more. Each file was fixed and run twice again:
     registered patient's booking for the same shift still stands. A clean refusal that names the dialysis sessions
     passes too; a server error does not.
 15. The portal booking test also failed on a receipt for the online payment, which no requirement names (N6). It now
-    records whether the portal offers one, and fails only on N5.
+    records whether the portal offers one, and fails only on N5. _Since 5 December PP-02 names the receipt, and the
+    test requires it (see the section of that date)._
 
 The session also made a mistake of its own while running the fixed files again. It gave the runner two files separated
 by a space, and the runner quietly ran only the first, so the second file's results came from the earlier version of its
@@ -289,6 +298,7 @@ argument or a file it does not know.
 - The online consultation fee is kept as an advance receipt, with no bill, and the portal shows the patient no receipt
   for it: the appointment page offers none, and "Bills" lists receipts only under a bill. No requirement names a receipt
   for an online payment (PP-02, PP-03), so whether the portal should offer one is the hospital's decision (N6).
+  _Decided on 5 December: it does, on the appointment's page and under Bills (see the section of that date)._
 - The server logs two expected events as errors (N3, one refuter in three). A live-update subscription it refuses is
   logged with a stack trace (`Realtime.cs:159`, 3 per run of the role tests, from the refused screens that subscribe,
   such as N4). A request the browser abandons (answered 499) is logged as "An error occurred using a transaction" (4
@@ -350,7 +360,171 @@ with each test's evidence, the screens of failed tests, and the server's errors.
    Each failing test here then becomes the check that the fix holds: it should pass with no change to the test.
 
 2. **Decide two questions.** Should the portal offer a receipt for an online payment (N6)? Should the server check the
-   expiry order of the batches the dispensing screen names (see "Planted bugs")?
+   expiry order of the batches the dispensing screen names (see "Planted bugs")? _Both answered yes on 5 December,
+   and built: see "5 December 2026: the two decisions, built and proved"._
 3. **Cover what this run did not.** Start with medication-safety-5, medication-safety-2 on the ward's own orders, and
    downtime with back-entry from paper.
 4. **Run the suite every night** on the main branch, two journeys at a time, and keep each night's results.
+
+## 5 December 2026: the two decisions, built and proved
+
+The hospital answered both questions under "Next steps" yes. The portal now gives a receipt for an online payment
+(N6), and the server checks the expiry order of the batches the screens name (see "Planted bugs"). Both decisions are
+in the SRS, revision 2.3 (PP-02, PH-01), and in the module docs (`94e7cfd6`). Each was built test-first: the new tests
+failed before the code that makes them pass. The product code is now as at `15df6c18`; the commits after it change
+only tests and this report.
+
+### What was built
+
+- **The receipt of an online payment (PP-02, PP-03, MB-06).**
+  - The portal shows it on the appointment's page and under Bills, in "Online payments".
+  - It is the hospital's A4 receipt, made by the server in the patient's language, with a number from the counter's
+    receipt series and the gateway's payment ID.
+  - The patient sees only receipts linked to their mobile number. Another patient's receipt is refused (403,
+    `portal.patient_denied`), whether asked for by its ID, as a PDF or in either list.
+  - Each download is on the patient's access audit.
+- **The expiry order of a batch the screen names (PH-01 to PH-03).**
+  - Covers OP dispensing, IP issues and counter sales.
+  - The server refuses a named batch (`stock.expiry_order`) while another usable batch of the medicine in the same
+    store expires earlier and has stock the issue does not take. "Usable" follows the same shelf-life rule as the rest
+    of the issue.
+  - A later batch can still go out with the pharmacist's written reason, which is audited (`stock.later_batch_issued`).
+  - The screens show the refusal under the lines, with "Pick in expiry order" and a box for the reason.
+  - Store-to-store indents are unchanged.
+  - The check works out the order itself rather than asking the allocator, so a fault in the allocator cannot switch it
+    off.
+
+### Planted bugs, again
+
+Each bug went into a build of its own, one change at a time, and was reverted after its run. A bug in the server went
+into a copy of the published server with one module rebuilt. The bug in the staff app went into a copy with the staff
+app rebuilt. The receipt's patient check stands in three places, so each was removed on its own, then all three
+together.
+
+| Bug planted                                                                        | Where                                              | Run against                                                                                              | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Expiry order reversed in the browser's batch allocator                             | `apps/staff/src/modules/inventory/fefo.ts:95`      | `fefo.test.ts`, `opd/journey`                                                                            | **Caught twice, and now by the server.** 2 of the 9 `fefo.test.ts` tests fail. In the journey, the screen named the batch that expires later, and the server refused the sale (422, `stock.expiry_order`). The pharmacist was told: "Batch B26037N (expires 31 Jan 2027) has 20 left and expires before batch B26037 (expires 29 Feb 2028). Give batch B26037N first, or give the reason for batch B26037." No tablet left the shelf. On 4 December the sale went through, and only the test's own check noticed.                                                                                                      |
+| Expiry order reversed in the server's allocator                                    | `Modules.SupplyChain/Domain/FefoAllocator.cs:47`   | The SupplyChain unit tests, `OutpatientJourneyTests`, `BatchExpiryOrderTests`, `WardIssueShelfLifeTests` | **Caught by the server's own tests, and the new check holds.** 3 unit tests fail, two in `FefoAllocatorTests` and one in `StockConsumptionTests`. So do 2 of the 6 `OutpatientJourneyTests`: in the new patient's journey and in the portal booking's, the server chose B26037, the batch that expires later, where B26037N was due. All 3 `BatchExpiryOrderTests` pass, because the check works out the order itself. The 4 `WardIssueShelfLifeTests` pass too: none leaves the server a choice between two batches with stock. As on 4 December, no journey can show this bug, because the screens name every batch. |
+| The new check reversed: it refuses a batch when a later one has stock              | `Modules.SupplyChain/Services/StockService.cs:306` | The SupplyChain unit tests, `BatchExpiryOrderTests`, `opd/journey`                                       | **Caught by the integration tests and the journey.** All 3 `BatchExpiryOrderTests` fail: the counter sale, the ward issue and the dispensing each took the later batch (201) where a refusal (422) was due. The unit tests do not reach the check, and show only the 4 known failures. In the journey, the screen named B26037N, the batch that expires first, and the server refused the sale (422). The pharmacist was told that batch B26037 (expires 29 Feb 2028) "expires before batch B26037N (expires 31 Jan 2027)". No invoice printed, and step f failed there.                                               |
+| The receipt's patient check removed, for a receipt asked for by its ID or as a PDF | `PortalReceiptEndpoints.cs`, `FindVisibleAsync`    | `PortalReceiptTests`                                                                                     | **Caught.** The other patient's receipt came back (200) with its number, and the test fails at the first of its six requests.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The same, for the list by patient                                                  | `PortalReceiptEndpoints.cs`, `List`                | `PortalReceiptTests`                                                                                     | **Caught.** Asked for by the other patient's ID, the list held their receipt (200). Their receipts by ID and as PDFs were still refused, so the test fails at the list.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| The same, for the list by appointment                                              | `PortalReceiptEndpoints.cs`, `List`                | `PortalReceiptTests`                                                                                     | **Caught, though nothing leaked.** The list for the other patient's appointment came back 200 but empty, because the list's query keeps to the patient's own receipts whatever the guards say. The test asks for the refusal (403), so it fails there.                                                                                                                                                                                                                                                                                                                                                                 |
+| All three of the receipt's patient checks removed                                  | `PortalReceiptEndpoints.cs`                        | `PortalReceiptTests`, `portal/documents`                                                                 | **Caught by both.** `PortalReceiptTests` fails at its first request, as with the first check alone. In the documents journey, the API still refused the other patient's report, prescription, bill and appointment, then served their receipt (200), and the privacy test failed there. The journey's other two tests passed.                                                                                                                                                                                                                                                                                          |
+
+Two results say more than "caught". With the server's allocator reversed, the new check still made every refusal its
+tests expect, because it works out the order itself. With only the appointment's guard removed, nothing leaked,
+because the list's query keeps to the patient's own receipts; the test failed all the same, because it asks for the
+refusal.
+
+### The out-patient and portal journeys, from an empty database
+
+| Journey | File              | Tests | Run 1                                                    | Run 2                                        | Run 3                       | Run 4                       |
+| ------- | ----------------- | ----- | -------------------------------------------------------- | -------------------------------------------- | --------------------------- | --------------------------- |
+| opd     | `journey`         | 1     | 1 passed                                                 | 1 passed                                     |                             |                             |
+| opd     | `walkin`          | 1     | 1 passed                                                 | 1 passed                                     |                             |                             |
+| opd     | `returning`       | 2     | 2 passed                                                 | 2 passed                                     |                             |                             |
+| opd     | `booking-checkin` | 1     | **1 failed** (N1)                                        | **1 failed** (N1)                            |                             |                             |
+| portal  | `booking`         | 2     | 1 passed, **1 failed** (N5, and a fault in the new step) | 1 passed, **1 failed** (N5)                  | 1 passed, **1 failed** (N5) | 1 passed, **1 failed** (N5) |
+| portal  | `documents`       | 3     | 3 passed                                                 | 3 passed                                     |                             |                             |
+| portal  | `signin`          | 3     | 3 passed                                                 | 2 passed, **1 failed** (a fault in the test) | 3 passed                    | 3 passed                    |
+| portal  | `signin-expiry`   | 2     | 2 passed                                                 | 2 passed                                     |                             |                             |
+| portal  | `signin-limits`   | 1     | 1 passed                                                 | 1 passed                                     |                             |                             |
+
+Each file ran on an instance fresh from an empty database. The only failures in the product are the known N1 and N5,
+as on 4 December.
+
+- **The receipt.** N5's two checks are soft, so the booking test goes on to the receipt step, and that step passed in
+  runs 2, 3 and 4.
+  - The appointment's page and "Online payments" show the receipt with its number from the counter's series (such as
+    THRC260000001), ₹600.00 and the gateway's payment ID.
+  - The server answers `/api/v1/portal/receipts/{receipt_id}/pdf` with the PDF, which says "Advance for appointment
+    THAP260000004" and carries the patient's UHID.
+  - The documents journey tries another patient's receipt by its ID, as a PDF and in both lists. All four are refused
+    with 403 in both runs.
+- **Dispensing.** In both runs of the OPD journey, the screen named the batches that expire first, and the server took
+  them (201). Nothing was refused for expiry order, and the 9 tablets came from the right batches.
+- **Server errors.** The one server error, in the OPD journey's first run, is the abandoned-request noise (N3). It sits
+  beside requests answered 499 after the check-in.
+
+Two failures were faults in the tests, and both are fixed:
+
+1. **The receipt step, run 1.** It checked the address the PDF was downloaded from. The portal fetches the server's
+   PDF with the patient's token and saves it from a blob, so that address is a blob URL. The step now checks the
+   server's answer for that receipt (`bdcad071`). It then passed three runs in a row.
+2. **The unknown-number test, run 2** ("PP-01, SEC-06: an unknown mobile is answered as a known one is").
+   - It timed the code's five minutes from before the portal page loaded, with 5 seconds to spare.
+   - In run 2, a planted-bug instance was starting on the same 4 cores, and the browser took 5 seconds to send the
+     request. The server had set the expiry right.
+   - The code's lifetime is now timed from the challenge the server recorded, for an unknown number and a known one
+     alike (`936aa835`). The test passed in runs 3 and 4.
+   - This is the first scenario to pass in one run and fail in the next. The cause was the machine's load, not the
+     product.
+
+### How it was run
+
+- As on 4 December, with one addition: `CHROMIUM_PATH=/opt/pw-browsers/chromium`. On this machine Playwright has no
+  headless shell of its own, and without the setting every test fails at launch.
+- Each planted bug ran on an instance of its own, with its own `E2E_ROOT` and slot, so it shared no folder or port with
+  the clean runs.
+  - For a bug in the server, the instance used a copy of the published server with the one module rebuilt from the
+    planted source in a separate worktree.
+  - For the bug in the staff app, the copy had the staff app rebuilt into its `wwwroot`.
+- No planted change was committed. After each one, `git status` showed the tree clean.
+- The integration tests ran on PostgreSQL 16.15, the machine's own, given to them through `HC360_TEST_DATABASE` as CI
+  gives them its runner's server. On 4 December the API journeys had a PostgreSQL 18 container of their own; Docker's
+  daemon is not running on this machine.
+- Every unit and integration suite with a failure also ran on `94e7cfd6`, in a worktree of its own, and its failures
+  were compared with the final code's, case by case.
+
+### Seen in passing, not judged
+
+- On the dispensing screen at 1366 × 768, "70 in stock" is drawn over "Paracetamol · 500 mg · Tablet" in the line's
+  medicine cell (`routes/_app/pharmacy/queue/$entryId.tsx:969`). It predates these changes.
+- 12 integration tests in `TelehealthGuestRejoinTests` fail on the final code and on `94e7cfd6` alike. The video
+  call's hub refuses a guest's `JoinAsGuest` as unauthorized, though the module's docs give it to whoever holds the
+  link. This run did not look into why. No earlier report records it.
+- `BackupDiskTests` failed once in the final code's full run. A backup's file name gives the second it started
+  (`Platform/Jobs/Backup.cs:396`), and the test makes backups one after another. When two start in the same second,
+  the second is refused because its file "already exists". Run alone three times, the test failed all three times on
+  `94e7cfd6` and twice on the final code.
+
+### Still open
+
+- N1, N5 and the other defects above are unchanged. The decisions did not touch them.
+- The reason for a later batch is covered by the screens' unit tests (`expiryOrder.test.ts`) and the server's
+  integration tests (`BatchExpiryOrderTests`), not by a journey.
+
+### The other suites
+
+- **The API journeys** (`OutpatientJourneyTests`, `PatientPipelineTests` and `InpatientJourneyTests`): 14 of 14, in
+  3 min 2 s.
+- **The integration tests**, all of them, on the final code: 2,005 tests in 41 min 41 s, 1,978 passed, 1 skipped and
+  26 failed.
+  - 24 fail the same way on `94e7cfd6`:
+    - 10 are tests of open defects in the 4 December code review, written to fail until the defects are fixed:
+      platform-integrity-1 and -2, diagnostics-01 to -04, medication-safety-3 to -5, and authz-privacy-01.
+    - 12 are the `TelehealthGuestRejoinTests` (see "Seen in passing").
+    - 2 are `DatabasePasswordTests`, which need a database server that asks for a password. This machine's PostgreSQL
+      trusts local connections, so the tests were given a connection without one.
+  - 1 was caused by these changes. `StaffAccessFixtureTests`, whose 6 tests pass on `94e7cfd6`, found the three
+    receipt endpoints missing from the staff app's copy of the server's routes. The copy was regenerated
+    (`2109170a`), and all 6 pass again.
+  - 1 is a race in `BackupDiskTests` (see "Seen in passing").
+- **The unit tests:** every unit test project of the solution that runs on Linux, 23 of its 25 (`Desktop.Tests` and
+  `LabAgent.Tests` are for Windows).
+  - `Platform.Tests`: 2,292 tests, 2,283 passed and 9 skipped.
+  - The architecture tests: 205 of 205. The roles inventory was regenerated for the three new receipt endpoints, so
+    1,786 endpoints are guarded and the patient reaches 64 of them.
+  - `LoadTest.Tests`: 65 of 65.
+  - The 18 module projects, `Integrations.Tests` and `Setup.Tests`: 10,758 tests, 10,697 passed, 8 skipped and 53
+    failed. Each of the 53 fails the same way on `94e7cfd6`, the code before these changes:
+    - 7 are tests of open defects, written to fail until the defects are fixed: medication-safety-1 (4 cases) and
+      medication-safety-2 in `Modules.Clinical.Tests`, and medication-safety-3 and -6 in `Modules.Inpatient.Tests`.
+    - 23 are `Setup.Tests`' checks of Windows folder permissions (`BundleAccessTests`), which cannot pass on Linux.
+    - 23 convert a double in their test data to a decimal, which comes out differently on the .NET 11 runtime this
+      machine runs (98.63 arrives as 98.629999999999995): 5 in Analytics, 4 each in Interop and SupplyChain, 3 each in
+      Diagnostics and `Integrations.Tests`, 2 in Quality, and 1 each in Billing and Pharmacy.
+- **The apps' unit tests:**
+  - The portal: 368 of 368.
+  - The staff app: 3,669 of 3,669, in 469 files. The five files that read the copy of the server's routes ran again
+    after it was regenerated: 100 of 100.
