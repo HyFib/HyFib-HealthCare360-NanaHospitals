@@ -26,6 +26,7 @@ import type { VitalFlag } from '@/modules/emr/vitals';
 import type { WardRound, WardRoundPatient } from '@/modules/inpatient/api';
 import type { VisitListItem } from '@/modules/patients/api';
 import { paged, STAFF_USER, type FakeAnswers, type FakeRequest } from '../../fakeApi';
+import { visitJourney } from './frontOffice';
 
 // The doctor's screens with canned data: the worklist with each of its lists (queue, appointments, ward round), and
 // the consultation of an open encounter.
@@ -1169,6 +1170,8 @@ export const CLINICAL_ANSWERS: FakeAnswers = {
   'GET /api/v1/emr/worklist': WORKLIST,
   'GET /api/v1/inpatient/rounds': ROUND,
   [`GET /api/v1/emr/encounters/${ENCOUNTER_ID}`]: ENCOUNTER,
+  // The consultation's visit has steps: the workspace shows where the visit is.
+  [`GET /api/v1/visits/${VISIT_ID}/journey`]: visitJourney(ASHA.patientId, VISIT_ID),
   [`GET /api/v1/emr/encounters/${ENCOUNTER_ID}/previous-visit`]: {
     previous: PREVIOUS_VISIT,
   } satisfies PreviousVisitResponse,

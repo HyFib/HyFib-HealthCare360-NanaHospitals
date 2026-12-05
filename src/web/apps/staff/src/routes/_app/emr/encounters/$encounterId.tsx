@@ -83,6 +83,7 @@ import { printEncounterSummary } from '@/modules/emr/print';
 import { useEncounterNote, type EncounterNote } from '@/modules/emr/useEncounterNote';
 import { useStartEncounter } from '@/modules/emr/useStartEncounter';
 import { EncounterVitalsList, VitalsForm } from '@/modules/emr/VitalsPanel';
+import { OutpatientStepStatus } from '@/modules/front-office/OutpatientStepStatus';
 
 export const Route = createFileRoute('/_app/emr/encounters/$encounterId')({
   component: EncounterPage,
@@ -478,6 +479,7 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
           status={signed ? 'Signed' : 'Draft'}
           label={signed ? (encounter.status === 'Amended' ? 'Signed, amended' : 'Signed') : 'Not signed'}
         />
+        <OutpatientStepStatus visitId={encounter.visitId} />
         {signed && encounter.signedAt && (
           <Caption1 className={styles.muted}>Signed {formatDateTime(encounter.signedAt)}</Caption1>
         )}
@@ -571,7 +573,13 @@ function EncounterWorkspace({ encounter }: { encounter: EncounterDetail }) {
           >
             {canVitals ? (
               <>
-                <VitalsForm patientId={patientId} encounterId={encounter.id} autoFocus={false} />
+                <OutpatientStepStatus visitId={encounter.visitId} />
+                <VitalsForm
+                  patientId={patientId}
+                  encounterId={encounter.id}
+                  visitId={encounter.visitId}
+                  autoFocus={false}
+                />
                 <div style={{ height: 12 }} />
                 <EncounterVitalsList patientId={patientId} encounterId={encounter.id} />
               </>

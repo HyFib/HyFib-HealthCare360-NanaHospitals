@@ -43,6 +43,7 @@ import { useState } from 'react';
 import { useServerDocuments } from '@/lib/documents';
 import { usePermission } from '@/lib/permissions';
 import { PendingApprovals } from '@/modules/approvals/PendingApprovals';
+import { OutpatientStepStatus } from '@/modules/front-office/OutpatientStepStatus';
 import { billDocument, billingApi, billingQueries, creditNoteDocument, type BillDetail, type BillLineDto } from './api';
 import { BillLinesTable } from './BillLinesTable';
 import { BillPackagePanel } from './BillPackagePanel';
@@ -305,6 +306,7 @@ export function BillWorkspace({
   return (
     <div className={styles.layout}>
       <div className={styles.main}>
+        <OutpatientStepStatus visitId={bill.visitId} />
         {isFree && (
           <MessageBar intent="info" layout="multiline">
             <MessageBarBody>

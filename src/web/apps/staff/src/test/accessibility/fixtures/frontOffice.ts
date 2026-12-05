@@ -432,7 +432,8 @@ export function patientJourneys(patientId: string): PatientJourneys {
  * The steps of Asha Devi's visit (GET /api/v1/visits/{id}/journey): registered as a walk-in, her vital signs taken and
  * the consultation fee paid; the doctor has still to conclude the consultation, so nothing has gone to the pharmacy yet.
  */
-export function visitJourney(patientId: string): VisitJourneyDto {
+/** The steps of an out-patient visit (the default one is Asha Devi's), the consultation being the one awaited. */
+export function visitJourney(patientId: string, visitId: string = ASHA_VISIT.id): VisitJourneyDto {
   const nurse = { byUserId: '0192a000-0000-7000-8000-0000000000a3', byName: 'Sr. Lata Pawar' };
   const desk = { byUserId: '0192a000-0000-7000-8000-0000000000a2', byName: 'Kavita Shah' };
   const consultation = {
@@ -442,7 +443,7 @@ export function visitJourney(patientId: string): VisitJourneyDto {
       'The consultation has no outcome: the doctor signs a prescription for this visit, or records that no medicines were prescribed.',
   } as const;
   return {
-    visitId: ASHA_VISIT.id,
+    visitId,
     visitNumber: ASHA_VISIT.number,
     patientId,
     type: 'OutPatient',
