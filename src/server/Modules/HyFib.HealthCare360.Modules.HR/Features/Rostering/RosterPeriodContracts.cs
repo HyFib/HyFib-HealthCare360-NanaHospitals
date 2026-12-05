@@ -47,23 +47,12 @@ public sealed record RosterRevisionDto(
     string? Acknowledged,
     IReadOnlyList<RosterRevisionChangeDto> Changes);
 
-/// <summary>A day a department's shift has fewer staff of a category on duty than the minimum set for it.</summary>
-public sealed record CoverageGapDto(
-    DateOnly Date,
-    Guid DepartmentId,
-    string? DepartmentName,
-    Guid ShiftId,
-    string ShiftCode,
-    StaffCategory Category,
-    int Required,
-    int Rostered);
-
 /// <summary>
 /// What publishing a period would meet: <see cref="Conflicts"/> over all its cells (errors block; warnings need a reason) and
-/// the coverage <see cref="Gaps"/> (they need a reason too). <see cref="CanPublish"/> when nothing blocks;
-/// <see cref="NeedsReason"/> when warnings or gaps are to be acknowledged.
+/// the coverage <see cref="Gaps"/>, the days a department's shift is short of its minimum staff (they need a reason too).
+/// <see cref="CanPublish"/> when nothing blocks; <see cref="NeedsReason"/> when warnings or gaps are to be acknowledged.
 /// </summary>
-public sealed record RosterPeriodReview(bool CanPublish, bool NeedsReason, IReadOnlyList<RosterConflictDto> Conflicts, IReadOnlyList<CoverageGapDto> Gaps);
+public sealed record RosterPeriodReview(bool CanPublish, bool NeedsReason, IReadOnlyList<RosterConflictDto> Conflicts, IReadOnlyList<CoverageDayDto> Gaps);
 
 public sealed class CreateRosterPeriodRequestValidator : AbstractValidator<CreateRosterPeriodRequest>
 {

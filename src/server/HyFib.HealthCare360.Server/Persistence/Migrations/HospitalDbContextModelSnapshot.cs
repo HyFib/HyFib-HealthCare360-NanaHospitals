@@ -20769,6 +20769,88 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("biometric_devices", "hr");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.CoverageMinimum", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<int>("Minimum")
+                        .HasColumnType("integer")
+                        .HasColumnName("minimum");
+
+                    b.Property<Guid>("ShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shift_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_roster_coverage_minimums");
+
+                    b.HasIndex("FacilityId")
+                        .HasDatabaseName("ix_roster_coverage_minimums_facility_id");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_roster_coverage_minimums_is_deleted");
+
+                    b.HasIndex("ShiftId")
+                        .HasDatabaseName("ix_roster_coverage_minimums_shift_id");
+
+                    b.HasIndex("FacilityId", "DepartmentId", "ShiftId", "Category")
+                        .IsUnique()
+                        .HasDatabaseName("ix_roster_coverage_minimums_facility_id_department_id_shift_id")
+                        .HasFilter("is_deleted = false");
+
+                    b.ToTable("roster_coverage_minimums", "hr");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.Credential", b =>
                 {
                     b.Property<Guid>("Id")
@@ -55430,6 +55512,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_attendance_regularisations_employee_employee_id");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.CoverageMinimum", b =>
+                {
+                    b.HasOne("HyFib.HealthCare360.Modules.HR.Domain.Shift", null)
+                        .WithMany()
+                        .HasForeignKey("ShiftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_roster_coverage_minimums_shift_shift_id");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.Credential", b =>

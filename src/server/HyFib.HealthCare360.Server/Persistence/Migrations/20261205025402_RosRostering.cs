@@ -19,6 +19,38 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 nullable: true);
 
             migrationBuilder.CreateTable(
+                name: "roster_coverage_minimums",
+                schema: "hr",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    facility_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    department_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    shift_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    category = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    minimum = table.Column<int>(type: "integer", nullable: false),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    updated_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    is_deleted = table.Column<bool>(type: "boolean", nullable: false),
+                    deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    deleted_by = table.Column<Guid>(type: "uuid", nullable: true),
+                    xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_roster_coverage_minimums", x => x.id);
+                    table.ForeignKey(
+                        name: "fk_roster_coverage_minimums_shift_shift_id",
+                        column: x => x.shift_id,
+                        principalSchema: "hr",
+                        principalTable: "shifts",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "roster_periods",
                 schema: "hr",
                 columns: table => new
@@ -149,6 +181,32 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 columns: new[] { "period_id", "employee_id" });
 
             migrationBuilder.CreateIndex(
+                name: "ix_roster_coverage_minimums_facility_id",
+                schema: "hr",
+                table: "roster_coverage_minimums",
+                column: "facility_id");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_coverage_minimums_facility_id_department_id_shift_id",
+                schema: "hr",
+                table: "roster_coverage_minimums",
+                columns: new[] { "facility_id", "department_id", "shift_id", "category" },
+                unique: true,
+                filter: "is_deleted = false");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_coverage_minimums_is_deleted",
+                schema: "hr",
+                table: "roster_coverage_minimums",
+                column: "is_deleted");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_roster_coverage_minimums_shift_id",
+                schema: "hr",
+                table: "roster_coverage_minimums",
+                column: "shift_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_roster_periods_facility_id",
                 schema: "hr",
                 table: "roster_periods",
@@ -232,6 +290,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 name: "fk_roster_entries_roster_period_period_id",
                 schema: "hr",
                 table: "roster_entries");
+
+            migrationBuilder.DropTable(
+                name: "roster_coverage_minimums",
+                schema: "hr");
 
             migrationBuilder.DropTable(
                 name: "roster_revision_changes",

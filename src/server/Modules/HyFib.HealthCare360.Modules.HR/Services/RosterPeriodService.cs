@@ -17,7 +17,8 @@ public sealed class RosterPeriodService(
     IAuditLogger audit,
     INotificationService notifications,
     RosterService roster,
-    RosterRuleBook ruleBook)
+    RosterRuleBook ruleBook,
+    RosterCoverageService coverage)
 {
     public const string OverlapCode = "roster.period_overlap";
     public const string BlockedCode = "roster.publish_blocked";
@@ -282,7 +283,7 @@ public sealed class RosterPeriodService(
                 rules: rules)
             .Select(c => new RosterConflictDto(c.EmployeeId, employees.GetValueOrDefault(c.EmployeeId)?.Name, c.Date, c.Kind, c.Severity, c.Message))
             .ToList();
-        IReadOnlyList<CoverageGapDto> gaps = [];
+        var gaps = await coverage.GapsAsync(period, ct);
         var blocked = conflicts.Any(c => c.Severity == ConflictSeverity.Error);
         return new RosterPeriodReview(!blocked, conflicts.Any(c => c.Severity != ConflictSeverity.Error) || gaps.Count > 0, conflicts, gaps);
     }

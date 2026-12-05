@@ -48,3 +48,13 @@ internal sealed class RosterRuleSetConfiguration : IEntityTypeConfiguration<Rost
         b.HasIndex(x => x.FacilityId).IsUnique().HasFilter("category IS NULL AND " + HrSchema.NotDeleted);
     }
 }
+
+internal sealed class CoverageMinimumConfiguration : IEntityTypeConfiguration<CoverageMinimum>
+{
+    public void Configure(EntityTypeBuilder<CoverageMinimum> b)
+    {
+        b.ToTable("roster_coverage_minimums", HrSchema.Name);
+        b.HasOne<Shift>().WithMany().HasForeignKey(x => x.ShiftId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.FacilityId, x.DepartmentId, x.ShiftId, x.Category }).IsUnique().HasFilter(HrSchema.NotDeleted);
+    }
+}

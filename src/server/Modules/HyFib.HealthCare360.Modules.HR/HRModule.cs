@@ -60,6 +60,7 @@ public sealed class HRModule : IModule
         services.AddScoped<RosterService>();
         services.AddScoped<RosterPeriodService>();
         services.AddScoped<RosterRuleBook>();
+        services.AddScoped<RosterCoverageService>();
         services.AddScoped<BiometricIngestionService>();
         services.AddScoped<IHealthWarningSource, BiometricAddressWarnings>();
         services.AddScoped<BiometricPullService>();
