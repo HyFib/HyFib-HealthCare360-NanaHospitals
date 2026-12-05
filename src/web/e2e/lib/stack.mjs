@@ -84,10 +84,21 @@ const psql = (instance, sql) =>
     },
   );
 
-/** GET over HTTPS to the instance's own certificate (made by the server for the hospital LAN), status and Date. */
-export function get(url, timeout = 5000) {
+/** The hospital CA the instance's server makes in its data folder as it first starts; it signs the server's certificate. */
+export const hospitalCa = (instance) => join(instance.dir, 'data', 'certs', 'hc360-hospital-ca.crt');
+
+/**
+ * GET over HTTPS to the instance, status and Date. Only the instance's hospital CA is trusted, as a hospital's workstation
+ * trusts its server; until the server has made it, nothing answers (status 0).
+ */
+export function get(instance, path, timeout = 5000) {
   return new Promise((resolve) => {
-    const req = request(url, { method: 'GET', rejectUnauthorized: false, timeout }, (res) => {
+    const ca = existsSync(hospitalCa(instance)) ? readFileSync(hospitalCa(instance)) : null;
+    if (!ca) {
+      resolve({ status: 0, date: null });
+      return;
+    }
+    const req = request(`${instance.staff}${path}`, { method: 'GET', ca, timeout }, (res) => {
       res.resume();
       res.on('end', () =>
         resolve({ status: res.statusCode, date: res.headers.date ? new Date(res.headers.date) : null }),
@@ -262,7 +273,7 @@ async function startServer(instance) {
     if (!alive(child.pid)) {
       throw new Error(`The server stopped while starting: see ${join(instance.dir, 'logs', 'server.out')}`);
     }
-    if ((await get(`${instance.staff}/health/ready`)).status === 200) {
+    if ((await get(instance, '/health/ready')).status === 200) {
       return Math.round((Date.now() - started) / 100) / 10;
     }
     await sleep(1000);
@@ -359,7 +370,7 @@ export async function down(name) {
 
 export async function status(name) {
   const instance = readInstance(name);
-  const ready = await get(`${instance.staff}/health/ready`);
+  const ready = await get(instance, '/health/ready');
   return {
     name,
     staff: instance.staff,
