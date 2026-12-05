@@ -134,3 +134,24 @@ name. Witnessing adds one step at the bedside, typing a password on a colleague'
 witness's account like wrong passwords at sign-in, so someone guessing cannot use it, and every attempt is in the audit
 trail. A PIN or a badge could later replace the password for this step, behind a facility setting; the confirmation
 model stays the same.
+
+## ADR-016 — A doctor's OPD slots follow HR's published roster where there is one
+**Status:** Accepted (SRS ROS-07)
+**Context:** HR rosters every member of staff, doctors included, and approves their leave; Scheduling gives OPD slots from
+each doctor's weekly sessions and the leave entered in Scheduling. Two sources of the same truth disagree as soon as HR
+rosters a doctor on nights or approves their leave. Not every hospital rosters its doctors: those that do not must not
+lose a slot. HR (layer 2) may not reference Scheduling (layer 3), and Scheduling should not read HR's tables.
+**Decision:** HR answers a Platform contract, `IDoctorDutySource`: a doctor's approved leave, and the days a published (or
+locked) roster period of a facility has the doctor in it, with their duty on those days on shifts marked as allowing OPD
+(`Shift.AllowsOpd`, true unless HR says otherwise). Scheduling applies it in the slot engine, the booking path (the slot
+recomputed under the doctor's lock, so a time outside duty is refused whatever the client sends), reminders, the waitlist
+and stranded bookings: approved leave always takes slots away; on a rostered day slots exist only inside OPD duty, at
+the roster's facility; on any other day the weekly sessions apply unchanged. A draft roster changes nothing. HR tells
+Scheduling of each change through a second contract, `IDoctorDutyListener`, inside HR's transaction, so the bookings a
+leave or a roster change leaves outside duty are flagged and their patients told in the same commit, under the doctor's
+lock that bookings take.
+**Consequences:** A hospital that rosters its doctors keeps the weekly sessions as the template and the roster as the
+truth for the days it covers; one that does not sees no change. A doctor rostered at one branch keeps their sessions at
+another. A shift whose hours or OPD flag change does not look again at bookings already made. The front office's stranded
+lists stay per Scheduling leave and session: bookings HR's changes strand are told and stop getting reminders, but are
+not listed there yet.
