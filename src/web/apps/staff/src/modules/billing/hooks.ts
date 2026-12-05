@@ -17,11 +17,15 @@ import {
   type PrintFormat,
 } from './print';
 
-/** Billing data that changes when money moves (masters, the facility header and Tally logs do not). */
+/** Billing data that changes when money moves (masters, the facility header and Tally logs do not), and the visit steps. */
 const LIVE_KEYS = new Set(['bills', 'dues', 'receipts', 'ip', 'shifts', 'refunds', 'charges', 'payment-links', 'pos']);
 
 function isLiveBillingQuery(query: Query): boolean {
   const [module, area] = query.queryKey as unknown[];
+  // A bill finalised or paid settles the visit's consultation and pharmacy bill steps.
+  if (module === 'visits' && area === 'journey') {
+    return true;
+  }
   return module === 'billing' && typeof area === 'string' && LIVE_KEYS.has(area);
 }
 

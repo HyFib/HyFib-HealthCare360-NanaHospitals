@@ -45,6 +45,7 @@ import { DocumentChoicePickers } from '@/lib/DocumentChoicePickers';
 import { useServerDocuments } from '@/lib/documents';
 import { usePermission } from '@/lib/permissions';
 import { PendingApprovals } from '@/modules/approvals/PendingApprovals';
+import { OutpatientStepStatus } from '@/modules/front-office/OutpatientStepStatus';
 import {
   billDocument,
   billDocumentType,
@@ -317,6 +318,7 @@ export function BillWorkspace({
   return (
     <div className={styles.layout}>
       <div className={styles.main}>
+        <OutpatientStepStatus visitId={bill.visitId} />
         {isFree && (
           <MessageBar intent="info" layout="multiline">
             <MessageBarBody>

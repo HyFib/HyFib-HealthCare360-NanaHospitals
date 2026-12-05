@@ -70,6 +70,8 @@ import { usePermission } from '@/lib/permissions';
 import { AuthorizeRefillsDialog } from '@/modules/pharmacy/AuthorizeRefillsDialog';
 import { CloseEntryDialog } from '@/modules/pharmacy/CloseEntryDialog';
 import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
+import { OutpatientStepStatus } from '@/modules/front-office/OutpatientStepStatus';
+import { outpatientStepKeys } from '@/modules/front-office/outpatientSteps';
 import { sumNumbers } from '@/modules/inventory/decimal';
 import type { BatchStock } from '@/modules/inventory/api';
 import { dispensingShelfLifeDays, usableQuantity } from '@/modules/inventory/fefo';
@@ -572,6 +574,10 @@ function EntryScreen({
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.sales });
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.ward });
+    // Dispensing is the visit's pharmacy step.
+    if (entry.visitId) {
+      void queryClient.invalidateQueries({ queryKey: outpatientStepKeys.visit(entry.visitId) });
+    }
   };
 
   const submit = useMutation({
@@ -842,6 +848,7 @@ function EntryScreen({
         )}
         {refreshing && <Spinner size="extra-tiny" aria-label="Refreshing" />}
       </div>
+      <OutpatientStepStatus visitId={entry.visitId} />
 
       {changedElsewhere && (
         <MessageBar intent="warning">

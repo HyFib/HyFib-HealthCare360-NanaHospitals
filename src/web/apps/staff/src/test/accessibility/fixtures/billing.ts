@@ -5,7 +5,7 @@ import type { PackageListItem } from '@/modules/billing/mastersApi';
 import type { RateListView } from '@/modules/billing/rateListApi';
 import type { PatientDetail, PatientPayer, VisitListItem } from '@/modules/patients/api';
 import { FACILITY_ID, paged, STAFF_USER, type FakeAnswers } from '../../fakeApi';
-import { DOCTORS, OPD, PATIENTS } from './frontOffice';
+import { DOCTORS, OPD, PATIENTS, visitJourney } from './frontOffice';
 
 // The OP billing counter with canned data: a patient with a visit to bill, a draft bill and an unpaid one.
 
@@ -391,6 +391,8 @@ export const BILLING_ANSWERS: FakeAnswers = {
   'GET /api/v1/billing/charges': paged(CHARGES),
   'GET /api/v1/billing/bills': paged(DRAFTS),
   [`GET /api/v1/billing/bills/${DRAFT_ID}`]: DRAFT,
+  // The draft's visit has steps: the bill's screen shows where the visit is.
+  [`GET /api/v1/visits/${VISIT_ID}/journey`]: visitJourney(ASHA.id, VISIT_ID),
   'GET /api/v1/billing/shifts/current': SHIFT,
   'GET /api/v1/billing/packages': PACKAGES,
   'GET /api/v1/billing/discount-limits/me': DISCOUNT_AUTHORITY,

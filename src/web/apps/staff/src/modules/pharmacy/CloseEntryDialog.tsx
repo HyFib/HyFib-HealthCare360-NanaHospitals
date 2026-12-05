@@ -3,6 +3,7 @@ import { useNotify } from '@hc360/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { outpatientStepKeys } from '@/modules/front-office/outpatientSteps';
 import { ReasonDialog } from '@/modules/inventory/ReasonDialog';
 import {
   isVisitPrescription,
@@ -32,6 +33,9 @@ export function CloseEntryDialog({ entry, onClose }: { entry: QueueEntryDetail; 
       notify.success(`Prescription ${entry.prescriptionNumber} closed`);
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.queue });
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
+      if (entry.visitId) {
+        void queryClient.invalidateQueries({ queryKey: outpatientStepKeys.visit(entry.visitId) });
+      }
       void navigate({ to: '/pharmacy/queue', search: { ip: entry.isInpatient || undefined } });
     },
   });
