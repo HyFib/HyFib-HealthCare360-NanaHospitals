@@ -264,8 +264,13 @@ internal static class QueueEndpoints
             return closed.Error!.ToProblem();
         }
 
-        await PharmacyJourneySource.ResolveVisitAsync(db, entry, user.UserId, now, ct);
-        await db.SaveChangesAsync(ct);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await PharmacyJourneySource.ResolveVisitAsync(db, entry, user.UserId, now, ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
         await realtime.QueueChangedAsync(entry.FacilityId, entry.Id, entry.Status, ct);
         return TypedResults.NoContent();
     }

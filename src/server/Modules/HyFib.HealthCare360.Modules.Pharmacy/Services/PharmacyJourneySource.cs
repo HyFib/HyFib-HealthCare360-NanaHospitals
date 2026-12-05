@@ -92,7 +92,10 @@ internal sealed class PharmacyJourneySource(HospitalDbContext db) : IOutpatientJ
 
     /// <summary>
     /// After <paramref name="entry"/> was dispensed or closed: when it is a prescription of a visit's journey, closed now, and
-    /// none of the visit's other prescriptions waits at the pharmacy, raises the visit's pharmacy step resolved.
+    /// none of the visit's other prescriptions waits at the pharmacy, raises the visit's pharmacy step resolved. Call it in the
+    /// transaction that saves the entry: it takes the visit's lock, held to the commit, before it reads the other prescriptions,
+    /// so two pharmacists closing the visit's last two at once are put one after the other, and the second, reading the first's
+    /// closed, raises it (without the lock each would read the other's still open, and neither would).
     /// </summary>
     internal static async Task ResolveVisitAsync(HospitalDbContext db, PharmacyQueueEntry entry, Guid? userId, DateTimeOffset now, CancellationToken ct)
     {
@@ -102,6 +105,7 @@ internal sealed class PharmacyJourneySource(HospitalDbContext db) : IOutpatientJ
         }
 
         var visitId = entry.VisitId;
+        await EncounterLocks.LockAsync(db, [visitId], ct);
         var others = await db.Set<PharmacyQueueEntry>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(e => e.VisitId == visitId && !e.IsInpatient && e.RefillOfEntryId == null && e.Id != entry.Id)
             .Select(e => new { e.Id, e.Status })

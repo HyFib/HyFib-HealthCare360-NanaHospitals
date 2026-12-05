@@ -844,9 +844,11 @@ public sealed class DispensingService(
             return marked;
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PharmacyJourneySource.ResolveVisitAsync(db, entry, currentUser.UserId, now, ct);
         AuditPaper(entry, invoice, request.At);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await realtime.QueueChangedAsync(entry.FacilityId, entry.Id, entry.Status, ct);
         return Result.Success();
     }

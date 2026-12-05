@@ -572,9 +572,10 @@ and how many medicines are left), and Done once each is dispensed or closed: "Pr
 dispensed, the rest not in stock", "… not dispensed: bought outside". Closing a visit's prescription says why the rest was
 not dispensed (`queue_entries.remainder`: declined, bought outside, not in stock), where the facility enforces the steps.
 The dispensing or close (or the dispensing on paper) that leaves none of the visit's prescriptions waiting raises
-`VisitPharmacyResolved` with every entry of the visit. Two pharmacists closing the visit's last two prescriptions at the
-same moment may each see the other's still open (no event) or both raise it: the journey endpoint, which reads the
-entries, is the authority.
+`VisitPharmacyResolved` with every entry of the visit. It runs in the transaction that saves the entry and takes the
+visit's advisory lock (`EncounterLocks`) before it reads the visit's other prescriptions, holding it to the commit: two
+pharmacists closing the visit's last two prescriptions at the same moment are put one after the other, and the second,
+reading the first's closed, raises it once. The journey endpoint, which reads the entries, stays the authority.
 
 **Pharmacy bill (OPW-06).** A dispensing names the visit on its sale (`sales.visit_id`; a refill's sale names none). The
 step is pending while the medicines wait (`opd.pharmacy_bill_pending`), not applicable when nothing was dispensed, pending
