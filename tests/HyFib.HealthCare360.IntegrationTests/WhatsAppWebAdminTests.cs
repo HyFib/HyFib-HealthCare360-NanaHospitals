@@ -140,7 +140,10 @@ public sealed class WhatsAppWebAdminTests(HospitalServer server)
             a => a.AcknowledgedAt.ShouldBeGreaterThan(before));
 
         var status = await admin.GetAsync<WhatsAppWebStatusDto>(Base);
-        status.Acknowledgement.ShouldNotBeNull().ShouldBe(acknowledged);
+        var current = status.Acknowledgement.ShouldNotBeNull();
+        (current.StatementVersion, current.AcknowledgedBy, current.AcknowledgedByName)
+            .ShouldBe((acknowledged.StatementVersion, acknowledged.AcknowledgedBy, acknowledged.AcknowledgedByName));
+        current.AcknowledgedAt.ShouldBe(acknowledged.AcknowledgedAt, TimeSpan.FromMilliseconds(1), "PostgreSQL keeps microseconds.");
     }
 
     [Fact]

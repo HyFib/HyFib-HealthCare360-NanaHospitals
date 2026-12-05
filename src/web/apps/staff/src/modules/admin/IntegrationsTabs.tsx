@@ -1,9 +1,12 @@
 import { Tab, TabList } from '@fluentui/react-components';
 import { useNavigate } from '@tanstack/react-router';
 
-export type IntegrationsTab = 'status' | 'logs' | 'simulator' | 'inbound';
+export type IntegrationsTab = 'status' | 'logs' | 'simulator' | 'inbound' | 'whatsapp-web';
 
-/** The integrations screens: status dashboard, log, simulator inbox (training) and the WhatsApp inbox. */
+/**
+ * The integrations screens: status dashboard, log, simulator inbox (training), the WhatsApp inbox and the WhatsApp Web
+ * device link.
+ */
 export function IntegrationsTabs({ selected }: { selected: IntegrationsTab }) {
   const navigate = useNavigate();
   const open = (tab: IntegrationsTab) => {
@@ -14,6 +17,8 @@ export function IntegrationsTabs({ selected }: { selected: IntegrationsTab }) {
         return navigate({ to: '/admin/integrations/simulator' });
       case 'inbound':
         return navigate({ to: '/admin/integrations/inbound' });
+      case 'whatsapp-web':
+        return navigate({ to: '/admin/integrations/whatsapp-web' });
       default:
         return navigate({ to: '/admin/integrations' });
     }
@@ -28,6 +33,7 @@ export function IntegrationsTabs({ selected }: { selected: IntegrationsTab }) {
       <Tab value="logs">Integration log</Tab>
       <Tab value="simulator">Simulator (training)</Tab>
       <Tab value="inbound">WhatsApp inbox</Tab>
+      <Tab value="whatsapp-web">WhatsApp Web</Tab>
     </TabList>
   );
 }
