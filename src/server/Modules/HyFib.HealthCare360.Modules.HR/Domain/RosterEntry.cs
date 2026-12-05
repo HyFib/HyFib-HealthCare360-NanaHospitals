@@ -15,4 +15,10 @@ public sealed class RosterEntry : AuditableEntity, IFacilityScoped
 
     public bool IsWeekOff { get; set; }
     public string? Notes { get; set; }
+
+    /// <summary>
+    /// The <see cref="RosterPeriod"/> the cell was planned in, set when it is saved (or when a period is created over it);
+    /// null for a cell on a day no period covered then.
+    /// </summary>
+    public Guid? PeriodId { get; set; }
 }

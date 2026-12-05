@@ -50,7 +50,8 @@ public sealed record RosterEntryDto(
     TimeOnly? EndTime,
     bool IsWeekOff,
     string? Notes,
-    uint Version);
+    uint Version,
+    Guid? PeriodId = null);
 
 public sealed record RosterAssignmentInput(Guid EmployeeId, DateOnly Date, Guid? ShiftId, bool IsWeekOff, string? Notes);
 
@@ -63,16 +64,27 @@ public sealed record RosterEntryVersion(Guid Id, uint Version);
 /// entries the grid showed in those cells: an entry changed or added there since is not overwritten (409, REL-04).
 /// <see cref="OverrideReason"/> (at least 10 characters) is the planner's reason for putting someone on a shift on a day
 /// their medical or nursing council registration has lapsed, audited at Critical; without it such a shift is refused.
+/// <see cref="Remove"/> are entries to take out of the roster in the same save (each at the version the grid showed).
+/// A cell in a published roster period changes only with <see cref="ChangeReason"/> (at least 10 characters), recorded in a
+/// revision of the period with the cells before and after; it also answers for a lapsed registration when no
+/// <see cref="OverrideReason"/> is given. A cell in a locked period never changes. In a draft period, warnings and rule
+/// breaches are listed but do not stop the save: they are answered when the period is published.
 /// </summary>
 public sealed record SaveRosterRequest(
     IReadOnlyList<RosterAssignmentInput> Assignments,
     bool ReplaceExisting = true,
     bool AcknowledgeWarnings = false,
     IReadOnlyList<RosterEntryVersion>? Replacing = null,
-    string? OverrideReason = null);
+    string? OverrideReason = null,
+    string? ChangeReason = null,
+    IReadOnlyList<RosterEntryVersion>? Remove = null);
 
-/// <summary>Copies a week onto another, with a save's checks: <see cref="OverrideReason"/> as <see cref="SaveRosterRequest.OverrideReason"/>.</summary>
-public sealed record CopyRosterWeekRequest(DateOnly SourceWeekStart, DateOnly TargetWeekStart, Guid? DepartmentId, bool AcknowledgeWarnings = false, string? OverrideReason = null);
+/// <summary>
+/// Copies a week onto another, with a save's checks: <see cref="OverrideReason"/> and <see cref="ChangeReason"/> as
+/// <see cref="SaveRosterRequest.OverrideReason"/> and <see cref="SaveRosterRequest.ChangeReason"/>.
+/// </summary>
+public sealed record CopyRosterWeekRequest(
+    DateOnly SourceWeekStart, DateOnly TargetWeekStart, Guid? DepartmentId, bool AcknowledgeWarnings = false, string? OverrideReason = null, string? ChangeReason = null);
 
 public sealed record RosterConflictDto(Guid EmployeeId, string? EmployeeName, DateOnly Date, RosterConflictKind Kind, ConflictSeverity Severity, string Message);
 
@@ -114,7 +126,10 @@ public sealed class SaveRosterRequestValidator : AbstractValidator<SaveRosterReq
 
     public SaveRosterRequestValidator()
     {
-        RuleFor(x => x.Assignments).NotEmpty().Must(a => a.Count <= MaxAssignments).WithMessage($"Save at most {MaxAssignments} roster cells at a time.");
+        RuleFor(x => x.Assignments).NotEmpty().When(x => x.Remove is not { Count: > 0 });
+        RuleFor(x => x.Assignments).Must(a => a.Count <= MaxAssignments).WithMessage($"Save at most {MaxAssignments} roster cells at a time.");
+        RuleFor(x => x.Remove).Must(r => r!.Count <= MaxAssignments).When(x => x.Remove is not null)
+            .WithMessage($"Remove at most {MaxAssignments} roster cells at a time.");
         RuleFor(x => x.Assignments)
             .Must(a => a.Count == 0 || a.Max(c => c.Date).DayNumber - a.Min(c => c.Date).DayNumber < MaxSpanDays)
             .WithMessage($"A roster change can cover at most {MaxSpanDays} days.");
@@ -128,6 +143,9 @@ public sealed class SaveRosterRequestValidator : AbstractValidator<SaveRosterReq
         RuleFor(x => x.OverrideReason).SafeText(1000);
         RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= RosterService.MinimumOverrideReason).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
             .WithMessage(RosterService.OverrideReasonMessage);
+        RuleFor(x => x.ChangeReason).SafeText(1000);
+        RuleFor(x => x.ChangeReason).Must(r => r!.Trim().Length >= RosterPeriodRules.MinimumReason).When(x => !string.IsNullOrWhiteSpace(x.ChangeReason))
+            .WithMessage(RosterService.ChangeReasonMessage);
     }
 }
 
@@ -142,5 +160,8 @@ public sealed class CopyRosterWeekRequestValidator : AbstractValidator<CopyRoste
         RuleFor(x => x.OverrideReason).SafeText(1000);
         RuleFor(x => x.OverrideReason).Must(r => r!.Trim().Length >= RosterService.MinimumOverrideReason).When(x => !string.IsNullOrWhiteSpace(x.OverrideReason))
             .WithMessage(RosterService.OverrideReasonMessage);
+        RuleFor(x => x.ChangeReason).SafeText(1000);
+        RuleFor(x => x.ChangeReason).Must(r => r!.Trim().Length >= RosterPeriodRules.MinimumReason).When(x => !string.IsNullOrWhiteSpace(x.ChangeReason))
+            .WithMessage(RosterService.ChangeReasonMessage);
     }
 }

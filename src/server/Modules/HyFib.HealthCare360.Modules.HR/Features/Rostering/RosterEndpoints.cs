@@ -23,7 +23,8 @@ internal static class RosterEndpoints
             .RequirePermission(HRPermissions.RosterManage).WithValidation<SaveRosterRequest>();
         group.MapPost("/roster/copy-week", async (CopyRosterWeekRequest r, RosterService roster, CancellationToken ct) => (await roster.CopyWeekAsync(r, ct)).ToOk())
             .RequirePermission(HRPermissions.RosterManage).WithValidation<CopyRosterWeekRequest>();
-        group.MapDelete("/roster/{id:guid}", DeleteEntry).RequirePermission(HRPermissions.RosterManage);
+        group.MapDelete("/roster/{id:guid}", async (Guid id, string? reason, RosterService roster, CancellationToken ct) => (await roster.RemoveAsync(id, reason, ct)).ToNoContent())
+            .RequirePermission(HRPermissions.RosterManage);
     }
 
     private static async Task<IResult> ListShifts(bool? includeInactive, HospitalDbContext db, CancellationToken ct)
@@ -111,22 +112,9 @@ internal static class RosterEndpoints
                 select new RosterEntryDto(
                     r.Id, r.EmployeeId, e.EmployeeCode, e.FullName, r.Date, r.ShiftId, s != null ? s.Code : null, s != null ? s.Name : null,
                     s != null ? s.Color : null, s != null ? (TimeOnly?)s.StartTime : null, s != null ? (TimeOnly?)s.EndTime : null, r.IsWeekOff, r.Notes,
-                    r.Version))
+                    r.Version, r.PeriodId))
             .ToListAsync(ct);
         return TypedResults.Ok(rows);
-    }
-
-    private static async Task<IResult> DeleteEntry(Guid id, HospitalDbContext db, CancellationToken ct)
-    {
-        var entry = await db.Set<RosterEntry>().FirstOrDefaultAsync(r => r.Id == id, ct);
-        if (entry is null)
-        {
-            return Error.NotFound(nameof(RosterEntry), id).ToProblem();
-        }
-
-        db.Remove(entry);
-        await db.SaveChangesAsync(ct);
-        return TypedResults.NoContent();
     }
 
     internal static ShiftDto ToDto(Shift s) => new(

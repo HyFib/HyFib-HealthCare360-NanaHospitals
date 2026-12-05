@@ -58,6 +58,7 @@ public sealed class HRModule : IModule
         services.AddScoped<CurrentEmployee>();
         services.AddScoped<HrApprovers>();
         services.AddScoped<RosterService>();
+        services.AddScoped<RosterPeriodService>();
         services.AddScoped<BiometricIngestionService>();
         services.AddScoped<IHealthWarningSource, BiometricAddressWarnings>();
         services.AddScoped<BiometricPullService>();
@@ -94,6 +95,7 @@ public sealed class HRModule : IModule
         DesignationEndpoints.Map(endpoints);
         CredentialEndpoints.Map(endpoints);
         RosterEndpoints.Map(endpoints);
+        RosterPeriodEndpoints.Map(endpoints);
         AttendanceEndpoints.Map(endpoints);
         BiometricDeviceEndpoints.Map(endpoints);
         AdmsEndpoints.Map(endpoints);

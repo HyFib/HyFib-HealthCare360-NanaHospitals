@@ -22,8 +22,10 @@ internal sealed class RosterEntryConfiguration : IEntityTypeConfiguration<Roster
         b.Property(x => x.Notes).HasMaxLength(300);
         b.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Shift>().WithMany().HasForeignKey(x => x.ShiftId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<RosterPeriod>().WithMany().HasForeignKey(x => x.PeriodId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.EmployeeId, x.Date });
         b.HasIndex(x => new { x.FacilityId, x.Date });
+        b.HasIndex(x => new { x.PeriodId, x.EmployeeId });
     }
 }
 

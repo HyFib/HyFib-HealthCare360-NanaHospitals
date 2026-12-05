@@ -33,6 +33,17 @@ public sealed record RosterAssignment(Guid EmployeeId, DateOnly Date, Guid? Shif
 
 public sealed record RosterConflict(Guid EmployeeId, DateOnly Date, RosterConflictKind Kind, ConflictSeverity Severity, string Message);
 
+public static class RosterConflictKinds
+{
+    /// <summary>
+    /// Whether the conflict makes the roster impossible as planned (two duties at once, the same duty twice, a shift on a
+    /// week off, someone not on the rolls): never saved, in any period. The others are the rules HR sets (rest, hours,
+    /// nights, leave, registrations), answered when a draft period is published.
+    /// </summary>
+    public static bool IsStructural(this RosterConflictKind kind) =>
+        kind is RosterConflictKind.NotEmployed or RosterConflictKind.DuplicateAssignment or RosterConflictKind.WeekOffWithShift or RosterConflictKind.OverlappingShifts;
+}
+
 public sealed record EmploymentWindow(DateOnly JoiningDate, DateOnly? LeavingDate, bool IsActive)
 {
     public bool Covers(DateOnly date) => IsActive && date >= JoiningDate && (LeavingDate is null || date <= LeavingDate);
