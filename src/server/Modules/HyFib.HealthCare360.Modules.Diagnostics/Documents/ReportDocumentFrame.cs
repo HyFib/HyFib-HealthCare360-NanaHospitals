@@ -34,7 +34,8 @@ internal sealed record ReportFrame(
 /// <summary>
 /// The A4 frame shared by lab, radiology and cardiology reports (UX-09, LIS-07): letterhead with the facility logo,
 /// patient block, the report body, notes, signatories with their signatures, the QR code that proves the report is
-/// genuine, and the end-of-report line, as the facility's reports template says (HMS-04). The same document is printed at
+/// genuine, and the end-of-report line, as the facility's reports template says (HMS-04): the template may leave out the
+/// end-of-report line (TPL-02), never the notices, the signatories or the QR code. The same document is printed at
 /// the counter, downloaded and sent to the patient: in English at the counter, in the patient's language (its headings
 /// and labels; results, names, units and codes as they are) on the portal and in messages.
 /// </summary>
@@ -71,6 +72,7 @@ internal sealed class ReportDocumentFrame(DocumentAssets assets)
                 ? DocumentParts.Verification(url, code, text: text)
                 : Html.Of($"<div class=\"small\">{text.Format("doc.verify.code", ("code", code))}</div>");
         var notes = frame.Notes.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => Html.Of($"<div>{n}</div>")).ToList();
+        var template = letterhead.Template;
 
         return new PrintableDocument
         {
@@ -79,7 +81,7 @@ internal sealed class ReportDocumentFrame(DocumentAssets assets)
             Footer = frame.Footer,
             Language = text.Language,
             Styles = DocumentParts.Styles + Styles + frame.Styles,
-            Template = letterhead.Template,
+            Template = template,
             Body = Html.Of($"""
                 <div class="report">
                   {DocumentParts.Letterhead(letterhead, text: text)}
@@ -91,7 +93,7 @@ internal sealed class ReportDocumentFrame(DocumentAssets assets)
                   <footer class="foot">
                     {DocumentParts.Signatories(signatories, text)}
                     {verification}
-                    {DocumentParts.End(text: text)}
+                    {(template.Shows(PrintTemplateCatalog.SectionEndLine) ? DocumentParts.End(text: text) : Html.Empty)}
                   </footer>
                 </div>
                 """),

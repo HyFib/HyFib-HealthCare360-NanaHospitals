@@ -49,6 +49,6 @@ internal static class TemplatePreview
     }
 
     private static Html Section(DocumentSection section) => Html.Of($"""
-        <div class="preview-section"><span class="name">{section.Name}</span>{(section.Statutory ? Html.Of($" <span class=\"muted\">(always printed: the law asks for it)</span>") : Html.Empty)}</div>
+        <div class="preview-section"><span class="name">{section.Name}</span>{(section.Statutory ? Html.Of($" <span class=\"muted\">(always printed)</span>") : Html.Empty)}</div>
         """);
 }

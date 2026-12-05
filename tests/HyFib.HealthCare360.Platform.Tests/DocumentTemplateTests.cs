@@ -119,6 +119,39 @@ public sealed class DocumentTemplateTests
     }
 
     [Fact]
+    public void A_document_can_ask_for_its_letterhead_only_with_its_type_so_it_prints_with_its_template()
+    {
+        // TPL-06: no document builds its letterhead around the templates; each names the type it prints as.
+        var overloads = typeof(DocumentAssets).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(m => m.Name == nameof(DocumentAssets.LetterheadAsync))
+            .ToList();
+
+        overloads.ShouldNotBeEmpty();
+        overloads.ShouldAllBe(m => m.GetParameters().Any(p => p.Name == "templateKey" && p.ParameterType == typeof(string)));
+    }
+
+    [Fact]
+    public void What_proves_a_document_genuine_or_was_signed_for_is_no_section_a_template_may_leave_out()
+    {
+        // A prescription's advice, follow-up and QR code, and a report's QR code, always print: none is a section to hide.
+        Prescriptions.Sections.ShouldAllBe(s => s.Statutory);
+        LabReports.Sections.Where(s => !s.Statutory).Select(s => s.Key).ShouldBe([PrintTemplateCatalog.SectionEndLine]);
+        Fields(Prescriptions, PrintTemplate.Default with { HiddenSections = ["advice"] }).ShouldBe(["hiddenSections"]);
+        Fields(LabReports, PrintTemplate.Default with { HiddenSections = ["verification"] }).ShouldBe(["hiddenSections"]);
+
+        // A partial, amended or auto-verified report says so.
+        Fields(LabReports, PrintTemplate.Default with { HiddenSections = [PrintTemplateCatalog.SectionReportNotes] }).ShouldBe(["hiddenSections"]);
+
+        // A refund voucher is signed by whoever took the money back, and a credit note by the hospital.
+        foreach (var key in new[] { PrintTemplateCatalog.RefundVoucher, PrintTemplateCatalog.CreditNote })
+        {
+            PrintTemplateCatalog.Find(key)!.Sections.ShouldContain(s => s.Key == PrintTemplateCatalog.SectionSignatureLines && s.Statutory);
+        }
+
+        Receipts.Sections.ShouldContain(s => s.Key == PrintTemplateCatalog.SectionSignatureLines && !s.Statutory);
+    }
+
+    [Fact]
     public void Documents_read_every_option_as_near_to_what_was_set_as_the_rules_allow()
     {
         var read = PrintTemplateRules.Normalize(OpBills, new PrintTemplate

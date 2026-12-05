@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Platform.Documents;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Settings;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -293,6 +296,53 @@ public sealed class DocumentTemplateTests(HospitalServer server)
         {
             await admin.PostAsync<DocumentTemplateDetail>($"{Base}/variants/{created.Variant.Id}/deactivate", new ChangeDocumentTemplateRequest(version));
         }
+    }
+
+    [Fact]
+    public async Task On_upgrade_each_template_kept_as_a_setting_is_the_first_version_of_its_default_so_documents_print_as_before()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+
+        // A facility of the test's own, with its receipts template kept as a setting, as the version before kept it.
+        var facility = Guid.NewGuid();
+        db.Add(new SystemSetting
+        {
+            Key = PrintTemplateCatalog.SettingKey(PrintTemplateCatalog.Receipt),
+            FacilityId = facility,
+            Value = """{"letterhead":"Preprinted","topSpaceMm":38,"bottomSpaceMm":12,"showLogo":false,"closingNote":"Thank you.","paper":null}""",
+        });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        // The upgrade's start, twice: the second finds the variant the first made.
+        var seeder = scope.ServiceProvider.GetServices<ISeeder>().OfType<DocumentTemplateSeeder>().Single();
+        await seeder.SeedAsync(db, ct);
+        await seeder.SeedAsync(db, ct);
+
+        var variant = await db.Set<DocumentTemplate>().AsNoTracking()
+            .SingleAsync(t => t.DocumentType == PrintTemplateCatalog.Receipt && t.FacilityId == facility, ct);
+        variant.Name.ShouldBe(DocumentTemplateSeeder.StandardName);
+        variant.IsDefault.ShouldBeTrue();
+        variant.IsActive.ShouldBeTrue();
+        variant.CurrentVersion.ShouldBe(1);
+        var version = await db.Set<DocumentTemplateVersion>().AsNoTracking().SingleAsync(v => v.TemplateId == variant.Id, ct);
+        version.Id.ShouldBe(variant.CurrentVersionId!.Value);
+        var kept = PrintTemplateRules.Read(PrintTemplateCatalog.Find(PrintTemplateCatalog.Receipt)!, version.Options);
+        kept.ShouldBe(PrintTemplate.Default with
+        {
+            Letterhead = PrintLetterhead.Preprinted,
+            TopSpaceMm = 38,
+            BottomSpaceMm = 12,
+            ShowLogo = false,
+            ClosingNote = "Thank you.",
+        });
+
+        // Receipts at that facility print with it, payment receipts included, until they have a template of their own.
+        var templates = scope.ServiceProvider.GetRequiredService<IPrintTemplates>();
+        (await templates.GetAsync(PrintTemplateCatalog.PaymentReceipt, facility, ct)).ShouldBe(kept);
+        (await templates.GetAsync(PrintTemplateCatalog.Receipt, Guid.NewGuid(), ct)).TopSpaceMm.ShouldBe(0, "another facility's receipts print as they did");
     }
 
     private static async Task RefusedAsync(ApiClient admin, string type, PrintTemplate template, string field)

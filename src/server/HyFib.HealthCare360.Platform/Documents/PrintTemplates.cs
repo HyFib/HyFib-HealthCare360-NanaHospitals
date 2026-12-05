@@ -163,7 +163,10 @@ public sealed record PrintTemplate
 /// <summary>An optional part of a document that a template may leave out, or (statutory) may not.</summary>
 /// <param name="Key">Stable key, kept in <see cref="PrintTemplate.HiddenSections"/>.</param>
 /// <param name="Name">What staff call it.</param>
-/// <param name="Statutory">The law (or a standard the hospital is held to) asks for it: it always prints.</param>
+/// <param name="Statutory">
+/// It always prints: the law or a standard the hospital is held to asks for it, or it is what the document proves (a
+/// signature, a notice).
+/// </param>
 public sealed record DocumentSection(string Key, string Name, bool Statutory = false);
 
 /// <summary>Which copies the law names for a document (rule 48 of the CGST Rules).</summary>
@@ -277,9 +280,6 @@ public static class PrintTemplateCatalog
     public const string SectionTariff = "tariff";
     public const string SectionScheduleWarnings = "schedule-warnings";
     public const string SectionDoctorSignature = "doctor-signature";
-    public const string SectionAdvice = "advice";
-    public const string SectionFollowUp = "follow-up";
-    public const string SectionVerification = "verification";
     public const string SectionReportSignatories = "report-signatories";
     public const string SectionReportNotes = "report-notes";
     public const string SectionEndLine = "end-line";
@@ -301,12 +301,13 @@ public static class PrintTemplateCatalog
         new(SectionSignatureLines, "Signature lines"),
     ];
 
+    // A credit note is signed (CGST rule 53).
     private static readonly DocumentSection[] CreditNoteSections =
     [
         new(SectionTaxIds, "GSTIN and PAN of the hospital", Statutory: true),
         new(SectionRecipient, "Recipient and place of supply", Statutory: true),
         new(SectionTaxBreakup, "GST breakup", Statutory: true),
-        new(SectionSignatureLines, "Signature lines"),
+        new(SectionSignatureLines, "Authorised signatory", Statutory: true),
     ];
 
     private static readonly DocumentSection[] ReceiptSections =
@@ -314,34 +315,41 @@ public static class PrintTemplateCatalog
         new(SectionTaxIds, "GSTIN and PAN of the hospital", Statutory: true),
         new(SectionAmountInWords, "Amount in words"),
         new(SectionNotes, "Notes on the receipt"),
-        new(SectionSignatureLines, "Signature lines"),
+        new(SectionSignatureLines, "Signature lines (A4)"),
     ];
 
+    // The patient's signature is the hospital's proof that the money was handed back.
+    private static readonly DocumentSection[] RefundSections =
+    [
+        new(SectionTaxIds, "GSTIN and PAN of the hospital", Statutory: true),
+        new(SectionAmountInWords, "Amount in words"),
+        new(SectionSignatureLines, "Signatures of the patient and the cashier", Statutory: true),
+    ];
+
+    // A sale of a Schedule H, H1 or X medicine records its prescriber and prescription (Drugs and Cosmetics Rules).
     private static readonly DocumentSection[] PharmacySections =
     [
         new(SectionTaxIds, "GSTIN and PAN of the hospital", Statutory: true),
         new(SectionRecipient, "Buyer and place of supply", Statutory: true),
         new(SectionHsnSac, "HSN codes", Statutory: true),
         new(SectionTaxBreakup, "GST breakup", Statutory: true),
-        new(SectionScheduleWarnings, "Schedule H, H1 and X warnings", Statutory: true),
+        new(SectionScheduleWarnings, "Prescriber and prescription of Schedule H, H1 and X medicines", Statutory: true),
         new(SectionPayments, "Payments received"),
-        new(SectionNotes, "Pharmacist's advice"),
     ];
 
+    // The doctor's advice and follow-up, and the QR code that proves the prescription genuine, always print.
     private static readonly DocumentSection[] PrescriptionSections =
     [
         new(SectionScheduleWarnings, "Schedule H1 and X tags", Statutory: true),
         new(SectionDoctorSignature, "Prescriber's signature", Statutory: true),
-        new(SectionAdvice, "Advice"),
-        new(SectionFollowUp, "Follow-up"),
-        new(SectionVerification, "QR code to verify"),
     ];
 
+    // What a report is worth always prints: its signatories, the QR code that proves it genuine (LIS-07), and its notices
+    // (a partial, amended or auto-verified report says so, as NABL asks).
     private static readonly DocumentSection[] ReportSections =
     [
         new(SectionReportSignatories, "Signatories of the report", Statutory: true),
-        new(SectionReportNotes, "Notes"),
-        new(SectionVerification, "QR code to verify"),
+        new(SectionReportNotes, "Notices: a partial, amended or auto-verified report", Statutory: true),
         new(SectionEndLine, "End-of-report line"),
     ];
 
@@ -390,7 +398,7 @@ public static class PrintTemplateCatalog
         },
         new(RefundVoucher, "Refund vouchers", "Billing", "The voucher a patient signs when money is handed back.")
         {
-            Kind = Receipt, Papers = Office, Sections = ReceiptSections, Registered = true, PrintedByStaffApp = true,
+            Kind = Receipt, Papers = Office, Sections = RefundSections, Registered = true, PrintedByStaffApp = true,
         },
         new(PharmacyInvoice, "Pharmacy sales invoices", "Pharmacy", "The pharmacy's tax invoices for OP dispensing and counter sales, on 80 mm rolls.")
         {
@@ -527,7 +535,7 @@ public static class PrintTemplateRules
                 }
                 else if (section.Statutory)
                 {
-                    problems.Add(("hiddenSections", $"{section.Name} must print on these documents: the law asks for it."));
+                    problems.Add(("hiddenSections", $"{section.Name} must print on these documents."));
                 }
             }
         }

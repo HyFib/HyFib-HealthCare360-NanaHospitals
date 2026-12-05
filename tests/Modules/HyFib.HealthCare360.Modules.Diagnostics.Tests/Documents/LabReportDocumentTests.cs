@@ -230,6 +230,27 @@ public sealed class LabReportDocumentTests
     }
 
     [Fact]
+    public async Task A_template_leaves_out_the_end_line_but_never_the_notices_the_signatories_or_the_qr_code()
+    {
+        // Even a template that asks for the notices to be left out (the rules refuse it) prints that the report is partial.
+        var facility = Guid.NewGuid();
+        var templates = Substitute.For<IPrintTemplates>();
+        templates.GetAsync(PrintTemplateCatalog.LabReport, facility, Arg.Any<CancellationToken>())
+            .Returns(PrintTemplate.Default with { HiddenSections = [PrintTemplateCatalog.SectionReportNotes, PrintTemplateCatalog.SectionEndLine] });
+        var report = Report() with { IsPartial = true, Letterhead = Report().Letterhead with { FacilityId = facility } };
+
+        var full = (await LabReportDocument.BuildAsync(report, releasedOnly: true, Frame(), DocumentText.English, Ct)).ToHtml();
+        var html = (await LabReportDocument.BuildAsync(report, releasedOnly: true, new ReportDocumentFrame(Assets(Substitute.For<IFileStore>(), templates)), DocumentText.English, Ct)).ToHtml();
+
+        full.ShouldContain("Partial report");
+        full.ShouldContain("— End of report —");
+        html.ShouldContain("Partial report");
+        html.ShouldNotContain("— End of report —");
+        html.ShouldContain("Dr Meera Shah");
+        html.ShouldContain("https://portal.nana.in/portal/verify/lab/K7Q2M9X4");
+    }
+
+    [Fact]
     public async Task A_report_for_a_patient_who_reads_hindi_has_hindi_headings_and_keeps_results_and_names_as_they_are()
     {
         var document = await LabReportDocument.BuildAsync(Report(), releasedOnly: true, Frame(), DocumentText.Hindi, Ct);

@@ -79,8 +79,11 @@ public sealed class DocumentAssets(HospitalDbContext db, IFileStore files, IMemo
 
     private ResolvedTemplate? _given;
 
-    /// <summary>The facility's letterhead with the default template; the first facility's when <paramref name="facilityId"/> is null or unknown.</summary>
-    public async Task<DocumentLetterhead> LetterheadAsync(Guid? facilityId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The facility's letterhead with the default template; the first facility's when <paramref name="facilityId"/> is null
+    /// or unknown. Platform's own: a document asks for its letterhead with its type, so it prints with its template (TPL-06).
+    /// </summary>
+    internal async Task<DocumentLetterhead> LetterheadAsync(Guid? facilityId, CancellationToken cancellationToken)
     {
         var facilities = db.Set<Facility>().AsNoTracking();
         var facility = facilityId is { } id ? await facilities.FirstOrDefaultAsync(f => f.Id == id, cancellationToken) : null;
