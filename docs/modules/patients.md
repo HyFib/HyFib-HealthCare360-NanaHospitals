@@ -169,7 +169,24 @@ with its reason. Where the steps are mandatory, a pending step offers what lets 
 (`visits.journey.override`). The front desk's check-in registers the patient as a walk-in (`origin: WalkIn`; a booking is
 checked in from its appointment), and closing a visit's prescription at the pharmacy asks why the rest was not dispensed.
 The queue, the visit list and the other screens show a refusal's message, with the steps outstanding, as they show any
-other refusal; they do not yet show the visit's current step themselves.
+other refusal.
+
+Each desk's own screen for one visit also shows where the visit stands (`OutpatientStepStatus`, for `visits.read`; it
+reads the same query as the card, so it adds no request when both are open): "Next: Vital signs" or "All steps done", the
+messages of what is still outstanding, and whether the facility enforces the steps. It shows nothing for a visit the steps
+do not cover. Never a list's rows, so a long list sends no request per row.
+
+| Desk | Where the current step shows |
+| --- | --- |
+| Front desk | The check-in dialog, once the patient is checked in (beside the token and visit number) |
+| Nurse | The Vitals section of the encounter workspace, above the vitals entry (`clinical.vitals.record`) |
+| Doctor | The head of the encounter workspace, beside the note's status |
+| Pharmacy | A prescription's page in the queue (`/pharmacy/queue/{entryId}`), when the entry has a visit |
+| Billing | The bill workspace (`BillWorkspace`), when the bill has a visit |
+
+A screen whose own actions change a step reads the journey again when they settle: the vitals are recorded, the encounter
+is signed, a prescription is signed, a pharmacy entry is dispensed or closed, and a bill is finalised or paid. Others'
+changes arrive with the facility's `visits.changed` event, and the query refreshes every minute.
 
 **Events.** Each is raised by the module that owns the fact, in the transaction that records it (Platform contract):
 `VisitVitalsResolved` and `VisitConsultationConcluded` (Clinical), `VisitPharmacyResolved` and `VisitBillSettled`
