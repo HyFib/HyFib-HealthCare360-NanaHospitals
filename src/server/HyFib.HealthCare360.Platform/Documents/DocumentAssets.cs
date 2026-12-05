@@ -56,12 +56,34 @@ public sealed class DocumentAssets(HospitalDbContext db, IFileStore files, IMemo
         return letterhead with { Logo = template.ShowLogo ? letterhead.Logo : null, Template = template };
     }
 
-    /// <summary>How the facility prints <paramref name="templateKey"/>; the defaults without a template service (in tests).</summary>
-    public Task<PrintTemplate> TemplateAsync(string templateKey, Guid? facilityId, CancellationToken cancellationToken) =>
-        templates?.GetAsync(templateKey, facilityId, cancellationToken) ?? Task.FromResult(PrintTemplate.Default);
+    /// <summary>
+    /// How the facility prints <paramref name="templateKey"/> (a kind or a type of document); the defaults without a
+    /// template service (in tests). While a document is printed through <see cref="DocumentPrinter"/>, the template it was
+    /// given (the variant chosen, or the version the original was issued with) is returned for its type and its kind.
+    /// </summary>
+    public Task<PrintTemplate> TemplateAsync(string templateKey, Guid? facilityId, CancellationToken cancellationToken)
+    {
+        if (_given is { } given && (given.Definition.Key == templateKey || given.Definition.Kind == templateKey))
+        {
+            return Task.FromResult(given.Template);
+        }
 
-    /// <summary>The facility's letterhead with the default template; the first facility's when <paramref name="facilityId"/> is null or unknown.</summary>
-    public async Task<DocumentLetterhead> LetterheadAsync(Guid? facilityId, CancellationToken cancellationToken)
+        return templates?.GetAsync(templateKey, facilityId, cancellationToken) ?? Task.FromResult(PrintTemplate.Default);
+    }
+
+    /// <summary>
+    /// Has the documents built from now on in this request print with <paramref name="template"/> when they ask for its type
+    /// or its kind (<see cref="TemplateAsync"/>); null goes back to each one's default.
+    /// </summary>
+    public void Use(ResolvedTemplate? template) => _given = template;
+
+    private ResolvedTemplate? _given;
+
+    /// <summary>
+    /// The facility's letterhead with the default template; the first facility's when <paramref name="facilityId"/> is null
+    /// or unknown. Platform's own: a document asks for its letterhead with its type, so it prints with its template (TPL-06).
+    /// </summary>
+    internal async Task<DocumentLetterhead> LetterheadAsync(Guid? facilityId, CancellationToken cancellationToken)
     {
         var facilities = db.Set<Facility>().AsNoTracking();
         var facility = facilityId is { } id ? await facilities.FirstOrDefaultAsync(f => f.Id == id, cancellationToken) : null;

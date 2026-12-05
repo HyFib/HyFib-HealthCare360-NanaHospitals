@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 299,
-    "guardedEndpoints": 1811,
+    "guardedEndpoints": 1820,
     "approvalKinds": 94
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1811,
+      "endpoints": 1820,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -247,7 +247,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1311,
+      "endpoints": 1320,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1395,7 +1395,7 @@
         "HospitalAdmin"
       ],
       "administrative": true,
-      "endpoints": 3
+      "endpoints": 12
     },
     {
       "name": "admin.roles.manage",

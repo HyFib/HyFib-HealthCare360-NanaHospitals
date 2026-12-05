@@ -6,6 +6,7 @@ import {
   letterheadHtml,
   printDocument,
   printHtml,
+  showsSection,
   templateFor,
   type Letterhead,
   type PrintTemplateKey,
@@ -41,7 +42,13 @@ interface HeaderOptions {
   compact: boolean;
   /** GSTIN, PAN and the registration number, which bills, receipts and vouchers show. */
   ids?: boolean;
+  /** The finer type of document it is (`receipt.payment`), whose own template it prints with (TPL-07). */
+  type?: string;
 }
+
+// The types of receipt in Hospital setup › Print templates: each prints with its own template, else the receipts' (TPL-07).
+const PAYMENT_RECEIPT = 'receipt.payment';
+const REFUND_VOUCHER = 'receipt.refund';
 
 /** The letterhead with the document's title and numbers: centred on an 80 mm roll, on the right of an A4 page. */
 function header(
@@ -49,9 +56,9 @@ function header(
   key: PrintTemplateKey,
   title: string,
   meta: [string, string][],
-  { compact, ids = true }: HeaderOptions,
+  { compact, ids = true, type }: HeaderOptions,
 ): string {
-  const template = templateFor(letterhead, key);
+  const template = templateFor(letterhead, key, type);
   if (compact) {
     return `${letterheadHtml(letterhead, template, { compact: true, taxIds: ids })}
     <div class="rule"></div>
@@ -278,10 +285,15 @@ function reversalRows(receipt: ReceiptDto): string {
   return `${rows}<tr class="strong"><td>Received, after reversals</td><td class="num">${money(receipt.amount - receipt.reversedAmount)}</td></tr>`;
 }
 
-/** Payment or advance receipt; money a reversal took back is shown, with what the receipt holds after it. */
+/**
+ * Payment or advance receipt; money a reversal took back is shown, with what the receipt holds after it. The template
+ * may leave out the amount in words, the notes and (A4) the signature lines (TPL-02).
+ */
 export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, format: PrintFormat): string {
   const title = receiptTitle(receipt);
-  const template = templateFor(letterhead, 'receipt');
+  const template = templateFor(letterhead, 'receipt', PAYMENT_RECEIPT);
+  const words = showsSection(template, 'amount-in-words');
+  const notes = receipt.notes && showsSection(template, 'notes') ? receipt.notes : null;
   const meta: [string, string][] = [
     ['Receipt no.', receipt.receiptNumber],
     ['Date', formatDateTime(receipt.receivedAt)],
@@ -298,13 +310,13 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
         return `<tr><td>${e(PAYMENT_MODE_LABEL[p.mode])}${detail ? `<div class="small">${e(detail)}</div>` : ''}</td><td class="num">${money(p.amount)}</td></tr>`;
       })
       .join('');
-    const body = `${header(letterhead, 'receipt', title, [...meta, ['Patient', patient]], { compact: true })}
+    const body = `${header(letterhead, 'receipt', title, [...meta, ['Patient', patient]], { compact: true, type: PAYMENT_RECEIPT })}
       <div class="rule"></div>
       <table class="sum">${lines}<tr class="strong"><td>Total received</td><td class="num">${money(receipt.amount)}</td></tr>${reversalRows(receipt)}</table>
-      <div class="words">${e(amountInWords(receipt.amount))}</div>
+      ${words ? `<div class="words">${e(amountInWords(receipt.amount))}</div>` : ''}
       <div class="rule"></div>
       <div class="small">Received by ${e(receipt.receivedByName ?? '—')}${receipt.counter ? ` at ${e(receipt.counter)}` : ''}</div>
-      ${receipt.notes ? `<div class="small">${e(receipt.notes)}</div>` : ''}
+      ${notes ? `<div class="small">${e(notes)}</div>` : ''}
       <div class="center small">Please keep this receipt for refunds and claims.</div>`;
     return printDocument(body, {
       title: `${title} ${receipt.receiptNumber}`,
@@ -320,7 +332,7 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
         `<tr><td>${e(PAYMENT_MODE_LABEL[p.mode])}</td><td>${e(paymentDetail(p) || '—')}</td><td class="num">${money(p.amount)}</td></tr>`,
     )
     .join('');
-  const body = `${header(letterhead, 'receipt', title, meta, { compact: false })}
+  const body = `${header(letterhead, 'receipt', title, meta, { compact: false, type: PAYMENT_RECEIPT })}
     <div class="box grid">
       <div>Received from: <b>${e(receipt.patientName ?? '—')}</b></div>
       <div>UHID: <b>${e(receipt.uhid ?? '—')}</b></div>
@@ -328,9 +340,9 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
     </div>
     <table class="lines"><tr><th>Mode</th><th>Details</th><th class="num">Amount</th></tr>${rows}</table>
     <table class="totals"><tr class="strong"><td>Total received</td><td class="num">${money(receipt.amount)}</td></tr>${reversalRows(receipt)}</table>
-    <div class="words">${e(amountInWords(receipt.amount))}</div>
-    ${receipt.notes ? `<div class="foot">${e(receipt.notes)}</div>` : ''}
-    <div class="sign"><div>Received by ${e(receipt.receivedByName ?? '')}${receipt.counter ? `, ${e(receipt.counter)}` : ''}</div><div>Authorised signatory</div></div>
+    ${words ? `<div class="words">${e(amountInWords(receipt.amount))}</div>` : ''}
+    ${notes ? `<div class="foot">${e(notes)}</div>` : ''}
+    ${showsSection(template, 'signature-lines') ? `<div class="sign"><div>Received by ${e(receipt.receivedByName ?? '')}${receipt.counter ? `, ${e(receipt.counter)}` : ''}</div><div>Authorised signatory</div></div>` : ''}
     <div class="foot">This is a computer-generated receipt. Cheque payments are subject to realisation.</div>`;
   return printDocument(body, {
     title: `${title} ${receipt.receiptNumber}`,
@@ -388,13 +400,17 @@ export function buildDayEndHtml(
   });
 }
 
-/** Refund voucher signed by the patient when money is handed back. */
+/**
+ * Refund voucher signed by the patient when money is handed back. The template may leave out the amount in words, never
+ * the signatures: the patient's is the hospital's proof that the money was handed back (TPL-02).
+ */
 export function buildRefundVoucherHtml(refund: RefundDto, letterhead: Letterhead): string {
+  const template = templateFor(letterhead, 'receipt', REFUND_VOUCHER);
   const meta: [string, string][] = [
     ['Voucher no.', refund.refundNumber],
     ['Date', formatDateTime(refund.paidAt ?? refund.requestedAt)],
   ];
-  const body = `${header(letterhead, 'receipt', 'Refund voucher', meta, { compact: false })}
+  const body = `${header(letterhead, 'receipt', 'Refund voucher', meta, { compact: false, type: REFUND_VOUCHER })}
     <div class="box grid">
       <div>Paid to: <b>${e(refund.patientName ?? '—')}</b></div>
       <div>UHID: <b>${e(refund.uhid ?? '—')}</b></div>
@@ -404,14 +420,14 @@ export function buildRefundVoucherHtml(refund: RefundDto, letterhead: Letterhead
     </div>
     <div>Reason: ${e(refund.reason)}</div>
     <table class="totals"><tr class="strong"><td>Amount refunded</td><td class="num">${money(refund.amount)}</td></tr></table>
-    <div class="words">${e(amountInWords(refund.amount))}</div>
+    ${showsSection(template, 'amount-in-words') ? `<div class="words">${e(amountInWords(refund.amount))}</div>` : ''}
     <div class="foot">Requested by ${e(refund.requestedByName ?? 'the system')} on ${e(formatDateTime(refund.requestedAt))}${refund.decidedAt ? `; approved on ${e(formatDateTime(refund.decidedAt))}` : ''}.</div>
     <div class="sign"><div>Received by (patient / attendant)</div><div>Cashier</div></div>`;
   return printDocument(body, {
     title: `Refund ${refund.refundNumber}`,
     pageSize: 'A4',
     styles: A4_STYLES,
-    template: templateFor(letterhead, 'receipt'),
+    template,
   });
 }
 

@@ -307,8 +307,12 @@ public static class PlatformServiceCollectionExtensions
         // Staff always join their own facility's topic on connect; re-subscribing is allowed for that facility only.
         services.AddRealtimeTopic(new RealtimeTopicPolicy("facility", RealtimeTopicScope.Facility, []));
         services.AddScoped<IFileStore, EncryptedFileStore>();
-        services.AddScoped<IPrintTemplates, PrintTemplates>();
+        services.AddScoped<DocumentTemplates>();
+        services.AddScoped<IDocumentTemplates>(sp => sp.GetRequiredService<DocumentTemplates>());
+        services.AddScoped<IPrintTemplates>(sp => sp.GetRequiredService<DocumentTemplates>());
+        services.AddScoped<PrintTemplates>();
         services.AddScoped<DocumentAssets>();
+        services.AddScoped<DocumentPrinter>();
         services.AddScoped<ISettingsService, SettingsService>();
 
         // A change that loosens a control, or changes where money, patients' data or alerts go, waits for a second administrator.
@@ -567,6 +571,7 @@ public static class PlatformServiceCollectionExtensions
         AuditRetentionEndpoints.Map(endpoints);
         NumberSeriesEndpoints.Map(endpoints);
         PrintTemplateEndpoints.Map(endpoints);
+        DocumentTemplateEndpoints.Map(endpoints);
         NotificationEndpoints.Map(endpoints);
         OutboxHoldEndpoints.Map(endpoints);
         ApprovalEndpoints.Map(endpoints);

@@ -3,6 +3,7 @@ import {
   closingNoteHtml,
   DEFAULT_PRINT_TEMPLATE,
   letterheadHtml,
+  showsSection,
   templateFor,
   type Letterhead,
   type PrintTemplate,
@@ -100,6 +101,42 @@ describe('the letterhead', () => {
     expect(templateFor({ templates: { bill: stationery } }, 'bill')).toBe(stationery);
     expect(templateFor({ templates: { bill: stationery } }, 'receipt')).toBe(DEFAULT_PRINT_TEMPLATE);
   });
+
+  it("reads a finer type's own template, else its kind's (TPL-07)", () => {
+    const own: PrintTemplate = { ...DEFAULT_PRINT_TEMPLATE, closingNote: 'Keep this receipt.' };
+    const letterhead = { templates: { receipt: stationery }, types: { 'receipt.payment': own } };
+
+    expect(templateFor(letterhead, 'receipt', 'receipt.payment')).toBe(own);
+    expect(templateFor(letterhead, 'receipt', 'receipt.refund')).toBe(stationery);
+    expect(templateFor(letterhead, 'receipt')).toBe(stationery);
+  });
+
+  it('prints every optional section but those the template leaves out (TPL-02)', () => {
+    const plain: PrintTemplate = { ...DEFAULT_PRINT_TEMPLATE, hiddenSections: ['amount-in-words', 'notes'] };
+
+    expect(showsSection(DEFAULT_PRINT_TEMPLATE, 'amount-in-words')).toBe(true);
+    expect(showsSection(undefined, 'amount-in-words')).toBe(true);
+    expect(showsSection({ hiddenSections: null }, 'notes')).toBe(true);
+    expect(showsSection(plain, 'amount-in-words')).toBe(false);
+    expect(showsSection(plain, 'notes')).toBe(false);
+    expect(showsSection(plain, 'signature-lines')).toBe(true);
+  });
+
+  it('prints the header lines under the letterhead, escaped, and nothing but the tax ids on plain paper (TPL-02)', () => {
+    const lines: PrintTemplate = {
+      ...DEFAULT_PRINT_TEMPLATE,
+      headerLines: ['24-hour emergency: 020 2345 <6789>', ' '],
+    };
+    const plain: PrintTemplate = { ...lines, letterhead: 'None' };
+
+    expect(letterheadHtml(nana, lines)).toContain(
+      '<div class="lh-line lh-header">24-hour emergency: 020 2345 &lt;6789&gt;</div></div></header>',
+    );
+    expect(letterheadHtml(nana, plain, { taxIds: true })).toBe(
+      '<header class="lh preprinted"><div class="lh-text"><div class="lh-line">GSTIN 27AAACN1234F1Z5 · PAN AAACN1234F</div><div class="lh-line lh-header">24-hour emergency: 020 2345 &lt;6789&gt;</div></div></header>',
+    );
+    expect(letterheadHtml(nana, { ...DEFAULT_PRINT_TEMPLATE, letterhead: 'None' }, { compact: true })).toBe('');
+  });
 });
 
 describe('documents printed with a template', () => {
@@ -136,5 +173,28 @@ describe('documents printed with a template', () => {
     expect(printDocument('<p>Bill</p>', { title: 'Bill' })).toContain('<p>Bill</p></body>');
     expect(closingNoteHtml({ ...stationery, closingNote: '   ' })).toBe('');
     expect(closingNoteHtml(undefined)).toBe('');
+  });
+
+  it("ends with the template's footer, and uses its margins and text size (TPL-02)", () => {
+    const template: PrintTemplate = {
+      ...DEFAULT_PRINT_TEMPLATE,
+      footerText: 'Regd. office: 12 MG Road, Pune <HQ>',
+      marginTopMm: 20,
+      marginSideMm: 99,
+      baseFontSizePt: 12,
+    };
+    const html = printDocument('<p>Report</p>', { title: 'Report', template });
+
+    expect(html).toContain(
+      '<p>Report</p><div class="page-footer">Regd. office: 12 MG Road, Pune &lt;HQ&gt;</div></body>',
+    );
+    expect(html).toContain('@page { size: A4; margin: 20mm 40mm 12mm; }');
+    expect(html).toContain('font-size: calc(12px * 1.2);');
+    expect(printDocument('', { title: 'Slip', pageSize: 'Receipt80', template })).toContain(
+      '@page { size: 80mm auto; margin: 2mm; }',
+    );
+    expect(
+      printDocument('', { title: 'Bill', template: { ...stationery, marginTopMm: 15, marginBottomMm: 10 } }),
+    ).toContain('margin: 50mm 12mm 29mm;');
   });
 });

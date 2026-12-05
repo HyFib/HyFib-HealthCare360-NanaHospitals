@@ -88,17 +88,18 @@ internal static class MtpEndpoints
         await GuardAsync(mtp, guard, id, ct) ?? (await mtp.CancelAsync(id, request, ct)).ToOk();
 
     private static async Task<IResult> Document(
-        Guid id, MtpService mtp, DocumentAssets assets, PatientAccessGuard guard, IAuditLogger audit, HospitalDbContext db, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, MtpService mtp, DocumentAssets assets, DocumentPrinter printer, PatientAccessGuard guard,
+        IAuditLogger audit, HospitalDbContext db, CancellationToken ct)
     {
-        var (document, problem) = await PrintableAsync(id, "Printed", mtp, assets, guard, audit, db, ct);
+        var (document, problem) = await PrintableAsync(id, "Printed", choice, mtp, assets, printer, guard, audit, db, ct);
         return problem ?? TypedResults.Ok(document!.ToDto());
     }
 
     private static async Task<IResult> Pdf(
-        Guid id, MtpService mtp, DocumentAssets assets, IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit, HospitalDbContext db,
-        CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, MtpService mtp, DocumentAssets assets, DocumentPrinter printer, IPdfRenderer renderer,
+        PatientAccessGuard guard, IAuditLogger audit, HospitalDbContext db, CancellationToken ct)
     {
-        var (document, problem) = await PrintableAsync(id, "Downloaded", mtp, assets, guard, audit, db, ct);
+        var (document, problem) = await PrintableAsync(id, "Downloaded", choice, mtp, assets, printer, guard, audit, db, ct);
         return problem ?? await document!.ToPdfAsync(renderer, ct);
     }
 
@@ -152,8 +153,8 @@ internal static class MtpEndpoints
     }
 
     private static async Task<(PrintableDocument? Document, IResult? Problem)> PrintableAsync(
-        Guid id, string verb, MtpService mtp, DocumentAssets assets, PatientAccessGuard guard, IAuditLogger audit, HospitalDbContext db,
-        CancellationToken ct)
+        Guid id, string verb, DocumentChoice choice, MtpService mtp, DocumentAssets assets, DocumentPrinter printer, PatientAccessGuard guard,
+        IAuditLogger audit, HospitalDbContext db, CancellationToken ct)
     {
         if (await GuardAsync(mtp, guard, id, ct) is { } refused)
         {
@@ -163,7 +164,8 @@ internal static class MtpEndpoints
         var found = (await mtp.GetAsync(id, ct))!;
         var facility = await db.Set<MtpCase>().AsNoTracking().Where(c => c.Id == id).Select(c => c.FacilityId).FirstAsync(ct);
         await audit.PatientRecordAccessedAsync(found.PatientId, $"{verb} MTP case {found.SerialNumber}", ct);
-        return (MtpDocument.Build(found, await assets.LetterheadAsync(facility, ct)), null);
+        return await printer.PrintOrProblemAsync(PrintTemplateCatalog.MtpForm, facility, choice,
+            async token => MtpDocument.Build(found, await assets.LetterheadAsync(facility, PrintTemplateCatalog.MtpForm, token)), ct);
     }
 
     /// <summary>A case is not found, or it is the case of a restricted (VIP) record the user may not open.</summary>

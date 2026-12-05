@@ -225,6 +225,10 @@ public sealed class EndpointAuthorizationTests
         // patients are refused). It holds nothing that is not printed on the documents the hospital hands out.
         "GET /api/v1/print/letterhead",
 
+        // The template variants and copies a member of staff may choose from when printing a type of document at their
+        // facility (TPL-04; staff only, patients are refused): names of templates and copy labels, nothing of a patient's.
+        "GET /api/v1/print/templates/{type}",
+
         // Live updates: every topic subscription is authorized separately (RealtimeTopicAuthorizer).
         "ANY /hubs/events",
         "ANY /hubs/events/negotiate",

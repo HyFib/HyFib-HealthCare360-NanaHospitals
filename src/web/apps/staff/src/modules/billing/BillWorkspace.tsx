@@ -40,10 +40,20 @@ import { ConfirmDialog, DataTable, Section, StatusBadge, useNotify } from '@hc36
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { useDocumentChoice } from '@/lib/documentChoice';
+import { DocumentChoicePickers } from '@/lib/DocumentChoicePickers';
 import { useServerDocuments } from '@/lib/documents';
 import { usePermission } from '@/lib/permissions';
 import { PendingApprovals } from '@/modules/approvals/PendingApprovals';
-import { billDocument, billingApi, billingQueries, creditNoteDocument, type BillDetail, type BillLineDto } from './api';
+import {
+  billDocument,
+  billDocumentType,
+  billingApi,
+  billingQueries,
+  creditNoteDocument,
+  type BillDetail,
+  type BillLineDto,
+} from './api';
 import { BillLinesTable } from './BillLinesTable';
 import { BillPackagePanel } from './BillPackagePanel';
 import { BillTotalsCard } from './BillTotalsCard';
@@ -140,6 +150,8 @@ export function BillWorkspace({
   const refresh = useRefreshBilling();
   const { printBill, printReceiptById, prefs } = useBillingPrint();
   const { print, downloadPdf } = useServerDocuments();
+  // The template and copy of the A4 bill and its PDF, where there is a choice (TPL-04).
+  const billChoice = useDocumentChoice(billDocumentType(bill));
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [reversing, setReversing] = useState<string | null>(null);
@@ -270,7 +282,7 @@ export function BillWorkspace({
     () => (isDraft ? canFinalize && setDialog('finalize') : hasDue && canCollect && setDialog('collect')),
     { enabled: noDialog, allowInInputs: true },
   );
-  useHotkey('f9', () => void printBill(bill, isDraft ? 'A4' : prefs.receiptFormat), {
+  useHotkey('f9', () => void printBill(bill, isDraft ? 'A4' : prefs.receiptFormat, billChoice.choice), {
     enabled: noDialog,
     allowInInputs: true,
   });
@@ -551,8 +563,13 @@ export function BillWorkspace({
               <KeyHint>F4</KeyHint>
             </Button>
           )}
+          {(billChoice.offersTemplates || billChoice.offersCopies) && (
+            <div className={styles.row}>
+              <DocumentChoicePickers state={billChoice} documentName={isDraft ? 'estimate' : 'bill'} />
+            </div>
+          )}
           <div className={styles.row}>
-            <Button icon={<PrintRegular />} onClick={() => void printBill(bill, 'A4')}>
+            <Button icon={<PrintRegular />} onClick={() => void printBill(bill, 'A4', billChoice.choice)}>
               {isDraft ? 'Print estimate' : 'Print bill (A4)'}
             </Button>
             {!isDraft && (
@@ -567,7 +584,7 @@ export function BillWorkspace({
               <Button
                 icon={downloadPdf.isPending ? <Spinner size="tiny" aria-hidden /> : <ArrowDownloadRegular />}
                 disabled={downloadPdf.isPending}
-                onClick={() => downloadPdf.mutate(billDocument(bill.id))}
+                onClick={() => downloadPdf.mutate({ path: billDocument(bill.id), choice: billChoice.choice })}
               >
                 PDF
               </Button>

@@ -192,7 +192,7 @@ function CaseView({ mtp }: { mtp: MtpCaseDto }) {
                 </Button>
               </>
             )}
-            <DocumentButtons path={mtpCaseDocument(mtp.id)} printLabel="Print forms" />
+            <DocumentButtons path={mtpCaseDocument(mtp.id)} documentType="form.mtp" printLabel="Print forms" />
           </div>
         }
       >

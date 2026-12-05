@@ -1062,7 +1062,11 @@ function SignedReport({
               Release
             </Button>
           )}
-          <DocumentButtons path={cardiologyReportDocument(study.id)} />
+          <DocumentButtons
+            path={cardiologyReportDocument(study.id)}
+            documentType="report.cardiology"
+            documentName="report"
+          />
           {imagingReportExportable(report.status) && (
             <>
               <AbdmReportButton path={abdmCardiologyReportBundle(report.id)} what="cardiology report" />

@@ -1,5 +1,9 @@
 import type { AuthUser, PagedResult } from '@hc360/core';
-import { createFakeFetch as createSharedFakeFetch, type FakeAnswers } from '@hc360/ui/testing/fake-api';
+import {
+  createFakeFetch as createSharedFakeFetch,
+  type FakeAnswers,
+  type FakeRequest,
+} from '@hc360/ui/testing/fake-api';
 
 // A fake HC360 server for whole-screen tests: canned JSON by method and path. No test framework in here, so the same
 // answers also feed the built app in a real browser (a11y/*.spec.ts).
@@ -44,10 +48,25 @@ export const SHELL_ANSWERS: FakeAnswers = {
 };
 
 /**
- * A `fetch` that answers from `answers` and what the shell asks for, keyed by method and path ("GET /api/v1/patients");
- * the query string is ignored. A key may end in "/*" to answer every path below it. Anything else is a 404, and is
- * listed in `unanswered`.
+ * What a screen with a server document asks for (`DocumentButtons`, the A4 bill): the template variants and copies of
+ * the document's type. None to choose from, so the document prints with its defaults; a test that offers a choice
+ * answers the same path itself.
+ */
+export const DOCUMENT_ANSWERS: FakeAnswers = {
+  'GET /api/v1/print/templates/*': (request: FakeRequest) => ({
+    documentType: decodeURIComponent(request.path.split('/').pop() ?? ''),
+    name: 'Documents',
+    variants: [],
+    copies: [],
+    registered: false,
+  }),
+};
+
+/**
+ * A `fetch` that answers from `answers`, what the shell asks for and the choices of a document's template, keyed by
+ * method and path ("GET /api/v1/patients"); the query string is ignored. A key may end in "/*" to answer every path below
+ * it. Anything else is a 404, and is listed in `unanswered`.
  */
 export function createFakeFetch(answers: FakeAnswers) {
-  return createSharedFakeFetch({ ...SHELL_ANSWERS, ...answers });
+  return createSharedFakeFetch({ ...SHELL_ANSWERS, ...DOCUMENT_ANSWERS, ...answers });
 }

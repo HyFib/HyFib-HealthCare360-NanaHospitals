@@ -51629,6 +51629,215 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("audit_purges", "audit");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Platform.Documents.DocumentTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("CurrentVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("current_version");
+
+                    b.Property<Guid?>("CurrentVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("current_version_id");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("document_type");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_default");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_templates");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_document_templates_is_deleted");
+
+                    b.HasIndex("DocumentType", "FacilityId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_templates_document_type_facility_id")
+                        .HasFilter("is_default");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("DocumentType", "FacilityId"), false);
+
+                    b.HasIndex("DocumentType", "FacilityId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_templates_document_type_facility_id_name");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("DocumentType", "FacilityId", "Name"), false);
+
+                    b.ToTable("document_templates", "platform");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Platform.Documents.DocumentTemplateVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Options")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("options");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_template_versions");
+
+                    b.HasIndex("TemplateId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_template_versions_template_id_number");
+
+                    b.ToTable("document_template_versions", "platform");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Platform.Documents.IssuedDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContentSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("content_sha256")
+                        .IsFixedLength();
+
+                    b.Property<string>("DocumentNumber")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("document_number");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("document_type");
+
+                    b.Property<Guid?>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<DateTimeOffset>("FirstIssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_issued_at");
+
+                    b.Property<Guid?>("FirstIssuedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("first_issued_by");
+
+                    b.Property<DateTimeOffset?>("LastReprintedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_reprinted_at");
+
+                    b.Property<Guid?>("LastReprintedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_reprinted_by");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<int>("ReprintCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("reprint_count");
+
+                    b.Property<Guid?>("TemplateVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_issued_documents");
+
+                    b.HasIndex("DocumentNumber")
+                        .HasDatabaseName("ix_issued_documents_document_number");
+
+                    b.HasIndex("DocumentType", "RecordId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_issued_documents_document_type_record_id");
+
+                    b.HasIndex("FacilityId", "FirstIssuedAt")
+                        .HasDatabaseName("ix_issued_documents_facility_id_first_issued_at");
+
+                    b.ToTable("issued_documents", "platform");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Platform.Files.StoredFile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -58228,6 +58437,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_telehealth_sessions_patients_patient_id");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Platform.Documents.DocumentTemplateVersion", b =>
+                {
+                    b.HasOne("HyFib.HealthCare360.Platform.Documents.DocumentTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_template_versions_document_templates_template_id");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Platform.Identity.RolePermission", b =>

@@ -66,12 +66,12 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-299 permissions are declared. 1811 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+299 permissions are declared. 1820 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1811 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 214 | 1311 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1820 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 214 | 1320 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 541 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 87 | 575 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 45 | 346 | If the user sets it up | Yes |

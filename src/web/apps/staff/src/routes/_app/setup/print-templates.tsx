@@ -1,4 +1,4 @@
-import { Badge, Caption1, makeStyles, Text, tokens } from '@fluentui/react-components';
+import { Caption1, makeStyles, Text, tokens } from '@fluentui/react-components';
 import { PrintRegular } from '@fluentui/react-icons';
 import { DataTable, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -7,13 +7,13 @@ import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { NoAccess } from '@/modules/admin/NoAccess';
 import {
-  effectiveTemplate,
+  documentTemplateQueries,
+  orderedTypes,
   PRINT_TEMPLATES_PERMISSION,
-  printTemplateQueries,
-  templateSummary,
-  type PrintTemplateItem,
+  printsWithLabel,
+  type DocumentTypeDto,
 } from '@/modules/print-templates/api';
-import { PrintTemplateDrawer } from '@/modules/print-templates/PrintTemplateEditor';
+import { TemplateTypeDrawer } from '@/modules/print-templates/PrintTemplateEditor';
 
 export const Route = createFileRoute('/_app/setup/print-templates')({
   component: PrintTemplatesPage,
@@ -23,18 +23,19 @@ const useStyles = makeStyles({
   muted: { color: tokens.colorNeutralForeground3 },
   // The name and what it covers wrap rather than being cut off on narrow screens.
   name: { display: 'flex', flexDirection: 'column', minWidth: 0, whiteSpace: 'normal' },
+  type: { paddingLeft: '20px' },
 });
 
 /**
- * Print templates (Hospital setup, SRS HMS-04): how each kind of document prints. The letterhead or the hospital's
- * pre-printed stationery, the logo, a closing note and the paper, hospital-wide or for one facility. Documents printed
- * after a change follow it; their layout stays as it is.
+ * Print templates (Hospital setup, SRS HMS-04, TPL-01 to TPL-08): how each kind and type of document prints. Each has
+ * named variants, for every facility or one; each save is a new version, one variant is the default at each facility,
+ * and staff may choose another when they print. A type without a default of its own prints with its kind's.
  */
 function PrintTemplatesPage() {
   const styles = useStyles();
   const allowed = usePermission(PRINT_TEMPLATES_PERMISSION);
-  const list = useQuery({ ...printTemplateQueries.list(), enabled: allowed });
-  const [editing, setEditing] = useState<string | null>(null);
+  const catalog = useQuery({ ...documentTemplateQueries.catalog(), enabled: allowed });
+  const [open, setOpen] = useState<string | null>(null);
 
   if (!allowed) {
     return (
@@ -45,74 +46,65 @@ function PrintTemplatesPage() {
     );
   }
 
-  const several = (list.data?.facilityCount ?? 0) > 1;
-  const editingItem = editing ? list.data?.templates.find((t) => t.key === editing) : undefined;
+  const types = catalog.data ? orderedTypes(catalog.data.types) : undefined;
+  const openType = open ? catalog.data?.types.find((t) => t.key === open) : undefined;
+  const inUse = (t: DocumentTypeDto) => t.variants.filter((v) => v.isActive).length;
 
   return (
     <Page>
       <PageHeader
         title="Print templates"
         icon={<PrintRegular />}
-        subtitle="How each kind of document prints: the letterhead or your pre-printed stationery, the logo, a closing note and the paper. Documents printed after a change follow it."
+        subtitle="How each document prints: the letterhead or your pre-printed stationery, margins, header and footer, sections, signatories and copies. Every save is a new version; documents printed after it follow it, and reprints of bills and receipts keep to the version their original was printed with."
       />
       <Section
         flush
         description={
-          several
-            ? `Templates as ${list.data?.facilityName ?? 'this facility'} prints them. A facility prints with the hospital-wide template unless it has its own.`
+          (catalog.data?.facilityCount ?? 0) > 1
+            ? `Templates as ${catalog.data?.facilityName ?? 'this facility'} prints them: its own and every facility's.`
             : undefined
         }
       >
         <DataTable
           ariaLabel="Print templates"
-          rows={list.data?.templates}
-          loading={list.isLoading}
-          error={list.error}
-          onRetry={() => void list.refetch()}
+          rows={types}
+          loading={catalog.isLoading}
+          error={catalog.error}
+          onRetry={() => void catalog.refetch()}
           getRowId={(t) => t.key}
-          onRowClick={(t) => setEditing(t.key)}
+          onRowClick={(t) => setOpen(t.key)}
           columns={[
             {
               key: 'name',
               header: 'Documents',
               render: (t) => (
-                <span className={styles.name}>
+                <span className={`${styles.name} ${t.kind ? styles.type : ''}`}>
                   <Text weight="semibold">{t.name}</Text>
                   <Caption1 className={styles.muted}>{t.covers}</Caption1>
                 </span>
               ),
             },
-            { key: 'area', header: 'Area', width: 120, priority: 'low', render: (t) => t.area },
+            { key: 'area', header: 'Area', width: 130, priority: 'low', render: (t) => t.area },
             {
               key: 'prints',
               header: 'Prints with',
-              width: 280,
-              render: (t) => templateSummary(effectiveTemplate(t), t),
+              width: 240,
+              render: (t) => printsWithLabel(t, catalog.data?.types ?? []),
             },
-            ...(several
-              ? [
-                  {
-                    key: 'scope',
-                    header: 'Template',
-                    width: 150,
-                    render: (t: PrintTemplateItem) =>
-                      t.facility ? (
-                        <Badge appearance="outline" color="brand" size="small">
-                          This facility's own
-                        </Badge>
-                      ) : (
-                        'Hospital-wide'
-                      ),
-                  },
-                ]
-              : []),
+            {
+              key: 'variants',
+              header: 'Templates in use',
+              width: 130,
+              priority: 'low',
+              render: (t) => (inUse(t) === 0 ? 'None of its own' : inUse(t)),
+            },
           ]}
           emptyTitle="No print templates"
           emptyDescription="The server has no documents to set up."
         />
       </Section>
-      {editingItem && list.data && (
-        <PrintTemplateDrawer item={editingItem} list={list.data} onClose={() => setEditing(null)} />
+      {openType && catalog.data && (
+        <TemplateTypeDrawer type={openType} catalog={catalog.data} onClose={() => setOpen(null)} />
       )}
     </Page>
   );

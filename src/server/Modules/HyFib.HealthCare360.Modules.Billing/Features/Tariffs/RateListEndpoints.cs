@@ -28,17 +28,34 @@ internal static class RateListEndpoints
         return problem ?? TypedResults.Ok(view);
     }
 
-    private static async Task<IResult> Document(RateListService rates, DocumentAssets assets, ICurrentUser currentUser, CancellationToken ct)
+    private static async Task<IResult> Document(
+        [AsParameters] DocumentChoice choice, RateListService rates, DocumentAssets assets, DocumentPrinter printer, ICurrentUser currentUser,
+        CancellationToken ct)
     {
         var (view, problem) = await OpenAsync(rates, currentUser, ct);
-        return problem ?? TypedResults.Ok((await RateListDocument.BuildAsync(currentUser.FacilityId!.Value, view!.Rates, view.Language, assets, ct)).ToDto());
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var facilityId = currentUser.FacilityId!.Value;
+        return (await printer.PrintOrProblemAsync(PrintTemplateCatalog.RateList, facilityId, choice,
+            token => RateListDocument.BuildAsync(facilityId, view!.Rates, view.Language, assets, token), ct)).ToDocumentResult();
     }
 
     private static async Task<IResult> Pdf(
-        RateListService rates, DocumentAssets assets, IPdfRenderer renderer, ICurrentUser currentUser, CancellationToken ct)
+        [AsParameters] DocumentChoice choice, RateListService rates, DocumentAssets assets, DocumentPrinter printer, IPdfRenderer renderer,
+        ICurrentUser currentUser, CancellationToken ct)
     {
         var (view, problem) = await OpenAsync(rates, currentUser, ct);
-        return problem ?? await (await RateListDocument.BuildAsync(currentUser.FacilityId!.Value, view!.Rates, view.Language, assets, ct)).ToPdfAsync(renderer, ct);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var facilityId = currentUser.FacilityId!.Value;
+        return await (await printer.PrintOrProblemAsync(PrintTemplateCatalog.RateList, facilityId, choice,
+            token => RateListDocument.BuildAsync(facilityId, view!.Rates, view.Language, assets, token), ct)).ToPdfResultAsync(renderer, ct);
     }
 
     private static async Task<(RateListView? View, IResult? Problem)> OpenAsync(RateListService rates, ICurrentUser currentUser, CancellationToken ct)

@@ -448,6 +448,8 @@ function BookingView({ booking: b }: { booking: BookingDto }) {
             )}
             <DocumentButtons
               path={checkupReportDocument(b.id)}
+              documentType="report.checkup"
+              documentName="report"
               printLabel={b.status === 'Completed' ? 'Print full report' : 'Print draft report'}
               printHint="The doctor's summary and recommendations with all released results"
             />

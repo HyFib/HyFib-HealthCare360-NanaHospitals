@@ -56,7 +56,14 @@ function RateListPage() {
             : 'What a patient paying for themselves is charged today'
         }
         icon={<TagMultipleRegular />}
-        actions={<DocumentButtons path={RATE_LIST_PATH} printLabel="Print for display" disabled={!view} />}
+        actions={
+          <DocumentButtons
+            path={RATE_LIST_PATH}
+            documentType="rate-list"
+            printLabel="Print for display"
+            disabled={!view}
+          />
+        }
       />
       {view &&
         languageNotes(view).map((note) => (

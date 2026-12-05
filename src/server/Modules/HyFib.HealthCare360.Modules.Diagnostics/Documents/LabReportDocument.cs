@@ -45,7 +45,8 @@ internal static class LabReportDocument
                 released ? null : text["doc.lab.preliminary"],
                 Notes(view, text),
                 Styles,
-                text),
+                text,
+                PrintTemplateCatalog.LabReport),
             cancellationToken);
     }
 
