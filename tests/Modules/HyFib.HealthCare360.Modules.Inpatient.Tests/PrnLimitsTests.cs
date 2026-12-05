@@ -5,8 +5,9 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Tests;
 
 /// <summary>
 /// A medicine ordered only when required (SOS, PRN) is given no sooner than its order's least time between doses, and no more
-/// often in 24 hours than its order allows (MAR-1, review of 2 December 2026). An order without limits, a scheduled one and a
-/// dose with no order are not judged here.
+/// often in 24 hours than its order allows (MAR-1, review of 2 December 2026). An order given less often than daily keeps its
+/// interval exactly (medication-safety-3, review of 4 December 2026; SRS revision 2.4). An order without limits, a scheduled
+/// one and a dose with no order are not judged here.
 /// </summary>
 public sealed class PrnLimitsTests
 {
@@ -18,62 +19,115 @@ public sealed class PrnLimitsTests
     private static MedicationOrder Every(string frequency) =>
         new() { DrugName = "Methotrexate 7.5 mg Tablet", Dose = "7.5 mg", Frequency = frequency };
 
-    [Theory]
-    [InlineData("Weekly", 168)]
-    [InlineData("once a week", 168)]
-    [InlineData("Alternate days", 48)]
-    [InlineData("QOD", 48)]
-    [InlineData("Q48H", 48)]
-    [InlineData("q72h", 72)]
-    [InlineData("Q3D", 72)]
-    public void A_frequency_longer_than_a_day_has_its_interval(string frequency, int hours) =>
-        DoseSchedule.LongIntervalHours(frequency).ShouldBe(hours);
+    /// <summary>A time in December 2026 in India.</summary>
+    private static DateTimeOffset On(int day, int hour, int minute = 0) => IndiaClock.AtLocal(new DateOnly(2026, 12, day), new TimeOnly(hour, minute));
 
-    [Theory]
-    [InlineData("OD")]
-    [InlineData("Q24H")]
-    [InlineData("Q6H")]
-    [InlineData("As directed")]
-    [InlineData("SOS")]
-    [InlineData("STAT")]
-    public void A_daily_or_shorter_or_unscheduled_frequency_has_none(string frequency) =>
-        DoseSchedule.LongIntervalHours(frequency).ShouldBeNull();
+    // ------------------------------------------------------------------ an order given less often than daily
+    // Its frequency names an interval the ward round does not schedule, so every dose of it is charted as an extra one, and those
+    // had no limit: weekly methotrexate could be charted every day (medication-safety-3). The interval is kept exactly: in hours,
+    // to the minute; in days, weeks or months, as so many doses on any so many days running in India, so a dose is due on its
+    // day, not to the hour.
 
     [Fact]
-    public void A_second_dose_of_a_weekly_order_a_day_later_is_refused_and_says_when_the_next_may_go()
+    public void A_second_dose_of_a_weekly_order_a_day_later_is_refused_and_says_the_day_the_next_may_go()
     {
-        // Weekly methotrexate charted daily is a fatal error: an order given less often than daily has no schedule, so every dose
-        // of it is an extra one, and those had no limit (medication-safety-3).
         var refused = PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(1));
 
         refused!.Code.ShouldBe(PrnLimits.LongIntervalCode);
         refused.Message.ShouldContain("Weekly");
+        refused.Message.ShouldContain("at most 1 dose on any 7 days running");
         refused.Message.ShouldContain("02-12-2026 08:00");
-        refused.Message.ShouldContain("08-12-2026 08:00");
+        refused.Message.ShouldContain("from 09-12-2026");
+        refused.Message.ShouldContain("ask the doctor to change the order");
     }
 
     [Fact]
-    public void Next_weeks_dose_may_go_a_little_earlier_in_the_day()
+    public void Next_weeks_dose_is_due_on_its_day_not_to_the_hour()
     {
+        // Wednesday's dose a little earlier in the day than last Wednesday's goes, and so does 9 am after last week's 9 pm.
         PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(7).AddHours(-3)).ShouldBeNull();
-        PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(6)).ShouldBeNull();
-        PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(6).AddMinutes(-1))!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+        PrnLimits.Refusal(Every("Weekly"), [On(2, 21)], On(9, 9)).ShouldBeNull();
+
+        // Tuesday is the day before its day, however many hours have gone by.
+        PrnLimits.Refusal(Every("Weekly"), [Morning], Morning.AddDays(6))!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+        PrnLimits.Refusal(Every("Weekly"), [On(2, 0, 5)], On(8, 23, 55))!.Code.ShouldBe(PrnLimits.LongIntervalCode);
     }
 
     [Fact]
-    public void A_weekly_dose_recorded_late_before_one_already_given_is_refused() =>
+    public void The_days_are_counted_in_India()
+    {
+        // 23:30 in India on the 2nd is 18:00 UTC on the 2nd; 00:30 on the 9th is 19:00 UTC on the 8th: six days apart in UTC.
+        PrnLimits.Refusal(Every("Weekly"), [On(2, 23, 30)], On(9, 0, 30)).ShouldBeNull();
+        PrnLimits.Refusal(Every("Weekly"), [On(2, 23, 30)], On(8, 23, 59))!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+    }
+
+    [Fact]
+    public void A_weekly_dose_recorded_late_before_one_already_given_is_refused()
+    {
         PrnLimits.Refusal(Every("Weekly"), [Morning.AddDays(3)], Morning)!.Code.ShouldBe(PrnLimits.LongIntervalCode);
 
+        PrnLimits.Refusal(Every("Weekly"), [On(9, 8)], On(5, 8))!.Message.ShouldContain("With this dose on 05-12-2026, 2 would be given");
+        PrnLimits.Refusal(Every("Weekly"), [On(9, 8)], On(2, 8)).ShouldBeNull("the 2nd is seven days before the 9th");
+    }
+
     [Fact]
-    public void An_alternate_day_order_keeps_three_quarters_of_its_interval()
+    public void An_alternate_day_order_goes_every_other_day()
     {
         PrnLimits.Refusal(Every("Alternate days"), [Morning], Morning.AddHours(24))!.Code.ShouldBe(PrnLimits.LongIntervalCode);
-        PrnLimits.Refusal(Every("Alternate days"), [Morning], Morning.AddHours(36)).ShouldBeNull();
-        PrnLimits.Reach(Every("Weekly")).ShouldBe(TimeSpan.FromDays(6));
+
+        // 36 hours on is the next day, not the one after it.
+        PrnLimits.Refusal(Every("Alternate days"), [Morning], Morning.AddHours(36))!.Message.ShouldContain("from 04-12-2026");
+        PrnLimits.Refusal(Every("Alternate days"), [Morning], On(4, 6)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_twice_weekly_order_has_at_most_two_doses_on_any_seven_days()
+    {
+        // Monday the 7th and Thursday the 10th: a third on Saturday the 12th is refused; the next may go on Monday the 14th.
+        DateTimeOffset[] given = [On(7, 9), On(10, 9)];
+
+        var refused = PrnLimits.Refusal(Every("twice weekly"), given, On(12, 9));
+
+        refused!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+        refused.Message.ShouldContain("at most 2 doses on any 7 days running");
+        refused.Message.ShouldContain("from 14-12-2026");
+        PrnLimits.Refusal(Every("twice weekly"), given, On(14, 8)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void An_interval_in_hours_is_kept_to_the_minute()
+    {
+        var refused = PrnLimits.Refusal(Every("Q48H"), [Morning], Morning.AddHours(47));
+
+        refused!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+        refused.Message.ShouldContain("at least 48 hours go between its doses");
+        refused.Message.ShouldContain("from 04-12-2026 08:00");
+        PrnLimits.Refusal(Every("Q48H"), [Morning], Morning.AddHours(48).AddMinutes(-1))!.Code.ShouldBe(PrnLimits.LongIntervalCode);
+        PrnLimits.Refusal(Every("Q48H"), [Morning], Morning.AddHours(48)).ShouldBeNull();
     }
 
     [Theory]
+    [InlineData("Weekly", 7 + 1)]
+    [InlineData("Alternate days", 2 + 1)]
+    [InlineData("Monthly", 28 + 1)]
+    public void The_doses_that_judge_one_of_an_interval_in_days_are_those_of_its_days_and_one_more_either_side(string frequency, int days) =>
+        PrnLimits.Reach(Every(frequency)).ShouldBe(TimeSpan.FromDays(days), "a day in India starts and ends at a different hour in UTC");
+
+    [Fact]
+    public void The_doses_that_judge_one_of_an_interval_in_hours_are_those_within_it() =>
+        PrnLimits.Reach(Every("Q72H")).ShouldBe(TimeSpan.FromHours(72));
+
+    [Theory]
+    [InlineData("Weekly")]
+    [InlineData("Q72H")]
+    [InlineData("twice weekly")]
+    [InlineData("Monthly")]
+    public void An_order_with_an_interval_is_judged_here(string frequency) =>
+        PrnLimits.Applies(Every(frequency)).ShouldBeTrue();
+
+    [Theory]
     [InlineData("OD")]
+    [InlineData("BD")]
     [InlineData("As directed")]
     public void An_extra_dose_of_a_daily_or_directed_order_is_not_judged_here(string frequency)
     {

@@ -5,8 +5,9 @@ using System.Text;
 namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 
 /// <summary>
-/// Keeps the doses of a medicine given only when required charted one at a time (MAR-1). A dose charted as given is judged
-/// against the doses of its order already given (<see cref="Domain.PrnLimits"/>); two nurses charting a dose of it at the same
+/// Keeps the doses of a medicine given only when required charted one at a time (MAR-1), and those of an order given less often
+/// than daily, a weekly one say (medication-safety-3). A dose charted as given is judged against the doses of its order already
+/// given (<see cref="Domain.PrnLimits"/>); two nurses charting a dose of it at the same
 /// moment would each read the other's as not there yet, and both would go. So each takes the order's transaction-scoped
 /// advisory lock before it reads the doses, and holds it to its commit, as <c>IncidentLocks</c> does for an incident.
 /// </summary>
