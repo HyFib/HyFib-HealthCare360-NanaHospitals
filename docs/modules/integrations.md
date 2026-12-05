@@ -7,7 +7,7 @@ the WHO ICD-API. It also holds the server's PDF renderer, which drives headless 
 | | |
 |---|---|
 | Project | `src/server/HyFib.HealthCare360.Integrations` (module key `integrations`, registered by `IntegrationsModule`) |
-| Schema | `integrations`: `simulator_messages`, `simulator_transactions`, `whatsapp_inbound_messages`, `lab_order_downloads`, `lab_gateway_nodes` (each server's analyser and modality worklist server status, with several servers) (the integration log itself is the platform's `integration_logs`) |
+| Schema | `integrations`: `simulator_messages`, `simulator_transactions`, `whatsapp_inbound_messages`, `whatsapp_web_sends`, `whatsapp_web_status`, `whatsapp_web_commands` and `whatsapp_web_acknowledgements` (the WhatsApp Web provider, [whatsapp-web.md](whatsapp-web.md)), `lab_order_downloads`, `lab_gateway_nodes` (each server's analyser and modality worklist server status, with several servers) (the integration log itself is the platform's `integration_logs`) |
 | Requirements | SRS §5: INT-SMS, INT-WA, INT-PG, INT-POS, INT-TALLY, INT-PACS, INT-LAB, INT-BAR, INT-ICD; SEC-10 (PHI in logs) |
 | Tests | `tests/HyFib.HealthCare360.Integrations.Tests`: about 800 tests covering signatures, templates, every provider against a fake HTTP handler, the routers other modules resolve (payment, POS, PACS, ICD), webhook parsers, WhatsApp STOP/START handling, Tally XML, DICOM JSON, QIDO-RS, WADO-RS and STOW-RS against a fake PACS (with the DICOM rewriting of objects sent), the modality worklist server answering fo-dicom's own client on a local port, worklist matching and settings, the HL7/MLLP and ASTM E1381/E1394 sessions over an in-memory socket (host queries, order download, contention, size limits), the lab agent relay over an in-memory WebSocket, PHI masking, labels, validators and DI wiring. `tests/HyFib.HealthCare360.LabAgent.Tests` runs the lab agent against the server's relay end to end (Windows). `tests/HyFib.HealthCare360.IntegrationTests` (`LabAnalyserTests`, `LabConnectionTests`, `ModalityWorklistStatusTests`) covers the connection rules, facility scoping, the relay endpoint, the order queue's claims and the status each server shares against PostgreSQL, and `CardiologyPacsTests` sends an echo's DICOM files through the whole server to the PACS simulator |
 
@@ -167,6 +167,11 @@ webhooks accept `?facility=<id>` to select whose credentials verify them.
 
 ### WhatsApp (INT-WA)
 
+* **Providers.** `meta` (the Meta WhatsApp Cloud API, the supported way), `simulator` (training), and `whatsapp-web`,
+  which drives the hospital's own WhatsApp Business app linked as a device, with no API. Automating WhatsApp Web
+  breaches WhatsApp's terms of service and the number can be banned for it: it is described, with its risks, limits
+  and the administrator's acknowledgement it needs, in [whatsapp-web.md](whatsapp-web.md) (SRS 2.3.B, WAW-01 to
+  WAW-10). The rest of this section is about the Cloud API.
 * Meta Cloud API template messages go to `POST /{version}/{phoneNumberId}/messages`. Parameters are sanitised
   (newlines, tabs and long runs of spaces are rejected by Meta) and the language is mapped through `languageCodes`. The
   body parameters are the whole text, or the HC360 template's placeholders, as `parameters` says

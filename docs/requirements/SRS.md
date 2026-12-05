@@ -25,7 +25,23 @@ of their own, traced in TRACEABILITY.md under *Revision 2.3*.
 
 <!-- stream B: WAW- requirements go in this subsection only -->
 
-(Requirements WAW-01 onwards are added with the work.)
+The hospital asked to send WhatsApp messages to patients and others through its own WhatsApp Business account, logged
+in on the web, with no WhatsApp API. HC360 does it as an additional, unofficial WhatsApp provider: automating WhatsApp
+Web breaches WhatsApp's terms of service, and WhatsApp can restrict or ban the number for it. The WhatsApp Business
+Cloud API remains the supported provider. The guide is docs/modules/whatsapp-web.md.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| WAW-01 | A WhatsApp provider `whatsapp-web`, chosen in the WhatsApp settings like any other, sends text, documents with a caption, and template messages through the hospital's linked WhatsApp Business app; a template message goes as the text HC360 rendered from the hospital's own approved template, since WhatsApp Web has no templates. | Must |
+| WAW-02 | A long-lived WhatsApp Web session runs only on the server that runs the background jobs, in a browser profile kept under the HC360 data folder, restricted to the account HC360 runs as and never logged, since it holds the linked device's keys. It reports the states Starting, NeedsQr, Linked, Disconnected, LoggedOut, Failed and Stopped, starts again with back-off when the browser fails, and shares its state, when it last changed and the current QR code (only while valid) through the database. It does not start until an administrator has acknowledged the risk statement, and who acknowledged it, when and which version is stored. | Must |
+| WAW-03 | A message is sent by opening the recipient's chat through WhatsApp's click-to-chat address, waiting for the message box and sending; a document goes through the attach menu's file input with its caption. A number not on WhatsApp fails the message for good; a session not linked, a browser busy or a daily cap reached leaves it to the outbox to try later. Every page selector and timing is a versioned setting with shipped defaults. | Must |
+| WAW-04 | Sending is paced and capped to lower the risk of a ban: a minimum interval between messages plus a random extra wait, a daily cap and a daily cap per number, with conservative defaults held to safe bounds; the existing WhatsApp opt-out and opt-in rules apply. | Must |
+| WAW-05 | Each message is sent as close to exactly once as a browser allows: a ledger keyed by the message's reference records Pending, Sending, Sent and Failed as they happen, a message already sent is never sent again, and a retry that finds one left in Sending looks for it among the chat's recent outgoing messages before sending it again. | Must |
+| WAW-06 | Delivered and read ticks seen on WhatsApp Web are passed to the notification log as delivery receipts, from the moment of sending and through a light periodic re-check of recent messages. | Should |
+| WAW-07 | While idle, the session opens only unread chats whose last message is a STOP or START keyword of the existing opt-out policy and records the keyword with the sender's number as an inbound message, so the policy acts on it; no other message content is read, stored or processed. | Must |
+| WAW-08 | Administrators choose the provider with its risks shown, acknowledge the risks, and on a WhatsApp Web screen see the session's state, the live QR code to link the device, Relink, Log out, a test message to a number they enter, and the pace and caps in force; System health warns when the risks are not acknowledged, the session is not running, it has waited to be linked or been disconnected longer than a set time, the daily cap is reached, or the custom selectors are older than the shipped ones. | Must |
+| WAW-09 | Where staff see a failed WhatsApp notification, they can send it by hand through a wa.me link with the message's text filled in. | Could |
+| WAW-10 | The code, the screens and the guide state plainly that automating WhatsApp Web breaches WhatsApp's terms of service, that the number can be restricted or banned, and that the Cloud API remains the supported provider; the guide covers linking, risks, limits and troubleshooting. | Must |
 
 ### 2.3.C Backups through the hospital's OneDrive folder and the lab machine
 
