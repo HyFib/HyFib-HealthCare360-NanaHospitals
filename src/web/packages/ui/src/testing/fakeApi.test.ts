@@ -11,6 +11,22 @@ describe('createFakeFetch', () => {
     expect(server.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /api/v1/patients']);
   });
 
+  it('holds an answer a function promises until the test lets it go', async () => {
+    let letGo: (body: unknown) => void = () => undefined;
+    const server = createFakeFetch({ 'GET /api/v1/patients': () => new Promise((resolve) => (letGo = resolve)) });
+
+    let answered = false;
+    const response = server.fetch('/api/v1/patients').then((r) => {
+      answered = true;
+      return r;
+    });
+    await Promise.resolve();
+    expect(answered).toBe(false);
+
+    letGo([{ id: 'p1' }]);
+    await expect((await response).json()).resolves.toEqual([{ id: 'p1' }]);
+  });
+
   it('refuses a request whose signal is already aborted, as fetch does, without counting it', async () => {
     // A screen closed while the API client waited to try a 503 again: its late try must not count as the next screen's.
     const server = createFakeFetch({ 'GET /api/v1/patients': [] });
