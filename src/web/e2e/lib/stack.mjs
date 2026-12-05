@@ -4,20 +4,72 @@
 // another's. Both run in the hospital's time zone, as a hospital's server does (deploy/windows/Install-PostgreSQL.ps1
 // sets the database's).
 //
-// E2E_ROOT holds the instances, one folder each (<tmp>/hc360-e2e by default), and E2E_SERVER the published server
-// (E2E_ROOT/server by default):
+// E2E_ROOT holds the instances, one folder each (it has no default: instancesFolder below), and E2E_SERVER the
+// published server (E2E_ROOT/server by default):
 //
 //   dotnet publish src/server/HyFib.HealthCare360.Server -c Release -o $E2E_ROOT/server -p:UseAppHost=false
 //
 // That is done after `pnpm -r --filter './apps/**' build`: the build writes both apps into the server's wwwroot.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { chownSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  chownSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { request } from 'node:https';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
-export const ROOT = process.env.E2E_ROOT ?? join(tmpdir(), 'hc360-e2e');
+/**
+ * The instances' folder, E2E_ROOT, made if it is missing (not its parent). Each server runs a script from it (the PDF
+ * browser's wrapper), so no one but the user may change what is in it: it must be the user's own, written to by no one
+ * else, and each folder above it root's or the user's, one that others may write to (/var/tmp) keeping each entry to its
+ * owner (the sticky bit), so that no one can put another folder in its place. Anything else is refused, not used. There
+ * is no default: in the system's temporary folder anyone could make the folder first.
+ */
+function instancesFolder(path) {
+  const refuse = (why) => {
+    throw new Error(`E2E_ROOT${path ? ` ${path}` : ''} ${why}: see e2e/README.md, "Setting up".`);
+  };
+  if (!path) refuse('is not set');
+  const me = process.getuid();
+  const name = basename(resolve(path));
+  let parent = '';
+  try {
+    parent = realpathSync(dirname(resolve(path)));
+  } catch {
+    refuse('is in a folder that does not exist');
+  }
+  for (let dir = parent; ; dir = dirname(dir)) {
+    const { uid, mode } = statSync(dir);
+    const othersMayChange = (uid !== 0 && uid !== me) || (mode & 0o022 && !(mode & 0o1000));
+    if (othersMayChange) refuse(`is in ${dir}, which others could change`);
+    if (dir === dirname(dir)) break;
+  }
+  const root = join(parent, name);
+  try {
+    mkdirSync(root, { mode: 0o755 });
+    chmodSync(root, 0o755); // whatever the umask: PostgreSQL, as its own user, reaches it, and no one else writes to it
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+  }
+  const folder = lstatSync(root);
+  if (!folder.isDirectory()) refuse('is not a folder (a link to one is not taken)');
+  if (folder.uid !== me) refuse('belongs to someone else');
+  if (folder.mode & 0o022) refuse('can be written to by others');
+  return root;
+}
+
+export const ROOT = instancesFolder(process.env.E2E_ROOT);
 export const SERVER = process.env.E2E_SERVER ?? join(ROOT, 'server');
 /** The demo accounts' password (the bootstrap administrator's). It must not contain the hospital's name. */
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'E2e-Test-Pass-2026!';

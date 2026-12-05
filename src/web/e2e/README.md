@@ -66,7 +66,10 @@ export CHROMIUM_PATH=/opt/pw-browsers/chromium   # only if Playwright's own brow
 dotnet publish src/server/HyFib.HealthCare360.Server -c Release -o $E2E_SERVER -p:UseAppHost=false
 ```
 
-A folder under `/tmp/claude-*` or another private folder will not do for `E2E_ROOT`: PostgreSQL runs as its own user.
+`E2E_ROOT` has no default. A folder under `/tmp/claude-*` or another private folder will not do: PostgreSQL runs as its
+own user. Each server runs a script from the folder (the PDF browser's wrapper), so the harness makes it if it is
+missing (not its parent) and refuses one that is not yours, that others can write to, or that is in a folder others
+could change: one not root's or yours, or one others can write to without the sticky bit (`/var/tmp` has it).
 
 ## Running
 
