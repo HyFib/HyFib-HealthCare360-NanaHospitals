@@ -42,6 +42,14 @@ public sealed partial class PatientAccessGuardTests
         ["DELETE /api/v1/doctor-fees/payouts/{id:guid}"] =
             "Discards a doctor's payout and frees its accruals, found by PayoutId (DoctorFeeService.DiscardPayoutAsync). The accruals' patient ids are neither shown nor changed.",
 
+        // EMR
+        ["POST /api/v1/emr/handovers/"] =
+            "A doctor hands their patients, or one patient, to another doctor until a time (DoctorHandovers.RecordAsync). The handover names the patient only by id (DoctorHandoverDto.PatientId) and opens nothing of the record.",
+        ["POST /api/v1/emr/handovers/{id:guid}/end"] =
+            "Ends a handover between two doctors, and only one of them may end it (DoctorHandovers.EndAsync). It names the patient only by id (DoctorHandoverDto.PatientId) and opens nothing of the record.",
+        ["POST /api/v1/emr/patients/{patientId:guid}/vitals/preview"] =
+            "Scores the readings the nurse is typing, before they are saved (VitalSignsAssessor.Assess). It uses only the patient's date of birth, for the age-based ranges (VitalEndpoints.DateOfBirthAsync). Nothing is saved or shown of the record. Saving the readings checks (VitalEndpoints.Record, EnsureCanRecordAsync).",
+
         // Health checkups
         ["GET /api/v1/health-checkups/packages/{id:guid}/eligibility"] =
             "Answers whether a package suits a patient, and which of its tests do not apply, from their gender and age alone (HealthCheckupService.EligibilityAsync). No name and nothing of their record is shown. Booking the package checks (BookAsync, EnsureCanRecordAsync).",
@@ -159,10 +167,6 @@ public sealed partial class PatientAccessGuardTests
         "GET /api/v1/downtime/number-blocks/{id:guid}",
         "POST /api/v1/downtime/number-blocks/{id:guid}/return",
         "POST /api/v1/downtime/number-blocks/{id:guid}/void",
-
-        "POST /api/v1/emr/handovers/",
-        "POST /api/v1/emr/handovers/{id:guid}/end",
-        "POST /api/v1/emr/patients/{patientId:guid}/vitals/preview",
 
         "GET /api/v1/feedback/complaints/{id:guid}",
         "POST /api/v1/feedback/complaints/",
