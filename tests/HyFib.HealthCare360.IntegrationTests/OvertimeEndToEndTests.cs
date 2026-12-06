@@ -1,0 +1,794 @@
+using System.Globalization;
+using System.Net;
+using System.Text.Json;
+using HyFib.HealthCare360.Modules.HR.Domain;
+using HyFib.HealthCare360.Modules.HR.Features.Attendance;
+using HyFib.HealthCare360.Modules.HR.Features.Employees;
+using HyFib.HealthCare360.Modules.HR.Features.Overtime;
+using HyFib.HealthCare360.Modules.HR.Features.Payroll;
+using HyFib.HealthCare360.Modules.HR.Features.Rostering;
+using HyFib.HealthCare360.Modules.HR.Services;
+using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Security;
+using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static HyFib.HealthCare360.IntegrationTests.HrReviewSteps;
+using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
+
+namespace HyFib.HealthCare360.IntegrationTests;
+
+/// <summary>
+/// The tests of overtime from the reader to the payslip run on a server of their own (<see cref="OvertimeServer"/>), whose clock
+/// stands at 11:00 in India on Thursday 3 December 2026: overtime is applied for within 7 days of the day worked and a payroll
+/// is refused for a future month, so the days of the last week of November are in reach, and November is "the month" and
+/// December "the next month", whatever day the suite is run on.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class OvertimeCollection : ICollectionFixture<OvertimeServer>
+{
+    public const string Name = "Overtime end to end";
+}
+
+/// <summary>
+/// A hospital server on a database of its own and on a fixed clock (<see cref="TestClock"/>), seeded as the shared server is, with
+/// the staff accounts the overtime tests need beyond the seeded ones: a second HR manager (the HR approver of overtime where the
+/// seeded one asked for it) and a second hospital administrator (the Operations approver or payroll approver where the first
+/// one is the other).
+/// </summary>
+public sealed class OvertimeServer : IAsyncLifetime
+{
+    /// <summary>11:00 in India on a Thursday: work days of the last week of November are within the 7 days overtime may be applied for.</summary>
+    public static readonly DateTimeOffset Start = new(2026, 12, 3, 11, 0, 0, TimeSpan.FromMinutes(330));
+
+    public OvertimeServer()
+    {
+        Clock = new TestClock(Start);
+        Server = new HospitalServer(Clock);
+    }
+
+    public TestClock Clock { get; }
+
+    public HospitalServer Server { get; }
+
+    /// <summary>A second HR manager.</summary>
+    public ApiClient HrTwo { get; private set; } = null!;
+
+    /// <summary>A second hospital administrator.</summary>
+    public ApiClient Checker { get; private set; } = null!;
+
+    public ValueTask InitializeAsync() => Server.InitializeAsync();
+
+    private readonly SemaphoreSlim _accounts = new(1, 1);
+
+    /// <summary>
+    /// The demonstration staff the server is seeded with are paid by bank transfer and have no bank account, which holds the approval
+    /// of any payroll they have pay in; on this server's clock the nightly job has worked out some November days for them, so they
+    /// have. They are paid in cash here, so that the payrolls these tests approve hold only what the tests made.
+    /// </summary>
+    private async Task PayDemoStaffInCashAsync()
+    {
+        await using var scope = Server.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Employee>().IgnoreQueryFilters()
+            .Where(e => e.PaymentMode == SalaryPaymentMode.BankTransfer && e.BankAccountCipher == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.PaymentMode, SalaryPaymentMode.Cash), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Makes the two extra staff accounts the first time a test asks: the server makes a client for the test that is running, so it
+    /// cannot be done while the fixture starts.
+    /// </summary>
+    public async Task EnsureAccountsAsync()
+    {
+        await _accounts.WaitAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            if (HrTwo is null)
+            {
+                await PayDemoStaffInCashAsync();
+            }
+
+            HrTwo = HrTwo is null ? await NewStaffAsync(SystemRoles.HrManager) : HrTwo;
+            Checker = Checker is null ? await NewStaffAsync(SystemRoles.HospitalAdmin) : Checker;
+        }
+        finally
+        {
+            _accounts.Release();
+        }
+    }
+
+    public ValueTask DisposeAsync() => Server.DisposeAsync();
+
+    /// <summary>A new staff account with the role, signed in.</summary>
+    public async Task<ApiClient> NewStaffAsync(string role)
+    {
+        var name = "it-ot-" + Letters(8);
+        await Server.CreateStaffAccountAsync(name, role);
+        return (await Server.SignInNewSessionAsync(name)).Client;
+    }
+}
+
+/// <summary>
+/// Overtime from the attendance reader to the payslip (the slice E proof): the reader's OT-In and OT-Out keys, the application,
+/// its two approvals by different people, the payroll that pays the smaller of what was approved and what the reader proves, and
+/// each request paid once; and staff paid by the hour. Each test makes the employees it needs and takes its payrolls away
+/// when it is over.
+/// </summary>
+[Collection(OvertimeCollection.Name)]
+[OnTestClock]
+public sealed class OvertimeEndToEndTests(OvertimeServer ot)
+{
+    private static readonly DateOnly Thursday = new(2026, 11, 26);
+    private static readonly DateOnly Friday = new(2026, 11, 27);
+    private static readonly DateOnly Monday = new(2026, 11, 30);
+
+    private static readonly TimeOnly SixPm = new(18, 0);
+    private static readonly TimeOnly EightPm = new(20, 0);
+
+    // Basic ₹20,800 and house rent at 40 % of it: the Code on Wages' wages are the basic alone (house rent is under half of all
+    // the pay), so the hourly wage is 20,800 ÷ 208 = ₹100 and two hours of overtime at twice it pay ₹400.
+    private const decimal Basic = 20_800m;
+    private const decimal HourlyWage = 100m;
+
+    private HospitalServer Server => ot.Server;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // ---- 1 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Overtime_marked_on_the_terminal_is_applied_for_approved_twice_and_paid_once_with_the_month_and_not_again_the_next()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var (employeeUser, employeeUserId) = await NewStaffWithIdAsync(SystemRoles.Nurse);
+        await using var tidy = new Tidy(this);
+        var general = await ShiftAsync("GEN");
+        var (employee, pin) = await StaffAsync(admin, "Night", general, userId: employeeUserId);
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+
+        // The day, through the terminal's upload as the terminals send it: in at 9:00 and out at 17:30 (regular), then OT-In and
+        // OT-Out (state 4 and 5) two hours apart.
+        var device = await TerminalAsync(admin);
+        await IngestAsync(device,
+            (pin, Friday.ToDateTime(new TimeOnly(9, 0)), 0),
+            (pin, Friday.ToDateTime(new TimeOnly(17, 30)), 0),
+            (pin, Friday.ToDateTime(SixPm), 4),
+            (pin, Friday.ToDateTime(EightPm), 5));
+        (await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(Friday, Friday, employee.Id)))
+            .SkippedMonths.ShouldBeEmpty();
+        (await DayAsync(admin, employee.Id, Friday)).ShouldSatisfyAllConditions(
+            d => d.OvertimeMinutes.ShouldBe(120),
+            d => d.OvertimeWindowMinutes.ShouldBe(120),
+            d => d.WorkedMinutes.ShouldBe(600),
+            d => d.Flags.HasFlag(AttendanceFlags.OvertimeWindow).ShouldBeTrue(),
+            d => d.Flags.HasFlag(AttendanceFlags.OvertimeUnclosed).ShouldBeFalse());
+
+        // The employee applies for it in the application; Operations approves, then HR, two other people.
+        var id = await employeeUser.PostAsync<Guid>("/api/v1/hr/me/overtime",
+            new RaiseOvertimeRequest(Friday, SixPm, EightPm, OvertimeCategory.Emergency, OvertimeLocation.OnPremises, null, "Emergency theatre case ran late"));
+        (await RequestAsync(admin, employee.Id, id)).ShouldSatisfyAllConditions(
+            r => r.Status.ShouldBe(OvertimeStatus.PendingOperations),
+            r => r.RaisedOnBehalf.ShouldBeFalse(),
+            r => r.Minutes.ShouldBe(120),
+            r => r.Evidence.OvertimeMinutes.ShouldBe(120));
+        await admin.PostAsync($"/api/v1/hr/overtime/{id}/operations/approve", new OvertimeApproveRequest("Needed"));
+        await ot.HrTwo.PostAsync($"/api/v1/hr/overtime/{id}/hr/approve", new OvertimeApproveRequest(null));
+        var approved = await RequestAsync(admin, employee.Id, id);
+        approved.ShouldSatisfyAllConditions(
+            r => r.Status.ShouldBe(OvertimeStatus.Approved),
+            r => r.PaidIn.ShouldBeNull());
+
+        // The month's payroll pays 2 h at twice the hourly wage, and names the request.
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        var payslip = await PayslipAsync(admin, november, employee);
+        payslip.ShouldSatisfyAllConditions(
+            p => p.OvertimeMinutes.ShouldBe(120),
+            p => p.OvertimeAmount.ShouldBe(2m * HourlyWage * 2m),
+            p => p.Earnings.Single(e => e.Code == SalaryComponent.OvertimeCode).Amount.ShouldBe(400m),
+            p => p.HasErrors.ShouldBeFalse());
+        var item = payslip.OvertimeItems.ShouldNotBeNull().ShouldHaveSingleItem();
+        item.ShouldSatisfyAllConditions(
+            i => i.RequestId.ShouldBe(id),
+            i => i.WorkDate.ShouldBe(Friday),
+            i => i.ApprovedMinutes.ShouldBe(120),
+            i => i.EvidencedMinutes.ShouldBe(120),
+            i => i.PaidMinutes.ShouldBe(120),
+            i => i.HourlyWage.ShouldBe(HourlyWage),
+            i => i.Multiplier.ShouldBe(2m),
+            i => i.Amount.ShouldBe(400m));
+
+        // Approved by a third person, it settles the request: it is shown as paid in November.
+        await ApprovePayrollAsync(november);
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(november, 2026, 11));
+        (await SettlementsAsync(id)).ShouldBe(1);
+
+        // December pays it nothing: the request is settled.
+        var december = await RunAsync(admin, 2026, 12);
+        tidy.Runs.Add(december);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        (await PayslipAsync(admin, december, employee)).ShouldSatisfyAllConditions(
+            p => p.OvertimeMinutes.ShouldBe(0),
+            p => p.OvertimeAmount.ShouldBe(0m),
+            p => (p.OvertimeItems ?? []).Where(i => i.PaidMinutes > 0).ShouldBeEmpty());
+        (await SettlementsAsync(id)).ShouldBe(1);
+    }
+
+    // ---- 2 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Nobody_approves_overtime_they_asked_for_or_are_paid_for_or_approved_for_the_other_stage_and_all_the_refusals_leave_it_waiting()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+
+        // The employee is the hospital administrator's account, which holds both approvals' permissions; the request was asked for
+        // by another account that holds them too, so the refusals are the rules' and not a missing permission.
+        var (employeeUser, employeeUserId) = await NewStaffWithIdAsync(SystemRoles.HospitalAdmin);
+        var requester = ot.Checker;
+        await using var tidy = new Tidy(this);
+        var (employee, _) = await StaffAsync(admin, "Own", await ShiftAsync("GEN"), userId: employeeUserId);
+        tidy.Employees.Add(employee.Id);
+        var id = await requester.PostAsync<Guid>("/api/v1/hr/overtime",
+            new RaiseOvertimeOnBehalfRequest(employee.Id, Thursday, SixPm, EightPm, OvertimeCategory.Emergency, OvertimeLocation.OnPremises, null, "Emergency theatre case ran late"));
+        var ops = $"/api/v1/hr/overtime/{id}/operations/approve";
+        var hr = $"/api/v1/hr/overtime/{id}/hr/approve";
+        var note = new OvertimeApproveRequest("Checked");
+
+        // First approval: not the employee's own, not the one who asked, not the HR manager (who lacks the permission, and sees no queue).
+        (await TheatreCases.RefusalAsync(employeeUser, HttpMethod.Post, ops, note)).ShouldBe((HttpStatusCode.Forbidden, "overtime.own"));
+        (await TheatreCases.RefusalAsync(requester, HttpMethod.Post, ops, note)).ShouldBe((HttpStatusCode.Forbidden, "overtime.self"));
+        using (var queue = await manager.SendRawAsync(HttpMethod.Get, "/api/v1/hr/overtime/operations"))
+        {
+            queue.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        using (var approving = await manager.SendRawAsync(HttpMethod.Post, ops, note))
+        {
+            approving.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        (await RequestAsync(admin, employee.Id, id)).Status.ShouldBe(OvertimeStatus.PendingOperations);
+
+        // The administrator approves for Operations, and cannot then approve for HR though they hold that permission too.
+        await admin.PostAsync(ops, note);
+        (await RequestAsync(admin, employee.Id, id)).Status.ShouldBe(OvertimeStatus.PendingHr);
+        (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, hr, note)).ShouldBe((HttpStatusCode.Forbidden, "overtime.same_approver"));
+        (await TheatreCases.RefusalAsync(requester, HttpMethod.Post, hr, note)).ShouldBe((HttpStatusCode.Forbidden, "overtime.self"));
+        (await TheatreCases.RefusalAsync(employeeUser, HttpMethod.Post, hr, note)).ShouldBe((HttpStatusCode.Forbidden, "overtime.own"));
+        (await RequestAsync(admin, employee.Id, id)).Status.ShouldBe(OvertimeStatus.PendingHr);
+
+        // A different HR approver is the one who may: the refusals were the rules', not a request that cannot be approved.
+        await ot.HrTwo.PostAsync(hr, note);
+        (await RequestAsync(admin, employee.Id, id)).ShouldSatisfyAllConditions(
+            r => r.Status.ShouldBe(OvertimeStatus.Approved),
+            r => r.RaisedOnBehalf.ShouldBeTrue());
+    }
+
+    // ---- 3 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Overtime_approved_after_its_months_payroll_was_approved_is_paid_by_the_next_payroll_on_the_earlier_days_evidence_and_only_once()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Late", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+        await WorkAndOvertimeAsync(admin, employee, pin, Friday, SixPm, EightPm);
+
+        // Asked for but not yet approved, the request is not in November's payroll, which is approved.
+        var id = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).OvertimeAmount.ShouldBe(0m);
+        await ApprovePayrollAsync(november);
+        (await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(Friday, Friday, employee.Id)))
+            .SkippedMonths.ShouldNotBeEmpty();
+
+        // The final approval comes after: the request is approved and unpaid, and November stays approved.
+        await ApproveBothAsync(admin, id);
+        (await RequestAsync(admin, employee.Id, id)).ShouldSatisfyAllConditions(r => r.Status.ShouldBe(OvertimeStatus.Approved), r => r.PaidIn.ShouldBeNull());
+        (await StatusAsync(admin, november)).ShouldBe(PayrollRunStatus.Approved);
+
+        // December pays it, for the day of November: 2 h at twice the hourly wage of the structure in force on that day.
+        var december = await RunAsync(admin, 2026, 12);
+        tidy.Runs.Add(december);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        var payslip = await PayslipAsync(admin, december, employee);
+        payslip.OvertimeAmount.ShouldBe(400m);
+        payslip.OvertimeItems.ShouldNotBeNull().ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            i => i.RequestId.ShouldBe(id),
+            i => i.WorkDate.ShouldBe(Friday),
+            i => i.PaidMinutes.ShouldBe(120));
+        await ApprovePayrollAsync(december);
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(december, 2026, 12));
+        (await SettlementsAsync(id)).ShouldBe(1);
+        (await PayslipAsync(admin, november, employee)).OvertimeAmount.ShouldBe(0m);
+    }
+
+    // ---- 4 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Reopening_the_payroll_that_paid_overtime_frees_it_to_be_paid_again_by_that_payroll_and_not_twice()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Reopen", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+        await WorkAndOvertimeAsync(admin, employee, pin, Friday, SixPm, EightPm);
+        var id = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        await ApproveBothAsync(admin, id);
+
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        await ApprovePayrollAsync(november);
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(november, 2026, 11));
+        (await SettlementsAsync(id)).ShouldBe(1);
+
+        // Reopened, the payroll no longer holds the request: its settlement is gone and the request is unpaid again.
+        await manager.PostAsync($"{Payroll}/runs/{november}/reopen", new ReopenPayrollRequest("Bank details to correct"));
+        (await SettlementsAsync(id)).ShouldBe(0);
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBeNull();
+
+        // Processed and approved again, the same payroll pays it, once.
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).OvertimeAmount.ShouldBe(400m);
+        await ApprovePayrollAsync(november);
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(november, 2026, 11));
+        (await SettlementsAsync(id)).ShouldBe(1);
+
+        var december = await RunAsync(admin, 2026, 12);
+        tidy.Runs.Add(december);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        (await PayslipAsync(admin, december, employee)).ShouldSatisfyAllConditions(p => p.OvertimeAmount.ShouldBe(0m), p => p.OvertimeMinutes.ShouldBe(0));
+        (await SettlementsAsync(id)).ShouldBe(1);
+    }
+
+    // ---- 5 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_reader_caps_the_pay_and_an_OT_In_nothing_closed_pays_nothing_until_the_return_time_is_corrected()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Cap", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+
+        // Thursday: 3 h approved, the reader shows 2 h. Friday: the OT-In was never closed.
+        await WorkAndOvertimeAsync(admin, employee, pin, Thursday, SixPm, EightPm);
+        var capped = await RaiseAsync(manager, employee, Thursday, SixPm, new TimeOnly(21, 0));
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(new TimeOnly(9, 0)));
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(new TimeOnly(17, 30)));
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(SixPm), statusCode: 4);
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(Friday, Friday, employee.Id));
+        var unclosed = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        await ApproveBothAsync(admin, capped);
+        await ApproveBothAsync(admin, unclosed);
+
+        (await DayAsync(admin, employee.Id, Friday)).ShouldSatisfyAllConditions(
+            d => d.Flags.HasFlag(AttendanceFlags.OvertimeUnclosed).ShouldBeTrue(),
+            d => d.OvertimeMinutes.ShouldBe(0),
+            d => d.OvertimeWindowMinutes.ShouldBe(0));
+
+        // The month's reconciliation lists the unclosed day with its exception, beside the capped day.
+        var reconciliation = await admin.GetAsync<OvertimeReconciliationDto>("/api/v1/hr/overtime/reconciliation?year=2026&month=11");
+        var days = reconciliation.Employees.Single(e => e.EmployeeId == employee.Id).Days;
+        days.Single(d => d.Date == Friday).ShouldSatisfyAllConditions(
+            d => d.Exceptions.ShouldContain(OvertimeExceptionKind.Unclosed),
+            d => d.Flags.HasFlag(AttendanceFlags.OvertimeUnclosed).ShouldBeTrue(),
+            d => d.PayableMinutes.ShouldBe(0));
+        days.Single(d => d.Date == Thursday).ShouldSatisfyAllConditions(
+            d => d.EvidencedMinutes.ShouldBe(120),
+            d => d.ApprovedMinutes.ShouldBe(180),
+            d => d.PayableMinutes.ShouldBe(120),
+            d => d.Exceptions.ShouldContain(OvertimeExceptionKind.ShortOfApproved));
+
+        // Payroll pays 2 h of Thursday's 3 h and nothing for Friday, and says why.
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        var first = await PayslipAsync(admin, november, employee);
+        first.ShouldSatisfyAllConditions(
+            p => p.OvertimeMinutes.ShouldBe(120),
+            p => p.OvertimeAmount.ShouldBe(400m),
+            p => p.Warnings.ShouldContain(w => w.Contains("never closed", StringComparison.Ordinal)),
+            p => p.Warnings.ShouldContain(w => w.Contains("shows 2 h", StringComparison.Ordinal)));
+        first.OvertimeItems.ShouldNotBeNull().Single(i => i.RequestId == capped).ShouldSatisfyAllConditions(
+            i => i.ApprovedMinutes.ShouldBe(180),
+            i => i.EvidencedMinutes.ShouldBe(120),
+            i => i.PaidMinutes.ShouldBe(120));
+        first.OvertimeItems.Single(i => i.RequestId == unclosed).PaidMinutes.ShouldBe(0);
+
+        // A missed-punch correction supplies the return time: the day shows the window, and the payroll pays it.
+        var correction = await admin.PostAsync<Guid>($"{Employees}/{employee.Id}/regularisations",
+            new RequestRegularisationRequest(Friday, RegularisationKind.MissedPunch, null, EightPm, "Forgot to press OT-Out on returning"));
+        await manager.PostAsync($"{Attendance}/regularisations/{correction}/approve", new DecisionRequest("Ward sister confirms"));
+        (await DayAsync(admin, employee.Id, Friday)).ShouldSatisfyAllConditions(
+            d => d.Flags.HasFlag(AttendanceFlags.OvertimeUnclosed).ShouldBeFalse(),
+            d => d.Flags.HasFlag(AttendanceFlags.OvertimeWindow).ShouldBeTrue(),
+            d => d.OvertimeWindowMinutes.ShouldBe(120),
+            d => d.OvertimeMinutes.ShouldBe(120));
+        reconciliation = await admin.GetAsync<OvertimeReconciliationDto>("/api/v1/hr/overtime/reconciliation?year=2026&month=11");
+        reconciliation.Employees.Single(e => e.EmployeeId == employee.Id).Days.Single(d => d.Date == Friday).ShouldSatisfyAllConditions(
+            d => d.Exceptions.ShouldNotContain(OvertimeExceptionKind.Unclosed),
+            d => d.EvidencedMinutes.ShouldBe(120),
+            d => d.PayableMinutes.ShouldBe(120));
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).ShouldSatisfyAllConditions(
+            p => p.OvertimeMinutes.ShouldBe(240),
+            p => p.OvertimeAmount.ShouldBe(800m));
+    }
+
+    // ---- 8 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task An_OT_Out_with_no_OT_In_is_flagged_on_the_day_and_to_the_approver_and_is_paid_with_the_start_taken_from_the_last_punch()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Inferred", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+
+        // Stayed on after the shift and pressed only OT-Out going home at 20:00.
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(new TimeOnly(9, 0)));
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(new TimeOnly(17, 30)));
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(EightPm), statusCode: 5);
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(Friday, Friday, employee.Id));
+        (await DayAsync(admin, employee.Id, Friday)).ShouldSatisfyAllConditions(
+            d => d.Flags.HasFlag(AttendanceFlags.OvertimeStartInferred).ShouldBeTrue(),
+            d => d.Flags.HasFlag(AttendanceFlags.OvertimeWindow).ShouldBeTrue(),
+            d => d.OvertimeWindowMinutes.ShouldBe(150),
+            d => d.OvertimeMinutes.ShouldBe(150));
+
+        // The Operations approver sees it beside the request.
+        var id = await RaiseAsync(manager, employee, Friday, new TimeOnly(17, 30), EightPm);
+        var queue = await admin.GetAsync<PagedResult<OvertimeRequestDto>>($"/api/v1/hr/overtime/operations?pageSize=100");
+        var waiting = queue.Items.Single(r => r.Id == id);
+        waiting.Evidence.ShouldSatisfyAllConditions(
+            e => e.Computed.ShouldBeTrue(),
+            e => e.Flags.HasFlag(AttendanceFlags.OvertimeStartInferred).ShouldBeTrue(),
+            e => e.OvertimeMinutes.ShouldBe(150));
+
+        // Paid on what the reader shows, with a warning that the start was not marked.
+        await ApproveBothAsync(admin, id);
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).ShouldSatisfyAllConditions(
+            p => p.OvertimeMinutes.ShouldBe(150),
+            p => p.OvertimeAmount.ShouldBe(500m),
+            p => p.Warnings.ShouldContain(w => w.Contains("not marked with OT-In", StringComparison.Ordinal)));
+    }
+
+    // ---- 9 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Days_worked_out_before_short_hours_were_recorded_block_an_hourly_payroll_until_the_attendance_is_worked_out_again()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        await using var tidy = new Tidy(this);
+        var longDay = await LongShiftAsync(admin);
+        var (employee, pin) = await StaffAsync(admin, "Hourly", longDay, joined: Monday);
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, Monday, PayBasis.Hourly);
+        await PunchAsync(Server, employee.Id, pin, Monday.ToDateTime(new TimeOnly(8, 0)));
+        await PunchAsync(Server, employee.Id, pin, Monday.ToDateTime(new TimeOnly(16, 30)));
+        var month = new ComputeAttendanceRequest(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30), employee.Id);
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", month);
+        (await DayAsync(admin, employee.Id, Monday)).ShortfallMinutes.ShouldBe(120);
+
+        // The month's days as they were worked out before the column existed: the shortfall is not known.
+        await using (var scope = Server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<AttendanceDay>().IgnoreQueryFilters()
+                .Where(a => a.EmployeeId == employee.Id && a.Date >= month.From && a.Date <= month.To)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.ShortfallMinutes, (int?)null), Ct);
+        }
+
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).HasErrors.ShouldBeTrue();
+        await Server.ReleaseMinimumWageHoldsAsync(november);
+        (await TheatreCases.RefusalAsync(ot.Checker, HttpMethod.Post, $"{Payroll}/runs/{november}/approve", null))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "payroll.has_errors"));
+
+        // Worked out again, the month is processed without the error and charges the 2 short hours.
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", month);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        var payslip = await PayslipAsync(admin, november, employee);
+        payslip.ShouldSatisfyAllConditions(
+            p => p.HasErrors.ShouldBeFalse(),
+            p => p.PayBasis.ShouldBe(PayBasis.Hourly),
+            p => p.ShortfallMinutes.ShouldBe(120),
+            p => p.LopDays.ShouldBe(0.2885m));
+        await ApprovePayrollAsync(november);
+        (await StatusAsync(admin, november)).ShouldBe(PayrollRunStatus.Approved);
+    }
+
+    // ---- 10 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Two_payrolls_holding_one_request_the_second_to_be_approved_is_refused_stale_and_pays_it_nothing_when_processed_again()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Twice", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+        await WorkAndOvertimeAsync(admin, employee, pin, Friday, SixPm, EightPm);
+        var id = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        await ApproveBothAsync(admin, id);
+
+        // Both payrolls pay the request while neither is approved.
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        var december = await RunAsync(admin, 2026, 12);
+        tidy.Runs.Add(december);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        (await PayslipAsync(admin, november, employee)).OvertimeAmount.ShouldBe(400m);
+        (await PayslipAsync(admin, december, employee)).OvertimeAmount.ShouldBe(400m);
+
+        // November's approval settles it; December's, worked out again, would no longer pay it, so it is refused and goes back to draft.
+        await ApprovePayrollAsync(november);
+        (await SettlementsAsync(id)).ShouldBe(1);
+        await Server.ReleaseMinimumWageHoldsAsync(december);
+        (await TheatreCases.RefusalAsync(ot.Checker, HttpMethod.Post, $"{Payroll}/runs/{december}/approve", null))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, PayrollService.StaleCode));
+        (await StatusAsync(admin, december)).ShouldBe(PayrollRunStatus.Draft);
+        (await SettlementsAsync(id)).ShouldBe(1);
+
+        // Processed again, December does not pay it.
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        (await PayslipAsync(admin, december, employee)).ShouldSatisfyAllConditions(p => p.OvertimeAmount.ShouldBe(0m), p => p.OvertimeMinutes.ShouldBe(0));
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(november, 2026, 11));
+    }
+
+    // ---- 6 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Whoever_asked_for_the_overtime_a_payroll_pays_cannot_approve_that_payroll_and_somebody_else_can()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Maker", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+        await WorkAndOvertimeAsync(admin, employee, pin, Friday, SixPm, EightPm);
+
+        // HR (the manager) asks for it on the employee's behalf; the administrator and a second HR manager approve it, and the
+        // administrator processes the month, so the manager made nothing else of it.
+        var id = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        await ApproveBothAsync(admin, id);
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).OvertimeAmount.ShouldBe(400m);
+        await Server.ReleaseMinimumWageHoldsAsync(november);
+
+        using (var refused = await manager.SendRawAsync(HttpMethod.Post, $"{Payroll}/runs/{november}/approve"))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            var problem = await refused.Content.ReadAsStringAsync(Ct);
+            problem.ShouldContain("payroll.maker_checker");
+            problem.ShouldContain("asked for overtime");
+        }
+
+        (await StatusAsync(admin, november)).ShouldBe(PayrollRunStatus.Processed);
+        (await SettlementsAsync(id)).ShouldBe(0);
+
+        // The two who approved the request checked it: one of them, not having processed the month, may approve it.
+        await ot.HrTwo.PostAsync($"{Payroll}/runs/{november}/approve");
+        (await StatusAsync(admin, november)).ShouldBe(PayrollRunStatus.Approved);
+        (await SettlementsAsync(id)).ShouldBe(1);
+    }
+
+    // ---- 7 -----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Paid_by_the_hour_two_hours_short_lose_two_hours_of_pay_and_the_same_day_on_a_monthly_structure_loses_none()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        await using var tidy = new Tidy(this);
+        var longDay = await LongShiftAsync(admin);
+        var (hourly, hourlyPin) = await StaffAsync(admin, "ByHour", longDay, joined: Monday);
+        var (monthly, monthlyPin) = await StaffAsync(admin, "ByMonth", longDay, joined: Monday);
+        tidy.Employees.Add(hourly.Id);
+        tidy.Employees.Add(monthly.Id);
+        await StructureAsync(Server, admin, hourly, Basic, Monday, PayBasis.Hourly);
+        await StructureAsync(Server, admin, monthly, Basic, Monday, PayBasis.Monthly);
+
+        // On a 10-hour day (8:00 to 18:30 less a break), both in at 8:00 and out at 16:30: 2 h short beyond the grace, and the day
+        // still worked in full by the shift's own measure (8 h against a full day of 7).
+        foreach (var (employee, pin) in new[] { (hourly, hourlyPin), (monthly, monthlyPin) })
+        {
+            await PunchAsync(Server, employee.Id, pin, Monday.ToDateTime(new TimeOnly(8, 0)));
+            await PunchAsync(Server, employee.Id, pin, Monday.ToDateTime(new TimeOnly(16, 30)));
+            await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(Monday, Monday, employee.Id));
+            (await DayAsync(admin, employee.Id, Monday)).ShouldSatisfyAllConditions(
+                d => d.Status.ShouldBe(AttendanceStatus.Present),
+                d => d.ShortfallMinutes.ShouldBe(120));
+        }
+
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        var byHour = await PayslipAsync(admin, november, hourly);
+        var byMonth = await PayslipAsync(admin, november, monthly);
+
+        // 2 h short in a 30-day month at 208 standard hours: 120 / 60 × 30 / 208 days, to four decimals.
+        byHour.ShouldSatisfyAllConditions(
+            p => p.PayBasis.ShouldBe(PayBasis.Hourly),
+            p => p.ShortfallMinutes.ShouldBe(120),
+            p => p.LopDays.ShouldBe(0.2885m));
+        byMonth.ShouldSatisfyAllConditions(
+            p => p.PayBasis.ShouldBe(PayBasis.Monthly),
+            p => p.LopDays.ShouldBe(0m),
+            p => p.ShortfallMinutes.ShouldBe(0));
+
+        // The pay lost is 2 h at the monthly pay over 208 hours: the two payslips differ by that, to the rupee.
+        var monthlyPay = byMonth.Earnings.Sum(e => e.FullAmount);
+        var lost = byMonth.GrossEarnings - byHour.GrossEarnings;
+        Math.Abs(lost - (2m * monthlyPay / 208m)).ShouldBeLessThan(1m);
+    }
+
+    // ---- Steps -------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>A new staff account with the role, signed in, and the user it signs in as.</summary>
+    private async Task<(ApiClient Client, Guid UserId)> NewStaffWithIdAsync(string role)
+    {
+        var client = await ot.NewStaffAsync(role);
+        return (client, (await client.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid());
+    }
+
+    private async Task<Guid> ShiftAsync(string code) =>
+        (await (await Server.SignInAsync(Users.HospitalAdmin)).GetAsync<List<ShiftDto>>("/api/v1/hr/shifts")).Single(s => s.Code == code).Id;
+
+    /// <summary>
+    /// A shift of 8:00 to 18:30 with a half-hour break (10 hours), whose full day is 7 hours: a day 2 hours short of it is still a
+    /// day worked in full.
+    /// </summary>
+    private static async Task<Guid> LongShiftAsync(ApiClient admin)
+    {
+        var code = "ITL" + Letters(8).ToUpperInvariant();
+        var created = await admin.PostAsync<JsonElement>("/api/v1/hr/shifts",
+            new SaveShiftRequest(code, "Long day " + code, new TimeOnly(8, 0), new TimeOnly(18, 30), 30, 10, false, 240, 420, 30, "#1A73E8", true, null));
+        return created.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>An employee of the test's own, not exempt from attendance, on <paramref name="shift"/> with no week off, with a terminal number.</summary>
+    private static async Task<(EmployeeCreated Employee, string Pin)> StaffAsync(ApiClient admin, string surname, Guid shift, DateOnly? joined = null, Guid? userId = null)
+    {
+        var pin = Pin();
+        var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee(surname, exempt: false) with
+        {
+            DefaultShiftId = shift,
+            WeeklyOff = null,
+            BiometricPin = pin,
+            JoiningDate = joined ?? new DateOnly(2025, 12, 1),
+            UserId = userId,
+        });
+        return (employee, pin);
+    }
+
+    /// <summary>A salary structure of basic and house rent at 40 % of it, no PF, ESI or professional tax, paid on <paramref name="basis"/>, approved by the other HR user.</summary>
+    private static async Task StructureAsync(HospitalServer server, ApiClient maker, EmployeeCreated employee, decimal basic, DateOnly from, PayBasis basis = PayBasis.Monthly)
+    {
+        var components = (await maker.GetAsync<List<SalaryComponentDto>>($"{Payroll}/components")).ToDictionary(c => c.Code);
+        var asked = await maker.PostAsync<HyFib.HealthCare360.Platform.Approvals.ApprovalRequestDto>($"{Employees}/{employee.Id}/salary-structures",
+            new SaveSalaryStructureRequest(from, null, 0, PfApplicable: false, PfOnActualBasic: false, EsiApplicable: false, null, "Appointment letter",
+                [new SalaryStructureLineInput(components["BASIC"].Id, basic), new SalaryStructureLineInput(components["HRA"].Id, 40)], basis));
+        await server.ApproveHrChangeAsync(asked.Id);
+    }
+
+    /// <summary>A regular in at 9:00 and out at 17:30 (the General shift), then an overtime window the terminal marked, and the day worked out.</summary>
+    private async Task WorkAndOvertimeAsync(ApiClient admin, EmployeeCreated employee, string pin, DateOnly day, TimeOnly from, TimeOnly to)
+    {
+        await PunchAsync(Server, employee.Id, pin, day.ToDateTime(new TimeOnly(9, 0)));
+        await PunchAsync(Server, employee.Id, pin, day.ToDateTime(new TimeOnly(17, 30)));
+        await PunchAsync(Server, employee.Id, pin, day.ToDateTime(from), statusCode: 4);
+        await PunchAsync(Server, employee.Id, pin, day.ToDateTime(to), statusCode: 5);
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
+        (await DayAsync(admin, employee.Id, day)).OvertimeWindowMinutes.ShouldBe(OvertimeRequest.MinutesBetween(from, to));
+    }
+
+    /// <summary>HR asks for the overtime on the employee's behalf.</summary>
+    private static Task<Guid> RaiseAsync(ApiClient hr, EmployeeCreated employee, DateOnly day, TimeOnly from, TimeOnly to) =>
+        hr.PostAsync<Guid>("/api/v1/hr/overtime",
+            new RaiseOvertimeOnBehalfRequest(employee.Id, day, from, to, OvertimeCategory.Emergency, OvertimeLocation.OnPremises, null, "Emergency theatre case ran late"));
+
+    /// <summary>Operations' approval by the hospital administrator and HR's by the second HR manager: neither asked for it, and they are two people.</summary>
+    private async Task ApproveBothAsync(ApiClient admin, Guid id)
+    {
+        await admin.PostAsync($"/api/v1/hr/overtime/{id}/operations/approve", new OvertimeApproveRequest("Needed"));
+        await ot.HrTwo.PostAsync($"/api/v1/hr/overtime/{id}/hr/approve", new OvertimeApproveRequest(null));
+    }
+
+    /// <summary>The payroll approved by the second hospital administrator, who neither processed it nor asked for any overtime in it.</summary>
+    private async Task ApprovePayrollAsync(Guid run)
+    {
+        await Server.ReleaseMinimumWageHoldsAsync(run);
+        await ot.Checker.PostAsync($"{Payroll}/runs/{run}/approve");
+    }
+
+    private static async Task<OvertimeRequestDto> RequestAsync(ApiClient hr, Guid employeeId, Guid id) =>
+        (await hr.GetAsync<PagedResult<OvertimeRequestDto>>($"/api/v1/hr/overtime?employeeId={employeeId}&pageSize=100")).Items.Single(r => r.Id == id);
+
+    private async Task<int> SettlementsAsync(Guid requestId)
+    {
+        await using var scope = Server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<OvertimeSettlement>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .CountAsync(s => s.OvertimeRequestId == requestId, Ct);
+    }
+
+    /// <summary>A terminal registered at the hospital, for the upload of punches.</summary>
+    private static async Task<Guid> TerminalAsync(ApiClient admin)
+    {
+        var serial = "OTE" + Random.Shared.NextInt64(1_000_000_000, 9_999_999_999).ToString(CultureInfo.InvariantCulture);
+        return (await admin.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices",
+            new SaveBiometricDeviceRequest(serial, $"Ward 4 terminal {serial}", "Ward 4", null, "SpeedFace V5L", "10.20.30.96", true, null))).DeviceId;
+    }
+
+    /// <summary>Punches the terminal uploads, with the status code each was pressed with (0, or 4 for OT-In and 5 for OT-Out), as the intake receives them.</summary>
+    private async Task IngestAsync(Guid deviceId, params (string Pin, DateTime Local, int StatusCode)[] punches)
+    {
+        await using var scope = Server.Services.CreateAsyncScope();
+        var device = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<BiometricDevice>().IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(d => d.Id == deviceId, Ct);
+        var result = await scope.ServiceProvider.GetRequiredService<BiometricIngestionService>().IngestAsync(device,
+            [.. punches.Select(p => new PunchCandidate(p.Pin, HrClock.ToUtc(p.Local), PunchDirection.Unknown, p.StatusCode, 1, null))], PunchSource.Adms, Ct);
+        result.Accepted.ShouldBe(punches.Length);
+    }
+
+    /// <summary>
+    /// Takes the test's payrolls away as it found them (reopened and deleted, so their settlements go) and leaves its employees
+    /// out of the payrolls the tests after it make: their salary structures start in 2099 and their requests are withdrawn.
+    /// </summary>
+    private sealed class Tidy(OvertimeEndToEndTests test) : IAsyncDisposable
+    {
+        public List<Guid> Runs { get; } = [];
+
+        public List<Guid> Employees { get; } = [];
+
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var run in Enumerable.Reverse(Runs))
+            {
+                await RemoveRunAsync(test.Server, run);
+            }
+
+            await using var scope = test.Server.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var employees = Employees;
+            await db.Set<OvertimeRequest>().IgnoreQueryFilters().Where(r => employees.Contains(r.EmployeeId))
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, OvertimeStatus.Cancelled), CancellationToken.None);
+            await db.Set<EmployeeSalaryStructure>().IgnoreQueryFilters().Where(s => employees.Contains(s.EmployeeId))
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.EffectiveFrom, new DateOnly(2099, 1, 1)), CancellationToken.None);
+        }
+    }
+}
