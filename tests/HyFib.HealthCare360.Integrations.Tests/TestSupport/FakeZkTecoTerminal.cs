@@ -40,6 +40,30 @@ internal sealed class FakeZkTecoTerminal : IAsyncDisposable
     /// <summary>What the terminal says it holds; the record count of <see cref="Records"/> in 40-byte records when null.</summary>
     public int? RecordCount { get; set; }
 
+    /// <summary>The people enrolled, without the length in front.</summary>
+    public byte[] Users { get; set; } = [];
+
+    /// <summary>How many people the terminal says it holds; <see cref="Users"/> in 72-byte entries when null.</summary>
+    public int? UserCount { get; set; }
+
+    /// <summary>What else the terminal reports holding and having room for (0: none reported).</summary>
+    public int UserCapacity { get; set; }
+
+    public int RecordCapacity { get; set; }
+
+    public int Fingerprints { get; set; }
+
+    public int FingerprintCapacity { get; set; }
+
+    public int Faces { get; set; }
+
+    public int FaceCapacity { get; set; }
+
+    /// <summary>The firmware version and model name it reports; null when it does not know the question.</summary>
+    public string? Firmware { get; set; } = "Ver 6.60 Apr 28 2017";
+
+    public string? DeviceName { get; set; } = "SpeedFace-V5L";
+
     /// <summary>Sends the whole buffer in the reply to the prepare request, as terminals do with a small one.</summary>
     public bool SendBufferAtOnce { get; set; }
 
@@ -69,6 +93,36 @@ internal sealed class FakeZkTecoTerminal : IAsyncDisposable
         BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(27), EncodeTime(time));
         record[31] = punchState;
         return record;
+    }
+
+    /// <summary>
+    /// A 72-byte entry for a person: uid, privilege, password (8), name (24), card number, group, user id (24, text).
+    /// </summary>
+    public static byte[] UserEntry(ushort uid, string pin, string? name, byte privilege = 0, string password = "", uint card = 0)
+    {
+        var entry = new byte[ZkTecoProtocol.UserEntry];
+        BinaryPrimitives.WriteUInt16LittleEndian(entry, uid);
+        entry[2] = privilege;
+        Encoding.ASCII.GetBytes(password).CopyTo(entry, 3);
+        Encoding.UTF8.GetBytes(name ?? string.Empty).CopyTo(entry, 11);
+        BinaryPrimitives.WriteUInt32LittleEndian(entry.AsSpan(35), card);
+        entry[40] = (byte)'1';
+        Encoding.ASCII.GetBytes(pin).CopyTo(entry, 48);
+        return entry;
+    }
+
+    /// <summary>A 28-byte entry of older firmware: uid, privilege, password (5), name (8), card number, group, time zone, user id (number).</summary>
+    public static byte[] ShortUserEntry(ushort uid, uint pin, string? name, byte privilege = 0, string password = "", uint card = 0)
+    {
+        var entry = new byte[ZkTecoProtocol.ShortUserEntry];
+        BinaryPrimitives.WriteUInt16LittleEndian(entry, uid);
+        entry[2] = privilege;
+        Encoding.ASCII.GetBytes(password).CopyTo(entry, 3);
+        Encoding.ASCII.GetBytes(name ?? string.Empty).CopyTo(entry, 8);
+        BinaryPrimitives.WriteUInt32LittleEndian(entry.AsSpan(16), card);
+        entry[21] = 1;
+        BinaryPrimitives.WriteUInt32LittleEndian(entry.AsSpan(24), pin);
+        return entry;
     }
 
     /// <summary>A 16-byte record: user id (number), time, verification, punch state, reserved, work code.</summary>
@@ -132,6 +186,7 @@ internal sealed class FakeZkTecoTerminal : IAsyncDisposable
 
         var authorised = CommKey is null;
         ushort reply = 0;
+        var prepared = Buffer(Records);
         while (true)
         {
             var top = new byte[FrameTopLength];
@@ -164,7 +219,17 @@ internal sealed class FakeZkTecoTerminal : IAsyncDisposable
                     await Send(AckUnauthorized, []);
                     break;
                 case CmdOptionsRead:
-                    await Send(AckOk, Encoding.ASCII.GetBytes($"~SerialNumber={SerialNumber}\0"));
+                    var option = Encoding.ASCII.GetString(request.Data).TrimEnd('\0');
+                    var value = option switch
+                    {
+                        "~SerialNumber" => SerialNumber,
+                        "~DeviceName" => DeviceName,
+                        _ => null,
+                    };
+                    await (value is null ? Send(AckError, []) : Send(AckOk, Encoding.ASCII.GetBytes($"{option}={value}\0")));
+                    break;
+                case CmdGetVersion:
+                    await (Firmware is null ? Send(AckError, []) : Send(AckOk, Encoding.ASCII.GetBytes($"{Firmware}\0")));
                     break;
                 case CmdGetTime:
                     await Send(AckOk, Time(Clock));
@@ -174,27 +239,34 @@ internal sealed class FakeZkTecoTerminal : IAsyncDisposable
                     await Send(AckOk, []);
                     break;
                 case CmdGetFreeSizes:
-                    var sizes = new byte[92];
-                    BinaryPrimitives.WriteInt32LittleEndian(sizes.AsSpan(32), RecordCount ?? Records.Length / ZkTecoProtocol.LongRecord);
-                    await Send(AckOk, sizes);
+                    await Send(AckOk, Sizes());
                     break;
                 case CmdPrepareBuffer:
+                    var reads = BinaryPrimitives.ReadUInt16LittleEndian(request.Data.AsSpan(1));
+                    var function = BinaryPrimitives.ReadInt32LittleEndian(request.Data.AsSpan(3));
+                    if (reads == CmdUserRead && function != FctUser)
+                    {
+                        // Fingerprint templates and the like are never to be asked for.
+                        throw new InvalidOperationException($"Asked for user data of kind {function}");
+                    }
+
+                    prepared = Buffer(reads == CmdUserRead ? Users : Records);
                     if (SendBufferAtOnce)
                     {
-                        await Send(CmdData, Buffer());
+                        await Send(CmdData, prepared);
                     }
                     else
                     {
-                        var prepared = new byte[9];
-                        BinaryPrimitives.WriteUInt32LittleEndian(prepared.AsSpan(1), (uint)Buffer().Length);
-                        await Send(AckOk, prepared);
+                        var ready = new byte[9];
+                        BinaryPrimitives.WriteUInt32LittleEndian(ready.AsSpan(1), (uint)prepared.Length);
+                        await Send(AckOk, ready);
                     }
 
                     break;
                 case CmdReadBuffer:
                     var start = BinaryPrimitives.ReadInt32LittleEndian(request.Data);
                     var size = BinaryPrimitives.ReadInt32LittleEndian(request.Data.AsSpan(4));
-                    var chunk = Buffer().AsSpan(start, size).ToArray();
+                    var chunk = prepared.AsSpan(start, size).ToArray();
                     var announced = new byte[4];
                     BinaryPrimitives.WriteUInt32LittleEndian(announced, (uint)chunk.Length);
                     await Send(CmdPrepareData, announced);
@@ -215,12 +287,28 @@ internal sealed class FakeZkTecoTerminal : IAsyncDisposable
         }
     }
 
-    private byte[] Buffer()
+    private static byte[] Buffer(byte[] entries)
     {
-        var buffer = new byte[4 + Records.Length];
-        BinaryPrimitives.WriteUInt32LittleEndian(buffer, (uint)Records.Length);
-        Records.CopyTo(buffer, 4);
+        var buffer = new byte[4 + entries.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(buffer, (uint)entries.Length);
+        entries.CopyTo(buffer, 4);
         return buffer;
+    }
+
+    /// <summary>The free-sizes reply: twenty counts, then three for faces.</summary>
+    private byte[] Sizes()
+    {
+        var sizes = new byte[92];
+        void Put(int field, int value) => BinaryPrimitives.WriteInt32LittleEndian(sizes.AsSpan(field * 4), value);
+        Put(4, UserCount ?? Users.Length / ZkTecoProtocol.UserEntry);
+        Put(6, Fingerprints);
+        Put(8, RecordCount ?? Records.Length / ZkTecoProtocol.LongRecord);
+        Put(14, FingerprintCapacity);
+        Put(15, UserCapacity);
+        Put(16, RecordCapacity);
+        Put(20, Faces);
+        Put(22, FaceCapacity);
+        return sizes;
     }
 
     private static byte[] Time(DateTime time)

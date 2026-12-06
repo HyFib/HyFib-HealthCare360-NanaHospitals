@@ -110,7 +110,6 @@ import { Route as AppHousekeepingIndexRouteImport } from './routes/_app/housekee
 import { Route as AppHrIndexRouteImport } from './routes/_app/hr/index'
 import { Route as AppHrCredentialsRouteImport } from './routes/_app/hr/credentials'
 import { Route as AppHrDesignationsRouteImport } from './routes/_app/hr/designations'
-import { Route as AppHrDevicesRouteImport } from './routes/_app/hr/devices'
 import { Route as AppHrRosterRouteImport } from './routes/_app/hr/roster'
 import { Route as AppHrShiftsRouteImport } from './routes/_app/hr/shifts'
 import { Route as AppInpatientIndexRouteImport } from './routes/_app/inpatient/index'
@@ -274,6 +273,9 @@ import { Route as AppHrAttendanceIndexRouteImport } from './routes/_app/hr/atten
 import { Route as AppHrAttendancePunchesRouteImport } from './routes/_app/hr/attendance/punches'
 import { Route as AppHrAttendanceRegularisationsRouteImport } from './routes/_app/hr/attendance/regularisations'
 import { Route as AppHrAttendanceSummaryRouteImport } from './routes/_app/hr/attendance/summary'
+import { Route as AppHrAttendanceTodayRouteImport } from './routes/_app/hr/attendance/today'
+import { Route as AppHrDevicesIndexRouteImport } from './routes/_app/hr/devices/index'
+import { Route as AppHrDevicesDeviceIdRouteImport } from './routes/_app/hr/devices/$deviceId'
 import { Route as AppHrEmployeesIndexRouteImport } from './routes/_app/hr/employees/index'
 import { Route as AppHrEmployeesNewRouteImport } from './routes/_app/hr/employees/new'
 import { Route as AppHrLeaveIndexRouteImport } from './routes/_app/hr/leave/index'
@@ -868,11 +870,6 @@ const AppHrCredentialsRoute = AppHrCredentialsRouteImport.update({
 const AppHrDesignationsRoute = AppHrDesignationsRouteImport.update({
   id: '/hr/designations',
   path: '/hr/designations',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppHrDevicesRoute = AppHrDevicesRouteImport.update({
-  id: '/hr/devices',
-  path: '/hr/devices',
   getParentRoute: () => AppRoute,
 } as any)
 const AppHrRosterRoute = AppHrRosterRouteImport.update({
@@ -1723,6 +1720,21 @@ const AppHrAttendanceSummaryRoute = AppHrAttendanceSummaryRouteImport.update({
   path: '/hr/attendance/summary',
   getParentRoute: () => AppRoute,
 } as any)
+const AppHrAttendanceTodayRoute = AppHrAttendanceTodayRouteImport.update({
+  id: '/hr/attendance/today',
+  path: '/hr/attendance/today',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrDevicesIndexRoute = AppHrDevicesIndexRouteImport.update({
+  id: '/hr/devices/',
+  path: '/hr/devices/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrDevicesDeviceIdRoute = AppHrDevicesDeviceIdRouteImport.update({
+  id: '/hr/devices/$deviceId',
+  path: '/hr/devices/$deviceId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppHrEmployeesIndexRoute = AppHrEmployeesIndexRouteImport.update({
   id: '/hr/employees/',
   path: '/hr/employees/',
@@ -2257,7 +2269,6 @@ export interface FileRoutesByFullPath {
   '/health-checkups/book': typeof AppHealthCheckupsBookRoute
   '/hr/credentials': typeof AppHrCredentialsRoute
   '/hr/designations': typeof AppHrDesignationsRoute
-  '/hr/devices': typeof AppHrDevicesRoute
   '/hr/roster': typeof AppHrRosterRoute
   '/hr/shifts': typeof AppHrShiftsRoute
   '/inpatient/admit': typeof AppInpatientAdmitRoute
@@ -2420,6 +2431,8 @@ export interface FileRoutesByFullPath {
   '/hr/attendance/punches': typeof AppHrAttendancePunchesRoute
   '/hr/attendance/regularisations': typeof AppHrAttendanceRegularisationsRoute
   '/hr/attendance/summary': typeof AppHrAttendanceSummaryRoute
+  '/hr/attendance/today': typeof AppHrAttendanceTodayRoute
+  '/hr/devices/$deviceId': typeof AppHrDevicesDeviceIdRoute
   '/hr/employees/new': typeof AppHrEmployeesNewRoute
   '/hr/leave/balances': typeof AppHrLeaveBalancesRoute
   '/hr/leave/holidays': typeof AppHrLeaveHolidaysRoute
@@ -2488,6 +2501,7 @@ export interface FileRoutesByFullPath {
   '/health-checkups/corporate/': typeof AppHealthCheckupsCorporateIndexRoute
   '/health-checkups/packages/': typeof AppHealthCheckupsPackagesIndexRoute
   '/hr/attendance/': typeof AppHrAttendanceIndexRoute
+  '/hr/devices/': typeof AppHrDevicesIndexRoute
   '/hr/employees/': typeof AppHrEmployeesIndexRoute
   '/hr/leave/': typeof AppHrLeaveIndexRoute
   '/hr/me/': typeof AppHrMeIndexRoute
@@ -2607,7 +2621,6 @@ export interface FileRoutesByTo {
   '/health-checkups/book': typeof AppHealthCheckupsBookRoute
   '/hr/credentials': typeof AppHrCredentialsRoute
   '/hr/designations': typeof AppHrDesignationsRoute
-  '/hr/devices': typeof AppHrDevicesRoute
   '/hr/roster': typeof AppHrRosterRoute
   '/hr/shifts': typeof AppHrShiftsRoute
   '/inpatient/admit': typeof AppInpatientAdmitRoute
@@ -2770,6 +2783,8 @@ export interface FileRoutesByTo {
   '/hr/attendance/punches': typeof AppHrAttendancePunchesRoute
   '/hr/attendance/regularisations': typeof AppHrAttendanceRegularisationsRoute
   '/hr/attendance/summary': typeof AppHrAttendanceSummaryRoute
+  '/hr/attendance/today': typeof AppHrAttendanceTodayRoute
+  '/hr/devices/$deviceId': typeof AppHrDevicesDeviceIdRoute
   '/hr/employees/new': typeof AppHrEmployeesNewRoute
   '/hr/leave/balances': typeof AppHrLeaveBalancesRoute
   '/hr/leave/holidays': typeof AppHrLeaveHolidaysRoute
@@ -2838,6 +2853,7 @@ export interface FileRoutesByTo {
   '/health-checkups/corporate': typeof AppHealthCheckupsCorporateIndexRoute
   '/health-checkups/packages': typeof AppHealthCheckupsPackagesIndexRoute
   '/hr/attendance': typeof AppHrAttendanceIndexRoute
+  '/hr/devices': typeof AppHrDevicesIndexRoute
   '/hr/employees': typeof AppHrEmployeesIndexRoute
   '/hr/leave': typeof AppHrLeaveIndexRoute
   '/hr/me': typeof AppHrMeIndexRoute
@@ -2959,7 +2975,6 @@ export interface FileRoutesById {
   '/_app/health-checkups/book': typeof AppHealthCheckupsBookRoute
   '/_app/hr/credentials': typeof AppHrCredentialsRoute
   '/_app/hr/designations': typeof AppHrDesignationsRoute
-  '/_app/hr/devices': typeof AppHrDevicesRoute
   '/_app/hr/roster': typeof AppHrRosterRoute
   '/_app/hr/shifts': typeof AppHrShiftsRoute
   '/_app/inpatient/admit': typeof AppInpatientAdmitRoute
@@ -3122,6 +3137,8 @@ export interface FileRoutesById {
   '/_app/hr/attendance/punches': typeof AppHrAttendancePunchesRoute
   '/_app/hr/attendance/regularisations': typeof AppHrAttendanceRegularisationsRoute
   '/_app/hr/attendance/summary': typeof AppHrAttendanceSummaryRoute
+  '/_app/hr/attendance/today': typeof AppHrAttendanceTodayRoute
+  '/_app/hr/devices/$deviceId': typeof AppHrDevicesDeviceIdRoute
   '/_app/hr/employees/new': typeof AppHrEmployeesNewRoute
   '/_app/hr/leave/balances': typeof AppHrLeaveBalancesRoute
   '/_app/hr/leave/holidays': typeof AppHrLeaveHolidaysRoute
@@ -3190,6 +3207,7 @@ export interface FileRoutesById {
   '/_app/health-checkups/corporate/': typeof AppHealthCheckupsCorporateIndexRoute
   '/_app/health-checkups/packages/': typeof AppHealthCheckupsPackagesIndexRoute
   '/_app/hr/attendance/': typeof AppHrAttendanceIndexRoute
+  '/_app/hr/devices/': typeof AppHrDevicesIndexRoute
   '/_app/hr/employees/': typeof AppHrEmployeesIndexRoute
   '/_app/hr/leave/': typeof AppHrLeaveIndexRoute
   '/_app/hr/me/': typeof AppHrMeIndexRoute
@@ -3311,7 +3329,6 @@ export interface FileRouteTypes {
     | '/health-checkups/book'
     | '/hr/credentials'
     | '/hr/designations'
-    | '/hr/devices'
     | '/hr/roster'
     | '/hr/shifts'
     | '/inpatient/admit'
@@ -3474,6 +3491,8 @@ export interface FileRouteTypes {
     | '/hr/attendance/punches'
     | '/hr/attendance/regularisations'
     | '/hr/attendance/summary'
+    | '/hr/attendance/today'
+    | '/hr/devices/$deviceId'
     | '/hr/employees/new'
     | '/hr/leave/balances'
     | '/hr/leave/holidays'
@@ -3542,6 +3561,7 @@ export interface FileRouteTypes {
     | '/health-checkups/corporate/'
     | '/health-checkups/packages/'
     | '/hr/attendance/'
+    | '/hr/devices/'
     | '/hr/employees/'
     | '/hr/leave/'
     | '/hr/me/'
@@ -3661,7 +3681,6 @@ export interface FileRouteTypes {
     | '/health-checkups/book'
     | '/hr/credentials'
     | '/hr/designations'
-    | '/hr/devices'
     | '/hr/roster'
     | '/hr/shifts'
     | '/inpatient/admit'
@@ -3824,6 +3843,8 @@ export interface FileRouteTypes {
     | '/hr/attendance/punches'
     | '/hr/attendance/regularisations'
     | '/hr/attendance/summary'
+    | '/hr/attendance/today'
+    | '/hr/devices/$deviceId'
     | '/hr/employees/new'
     | '/hr/leave/balances'
     | '/hr/leave/holidays'
@@ -3892,6 +3913,7 @@ export interface FileRouteTypes {
     | '/health-checkups/corporate'
     | '/health-checkups/packages'
     | '/hr/attendance'
+    | '/hr/devices'
     | '/hr/employees'
     | '/hr/leave'
     | '/hr/me'
@@ -4012,7 +4034,6 @@ export interface FileRouteTypes {
     | '/_app/health-checkups/book'
     | '/_app/hr/credentials'
     | '/_app/hr/designations'
-    | '/_app/hr/devices'
     | '/_app/hr/roster'
     | '/_app/hr/shifts'
     | '/_app/inpatient/admit'
@@ -4175,6 +4196,8 @@ export interface FileRouteTypes {
     | '/_app/hr/attendance/punches'
     | '/_app/hr/attendance/regularisations'
     | '/_app/hr/attendance/summary'
+    | '/_app/hr/attendance/today'
+    | '/_app/hr/devices/$deviceId'
     | '/_app/hr/employees/new'
     | '/_app/hr/leave/balances'
     | '/_app/hr/leave/holidays'
@@ -4243,6 +4266,7 @@ export interface FileRouteTypes {
     | '/_app/health-checkups/corporate/'
     | '/_app/health-checkups/packages/'
     | '/_app/hr/attendance/'
+    | '/_app/hr/devices/'
     | '/_app/hr/employees/'
     | '/_app/hr/leave/'
     | '/_app/hr/me/'
@@ -4997,13 +5021,6 @@ declare module '@tanstack/react-router' {
       path: '/hr/designations'
       fullPath: '/hr/designations'
       preLoaderRoute: typeof AppHrDesignationsRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/hr/devices': {
-      id: '/_app/hr/devices'
-      path: '/hr/devices'
-      fullPath: '/hr/devices'
-      preLoaderRoute: typeof AppHrDevicesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/hr/roster': {
@@ -6147,6 +6164,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrAttendanceSummaryRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/hr/attendance/today': {
+      id: '/_app/hr/attendance/today'
+      path: '/hr/attendance/today'
+      fullPath: '/hr/attendance/today'
+      preLoaderRoute: typeof AppHrAttendanceTodayRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/devices/': {
+      id: '/_app/hr/devices/'
+      path: '/hr/devices'
+      fullPath: '/hr/devices/'
+      preLoaderRoute: typeof AppHrDevicesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/devices/$deviceId': {
+      id: '/_app/hr/devices/$deviceId'
+      path: '/hr/devices/$deviceId'
+      fullPath: '/hr/devices/$deviceId'
+      preLoaderRoute: typeof AppHrDevicesDeviceIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/hr/employees/': {
       id: '/_app/hr/employees/'
       path: '/hr/employees'
@@ -6815,7 +6853,6 @@ interface AppRouteChildren {
   AppHealthCheckupsBookRoute: typeof AppHealthCheckupsBookRoute
   AppHrCredentialsRoute: typeof AppHrCredentialsRoute
   AppHrDesignationsRoute: typeof AppHrDesignationsRoute
-  AppHrDevicesRoute: typeof AppHrDevicesRoute
   AppHrRosterRoute: typeof AppHrRosterRoute
   AppHrShiftsRoute: typeof AppHrShiftsRoute
   AppInpatientAdmitRoute: typeof AppInpatientAdmitRoute
@@ -6978,6 +7015,8 @@ interface AppRouteChildren {
   AppHrAttendancePunchesRoute: typeof AppHrAttendancePunchesRoute
   AppHrAttendanceRegularisationsRoute: typeof AppHrAttendanceRegularisationsRoute
   AppHrAttendanceSummaryRoute: typeof AppHrAttendanceSummaryRoute
+  AppHrAttendanceTodayRoute: typeof AppHrAttendanceTodayRoute
+  AppHrDevicesDeviceIdRoute: typeof AppHrDevicesDeviceIdRoute
   AppHrEmployeesNewRoute: typeof AppHrEmployeesNewRoute
   AppHrLeaveBalancesRoute: typeof AppHrLeaveBalancesRoute
   AppHrLeaveHolidaysRoute: typeof AppHrLeaveHolidaysRoute
@@ -7046,6 +7085,7 @@ interface AppRouteChildren {
   AppHealthCheckupsCorporateIndexRoute: typeof AppHealthCheckupsCorporateIndexRoute
   AppHealthCheckupsPackagesIndexRoute: typeof AppHealthCheckupsPackagesIndexRoute
   AppHrAttendanceIndexRoute: typeof AppHrAttendanceIndexRoute
+  AppHrDevicesIndexRoute: typeof AppHrDevicesIndexRoute
   AppHrEmployeesIndexRoute: typeof AppHrEmployeesIndexRoute
   AppHrLeaveIndexRoute: typeof AppHrLeaveIndexRoute
   AppHrMeIndexRoute: typeof AppHrMeIndexRoute
@@ -7164,7 +7204,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppHealthCheckupsBookRoute: AppHealthCheckupsBookRoute,
   AppHrCredentialsRoute: AppHrCredentialsRoute,
   AppHrDesignationsRoute: AppHrDesignationsRoute,
-  AppHrDevicesRoute: AppHrDevicesRoute,
   AppHrRosterRoute: AppHrRosterRoute,
   AppHrShiftsRoute: AppHrShiftsRoute,
   AppInpatientAdmitRoute: AppInpatientAdmitRoute,
@@ -7333,6 +7372,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppHrAttendancePunchesRoute: AppHrAttendancePunchesRoute,
   AppHrAttendanceRegularisationsRoute: AppHrAttendanceRegularisationsRoute,
   AppHrAttendanceSummaryRoute: AppHrAttendanceSummaryRoute,
+  AppHrAttendanceTodayRoute: AppHrAttendanceTodayRoute,
+  AppHrDevicesDeviceIdRoute: AppHrDevicesDeviceIdRoute,
   AppHrEmployeesNewRoute: AppHrEmployeesNewRoute,
   AppHrLeaveBalancesRoute: AppHrLeaveBalancesRoute,
   AppHrLeaveHolidaysRoute: AppHrLeaveHolidaysRoute,
@@ -7403,6 +7444,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHealthCheckupsCorporateIndexRoute: AppHealthCheckupsCorporateIndexRoute,
   AppHealthCheckupsPackagesIndexRoute: AppHealthCheckupsPackagesIndexRoute,
   AppHrAttendanceIndexRoute: AppHrAttendanceIndexRoute,
+  AppHrDevicesIndexRoute: AppHrDevicesIndexRoute,
   AppHrEmployeesIndexRoute: AppHrEmployeesIndexRoute,
   AppHrLeaveIndexRoute: AppHrLeaveIndexRoute,
   AppHrMeIndexRoute: AppHrMeIndexRoute,

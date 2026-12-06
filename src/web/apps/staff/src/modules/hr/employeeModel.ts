@@ -18,6 +18,8 @@ const NAME = /^[\p{L} .'-]*$/u;
 const PIN_CODE = /^[1-9][0-9]{5}$/;
 const TERMINAL_PIN = /^[A-Za-z0-9]{1,24}$/;
 const PF_NUMBER = /^[A-Za-z0-9/-]{1,32}$/;
+/** At most this many other shifts an employee works (Employee.MaxAutoShifts on the server). */
+export const MAX_AUTO_SHIFTS = 6;
 
 export const isValidPan = (value: string) => PAN.test(normalizeIdentifier(value));
 export const isValidIfsc = (value: string) => IFSC.test(normalizeIdentifier(value));
@@ -83,6 +85,7 @@ export const employeeFormSchema = z
         'Use up to 24 letters or digits, exactly as enrolled on the terminal.',
       ),
     defaultShiftId: z.string().nullable(),
+    autoShiftIds: z.array(z.string()).max(MAX_AUTO_SHIFTS, `Choose at most ${MAX_AUTO_SHIFTS} shifts.`),
     weeklyOff: z.enum(WEEKDAYS).nullable(),
     isAttendanceExempt: z.boolean(),
     hasDisability: z.boolean(),
@@ -183,6 +186,7 @@ export function emptyEmployeeForm(): EmployeeFormValues {
     practitionerId: null,
     biometricPin: '',
     defaultShiftId: null,
+    autoShiftIds: [],
     weeklyOff: null,
     isAttendanceExempt: false,
     hasDisability: false,
@@ -240,6 +244,7 @@ export function employeeToForm(e: EmployeeDetail): EmployeeFormValues {
     practitionerId: e.practitionerId,
     biometricPin: e.biometricPin ?? '',
     defaultShiftId: e.defaultShiftId,
+    autoShiftIds: e.autoShiftIds ?? [],
     weeklyOff: e.weeklyOff,
     isAttendanceExempt: e.isAttendanceExempt,
     hasDisability: e.hasDisability,
@@ -302,6 +307,8 @@ export function formToRequest(v: EmployeeFormValues, version: number | null): Sa
     practitionerId: v.practitionerId,
     biometricPin: orNull(v.biometricPin),
     defaultShiftId: v.defaultShiftId,
+    // The usual shift is always one the day's shift is read from: it is not sent again among the others.
+    autoShiftIds: v.autoShiftIds.filter((id) => id !== v.defaultShiftId),
     weeklyOff: v.weeklyOff,
     isAttendanceExempt: v.isAttendanceExempt,
     hasDisability: v.hasDisability,

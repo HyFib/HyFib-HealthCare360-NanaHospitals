@@ -104,7 +104,7 @@ branch while this module is loaded. They get the behaviour in the last column in
 | `ISmsSender`, `IWhatsAppSender`, `IEmailSender` | Platform `notify.sms`, `notify.whatsapp` and `notify.email` outbox handlers; the WhatsApp STOP/START confirmation (`IWhatsAppSender.SendTextAsync`) | `SmsRouter`, `WhatsAppRouter`, `EmailRouter` | `SendResult.Fail("… is not configured. Set it up in Administration → Integrations.")`, the same as the platform's `UnconfiguredChannelSender`. |
 | `IPdfRenderer` | Document endpoints of Diagnostics, Clinical, Billing and Analytics (`…/pdf`, MIS export as PDF), and the notification document sources that attach reports to e-mails and WhatsApp messages | `EdgePdfRenderer` (singleton) → headless Microsoft Edge, else Google Chrome | Without a browser, `Status` says why and `RenderAsync` throws `PdfRenderException` with a message for staff. Document endpoints answer 503 `pdf.unavailable`, and the administrator dashboard shows the `pdf.unavailable` warning. Without this module, the platform's `UnavailablePdfRenderer` does the same. |
 | `IIntegrationHealthSource` | Platform System health (SRS DED-17): the Integrations card and the `integrations.failing` warning | `IntegrationHealthSource` → the integrations dashboard's rows (`IntegrationStatusService`), without the last error, which stays on the dashboard behind `admin.integrations.manage` | Without this module, the platform's `NoIntegrationHealthSource` reports no integrations. System health warns, once for all, while an integration that is switched on is `failing` (its latest call failed); `degraded`, off and not set up raise nothing there. |
-| `IAttendanceTerminalClient` | HR: reading attendance terminals that cannot push (`BiometricPullJob`, Read now, set the clock, training punches) | `AttendanceTerminalRouter` → ZKTeco (TCP 4370) / simulator | `ReadAsync` returns an unsuccessful read with the reason ("Biometric attendance is not configured…", "…is disabled"); `SetClockAsync` and `PunchOnTrainingTerminalAsync` return the reason. `ReadingAsync` tells HR the provider, or why there is none. Terminals that push (ADMS on `/iclock/*`, the JSON punch API) do not use it: HR receives those itself. |
+| `IAttendanceTerminalClient` | HR: reading attendance terminals that cannot push (`BiometricPullJob`, Read now, set the clock, the people enrolled, training punches) | `AttendanceTerminalRouter` → ZKTeco (TCP 4370) / simulator | `ReadAsync` and `UsersAsync` return an unsuccessful read with the reason ("Biometric attendance is not configured…", "…is disabled"); `SetClockAsync` and `PunchOnTrainingTerminalAsync` return the reason. `ReadingAsync` tells HR the provider, or why there is none. Terminals that push (ADMS on `/iclock/*`, the JSON punch API) do not use it: HR receives those itself. |
 
 ## Configuration
 
@@ -577,9 +577,22 @@ API; see [hr.md](hr.md#biometric-attendance-int-bio). Terminals that cannot are 
 their own attendance software uses):
 
 * **What is read.** Connect (with the COMM Key when the terminal asks for one), check the serial number, read the
-  clock and the number of punches, then read the attendance buffer in pieces of at most 65,472 bytes, free it and
-  exit. Users, fingerprint templates and faces are never asked for, and no punch is deleted from the terminal. The only
+  clock and what the terminal holds and has room for (its free-sizes reply), then read the attendance buffer in pieces
+  of at most 65,472 bytes, free it, ask for the firmware version (command 1100) and the model name (option
+  `~DeviceName`), and exit. A terminal that cannot give its firmware or model leaves them unknown; the punches read
+  are kept. Fingerprint templates and faces are never asked for, and no punch is deleted from the terminal. The only
   change ever made is setting its clock, when HR asks.
+* **Memory.** The free-sizes reply is twenty 32-bit counts: people at the 5th, fingerprints at the 7th and attendance
+  records at the 9th; room for fingerprints at the 15th, people at the 16th and records at the 17th. Terminals that
+  recognise faces add three more (faces, then room for faces at the 3rd). The terminals' SDK reads its device status
+  from the same reply. HR keeps the counts and warns when a terminal is 90 % full
+  ([hr.md](hr.md#biometric-attendance-int-bio)).
+* **People enrolled** (`UsersAsync`, only when HR opens a terminal's page). The user list is read through the same
+  buffer (command 9 with entry kind 5, the people and not their fingerprints): 72-byte entries (firmware of the last
+  decade) or 28-byte entries (older firmware), chosen by the buffer's length as the attendance records are. Only each
+  person's number, name and privilege (administrator, switched off) are taken; the password and card number in each
+  entry are skipped. Entries without a number of letters and digits are counted and left out. Each read is logged as
+  `terminal.users` with counts only, never numbers or names.
 * **Serial number.** A terminal that reports a serial number other than the registered one is not read, so punches
   are never put on the wrong terminal when an address changes hands.
 * **Records.** 40-byte records (firmware of the last decade) and 16-byte records with a work code (older firmware) are
@@ -596,7 +609,8 @@ their own attendance software uses):
   is never logged.
 * **Simulator.** The training terminal keeps the punches HR makes on it (`TerminalPunch` rows in
   `integrations.simulator_transactions`: serial number, employee number and the terminal's time) and returns those of
-  the last 90 days on every read, as a real terminal does. Its clock is India time.
+  the last 90 days on every read, as a real terminal does. Its clock is India time. The people enrolled on it are the
+  numbers that punched on it, without names, and it has no limit to fill.
 * **Dashboard and test.** The biometric row shows the provider (or `push` while terminals only push), and its health
   from the log: reads, pushes, refused serial numbers and terminals HR was told had gone quiet. The test checks the
   settings; HR reads each terminal with Read now.

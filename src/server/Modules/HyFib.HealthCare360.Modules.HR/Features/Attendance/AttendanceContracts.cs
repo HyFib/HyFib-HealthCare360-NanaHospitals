@@ -26,7 +26,51 @@ public sealed record BiometricDeviceDto(
     DateTimeOffset? LastPullAt,
     string? LastPullError,
     int? ClockOffsetSeconds,
-    DateTimeOffset? OfflineSince);
+    DateTimeOffset? OfflineSince,
+    string? Firmware = null,
+    string? ReportedModel = null,
+    int? UserCount = null,
+    int? UserCapacity = null,
+    int? FingerprintCount = null,
+    int? FingerprintCapacity = null,
+    int? FaceCount = null,
+    int? FaceCapacity = null,
+    int? RecordCount = null,
+    int? RecordCapacity = null,
+    DateTimeOffset? InfoReadAt = null);
+
+/// <summary>A person enrolled on a terminal, with the employee whose terminal PIN it is (none when no employee has it).</summary>
+/// <param name="IsAdministrator">Enrols people or manages the terminal.</param>
+/// <param name="IsDisabled">Switched off on the terminal: their punches are refused there.</param>
+/// <param name="LeavingDate">The employee's last working day, once they have left: they should be removed from the terminal.</param>
+/// <param name="UnmatchedPunches">Punches with this PIN that belong to no employee yet; linked when the PIN is assigned.</param>
+public sealed record TerminalUserDto(
+    string Pin,
+    string? Name,
+    bool IsAdministrator,
+    bool IsDisabled,
+    Guid? EmployeeId,
+    string? EmployeeCode,
+    string? EmployeeName,
+    EmployeeStatus? EmployeeStatus,
+    DateOnly? LeavingDate,
+    int UnmatchedPunches);
+
+/// <summary>
+/// Someone expected to punch on a terminal who is not enrolled on it: working here, attendance tracked and in the
+/// terminal's department when it has one.
+/// </summary>
+/// <param name="Pin">Their terminal PIN, to enrol them with; null when they have none yet.</param>
+public sealed record NotEnrolledEmployeeDto(Guid EmployeeId, string EmployeeCode, string EmployeeName, string? Pin);
+
+/// <summary>The people enrolled on a terminal, read from it now, and the staff who cannot punch there.</summary>
+/// <param name="Error">Why the terminal could not be read, in words for HR staff.</param>
+public sealed record TerminalUsersResult(
+    bool Success,
+    string? Error,
+    DateTimeOffset ReadAt,
+    IReadOnlyList<TerminalUserDto> Users,
+    IReadOnlyList<NotEnrolledEmployeeDto> NotEnrolled);
 
 /// <param name="Connection">Push (the terminal sends its punches) unless HC360 is to read it.</param>
 /// <param name="PullAddress">A terminal HC360 reads: its IP address on the device network.</param>
@@ -97,6 +141,8 @@ public sealed record AttendanceDayDto(
     int PunchCount,
     bool IsLocked);
 
+/// <param name="NightShifts">Days worked on a night shift: the night-duty allowance.</param>
+/// <param name="Shifts">Days worked on each shift, most first (<see cref="ShiftTally"/>).</param>
 public sealed record AttendanceSummaryRow(
     Guid EmployeeId,
     string EmployeeCode,
@@ -111,7 +157,9 @@ public sealed record AttendanceSummaryRow(
     int LateDays,
     int LateMinutes,
     int OvertimeMinutes,
-    int MissingPunchDays);
+    int MissingPunchDays,
+    int NightShifts,
+    IReadOnlyList<ShiftDays> Shifts);
 
 public sealed record ComputeAttendanceRequest(DateOnly From, DateOnly To, Guid? EmployeeId);
 
@@ -119,6 +167,43 @@ public sealed record ComputeAttendanceRequest(DateOnly From, DateOnly To, Guid? 
 /// <param name="SkippedMonths">The months of the range whose payroll is approved, paid or locked ("November 2026"): their days are
 /// left as they are, since that month's pay is settled.</param>
 public sealed record ComputeAttendanceResult(int EmployeeDays, IReadOnlyList<string> SkippedMonths);
+
+/// <summary>The live attendance board: where everyone whose attendance is kept stands now, from the punches so far.</summary>
+/// <param name="AsOf">When the board was worked out.</param>
+/// <param name="Date">Today, in the hospital's time zone.</param>
+/// <param name="Terminals">The facility's active terminals: punches made on one not heard from lately are not on the board yet.</param>
+public sealed record AttendanceBoardDto(DateTimeOffset AsOf, DateOnly Date, IReadOnlyList<AttendanceBoardRow> Rows, IReadOnlyList<BoardTerminalDto> Terminals);
+
+/// <param name="Date">The shift day shown: yesterday's while a night shift that began then is still running.</param>
+/// <param name="IsShiftDetected">The shift was read from the punches (auto shift), not rostered.</param>
+/// <param name="LastTerminal">The terminal of the latest punch; null when it is a corrected time.</param>
+/// <param name="PunchCount">Punches of the day so far, a punch pressed twice counted once.</param>
+/// <param name="LateMinutes">How late the arrival was, once past the grace period; while late and not in, how long since the shift began.</param>
+public sealed record AttendanceBoardRow(
+    Guid EmployeeId,
+    string EmployeeCode,
+    string EmployeeName,
+    Guid? DepartmentId,
+    string? DepartmentName,
+    string? DesignationName,
+    LiveStatus Status,
+    DateOnly Date,
+    DayKind DayKind,
+    string? ShiftCode,
+    string? ShiftName,
+    DateTimeOffset? ShiftStart,
+    DateTimeOffset? ShiftEnd,
+    bool IsShiftDetected,
+    DateTimeOffset? FirstIn,
+    DateTimeOffset? LastPunch,
+    string? LastTerminal,
+    int PunchCount,
+    int LateMinutes,
+    int EarlyExitMinutes,
+    decimal LeaveDays);
+
+/// <param name="LastHeardAt">When the terminal last called in or was last read.</param>
+public sealed record BoardTerminalDto(Guid Id, string Name, string? Location, BiometricConnection Connection, DateTimeOffset? LastHeardAt, bool IsOnline);
 
 public sealed record RegularisationDto(
     Guid Id,

@@ -3,9 +3,9 @@ using HyFib.HealthCare360.Modules.HR.Domain;
 namespace HyFib.HealthCare360.Modules.HR.Services;
 
 /// <summary>
-/// Daily attendance computation (HR-04): builds each employee-day from the roster (or default shift and weekly off),
-/// holidays, approved leave and regularisations, allocates punches to days (night shifts!) and runs the pure
-/// <see cref="AttendanceCalculator"/>. Idempotent: re-running for a range recomputes it. Days of a month whose payroll is
+/// Daily attendance computation (HR-04): builds each employee-day from the roster (or default shift and weekly off; for staff
+/// who work several shifts, the shift read from the punches, <see cref="ShiftDetector"/>), holidays, approved leave and
+/// regularisations, allocates punches to days (night shifts!) and runs the pure <see cref="AttendanceCalculator"/>. Idempotent: re-running for a range recomputes it. Days of a month whose payroll is
 /// approved, paid or locked are never changed: that month's pay is settled, so a day recomputed now (late punches, the nightly
 /// catch-up, a recompute by hand) would only make the attendance disagree with the pay. Each batch of employees is written in a
 /// transaction that holds the months' payroll locks (<see cref="PayrollRunLocks.LockMonthsAsync"/>) and reads which months are
@@ -18,7 +18,7 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
     public const int MaxRangeDays = 62;
     private const int EmployeeBatchSize = 100;
 
-    private sealed record EmployeeCalendar(Guid Id, DateOnly JoiningDate, DateOnly? LeavingDate, Guid? DefaultShiftId, Weekday? WeeklyOff);
+    private sealed record EmployeeCalendar(Guid Id, DateOnly JoiningDate, DateOnly? LeavingDate, Guid? DefaultShiftId, Weekday? WeeklyOff, List<Guid> AutoShiftIds);
 
     /// <summary>
     /// Recomputes <paramref name="from"/>..<paramref name="to"/> (local dates) and returns the number of employee-days written.
@@ -39,7 +39,7 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         }
 
         var employees = await employeesQuery
-            .Select(e => new EmployeeCalendar(e.Id, e.JoiningDate, e.LeavingDate, e.DefaultShiftId, e.WeeklyOff))
+            .Select(e => new EmployeeCalendar(e.Id, e.JoiningDate, e.LeavingDate, e.DefaultShiftId, e.WeeklyOff, e.AutoShiftIds))
             .ToListAsync(ct);
         if (employees.Count == 0)
         {
@@ -184,22 +184,19 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         var lossOfPayChanged = new HashSet<(int Year, int Month)>();
         foreach (var employee in batch)
         {
-            var plans = new List<(AttendanceDayPlan Plan, DayKind Kind, Guid? ShiftId)>();
+            var calendar = new List<CalendarDay>();
             for (var date = planFrom; date <= planTo; date = date.AddDays(1))
             {
-                plans.Add(PlanDay(employee, date, roster[(employee.Id, date)].Select(r => (r.ShiftId, r.IsWeekOff)).ToList(), shifts, holidays));
+                calendar.Add(CalendarFor(employee, date, roster[(employee.Id, date)].Select(r => (r.ShiftId, r.IsWeekOff)).ToList(), shifts, holidays));
             }
 
-            // A corrected out-time with no in-time is placed by the day's shift (a night shift's morning out-punch is the next
-            // day's), so it falls in that day's punch window.
             var approved = regularisations[employee.Id].ToList();
-            var shiftOn = plans.ToDictionary(p => p.Plan.Date, p => p.Plan.Shift);
-            var allPunches = punches[employee.Id].Concat(approved.SelectMany(r => r.RequestedPunches(shiftOn.GetValueOrDefault(r.Date))));
+            var (plans, allPunches) = PlanDays(calendar, AutoShifts(employee, shifts), [.. punches[employee.Id]], approved);
             var allocated = PunchAllocator.Allocate(plans.Select(p => p.Plan).ToList(), allPunches);
 
-            foreach (var (plan, kind, shiftId) in plans.Where(p => p.Plan.Date >= from && p.Plan.Date <= to))
+            foreach (var planned in plans.Where(p => p.Date >= from && p.Date <= to))
             {
-                var date = plan.Date;
+                var (date, kind, plan) = (planned.Date, planned.Kind, planned.Plan);
                 if (date < employee.JoiningDate || (employee.LeavingDate is { } left && date > left) || closedMonths.Contains(MonthKey(date)))
                 {
                     continue;
@@ -218,6 +215,10 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                     IsOnDuty: dayRegularisations.Any(r => r.Kind == RegularisationKind.OnDuty),
                     IsRegularised: dayRegularisations.Count > 0);
                 var outcome = AttendanceCalculator.Calculate(input);
+                if (planned.IsDetected)
+                {
+                    outcome = outcome with { Flags = outcome.Flags | AttendanceFlags.AutoShift };
+                }
 
                 // Payroll counts a day with no computed attendance as a day's loss of pay (LopCalculator).
                 var lossOfPayBefore = 1m;
@@ -231,7 +232,7 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                     db.Add(day);
                 }
 
-                if (day.Apply(outcome, shiftId, HrClock.ToUtc, dayPunches.Count, now).IsSuccess)
+                if (day.Apply(outcome, planned.Shift?.Id, HrClock.ToUtc, dayPunches.Count, now).IsSuccess)
                 {
                     written++;
                     if (day.LopDays != lossOfPayBefore)
@@ -260,10 +261,12 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
 
     /// <summary>
     /// Roster first (a rostered shift wins even on a public holiday — hospitals run 24×7), then rostered week off,
-    /// holiday, fixed weekly off, and finally the default shift.
+    /// holiday, fixed weekly off, and finally the default shift. A day the roster does not decide may have its shift read
+    /// from the punches afterwards (<see cref="ShiftDetector"/>).
     /// </summary>
-    private static (AttendanceDayPlan Plan, DayKind Kind, Guid? ShiftId) PlanDay(
-        EmployeeCalendar employee,
+    internal static CalendarDay CalendarFor(
+        Guid? defaultShiftId,
+        Weekday? weeklyOff,
         DateOnly date,
         IReadOnlyList<(Guid? ShiftId, bool IsWeekOff)> rosterCells,
         IReadOnlyDictionary<Guid, ShiftTimes> shifts,
@@ -273,28 +276,70 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         if (rostered.Count > 0)
         {
             var combined = ShiftTimes.Combine(rostered.Select(id => shifts[id]).ToList());
-            return (new AttendanceDayPlan(date, combined), DayKind.Working, rostered[0]);
+            return new CalendarDay(date, DayKind.Working, new ShiftChoice(rostered[0], combined), IsRostered: true);
         }
 
         if (rosterCells.Any(c => c.IsWeekOff))
         {
-            return (new AttendanceDayPlan(date, null), DayKind.WeekOff, null);
+            return new CalendarDay(date, DayKind.WeekOff, null, IsRostered: true);
         }
 
         if (holidays.Contains(date))
         {
-            return (new AttendanceDayPlan(date, null), DayKind.Holiday, null);
+            return new CalendarDay(date, DayKind.Holiday, null, IsRostered: false);
         }
 
-        if (employee.WeeklyOff is { } weeklyOff && ToWeekday(date) == weeklyOff)
+        if (weeklyOff is { } off && ToWeekday(date) == off)
         {
-            return (new AttendanceDayPlan(date, null), DayKind.WeekOff, null);
+            return new CalendarDay(date, DayKind.WeekOff, null, IsRostered: false);
         }
 
-        return employee.DefaultShiftId is { } defaultShift && shifts.TryGetValue(defaultShift, out var times)
-            ? (new AttendanceDayPlan(date, times), DayKind.Working, defaultShift)
-            : (new AttendanceDayPlan(date, null), DayKind.Working, null);
+        return new CalendarDay(
+            date,
+            DayKind.Working,
+            defaultShiftId is { } usual && shifts.TryGetValue(usual, out var times) ? new ShiftChoice(usual, times) : null,
+            IsRostered: false);
     }
+
+    private static CalendarDay CalendarFor(
+        EmployeeCalendar employee,
+        DateOnly date,
+        IReadOnlyList<(Guid? ShiftId, bool IsWeekOff)> rosterCells,
+        IReadOnlyDictionary<Guid, ShiftTimes> shifts,
+        IReadOnlySet<DateOnly> holidays) =>
+        CalendarFor(employee.DefaultShiftId, employee.WeeklyOff, date, rosterCells, shifts, holidays);
+
+    /// <summary>
+    /// The days of <paramref name="calendar"/> as planned, and the punches to allocate to them: those from the terminals and the
+    /// times of approved corrections. The shift of a day without a roster entry is read from its punches and corrected
+    /// in-times (auto shift). A corrected out-time with no in-time is then placed by the day's shift (a night shift's morning
+    /// out-punch is the next day's), so it falls in that day's punch window. The computation and the live board both plan
+    /// days here, so they agree.
+    /// </summary>
+    internal static (IReadOnlyList<PlannedDay> Plans, IReadOnlyList<DateTime> Punches) PlanDays(
+        IReadOnlyList<CalendarDay> calendar,
+        IReadOnlyList<ShiftChoice> autoShifts,
+        IReadOnlyList<DateTime> punches,
+        IReadOnlyList<AttendanceRegularisation> approved)
+    {
+        var plans = ShiftDetector.Plan(calendar, autoShifts, punches.Concat(approved.Select(r => r.RequestedArrival).OfType<DateTime>()));
+        var shiftOn = plans.ToDictionary(p => p.Date, p => p.Shift?.Times);
+        return (plans, [.. punches.Concat(approved.SelectMany(r => r.RequestedPunches(shiftOn.GetValueOrDefault(r.Date))))]);
+    }
+
+    /// <summary>
+    /// The shifts a day's shift is read from: the employee's other shifts and the usual one. None when the employee has no
+    /// other shifts, so their days are planned on the usual shift as before.
+    /// </summary>
+    internal static IReadOnlyList<ShiftChoice> AutoShifts(Guid? defaultShiftId, IReadOnlyCollection<Guid> autoShiftIds, IReadOnlyDictionary<Guid, ShiftTimes> shifts) =>
+        autoShiftIds.Count == 0
+            ? []
+            : [.. autoShiftIds.Append(defaultShiftId ?? Guid.Empty).Distinct()
+                .Where(shifts.ContainsKey)
+                .Select(id => new ShiftChoice(id, shifts[id]))];
+
+    private static IReadOnlyList<ShiftChoice> AutoShifts(EmployeeCalendar employee, IReadOnlyDictionary<Guid, ShiftTimes> shifts) =>
+        AutoShifts(employee.DefaultShiftId, employee.AutoShiftIds, shifts);
 
     /// <summary>Approved leave on a date: its fraction and whether it is paid. Holidays/week offs count only for calendar-day types.</summary>
     private static (decimal Days, bool IsPaid) LeaveOn(IEnumerable<LeaveRequest> leaves, IReadOnlyDictionary<Guid, LeaveType> types, DateOnly date, bool isNonWorkingDay)

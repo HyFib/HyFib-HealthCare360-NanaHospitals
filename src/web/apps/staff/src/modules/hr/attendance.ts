@@ -1,6 +1,8 @@
+import { formatTime } from '@hc360/core';
 import type { StatusTone } from '@hc360/ui';
-import type { AttendanceDayDto } from './api';
-import { ATTENDANCE_FLAGS, type AttendanceFlag, type AttendanceStatus } from './labels';
+import type { AttendanceBoardRow, AttendanceDayDto, AttendanceSummaryRow, ShiftDaysDto } from './api';
+import { ATTENDANCE_FLAGS, LIVE_STATUSES, type AttendanceFlag, type AttendanceStatus, type LiveStatus } from './labels';
+import { formatMinutes } from './shared/dates';
 
 const FLAG_BITS: Record<AttendanceFlag, number> = {
   Late: 1,
@@ -10,6 +12,7 @@ const FLAG_BITS: Record<AttendanceFlag, number> = {
   WorkedOnOffDay: 16,
   Unrostered: 32,
   Regularised: 64,
+  AutoShift: 128,
 };
 
 /**
@@ -128,4 +131,138 @@ export function attendanceTotals(rows: AttendanceDayDto[]): {
     }
   }
   return totals;
+}
+
+export function liveStatusTone(status: LiveStatus): StatusTone {
+  switch (status) {
+    case 'In':
+    case 'OnDuty':
+      return 'success';
+    case 'Late':
+    case 'Absent':
+      return 'danger';
+    case 'Expected':
+      return 'warning';
+    case 'OnLeave':
+      return 'brand';
+    default:
+      return 'informative';
+  }
+}
+
+/** How many of the board's employees stand at each status. */
+export function boardCounts(rows: readonly AttendanceBoardRow[]): Record<LiveStatus, number> {
+  const counts = Object.fromEntries(LIVE_STATUSES.map((status) => [status, 0])) as Record<LiveStatus, number>;
+  for (const row of rows) {
+    counts[row.status] += 1;
+  }
+  return counts;
+}
+
+/**
+ * The board's rows a status and a search keep (name, employee code, department or shift code), those to chase first
+ * (late, absent) at the top, then by name.
+ */
+export function filterBoard(
+  rows: readonly AttendanceBoardRow[],
+  status: LiveStatus | undefined,
+  search: string,
+): AttendanceBoardRow[] {
+  const term = search.trim().toLowerCase();
+  const order = (s: LiveStatus) => LIVE_STATUSES.indexOf(s);
+  return rows
+    .filter((row) => !status || row.status === status)
+    .filter(
+      (row) =>
+        !term ||
+        [row.employeeName, row.employeeCode, row.departmentName, row.shiftCode].some((text) =>
+          text?.toLowerCase().includes(term),
+        ),
+    )
+    .sort((a, b) => order(a.status) - order(b.status) || a.employeeName.localeCompare(b.employeeName));
+}
+
+/** What the board says of an employee beside the status: since when they are in, when they left, when they are due. */
+export function boardDetail(row: AttendanceBoardRow): string {
+  const offDay = row.dayKind === 'Holiday' ? 'a holiday' : 'a week off';
+  const onOffDay = row.dayKind === 'Working' ? [] : [`working on ${offDay}`];
+  switch (row.status) {
+    case 'In':
+      return [
+        `In since ${formatTime(row.firstIn)}`,
+        ...(row.lateMinutes > 0 ? [`${formatMinutes(row.lateMinutes)} late`] : []),
+        ...(row.punchCount > 1 ? [`back at ${formatTime(row.lastPunch)}`] : []),
+        ...onOffDay,
+      ].join(' · ');
+    case 'Left':
+      return [
+        `Left at ${formatTime(row.lastPunch)}`,
+        ...(row.lateMinutes > 0 ? [`${formatMinutes(row.lateMinutes)} late`] : []),
+        ...(row.earlyExitMinutes > 0 ? [`${formatMinutes(row.earlyExitMinutes)} early`] : []),
+        ...onOffDay,
+      ].join(' · ');
+    case 'Late':
+      return `Shift began at ${formatTime(row.shiftStart)}, ${formatMinutes(row.lateMinutes)} ago`;
+    case 'Expected':
+      return `Due at ${formatTime(row.shiftStart)}`;
+    case 'Absent':
+      return `No punch in the shift (ended ${formatTime(row.shiftEnd)})`;
+    case 'OnLeave':
+      return row.leaveDays < 1 ? 'Half a day of leave' : 'Approved leave';
+    case 'OnDuty':
+      return 'Approved duty away from the hospital';
+    case 'Off':
+      return row.dayKind === 'Holiday' ? 'Holiday' : 'Week off';
+    case 'NoShift':
+      return 'No shift planned: no roster entry, usual shift or punch';
+  }
+}
+
+/** "NGT 8 · MOR 4": the days worked on each shift, most first; null when none had a shift. */
+export function shiftDaysText(shifts: readonly ShiftDaysDto[]): string | null {
+  return shifts.length > 0 ? shifts.map((s) => `${s.code} ${s.days}`).join(' · ') : null;
+}
+
+/**
+ * The month's sheet as CSV rows: a heading row, then one row per employee, with a column for the days worked on each
+ * shift any of them worked (by code) after the night duties, for the shift and night-duty allowances.
+ */
+export function summaryCsvRows(rows: readonly AttendanceSummaryRow[]): (string | number)[][] {
+  const codes = [...new Set(rows.flatMap((r) => r.shifts.map((s) => s.code)))].sort();
+  return [
+    [
+      'Employee code',
+      'Employee',
+      'Department',
+      'Days recorded',
+      'Present',
+      'Paid leave',
+      'Unpaid leave',
+      'Absent',
+      'Off days',
+      'Late days',
+      'Late minutes',
+      'Overtime minutes',
+      'Missed punches',
+      'Night duties',
+      ...codes.map((code) => `Days on ${code}`),
+    ],
+    ...rows.map((r) => [
+      r.employeeCode,
+      r.employeeName,
+      r.departmentName ?? '',
+      r.recordedDays,
+      r.presentDays,
+      r.paidLeaveDays,
+      r.unpaidLeaveDays,
+      r.absentDays,
+      r.offDays,
+      r.lateDays,
+      r.lateMinutes,
+      r.overtimeMinutes,
+      r.missingPunchDays,
+      r.nightShifts,
+      ...codes.map((code) => r.shifts.find((s) => s.code === code)?.days ?? 0),
+    ]),
+  ];
 }

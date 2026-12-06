@@ -26,6 +26,7 @@ import type {
   SalaryStructureDto,
   ShiftDto,
   StatutoryRatesDto,
+  TerminalUsersResult,
   UnmatchedPinDto,
 } from '@/modules/hr/api';
 import { paged, STAFF_USER, type FakeAnswers, type FakeRequest } from '../fakeApi';
@@ -370,6 +371,12 @@ const SUMMARY: AttendanceSummaryRow[] = [
     lateMinutes: 19,
     overtimeMinutes: 90,
     missingPunchDays: 0,
+    nightShifts: 6,
+    shifts: [
+      { code: 'MOR', days: 12 },
+      { code: 'NGT', days: 6 },
+      { code: 'EVE', days: 2 },
+    ],
   },
 ];
 
@@ -409,6 +416,21 @@ const REGULARISATIONS: RegularisationDto[] = [
   },
 ];
 
+/** What a terminal that sends its punches, or one not read yet, has said about itself: nothing. */
+const NOT_SAID = {
+  firmware: null,
+  reportedModel: null,
+  userCount: null,
+  userCapacity: null,
+  fingerprintCount: null,
+  fingerprintCapacity: null,
+  faceCount: null,
+  faceCapacity: null,
+  recordCount: null,
+  recordCapacity: null,
+  infoReadAt: null,
+};
+
 const DEVICES: BiometricDeviceDto[] = [
   {
     id: id('b5'),
@@ -433,6 +455,7 @@ const DEVICES: BiometricDeviceDto[] = [
     lastPullError: null,
     clockOffsetSeconds: 2,
     offlineSince: null,
+    ...NOT_SAID,
   },
   {
     id: id('b6'),
@@ -457,8 +480,91 @@ const DEVICES: BiometricDeviceDto[] = [
     lastPullError: 'Connection timed out',
     clockOffsetSeconds: -64,
     offlineSince: minutesAgo(95),
+    ...NOT_SAID,
+  },
+  // Opened as RECORD_ID: read a few minutes ago, its memory for punches nearly full.
+  {
+    id: RECORD_ID,
+    serialNumber: 'CKJV215060387',
+    name: 'Pharmacy store terminal',
+    location: 'Basement, main pharmacy store',
+    departmentId: null,
+    model: null,
+    allowedIpAddress: null,
+    hasApiKey: false,
+    isActive: true,
+    lastPushAt: null,
+    lastHandshakeAt: minutesAgo(4),
+    lastIpAddress: '10.20.3.12',
+    isOnline: true,
+    version: 7,
+    connection: 'Pull',
+    pullAddress: '10.20.3.12',
+    pullPort: 4370,
+    pullEveryMinutes: 10,
+    lastPullAt: minutesAgo(4),
+    lastPullError: null,
+    clockOffsetSeconds: 3,
+    offlineSince: null,
+    firmware: 'Ver 6.60 Apr 28 2017',
+    reportedModel: 'SpeedFace-V5L',
+    userCount: 212,
+    userCapacity: 3000,
+    fingerprintCount: 398,
+    fingerprintCapacity: 6000,
+    faceCount: 180,
+    faceCapacity: 3000,
+    recordCount: 93_400,
+    recordCapacity: 100_000,
+    infoReadAt: minutesAgo(4),
   },
 ];
+
+/** The people on the terminal opened as RECORD_ID: linked, one who has left, and a number no employee has. */
+const TERMINAL_ROLL: TerminalUsersResult = {
+  success: true,
+  error: null,
+  readAt: minutesAgo(1),
+  users: [
+    {
+      pin: '1008',
+      name: 'MEERA',
+      isAdministrator: true,
+      isDisabled: false,
+      employeeId: id('e2'),
+      employeeCode: 'NH0108',
+      employeeName: 'Dr. Meera Iyer',
+      employeeStatus: 'Active',
+      leavingDate: null,
+      unmatchedPunches: 0,
+    },
+    {
+      pin: '1133',
+      name: 'KAVITA',
+      isAdministrator: false,
+      isDisabled: false,
+      employeeId: id('e3'),
+      employeeCode: 'NH0533',
+      employeeName: 'Kavita Pawar',
+      employeeStatus: 'Separated',
+      leavingDate: dateIn(-20),
+      unmatchedPunches: 0,
+    },
+    {
+      pin: '1190',
+      name: 'STORE HELPER',
+      isAdministrator: false,
+      isDisabled: false,
+      employeeId: null,
+      employeeCode: null,
+      employeeName: null,
+      employeeStatus: null,
+      leavingDate: null,
+      unmatchedPunches: 4,
+    },
+  ],
+  notEnrolled: [{ employeeId: RECORD_ID, employeeCode: 'NH0412', employeeName: 'Lalitha Menon', pin: null }],
+};
 
 const READING: AttendanceTerminalReading = { provider: 'essl', problem: null };
 
@@ -885,6 +991,7 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/hr/roster': ROSTER,
   'GET /api/v1/hr/biometric-devices': DEVICES,
   'GET /api/v1/hr/biometric-devices/reading': READING,
+  [`GET /api/v1/hr/biometric-devices/${RECORD_ID}/users`]: TERMINAL_ROLL,
   'GET /api/v1/hr/attendance': paged(ATTENDANCE),
   'GET /api/v1/hr/attendance/summary': SUMMARY,
   'GET /api/v1/hr/attendance/punches': PUNCHES,

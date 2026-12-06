@@ -43,6 +43,8 @@ internal sealed class BiometricDeviceConfiguration : IEntityTypeConfiguration<Bi
         b.Property(x => x.Connection).HasMaxLength(16);
         b.Property(x => x.PullAddress).HasMaxLength(BiometricDevice.MaxPullAddressLength);
         b.Property(x => x.LastPullError).HasMaxLength(500);
+        b.Property(x => x.Firmware).HasMaxLength(BiometricDevice.MaxReportedTextLength);
+        b.Property(x => x.ReportedModel).HasMaxLength(BiometricDevice.MaxReportedTextLength);
         b.HasIndex(x => x.SerialNumber).IsUnique().HasFilter(HrSchema.NotDeleted);
     }
 }

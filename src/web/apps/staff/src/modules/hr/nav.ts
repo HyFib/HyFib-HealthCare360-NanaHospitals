@@ -3,6 +3,7 @@ import { BALANCE_VIEWERS, HR_PERMISSIONS as P, PAYROLL_VIEWERS } from './labels'
 import type { SubNavItem } from './shared/SubNav';
 
 export const ATTENDANCE_NAV: SubNavItem[] = [
+  { label: 'Today', to: '/hr/attendance/today', permission: P.attendanceManage },
   { label: 'Daily sheet', to: '/hr/attendance', permission: P.attendanceManage },
   { label: 'Month summary', to: '/hr/attendance/summary', permission: P.attendanceManage },
   { label: 'Corrections', to: '/hr/attendance/regularisations', permission: P.attendanceManage },

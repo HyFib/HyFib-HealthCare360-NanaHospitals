@@ -29,6 +29,7 @@ import {
   HandRightRegular,
   KeyResetRegular,
   MoreHorizontalRegular,
+  PeopleRegular,
 } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { formatRelative, isApiError } from '@hc360/core';
@@ -48,7 +49,7 @@ import {
   useNotify,
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
@@ -61,6 +62,7 @@ import {
   DEFAULT_PULL_PORT,
   everyText,
   MAX_PULL_MINUTES,
+  memoryWarnings,
   readSummary,
   terminalStatus,
 } from '@/modules/hr/terminals';
@@ -69,7 +71,7 @@ import { EditorDrawer } from '@/modules/hr/shared/EditorDrawer';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { Detail, DetailGrid } from '@/modules/hr/shared/DetailGrid';
 
-export const Route = createFileRoute('/_app/hr/devices')({
+export const Route = createFileRoute('/_app/hr/devices/')({
   component: () => (
     <RequirePermission permission={P.attendanceManage} what="attendance terminals">
       <DevicesPage />
@@ -97,6 +99,7 @@ function DevicesPage() {
   // Closing a dialog opened from a row's menu returns focus to that row's menu button.
   const restoreFocusTarget = useRestoreFocusTarget();
   const notify = useNotify();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const devices = useQuery(hrQueries.devices());
   const reading = useQuery(hrQueries.terminalReading());
@@ -186,13 +189,19 @@ function DevicesPage() {
               header: 'Serial number',
               render: (d) => <Text className={styles.mono}>{d.serialNumber}</Text>,
             },
-            { key: 'model', header: 'Model', priority: 'low', render: (d) => d.model ?? '—' },
+            {
+              key: 'model',
+              header: 'Model',
+              priority: 'low',
+              render: (d) => d.model ?? d.reportedModel ?? '—',
+            },
             {
               key: 'online',
               header: 'Connection',
               render: (d) => {
                 const status = terminalStatus(d);
                 const drift = d.connection === 'Pull' ? clockDrift(d.clockOffsetSeconds) : null;
+                const memory = memoryWarnings(d);
                 return (
                   <span>
                     <StatusBadge status={status.label} tone={status.tone} label={status.label} />
@@ -209,6 +218,11 @@ function DevicesPage() {
                         {drift}
                       </Caption1>
                     )}
+                    {memory.map((warning) => (
+                      <Caption1 key={warning} block className={styles.problem}>
+                        {warning}
+                      </Caption1>
+                    ))}
                   </span>
                 );
               },
@@ -259,6 +273,12 @@ function DevicesPage() {
                       </MenuItem>
                       <MenuItem icon={<ClockRegular />} disabled={!d.isActive} onClick={() => setSettingClock(d)}>
                         Set the terminal’s clock
+                      </MenuItem>
+                      <MenuItem
+                        icon={<PeopleRegular />}
+                        onClick={() => void navigate({ to: '/hr/devices/$deviceId', params: { deviceId: d.id } })}
+                      >
+                        People and memory
                       </MenuItem>
                       {training && (
                         <MenuItem icon={<HandRightRegular />} disabled={!d.isActive} onClick={() => setPunching(d)}>

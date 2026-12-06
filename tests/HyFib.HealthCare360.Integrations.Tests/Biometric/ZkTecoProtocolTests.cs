@@ -157,4 +157,96 @@ public sealed class ZkTecoProtocolTests
         Encoding.ASCII.GetString(record, 2, 2).ShouldBe("42");
         record[4].ShouldBe((byte)0);
     }
+
+    [Fact]
+    public void Asks_for_the_people_enrolled_and_not_their_fingerprints()
+    {
+        var request = ZkTecoProtocol.PrepareBufferRequest(ZkTecoProtocol.CmdUserRead, ZkTecoProtocol.FctUser);
+
+        Convert.ToHexStringLower(request).ShouldBe("0109000500000000000000");
+    }
+
+    [Fact]
+    public void Reads_what_the_terminal_holds_and_has_room_for()
+    {
+        var sizes = new byte[92];
+        void Put(int field, int value) => BinaryPrimitives.WriteInt32LittleEndian(sizes.AsSpan(field * 4), value);
+        Put(4, 212);
+        Put(6, 390);
+        Put(8, 5120);
+        Put(14, 5000);
+        Put(15, 3000);
+        Put(16, 100_000);
+        Put(20, 180);
+        Put(22, 1200);
+
+        ZkTecoProtocol.Sizes(sizes).ShouldBe(new TerminalSizes(212, 390, 5120, 3000, 5000, 100_000, 180, 1200));
+        ZkTecoProtocol.RecordCount(sizes).ShouldBe(5120);
+
+        // Sent without the counts for faces, or by a terminal with no room for faces: none to report.
+        ZkTecoProtocol.Sizes(sizes.AsSpan(0, 80)).ShouldBe(new TerminalSizes(212, 390, 5120, 3000, 5000, 100_000, null, null));
+        Put(22, 0);
+        ZkTecoProtocol.Sizes(sizes)!.Faces.ShouldBeNull();
+        ZkTecoProtocol.Sizes(sizes.AsSpan(0, 40)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(720, 10, 72)]
+    [InlineData(280, 10, 28)]
+    [InlineData(792, 10, 72)] // someone was enrolled between counting and reading
+    [InlineData(504, 7, 72)] // fits both layouts: the count decides
+    [InlineData(504, 18, 28)]
+    [InlineData(500, 10, 0)]
+    public void The_entry_length_for_people_follows_the_count(int total, int count, int expected) =>
+        ZkTecoProtocol.UserEntryLength(total, count).ShouldBe(expected);
+
+    [Fact]
+    public void Reads_the_number_name_and_role_of_each_person_and_nothing_else()
+    {
+        var buffer = WithLength(Concat(
+            FakeZkTecoTerminal.UserEntry(1, "1001", "Anitha Rajan", privilege: 14, password: "12345678", card: 4_000_111),
+            FakeZkTecoTerminal.UserEntry(2, "E-17", "Bala"),
+            FakeZkTecoTerminal.UserEntry(3, "1003", "முருகன்", privilege: 3),
+            FakeZkTecoTerminal.UserEntry(4, "1004", "")));
+
+        var users = ZkTecoProtocol.Users(buffer, 4, out var unreadable);
+
+        // A number other than letters and digits is unreadable; privilege 3 is an enroller (2) switched off (1).
+        users.ShouldBe(
+        [
+            new TerminalUser("1001", "Anitha Rajan", true, false),
+            new TerminalUser("1003", "முருகன்", true, true),
+            new TerminalUser("1004", null, false, false),
+        ]);
+        unreadable.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Reads_the_shorter_entries_of_older_firmware()
+    {
+        var buffer = WithLength(Concat(
+            FakeZkTecoTerminal.ShortUserEntry(1, 1001, "Anitha", password: "1234", card: 99),
+            FakeZkTecoTerminal.ShortUserEntry(2, 0, "Nobody")));
+
+        ZkTecoProtocol.Users(buffer, 2, out var unreadable).ShouldBe([new TerminalUser("1001", "Anitha", false, false)]);
+        unreadable.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Refuses_a_list_of_people_in_a_form_it_does_not_know()
+    {
+        Should.Throw<ZkTecoException>(() => ZkTecoProtocol.Users(WithLength(new byte[50]), 1, out _))
+            .Message.ShouldBe("The terminal's list of people is in a form HC360 does not know.");
+        ZkTecoProtocol.Users(WithLength([]), 0, out _).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Shows_text_from_the_terminal_only_when_it_looks_like_text()
+    {
+        ZkTecoProtocol.Printable("Ver 6.60 Apr 28 2017  junk").ShouldBe("Ver 6.60 Apr 28 2017");
+        ZkTecoProtocol.Printable("  ").ShouldBeNull();
+        ZkTecoProtocol.Printable("Ver").ShouldBeNull();
+        ZkTecoProtocol.Printable(new string('x', 101)).ShouldBeNull();
+        ZkTecoProtocol.Printable(null).ShouldBeNull();
+    }
 }

@@ -13,7 +13,7 @@ public sealed class ZkTecoTerminalTests : IAsyncLifetime
 
     /// <summary>The commands that only read, plus connecting and leaving.</summary>
     private static readonly ushort[] ReadOnlyCommands =
-        [CmdConnect, CmdAuth, CmdOptionsRead, CmdGetTime, CmdGetFreeSizes, CmdPrepareBuffer, CmdReadBuffer, CmdFreeData, CmdExit];
+        [CmdConnect, CmdAuth, CmdOptionsRead, CmdGetVersion, CmdGetTime, CmdGetFreeSizes, CmdPrepareBuffer, CmdReadBuffer, CmdFreeData, CmdExit];
 
     private readonly FakeZkTecoTerminal _device = new();
     private readonly Tracing _tracing = new();
@@ -137,6 +137,100 @@ public sealed class ZkTecoTerminalTests : IAsyncLifetime
         var read = await Provider.ReadAsync(Terminal, Settings, new BiometricSecrets(), Ct);
 
         read.Error!.ShouldStartWith("This terminal's firmware keeps attendance in a form too old to read.");
+    }
+
+    [Fact]
+    public async Task Reads_what_the_terminal_says_about_itself_with_its_punches()
+    {
+        _device.Records = FakeZkTecoTerminal.LongRecord(1, "1001", new DateTime(2026, 10, 8, 9, 2, 15));
+        _device.UserCount = 212;
+        (_device.UserCapacity, _device.RecordCapacity) = (3000, 100_000);
+        (_device.Fingerprints, _device.FingerprintCapacity) = (390, 3000);
+        (_device.Faces, _device.FaceCapacity) = (180, 1200);
+
+        var read = await Provider.ReadAsync(Terminal, Settings, new BiometricSecrets(), Ct);
+
+        read.Success.ShouldBeTrue(read.Error);
+        read.Info.ShouldBe(new TerminalInfo("Ver 6.60 Apr 28 2017", "SpeedFace-V5L", 212, 3000, 390, 3000, 180, 1200, 1, 100_000));
+        _device.Commands.ShouldAllBe(c => ReadOnlyCommands.Contains(c));
+    }
+
+    [Fact]
+    public async Task Keeps_the_punches_of_a_terminal_that_cannot_say_its_firmware_model_or_room()
+    {
+        _device.Records = FakeZkTecoTerminal.LongRecord(1, "1001", new DateTime(2026, 10, 8, 9, 2, 15));
+        (_device.Firmware, _device.DeviceName) = (null, null);
+
+        var read = await Provider.ReadAsync(Terminal, Settings, new BiometricSecrets(), Ct);
+
+        read.Success.ShouldBeTrue(read.Error);
+        read.Records.ShouldHaveSingleItem();
+        // No capacities reported (a terminal without faces has no room for them): unknown, not none.
+        read.Info.ShouldBe(new TerminalInfo(null, null, 0, null, 0, null, null, null, 1, null));
+    }
+
+    [Fact]
+    public async Task Reads_the_people_enrolled_in_pieces_and_never_their_passwords_card_numbers_or_fingerprints()
+    {
+        // 1,000 people in 72-byte entries do not fit one piece, so they come in two.
+        _device.Users =
+        [
+            .. FakeZkTecoTerminal.UserEntry(1, "1001", "Anitha Rajan", privilege: 14, password: "p@ss81", card: 7_654_321),
+            .. FakeZkTecoTerminal.UserEntry(2, "1002", "Bala K", privilege: 1),
+            .. FakeZkTecoTerminal.UserEntry(3, "1003", null),
+            .. FakeZkTecoTerminal.UserEntry(4, "", "No number"),
+            .. Enumerable.Range(5, 996).SelectMany(i => FakeZkTecoTerminal.UserEntry((ushort)i, $"{1000 + i}", $"Staff {i}")),
+        ];
+
+        var read = await Provider.UsersAsync(Terminal, Settings, new BiometricSecrets(), Ct);
+
+        read.Success.ShouldBeTrue(read.Error);
+        read.Users.Count.ShouldBe(999);
+        read.Users[0].ShouldBe(new TerminalUser("1001", "Anitha Rajan", true, false));
+        read.Users[1].ShouldBe(new TerminalUser("1002", "Bala K", false, true));
+        read.Users[2].ShouldBe(new TerminalUser("1003", null, false, false));
+        read.Users[^1].ShouldBe(new TerminalUser("2000", "Staff 1000", false, false));
+        _device.Commands.Count(c => c == CmdReadBuffer).ShouldBe(2);
+        _device.Commands.ShouldAllBe(c => ReadOnlyCommands.Contains(c));
+
+        var log = _tracing.Entries.ShouldHaveSingleItem();
+        (log.Operation, log.Success, log.Response).ShouldBe(("terminal.users", true, "users=999 unreadable=1"));
+        _tracing.AllText.ShouldNotContain("Anitha");
+        _tracing.AllText.ShouldNotContain("p@ss81");
+        _tracing.AllText.ShouldNotContain("7654321");
+    }
+
+    [Fact]
+    public async Task Reads_the_people_of_older_firmware_and_does_not_ask_when_there_are_none()
+    {
+        _device.SendBufferAtOnce = true;
+        _device.Users = [.. FakeZkTecoTerminal.ShortUserEntry(1, 1001, "Anitha", privilege: 14, password: "4321", card: 99), .. FakeZkTecoTerminal.ShortUserEntry(2, 1002, "Bala")];
+        _device.UserCount = 2;
+
+        var older = await Provider.UsersAsync(Terminal, Settings, new BiometricSecrets(), Ct);
+
+        older.Users.ShouldBe([new TerminalUser("1001", "Anitha", true, false), new TerminalUser("1002", "Bala", false, false)]);
+
+        (_device.Users, _device.UserCount) = ([], null);
+        var none = await Provider.UsersAsync(Terminal, Settings, new BiometricSecrets(), Ct);
+
+        none.Success.ShouldBeTrue(none.Error);
+        none.Users.ShouldBeEmpty();
+        _device.Commands.Count(c => c == CmdPrepareBuffer).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Does_not_read_the_people_of_a_terminal_that_reports_another_serial_number()
+    {
+        _device.SerialNumber = "OTHER0001";
+        _device.Users = FakeZkTecoTerminal.UserEntry(1, "1001", "Anitha Rajan");
+
+        var read = await Provider.UsersAsync(Terminal, Settings, new BiometricSecrets(), Ct);
+
+        read.Success.ShouldBeFalse();
+        read.Error!.ShouldStartWith($"The terminal at 127.0.0.1:{_device.Port} has serial number OTHER0001");
+        read.Users.ShouldBeEmpty();
+        _device.Commands.ShouldNotContain(CmdPrepareBuffer);
     }
 
     [Fact]

@@ -31,6 +31,9 @@ public enum AttendanceFlags
 
     /// <summary>Times come (partly) from an approved regularisation.</summary>
     Regularised = 64,
+
+    /// <summary>No roster entry: the shift was read from the punches among the shifts the employee works (<see cref="ShiftDetector"/>).</summary>
+    AutoShift = 128,
 }
 
 /// <summary>

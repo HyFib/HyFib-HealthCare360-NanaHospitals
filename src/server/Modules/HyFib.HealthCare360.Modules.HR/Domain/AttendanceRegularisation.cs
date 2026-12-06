@@ -41,6 +41,13 @@ public sealed class AttendanceRegularisation : AuditableEntity, IFacilityScoped
     public string? DecisionNote { get; set; }
 
     /// <summary>
+    /// The corrected in-time, in local time, when an approved missed-punch correction gives one: an arrival the day's shift can
+    /// be read from (<see cref="ShiftDetector"/>), unlike an out-time alone, whose day depends on the shift.
+    /// </summary>
+    public DateTime? RequestedArrival =>
+        Status == ApprovalStatus.Approved && Kind == RegularisationKind.MissedPunch && RequestedIn is { } inTime ? Date.ToDateTime(inTime) : null;
+
+    /// <summary>
     /// The corrected punch times, in local time, as used by the attendance calculator. <paramref name="shift"/> is the shift
     /// planned on <see cref="Date"/> (null when none): with no in-time, an out-time at or before its start is the next morning's,
     /// as a night shift's 07:00 out-punch is; on the day itself it would fall before the shift's punch window and be lost,

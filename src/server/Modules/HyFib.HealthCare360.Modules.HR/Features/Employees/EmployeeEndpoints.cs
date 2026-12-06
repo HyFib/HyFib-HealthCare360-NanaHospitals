@@ -138,7 +138,7 @@ internal static class EmployeeEndpoints
             e.JoiningDate, e.ConfirmationDate, e.LeavingDate, e.SeparationReason, e.SeparationNote, e.ReportingManagerId, manager, e.UserId,
             e.PractitionerId, e.BiometricPin, e.DefaultShiftId, e.WeeklyOff, e.IsAttendanceExempt, e.PaymentMode, e.BankName, e.BankAccountMasked,
             e.BankIfscMasked, e.PanMasked, e.Uan, e.PfNumber, e.EsiNumber, e.PhotoFileId, e.Notes, e.Version, await paymentDetails.PendingAsync(e.Id, ct),
-            e.HasDisability, e.DisabilityCertificateNumber, e.DisabilityIssuedBy, e.DisabilityValidUntil, e.DisabilityCertificateFileId));
+            e.HasDisability, e.DisabilityCertificateNumber, e.DisabilityIssuedBy, e.DisabilityValidUntil, e.DisabilityCertificateFileId, e.AutoShiftIds));
     }
 
     private static async Task<IResult> Create(SaveEmployeeRequest request, EmployeeService employees, CancellationToken ct) =>

@@ -34,6 +34,24 @@ public sealed class BiometricPullTests
     }
 
     [Fact]
+    public void A_terminal_is_nearly_full_at_nine_tenths_of_its_room_for_punches_or_people()
+    {
+        BiometricDevice.PercentUsed(45_000, 100_000).ShouldBe(45);
+        BiometricDevice.PercentUsed(89_999, 100_000).ShouldBe(89);
+        BiometricDevice.PercentUsed(120, 100).ShouldBe(100);
+        BiometricDevice.PercentUsed(10, null).ShouldBeNull();
+        BiometricDevice.PercentUsed(null, 100).ShouldBeNull();
+        BiometricDevice.PercentUsed(10, 0).ShouldBeNull();
+
+        BiometricDevice.IsMemoryNearlyFull(89_999, 100_000, 10, 3000).ShouldBeFalse();
+        BiometricDevice.IsMemoryNearlyFull(90_000, 100_000, 10, 3000).ShouldBeTrue();
+        BiometricDevice.IsMemoryNearlyFull(10, 100_000, 2_700, 3000).ShouldBeTrue();
+
+        // A terminal that does not say how much room it has is never taken to be full.
+        BiometricDevice.IsMemoryNearlyFull(90_000, null, 2_700, null).ShouldBeFalse();
+    }
+
+    [Fact]
     public void A_terminal_HC360_reads_needs_its_address_and_a_sensible_port_and_interval()
     {
         var validator = new SaveBiometricDeviceRequestValidator();

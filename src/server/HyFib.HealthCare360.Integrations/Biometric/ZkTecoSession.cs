@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using static HyFib.HealthCare360.Integrations.Biometric.ZkTecoProtocol;
 
 namespace HyFib.HealthCare360.Integrations.Biometric;
@@ -78,10 +79,20 @@ internal sealed class ZkTecoSession : IAsyncDisposable
     }
 
     /// <summary>The serial number the terminal reports, or null when it does not say.</summary>
-    public async Task<string?> SerialNumberAsync(CancellationToken cancellationToken)
+    public Task<string?> SerialNumberAsync(CancellationToken cancellationToken) => OptionAsync("~SerialNumber", cancellationToken);
+
+    /// <summary>The value of one of the terminal's options (<c>~DeviceName</c>, say), or null when it does not say.</summary>
+    public async Task<string?> OptionAsync(string name, CancellationToken cancellationToken)
     {
-        var reply = await SendAsync(CmdOptionsRead, "~SerialNumber\0"u8.ToArray(), cancellationToken);
+        var reply = await SendAsync(CmdOptionsRead, Encoding.ASCII.GetBytes(name + "\0"), cancellationToken);
         return IsOk(reply.Command) ? OptionValue(reply.Data) : null;
+    }
+
+    /// <summary>The firmware version the terminal reports (<c>Ver 6.60 Apr 28 2017</c>, say), or null.</summary>
+    public async Task<string?> FirmwareAsync(CancellationToken cancellationToken)
+    {
+        var reply = await SendAsync(CmdGetVersion, [], cancellationToken);
+        return IsOk(reply.Command) ? Printable(Encoding.ASCII.GetString(reply.Data)) : null;
     }
 
     public async Task<DateTime?> ClockAsync(CancellationToken cancellationToken)
@@ -101,19 +112,27 @@ internal sealed class ZkTecoSession : IAsyncDisposable
         }
     }
 
-    /// <summary>How many attendance records the terminal holds.</summary>
-    public async Task<int> RecordCountAsync(CancellationToken cancellationToken)
+    /// <summary>What the terminal holds and has room for: people, fingerprints, faces and attendance records.</summary>
+    public async Task<TerminalSizes> SizesAsync(CancellationToken cancellationToken)
     {
         var reply = await SendAsync(CmdGetFreeSizes, [], cancellationToken);
-        return IsOk(reply.Command) && RecordCount(reply.Data) is { } count
-            ? count
+        return IsOk(reply.Command) && Sizes(reply.Data) is { } sizes
+            ? sizes
             : throw new ZkTecoException("The terminal did not say how many punches it holds.");
     }
 
     /// <summary>Every attendance record, read in pieces through the terminal's buffer, which is freed afterwards.</summary>
-    public async Task<byte[]> AttendanceBufferAsync(CancellationToken cancellationToken)
+    public Task<byte[]> AttendanceBufferAsync(CancellationToken cancellationToken) =>
+        BufferAsync(CmdAttLogRead, 0, "punches", cancellationToken);
+
+    /// <summary>Every person enrolled (never their fingerprints or faces), read like the attendance records.</summary>
+    public Task<byte[]> UsersBufferAsync(CancellationToken cancellationToken) =>
+        BufferAsync(CmdUserRead, FctUser, "list of people", cancellationToken);
+
+    /// <summary>What <paramref name="command"/> reads, through the terminal's buffer; <paramref name="what"/> names it for HR staff.</summary>
+    private async Task<byte[]> BufferAsync(ushort command, int function, string what, CancellationToken cancellationToken)
     {
-        var reply = await SendAsync(CmdPrepareBuffer, PrepareBufferRequest(CmdAttLogRead), cancellationToken);
+        var reply = await SendAsync(CmdPrepareBuffer, PrepareBufferRequest(command, function), cancellationToken);
         if (reply.Command == CmdData)
         {
             return reply.Data;
@@ -121,19 +140,21 @@ internal sealed class ZkTecoSession : IAsyncDisposable
 
         if (reply.Command != AckOk || reply.Data.Length < 5)
         {
-            throw new ZkTecoException("The terminal would not prepare its punches for reading.");
+            throw new ZkTecoException($"The terminal would not prepare its {what} for reading.");
         }
 
         var size = BinaryPrimitives.ReadUInt32LittleEndian(reply.Data.AsSpan(1));
         if (size > MaxBufferBytes)
         {
-            throw new ZkTecoException("The terminal holds more punches than HC360 reads at once. Clear its old attendance records on the terminal, after they have reached HC360.");
+            throw new ZkTecoException(command == CmdAttLogRead
+                ? "The terminal holds more punches than HC360 reads at once. Clear its old attendance records on the terminal, after they have reached HC360."
+                : $"The terminal's {what} is larger than HC360 reads at once.");
         }
 
         var buffer = new byte[size];
         for (var start = 0; start < size;)
         {
-            var chunk = await ChunkAsync(start, (int)Math.Min(MaxChunk, size - start), cancellationToken);
+            var chunk = await ChunkAsync(start, (int)Math.Min(MaxChunk, size - start), what, cancellationToken);
             chunk.CopyTo(buffer.AsSpan(start));
             start += chunk.Length;
         }
@@ -163,7 +184,7 @@ internal sealed class ZkTecoSession : IAsyncDisposable
     }
 
     /// <summary>One piece of the prepared buffer: in the reply itself, or announced and sent as data packets.</summary>
-    private async Task<byte[]> ChunkAsync(int start, int size, CancellationToken cancellationToken)
+    private async Task<byte[]> ChunkAsync(int start, int size, string what, CancellationToken cancellationToken)
     {
         var reply = await SendAsync(CmdReadBuffer, ReadBufferRequest(start, size), cancellationToken);
         if (reply.Command == CmdData)
@@ -173,7 +194,7 @@ internal sealed class ZkTecoSession : IAsyncDisposable
 
         if (reply.Command != CmdPrepareData || reply.Data.Length < 4)
         {
-            throw new ZkTecoException("The terminal stopped sending its punches part way.");
+            throw new ZkTecoException($"The terminal stopped sending its {what} part way.");
         }
 
         var expected = BinaryPrimitives.ReadUInt32LittleEndian(reply.Data);
@@ -188,7 +209,7 @@ internal sealed class ZkTecoSession : IAsyncDisposable
             var packet = await ReceiveAsync(cancellationToken);
             if (packet.Command != CmdData)
             {
-                throw new ZkTecoException("The terminal stopped sending its punches part way.");
+                throw new ZkTecoException($"The terminal stopped sending its {what} part way.");
             }
 
             data.Write(packet.Data);
@@ -196,7 +217,7 @@ internal sealed class ZkTecoSession : IAsyncDisposable
 
         if ((await ReceiveAsync(cancellationToken)).Command != AckOk)
         {
-            throw new ZkTecoException("The terminal did not confirm the end of its punches.");
+            throw new ZkTecoException($"The terminal did not confirm the end of its {what}.");
         }
 
         return Checked(data.ToArray(), size);
