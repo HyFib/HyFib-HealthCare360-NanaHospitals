@@ -431,6 +431,16 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/smart/clients/{id:guid}/suspend"] =
             "Suspends a SMART app and revokes every token it holds, by the app's id (SmartAuthorization.RevokeAllAsync). Among them are tokens launched for a patient. Nothing of a patient is read or shown.",
 
+        // Telehealth
+        ["POST /api/v1/telehealth/sessions"] =
+            "Schedules a video consultation for a patient the front desk finds by the patient search (a restricted patient shows there by initials and UHID) and answers with the join link only (TelehealthSessionService.CreateAsync, TelehealthLinkIssued); telehealth.sessions.manage belongs to Doctor, FrontOffice and Nurse, and the front desk may not open a restricted record." + Undecided,
+        ["POST /api/v1/telehealth/sessions/{id:guid}/cancel"] =
+            "Calls off a booked consultation (TelehealthSessionService.CancelAsync) from the consultation list, which shows a restricted patient as Restricted patient (TelehealthEndpoints.List, WithheldChartsAsync); answers 204 without the details to one who may not open the chart (DetailResultAsync), as the front desk, which may not open a restricted record, does it. VirtualCareWorkListPrivacyTests has the front desk call off a restricted patient's consultation." + Undecided,
+        ["POST /api/v1/telehealth/sessions/{id:guid}/end"] =
+            "Ends a call in progress with the quality notes (TelehealthSessionService.EndAsync), answering 204 without the details to one who may not open the chart (DetailResultAsync): a doctor whose break-the-glass ran out mid-call ends it, as it stays possible while video consultations are off. VirtualCareWorkListPrivacyTests has it answered 204 after the grant ran out." + Undecided,
+        ["POST /api/v1/telehealth/sessions/{id:guid}/resend-link"] =
+            "Sends the patient a new join link and answers with the link only (TelehealthSessionService.ResendLinkAsync, TelehealthLinkIssued) from the consultation list, which shows a restricted patient as Restricted patient (TelehealthEndpoints.List, WithheldChartsAsync); the front desk, which may not open a restricted record, does it." + Undecided,
+
         // Visits
         ["POST /api/v1/visits/"] =
             "Checks a patient in, with a queue token, and answers with the visit (VisitService.CreateAsync, VisitDetail): its number, department, doctor and token, whether it is a free follow-up of the patient's last visit to that doctor, and what the desk entered; never the patient's name or chart. The front office, which checks in every patient and cannot break the glass, checks a restricted patient in right after registering them, from the registration screen; the patient's own page refuses it (PatientEndpoints.Get)." + Undecided,
@@ -449,11 +459,5 @@ public sealed partial class PatientAccessGuardTests
     /// </summary>
     private static readonly string[] Unchecked =
     [
-        "POST /api/v1/telehealth/sessions",
-        "POST /api/v1/telehealth/sessions/{id:guid}/cancel",
-        "POST /api/v1/telehealth/sessions/{id:guid}/end",
-        "POST /api/v1/telehealth/sessions/{id:guid}/messages",
-        "POST /api/v1/telehealth/sessions/{id:guid}/recording-consent",
-        "POST /api/v1/telehealth/sessions/{id:guid}/resend-link",
     ];
 }
