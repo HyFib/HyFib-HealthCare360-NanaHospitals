@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 299,
-    "guardedEndpoints": 1861,
+    "guardedEndpoints": 1862,
     "approvalKinds": 95
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1861,
+      "endpoints": 1862,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -1292,7 +1292,7 @@
       "defaultPermissions": [
         "portal.access"
       ],
-      "endpoints": 64,
+      "endpoints": 65,
       "mfa": "optional",
       "canBeTurnedOff": false
     }
@@ -4220,7 +4220,7 @@
         "Patient"
       ],
       "administrative": false,
-      "endpoints": 64
+      "endpoints": 65
     },
     {
       "name": "privacy.breaches.approve",
