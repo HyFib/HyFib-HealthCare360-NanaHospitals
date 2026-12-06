@@ -214,8 +214,15 @@ internal static class DialysisSetupEndpoints
             .ToList());
     }
 
-    private static async Task<IResult> ListDialyzers(Guid patientId, bool? includeDiscarded, HospitalDbContext db, CancellationToken ct)
+    private static async Task<IResult> ListDialyzers(Guid patientId, bool? includeDiscarded, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
     {
+        // The patient's dialyzers show that they are dialysed and how often: only for those who may open the chart (EHR-07), as GetProfile.
+        var access = await guard.EnsureCanOpenChartAsync(patientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
         var dialyzers = await db.Set<Dialyzer>().AsNoTracking()
             .Where(d => d.PatientId == patientId && (includeDiscarded == true || !d.IsDiscarded))
             .OrderByDescending(d => d.LastUsedAt ?? d.CreatedAt)

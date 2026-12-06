@@ -139,6 +139,16 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/cssd/receipts"] =
             "Receives soiled trays from a department and marks the returned pack issues returned (CssdService.ReceiveSoiledAsync). It counts instruments against the set's count sheet and never reads or shows the patient an issue was used on.",
 
+        // Dialysis
+        ["POST /api/v1/dialysis/dialyzers/{id:guid}/discard"] =
+            "Discards a dialyzer by its id with a reason (DialysisService.DiscardDialyzerAsync) and answers 204. No patient is read or shown.",
+        ["POST /api/v1/dialysis/sessions"] =
+            "Books a dialysis session for a patient (DialysisService.ScheduleAsync), a restricted one too, and answers with the session's id. The nurse, doctor or technician books it from the board's list of patients due (DialysisSessionEndpoints.Board), which keeps a restricted patient's UHID, or from the patient search (PatientPicker); the technician cannot break the glass, and the booking dialog goes on when the profile read is refused." + Undecided,
+        ["POST /api/v1/dialysis/sessions/{id:guid}/charges/retry"] =
+            "Posts again the charges of a completed session (DialysisService.RetryChargesAsync) and answers with the outcome only: whether it was posted, and the billing error if not (ChargeOutcome). Nothing of the patient is shown.",
+        ["PUT /api/v1/dialysis/sessions/{id:guid}/machine"] =
+            "Assigns a machine to a session (DialysisService.AssignMachineAsync) and answers 204. It reads the patient's infection status only to choose a machine of the right category (DialysisService.AssignCoreAsync), and shows nothing. The board offers it on a restricted patient's masked row (DialysisSessionEndpoints.Board).",
+
         // Dietary
         ["POST /api/v1/dietary/meal-plans/deliveries"] =
             "Marks the planned meals of one ward and round delivered (MealPlanService.DeliverWardRoundAsync) and answers with the number marked: no patient is named, chosen or shown.",
@@ -411,20 +421,6 @@ public sealed partial class PatientAccessGuardTests
     /// </summary>
     private static readonly string[] Unchecked =
     [
-        "GET /api/v1/dialysis/patients/{patientId:guid}/dialyzers",
-        "POST /api/v1/dialysis/dialyzers/{id:guid}/discard",
-        "POST /api/v1/dialysis/patients/{patientId:guid}/dialyzers",
-        "POST /api/v1/dialysis/patients/{patientId:guid}/infection-status",
-        "POST /api/v1/dialysis/sessions",
-        "POST /api/v1/dialysis/sessions/{id:guid}/cancel",
-        "POST /api/v1/dialysis/sessions/{id:guid}/charges/retry",
-        "POST /api/v1/dialysis/sessions/{id:guid}/complete",
-        "POST /api/v1/dialysis/sessions/{id:guid}/pre-assessment",
-        "POST /api/v1/dialysis/sessions/{id:guid}/readings",
-        "POST /api/v1/dialysis/sessions/{id:guid}/start",
-        "PUT /api/v1/dialysis/patients/{patientId:guid}",
-        "PUT /api/v1/dialysis/sessions/{id:guid}/machine",
-
         "GET /api/v1/insurance/policies/{id:guid}",
         "GET /api/v1/insurance/policies/{id:guid}/policy-number",
         "POST /api/v1/insurance/non-payable-items/",
