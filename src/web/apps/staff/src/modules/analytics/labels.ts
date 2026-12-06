@@ -33,6 +33,16 @@ export const ANY_ANALYTICS: readonly string[] = [
   ANALYTICS_PERMISSIONS.pharmacyPatientsRead,
 ];
 
+/**
+ * Those the server gives the hospital's headline figures (KPIs) to: a reader of MIS, clinical or finance reports
+ * (KpiService). A reader of the pharmacy's reports alone is refused them.
+ */
+export const KPI_READERS: readonly string[] = [
+  ANALYTICS_PERMISSIONS.misRead,
+  ANALYTICS_PERMISSIONS.clinicalRead,
+  ANALYTICS_PERMISSIONS.financeRead,
+];
+
 export const CATEGORY_ORDER: readonly ReportCategory[] = [
   'OutPatient',
   'InPatient',
