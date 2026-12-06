@@ -8,6 +8,8 @@ using HyFib.HealthCare360.Modules.HR.Features.Overtime;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Modules.HR.Features.Rostering;
 using HyFib.HealthCare360.Modules.HR.Services;
+using HyFib.HealthCare360.Platform.Notifications;
+using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
@@ -657,7 +659,216 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
         Math.Abs(lost - (2m * monthlyPay / 208m)).ShouldBeLessThan(1m);
     }
 
+    // ---- 11 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Overtime_is_asked_for_by_HR_of_the_employees_own_facility_never_twice_for_the_same_hours_and_never_for_staff_exempt_from_attendance()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        var (employeeUser, employeeUserId) = await NewStaffWithIdAsync(SystemRoles.Nurse);
+        await using var tidy = new Tidy(this);
+        var general = await ShiftAsync("GEN");
+        var (employee, _) = await StaffAsync(admin, "Overlap", general, userId: employeeUserId);
+        tidy.Employees.Add(employee.Id);
+
+        // The same hours are not asked for twice, whoever asks: HR asked for 18:00 to 20:00, so the employee's 19:00 to 21:00 is
+        // refused; from 20:00, where HR's ends, it is another stretch of overtime.
+        await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        (await TheatreCases.RefusalAsync(employeeUser, HttpMethod.Post, "/api/v1/hr/me/overtime", Own(Friday, new TimeOnly(19, 0), new TimeOnly(21, 0))))
+            .ShouldBe((HttpStatusCode.Conflict, OvertimeService.OverlapCode));
+        await employeeUser.PostAsync<Guid>("/api/v1/hr/me/overtime", Own(Friday, EightPm, new TimeOnly(21, 0)));
+
+        // Staff exempt from attendance do not punch, so no reader would prove the overtime: it is not asked for.
+        var exempt = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Exempt", exempt: true) with { DefaultShiftId = general });
+        tidy.Employees.Add(exempt.Id);
+        (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, "/api/v1/hr/overtime", OnBehalf(exempt.Id, Friday, SixPm, EightPm)))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, OvertimeService.AttendanceExemptCode));
+
+        // An employee of another facility of the group is that facility's HR's to ask for, not the main hospital's.
+        var annexe = await AnnexeAsync(admin);
+        var (elsewhere, _) = await StaffAsync(admin, "Annexe", general);
+        tidy.Employees.Add(elsewhere.Id);
+        await using (var scope = Server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Employee>().IgnoreQueryFilters()
+                .Where(e => e.Id == elsewhere.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.FacilityId, annexe), Ct);
+        }
+
+        (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, "/api/v1/hr/overtime", OnBehalf(elsewhere.Id, Friday, SixPm, EightPm)))
+            .ShouldBe((HttpStatusCode.Forbidden, "hr.not_approver"));
+    }
+
+    // ---- 12 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task HRs_approval_sends_the_months_processed_payroll_back_to_draft_and_each_step_tells_the_people_concerned()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        var (employeeUser, employeeUserId) = await NewStaffWithIdAsync(SystemRoles.Nurse);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Told", await ShiftAsync("GEN"), userId: employeeUserId);
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+        await WorkAndOvertimeAsync(admin, employee, pin, Friday, SixPm, EightPm);
+        var name = await FullNameAsync(employee.Id);
+
+        // The month is processed before the overtime is approved: it pays none.
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).OvertimeAmount.ShouldBe(0m);
+
+        // HR asks for it: the Operations approvers are told.
+        var id = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        (await NoticesAsync(ot.Checker, "Overtime to approve", name)).ShouldHaveSingleItem().ShouldContain("waits for Operations' approval");
+
+        // Operations approves: HR's approvers and the employee are told, and the processed payroll is left as it was.
+        await admin.PostAsync($"/api/v1/hr/overtime/{id}/operations/approve", new OvertimeApproveRequest("Needed"));
+        (await NoticesAsync(ot.HrTwo, "Overtime to approve", name)).ShouldContain(b => b.Contains("waits for HR's approval", StringComparison.Ordinal));
+        (await NoticesAsync(employeeUser, "Overtime approved by Operations", null)).ShouldHaveSingleItem();
+        (await StatusAsync(admin, november)).ShouldBe(PayrollRunStatus.Processed);
+
+        // HR approves: the processed payroll goes back to draft to pick it up, and the employee and HR who asked are told.
+        await ot.HrTwo.PostAsync($"/api/v1/hr/overtime/{id}/hr/approve", new OvertimeApproveRequest(null));
+        (await StatusAsync(admin, november)).ShouldBe(PayrollRunStatus.Draft);
+        (await NoticesAsync(employeeUser, "Overtime approved", null)).ShouldHaveSingleItem().ShouldContain("paid with payroll");
+        (await NoticesAsync(manager, "Overtime approved", name)).ShouldHaveSingleItem().ShouldContain("Approved.");
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).OvertimeAmount.ShouldBe(400m);
+
+        // Approved, it can no longer be withdrawn; one rejected is rejected with its reason, and the employee is told the reason.
+        (await TheatreCases.RefusalAsync(employeeUser, HttpMethod.Post, $"/api/v1/hr/me/overtime/{id}/cancel", null))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "overtime.not_pending"));
+        var another = await employeeUser.PostAsync<Guid>("/api/v1/hr/me/overtime", Own(Thursday, SixPm, EightPm));
+        await admin.PostAsync($"/api/v1/hr/overtime/{another}/operations/reject", new OvertimeRejectRequest("No theatre list ran late that day"));
+        (await NoticesAsync(employeeUser, "Overtime rejected", null)).ShouldHaveSingleItem().ShouldContain("Reason: No theatre list ran late that day");
+        (await RequestAsync(admin, employee.Id, another)).Status.ShouldBe(OvertimeStatus.Rejected);
+    }
+
+    // ---- 13 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Overtime_terms_start_on_the_first_of_a_month_and_never_in_a_month_whose_payroll_is_approved()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        await using var tidy = new Tidy(this);
+        var (employee, _) = await StaffAsync(admin, "Terms", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        await ApprovePayrollAsync(november);
+
+        // November is paid: terms from it, or from before it, would not match what was paid.
+        var terms = new AddOvertimePolicyRequest(new DateOnly(2026, 11, 1), 200m, 1.5m, 15, 5, "Revised by the board");
+        (await TheatreCases.RefusalAsync(ot.Checker, HttpMethod.Post, Policies, terms))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, OvertimeService.PolicyClosedMonthCode));
+        (await TheatreCases.RefusalAsync(ot.Checker, HttpMethod.Post, Policies, terms with { EffectiveFrom = new DateOnly(2026, 10, 1) }))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, OvertimeService.PolicyClosedMonthCode));
+        using (var midMonth = await ot.Checker.SendRawAsync(HttpMethod.Post, Policies, terms with { EffectiveFrom = new DateOnly(2027, 1, 15) }))
+        {
+            midMonth.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+
+        // From the first of a month not yet paid they are added, as a version of their own.
+        await ot.Checker.PostAsync(Policies, terms with { EffectiveFrom = new DateOnly(2027, 1, 1) });
+        var versions = (await admin.GetAsync<OvertimePoliciesDto>(Policies)).Versions;
+        versions.ShouldContain(v => v.EffectiveFrom == new DateOnly(2027, 1, 1) && v.RateMultiplier == 1.5m && v.BlockMinutes == 15 && v.StandardMonthlyHours == 200m);
+        versions.ShouldNotContain(v => v.EffectiveFrom == new DateOnly(2026, 11, 1) || v.EffectiveFrom == new DateOnly(2026, 10, 1));
+    }
+
+    // ---- 14 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_database_holds_one_settlement_in_force_for_a_request_and_frees_it_when_that_one_is_removed()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Index", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+        await WorkAndOvertimeAsync(admin, employee, pin, Friday, SixPm, EightPm);
+        var id = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        await ApproveBothAsync(admin, id);
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        await ApprovePayrollAsync(november);
+        var december = await RunAsync(admin, 2026, 12);
+        tidy.Runs.Add(december);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        var decemberSlip = await PayslipAsync(admin, december, employee);
+
+        // Two approvals at the same moment would each write a settlement: PostgreSQL keeps one in force for a request, whichever
+        // payroll writes it (the index the migration made), and the approval that loses is refused (409).
+        await using var scope = Server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var first = await db.Set<OvertimeSettlement>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).SingleAsync(s => s.OvertimeRequestId == id, Ct);
+        OvertimeSettlement ByDecember() => new()
+        {
+            FacilityId = first.FacilityId,
+            OvertimeRequestId = id,
+            PayrollRunId = december,
+            PayslipId = decemberSlip.Id,
+            EmployeeId = employee.Id,
+            Year = 2026,
+            Month = 12,
+            PaidMinutes = 120,
+            Amount = 400m,
+            SettledAt = ot.Clock.GetUtcNow(),
+        };
+        var refusedOne = ByDecember();
+        db.Add(refusedOne);
+        var refused = await Should.ThrowAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
+        refused.InnerException.ShouldNotBeNull().Message.ShouldContain("ux_overtime_settlements_request");
+        db.Entry(refusedOne).State = EntityState.Detached;
+
+        // Removed (as reopening the payroll removes it), the first no longer holds the request, and another may be written.
+        await db.Set<OvertimeSettlement>().IgnoreQueryFilters().Where(s => s.Id == first.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.IsDeleted, true), Ct);
+        var written = ByDecember();
+        db.Add(written);
+        await db.SaveChangesAsync(Ct);
+        await db.Set<OvertimeSettlement>().IgnoreQueryFilters().Where(s => s.Id == written.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.IsDeleted, true), CancellationToken.None);
+    }
+
     // ---- Steps -------------------------------------------------------------------------------------------------------------------
+
+    private const string Policies = "/api/v1/hr/payroll/overtime-policies";
+
+    private static RaiseOvertimeRequest Own(DateOnly day, TimeOnly from, TimeOnly to) =>
+        new(day, from, to, OvertimeCategory.Emergency, OvertimeLocation.OnPremises, null, "Emergency theatre case ran late");
+
+    private static RaiseOvertimeOnBehalfRequest OnBehalf(Guid employeeId, DateOnly day, TimeOnly from, TimeOnly to) =>
+        new(employeeId, day, from, to, OvertimeCategory.Emergency, OvertimeLocation.OnPremises, null, "Emergency theatre case ran late");
+
+    /// <summary>The bodies of the user's notices with the title, about the employee named (or any, when no name is given).</summary>
+    private static async Task<List<string>> NoticesAsync(ApiClient user, string title, string? about) =>
+        [.. (await user.GetAsync<PagedResult<UserNotificationDto>>("/api/v1/notifications?pageSize=200")).Items
+            .Where(n => n.Title == title && (about is null || (n.Body ?? string.Empty).Contains(about, StringComparison.Ordinal)))
+            .Select(n => n.Body ?? string.Empty)];
+
+    private async Task<string> FullNameAsync(Guid employeeId)
+    {
+        await using var scope = Server.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Employee>().IgnoreQueryFilters()
+            .Where(e => e.Id == employeeId).Select(e => e.FullName).SingleAsync(Ct);
+    }
+
+    /// <summary>Another facility of the group, added by the administrator.</summary>
+    private static async Task<Guid> AnnexeAsync(ApiClient admin) =>
+        (await admin.PostAsync<JsonElement>("/api/v1/masters/facilities", new SaveFacilityRequest(
+            Letters(6).ToUpperInvariant(), "Nana Hospitals Annexe " + Letters(4), null, new Address { City = "Chennai", PinCode = "600002" },
+            null, null, null, null, null, null, null, null, null, null, IsActive: false, null))).GetProperty("id").GetGuid();
 
     /// <summary>A new staff account with the role, signed in, and the user it signs in as.</summary>
     private async Task<(ApiClient Client, Guid UserId)> NewStaffWithIdAsync(string role)
