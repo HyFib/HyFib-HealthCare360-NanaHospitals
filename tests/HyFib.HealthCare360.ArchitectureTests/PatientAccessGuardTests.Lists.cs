@@ -16,6 +16,10 @@ public sealed partial class PatientAccessGuardTests
         ["GET /api/v1/radiology/reports/{reportId:guid}"] = ResolvesReport,
         ["GET /api/v1/cardiology/reports/{reportId:guid}"] = ResolvesReport,
 
+        // Ambulance
+        ["POST /api/v1/ambulance/vehicles"] =
+            "Adds or changes a vehicle and answers with the fleet (AmbulanceService.VehiclesAsync): each vehicle's papers, and the id of the trip it is on. The trip's patient is never shown.",
+
         // Canteen
         ["POST /api/v1/canteen/sales"] =
             "Rings up a canteen bill (CanteenService.CreateSaleAsync). A patient it names is only checked to exist and kept as an id. The bill carries the name the counter typed (CustomerName), never the registration's.",
@@ -63,8 +67,6 @@ public sealed partial class PatientAccessGuardTests
         "GET /api/v1/abdm/shares/{id:guid}",
         "POST /api/v1/abdm/shares/{id:guid}/dismiss",
         "POST /api/v1/abdm/shares/{id:guid}/registered",
-
-        "POST /api/v1/ambulance/vehicles",
 
         "POST /api/v1/beds/{id:guid}/reserve",
 
