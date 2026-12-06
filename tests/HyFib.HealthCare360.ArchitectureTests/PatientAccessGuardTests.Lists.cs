@@ -185,6 +185,14 @@ public sealed partial class PatientAccessGuardTests
         ["PUT /api/v1/mortuary/slots"] =
             "Saves the cold-storage slots and answers with each slot and the body in it, by number and the deceased's name, a restricted patient's too (MortuaryService.SaveSlotsAsync, SlotsAsync), as the slot board shows the mortuary; opening, receiving or releasing the body checks (MortuaryEndpoints.OpenAsync). Only the hospital administrator, who may open restricted records, holds mortuary.configure by default." + Undecided,
 
+        // MRD
+        ["POST /api/v1/mrd/record-requests"] =
+            "Records a request for a patient's paper chart (MedicalRecordService.CreateRequestAsync) and answers with it, naming a restricted patient by initials and leaving out its details (MedicalRecordService.ToDtoAsync, WithheldChartsAsync). The medical records officer, who may not open a restricted record, picks the patient in the patient search, which shows them by initials and UHID." + Undecided,
+        ["POST /api/v1/mrd/record-requests/{id:guid}/cancel"] =
+            "Cancels a request for a patient's paper chart (MedicalRecordService.CancelRequestAsync) and answers with it as the request list shows it, a restricted patient by initials and without details (MedicalRecordService.ToDtoAsync, WithheldChartsAsync). The medical records officer, who may not open a restricted record, cancels from the request list, which shows the patient so." + Undecided,
+        ["POST /api/v1/mrd/record-requests/{id:guid}/return"] =
+            "Records the paper chart back in the record room (MedicalRecordService.ReturnAsync) and answers with the request as the request list shows it, a restricted patient by initials and without details (MedicalRecordService.ToDtoAsync, WithheldChartsAsync). The medical records officer, who may not open a restricted record, records the return from the request list, which shows the patient so." + Undecided,
+
         // OT
         ["POST /api/v1/ot/bookings/"] =
             "Books an operation for a patient found by the patient search, which shows a restricted patient by initials and UHID (PatientEndpoints.Search), with the diagnosis and procedure the booker enters, and answers with the booking's id, number and status only (SurgeryService.CreateAsync): the OT coordinator, who books operations and may not break the glass, picks the patient on the booking form; the surgeon may break it" + Undecided,
@@ -408,12 +416,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/insurance/policies/",
         "POST /api/v1/insurance/policies/{id:guid}/verify",
         "PUT /api/v1/insurance/policies/{id:guid}",
-
-        "POST /api/v1/mrd/births/{id:guid}/report",
-        "POST /api/v1/mrd/deaths/{id:guid}/report",
-        "POST /api/v1/mrd/record-requests",
-        "POST /api/v1/mrd/record-requests/{id:guid}/cancel",
-        "POST /api/v1/mrd/record-requests/{id:guid}/return",
 
         "DELETE /api/v1/rpm/enrollments/{id:guid}",
         "POST /api/v1/rpm/alerts/{id:guid}/acknowledge",
