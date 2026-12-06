@@ -131,6 +131,42 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/privacy/requests"] =
             "Logs a patient's request under the DPDP Act at the desk (DataRequestService.CreateAsync) and answers with its id, number and due date. The request is read and worked only by those who may open the record (RequestEndpoints.Get, ForThoseWhoMayOpen); its register shows a restricted patient's initials (DataRequestService.ListAsync).",
 
+        // Quality
+        ["GET /api/v1/quality/incidents/{id:guid}"] =
+            "Answers with the incident as its reporter wrote it, naming the patient by id only (IncidentService, IncidentDetail.PatientId): IncidentService reads nothing of the patient's record, and the quality team reviews every patient's incidents.",
+        ["POST /api/v1/quality/incidents/"] =
+            "Any staff member reports an incident, naming the patient by id when one was involved, and gets back the incident's number only (IncidentService, IncidentReceipt): nothing of the patient's record is read or shown.",
+        ["PUT /api/v1/quality/incidents/{id:guid}"] =
+            "Re-grades an incident after review, the patient's id among its fields (IncidentService): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+        ["POST /api/v1/quality/incidents/{id:guid}/assign"] =
+            "Names who investigates an incident (IncidentService): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+        ["POST /api/v1/quality/incidents/{id:guid}/transition"] =
+            "Moves an incident through its review (IncidentService): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+        ["PUT /api/v1/quality/incidents/{id:guid}/investigation/"] =
+            "Saves an incident's root-cause analysis (IncidentService): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+        ["POST /api/v1/quality/incidents/{id:guid}/investigation/complete"] =
+            "Completes an incident's root-cause analysis (IncidentService): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+        ["POST /api/v1/quality/incidents/{id:guid}/investigation/reopen"] =
+            "Reopens an incident's root-cause analysis (IncidentService): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+        ["POST /api/v1/quality/capas/"] =
+            "Plans a corrective action and answers with it (CapaService.CreateAsync): no corrective action carries a patient, and its incident is read only for whether it is open and whether the user was involved in it (IncidentService.InvolvedActor), never for its patient.",
+        ["PUT /api/v1/quality/capas/{id:guid}"] =
+            "Edits a corrective action (CapaService): no corrective action carries a patient, and its incident is met only to tell whether the user was involved in it (IncidentService.InvolvedActor), never for its patient.",
+        ["POST /api/v1/quality/capas/{id:guid}/cancel"] =
+            "Cancels a corrective action (CapaService): no corrective action carries a patient, and its incident is met only to tell whether the user was involved in it (IncidentService.InvolvedActor), never for its patient.",
+        ["POST /api/v1/quality/capas/{id:guid}/verify"] =
+            "Records whether a corrective action worked (CapaService): no corrective action carries a patient, and its incident is met only to tell whether the user was involved in it (IncidentService.InvolvedActor), never for its patient.",
+        ["POST /api/v1/quality/audits/{id:guid}/findings/{findingId:guid}/capa"] =
+            "Raises a corrective action from an internal audit's finding and answers with the audit (AuditService.RaiseCapaAsync, CapaService.CreateAsync): neither carries a patient, and the action is on no incident.",
+        ["POST /api/v1/quality/indicators/{id:guid}/compute"] =
+            "Computes an indicator's value for a period and answers with the numerator, denominator and value only (IndicatorComputation.ComputeAsync, ComputedIndicator).",
+        ["GET /api/v1/quality/indicators/{id:guid}/drilldown"] =
+            "Lists the records behind a computed indicator by UHID, never by name, and shows a restricted (VIP) patient's UHID as Restricted record by its own check (ComputedIndicatorEndpoints.Drilldown, Patient.IsVip).",
+        ["POST /api/v1/quality/hai/devices"] =
+            "Records a central line, urinary catheter or ventilation put in for an in-patient, for device days, and answers with the register's row by UHID, never the name, a restricted (VIP) patient's UHID as Restricted record by its own check (HaiService.InsertDeviceAsync, UhidsAsync). HaiService keeps the nurses' device register apart from the case, the clinical record, which checks (HaiService.GetCaseAsync).",
+        ["POST /api/v1/quality/hai/devices/{id:guid}/remove"] =
+            "Records a device taken out and answers with the register's row as recording it does, a restricted (VIP) patient's UHID as Restricted record (HaiService.RemoveDeviceAsync, UhidsAsync); the case, the clinical record, checks (HaiService.GetCaseAsync).",
+
         // Queue
         ["POST /api/v1/queue/call-next"] =
             "Calls the department's next waiting token (VisitService.CallNextAsync) and answers with the token: ids, label, status and room, never a name. The waiting-area display shows initials only. The front office runs the queue for every patient and cannot break the glass." + Undecided,
@@ -359,24 +395,6 @@ public sealed partial class PatientAccessGuardTests
         "GET /api/v1/patients/downtime-blocks/{id:guid}",
         "POST /api/v1/patients/",
         "POST /api/v1/patients/downtime-blocks/{id:guid}/void",
-
-        "GET /api/v1/quality/incidents/{id:guid}",
-        "GET /api/v1/quality/indicators/{id:guid}/drilldown",
-        "POST /api/v1/quality/audits/{id:guid}/findings/{findingId:guid}/capa",
-        "POST /api/v1/quality/capas/",
-        "POST /api/v1/quality/capas/{id:guid}/cancel",
-        "POST /api/v1/quality/capas/{id:guid}/verify",
-        "POST /api/v1/quality/hai/devices",
-        "POST /api/v1/quality/hai/devices/{id:guid}/remove",
-        "POST /api/v1/quality/incidents/",
-        "POST /api/v1/quality/incidents/{id:guid}/assign",
-        "POST /api/v1/quality/incidents/{id:guid}/investigation/complete",
-        "POST /api/v1/quality/incidents/{id:guid}/investigation/reopen",
-        "POST /api/v1/quality/incidents/{id:guid}/transition",
-        "POST /api/v1/quality/indicators/{id:guid}/compute",
-        "PUT /api/v1/quality/capas/{id:guid}",
-        "PUT /api/v1/quality/incidents/{id:guid}",
-        "PUT /api/v1/quality/incidents/{id:guid}/investigation/",
 
         "DELETE /api/v1/rpm/enrollments/{id:guid}",
         "POST /api/v1/rpm/alerts/{id:guid}/acknowledge",
