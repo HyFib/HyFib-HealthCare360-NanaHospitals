@@ -17,7 +17,10 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// One holds a department's permissions and may break the glass, but may not open a restricted record: refused (403
 /// <c>patient.restricted</c>) with nothing of the patient's changed, and let through once they break the glass. Another
 /// holds the same permissions and may open restricted records (<c>patients.restricted.read</c>), and is let through. Each
-/// is a new account with a role of its own, so a department role's default grants do not decide the test.
+/// is a new account with a role of its own, so a department role's default grants do not decide the test. Each is used as
+/// it was made, signed in from the test's own address (<see cref="HospitalServer.CreateStaffAccountAsync"/>): the two take
+/// four of the ten sign-in attempts an address has a minute, and a test's witnesses and other sign-ins share the rest. A
+/// sign-in past the tenth waits for the next minute, but a witness's confirmation past it is refused.
 /// </summary>
 internal static class RestrictedRecordActors
 {
@@ -86,7 +89,6 @@ internal static class RestrictedRecordActors
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var role = await server.CreateRoleAsync(await server.SignInAsync(HospitalServer.Users.Admin),
             new SaveRoleRequest($"IT {work} {suffix}", $"{work} (restricted-record tests)", permissions, Version: null));
-        await server.CreateStaffAccountAsync("it-rr-" + suffix, role.Name);
-        return await server.SignInAsync("it-rr-" + suffix);
+        return await server.CreateStaffAccountAsync("it-rr-" + suffix, role.Name);
     }
 }

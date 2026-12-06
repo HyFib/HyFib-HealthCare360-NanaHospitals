@@ -148,7 +148,6 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
-        var officer = await BloodBankOfficerAsync();
         var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
         Record record;
         switch (action)
@@ -158,7 +157,7 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
             case "end":
                 var admission = await BloodBedsideCheckTests.AdmitAsync(server, frontOffice, doctor, patient.Id);
                 var issue = await BloodBedsideCheckTests.IssueUnitAsync(
-                    server, officer, doctor, patient.Id, admission.Id, BloodGroup.ONegative, emergency: true);
+                    server, await BloodBankOfficerAsync(), doctor, patient.Id, admission.Id, BloodGroup.ONegative, emergency: true);
                 record = new Record(patient.Id, issue.Id, patient.Uhid, issue.UnitNumber);
                 if (action is "observations" or "end")
                 {
@@ -173,13 +172,14 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
                 break;
             case "crossmatches":
                 var routine = await AskAsync(doctor, patient.Id, BloodRequestUrgency.Routine);
+                var officer = await BloodBankOfficerAsync();
                 await officer.PostAsync($"{Bank}/requests/{routine.Id}/grouping", HospitalServer.BloodSample(BloodGroup.BPositive));
                 await server.ConfirmGroupOnSecondSampleAsync(routine.Id, BloodGroup.BPositive);
                 record = new Record(patient.Id, routine.Id, patient.Uhid, string.Empty, UnitId: await SpecialtyCareStayTests.UnitAsync(server, officer, BloodGroup.BPositive));
                 break;
             case "single-sample-override":
                 var emergency = await AskAsync(doctor, patient.Id, BloodRequestUrgency.Emergency);
-                await officer.PostAsync($"{Bank}/requests/{emergency.Id}/grouping", HospitalServer.BloodSample(BloodGroup.APositive));
+                await (await BloodBankOfficerAsync()).PostAsync($"{Bank}/requests/{emergency.Id}/grouping", HospitalServer.BloodSample(BloodGroup.APositive));
                 record = new Record(patient.Id, emergency.Id, patient.Uhid, string.Empty);
                 break;
             default:
@@ -238,12 +238,12 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
             patientId, AdmissionId: null, VisitId: null, BloodComponentType.PRBC, Units: 1, urgency, "Symptomatic anaemia, Hb 6.8 g/dl",
             RequiredBy: null, HaemoglobinGdl: 6.8m, PlateletCount: null));
 
-    private async Task<ApiClient> BloodBankOfficerAsync()
-    {
-        var userName = "it-bbrr-" + Guid.NewGuid().ToString("N")[..8];
-        await server.CreateStaffAccountAsync(userName, SystemRoles.BloodBankOfficer);
-        return await server.SignInAsync(userName);
-    }
+    // The blood bank officer who readies the test's two records: one account for both, made only where the action needs one.
+    // With the test's two users (RestrictedRecordActors) and the two witnesses or second sign-ins some actions have, it
+    // takes at most eight of the ten sign-in attempts the test's own address has a minute.
+    private Task<ApiClient>? _officer;
+
+    private Task<ApiClient> BloodBankOfficerAsync() => _officer ??= server.CreateStaffAccountAsync("it-bbrr-" + Guid.NewGuid().ToString("N")[..8], SystemRoles.BloodBankOfficer);
 
     private sealed record Record(Guid PatientId, Guid Id, string Uhid, string UnitNumber, uint Version = 0, Guid UnitId = default);
 

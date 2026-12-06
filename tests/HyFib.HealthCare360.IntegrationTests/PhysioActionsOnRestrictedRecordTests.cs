@@ -121,25 +121,28 @@ public sealed class PhysioActionsOnRestrictedRecordTests(HospitalServer server)
     {
         var patient = await LabVerificationTests.RegisterPatientAsync(server);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
-        var physioName = "it-pt-" + Guid.NewGuid().ToString("N")[..8];
-        await server.CreateStaffAccountAsync(physioName, SystemRoles.Physiotherapist);
-        var physio = await server.SignInAsync(physioName);
         var referral = await doctor.PostAsync<Created>("/api/v1/physio/referrals", new CreatePhysioReferralRequest(
             patient.Id, null, null, null, OrderPriority.Routine, "Frozen shoulder after the operation", 6));
         var path = $"/api/v1/physio/referrals/{referral.Id}";
         if (action is not ("assessment" or "cancel"))
         {
-            await physio.PostAsync($"{path}/assessments", Assessment());
+            await (await PhysioAsync()).PostAsync($"{path}/assessments", Assessment());
         }
 
         if (action == "schedule")
         {
-            await physio.PutAsync($"{path}/plan", Plan());
+            await (await PhysioAsync()).PutAsync($"{path}/plan", Plan());
         }
 
         await RestrictedRecords.MakeVipAsync(server, patient.Id);
         return new Record(patient.Id, referral.Id);
     }
+
+    // The physiotherapist who assesses and plans the test's two records: one account for both, made only where the action
+    // needs one.
+    private Task<ApiClient>? _physio;
+
+    private Task<ApiClient> PhysioAsync() => _physio ??= server.CreateStaffAccountAsync("it-pt-" + Guid.NewGuid().ToString("N")[..8], SystemRoles.Physiotherapist);
 
     private sealed record Record(Guid PatientId, Guid ReferralId);
 
