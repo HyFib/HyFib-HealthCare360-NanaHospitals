@@ -99,6 +99,24 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/physio/sessions/{id:guid}/charges/retry"] =
             "Posts the session's charges to billing again (PhysioService.RetryChargesAsync) and answers only with the charge's status and billing's message, nothing of the record. It meets the patient's record only on the way to the charges it posts.",
 
+        // Privacy
+        ["GET /api/v1/privacy/breaches/{id:guid}"] =
+            "Shows a breach and how many patients it lists, how many were sent the notice and how many cannot be reached (BreachService.ToDetailAsync counts BreachAffectedPatient rows). No patient is named.",
+        ["GET /api/v1/privacy/breaches/{id:guid}/report"] =
+            "The breach's report to the Data Protection Board (BreachService.ReportAsync): the hospital's details, the breach's, and the counts of BreachService.ToDetailAsync. No patient is named.",
+        ["POST /api/v1/privacy/breaches/{id:guid}/affected"] =
+            "Puts patients on the breach's notification list by UHID or id (BreachService.AddAffectedAsync), as the DPDP Act requires for everyone affected. It answers with how many were added or already listed, and which typed UHIDs or ids matched no one; nothing of a record is shown.",
+        ["POST /api/v1/privacy/breaches/{id:guid}/affected/remove"] =
+            "Asks the Data Protection Officer to take patients off the notification list (BreachService.RemoveAffectedAsync). A restricted patient is named by initials only (RestrictedPatientsAsync, PatientNames.Restricted), and nothing changes until the officer approves.",
+        ["POST /api/v1/privacy/breaches/{id:guid}/close"] =
+            "Asks for the breach to be closed (BreachService.CloseAsync), with how many patients are listed and how many were not sent the notice. No patient is named.",
+        ["POST /api/v1/privacy/breaches/{id:guid}/notify"] =
+            "Sends each listed patient the breach notice on their own phone or e-mail, as the DPDP Act requires for every one (BreachService.NotifyAsync). It answers with counts only; the user sees nothing of the record.",
+        ["POST /api/v1/privacy/consent-managers/{id:guid}/simulate"] =
+            "On a training or demonstration server only, makes the event the built-in consent-manager simulator would send for the UHID typed and hands it to the real webhook path (ConsentManagerService.SimulateAsync; refused elsewhere with privacy.cm_simulator). It answers with the outcome and the artefact's id.",
+        ["POST /api/v1/privacy/requests"] =
+            "Logs a patient's request under the DPDP Act at the desk (DataRequestService.CreateAsync) and answers with its id, number and due date. The request is read and worked only by those who may open the record (RequestEndpoints.Get, ForThoseWhoMayOpen); its register shows a restricted patient's initials (DataRequestService.ListAsync).",
+
         // Queue
         ["POST /api/v1/queue/call-next"] =
             "Calls the department's next waiting token (VisitService.CallNextAsync) and answers with the token: ids, label, status and room, never a name. The waiting-area display shows initials only. The front office runs the queue for every patient and cannot break the glass." + Undecided,
@@ -302,15 +320,6 @@ public sealed partial class PatientAccessGuardTests
         "GET /api/v1/patients/downtime-blocks/{id:guid}",
         "POST /api/v1/patients/",
         "POST /api/v1/patients/downtime-blocks/{id:guid}/void",
-
-        "GET /api/v1/privacy/breaches/{id:guid}",
-        "GET /api/v1/privacy/breaches/{id:guid}/report",
-        "POST /api/v1/privacy/breaches/{id:guid}/affected",
-        "POST /api/v1/privacy/breaches/{id:guid}/affected/remove",
-        "POST /api/v1/privacy/breaches/{id:guid}/close",
-        "POST /api/v1/privacy/breaches/{id:guid}/notify",
-        "POST /api/v1/privacy/consent-managers/{id:guid}/simulate",
-        "POST /api/v1/privacy/requests",
 
         "GET /api/v1/quality/incidents/{id:guid}",
         "GET /api/v1/quality/indicators/{id:guid}/drilldown",
