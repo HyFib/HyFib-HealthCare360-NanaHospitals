@@ -53,6 +53,11 @@ public sealed class BiometricPullService(
 
         var result = await PullLockedAsync(device, ct);
         await transaction.CommitAsync(ct);
+        if (result.Punches is { Accepted: > 0 } punches)
+        {
+            await ingestion.TellPunchedAsync(device.FacilityId, punches.Accepted, ct);
+        }
+
         return result;
     }
 
@@ -128,6 +133,16 @@ public sealed class BiometricPullService(
         return reported;
     }
 
+    /// <summary>A terminal that sends its punches and has not been heard from for this long is shown as offline.</summary>
+    public static readonly TimeSpan OnlineWindow = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Whether the terminal has been heard from lately. A terminal HC360 reads is heard from at each read, so it is online until
+    /// a read is missed.
+    /// </summary>
+    public static bool IsOnline(BiometricDevice device, DateTimeOffset now) =>
+        device.LastHandshakeAt is { } seen && now - seen <= (device.Connection == BiometricConnection.Pull ? QuietWindow(device) : OnlineWindow);
+
     /// <summary>A terminal read every hour is quiet only after two missed reads.</summary>
     public static TimeSpan QuietWindow(BiometricDevice device) =>
         device.Connection == BiometricConnection.Pull
@@ -169,15 +184,99 @@ public sealed class BiometricPullService(
         var latest = candidates.Where(c => c.PunchedAt <= now + BiometricIngestionService.MaxClockSkew).Select(c => (DateTimeOffset?)c.PunchedAt).Max();
         var pulledUpTo = latest is { } l && (device.PulledUpTo is null || l > device.PulledUpTo) ? l : device.PulledUpTo;
         int? offset = read.TerminalTime is { } clock ? (int)Math.Round((HrClock.ToUtc(clock) - now).TotalSeconds) : null;
+
+        // What the terminal says about itself; what it does not say this time is kept from before.
+        var info = read.Info;
+        var about = new TerminalAbout(
+            Clip(info?.Firmware) ?? device.Firmware,
+            Clip(info?.DeviceName) ?? device.ReportedModel,
+            info?.Users ?? device.UserCount,
+            info?.UserCapacity ?? device.UserCapacity,
+            info?.Fingerprints ?? device.FingerprintCount,
+            info?.FingerprintCapacity ?? device.FingerprintCapacity,
+            info?.Faces ?? device.FaceCount,
+            info?.FaceCapacity ?? device.FaceCapacity,
+            info?.Records ?? device.RecordCount,
+            info?.RecordCapacity ?? device.RecordCapacity,
+            info is null ? device.InfoReadAt : now);
+        var nearlyFull = BiometricDevice.IsMemoryNearlyFull(about.RecordCount, about.RecordCapacity, about.UserCount, about.UserCapacity);
+        DateTimeOffset? memoryWarnedAt = nearlyFull ? device.MemoryWarnedAt ?? now : null;
         await Devices().Where(d => d.Id == device.Id).ExecuteUpdateAsync(s => s
             .SetProperty(d => d.LastPullAt, now)
             .SetProperty(d => d.LastPullError, (string?)null)
             .SetProperty(d => d.LastHandshakeAt, now)
             .SetProperty(d => d.PulledUpTo, pulledUpTo)
             .SetProperty(d => d.ClockOffsetSeconds, offset)
-            .SetProperty(d => d.OfflineSince, (DateTimeOffset?)null), ct);
+            .SetProperty(d => d.OfflineSince, (DateTimeOffset?)null)
+            .SetProperty(d => d.Firmware, about.Firmware)
+            .SetProperty(d => d.ReportedModel, about.ReportedModel)
+            .SetProperty(d => d.UserCount, about.UserCount)
+            .SetProperty(d => d.UserCapacity, about.UserCapacity)
+            .SetProperty(d => d.FingerprintCount, about.FingerprintCount)
+            .SetProperty(d => d.FingerprintCapacity, about.FingerprintCapacity)
+            .SetProperty(d => d.FaceCount, about.FaceCount)
+            .SetProperty(d => d.FaceCapacity, about.FaceCapacity)
+            .SetProperty(d => d.RecordCount, about.RecordCount)
+            .SetProperty(d => d.RecordCapacity, about.RecordCapacity)
+            .SetProperty(d => d.InfoReadAt, about.InfoReadAt)
+            .SetProperty(d => d.MemoryWarnedAt, memoryWarnedAt), ct);
         await ingestion.LogBackAsync(device, ct);
+        if (nearlyFull && device.MemoryWarnedAt is null)
+        {
+            await WarnMemoryNearlyFullAsync(device, about, ct);
+        }
+
         return new TerminalPullResult(true, null, read.Records.Count, read.Records.Count - candidates.Count, punches, offset);
+    }
+
+    /// <summary>Tells HR once that a terminal's memory is nearly full, and what to do before it is.</summary>
+    private Task WarnMemoryNearlyFullAsync(BiometricDevice device, TerminalAbout about, CancellationToken ct)
+    {
+        var culture = CultureInfo.GetCultureInfo("en-IN");
+        var parts = new List<string>();
+        if (BiometricDevice.PercentUsed(about.RecordCount, about.RecordCapacity) is { } records and >= BiometricDevice.MemoryWarningPercent)
+        {
+            parts.Add(string.Format(culture,
+                "It holds {0:N0} punches of the {1:N0} it has room for ({2}%); when it is full it stops keeping punches, or overwrites the oldest, as set on it. HC360 has its punches up to the last read, so the old attendance records can be cleared on the terminal.",
+                about.RecordCount, about.RecordCapacity, records));
+        }
+
+        if (BiometricDevice.PercentUsed(about.UserCount, about.UserCapacity) is { } users and >= BiometricDevice.MemoryWarningPercent)
+        {
+            parts.Add(string.Format(culture,
+                "{0:N0} people are enrolled of the {1:N0} it has room for ({2}%): remove those who have left, so new staff can be enrolled.",
+                about.UserCount, about.UserCapacity, users));
+        }
+
+        return notifications.NotifyPermissionHoldersAsync(HRPermissions.AttendanceManage, device.FacilityId,
+            $"Attendance terminal {device.Name} nearly full", string.Join(' ', parts), "/hr/devices", "hr", "warning", ct);
+    }
+
+    /// <summary>
+    /// The people enrolled on the terminal, read under the terminal's lock: terminals often take one connection at a
+    /// time, so this does not run while the terminal is being read for punches.
+    /// </summary>
+    public async Task<TerminalUsersRead> UsersAsync(BiometricDevice device, CancellationToken ct)
+    {
+        if (device.Connection != BiometricConnection.Pull || !BiometricDevice.IsAllowedPullAddress(device.PullAddress))
+        {
+            return TerminalUsersRead.Failed("Only a terminal HC360 reads, at an IP address, can list the people enrolled on it.");
+        }
+
+        if (!device.IsActive)
+        {
+            return TerminalUsersRead.Failed("The terminal is switched off in HC360.");
+        }
+
+        await using var transaction = await JobLock.TryAcquireAsync(db, JobLock.BiometricPull, device.Id, ct);
+        if (transaction is null)
+        {
+            return TerminalUsersRead.Failed(Busy);
+        }
+
+        var read = await terminals.UsersAsync(Terminal(device), ct);
+        await transaction.CommitAsync(ct);
+        return read;
     }
 
     private IQueryable<BiometricDevice> Devices() => db.Set<BiometricDevice>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
@@ -188,4 +287,21 @@ public sealed class BiometricPullService(
     private static TerminalPullResult Failed(string error) => new(false, error, 0, 0, null, null);
 
     private static string Truncate(string text) => text.Length <= 500 ? text : text[..500];
+
+    /// <summary>What a terminal last said about itself, as kept on its <see cref="BiometricDevice"/>.</summary>
+    private sealed record TerminalAbout(
+        string? Firmware,
+        string? ReportedModel,
+        int? UserCount,
+        int? UserCapacity,
+        int? FingerprintCount,
+        int? FingerprintCapacity,
+        int? FaceCount,
+        int? FaceCapacity,
+        int? RecordCount,
+        int? RecordCapacity,
+        DateTimeOffset? InfoReadAt);
+
+    private static string? Clip(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : text.Length <= BiometricDevice.MaxReportedTextLength ? text : text[..BiometricDevice.MaxReportedTextLength];
 }

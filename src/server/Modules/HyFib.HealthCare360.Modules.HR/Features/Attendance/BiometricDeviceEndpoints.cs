@@ -13,9 +13,6 @@ internal static class BiometricDeviceEndpoints
     public const string SerialHeader = "X-Device-Serial";
     public const string KeyHeader = "X-Device-Key";
 
-    /// <summary>A terminal that has not been heard from for this long is shown as offline.</summary>
-    private static readonly TimeSpan OnlineWindow = TimeSpan.FromMinutes(10);
-
     public static void Map(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/hr/biometric-devices").WithTags("HR");
@@ -27,6 +24,7 @@ internal static class BiometricDeviceEndpoints
         group.MapPost("/{id:guid}/rotate-key", RotateKey).RequirePermission(HRPermissions.AttendanceManage);
         group.MapPost("/{id:guid}/read", Read).RequirePermission(HRPermissions.AttendanceManage);
         group.MapPost("/{id:guid}/set-clock", SetClock).RequirePermission(HRPermissions.AttendanceManage);
+        group.MapGet("/{id:guid}/users", Users).RequirePermission(HRPermissions.AttendanceManage);
         group.MapPost("/{id:guid}/training-punch", TrainingPunch).RequirePermission(HRPermissions.AttendanceManage)
             .WithValidation<TrainingPunchRequest>();
 
@@ -43,8 +41,57 @@ internal static class BiometricDeviceEndpoints
         var devices = await db.Set<BiometricDevice>().AsNoTracking().OrderBy(d => d.Name).ToListAsync(ct);
         return TypedResults.Ok(devices.Select(d => new BiometricDeviceDto(
             d.Id, d.SerialNumber, d.Name, d.Location, d.DepartmentId, d.Model, d.AllowedIpAddress, d.ApiKeyHash is not null, d.IsActive,
-            d.LastPushAt, d.LastHandshakeAt, d.LastIpAddress, d.LastHandshakeAt is { } seen && now - seen <= Online(d), d.Version,
-            d.Connection, d.PullAddress, d.PullPort, d.PullEveryMinutes, d.LastPullAt, d.LastPullError, d.ClockOffsetSeconds, d.OfflineSince)).ToList());
+            d.LastPushAt, d.LastHandshakeAt, d.LastIpAddress, BiometricPullService.IsOnline(d, now), d.Version,
+            d.Connection, d.PullAddress, d.PullPort, d.PullEveryMinutes, d.LastPullAt, d.LastPullError, d.ClockOffsetSeconds, d.OfflineSince,
+            d.Firmware, d.ReportedModel, d.UserCount, d.UserCapacity, d.FingerprintCount, d.FingerprintCapacity, d.FaceCount, d.FaceCapacity,
+            d.RecordCount, d.RecordCapacity, d.InfoReadAt)).ToList());
+    }
+
+    /// <summary>
+    /// The people enrolled on a terminal HC360 reads, read from it now, each with the employee whose terminal PIN it is:
+    /// who can punch there, numbers no employee has (their punches wait unmatched) and people who have left but can
+    /// still punch; and the staff expected to punch there who are not enrolled on it.
+    /// </summary>
+    private static async Task<IResult> Users(Guid id, HospitalDbContext db, BiometricPullService pulls, TimeProvider time, CancellationToken ct)
+    {
+        var device = await db.Set<BiometricDevice>().AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (device is null)
+        {
+            return Error.NotFound(nameof(BiometricDevice), id).ToProblem();
+        }
+
+        var read = await pulls.UsersAsync(device, ct);
+        if (!read.Success)
+        {
+            return TypedResults.Ok(new TerminalUsersResult(false, read.Error, time.GetUtcNow(), [], []));
+        }
+
+        var pins = read.Users.Select(u => u.Pin).Distinct(StringComparer.Ordinal).ToList();
+        var departmentId = device.DepartmentId;
+        // The employees with a PIN on the terminal, and everyone expected to punch there (TerminalRoll.ExpectedToPunch).
+        var staff = await db.Set<Employee>().AsNoTracking()
+            .Where(e => (e.BiometricPin != null && pins.Contains(e.BiometricPin))
+                        || (e.Status != EmployeeStatus.Separated && e.Status != EmployeeStatus.Suspended && !e.IsAttendanceExempt
+                            && (departmentId == null || e.DepartmentId == departmentId)))
+            .Select(e => new TerminalRoll.Staff(e.Id, e.EmployeeCode, e.FullName, e.BiometricPin, e.Status, e.LeavingDate, e.DepartmentId, e.IsAttendanceExempt))
+            .ToListAsync(ct);
+        var unmatched = (await db.Set<AttendancePunch>().AsNoTracking()
+                .Where(p => p.EmployeeId == null && pins.Contains(p.Pin))
+                .GroupBy(p => p.Pin)
+                .Select(g => new { Pin = g.Key, Count = g.Count() })
+                .ToListAsync(ct))
+            .ToDictionary(g => g.Pin, g => g.Count, StringComparer.Ordinal);
+
+        var users = TerminalRoll.Match(read.Users, staff, unmatched)
+            .Select(entry => new TerminalUserDto(
+                entry.User.Pin, entry.User.Name, entry.User.IsAdministrator, entry.User.IsDisabled,
+                entry.Employee?.Id, entry.Employee?.Code, entry.Employee?.Name, entry.Employee?.Status,
+                entry.Employee is { Status: EmployeeStatus.Separated } left ? left.LeavingDate : null, entry.UnmatchedPunches))
+            .ToList();
+        var notEnrolled = TerminalRoll.NotEnrolled(read.Users, staff, departmentId)
+            .Select(e => new NotEnrolledEmployeeDto(e.Id, e.Code, e.Name, e.Pin))
+            .ToList();
+        return TypedResults.Ok(new TerminalUsersResult(true, null, time.GetUtcNow(), users, notEnrolled));
     }
 
     /// <summary>Whether this facility's terminals can be read, and with what (the training simulator, say).</summary>
@@ -52,10 +99,6 @@ internal static class BiometricDeviceEndpoints
         user.FacilityId is { } facilityId
             ? TypedResults.Ok(await terminals.ReadingAsync(facilityId, ct))
             : Error.Rule("facility.required", "Select a facility first.").ToProblem();
-
-    /// <summary>A terminal HC360 reads is heard from at each read, so it is online until a read is missed.</summary>
-    private static TimeSpan Online(BiometricDevice device) =>
-        device.Connection == BiometricConnection.Pull ? BiometricPullService.QuietWindow(device) : OnlineWindow;
 
     private static async Task<IResult> Register(SaveBiometricDeviceRequest request, HospitalDbContext db, ICurrentUser user, CancellationToken ct)
     {

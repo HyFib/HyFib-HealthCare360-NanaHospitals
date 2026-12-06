@@ -12,9 +12,11 @@ import { SaveRegular, ShieldKeyholeRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { humanize, useHotkey } from '@hc360/core';
 import {
+  CheckboxGroup,
   ChoiceField,
   DateField,
   FormGrid,
+  FullRow,
   LookupField,
   Section,
   SelectField,
@@ -28,8 +30,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Controller, useForm, useWatch, type Control, type UseFormReturn } from 'react-hook-form';
 import { searchPractitioners, toOptions, useDepartments } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
-import { hrQueries } from './api';
+import { hrQueries, type ShiftDto } from './api';
 import { EmployeePicker } from './EmployeePicker';
+import { formatTimeOfDay } from './shared/dates';
 import { employeeFormSchema, type EmployeeFormValues } from './employeeModel';
 import {
   EDITABLE_EMPLOYEE_STATUSES,
@@ -210,6 +213,9 @@ export function EmployeeForm(props: EmployeeFormProps) {
             label="Exempt from attendance (consultants, senior staff)"
             hint="Loss of pay only for unpaid leave. Someone else who approves payroll approves it: for an existing employee before it applies, for a new one with the salary structure."
           />
+          <FullRow>
+            <AutoShiftsField control={control} shifts={shifts.data} />
+          </FullRow>
         </FormGrid>
       </Section>
 
@@ -449,5 +455,57 @@ function DisabilityCertificateFile({
         onChange={(event) => void choose(event.target.files?.[0] ?? null)}
       />
     </Field>
+  );
+}
+
+/**
+ * The other shifts the employee works (auto shift): on a day without a roster entry the shift is read from the punches among
+ * these and the usual shift. Retired shifts stay listed while they are chosen, so saving the record keeps them.
+ */
+function AutoShiftsField({
+  control,
+  shifts,
+}: {
+  control: Control<EmployeeFormValues>;
+  shifts: ShiftDto[] | undefined;
+}) {
+  const usual = useWatch({ control, name: 'defaultShiftId' });
+  return (
+    <Controller
+      control={control}
+      name="autoShiftIds"
+      render={({ field, fieldState }) => {
+        const listed = (shifts ?? []).filter((s) => s.id !== usual && (s.isActive || field.value.includes(s.id)));
+        return (
+          <CheckboxGroup
+            label="Other shifts worked"
+            hint="For staff who rotate and are not on the roster: on a day without a roster entry, the shift whose start and end are nearest the first and last punch is used, among these and the usual shift. Leave empty if they work only the usual shift."
+            validationMessage={fieldState.error?.message}
+            validationState={fieldState.error ? 'error' : 'none'}
+          >
+            {listed.length === 0 ? (
+              <span>{shifts ? 'No other shifts are set up.' : 'Loading…'}</span>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
+                {listed.map((s) => (
+                  <Checkbox
+                    key={s.id}
+                    label={`${s.code} · ${s.name}, ${formatTimeOfDay(s.startTime)} to ${formatTimeOfDay(s.endTime)}${s.isActive ? '' : ' (retired)'}`}
+                    checked={field.value.includes(s.id)}
+                    onChange={(_, d) =>
+                      field.onChange(
+                        d.checked
+                          ? listed.filter((l) => l.id === s.id || field.value.includes(l.id)).map((l) => l.id)
+                          : field.value.filter((id) => id !== s.id),
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </CheckboxGroup>
+        );
+      }}
+    />
   );
 }

@@ -73,7 +73,8 @@ public sealed record EmployeeDetail(
     string? DisabilityCertificateNumber = null,
     string? DisabilityIssuedBy = null,
     DateOnly? DisabilityValidUntil = null,
-    Guid? DisabilityCertificateFileId = null);
+    Guid? DisabilityCertificateFileId = null,
+    IReadOnlyList<Guid>? AutoShiftIds = null);
 
 public sealed record BankDetailsInput(string? BankName, string AccountNumber, string Ifsc);
 
@@ -83,7 +84,9 @@ public sealed record BankDetailsInput(string? BankName, string AccountNumber, st
 /// mode different from the one in force is asked for, not saved (maker-checker slice 11); a new employee's is saved.
 /// <see cref="HasDisability"/> raises the ESI wage ceiling for the employee and needs the certificate number as its evidence;
 /// the issuer, the date it is valid until (a temporary certificate: the higher ceiling stops after it) and the scanned
-/// certificate (a file in the encrypted store, as a credential keeps one) complete it.
+/// certificate (a file in the encrypted store, as a credential keeps one) complete it. <see cref="AutoShiftIds"/> are the other
+/// shifts the employee works: a day without a roster entry is planned on the one read from its punches, among them and
+/// <see cref="DefaultShiftId"/> (auto shift); none (or null) plans such days on the usual shift alone.
 /// </summary>
 public sealed record SaveEmployeeRequest(
     string? Title,
@@ -123,7 +126,8 @@ public sealed record SaveEmployeeRequest(
     string? DisabilityCertificateNumber = null,
     string? DisabilityIssuedBy = null,
     DateOnly? DisabilityValidUntil = null,
-    Guid? DisabilityCertificateFileId = null);
+    Guid? DisabilityCertificateFileId = null,
+    IReadOnlyList<Guid>? AutoShiftIds = null);
 
 /// <summary>
 /// Salary payment details as they should be, asked for a second person's approval (maker-checker slice 11).
@@ -194,6 +198,9 @@ public sealed class SaveEmployeeRequestValidator : AbstractValidator<SaveEmploye
         RuleFor(x => x.BiometricPin)
             .Must(p => string.IsNullOrWhiteSpace(p) || ZkTecoAttLogParser.IsValidPin(p.Trim()))
             .WithMessage($"Use up to {ZkTecoAttLogParser.MaxPinLength} letters or digits, exactly as enrolled on the terminal.");
+        RuleFor(x => x.AutoShiftIds)
+            .Must(ids => ids is null || ids.Distinct().Count() <= Employee.MaxAutoShifts)
+            .WithMessage($"Choose at most {Employee.MaxAutoShifts} shifts.");
         RuleFor(x => x.Pan).Must(p => string.IsNullOrWhiteSpace(p) || HrIdentifiers.IsValidPan(p)).WithMessage("Enter a valid PAN (ABCDE1234F).");
         RuleFor(x => x.Uan).Must(u => string.IsNullOrWhiteSpace(u) || HrIdentifiers.IsValidUan(u)).WithMessage("UAN must have 12 digits.");
         RuleFor(x => x.EsiNumber).Must(e => string.IsNullOrWhiteSpace(e) || HrIdentifiers.IsValidEsiNumber(e)).WithMessage("Enter a valid ESI insurance number.");

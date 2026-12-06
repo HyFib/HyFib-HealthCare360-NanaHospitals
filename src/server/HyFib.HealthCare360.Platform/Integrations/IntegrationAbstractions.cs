@@ -285,15 +285,51 @@ public sealed record TerminalPunchRecord(string Pin, DateTime LocalTime, int Sta
 /// <param name="Error">Why the terminal could not be read, in words for HR staff.</param>
 /// <param name="TerminalTime">The terminal's clock when it was read, to show how far it has drifted.</param>
 /// <param name="Records">Every attendance record the terminal holds: terminals cannot be asked for a period.</param>
-public sealed record AttendanceTerminalRead(bool Success, string? Error, DateTime? TerminalTime, IReadOnlyList<TerminalPunchRecord> Records)
+/// <param name="Info">What the terminal says about itself, when it says it.</param>
+public sealed record AttendanceTerminalRead(
+    bool Success, string? Error, DateTime? TerminalTime, IReadOnlyList<TerminalPunchRecord> Records, TerminalInfo? Info = null)
 {
     public static AttendanceTerminalRead Failed(string error) => new(false, error, null, []);
 }
 
 /// <summary>
-/// Reads attendance terminals that cannot push to HC360 (INT-BIO "pull"). Only the attendance records and the clock
-/// are read: users, fingerprints and faces are never asked for, and nothing on the terminal is changed apart from its
-/// clock, when HR sets it.
+/// What a terminal says about itself when it is read: its firmware and name, and how much of its memory is used. A
+/// terminal whose attendance memory is full stops keeping punches (or overwrites the oldest, as set on it), so HR is
+/// told before it is. Each value is null when the terminal does not say.
+/// </summary>
+/// <param name="DeviceName">The model name the terminal reports (for example <c>SpeedFace-V5L</c>).</param>
+/// <param name="Users">People enrolled on the terminal.</param>
+/// <param name="Records">Attendance records the terminal holds.</param>
+public sealed record TerminalInfo(
+    string? Firmware,
+    string? DeviceName,
+    int? Users,
+    int? UserCapacity,
+    int? Fingerprints,
+    int? FingerprintCapacity,
+    int? Faces,
+    int? FaceCapacity,
+    int? Records,
+    int? RecordCapacity);
+
+/// <summary>A person enrolled on a terminal, as the terminal lists them.</summary>
+/// <param name="Pin">The number the person punches with, which the punches carry.</param>
+/// <param name="Name">The name entered on the terminal, or null.</param>
+/// <param name="IsAdministrator">Enrols people or manages the terminal (any role above a normal user).</param>
+/// <param name="IsDisabled">Switched off on the terminal: the terminal refuses their punches.</param>
+public sealed record TerminalUser(string Pin, string? Name, bool IsAdministrator, bool IsDisabled);
+
+/// <param name="Error">Why the list could not be read, in words for HR staff.</param>
+public sealed record TerminalUsersRead(bool Success, string? Error, IReadOnlyList<TerminalUser> Users)
+{
+    public static TerminalUsersRead Failed(string error) => new(false, error, []);
+}
+
+/// <summary>
+/// Reads attendance terminals that cannot push to HC360 (INT-BIO "pull"). Read are the attendance records, the clock,
+/// what the terminal says about itself and, when HR asks, the people enrolled on it (number, name and role only):
+/// fingerprints and faces are never asked for, and nothing on the terminal is changed apart from its clock, when HR
+/// sets it.
 /// </summary>
 /// <param name="Provider"><c>zkteco</c>, <c>simulator</c>, or null when terminals cannot be read.</param>
 /// <param name="Problem">Why terminals cannot be read, in words for HR staff.</param>
@@ -308,6 +344,13 @@ public interface IAttendanceTerminalClient
 
     /// <summary>Sets the terminal's clock. Returns why it could not, or null.</summary>
     Task<string?> SetClockAsync(AttendanceTerminal terminal, DateTime localTime, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The people enrolled on the terminal, so HR can see who can punch on it and link each number to an employee. Only
+    /// the number, name and role are taken from each entry; the password and card number the terminal sends with them are
+    /// skipped, and fingerprints and faces are never asked for.
+    /// </summary>
+    Task<TerminalUsersRead> UsersAsync(AttendanceTerminal terminal, CancellationToken cancellationToken);
 
     /// <summary>
     /// Training only: records a punch on the simulated terminal, as an employee would at a real one, for the next read

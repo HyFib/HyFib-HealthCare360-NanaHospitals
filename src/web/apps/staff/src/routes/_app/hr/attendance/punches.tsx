@@ -1,31 +1,14 @@
-import {
-  Button,
-  Caption1,
-  Dialog,
-  DialogActions,
-  DialogBody,
-  DialogContent,
-  DialogSurface,
-  DialogTitle,
-  Field,
-  Input,
-  MessageBar,
-  MessageBarBody,
-  Spinner,
-  Tab,
-  TabList,
-  Text,
-} from '@fluentui/react-components';
+import { Button, Caption1, Field, Input, Tab, TabList, Text, useRestoreFocusTarget } from '@fluentui/react-components';
 import { FingerprintRegular, PersonLinkRegular } from '@fluentui/react-icons';
-import { formatDateTime, humanize, isApiError, todayIso } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatDateTime, humanize, todayIso } from '@hc360/core';
+import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
+import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
-import { hrApi, hrKeys, hrQueries, type UnmatchedPinDto } from '@/modules/hr/api';
+import { hrQueries, type UnmatchedPinDto } from '@/modules/hr/api';
+import { AssignPinDialog } from '@/modules/hr/AssignPinDialog';
 import { EmployeePicker, type PickedEmployee } from '@/modules/hr/EmployeePicker';
-import { withBiometricPin } from '@/modules/hr/employeeModel';
 import { HR_PERMISSIONS as P } from '@/modules/hr/labels';
 import { ATTENDANCE_NAV } from '@/modules/hr/nav';
 import { addDays, diffDays, isIsoDate } from '@/modules/hr/shared/dates';
@@ -192,6 +175,8 @@ function UnmatchedPins() {
   const canAssign = canManage && canRead;
   const pins = useQuery(hrQueries.unmatchedPins());
   const [assigning, setAssigning] = useState<UnmatchedPinDto | null>(null);
+  // Closing the dialog returns focus to the row's button.
+  const restoreFocusTarget = useRestoreFocusTarget();
 
   return (
     <Section
@@ -215,7 +200,12 @@ function UnmatchedPins() {
         rowActions={
           canAssign
             ? (p) => (
-                <Button size="small" icon={<PersonLinkRegular />} onClick={() => setAssigning(p)}>
+                <Button
+                  size="small"
+                  icon={<PersonLinkRegular />}
+                  onClick={() => setAssigning(p)}
+                  {...restoreFocusTarget}
+                >
                   Assign to employee
                 </Button>
               )
@@ -225,76 +215,9 @@ function UnmatchedPins() {
         emptyDescription="All punches received belong to known employees."
         size="small"
       />
-      {assigning && <AssignPinDialog pin={assigning} onClose={() => setAssigning(null)} />}
+      {assigning && (
+        <AssignPinDialog pin={assigning.pin} punchCount={assigning.punchCount} onClose={() => setAssigning(null)} />
+      )}
     </Section>
-  );
-}
-
-function AssignPinDialog({ pin, onClose }: { pin: UnmatchedPinDto; onClose: () => void }) {
-  const notify = useNotify();
-  const queryClient = useQueryClient();
-  const [employee, setEmployee] = useState<PickedEmployee | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const assign = async () => {
-    if (!employee) {
-      setError('Choose the employee.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const detail = await queryClient.fetchQuery(hrQueries.employee(employee.id));
-      await hrApi.updateEmployee(detail.id, withBiometricPin(detail, pin.pin));
-      notify.success('PIN assigned', `${pin.pin} → ${employee.name}. Recompute attendance for the days concerned.`);
-      void queryClient.invalidateQueries({ queryKey: hrKeys.all });
-      onClose();
-    } catch (err) {
-      if (isApiError(err) && err.code === 'employee.pin_in_use') {
-        setError(err.userMessage);
-      } else {
-        notify.error(err, 'Could not assign the PIN');
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={(_, d) => !d.open && !busy && onClose()}>
-      <DialogSurface style={{ maxWidth: 560 }}>
-        <DialogBody>
-          <DialogTitle>Assign PIN {pin.pin}</DialogTitle>
-          <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <EmployeePicker
-              value={employee}
-              onChange={setEmployee}
-              required
-              autoFocus
-              validationMessage={error ?? undefined}
-            />
-            <MessageBar intent="info">
-              <MessageBarBody>
-                The employee's terminal PIN is changed to {pin.pin}. Their {pin.punchCount} earlier punch(es) are linked
-                to them.
-              </MessageBarBody>
-            </MessageBar>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
-            <Button
-              appearance="primary"
-              disabled={busy || !employee}
-              icon={busy ? <Spinner size="tiny" aria-hidden /> : undefined}
-              onClick={() => void assign()}
-            >
-              Assign PIN
-            </Button>
-          </DialogActions>
-        </DialogBody>
-      </DialogSurface>
-    </Dialog>
   );
 }

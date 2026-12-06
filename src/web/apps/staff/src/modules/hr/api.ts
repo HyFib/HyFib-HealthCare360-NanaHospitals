@@ -8,10 +8,12 @@ import type {
   ConflictSeverity,
   CredentialExpiryStage,
   CredentialType,
+  DayKind,
   EmployeeStatus,
   EmploymentType,
   HolidayKind,
   LeaveSession,
+  LiveStatus,
   PayrollInputKind,
   PayrollInputSource,
   PayrollRunStatus,
@@ -85,6 +87,11 @@ export interface EmployeeDetail {
   practitionerId: string | null;
   biometricPin: string | null;
   defaultShiftId: string | null;
+  /**
+   * The other shifts the employee works (a nurse on mornings, evenings and nights): a day without a roster entry is planned on
+   * the one read from its punches, among these and the usual shift (auto shift). Empty: the usual shift alone.
+   */
+  autoShiftIds?: string[] | null;
   weeklyOff: Weekday | null;
   isAttendanceExempt: boolean;
   hasDisability: boolean;
@@ -149,6 +156,8 @@ export interface SaveEmployeeRequest {
   practitionerId: string | null;
   biometricPin: string | null;
   defaultShiftId: string | null;
+  /** The other shifts the employee works, read from the punches on days without a roster entry (auto shift). */
+  autoShiftIds: string[];
   weeklyOff: Weekday | null;
   isAttendanceExempt: boolean;
   /** Raises the ESI wage ceiling to the one for a person with a disability; needs the certificate number. */
@@ -676,6 +685,20 @@ export interface BiometricDeviceDto {
   clockOffsetSeconds: number | null;
   /** When HR was told the terminal had gone quiet. */
   offlineSince: string | null;
+  /** What a terminal HC360 reads says about itself when read; null until it has said (or it cannot say). */
+  firmware: string | null;
+  reportedModel: string | null;
+  /** People enrolled, fingerprints and faces stored, and punches held, each with the terminal's room for them. */
+  userCount: number | null;
+  userCapacity: number | null;
+  fingerprintCount: number | null;
+  fingerprintCapacity: number | null;
+  faceCount: number | null;
+  faceCapacity: number | null;
+  recordCount: number | null;
+  recordCapacity: number | null;
+  /** When the terminal last said what it holds. */
+  infoReadAt: string | null;
 }
 
 /** Push: the terminal sends its punches (ADMS or the punch API). Pull: HC360 reads it. */
@@ -731,6 +754,42 @@ export interface TerminalClockResult {
   error: string | null;
 }
 
+/** A person enrolled on a terminal, with the employee whose terminal PIN it is (none when no employee has it). */
+export interface TerminalUserDto {
+  pin: string;
+  /** The name typed on the terminal, if any. */
+  name: string | null;
+  /** Enrols people or manages the terminal. */
+  isAdministrator: boolean;
+  /** Switched off on the terminal: their punches are refused there. */
+  isDisabled: boolean;
+  employeeId: string | null;
+  employeeCode: string | null;
+  employeeName: string | null;
+  employeeStatus: EmployeeStatus | null;
+  /** The employee's last working day, once they have left: they should be removed from the terminal. */
+  leavingDate: string | null;
+  /** Punches with this PIN that belong to no employee yet; linked when the PIN is assigned. */
+  unmatchedPunches: number;
+}
+
+/** Someone expected to punch on a terminal who is not enrolled on it; `pin` is their terminal PIN, if they have one. */
+export interface NotEnrolledEmployeeDto {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  pin: string | null;
+}
+
+/** The people enrolled on a terminal, read from it when asked, and the staff who cannot punch there. */
+export interface TerminalUsersResult {
+  success: boolean;
+  error: string | null;
+  readAt: string;
+  users: TerminalUserDto[];
+  notEnrolled: NotEnrolledEmployeeDto[];
+}
+
 export interface PunchDto {
   id: string;
   employeeId: string | null;
@@ -775,6 +834,53 @@ export interface AttendanceDayDto {
   isLocked: boolean;
 }
 
+/** One employee on the live attendance board, from today's punches so far. */
+export interface AttendanceBoardRow {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  designationName: string | null;
+  status: LiveStatus;
+  /** The shift day shown: yesterday's while a night shift that began then is still running. */
+  date: string;
+  dayKind: DayKind;
+  shiftCode: string | null;
+  shiftName: string | null;
+  shiftStart: string | null;
+  shiftEnd: string | null;
+  /** The shift was read from the punches (auto shift), not rostered. */
+  isShiftDetected: boolean;
+  firstIn: string | null;
+  lastPunch: string | null;
+  /** The terminal of the latest punch; null when it is a corrected time. */
+  lastTerminal: string | null;
+  /** Punches of the day so far, a punch pressed twice counted once. */
+  punchCount: number;
+  /** How late the arrival was; while late and not in, how long since the shift began. */
+  lateMinutes: number;
+  earlyExitMinutes: number;
+  leaveDays: number;
+}
+
+export interface BoardTerminalDto {
+  id: string;
+  name: string;
+  location: string | null;
+  connection: BiometricConnection;
+  lastHeardAt: string | null;
+  isOnline: boolean;
+}
+
+export interface AttendanceBoardDto {
+  asOf: string;
+  /** Today, in the hospital's time zone. */
+  date: string;
+  rows: AttendanceBoardRow[];
+  terminals: BoardTerminalDto[];
+}
+
 export interface AttendanceSummaryRow {
   employeeId: string;
   employeeCode: string;
@@ -790,6 +896,16 @@ export interface AttendanceSummaryRow {
   lateMinutes: number;
   overtimeMinutes: number;
   missingPunchDays: number;
+  /** Days worked on a night shift: the night-duty allowance. */
+  nightShifts: number;
+  /** Days worked on each shift, most first. */
+  shifts: ShiftDaysDto[];
+}
+
+/** Days worked on one shift, by its code. */
+export interface ShiftDaysDto {
+  code: string;
+  days: number;
 }
 
 export interface RegularisationDto {
@@ -1370,6 +1486,18 @@ export const hrQueries = {
       queryFn: ({ signal }) => api.get<BiometricDeviceDto[]>('/api/v1/hr/biometric-devices', { signal }),
       refetchInterval: 60_000,
     }),
+  /**
+   * Who is enrolled on a terminal, read from it: the read holds the terminal for a few seconds, so it is made when the
+   * screen opens or HR asks again, never in the background.
+   */
+  terminalUsers: (id: string) =>
+    queryOptions({
+      queryKey: [...hrKeys.devices, id, 'users'],
+      queryFn: ({ signal }) => api.get<TerminalUsersResult>(`/api/v1/hr/biometric-devices/${id}/users`, { signal }),
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      retry: false,
+    }),
   terminalReading: () =>
     queryOptions({
       queryKey: ['hr', 'devices', 'reading'],
@@ -1383,6 +1511,15 @@ export const hrQueries = {
           query: { ...filters, pageSize: filters.pageSize ?? 50 },
           signal,
         }),
+      placeholderData: keepPreviousData,
+    }),
+  /** The live board: refetched every minute, and at once when a terminal sends punches (see the board screen). */
+  attendanceBoard: (departmentId?: string | null) =>
+    queryOptions({
+      queryKey: ['hr', 'attendance', 'board', departmentId ?? 'all'],
+      queryFn: ({ signal }) =>
+        api.get<AttendanceBoardDto>('/api/v1/hr/attendance/today', { query: { departmentId }, signal }),
+      refetchInterval: 60_000,
       placeholderData: keepPreviousData,
     }),
   attendanceSummary: (year: number, month: number, departmentId?: string | null) =>

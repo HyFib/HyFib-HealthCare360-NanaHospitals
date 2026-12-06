@@ -31,6 +31,15 @@ internal sealed class AttendanceTerminalRouter(IEnumerable<IAttendanceTerminalPr
         return provider is null ? error : await provider.SetClockAsync(terminal, localTime, config!.Settings!, config.Secrets, cancellationToken);
     }
 
+    public async Task<TerminalUsersRead> UsersAsync(AttendanceTerminal terminal, CancellationToken cancellationToken)
+    {
+        using var facility = IntegrationTrace.ForFacility(terminal.FacilityId);
+        var (provider, config, error) = await ResolveAsync(terminal.FacilityId, cancellationToken);
+        return provider is null
+            ? TerminalUsersRead.Failed(error!)
+            : await provider.UsersAsync(terminal, config!.Settings!, config.Secrets, cancellationToken);
+    }
+
     public async Task<string?> PunchOnTrainingTerminalAsync(AttendanceTerminal terminal, string pin, DateTime localTime, CancellationToken cancellationToken)
     {
         using var facility = IntegrationTrace.ForFacility(terminal.FacilityId);

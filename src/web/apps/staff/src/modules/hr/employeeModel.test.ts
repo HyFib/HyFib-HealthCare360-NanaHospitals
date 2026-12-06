@@ -172,6 +172,22 @@ describe('employee payloads', () => {
     expect(request.phone).toBeNull();
   });
 
+  it('sends the other shifts worked, never the usual one among them', () => {
+    expect(employeeToForm(detail).autoShiftIds).toEqual([]);
+    const form = employeeToForm({ ...detail, autoShiftIds: ['s2', 's3'] });
+    expect(form.autoShiftIds).toEqual(['s2', 's3']);
+    expect(formToRequest({ ...form, autoShiftIds: ['s1', 's2'] }, 7).autoShiftIds).toEqual(['s2']);
+    expect(withBiometricPin({ ...detail, autoShiftIds: ['s2'] }, '77').autoShiftIds).toEqual(['s2']);
+  });
+
+  it('allows at most six other shifts', () => {
+    const valid = { ...emptyEmployeeForm(), firstName: 'Priya', joiningDate: '2026-09-01' };
+    const six = ['a', 'b', 'c', 'd', 'e', 'f'];
+    expect(employeeFormSchema.safeParse({ ...valid, autoShiftIds: six }).success).toBe(true);
+    const seven = employeeFormSchema.safeParse({ ...valid, autoShiftIds: [...six, 'g'] });
+    expect(seven.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['autoShiftIds']);
+  });
+
   it('changes only the terminal PIN when assigning one', () => {
     const request = withBiometricPin(detail, '77');
     expect(request.biometricPin).toBe('77');

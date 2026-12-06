@@ -68,6 +68,7 @@ public sealed class HRModule : IModule
         services.AddScoped<IHealthWarningSource, BiometricAddressWarnings>();
         services.AddScoped<BiometricPullService>();
         services.AddScoped<AttendanceService>();
+        services.AddScoped<AttendanceBoardService>();
         services.AddScoped<RegularisationService>();
         services.AddScoped<LeaveService>();
         services.AddScoped<PayrollService>();

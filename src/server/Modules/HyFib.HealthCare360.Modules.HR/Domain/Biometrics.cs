@@ -57,10 +57,55 @@ public sealed class BiometricDevice : AuditableEntity, IFacilityScoped
     /// <summary>When HR was told the terminal had gone quiet; cleared when it is heard from again.</summary>
     public DateTimeOffset? OfflineSince { get; set; }
 
+    /// <summary>The firmware version the terminal reported when last read (a terminal HC360 reads).</summary>
+    public string? Firmware { get; set; }
+
+    /// <summary>The model name the terminal reported (<see cref="Model"/> is what HR entered).</summary>
+    public string? ReportedModel { get; set; }
+
+    /// <summary>People enrolled on the terminal, and how many it has room for, when it was last read.</summary>
+    public int? UserCount { get; set; }
+
+    public int? UserCapacity { get; set; }
+
+    public int? FingerprintCount { get; set; }
+
+    public int? FingerprintCapacity { get; set; }
+
+    public int? FaceCount { get; set; }
+
+    public int? FaceCapacity { get; set; }
+
+    /// <summary>Attendance records the terminal holds, and how many it has room for, when it was last read.</summary>
+    public int? RecordCount { get; set; }
+
+    public int? RecordCapacity { get; set; }
+
+    /// <summary>When the terminal last said what it holds.</summary>
+    public DateTimeOffset? InfoReadAt { get; set; }
+
+    /// <summary>When HR was told the terminal's memory is nearly full; cleared once it is not.</summary>
+    public DateTimeOffset? MemoryWarnedAt { get; set; }
+
     public const int DefaultPullPort = 4370;
     public const int DefaultPullMinutes = 10;
     public const int MaxPullMinutes = 1440;
     public const int MaxPullAddressLength = 45;
+    public const int MaxReportedTextLength = 100;
+
+    /// <summary>
+    /// Memory this full (percent) is pointed out to HR: a terminal whose attendance memory is full stops keeping punches
+    /// (or overwrites the oldest, as set on it), and one with no room for people cannot enrol new staff.
+    /// </summary>
+    public const int MemoryWarningPercent = 90;
+
+    /// <summary>How much of <paramref name="capacity"/> is used, in whole percent (at most 100), or null when either is unknown.</summary>
+    public static int? PercentUsed(int? used, int? capacity) =>
+        used is { } count && capacity is { } room && room > 0 ? (int)Math.Min(100, Math.Floor(100.0 * Math.Max(count, 0) / room)) : null;
+
+    /// <summary>Whether the attendance records or the people enrolled fill <see cref="MemoryWarningPercent"/> of the room for them.</summary>
+    public static bool IsMemoryNearlyFull(int? records, int? recordCapacity, int? users, int? userCapacity) =>
+        PercentUsed(records, recordCapacity) >= MemoryWarningPercent || PercentUsed(users, userCapacity) >= MemoryWarningPercent;
 
     /// <summary>
     /// A terminal is read only at an IP address on a network, never at a host name, this server's own address, a

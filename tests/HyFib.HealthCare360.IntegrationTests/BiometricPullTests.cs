@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Integrations.Features.Admin;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Features.Attendance;
+using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Networking;
@@ -91,6 +92,56 @@ public sealed class BiometricPullTests(HospitalServer server)
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var row = (await admin.GetAsync<List<IntegrationStatusDto>>("/api/v1/admin/integrations")).Single(r => r.Name == "biometric");
         row.ShouldSatisfyAllConditions(r => r.Provider.ShouldBe("simulator"), r => r.Enabled.ShouldBeTrue(), r => r.LastSuccessAt.ShouldNotBeNull());
+    }
+
+    [Fact]
+    public async Task HR_sees_who_is_enrolled_on_a_terminal_and_what_it_holds()
+    {
+        await using var reading = await ReadingAsync(new JsonObject { ["enabled"] = true, ["provider"] = "simulator" });
+        var hr = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var registered = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(Serial(), BiometricConnection.Pull, "10.20.30.41"));
+        var (known, unknown) = (Pin(), Pin());
+        var employee = await hr.PostAsync<EmployeeCreated>($"{HrReviewSteps.Employees}/", HrReviewSteps.Employee("Enrolled", exempt: false) with { BiometricPin = known });
+        var missing = await hr.PostAsync<EmployeeCreated>($"{HrReviewSteps.Employees}/", HrReviewSteps.Employee("Not enrolled", exempt: false));
+        foreach (var pin in new[] { known, unknown })
+        {
+            await hr.PostAsync($"/api/v1/hr/biometric-devices/{registered.DeviceId}/training-punch", new TrainingPunchRequest(pin));
+        }
+
+        (await ReadAsync(hr, registered.DeviceId)).Success.ShouldBeTrue();
+
+        // The people on the terminal: one is the employee with that PIN, the other a number no employee has, whose punch waits.
+        var users = await hr.GetAsync<TerminalUsersResult>($"/api/v1/hr/biometric-devices/{registered.DeviceId}/users");
+        users.Success.ShouldBeTrue(users.Error);
+        users.Users.Count.ShouldBe(2);
+        users.Users.Single(u => u.Pin == known).ShouldSatisfyAllConditions(
+            u => u.EmployeeId.ShouldBe(employee.Id),
+            u => u.EmployeeCode.ShouldBe(employee.EmployeeCode),
+            u => u.EmployeeStatus.ShouldNotBeNull(),
+            u => u.LeavingDate.ShouldBeNull(),
+            u => u.UnmatchedPunches.ShouldBe(0));
+        users.Users.Single(u => u.Pin == unknown).ShouldSatisfyAllConditions(
+            u => u.EmployeeId.ShouldBeNull(),
+            u => u.UnmatchedPunches.ShouldBe(1));
+
+        // Staff whose attendance is kept but who are not on the terminal cannot punch there.
+        users.NotEnrolled.ShouldContain(e => e.EmployeeId == missing.Id && e.Pin == null);
+        users.NotEnrolled.ShouldNotContain(e => e.EmployeeId == employee.Id);
+
+        // Reading it brought what it holds; the training terminal has no limit, so it is never nearly full.
+        var device = (await hr.GetAsync<List<BiometricDeviceDto>>("/api/v1/hr/biometric-devices")).Single(d => d.Id == registered.DeviceId);
+        device.ShouldSatisfyAllConditions(
+            d => d.Firmware.ShouldBe("HC360 training terminal"),
+            d => d.UserCount.ShouldBe(2),
+            d => d.RecordCount.ShouldBe(2),
+            d => d.RecordCapacity.ShouldBeNull(),
+            d => d.InfoReadAt.ShouldNotBeNull());
+
+        // A terminal that sends its punches is not read, so the people on it cannot be listed from here.
+        var push = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(Serial(), BiometricConnection.Push, null));
+        var refused = await hr.GetAsync<TerminalUsersResult>($"/api/v1/hr/biometric-devices/{push.DeviceId}/users");
+        refused.Success.ShouldBeFalse();
+        refused.Error!.ShouldStartWith("Only a terminal HC360 reads");
     }
 
     [Fact]

@@ -11,6 +11,7 @@ internal static class AttendanceEndpoints
         var group = app.MapGroup("/api/v1/hr/attendance").WithTags("HR");
 
         group.MapGet("/", List).RequirePermission(HRPermissions.AttendanceManage);
+        group.MapGet("/today", Today).RequirePermission(HRPermissions.AttendanceManage);
         group.MapGet("/summary", Summary).RequirePermission(HRPermissions.AttendanceManage);
         group.MapPost("/compute", Compute).RequirePermission(HRPermissions.AttendanceManage).WithValidation<ComputeAttendanceRequest>();
         group.MapGet("/punches", Punches).RequirePermission(HRPermissions.AttendanceManage);
@@ -59,6 +60,10 @@ internal static class AttendanceEndpoints
         return TypedResults.Ok(await rows.ToPagedResultAsync(page, ct));
     }
 
+    /// <summary>The live board: where everyone stands now, from today's punches so far (<see cref="AttendanceBoardService"/>).</summary>
+    private static async Task<IResult> Today(Guid? departmentId, AttendanceBoardService board, CancellationToken ct) =>
+        TypedResults.Ok(await board.BoardAsync(departmentId, ct));
+
     /// <summary>Month-at-a-glance per employee: the sheet HR checks before running payroll.</summary>
     private static async Task<IResult> Summary(int year, int month, Guid? departmentId, HospitalDbContext db, CancellationToken ct)
     {
@@ -87,17 +92,26 @@ internal static class AttendanceEndpoints
                     a.LateMinutes,
                     a.OvertimeMinutes,
                     a.Flags,
+                    a.ShiftId,
+                    a.CombinedShiftIds,
                 })
             .ToListAsync(ct);
         var departments = await db.Set<Department>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+        // Shifts since removed still name the days worked on them.
+        var shifts = await db.Set<Shift>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.SoftDeleteFilter])
+            .ToDictionaryAsync(s => s.Id, s => new ShiftTag(s.Code, s.IsNightShift), ct);
 
         var summary = days.GroupBy(d => new { d.EmployeeId, d.EmployeeCode, d.FullName, d.DepartmentId })
-            .Select(g => new AttendanceSummaryRow(
-                g.Key.EmployeeId, g.Key.EmployeeCode, g.Key.FullName,
-                g.Key.DepartmentId is { } departmentKey ? departments.GetValueOrDefault(departmentKey) : null,
-                g.Count(), g.Sum(d => d.PresentDays), g.Sum(d => d.PaidLeaveDays), g.Sum(d => d.UnpaidLeaveDays), g.Sum(d => d.AbsentDays),
-                g.Sum(d => d.OffDays), g.Count(d => d.Flags.HasFlag(AttendanceFlags.Late)), g.Sum(d => d.LateMinutes), g.Sum(d => d.OvertimeMinutes),
-                g.Count(d => d.Flags.HasFlag(AttendanceFlags.MissingPunch))))
+            .Select(g =>
+            {
+                var tally = ShiftTally.Count(g.Select(d => new TalliedDay(d.ShiftId, d.PresentDays, d.Flags, d.CombinedShiftIds)), shifts);
+                return new AttendanceSummaryRow(
+                    g.Key.EmployeeId, g.Key.EmployeeCode, g.Key.FullName,
+                    g.Key.DepartmentId is { } departmentKey ? departments.GetValueOrDefault(departmentKey) : null,
+                    g.Count(), g.Sum(d => d.PresentDays), g.Sum(d => d.PaidLeaveDays), g.Sum(d => d.UnpaidLeaveDays), g.Sum(d => d.AbsentDays),
+                    g.Sum(d => d.OffDays), g.Count(d => d.Flags.HasFlag(AttendanceFlags.Late)), g.Sum(d => d.LateMinutes), g.Sum(d => d.OvertimeMinutes),
+                    g.Count(d => d.Flags.HasFlag(AttendanceFlags.MissingPunch)), tally.NightShifts, tally.Shifts);
+            })
             .OrderBy(r => r.EmployeeName)
             .ToList();
         return TypedResults.Ok(summary);

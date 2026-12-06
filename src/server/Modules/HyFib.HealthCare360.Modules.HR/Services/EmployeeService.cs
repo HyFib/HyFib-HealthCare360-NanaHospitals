@@ -365,6 +365,16 @@ public sealed class EmployeeService(
             return Error.Field("defaultShiftId", "Choose an active shift.");
         }
 
+        if (request.AutoShiftIds is { Count: > 0 } autoShiftIds)
+        {
+            // The shifts already worked stay valid when one is retired; a newly added one must be active.
+            var wanted = autoShiftIds.Distinct().Except(employee.AutoShiftIds).ToList();
+            if (wanted.Count > 0 && await db.Set<Shift>().CountAsync(s => wanted.Contains(s.Id) && s.IsActive, ct) != wanted.Count)
+            {
+                return Error.Field("autoShiftIds", "Choose active shifts.");
+            }
+        }
+
         if (request.ReportingManagerId is { } managerId)
         {
             if (managerId == employee.Id)
@@ -497,6 +507,9 @@ public sealed class EmployeeService(
         employee.PractitionerId = request.PractitionerId;
         employee.BiometricPin = Clean(request.BiometricPin);
         employee.DefaultShiftId = request.DefaultShiftId;
+        employee.AutoShiftIds = request.AutoShiftIds is { Count: > 0 } autoShiftIds
+            ? [.. autoShiftIds.Distinct().Where(id => id != request.DefaultShiftId)]
+            : [];
         employee.WeeklyOff = request.WeeklyOff;
         employee.IsAttendanceExempt = request.IsAttendanceExempt;
         employee.HasDisability = request.HasDisability;

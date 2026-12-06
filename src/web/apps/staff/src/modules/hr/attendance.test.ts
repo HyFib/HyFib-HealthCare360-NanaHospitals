@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AttendanceDayDto } from './api';
+import type { AttendanceDayDto, AttendanceSummaryRow } from './api';
 import {
   attendanceFlagTone,
   attendanceTone,
@@ -8,7 +8,9 @@ import {
   formatDays,
   needsAttention,
   parseAttendanceFlags,
+  shiftDaysText,
   skippedMonthsNote,
+  summaryCsvRows,
 } from './attendance';
 import { credentialExpiry } from './labels';
 
@@ -25,6 +27,8 @@ describe('attendance flags', () => {
     expect(parseAttendanceFlags(5)).toEqual(['Late', 'MissingPunch']);
     expect(parseAttendanceFlags(0)).toEqual([]);
     expect(parseAttendanceFlags(64)).toEqual(['Regularised']);
+    expect(parseAttendanceFlags(128 + 1)).toEqual(['Late', 'AutoShift']);
+    expect(parseAttendanceFlags('AutoShift')).toEqual(['AutoShift']);
   });
 
   it('colours statuses and flags', () => {
@@ -124,5 +128,54 @@ describe('skippedMonthsNote', () => {
     expect(skippedMonthsNote(['October 2026', 'November 2026'])).toBe(
       'Not computed again: October 2026, November 2026, whose payroll is approved. Settle any difference with arrears.',
     );
+  });
+});
+
+describe('month summary shifts', () => {
+  const summary = (overrides: Partial<AttendanceSummaryRow>): AttendanceSummaryRow => ({
+    employeeId: 'e1',
+    employeeCode: 'NH0412',
+    employeeName: 'Lalitha Menon',
+    departmentName: 'Nursing',
+    recordedDays: 30,
+    presentDays: 26,
+    paidLeaveDays: 0,
+    unpaidLeaveDays: 0,
+    absentDays: 0,
+    offDays: 4,
+    lateDays: 1,
+    lateMinutes: 12,
+    overtimeMinutes: 0,
+    missingPunchDays: 0,
+    nightShifts: 8,
+    shifts: [
+      { code: 'NGT', days: 8 },
+      { code: 'MOR', days: 18 },
+    ],
+    ...overrides,
+  });
+
+  it('names the days worked on each shift', () => {
+    expect(shiftDaysText(summary({}).shifts)).toBe('NGT 8 · MOR 18');
+    expect(shiftDaysText([])).toBeNull();
+  });
+
+  it('puts the night duties and a column for each shift worked in the CSV', () => {
+    const csv = summaryCsvRows([
+      summary({}),
+      summary({
+        employeeCode: 'NH0108',
+        employeeName: 'Kavita Pawar',
+        departmentName: null,
+        nightShifts: 0,
+        shifts: [{ code: 'EVE', days: 20 }],
+      }),
+    ]);
+    expect(csv[0]?.slice(-5)).toEqual(['Missed punches', 'Night duties', 'Days on EVE', 'Days on MOR', 'Days on NGT']);
+    expect(csv[1]?.slice(0, 3)).toEqual(['NH0412', 'Lalitha Menon', 'Nursing']);
+    expect(csv[1]?.slice(-4)).toEqual([8, 0, 18, 8]);
+    expect(csv[2]?.slice(2, 3)).toEqual(['']);
+    expect(csv[2]?.slice(-4)).toEqual([0, 20, 0, 0]);
+    expect(summaryCsvRows([])).toEqual([csv[0]?.slice(0, -3)]);
   });
 });

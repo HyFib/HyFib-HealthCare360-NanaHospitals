@@ -4,6 +4,7 @@ using System.Text;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Notifications;
+using HyFib.HealthCare360.Platform.Realtime;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
@@ -26,9 +27,13 @@ public sealed class BiometricIngestionService(
     IIntegrationLogger integrationLog,
     AttendanceService attendance,
     INotificationService notifications,
+    IRealtimePublisher realtime,
     ILogger<BiometricIngestionService> logger)
 {
     public const string IntegrationName = "biometric";
+
+    /// <summary>Told to the facility's screens when punches come in, so the live attendance board refetches.</summary>
+    public const string PunchedEvent = "hr.attendance.punched";
     public static readonly TimeSpan MaxClockSkew = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan MaxBacklog = TimeSpan.FromDays(90);
     private static readonly TimeSpan SeenThrottle = TimeSpan.FromMinutes(5);
@@ -165,8 +170,22 @@ public sealed class BiometricIngestionService(
         await integrationLog.LogAsync(new IntegrationLogEntry(IntegrationName, ProviderName(source), "punches.received",
             IntegrationDirection.Inbound, true, Reference: device.SerialNumber,
             Response: $"accepted={accepted} duplicates={duplicates} unknownPins={unknown} rejected={rejected}", FacilityId: device.FacilityId), ct);
+
+        // Punches saved under the caller's transaction (a terminal HC360 reads) are told of once it commits (BiometricPullService).
+        if (accepted > 0 && db.Database.CurrentTransaction is null)
+        {
+            await TellPunchedAsync(device.FacilityId, accepted, ct);
+        }
+
         return new PunchIngestResult(accepted, duplicates, unknown, rejected);
     }
+
+    /// <summary>
+    /// Tells the facility's screens that punches came in (<see cref="PunchedEvent"/>), so the live attendance board refetches. It
+    /// says only how many: every screen of the facility hears it. One that cannot be sent is logged and dropped by the publisher.
+    /// </summary>
+    internal Task TellPunchedAsync(Guid facilityId, int punches, CancellationToken ct) =>
+        realtime.ToFacilityAsync(facilityId, PunchedEvent, new { punches }, ct);
 
     /// <summary>
     /// Punches dated yesterday or earlier (a terminal off line sends its backlog late) recompute their days now. The nightly run

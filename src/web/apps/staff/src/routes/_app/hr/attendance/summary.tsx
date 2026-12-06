@@ -7,7 +7,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { hrApi, hrKeys, hrQueries } from '@/modules/hr/api';
-import { formatDays, needsAttention, skippedMonthsNote } from '@/modules/hr/attendance';
+import { formatDays, needsAttention, shiftDaysText, skippedMonthsNote, summaryCsvRows } from '@/modules/hr/attendance';
 import { HR_PERMISSIONS as P } from '@/modules/hr/labels';
 import { ATTENDANCE_NAV } from '@/modules/hr/nav';
 import {
@@ -83,42 +83,7 @@ function SummaryPage() {
 
   const set = (patch: Partial<SummarySearch>) => void navigate({ search: (prev) => ({ ...prev, ...patch }) });
 
-  const exportCsv = () =>
-    saveCsv(
-      [
-        [
-          'Employee code',
-          'Employee',
-          'Department',
-          'Days recorded',
-          'Present',
-          'Paid leave',
-          'Unpaid leave',
-          'Absent',
-          'Off days',
-          'Late days',
-          'Late minutes',
-          'Overtime minutes',
-          'Missed punches',
-        ],
-        ...rows.map((r) => [
-          r.employeeCode,
-          r.employeeName,
-          r.departmentName ?? '',
-          r.recordedDays,
-          r.presentDays,
-          r.paidLeaveDays,
-          r.unpaidLeaveDays,
-          r.absentDays,
-          r.offDays,
-          r.lateDays,
-          r.lateMinutes,
-          r.overtimeMinutes,
-          r.missingPunchDays,
-        ]),
-      ],
-      `attendance-${year}-${String(month).padStart(2, '0')}.csv`,
-    );
+  const exportCsv = () => saveCsv(summaryCsvRows(rows), `attendance-${year}-${String(month).padStart(2, '0')}.csv`);
 
   return (
     <Page>
@@ -244,6 +209,19 @@ function SummaryPage() {
               render: (r) => (r.lateDays ? `${r.lateDays} day(s), ${formatMinutes(r.lateMinutes)}` : '—'),
             },
             { key: 'ot', header: 'Overtime', priority: 'low', render: (r) => formatMinutes(r.overtimeMinutes) },
+            {
+              key: 'nights',
+              header: 'Night duties',
+              align: 'end',
+              width: 100,
+              render: (r) => (r.nightShifts > 0 ? r.nightShifts : '—'),
+            },
+            {
+              key: 'shifts',
+              header: 'Shifts worked',
+              priority: 'low',
+              render: (r) => shiftDaysText(r.shifts) ?? '—',
+            },
             {
               key: 'missing',
               header: 'Missed punches',

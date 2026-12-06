@@ -100,6 +100,7 @@ export const ATTENDANCE_FLAGS = [
   'WorkedOnOffDay',
   'Unrostered',
   'Regularised',
+  'AutoShift',
 ] as const;
 export type AttendanceFlag = (typeof ATTENDANCE_FLAGS)[number];
 export const attendanceFlagLabel: Record<AttendanceFlag, string> = {
@@ -110,10 +111,39 @@ export const attendanceFlagLabel: Record<AttendanceFlag, string> = {
   WorkedOnOffDay: 'Worked on off day',
   Unrostered: 'No shift planned',
   Regularised: 'Corrected',
+  AutoShift: 'Shift from punches',
 };
 
 export const APPROVAL_STATUSES = ['Pending', 'Approved', 'Rejected', 'Cancelled'] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+/** Where an employee stands now on the live board, in the order the board lists them: those to chase first. */
+export const LIVE_STATUSES = [
+  'Late',
+  'Absent',
+  'In',
+  'Expected',
+  'Left',
+  'OnLeave',
+  'OnDuty',
+  'NoShift',
+  'Off',
+] as const;
+export type LiveStatus = (typeof LIVE_STATUSES)[number];
+export const liveStatusLabel: Record<LiveStatus, string> = {
+  Late: 'Late, not in',
+  Absent: 'Absent',
+  In: 'In',
+  Expected: 'Expected',
+  Left: 'Left',
+  OnLeave: 'On leave',
+  OnDuty: 'On duty outside',
+  NoShift: 'No shift',
+  Off: 'Off',
+};
+
+/** A day as the roster, weekly off and holidays make it. */
+export type DayKind = 'Working' | 'WeekOff' | 'Holiday';
 
 export const REGULARISATION_KINDS = ['MissedPunch', 'OnDuty'] as const;
 export type RegularisationKind = (typeof REGULARISATION_KINDS)[number];

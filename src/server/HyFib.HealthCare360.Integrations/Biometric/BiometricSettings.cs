@@ -32,4 +32,6 @@ internal interface IAttendanceTerminalProvider
     Task<AttendanceTerminalRead> ReadAsync(AttendanceTerminal terminal, BiometricSettings settings, BiometricSecrets secrets, CancellationToken cancellationToken);
 
     Task<string?> SetClockAsync(AttendanceTerminal terminal, DateTime localTime, BiometricSettings settings, BiometricSecrets secrets, CancellationToken cancellationToken);
+
+    Task<TerminalUsersRead> UsersAsync(AttendanceTerminal terminal, BiometricSettings settings, BiometricSecrets secrets, CancellationToken cancellationToken);
 }

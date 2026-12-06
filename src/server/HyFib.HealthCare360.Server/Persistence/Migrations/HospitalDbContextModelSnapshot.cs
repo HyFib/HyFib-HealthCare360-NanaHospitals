@@ -20780,6 +20780,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(4,2)")
                         .HasColumnName("absent_days");
 
+                    b.PrimitiveCollection<List<Guid>>("CombinedShiftIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("combined_shift_ids");
+
                     b.Property<DateTimeOffset>("ComputedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("computed_at");
@@ -21158,9 +21163,34 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("department_id");
 
+                    b.Property<int?>("FaceCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("face_capacity");
+
+                    b.Property<int?>("FaceCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("face_count");
+
                     b.Property<Guid>("FacilityId")
                         .HasColumnType("uuid")
                         .HasColumnName("facility_id");
+
+                    b.Property<int?>("FingerprintCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("fingerprint_capacity");
+
+                    b.Property<int?>("FingerprintCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("fingerprint_count");
+
+                    b.Property<string>("Firmware")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("firmware");
+
+                    b.Property<DateTimeOffset?>("InfoReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("info_read_at");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -21197,6 +21227,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("location");
 
+                    b.Property<DateTimeOffset?>("MemoryWarnedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("memory_warned_at");
+
                     b.Property<string>("Model")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -21229,6 +21263,19 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("pulled_up_to");
 
+                    b.Property<int?>("RecordCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("record_capacity");
+
+                    b.Property<int?>("RecordCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("record_count");
+
+                    b.Property<string>("ReportedModel")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reported_model");
+
                     b.Property<string>("SerialNumber")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -21242,6 +21289,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("UpdatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("updated_by");
+
+                    b.Property<int?>("UserCapacity")
+                        .HasColumnType("integer")
+                        .HasColumnName("user_capacity");
+
+                    b.Property<int?>("UserCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("user_count");
 
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
@@ -21549,6 +21604,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.PrimitiveCollection<List<Guid>>("AutoShiftIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("auto_shift_ids");
 
                     b.Property<string>("BankAccountCipher")
                         .HasMaxLength(256)

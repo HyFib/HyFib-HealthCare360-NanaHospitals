@@ -45,6 +45,9 @@ public enum SalaryPaymentMode
 /// </summary>
 public sealed class Employee : AuditableEntity, IFacilityScoped
 {
+    /// <summary>At most this many other shifts (<see cref="AutoShiftIds"/>).</summary>
+    public const int MaxAutoShifts = 6;
+
     public Guid FacilityId { get; set; }
 
     /// <summary>"{FAC}EMP{SEQ:5}", e.g. NHEMP00042.</summary>
@@ -94,6 +97,13 @@ public sealed class Employee : AuditableEntity, IFacilityScoped
 
     /// <summary>Shift assumed on days without a roster entry (typical for administrative staff).</summary>
     public Guid? DefaultShiftId { get; set; }
+
+    /// <summary>
+    /// The other shifts the employee works (a nurse rotating through mornings, evenings and nights). With them, a day without a
+    /// roster entry is planned on the shift read from its punches, among these and the usual shift (auto shift,
+    /// <see cref="ShiftDetector"/>); empty plans such days on the usual shift alone.
+    /// </summary>
+    public List<Guid> AutoShiftIds { get; set; } = [];
 
     /// <summary>Fixed weekly off; null when offs are rostered.</summary>
     public Weekday? WeeklyOff { get; set; } = Weekday.Sunday;

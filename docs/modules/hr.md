@@ -217,7 +217,8 @@ send HC360 only the punch.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/api/v1/hr/biometric-devices` | attendance.manage | `BiometricDeviceDto` incl. `isOnline` (heard from in the last 10 min; a terminal HC360 reads: read successfully within its quiet window, below), `connection`, `pullAddress`, `pullPort`, `pullEveryMinutes`, `lastPullAt`, `lastPullError`, `clockOffsetSeconds`, `offlineSince` |
+| GET | `/api/v1/hr/biometric-devices` | attendance.manage | `BiometricDeviceDto` incl. `isOnline` (heard from in the last 10 min; a terminal HC360 reads: read successfully within its quiet window, below), `connection`, `pullAddress`, `pullPort`, `pullEveryMinutes`, `lastPullAt`, `lastPullError`, `clockOffsetSeconds`, `offlineSince`, and what a terminal HC360 reads last said about itself: `firmware`, `reportedModel`, `userCount`/`userCapacity`, `fingerprintCount`/`fingerprintCapacity`, `faceCount`/`faceCapacity`, `recordCount`/`recordCapacity`, `infoReadAt` (each null when it never said) |
+| GET | `/api/v1/hr/biometric-devices/{id}/users` | attendance.manage | Reads the people enrolled on a terminal HC360 reads, now → `TerminalUsersResult {success, error, readAt, users, notEnrolled}`: `users` = `TerminalUserDto {pin, name, isAdministrator, isDisabled, employeeId, employeeCode, employeeName, employeeStatus, leavingDate (a leaver's), unmatchedPunches}`, `notEnrolled` = `NotEnrolledEmployeeDto {employeeId, employeeCode, employeeName, pin}` (*The people on a terminal*, below). A terminal that pushes, is switched off in HC360 or is being read at that moment → `success: false` with why |
 | GET | `/api/v1/hr/biometric-devices/reading` | attendance.manage | → `AttendanceTerminalReading {provider, problem}`: how this facility's terminals are read (`zkteco`, `simulator`), or why they cannot be |
 | POST | `/api/v1/hr/biometric-devices` | attendance.manage | `SaveBiometricDeviceRequest {serialNumber, name, location, departmentId, model, allowedIpAddress, isActive, connection (Push \| Pull), pullAddress, pullPort (4370), pullEveryMinutes (10, at most 1440)}` → 201 `DeviceKeyIssued {deviceId, serialNumber, apiKey}`; the key is shown once and stored as a SHA-256 hash. A terminal HC360 reads gets no key (`apiKey` null) |
 | PUT | `/api/v1/hr/biometric-devices/{id}` | attendance.manage | serial number is immutable |
@@ -253,17 +254,47 @@ on the device network and port. `BiometricPullService` reads it through the Plat
 * Addresses are IP addresses only, and never a loopback, link-local (cloud metadata), multicast or broadcast address.
 * A terminal set to be read sends nothing, so it gets no device key, and punches pushed in its name (ADMS or the punch
   API, even with a key it had while it pushed) are refused and logged as `device.refused`.
+* A read also asks the terminal what it holds and has room for (people, fingerprints, faces, attendance records), its
+  firmware and its model name, kept on the terminal (`BiometricDeviceDto` above); what it does not say this time keeps its
+  value from before, and a terminal that cannot give its firmware or model still has its punches read. When the room for
+  attendance records or for people is 90 % used (`BiometricDevice.MemoryWarningPercent`), `hr.attendance.manage` holders
+  of its facility are told once, with what to do: clear the old attendance records on the terminal (HC360 has its punches
+  up to the last read; a full terminal stops keeping punches, or overwrites the oldest, as set on it), or remove the
+  people who have left. `memory_warned_at` records the warning; it clears once the terminal has room again, so it warns
+  again the next time it fills. The terminals screen shows the warning on the terminal's row.
 
 **Quiet terminals.** An active terminal that was working and is not heard from for 30 minutes (a terminal HC360 reads:
 two missed reads plus five minutes, if longer) is reported once to `hr.attendance.manage` holders of its facility, with
 why when a read failed, and logged as `terminal.quiet`. `offlineSince` records it; it clears, and `terminal.back` is
 logged, as soon as the terminal calls or is read again.
 
+**The people on a terminal** (HR → Attendance terminals → *People and memory*, `/hr/devices/{id}`, for a terminal HC360
+reads). The page shows what the terminal holds and how full it is, and reads the people enrolled on it when it opens and
+when HR presses *Read again*, never in the background. The read takes the terminal's lock, as a punch read does, so the
+two never run together (terminals often take one connection at a time): the one that finds the terminal being read is
+refused ("The terminal is being read already"), and `BiometricPullJob` tries a refused punch read again the next minute.
+Each person is matched to the employee whose terminal PIN is their number (`TerminalRoll`):
+* **linked**, with a link to the employee and their status when it is not active (on probation, on notice, suspended);
+* **not linked**: no employee has the number, with the punches waiting for one (`unmatchedPunches`) and *Assign to
+  employee*, which gives an employee the PIN and links those punches (as on the punches screen);
+* **left**: the employee is separated, with their leaving date: remove them from the terminal;
+* **switched off** on the terminal, which refuses their punches. The terminal's administrators (anyone with a role
+  above a normal user) are marked.
+
+*Staff who cannot punch here* lists the employees expected to punch on the terminal (not separated or suspended, not
+exempt from attendance, and of the terminal's department when it has one) whose PIN is not enrolled on it or who have no
+PIN, with what to do: enrol them with their PIN, or give them one first. Only each person's number, name and role are
+read; the password and card number the terminal sends with them are skipped and never kept, and fingerprints and faces
+are never asked for. HC360 does not enrol or remove anyone: that is done on the terminal or in its own software. The
+integration log records counts only (`terminal.users`). The people on a terminal that pushes are not read (ADMS sends
+them only when it is told to, and HC360 sends no terminal commands).
+
 ### Attendance and regularisation
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
 | GET | `/api/v1/hr/attendance?from&to&employeeId&departmentId&status` | attendance.manage | → `AttendanceDayDto` (status, first in/last out, worked/late/early/OT minutes, day fractions, flags) |
-| GET | `/api/v1/hr/attendance/summary?year&month&departmentId` | attendance.manage | → `AttendanceSummaryRow[]` (the pre-payroll check sheet) |
+| GET | `/api/v1/hr/attendance/today?departmentId` | attendance.manage | → `AttendanceBoardDto {asOf, date, rows: AttendanceBoardRow[], terminals: BoardTerminalDto[]}`: the live board (*Today*, below) |
+| GET | `/api/v1/hr/attendance/summary?year&month&departmentId` | attendance.manage | → `AttendanceSummaryRow[]` (the pre-payroll check sheet), with `nightShifts` and `shifts: [{code, days}]` (*Shifts worked*, below) |
 | POST | `/api/v1/hr/attendance/compute` | attendance.manage | `ComputeAttendanceRequest {from, to (≤ today, ≤ 62 days), employeeId?}` → `{employeeDays, skippedMonths}`: the months of the range whose payroll is approved, paid or locked ("November 2026"), whose days are left as they are; the screens say so |
 | GET | `/api/v1/hr/attendance/punches?employeeId&from&to` | attendance.manage | ≤ 31 days → `PunchDto[]` |
 | GET | `/api/v1/hr/attendance/unmatched-pins` | attendance.manage | PINs seen on terminals without an employee |
@@ -297,8 +328,62 @@ is exceeded, and early exit likewise. Overtime is worked time beyond the net shi
 work on a holiday or week off is overtime. Approved leave, including half days, and on-duty override punches. The
 fractions `presentDays + paidLeaveDays + unpaidLeaveDays + absentDays + offDays` always add up to 1 and drive
 loss-of-pay. Night shifts are handled by `PunchAllocator` (each day owns a punch window around its shift).
-Day planning order: rostered shift (wins even on holidays), rostered week off, holiday, fixed weekly off, default
-shift.
+Day planning order: rostered shift (wins even on holidays), rostered week off, holiday, fixed weekly off, then the shift
+read from the punches for an employee with other shifts (auto shift, below), or else the default shift.
+
+**Auto shift: the shift read from the punches** (`ShiftDetector`, unit-tested). Staff who rotate through shifts without
+being rostered in HC360 (a nurse on mornings, evenings and nights) have their other shifts on their employee record
+(*Other shifts worked*, `autoShiftIds` on `SaveEmployeeRequest` and `EmployeeDetail`: at most 6; a shift added must be
+active, one already chosen stays when it is retired). Without them, a night worked by someone whose usual shift is a day
+shift is split in two: the evening's in-punch on one day and the next morning's out-punch on the next, two missed punches.
+With them, on every day no roster entry decides, the shift worked is read from the punches among those shifts and the
+usual one:
+* Each shift is tried. Its arrival is the punch nearest its start, within 4 hours, that the days before have not kept;
+  its departure is the later punch nearest its end, within the shift's punch window.
+* The shift whose start and end are nearest its arrival and departure wins. Each punch it would pass over before its
+  arrival counts an hour against it, a departure it cannot find 12 hours, and taking the day before's out-punch 12 hours
+  more, so a run of nights is read as nights (not as mornings that begin with the night's out-punch) and an evening
+  followed by a morning shift stays an evening. A shift whose punch window would not hold its arrival is not chosen.
+* Days are read in date order, and each keeps its punches up to its departure. Punches within 10 minutes of each other
+  are one punch pressed again, so a night's out-punch pressed twice is not read as the next day's arrival.
+* A day nothing is read on keeps the usual shift if its punch window is empty and does not reach back over punches the
+  day before kept, and has no shift otherwise. A holiday or week off keeps its kind: a shift read on it is work on a day
+  off.
+* A day computed on a shift read this way is flagged `AutoShift` (128; "Shift from punches" on the screens) and keeps the
+  shift (`shiftId`), so the sheet, the month's shift counts and the live board say which shift it was.
+
+Staff with no other shifts are planned as before, on the roster or their usual shift. A rotation (ROS-05, above) puts
+rotating staff on the roster instead, and a roster entry always wins over a shift read from the punches: auto shift is
+for the staff HR does not roster. Rostering stays the way to plan shifts the punches cannot tell apart (two with nearly
+the same start and end). Not built: a floating weekly off for rotating staff who are not rostered; their days off are
+the fixed weekly off, holidays and leave.
+
+**Today: the live board** (`AttendanceBoardService`, `AttendanceNow`; HR → Attendance → *Today*). A day's attendance is
+computed only once it is over, so the board reads the punches as they come in, for everyone whose attendance is kept (on
+the rolls today, not exempt), optionally of one department. Days are planned as the computation plans them (roster,
+weekly off, holidays, the shift read from the punches, approved corrections), so the board and the next morning's sheet
+agree. The day shown is the one whose punch window holds the moment: a night nurse still on duty at 03:00 is shown on
+last night's shift. With punches (one pressed twice within 10 minutes counted once), an odd number is **In** and an even
+number **Left**, with the arrival's lateness and an early exit past the grace period. With none: **On duty outside**
+(approved on-duty), **Off** (a holiday or week off with no shift), **On leave**, **No shift** (a working day with nothing
+planned), and then the shift's times decide: **Expected** until its grace period is over, **Late, not in** until it ends,
+and **Absent**. `terminals` lists the facility's active terminals and whether each is heard from, since punches made on
+a quiet one are not on the board yet; the board names the quiet ones. When punches come in (pushed, or read from a
+terminal once the read commits), the facility's screens are told `hr.attendance.punched` on `facility:{id}` with only
+their count (`{punches}`), and the board refetches; it also refetches every minute, so *Expected* turns *Late* on time.
+
+**Shifts worked** (the month summary, `ShiftTally`). Each row counts the days the employee worked (present, a half day,
+or a holiday or week off worked) on each shift, rostered or read from the punches, told apart by code, most first
+(`shifts`), and how many of them were on a night shift (`nightShifts`, the shift's `isNightShift`): what the night-duty
+allowance and the roster review need. A double duty counts as a day on each of its shifts, and as one night duty when
+one of them is a night shift, whichever is rostered first: a computed day keeps the double duty's other shifts
+(`AttendanceDay.CombinedShiftIds`) beside the shift it is planned on. Days computed before HC360 kept them count only
+the shift they are planned on until computed again (`POST /api/v1/hr/attendance/compute`), which a month whose payroll
+is approved is not. Leave, absence and days off are not counted. A shift deleted since still counts under its code. The
+screen shows *Night duties* and *Shifts worked*, and its CSV has a *Night duties* column and a *Days on {code}* column
+for each shift worked that month. The allowance itself is paid as before, through the `NIGHT` pay head (a fixed amount
+in the salary structure, or an additional earning entered for the month): payroll does not work it out from these
+counts.
 
 ### Leave and holidays
 | Method | Path | Permission | Body → Response |
@@ -603,7 +688,7 @@ so finds none lapsed while HR is not loaded).
   expiry. The employee receives a personal notice and `hr.credentials.manage` holders receive one summary per
   facility.
 * `BiometricPullJob`: every minute, reads the terminals HC360 reads whose interval has passed (four at a time, each
-  under its own lock) and reports terminals that have gone quiet.
+  under its own lock), and reports terminals that have gone quiet and those whose memory is nearly full.
 
 ## Notifications
 In-app only (`NotifyUsersAsync` / `NotifyPermissionHoldersAsync`): leave and regularisation requests (to the manager,
@@ -611,8 +696,12 @@ or HR when there is no manager), decisions (to the employee), a roster published
 changed (to each staff member whose duties change, with the reason), a swap asked for, agreed, declined, approved or
 rejected (to the two people), salary bank account changed (to the employee, as a
 fraud alert), salary credited, credential expiry, separated employee (to `admin.users.manage` holders), an attendance
-terminal not heard from (to `hr.attendance.manage` holders, once per outage), and punches a terminal sent late for a month
-whose payroll is approved (to `hr.attendance.manage` holders). No SMS templates.
+terminal not heard from (to `hr.attendance.manage` holders, once per outage), an attendance terminal whose memory is
+nearly full (to `hr.attendance.manage` holders, once until it has room again), and punches a terminal sent late for a
+month whose payroll is approved (to `hr.attendance.manage` holders). No SMS templates.
+
+Realtime: `hr.attendance.punched` on the facility topic (`facility:{id}`) when punches come in, carrying only their count
+(`{punches}`); the live board refetches on it.
 
 ## Number series
 `hr.employee`: `{FAC}EMP{SEQ:5}`, per facility, never resets (e.g. `NHEMP00042`).
@@ -638,5 +727,8 @@ seeded for this year and next. Five demo employees with salary structures are ad
   every export is audited (PRV-04).
 * Punches (`attendance_punches`) and computed days (`attendance_days`) are `[NotAudited]`. Regularisations, leave,
   payroll and masters are data-audited.
-* Terminals send only attendance logs, and HC360 reads only attendance records and the clock from the terminals it
-  reads. Biometric templates never reach the server (DPDP data minimisation).
+* Terminals send only attendance logs. From the terminals it reads, HC360 reads the attendance records, the clock, the
+  firmware and model name and how full the memory is, and, only when HR opens a terminal's page, each enrolled person's
+  number, name and role (shown, never stored; the password and card number sent with them are skipped). Biometric
+  templates and faces never reach the server (DPDP data minimisation). The integration log keeps counts of people,
+  never their numbers or names, and the realtime punch event carries a count only.
