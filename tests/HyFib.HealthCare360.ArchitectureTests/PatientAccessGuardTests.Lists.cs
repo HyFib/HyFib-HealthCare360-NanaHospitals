@@ -83,6 +83,18 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/canteen/sales/{id:guid}/cancel"] =
             "Asks a second person to cancel a canteen bill (CanteenService.AskCancelAsync). The bill's patient id goes with the request only as its subject (ApprovalSubject). Nothing of the patient is read or shown.",
 
+        // CSSD
+        ["POST /api/v1/cssd/issues"] =
+            "Issues scanned sterile packs to a department (CssdService.IssueAsync). It takes no patient: the issue's patient id stays empty until the pack's use is recorded.",
+        ["POST /api/v1/cssd/issues/{id:guid}/acknowledge-recall"] =
+            "Acknowledges a recall on a pack issue with the action taken (CssdService.AcknowledgeRecallAsync): it reads and changes only the issue and answers 204. The patient the pack was used on is neither read nor shown.",
+        ["POST /api/v1/cssd/issues/{id:guid}/use"] =
+            "Records the patient a pack was used on, for recall tracing (CssdService.RecordUseAsync): it checks only that the patient exists and puts their id on the issue, answering 204. The OT coordinator and the CSSD technician, who hold cssd.requests or cssd.process and may not break the glass, pick the patient from the patient search, which shows a restricted patient by the initials and UHID." + Undecided,
+        ["POST /api/v1/cssd/loads/{id:guid}/biological-indicator"] =
+            "Records a load's biological indicator and, on a failure, recalls its packs (SterilizationService.RecordBiologicalIndicatorAsync). It changes loads, packs and issues, and the recall alert names a restricted patient by the initials whoever asks (SterilizationService.PatientNamesAsync, PatientAccessGuard.RestrictedPatientsAsync). The answer is the load.",
+        ["POST /api/v1/cssd/receipts"] =
+            "Receives soiled trays from a department and marks the returned pack issues returned (CssdService.ReceiveSoiledAsync). It counts instruments against the set's count sheet and never reads or shows the patient an issue was used on.",
+
         // Doctor fees
         ["POST /api/v1/doctor-fees/rules/"] =
             "Saves a doctor's share rule (DoctorFeeService.SaveRuleAsync). It meets bills only in ShareRuleApprovals.ImpactAsync, which totals recent bill lines by doctor, service and payer for the approver, never by patient.",
@@ -355,13 +367,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/crm/leads/{id:guid}/convert",
         "POST /api/v1/crm/patients/{patientId:guid}/marketing-opt-out",
         "PUT /api/v1/crm/follow-ups/{id:guid}",
-
-        "GET /api/v1/cssd/loads/{id:guid}/recall",
-        "POST /api/v1/cssd/issues",
-        "POST /api/v1/cssd/issues/{id:guid}/acknowledge-recall",
-        "POST /api/v1/cssd/issues/{id:guid}/use",
-        "POST /api/v1/cssd/loads/{id:guid}/biological-indicator",
-        "POST /api/v1/cssd/receipts",
 
         "GET /api/v1/dialysis/patients/{patientId:guid}/dialyzers",
         "POST /api/v1/dialysis/dialyzers/{id:guid}/discard",

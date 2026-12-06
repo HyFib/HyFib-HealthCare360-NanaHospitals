@@ -40,7 +40,8 @@ public sealed class SterilizationService(
     IAuditLogger audit,
     ICurrentUser currentUser,
     ISettingsService settings,
-    TimeProvider time)
+    TimeProvider time,
+    PatientAccessGuard guard)
 {
     /// <summary>
     /// Facility setting: a load without a BI of its own is released only when its sterilizer ran a BI test cycle that day or the
@@ -373,6 +374,11 @@ public sealed class SterilizationService(
                     p != null ? p.Uhid : null, p != null ? p.FullName : null, i.RecallFlaggedAt, i.RecallAcknowledgedAt, i.RecallAction,
                     i.LoadId, l.CycleNumber, pk.ReleasedEarly))
             .ToListAsync(ct);
+
+        // The trace names the patients a pack was used on: a restricted (VIP) one the user may not open shows as initials, as
+        // the lists do (R-3); the UHID stays.
+        var hidden = await guard.HiddenNamesAsync(rows.Where(r => r.PatientId is not null).Select(r => r.PatientId!.Value), ct);
+        rows = [.. rows.Select(r => r.PatientId is { } id && hidden.Contains(id) && r.PatientName is { } name ? r with { PatientName = PatientNames.Restricted(name) } : r)];
         var recalledBy = load.RecalledByLoadId is { } byId
             ? await db.Set<SterilizationLoad>().AsNoTracking().Where(l => l.Id == byId).Select(l => l.CycleNumber).FirstOrDefaultAsync(ct)
             : null;
@@ -610,12 +616,21 @@ public sealed class SterilizationService(
         }
     }
 
-    /// <summary>"Name (UHID)" of each patient, for the recall alert of packs released early.</summary>
-    private async Task<Dictionary<Guid, string>> PatientNamesAsync(IReadOnlyList<Guid> patientIds, CancellationToken ct) =>
-        patientIds.Count == 0
-            ? []
-            : (await db.Set<Patient>().AsNoTracking().Where(p => patientIds.Contains(p.Id)).Select(p => new { p.Id, p.FullName, p.Uhid }).ToListAsync(ct))
-                .ToDictionary(p => p.Id, p => $"{p.FullName} ({p.Uhid})");
+    /// <summary>
+    /// "Name (UHID)" of each patient, for the recall alert of packs released early. The alert is kept and read later by CSSD, OT
+    /// and quality staff who may not open a restricted record: it names such a patient by the initials whoever asked.
+    /// </summary>
+    private async Task<Dictionary<Guid, string>> PatientNamesAsync(IReadOnlyList<Guid> patientIds, CancellationToken ct)
+    {
+        if (patientIds.Count == 0)
+        {
+            return [];
+        }
+
+        var restricted = await guard.RestrictedPatientsAsync(patientIds, ct);
+        return (await db.Set<Patient>().AsNoTracking().Where(p => patientIds.Contains(p.Id)).Select(p => new { p.Id, p.FullName, p.Uhid }).ToListAsync(ct))
+            .ToDictionary(p => p.Id, p => $"{(restricted.Contains(p.Id) ? PatientNames.Restricted(p.FullName) : p.FullName)} ({p.Uhid})");
+    }
 
     /// <summary>A set made an implant set since the load was packed makes it an implant load now.</summary>
     private async Task FollowContentsAsync(SterilizationLoad load, CancellationToken ct)
