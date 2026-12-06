@@ -153,6 +153,18 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/emr/patients/{patientId:guid}/vitals/preview"] =
             "Scores the readings the nurse is typing, before they are saved (VitalSignsAssessor.Assess). It uses only the patient's date of birth, for the age-based ranges (VitalEndpoints.DateOfBirthAsync). Nothing is saved or shown of the record. Saving the readings checks (VitalEndpoints.Record, EnsureCanRecordAsync).",
 
+        // Feedback
+        ["GET /api/v1/feedback/complaints/{id:guid}"] =
+            "Shows a complaint (ComplaintEndpoints.Get): its text, status, owner and the contact name and number left with it, with the patient's id only; the patient's own record is not read (the page reads their name with the patient's record, which refuses). The quality manager and the CRM executive, who may not break the glass, work every complaint." + Undecided,
+        ["POST /api/v1/feedback/complaints/"] =
+            "Registers a complaint, for a patient picked in patient search if one is named, and answers with its id (ComplaintService.CreateAsync); the patient is read only to check they exist. The quality manager and the CRM executive, who may not break the glass, pick them there, which shows a restricted patient by initials and UHID." + Undecided,
+        ["POST /api/v1/feedback/complaints/{id:guid}/status"] =
+            "Moves a complaint through its workflow with a note, answering 204 (ComplaintService.ChangeStatusAsync). It reads and shows nothing of a patient; its notices carry only the complaint's number and area.",
+        ["POST /api/v1/feedback/responses"] =
+            "Records the feedback a patient gave by phone, for the patient picked, and answers with the response id, the sentiment and a complaint number (FeedbackResponseEndpoints.CaptureByStaff, FeedbackService.SubmitAsync); the patient is read only to check they are active. The quality manager and the CRM executive, who may not break the glass, pick them in patient search, which shows a restricted patient by initials and UHID; opening the response is refused (FeedbackResponseEndpoints.Get)." + Undecided,
+        ["PUT /api/v1/feedback/complaints/{id:guid}"] =
+            "Reassigns a complaint and changes its priority, department and category, answering 204 (ComplaintService.UpdateAsync). It reads and shows nothing of a patient; the complaint is the quality team's work item.",
+
         // Front office
         ["POST /api/v1/front-office/enquiries"] =
             "Saves an enquiry the desk took (FrontOfficeEndpoints.SaveEnquiry): the name, phone and details it typed, and a patient id it neither reads nor checks. It answers with the enquiry's id; nothing of a record is read or shown.",
@@ -406,13 +418,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/dialysis/sessions/{id:guid}/start",
         "PUT /api/v1/dialysis/patients/{patientId:guid}",
         "PUT /api/v1/dialysis/sessions/{id:guid}/machine",
-
-        "GET /api/v1/feedback/complaints/{id:guid}",
-        "POST /api/v1/feedback/complaints/",
-        "POST /api/v1/feedback/complaints/{id:guid}/status",
-        "POST /api/v1/feedback/invitations",
-        "POST /api/v1/feedback/responses",
-        "PUT /api/v1/feedback/complaints/{id:guid}",
 
         "GET /api/v1/insurance/policies/{id:guid}",
         "GET /api/v1/insurance/policies/{id:guid}/policy-number",
