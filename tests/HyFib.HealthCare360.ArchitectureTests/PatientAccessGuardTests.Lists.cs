@@ -73,6 +73,12 @@ public sealed partial class PatientAccessGuardTests
         ["GET /api/v1/health-checkups/packages/{id:guid}/eligibility"] =
             "Answers whether a package suits a patient, and which of its tests do not apply, from their gender and age alone (HealthCheckupService.EligibilityAsync). No name and nothing of their record is shown. Booking the package checks (BookAsync, EnsureCanRecordAsync).",
 
+        // IDSP
+        ["POST /api/v1/idsp/cases/{id:guid}/discard"] =
+            "Takes a case off the IDSP line list with a reason (IdspService.DiscardAsync), as the weekly report to IHIP needs for every patient. The answer withholds a restricted patient's name, UHID, contact details and test result (IdspService.RowsAsync, OpenableAsync).",
+        ["POST /api/v1/idsp/cases/{id:guid}/nikshay"] =
+            "Records the Ni-kshay ID a tuberculosis case was notified under (IdspService.RecordNikshayAsync): notifying tuberculosis is the law for every patient. The answer withholds a restricted patient's name, UHID, contact details and test result (IdspService.RowsAsync, OpenableAsync).",
+
         // Mortuary
         ["PUT /api/v1/mortuary/slots"] =
             "Saves the cold-storage slots and answers with each slot and the body in it, by number and the deceased's name, a restricted patient's too (MortuaryService.SaveSlotsAsync, SlotsAsync), as the slot board shows the mortuary; opening, receiving or releasing the body checks (MortuaryEndpoints.OpenAsync). Only the hospital administrator, who may open restricted records, holds mortuary.configure by default." + Undecided,
@@ -221,9 +227,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/feedback/invitations",
         "POST /api/v1/feedback/responses",
         "PUT /api/v1/feedback/complaints/{id:guid}",
-
-        "POST /api/v1/idsp/cases/{id:guid}/discard",
-        "POST /api/v1/idsp/cases/{id:guid}/nikshay",
 
         "POST /api/v1/inpatient/admissions/",
         "POST /api/v1/inpatient/admissions/consultant-visits/{visitId:guid}/cancel",
