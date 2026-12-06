@@ -71,8 +71,10 @@ describe('the hospital figures', () => {
       const server = fakeServer(SHELL_SCREEN_ANSWERS);
       openScreen('/analytics', withRole(role));
       await screen.findByRole('heading', { name: 'Executive dashboard' }, SLOW);
-      // The catalogue is asked for in the same render as the figures would be.
+      // The catalogue is asked for in the same render as the figures would be, after them, so a request for the figures
+      // shows here, as itself, and not as a wait for the text below that runs out.
       await waitFor(() => expect(server.requests.map((r) => r.path)).toContain(CATALOGUE), SLOW);
+      expect(server.requests.filter((r) => r.path === KPIS)).toEqual([]);
       expect(await screen.findByText('No headline figures for your role', {}, SLOW)).toBeInTheDocument();
       expect(server.requests.filter((r) => r.path === KPIS)).toEqual([]);
     },
