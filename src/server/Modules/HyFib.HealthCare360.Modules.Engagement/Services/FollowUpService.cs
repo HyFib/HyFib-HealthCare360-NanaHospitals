@@ -11,6 +11,7 @@ public sealed class FollowUpService(
     HospitalDbContext db,
     ICurrentUser currentUser,
     FollowUpReminders reminders,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     public async Task<Result<Guid>> CreateAsync(CreateFollowUpRequest request, CancellationToken ct)
@@ -67,6 +68,13 @@ public sealed class FollowUpService(
             return Error.NotFound(nameof(FollowUpTask), id);
         }
 
+        // Acting on a follow-up opens the patient's record, as opening it does (EHR-07); a refused call changes nothing.
+        var access = await guard.EnsureCanOpenAsync(task.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
+        }
+
         if (!task.IsOpen)
         {
             return Error.Rule("followup.closed", "This follow-up is already closed.");
@@ -101,6 +109,12 @@ public sealed class FollowUpService(
             return Error.NotFound(nameof(FollowUpTask), id);
         }
 
+        var access = await guard.EnsureCanOpenAsync(task.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
+        }
+
         if (!task.IsOpen)
         {
             return Error.Rule("followup.closed", "This follow-up is already closed.");
@@ -122,6 +136,12 @@ public sealed class FollowUpService(
         if (task is null)
         {
             return Error.NotFound(nameof(FollowUpTask), id);
+        }
+
+        var access = await guard.EnsureCanOpenAsync(task.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
         }
 
         var result = change(task);

@@ -83,6 +83,24 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/canteen/sales/{id:guid}/cancel"] =
             "Asks a second person to cancel a canteen bill (CanteenService.AskCancelAsync). The bill's patient id goes with the request only as its subject (ApprovalSubject). Nothing of the patient is read or shown.",
 
+        // CRM
+        ["GET /api/v1/crm/campaigns/{id:guid}/delivery"] =
+            "Counts a campaign's messages by state: queued, sent, failed, skipped, opted out (CampaignService.DeliveryAsync). It reads each recipient's status, never who they are.",
+        ["GET /api/v1/crm/referring-doctors/{id:guid}/stats"] =
+            "Counts a referring doctor's referred visits by month, department and type (ReferralService.StatsAsync). Only the counts are shown, never the referred patients.",
+        ["POST /api/v1/crm/campaigns/audience-preview"] =
+            "Counts the patients a segment reaches and shows five of them by UHID, first name with the last initial, age and city (CampaignService.PreviewAsync); a restricted patient the user may not open shows as initials (PatientAccessGuard.HiddenNamesAsync).",
+        ["POST /api/v1/crm/campaigns/{id:guid}/schedule"] =
+            "Asks for a campaign to be scheduled and answers with the approval (CampaignService.ScheduleAsync): the campaign's name, message and channel, and how many patients agreed to messages. It reads the audience only to count it; no patient is named.",
+        ["POST /api/v1/crm/follow-ups/"] =
+            "Adds a call task for the patient picked and answers with its id (FollowUpService.CreateAsync); the patient is read only to check they are active. The CRM executive, who may not break the glass, picks them in patient search, which shows a restricted patient by initials and UHID; the worklist shows them by initials too (FollowUpEndpoints.List) and opening the task is refused (FollowUpEndpoints.Get)." + Undecided,
+        ["POST /api/v1/crm/leads/"] =
+            "Records an enquiry and answers with its number and the id of a registered patient with the same phone number (LeadService.CreateAsync, LeadCreated.ExistingPatientId); nothing of that patient is shown.",
+        ["POST /api/v1/crm/leads/{id:guid}/convert"] =
+            "Links a lead to the patient picked, or registers a new one, and answers with the patient's id and UHID (LeadService.ConvertAsync, LeadConversion); nothing else of the record is read or shown. The CRM executive and the front office, who may not break the glass, pick the patient in patient search, which shows a restricted patient by initials and UHID." + Undecided,
+        ["POST /api/v1/crm/patients/{patientId:guid}/marketing-opt-out"] =
+            "Records that the patient withdrew their marketing consent, with the reason, and answers 204 (CommunicationConsentService.OptOutAsync); the patient is read only to check they exist. Open to any staff who work with patients, the front office and the CRM executive included, who may not break the glass: a withdrawal must not wait (Patient360Endpoints)." + Undecided,
+
         // CSSD
         ["POST /api/v1/cssd/issues"] =
             "Issues scanned sterile packs to a department (CssdService.IssueAsync). It takes no patient: the issue's patient id stays empty until the pack's use is recorded.",
@@ -374,19 +392,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/blood-bank/units/{id:guid}/discard",
         "POST /api/v1/blood-bank/units/{id:guid}/release-hold",
         "PUT /api/v1/blood-bank/reactions/{id:guid}/classification",
-
-        "GET /api/v1/crm/campaigns/{id:guid}/delivery",
-        "GET /api/v1/crm/referring-doctors/{id:guid}/stats",
-        "POST /api/v1/crm/campaigns/audience-preview",
-        "POST /api/v1/crm/campaigns/{id:guid}/schedule",
-        "POST /api/v1/crm/follow-ups/",
-        "POST /api/v1/crm/follow-ups/{id:guid}/attempts",
-        "POST /api/v1/crm/follow-ups/{id:guid}/cancel",
-        "POST /api/v1/crm/follow-ups/{id:guid}/remind",
-        "POST /api/v1/crm/leads/",
-        "POST /api/v1/crm/leads/{id:guid}/convert",
-        "POST /api/v1/crm/patients/{patientId:guid}/marketing-opt-out",
-        "PUT /api/v1/crm/follow-ups/{id:guid}",
 
         "GET /api/v1/dialysis/patients/{patientId:guid}/dialyzers",
         "POST /api/v1/dialysis/dialyzers/{id:guid}/discard",
