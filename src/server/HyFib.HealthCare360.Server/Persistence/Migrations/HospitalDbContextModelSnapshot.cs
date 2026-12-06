@@ -20855,6 +20855,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("overtime_minutes");
 
+                    b.Property<int>("OvertimeWindowMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("overtime_window_minutes");
+
                     b.Property<decimal>("PaidLeaveDays")
                         .HasPrecision(4, 2)
                         .HasColumnType("numeric(4,2)")
@@ -20872,6 +20876,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<Guid?>("ShiftId")
                         .HasColumnType("uuid")
                         .HasColumnName("shift_id");
+
+                    b.Property<int?>("ShortfallMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("shortfall_minutes");
 
                     b.Property<string>("Status")
                         .IsRequired()

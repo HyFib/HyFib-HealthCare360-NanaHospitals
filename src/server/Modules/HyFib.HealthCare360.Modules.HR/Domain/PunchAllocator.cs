@@ -3,6 +3,9 @@ namespace HyFib.HealthCare360.Modules.HR.Domain;
 /// <summary>A day to be computed and the (possibly combined) shift rostered on it.</summary>
 public sealed record AttendanceDayPlan(DateOnly Date, ShiftTimes? Shift);
 
+/// <summary>The punches each day's window holds, in time order, and those no window holds (they belong to no day).</summary>
+public sealed record PunchAllocation<T>(IReadOnlyDictionary<DateOnly, IReadOnlyList<T>> Days, IReadOnlyList<T> Unallocated);
+
 /// <summary>
 /// Decides which day each punch belongs to. A night shift's out-punch happens on the next calendar date, so
 /// punches cannot simply be grouped by date. A day with a shift owns the window from 4 hours before its start
@@ -15,24 +18,43 @@ public static class PunchAllocator
     public static readonly TimeSpan EarlyArrival = TimeSpan.FromHours(4);
     public static readonly TimeSpan LateDeparture = TimeSpan.FromHours(6);
 
-    public static IReadOnlyDictionary<DateOnly, IReadOnlyList<DateTime>> Allocate(IReadOnlyList<AttendanceDayPlan> days, IEnumerable<DateTime> punches)
+    /// <summary>The punch times each day's window holds; a punch outside every window belongs to no day and is left out.</summary>
+    public static IReadOnlyDictionary<DateOnly, IReadOnlyList<DateTime>> Allocate(IReadOnlyList<AttendanceDayPlan> days, IEnumerable<DateTime> punches) =>
+        Allocate(days, punches, punch => punch).Days;
+
+    /// <summary>
+    /// Allocates anything that carries a punch time (read with <paramref name="at"/>), such as a punch with the key it was
+    /// pressed with (<see cref="DayPunch"/>), and says which punches no day's window holds. The windows are drawn around
+    /// regular duty, so an overtime job can end outside every one of them; that punch is then given to the day the overtime
+    /// began on (<see cref="OvertimeWindows.AttachOpenEnds"/>) instead of being lost.
+    /// </summary>
+    public static PunchAllocation<T> Allocate<T>(IReadOnlyList<AttendanceDayPlan> days, IEnumerable<T> punches, Func<T, DateTime> at)
     {
         var windows = BuildWindows(days);
-        var result = windows.ToDictionary(w => w.Date, _ => new List<DateTime>());
+        var result = windows.ToDictionary(w => w.Date, _ => new List<T>());
+        var unallocated = new List<T>();
 
-        foreach (var punch in punches.Order())
+        foreach (var punch in punches.OrderBy(at))
         {
+            var time = at(punch);
+            var allocated = false;
             foreach (var window in windows)
             {
-                if (punch >= window.From && punch < window.To)
+                if (time >= window.From && time < window.To)
                 {
                     result[window.Date].Add(punch);
+                    allocated = true;
                     break;
                 }
             }
+
+            if (!allocated)
+            {
+                unallocated.Add(punch);
+            }
         }
 
-        return result.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<DateTime>)kv.Value);
+        return new PunchAllocation<T>(result.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<T>)kv.Value), unallocated);
     }
 
     /// <summary>The non-overlapping [From, To) window owned by each day, in date order.</summary>

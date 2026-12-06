@@ -34,6 +34,27 @@ public enum AttendanceFlags
 
     /// <summary>No roster entry: the shift was read from the punches among the shifts the employee works (<see cref="ShiftDetector"/>).</summary>
     AutoShift = 128,
+
+    /// <summary>
+    /// The employee marked overtime with the terminal's overtime keys, and a punch closed it (OT-In, then OT-Out or any other
+    /// punch: <see cref="OvertimeWindows.Pair"/>). Its minutes are worked time, united with the regular span so that none is
+    /// counted twice; how many there were is <see cref="AttendanceDay.OvertimeWindowMinutes"/>.
+    /// </summary>
+    OvertimeWindow = 256,
+
+    /// <summary>
+    /// An OT-In with no punch after it to close it: when the overtime ended is not known, so its minutes are not counted until
+    /// the return time is regularised. A missed-punch regularisation with that time adds a punch, which closes the window, so
+    /// the correction is the ordinary one. The time before the OT-In still counts when the employee was in when it began.
+    /// </summary>
+    OvertimeUnclosed = 512,
+
+    /// <summary>
+    /// An OT-Out with no OT-In before it: the overtime is taken to have begun at the punch before it (the employee stayed on
+    /// after the out-punch and pressed OT-Out going home). Its end was marked and its start was not, so the approvers check the
+    /// start against what was asked for before they approve.
+    /// </summary>
+    OvertimeStartInferred = 1024,
 }
 
 /// <summary>
@@ -62,7 +83,28 @@ public sealed class AttendanceDay : AuditableEntity, IFacilityScoped
     public int WorkedMinutes { get; set; }
     public int LateMinutes { get; set; }
     public int EarlyExitMinutes { get; set; }
+
+    /// <summary>
+    /// The minutes the terminal shows as overtime: worked beyond the shift's net minutes on a working day, every minute worked
+    /// on a day off (<see cref="AttendanceCalculator"/>). The evidence that overtime asked for was worked.
+    /// </summary>
     public int OvertimeMinutes { get; set; }
+
+    /// <summary>
+    /// Minutes inside the overtime windows the employee marked with the terminal's overtime keys and closed (their union): the
+    /// overtime as marked, for reports. It is not added to <see cref="OvertimeMinutes"/>: a window inside the duty is part of
+    /// the worked time already, and only what goes beyond the schedule is overtime.
+    /// </summary>
+    public int OvertimeWindowMinutes { get; set; }
+
+    /// <summary>
+    /// How far a working day fell short of its scheduled minutes beyond the shift's grace period, plus its unpaid leave; 0 on a
+    /// day off and on duty. What staff paid by the hour lose at the hourly rate. Null on a day worked out before hours short were
+    /// recorded (6 December 2026): not known, rather than none, so a payroll by the hour asks for the day to be worked out again
+    /// instead of paying it as a full day.
+    /// </summary>
+    public int? ShortfallMinutes { get; set; }
+
     public decimal PresentDays { get; set; }
     public decimal PaidLeaveDays { get; set; }
     public decimal UnpaidLeaveDays { get; set; }
@@ -96,6 +138,8 @@ public sealed class AttendanceDay : AuditableEntity, IFacilityScoped
         LateMinutes = outcome.LateMinutes;
         EarlyExitMinutes = outcome.EarlyExitMinutes;
         OvertimeMinutes = outcome.OvertimeMinutes;
+        OvertimeWindowMinutes = outcome.OvertimeWindowMinutes;
+        ShortfallMinutes = outcome.ShortfallMinutes;
         PresentDays = outcome.PresentDays;
         PaidLeaveDays = outcome.PaidLeaveDays;
         UnpaidLeaveDays = outcome.UnpaidLeaveDays;

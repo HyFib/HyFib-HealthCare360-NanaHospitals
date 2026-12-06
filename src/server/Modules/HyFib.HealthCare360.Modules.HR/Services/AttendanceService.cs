@@ -5,13 +5,14 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 /// <summary>
 /// Daily attendance computation (HR-04): builds each employee-day from the roster (or default shift and weekly off; for staff
 /// who work several shifts, the shift read from the punches, <see cref="ShiftDetector"/>), holidays, approved leave and
-/// regularisations, allocates punches to days (night shifts!) and runs the pure <see cref="AttendanceCalculator"/>. Idempotent: re-running for a range recomputes it. Days of a month whose payroll is
+/// regularisations, allocates punches to days (night shifts!), reads the overtime marked with the terminal's overtime keys
+/// (<see cref="OvertimeWindows"/>) and runs the pure <see cref="AttendanceCalculator"/>. Idempotent: re-running for a range recomputes it. Days of a month whose payroll is
 /// approved, paid or locked are never changed: that month's pay is settled, so a day recomputed now (late punches, the nightly
 /// catch-up, a recompute by hand) would only make the attendance disagree with the pay. Each batch of employees is written in a
 /// transaction that holds the months' payroll locks (<see cref="PayrollRunLocks.LockMonthsAsync"/>) and reads which months are
 /// closed under them, so a payroll approved while a long compute runs is either seen, and its month left alone, or waits for
-/// the batch, whose changed loss of pay sends the processed payroll back to draft (finance-01, review of 4 December 2026).
-/// Works without a signed-in user (nightly job), so the facility is always explicit.
+/// the batch, whose changed loss of pay, overtime or hours short sends the processed payroll back to draft (finance-01, review
+/// of 4 December 2026). Works without a signed-in user (nightly job), so the facility is always explicit.
 /// </summary>
 public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
 {
@@ -167,21 +168,31 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                 .ToListAsync(ct))
             .ToLookup(r => r.EmployeeId);
 
+        // Each punch with the key it was pressed with: only the overtime keys are given a meaning (OvertimeWindows.KindOf).
         var punchFrom = HrClock.StartOfDayUtc(planFrom);
         var punchTo = HrClock.StartOfDayUtc(planTo.AddDays(1));
         var punches = (await db.Set<AttendancePunch>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
                 .Where(p => p.EmployeeId != null && ids.Contains(p.EmployeeId.Value) && p.PunchedAt >= punchFrom && p.PunchedAt < punchTo)
-                .Select(p => new { EmployeeId = p.EmployeeId!.Value, p.PunchedAt })
+                .Select(p => new { EmployeeId = p.EmployeeId!.Value, p.PunchedAt, p.StatusCode })
                 .ToListAsync(ct))
-            .ToLookup(p => p.EmployeeId, p => HrClock.ToLocal(p.PunchedAt));
+            .ToLookup(p => p.EmployeeId, p => new DayPunch(HrClock.ToLocal(p.PunchedAt), OvertimeWindows.KindOf(p.StatusCode)));
 
         var existing = await db.Set<AttendanceDay>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(a => ids.Contains(a.EmployeeId) && a.Date >= from && a.Date <= to)
             .ToDictionaryAsync(a => (a.EmployeeId, a.Date), ct);
 
+        // The days with approved overtime: payroll pays the smaller of what was approved and what the day proves, so only there
+        // does a change in the overtime a day proves change pay. Elsewhere it is a figure on a report, and sends nothing back.
+        var overtimeApproved = (await db.Set<OvertimeRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(r => ids.Contains(r.EmployeeId) && r.Status == OvertimeStatus.Approved && r.WorkDate >= from && r.WorkDate <= to)
+                .Select(r => new { r.EmployeeId, r.WorkDate })
+                .ToListAsync(ct))
+            .Select(r => (r.EmployeeId, r.WorkDate))
+            .ToHashSet();
+
         var now = time.GetUtcNow();
         var written = 0;
-        var lossOfPayChanged = new HashSet<(int Year, int Month)>();
+        var payChanged = new HashSet<(int Year, int Month)>();
         foreach (var employee in batch)
         {
             var calendar = new List<CalendarDay>();
@@ -190,9 +201,12 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                 calendar.Add(CalendarFor(employee, date, roster[(employee.Id, date)].Select(r => (r.ShiftId, r.IsWeekOff)).ToList(), shifts, holidays));
             }
 
+            // Days are planned from the regular punches; every punch is then allocated to them, an overtime that runs past its
+            // day's punch window keeps the punch that ends it, and each day's punches are read into regular punches and overtime
+            // windows.
             var approved = regularisations[employee.Id].ToList();
             var (plans, allPunches) = PlanDays(calendar, AutoShifts(employee, shifts), [.. punches[employee.Id]], approved);
-            var allocated = PunchAllocator.Allocate(plans.Select(p => p.Plan).ToList(), allPunches);
+            var allocated = OvertimeWindows.AttachOpenEnds(PunchAllocator.Allocate(plans.Select(p => p.Plan).ToList(), allPunches, p => p.At));
 
             foreach (var planned in plans.Where(p => p.Date >= from && p.Date <= to))
             {
@@ -205,26 +219,30 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                 var (leaveDays, leaveIsPaid) = LeaveOn(leaves[employee.Id], leaveTypes, date, kind != DayKind.Working);
                 var dayRegularisations = approved.Where(r => r.Date == date).ToList();
                 var dayPunches = allocated.TryGetValue(date, out var list) ? list : [];
+                var (regular, overtimeWindows) = OvertimeWindows.Pair(dayPunches);
                 var input = new AttendanceDayInput(
                     date,
                     kind,
                     plan.Shift,
-                    dayPunches,
+                    regular,
                     leaveDays,
                     leaveIsPaid,
                     IsOnDuty: dayRegularisations.Any(r => r.Kind == RegularisationKind.OnDuty),
-                    IsRegularised: dayRegularisations.Count > 0);
+                    IsRegularised: dayRegularisations.Count > 0,
+                    OvertimeWindows: overtimeWindows);
                 var outcome = AttendanceCalculator.Calculate(input);
                 if (planned.IsDetected)
                 {
                     outcome = outcome with { Flags = outcome.Flags | AttendanceFlags.AutoShift };
                 }
 
-                // Payroll counts a day with no computed attendance as a day's loss of pay (LopCalculator).
-                var lossOfPayBefore = 1m;
+                // What payroll counts for a day with no computed attendance: a day's loss of pay (LopCalculator), no overtime, and,
+                // for staff paid by the hour, a standard day short (the default terms' 8 hours; under other terms the payroll
+                // approval's re-check still sees a difference).
+                var (lossOfPayBefore, overtimeBefore, shortfallBefore) = (1m, 0, (int?)OvertimeTerms.Default.StandardDayMinutes);
                 if (existing.TryGetValue((employee.Id, date), out var day))
                 {
-                    lossOfPayBefore = day.LopDays;
+                    (lossOfPayBefore, overtimeBefore, shortfallBefore) = (day.LopDays, day.OvertimeMinutes, day.ShortfallMinutes);
                 }
                 else
                 {
@@ -235,19 +253,24 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                 if (day.Apply(outcome, planned.Shift, HrClock.ToUtc, dayPunches.Count, now).IsSuccess)
                 {
                     written++;
-                    if (day.LopDays != lossOfPayBefore)
+                    // Hours short worked out for the first time on a day computed before they were recorded (null) change no pay:
+                    // a payroll by the hour refuses such a day rather than paying it.
+                    var overtimeChanged = day.OvertimeMinutes != overtimeBefore && overtimeApproved.Contains((employee.Id, date));
+                    var shortfallChanged = shortfallBefore is { } before && day.ShortfallMinutes != before;
+                    if (day.LopDays != lossOfPayBefore || overtimeChanged || shortfallChanged)
                     {
-                        lossOfPayChanged.Add((date.Year, date.Month));
+                        payChanged.Add((date.Year, date.Month));
                     }
                 }
             }
         }
 
-        // A processed payroll was worked out with the loss of pay as it was (a correction approved since, leave decided, punches
-        // that came late): its month goes back to draft, to be processed again before it can be approved.
-        if (lossOfPayChanged.Count > 0)
+        // A processed payroll was worked out with the loss of pay, the overtime proved for approved overtime and the hours short as
+        // they were (a correction approved since, leave decided, punches that came late): payroll pays all three, so its month goes
+        // back to draft, to be processed again before it can be approved.
+        if (payChanged.Count > 0)
         {
-            await PayrollReprocessing.SendBackFacilityMonthsAsync(db, facilityId, lossOfPayChanged, ct);
+            await PayrollReprocessing.SendBackFacilityMonthsAsync(db, facilityId, payChanged, ct);
         }
 
         await db.SaveChangesAsync(ct);
@@ -323,6 +346,23 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         var plans = ShiftDetector.Plan(calendar, autoShifts, punches.Concat(approved.Select(r => r.RequestedArrival).OfType<DateTime>()));
         var shiftOn = plans.ToDictionary(p => p.Date, p => p.Shift?.Times);
         return (plans, [.. punches.Concat(approved.SelectMany(r => r.RequestedPunches(shiftOn.GetValueOrDefault(r.Date))))]);
+    }
+
+    /// <summary>
+    /// The days of <paramref name="calendar"/> as planned, and the punches to allocate to them, for punches whose key is known
+    /// (<see cref="DayPunch"/>). The shift is read from the regular punches only: an overtime job at night (OT-In 21:00, OT-Out
+    /// 02:00) must not make the day look like a night shift, nor a call-in on a week off like a shift worked. The overtime
+    /// punches are allocated with the regular ones, and the times of approved corrections as regular punches, so a corrected
+    /// return time closes an overtime left unclosed (<see cref="OvertimeWindows.Pair"/>).
+    /// </summary>
+    internal static (IReadOnlyList<PlannedDay> Plans, IReadOnlyList<DayPunch> Punches) PlanDays(
+        IReadOnlyList<CalendarDay> calendar,
+        IReadOnlyList<ShiftChoice> autoShifts,
+        IReadOnlyList<DayPunch> punches,
+        IReadOnlyList<AttendanceRegularisation> approved)
+    {
+        var (plans, regular) = PlanDays(calendar, autoShifts, [.. punches.Where(p => p.Kind == PunchKind.Regular).Select(p => p.At)], approved);
+        return (plans, [.. punches.Where(p => p.Kind != PunchKind.Regular), .. regular.Select(at => new DayPunch(at, PunchKind.Regular))]);
     }
 
     /// <summary>
