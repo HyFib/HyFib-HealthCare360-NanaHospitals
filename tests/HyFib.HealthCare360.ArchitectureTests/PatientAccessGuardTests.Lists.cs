@@ -45,6 +45,10 @@ public sealed partial class PatientAccessGuardTests
         // Pharmacy
         ["POST /api/v1/pharmacy/ndps/counts"] =
             "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
+
+        // SMART apps
+        ["POST /api/v1/smart/clients/{id:guid}/suspend"] =
+            "Suspends a SMART app and revokes every token it holds, by the app's id (SmartAuthorization.RevokeAllAsync). Among them are tokens launched for a patient. Nothing of a patient is read or shown.",
     };
 
     /// <summary>
@@ -326,8 +330,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/scheduling/waitlist/{id:guid}/cancel",
         "PUT /api/v1/scheduling/exceptions/{id:guid}",
         "PUT /api/v1/scheduling/schedules/{id:guid}",
-
-        "POST /api/v1/smart/clients/{id:guid}/suspend",
 
         "POST /api/v1/telehealth/sessions",
         "POST /api/v1/telehealth/sessions/{id:guid}/cancel",
