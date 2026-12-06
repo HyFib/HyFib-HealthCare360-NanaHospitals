@@ -42,6 +42,9 @@ each commit. No person has reviewed the changes yet.
 - **Each guard was proved test-first.** Each module's new tests failed on the code without the guard, every case, and
   pass with it. The module's existing suites pass with it, and so do every unit-test project and the existing
   integration tests that make a record restricted ("Proof").
+- **CI's first run stopped at the test step's 60-minute limit.** The new tests waited to sign in, and a dietary test
+  failed after dinner time in India; both are fixed. Main's integration tests alone take 55 of the 60 minutes, so the
+  step now has 90, a change to CI for the reviewer to keep or not ("Proof").
 - **The test's walk was fixed twice.** It follows a filter class made for each request (`AddEndpointFilter<T>()`, or a
   filter factory), with a self-test (`e73ca57f`). It tells a generic method's instantiations apart (`4fb966e6`): it kept
   one finding for all of them, so what an endpoint was found to read depended on the order the endpoints were read. A
@@ -76,9 +79,9 @@ open a restricted record (`patients.restricted.read`), and only doctors and nurs
 
 ## The commits
 
-One commit per module, in the order made, then the report and a fix. "Guarded" counts the endpoints that now check;
-"Masked" the pages that now show initials and so left the list; the last two columns count the entries added to
-`NeedsNoCheck`.
+One commit per module, in the order made, then the report and the fixes CI's runs called for. "Guarded" counts the
+endpoints that now check; "Masked" the pages that now show initials and so left the list; the last two columns count
+the entries added to `NeedsNoCheck`.
 
 | Commit | Module | Guarded | Masked | Need no check | Left to the hospital | Tests |
 |---|---|---|---|---|---|---|
@@ -121,6 +124,9 @@ One commit per module, in the order made, then the report and a fix. "Guarded" c
 | `e7e0bf58` | Video consultations | 2 | | | 4 | `TelehealthActionsOnRestrictedRecordTests` (2) |
 | `dbbeb903` | The baseline removed, this report | | | | | `PatientAccessGuardTests` (SECURITY.md names each left) |
 | `482b4337` | The ward round's query tests, which CI's build found broken ("Proof") | | | | | `WardRoundQueryTests` (the Inpatient module's unit tests) |
+| `4cd816b7` | The new tests' sign-ins, which made CI's run time out ("Proof") | | | | | `RestrictedRecordActors`, `PhysioActionsOnRestrictedRecordTests`, `BloodBankActionsOnRestrictedRecordTests`; `HospitalServer.CreateStaffAccountAsync` returns the account signed in |
+| `1763646b` | The dietary test, which failed after dinner time in India ("Proof") | | | | | `DietaryActionsOnRestrictedRecordTests` |
+| `a7267d07` | CI's test step given 90 minutes ("Proof") | | | | | |
 | | **Total** | **82** | **6** | **113** | **68** | |
 
 Each commit's message names the endpoints that gained the check or were listed, and why. The lab's seven cases cover
@@ -168,6 +174,28 @@ had not been built here. `482b4337` passes the guard. Then, at it, these were ru
 
 `Desktop.Tests` and `LabAgent.Tests` build only on Windows. Neither they, `Setup.Tests` nor `LoadTest.Tests` reference
 a server module.
+
+CI's first run of the tests, at `482b4337`, stopped at the test step's 60-minute limit with one test failed. Each of
+the three causes is fixed:
+
+- **The new tests waited to sign in.** The integration tests run one at a time. This round's made some 240 new
+  accounts, and each signed in where the test server's requests share an address, which allows ten sign-ins a minute:
+  past the tenth, each waited for the next minute. Here the 22 classes took 27m52s. `4cd816b7` uses the session that
+  setting an account's password opens (`HospitalServer.CreateStaffAccountAsync` now returns the account signed in, from
+  the test's own address), and the physiotherapy and blood bank tests make their physiotherapist and blood bank officer
+  once a test, where the action needs one. A test's sign-ins and witnesses' confirmations now come to ten at most, the
+  OT handover's, all from its own address, so none waits; a witness's confirmation past the tenth would be refused, not
+  delayed. The 22 classes then took 6m25s here, 120 of 120 passing. Two of their tests still waited a minute for the
+  shared address, as they can on main: `BloodCrossMatchWindowAndReactionHoldTests` signs a new blood bank officer in
+  there in each test, and the CSSD technician's account is made there on first use.
+- **The dietary test failed after dinner time in India.** It read today's meal plan, and a day's plan adds no round
+  whose time has passed: after 19:30 India time, when the normal diet's last round (dinner) is served, it had no meals
+  for the patient (`meals should not be empty`; CI ran it at 20:01). Run here at `fa7f9c58` at 21:03 India time, it
+  failed the same way. `1763646b` reads tomorrow's plan, as `DietProductionTests` and `MealsAfterTransferTests` do.
+- **The limit itself.** Main's integration tests took 53m27s and 55m16s on CI that day (2,103 and 2,122 tests), and a
+  run that crosses midnight in India waits up to 7 minutes more. This round adds 120 tests, about 5 minutes on CI.
+  `a7267d07` gives the test step 90 minutes, and its comment the figures. A hung run still fails long before the
+  runner's six hours. It is a change to CI, for the reviewer to keep or not.
 
 ## Left to the hospital
 
