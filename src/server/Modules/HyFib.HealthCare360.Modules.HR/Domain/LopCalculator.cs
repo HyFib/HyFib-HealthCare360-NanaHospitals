@@ -14,7 +14,22 @@ public sealed record AttendanceLopDay(DateOnly Date, decimal AbsentDays, decimal
 /// cannot pay them (<see cref="HourlyLopCalculator"/>): the month's attendance must be worked out again first. 0 on the day basis.
 /// </param>
 public sealed record LopResult(
-    int DaysInMonth, int EmployedDays, decimal PayableDays, decimal LopDays, int MissingAttendanceDays, int ShortfallMinutes = 0, int StaleAttendanceDays = 0);
+    int DaysInMonth, int EmployedDays, decimal PayableDays, decimal LopDays, int MissingAttendanceDays, int ShortfallMinutes = 0, int StaleAttendanceDays = 0)
+{
+    /// <summary>
+    /// The month's loss of pay when salary structures split it (a revision during the month), each part worked out on its own
+    /// basis, by the day or by the hour: the parts' days on the rolls, payable days, loss of pay, days without attendance, minutes
+    /// short and stale days added up. The parts cover the month's days once each, so this is what the month's earnings were paid on.
+    /// </summary>
+    public static LopResult Sum(IReadOnlyList<LopResult> parts) => new(
+        parts[0].DaysInMonth,
+        parts.Sum(p => p.EmployedDays),
+        parts.Sum(p => p.PayableDays),
+        parts.Sum(p => p.LopDays),
+        parts.Sum(p => p.MissingAttendanceDays),
+        parts.Sum(p => p.ShortfallMinutes),
+        parts.Sum(p => p.StaleAttendanceDays));
+}
 
 /// <summary>
 /// Loss of pay (LOP) for a payroll month on the calendar-day basis common in India (salary × payable days ÷ days in

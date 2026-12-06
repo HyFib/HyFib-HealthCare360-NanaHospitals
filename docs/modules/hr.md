@@ -684,7 +684,9 @@ Calculators (pure, unit-tested):
   before minutes short were recorded (before 6 December 2026: `shortfallMinutes` null, *not known* on the attendance
   sheet) is not charged, and the payslip is an error that holds the approval until the month's attendance is worked out
   again: read as no time short, it would pay an absent day in full. The payslip keeps the `shortfallMinutes` charged. A
-  month with two structures charges each its own days on its own basis. Minutes short worked out again send a processed
+  month with two structures charges each its own days on its own basis, and the payslip records the payable days and loss
+  of pay its parts were paid on, added up, on which the minimum wage is compared too (a `LopDaysOverride` stays as typed,
+  the parts sharing it by their days on the rolls). Minutes short worked out again send a processed
   payroll back to draft only for an employee paid by the hour that month; for everyone else they are a figure on the
   sheet. The basis is part of the structure, so changing it is a revision approved by a second person
   (`hr.salary_structure`), who is shown the basis whenever it is by the hour or differs from the structure in force.

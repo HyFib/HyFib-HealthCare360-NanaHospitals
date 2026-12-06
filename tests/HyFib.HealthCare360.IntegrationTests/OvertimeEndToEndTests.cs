@@ -922,6 +922,43 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
             i => i.PaidMinutes.ShouldBe(120));
     }
 
+    // ---- 17 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_month_split_between_hourly_and_monthly_pay_records_the_loss_of_pay_each_part_charged()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        await using var tidy = new Tidy(this);
+        var sunday = Monday.AddDays(-1);
+        var (employee, pin) = await StaffAsync(admin, "Split", await LongShiftAsync(admin), joined: sunday);
+        tidy.Employees.Add(employee.Id);
+
+        // Paid by the hour from Sunday 29 November, by the month from Monday 30 November.
+        await StructureAsync(Server, admin, employee, Basic, sunday, PayBasis.Hourly);
+        await StructureAsync(Server, admin, employee, Basic, Monday, PayBasis.Monthly);
+
+        // Sunday 2 h short of the 10-hour day (on the hourly structure), Monday worked in full (on the monthly one).
+        await PunchAsync(Server, employee.Id, pin, sunday.ToDateTime(new TimeOnly(8, 0)));
+        await PunchAsync(Server, employee.Id, pin, sunday.ToDateTime(new TimeOnly(16, 30)));
+        await PunchAsync(Server, employee.Id, pin, Monday.ToDateTime(new TimeOnly(8, 0)));
+        await PunchAsync(Server, employee.Id, pin, Monday.ToDateTime(new TimeOnly(18, 30)));
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(sunday, Monday, employee.Id));
+        (await DayAsync(admin, employee.Id, sunday)).ShortfallMinutes.ShouldBe(120);
+
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+
+        // The hourly part lost 2 h: 120 / 60 × 30 / 208 days, to four decimals. The month records that loss and the days it left
+        // payable, as its pay was worked out, not the month read on the monthly basis of its end (no loss, two days payable).
+        (await PayslipAsync(admin, november, employee)).ShouldSatisfyAllConditions(
+            p => p.PayBasis.ShouldBe(PayBasis.Monthly),
+            p => p.ShortfallMinutes.ShouldBe(120),
+            p => p.LopDays.ShouldBe(0.2885m),
+            p => p.PayableDays.ShouldBe(2m - 0.2885m));
+    }
+
     // ---- Steps -------------------------------------------------------------------------------------------------------------------
 
     private const string Policies = "/api/v1/hr/payroll/overtime-policies";
@@ -1068,7 +1105,8 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
 
     /// <summary>
     /// Takes the test's payrolls away as it found them (reopened and deleted, so their settlements go) and leaves its employees
-    /// out of the payrolls the tests after it make: their salary structures start in 2099 and their requests are withdrawn.
+    /// out of the payrolls the tests after it make: their salary structures start a century later, each still on a date of its own
+    /// (one structure of an employee per start date), and their requests are withdrawn.
     /// </summary>
     private sealed class Tidy(OvertimeEndToEndTests test) : IAsyncDisposable
     {
@@ -1089,7 +1127,7 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
             await db.Set<OvertimeRequest>().IgnoreQueryFilters().Where(r => employees.Contains(r.EmployeeId))
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, OvertimeStatus.Cancelled), CancellationToken.None);
             await db.Set<EmployeeSalaryStructure>().IgnoreQueryFilters().Where(s => employees.Contains(s.EmployeeId))
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.EffectiveFrom, new DateOnly(2099, 1, 1)), CancellationToken.None);
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.EffectiveFrom, x => x.EffectiveFrom.AddYears(100)), CancellationToken.None);
         }
     }
 }

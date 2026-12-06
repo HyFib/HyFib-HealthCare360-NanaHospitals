@@ -675,8 +675,15 @@ public sealed class PayrollService(
 
         var lines = LinesOf(structure, context);
 
-        // A revision during the month: each structure pays its own days, on its own basis, not the new one the whole month.
+        // A revision during the month: each structure pays its own days, on its own basis, not the new one the whole month. The
+        // payslip then records the payable days and loss of pay the parts were paid on (hours short of a part paid by the hour among
+        // them), and the minimum wage is compared on them; a loss of pay typed for the month stays as typed, the parts sharing it.
         var split = structures.Count > 1 ? Parts(run, employee, structures, context, attendance, lopOverride, lop, terms) : null;
+        if (split is not null && lopOverride is null)
+        {
+            lop = LopResult.Sum([.. split.Select(p => p.Lop)]);
+        }
+
         var parts = split?.Select(p => p.Part).ToList();
 
         // The hours short charged by the hour, and the days that could not be charged because their attendance was worked out
