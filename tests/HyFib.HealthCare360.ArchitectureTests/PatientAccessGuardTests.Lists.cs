@@ -97,6 +97,18 @@ public sealed partial class PatientAccessGuardTests
         ["PUT /api/v1/mortuary/slots"] =
             "Saves the cold-storage slots and answers with each slot and the body in it, by number and the deceased's name, a restricted patient's too (MortuaryService.SaveSlotsAsync, SlotsAsync), as the slot board shows the mortuary; opening, receiving or releasing the body checks (MortuaryEndpoints.OpenAsync). Only the hospital administrator, who may open restricted records, holds mortuary.configure by default." + Undecided,
 
+        // OT
+        ["POST /api/v1/ot/bookings/"] =
+            "Books an operation for a patient found by the patient search, which shows a restricted patient by initials and UHID (PatientEndpoints.Search), with the diagnosis and procedure the booker enters, and answers with the booking's id, number and status only (SurgeryService.CreateAsync): the OT coordinator, who books operations and may not break the glass, picks the patient on the booking form; the surgeon may break it" + Undecided,
+        ["POST /api/v1/ot/bookings/{id:guid}/schedule"] =
+            "Puts the booking on a theatre's list at a slot, or moves it (SurgeryService.ScheduleAsync), answering 204 or the clash with the clashing bookings' ids and times: the OT coordinator's logistics, a role that may not break the glass; the UI offers it only on the booking's page, whose GET already refuses the coordinator a restricted patient's booking (SurgeryEndpoints.Get)" + Undecided,
+        ["POST /api/v1/ot/bookings/{id:guid}/postpone"] =
+            "Postpones the booking with a reason and gives back the implants and consumables recorded for it in pre-op (SurgeryService.WithMaterialsGivenBackAsync), answering 204: the OT coordinator's logistics, a role that may not break the glass; the UI offers it only on the booking's page, whose GET already refuses the coordinator a restricted patient's booking (SurgeryEndpoints.Get)" + Undecided,
+        ["POST /api/v1/ot/bookings/{id:guid}/cancel"] =
+            "Cancels the booking with a reason and gives back the implants and consumables recorded for it in pre-op (SurgeryService.WithMaterialsGivenBackAsync), answering 204: the OT coordinator's logistics, a role that may not break the glass; the UI offers it only on the booking's page, whose GET already refuses the coordinator a restricted patient's booking (SurgeryEndpoints.Get)" + Undecided,
+        ["POST /api/v1/ot/bookings/{id:guid}/receive"] =
+            "Marks the patient's arrival in pre-op (SurgeryService.ReceiveInPreOpAsync), answering 204: the OT coordinator's logistics at the pre-op desk, a role that may not break the glass; the UI offers it only on the booking's page, whose GET already refuses the coordinator a restricted patient's booking (SurgeryEndpoints.Get)" + Undecided,
+
         // Pharmacy
         ["POST /api/v1/pharmacy/ndps/counts"] =
             "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
@@ -363,34 +375,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/mrd/record-requests/{id:guid}/return",
 
         "POST /api/v1/nursing/escalations/{id:guid}/respond",
-
-        "DELETE /api/v1/ot/bookings/{id:guid}/materials/{materialId:guid}",
-        "GET /api/v1/ot/bookings/{id:guid}/materials",
-        "POST /api/v1/ot/bookings/",
-        "POST /api/v1/ot/bookings/{id:guid}/anaesthesia/vitals",
-        "POST /api/v1/ot/bookings/{id:guid}/cancel",
-        "POST /api/v1/ot/bookings/{id:guid}/charges/retry",
-        "POST /api/v1/ot/bookings/{id:guid}/complete",
-        "POST /api/v1/ot/bookings/{id:guid}/consent-waiver",
-        "POST /api/v1/ot/bookings/{id:guid}/counts",
-        "POST /api/v1/ot/bookings/{id:guid}/counts/discrepancies/{discrepancyId:guid}/resolve",
-        "POST /api/v1/ot/bookings/{id:guid}/materials",
-        "POST /api/v1/ot/bookings/{id:guid}/materials/{materialId:guid}/corrections",
-        "POST /api/v1/ot/bookings/{id:guid}/postpone",
-        "POST /api/v1/ot/bookings/{id:guid}/receive",
-        "POST /api/v1/ot/bookings/{id:guid}/recovery/discharge",
-        "POST /api/v1/ot/bookings/{id:guid}/recovery/discharge/override",
-        "POST /api/v1/ot/bookings/{id:guid}/recovery/handover",
-        "POST /api/v1/ot/bookings/{id:guid}/recovery/observations",
-        "POST /api/v1/ot/bookings/{id:guid}/recovery/receive",
-        "POST /api/v1/ot/bookings/{id:guid}/safety-checklist/{phase}",
-        "POST /api/v1/ot/bookings/{id:guid}/schedule",
-        "POST /api/v1/ot/bookings/{id:guid}/start",
-        "PUT /api/v1/ot/bookings/{id:guid}",
-        "PUT /api/v1/ot/bookings/{id:guid}/anaesthesia",
-        "PUT /api/v1/ot/bookings/{id:guid}/operation-note",
-        "PUT /api/v1/ot/bookings/{id:guid}/pre-op-checklist",
-        "PUT /api/v1/ot/bookings/{id:guid}/recovery/",
 
         "GET /api/v1/patients/downtime-blocks/{id:guid}",
         "POST /api/v1/patients/",
