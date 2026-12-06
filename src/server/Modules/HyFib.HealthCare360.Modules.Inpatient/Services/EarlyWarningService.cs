@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.EarlyWarning;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -23,6 +24,7 @@ public sealed class EarlyWarningService(
     INotificationService notifications,
     IAuditLogger audit,
     ICurrentUser currentUser,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     internal const string Category = "inpatient";
@@ -219,6 +221,13 @@ public sealed class EarlyWarningService(
         if (escalation is null)
         {
             return Error.NotFound("Escalation", id);
+        }
+
+        // The answer carries the escalation's summary, which names vital signs: only to someone who may open the chart, as the stay's escalations are (EHR-07).
+        var access = await guard.EnsureCanOpenChartAsync(escalation.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (request.Version != escalation.Version)

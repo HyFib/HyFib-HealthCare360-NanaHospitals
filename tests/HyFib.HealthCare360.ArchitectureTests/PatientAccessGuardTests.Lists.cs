@@ -386,8 +386,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/mrd/record-requests/{id:guid}/cancel",
         "POST /api/v1/mrd/record-requests/{id:guid}/return",
 
-        "POST /api/v1/nursing/escalations/{id:guid}/respond",
-
         "DELETE /api/v1/rpm/enrollments/{id:guid}",
         "POST /api/v1/rpm/alerts/{id:guid}/acknowledge",
         "POST /api/v1/rpm/alerts/{id:guid}/resolve",
