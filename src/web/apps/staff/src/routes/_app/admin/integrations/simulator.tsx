@@ -19,11 +19,11 @@ import {
   Text,
   tokens,
 } from '@fluentui/react-components';
-import { formatDateTime, formatInr, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, formatInr, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { IntegrationsTabs } from '@/modules/admin/IntegrationsTabs';
 import {
@@ -133,17 +133,12 @@ function SimulatedMessages() {
   const styles = useStyles();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const [open, setOpen] = useState<SimulatorMessageDto | null>(null);
   const page = search.page ?? 1;
   const messages = useQuery(integrationQueries.simulatorMessages({ channel: search.channel, search: search.q, page }));
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   return (
     <Section flush>

@@ -17,10 +17,12 @@
   },
   "peerDependencies": {
     "@tanstack/react-query": "5.107.1",
+    "@tanstack/react-router": "1.170.46",
     "react": "19.3.1"
   },
   "devDependencies": {
     "@tanstack/react-query": "5.107.1",
+    "@tanstack/react-router": "1.170.46",
     "@types/react": "19.3.0",
     "jsdom": "31.0.1",
     "react": "19.3.1",

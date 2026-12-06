@@ -1,10 +1,10 @@
 import { Button, Caption1, Field, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
 import { PersonAddRegular } from '@fluentui/react-icons';
-import { formatDate, formatDateOnly, todayIso, useDebouncedValue, type BloodGroup } from '@hc360/core';
+import { formatDate, formatDateOnly, todayIso, useSearchText, type BloodGroup } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { bloodQueries, KNOWN_GROUPS, type DonorFilters, type DonorListItem } from '@/modules/blood-bank/api';
 import { DonorDrawer } from '@/modules/blood-bank/DonorDialogs';
@@ -43,20 +43,12 @@ function DonorsPage() {
   const filters = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canManage = usePermission('bloodbank.donors.manage');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [registering, setRegistering] = useState(false);
   const donors = useQuery({ ...bloodQueries.donors(filters), enabled: canManage });
   const today = todayIso();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   if (!canManage) {
     return (

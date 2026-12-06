@@ -1,10 +1,9 @@
 import { Button, Caption1, Field, Input, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
 import { CartRegular } from '@fluentui/react-icons';
-import { formatDate, formatDateOnly, formatInr, formatTime, humanize, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDate, formatDateOnly, formatInr, formatTime, humanize, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { StorePicker } from '@/modules/inventory/StorePicker';
 import { useWorkingStore } from '@/modules/inventory/stores';
@@ -53,18 +52,10 @@ function SalesPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canSell = usePermission(P.sales);
   const working = useWorkingStore('pharmacy-op', { type: 'Pharmacy' });
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const today = todayIso();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const { id, ...filters } = search;
   const sales = useQuery(pharmacyQueries.sales(filters));

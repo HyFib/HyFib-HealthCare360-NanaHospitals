@@ -1,10 +1,10 @@
 import { Badge, Button, Caption1, Field, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
 import { AddRegular, AlertUrgentRegular } from '@fluentui/react-icons';
-import { formatRelative, humanize, useDebouncedValue } from '@hc360/core';
+import { formatRelative, humanize, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { workflowTone } from '@/modules/inventory/labels';
 import { useWorkingStore } from '@/modules/inventory/stores';
@@ -44,16 +44,11 @@ function WardIndentsPage() {
   const canRaise = usePermission(P.ipIndent);
   const canIssue = usePermission(P.ipIssue);
   const ipStore = useWorkingStore('pharmacy-ip', { type: 'Pharmacy' });
-  const [term, setTerm] = useState(search.q ?? '');
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const [raising, setRaising] = useState(false);
-  const debounced = useDebouncedValue(term.trim(), 300);
   usePharmacyLive();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const indents = useQuery(
     pharmacyQueries.wardIndents({

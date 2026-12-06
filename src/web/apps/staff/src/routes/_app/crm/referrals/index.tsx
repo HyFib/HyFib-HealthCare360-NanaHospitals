@@ -22,11 +22,11 @@ import {
   PersonAddRegular,
   StethoscopeRegular,
 } from '@fluentui/react-icons';
-import { formatDate, formatDateTime, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDate, formatDateTime, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { crmQueries } from '@/modules/crm/api';
 import { CRM_PERMISSIONS as C } from '@/modules/crm/labels';
 import { LinkSpellingDialog } from '@/modules/crm/LinkSpellingDialog';
@@ -69,8 +69,9 @@ function ReferralsPage() {
   const restoreFocusTarget = useRestoreFocusTarget();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [drawer, setDrawer] = useState<{ doctorId: string | null; prefillName?: string } | null>(null);
   const [linking, setLinking] = useState<string | null>(null);
   const preset = search.preset ?? 'last3Months';
@@ -88,15 +89,6 @@ function ReferralsPage() {
     enabled: !unmatchedTab,
   });
   const unmatched = useQuery({ ...crmQueries.unmatchedReferrals(period.from, period.to), enabled: unmatchedTab });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const set = (patch: Partial<ReferralsSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

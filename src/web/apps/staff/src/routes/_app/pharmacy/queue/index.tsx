@@ -14,11 +14,10 @@ import {
   Tooltip,
 } from '@fluentui/react-components';
 import { ArrowForwardRegular, ArrowRepeatAllRegular, CartRegular, ShieldKeyholeRegular } from '@fluentui/react-icons';
-import { formatTime, humanize, useDebouncedValue, useHotkey } from '@hc360/core';
+import { formatTime, humanize, useHotkey, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { workflowTone } from '@/modules/inventory/labels';
 import { pharmacyQueries, QUEUE_STATUSES, type QueueEntryStatus, type QueueListItem } from '@/modules/pharmacy/api';
@@ -65,15 +64,10 @@ function QueuePage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canSell = usePermission(P.sales);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   usePharmacyLive();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const inpatient = search.ip === true;
   const page = search.page ?? 1;

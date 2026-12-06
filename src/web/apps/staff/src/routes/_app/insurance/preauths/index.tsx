@@ -1,10 +1,10 @@
 import { Button, Caption1, Field, SearchBox, Tab, TabList, Text, tokens } from '@fluentui/react-components';
 import { AddRegular, HeartPulseRegular } from '@fluentui/react-icons';
-import { formatDateTime, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { enumParam, pageParam, textParam } from '@/modules/billing/searchParams';
 import { Amount, NoAccess } from '@/modules/billing/ui';
@@ -43,15 +43,10 @@ function PreAuthsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canRead = usePermission(['insurance.preauth.manage', 'insurance.claims.manage', 'billing.ip.manage']);
   const canManage = usePermission('insurance.preauth.manage');
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const preAuths = useQuery({
     ...insuranceQueries.preAuths({ status: search.status, search: search.q, page: search.page ?? 1 }),

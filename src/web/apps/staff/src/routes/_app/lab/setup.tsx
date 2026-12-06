@@ -16,11 +16,11 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular, BeakerRegular, PlugConnectedRegular } from '@fluentui/react-icons';
-import { formatInr, useDebouncedValue } from '@hc360/core';
+import { formatInr, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import {
   LAB_PERMISSIONS,
@@ -142,17 +142,9 @@ function LabSetupPage() {
 function TestsTab({ search }: { search: SetupSearch }) {
   const styles = useStyles();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
 
   const tests = useQuery(
     labQueries.tests({

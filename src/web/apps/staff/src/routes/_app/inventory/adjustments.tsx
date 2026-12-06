@@ -34,7 +34,7 @@ import {
   ShieldCheckmarkRegular,
   StopRegular,
 } from '@fluentui/react-icons';
-import { formatDateTime, formatInr, isApiError, useDebouncedValue, useSession } from '@hc360/core';
+import { formatDateTime, formatInr, isApiError, useSearchText, useSession } from '@hc360/core';
 import {
   ConfirmDialog,
   DataTable,
@@ -51,7 +51,7 @@ import {
 } from '@hc360/ui';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import {
   inventoryApi,
@@ -124,16 +124,11 @@ function AdjustmentsPage() {
   const queryClient = useQueryClient();
   const canRaise = usePermission([S.counts, S.adjustmentsApprove]);
   const working = useWorkingStore('inventory');
-  const [term, setTerm] = useState(search.q ?? '');
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const [writeOffStore, setWriteOffStore] = useState<string | null>(null);
   const [confirmWriteOff, setConfirmWriteOff] = useState(false);
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const status = search.status === 'all' ? undefined : (search.status ?? 'PendingApproval');
   const adjustments = useQuery(

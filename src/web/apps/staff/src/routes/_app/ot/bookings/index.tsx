@@ -1,10 +1,9 @@
 import { Button, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
 import { CalendarAddRegular } from '@fluentui/react-icons';
-import { formatDateOnly, formatDateTime, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { otKeys, otQueries, SURGERY_STATUSES, type BookingFilters, type SurgeryStatus } from '@/modules/ot/api';
 import { surgeryStatusLabel } from '@/modules/ot/labels';
@@ -35,19 +34,11 @@ function SurgeriesPage() {
   const facilityId = useFacilityId();
   const canRead = usePermission('ot.read');
   const canBook = usePermission('ot.bookings.manage');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const theatres = useQuery({ ...otQueries.theatres(true), enabled: canRead });
   const bookings = useQuery({ ...otQueries.bookings(filters), enabled: canRead });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   useLiveInvalidation(facilityId ? `ot:${facilityId}` : null, 'ot.booking.changed', [otKeys.bookingLists]);
 

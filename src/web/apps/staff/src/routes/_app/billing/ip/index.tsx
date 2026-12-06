@@ -1,10 +1,10 @@
 import { Badge, Button, Caption1, Field, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
 import { BedRegular, WalletRegular } from '@fluentui/react-icons';
-import { formatDate, useDebouncedValue } from '@hc360/core';
+import { formatDate, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { CollectDepositDialog, type DepositAccount } from '@/modules/billing/CollectDepositDialog';
 import { useBillingLive } from '@/modules/billing/hooks';
@@ -39,19 +39,11 @@ function IpAccountsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canRead = usePermission(['billing.ip.manage', 'billing.charges.read']);
   const canDeposit = usePermission('billing.deposits');
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [deposit, setDeposit] = useState<DepositAccount | null>(null);
   useBillingLive();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const accounts = useQuery({
     ...ipQueries.accounts({ search: search.search, status: search.status, page: search.page ?? 1 }),

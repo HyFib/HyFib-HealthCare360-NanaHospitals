@@ -1,10 +1,10 @@
 import { Button, Caption1, Field, SearchBox, Select, Text, tokens, Tooltip } from '@fluentui/react-components';
 import { CertificateRegular, EditRegular } from '@fluentui/react-icons';
-import { formatDateOnly, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
 import { hrQueries, type CredentialDto } from '@/modules/hr/api';
@@ -54,8 +54,9 @@ function CredentialsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canManage = usePermission(P.credentialsManage);
   const departments = useDepartments();
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [editing, setEditing] = useState<CredentialDto | null>(null);
   const within = filters.within ?? '60';
   const credentials = useQuery(
@@ -67,15 +68,6 @@ function CredentialsPage() {
       page: filters.page,
     }),
   );
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   const set = (patch: Partial<CredentialSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

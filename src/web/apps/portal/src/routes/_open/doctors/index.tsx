@@ -1,10 +1,9 @@
 import { Button, Field, makeStyles, SearchBox, Select, Switch, tokens } from '@fluentui/react-components';
 import { DismissRegular, StethoscopeRegular } from '@fluentui/react-icons';
-import { useDebouncedValue } from '@hc360/core';
+import { useSearchText } from '@hc360/core';
 import { EmptyState } from '@hc360/ui';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { PortalUnavailable } from '@/components/FeatureOff';
 import { PortalPage } from '@/components/PortalPage';
 import { ErrorBlock, LoadingCards } from '@/components/States';
@@ -51,15 +50,12 @@ function FindDoctorPage() {
   const { portal, video, settled } = usePortalFeatures();
   const search = video ? asked : { ...asked, video: undefined };
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 350);
+  const [term, setTerm] = useSearchText(
+    search.q,
+    (text) => navigate({ search: (prev) => ({ ...prev, q: text }), replace: true }),
+    350,
+  );
   const now = useNow(60_000);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   // Asked only once the hospital's switches are known, so a closed directory is never fetched.
   const filters = useQuery({ ...doctorQueries.filters(), enabled: portal && settled });

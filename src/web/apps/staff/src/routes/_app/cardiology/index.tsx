@@ -17,11 +17,10 @@ import {
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
 import { DocumentEditRegular, MoreHorizontalRegular } from '@fluentui/react-icons';
-import { formatDate, formatTime, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDate, formatTime, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { Can, usePermission } from '@/lib/permissions';
 import { PriorityBadge } from '@/modules/lab/badges';
 import { DiagnosticReportBadge } from '@/modules/lab/common/DiagnosticReportBadge';
@@ -84,19 +83,11 @@ function CardiologyStudiesPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canManage = usePermission(CARDIOLOGY_PERMISSIONS.manage);
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const actions = useCardiologyActions();
   useDiagnosticsLive(LIVE);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const studies = useQuery(
     cardiologyQueries.studies({

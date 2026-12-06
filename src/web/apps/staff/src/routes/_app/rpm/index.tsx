@@ -18,11 +18,11 @@ import {
   PlugDisconnectedRegular,
   WarningRegular,
 } from '@fluentui/react-icons';
-import { formatDateOnly, formatRelative, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, formatRelative, useSearchText } from '@hc360/core';
 import { DataTable, ErrorState, FilterBar, KpiCard, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { istDate } from '@/modules/scheduling/dates';
 import { useToday } from '@/modules/scheduling/useNow';
@@ -69,8 +69,9 @@ function RpmDashboardPage() {
   const canManage = usePermission('rpm.manage');
   const today = useToday();
   const [enrolling, setEnrolling] = useState(false);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   useRpmLive();
 
   const dashboard = useQuery(rpmQueries.dashboard());
@@ -79,12 +80,6 @@ function RpmDashboardPage() {
   const enrollments = useQuery(
     rpmQueries.enrollments({ search: search.q, status: search.status, programId: search.programId, page: search.page }),
   );
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const set = (patch: Partial<RpmSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

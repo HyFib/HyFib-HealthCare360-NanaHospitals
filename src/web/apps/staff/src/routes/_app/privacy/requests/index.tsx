@@ -13,11 +13,10 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular, ShieldPersonRegular } from '@fluentui/react-icons';
-import { formatDate, useDebouncedValue, useRealtimeEvent, useSession } from '@hc360/core';
+import { formatDate, useRealtimeEvent, useSearchText, useSession } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Navigate, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { FilterPad } from '@/modules/hr/shared/layout';
 import { patientQueries } from '@/modules/patients/api';
@@ -108,8 +107,9 @@ function RequestsPage() {
   const facilityId = useSession((s) => s.user?.facilityId);
   const canLog = usePermission(P.requestsLog);
   const canReadPatients = usePermission('patients.read');
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const view: View = search.view ?? 'open';
   const requests = useQuery(
     privacyQueries.requests({
@@ -145,15 +145,6 @@ function RequestsPage() {
   const topic = facilityId ? `facility:${facilityId}` : null;
   useRealtimeEvent(topic, 'privacy.request.created', refresh);
   useRealtimeEvent(topic, 'privacy.request.updated', refresh);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const set = (patch: Partial<RequestsSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

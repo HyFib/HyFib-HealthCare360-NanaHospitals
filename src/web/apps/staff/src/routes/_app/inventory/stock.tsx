@@ -1,10 +1,10 @@
 import { Badge, Button, Caption1, Field, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
 import { HistoryRegular } from '@fluentui/react-icons';
-import { formatInr, useDebouncedValue } from '@hc360/core';
+import { formatInr, useSearchText } from '@hc360/core';
 import { DataTable, EmptyState, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { inventoryQueries, type StockSummaryRow } from '@/modules/inventory/api';
 import { BatchDrawer } from '@/modules/inventory/BatchDrawer';
 import { formatQty } from '@/modules/inventory/format';
@@ -39,15 +39,10 @@ function StockPage() {
   const working = useWorkingStore('inventory');
   const storeId = search.storeId ?? working.storeId;
   const store = working.stores.find((s) => s.id === storeId);
-  const [term, setTerm] = useState(search.q ?? '');
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const [drill, setDrill] = useState<StockSummaryRow | null>(null);
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const stock = useQuery({
     ...inventoryQueries.stock(storeId ?? '', {
