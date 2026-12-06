@@ -266,13 +266,17 @@ export function overtimeTimes(request: Pick<OvertimeRequestDto, 'startTime' | 'e
   return `${formatTimeOfDay(request.startTime)} – ${formatTimeOfDay(request.endTime)}${nextDay ? ' (next day)' : ''}`;
 }
 
-export function paidWith(request: OvertimeRequestDto): string | null {
+/**
+ * Where an approved request was paid: "Paid in November 2026", or "Not paid yet" while no approved payroll has paid it (a
+ * request whose day proves nothing is not paid). Null for a request that is not approved: nothing is to be paid.
+ */
+export function paymentText(request: Pick<OvertimeRequestDto, 'status' | 'paidIn'>): string | null {
   const paid = request.paidIn;
-  if (!paid) {
-    return null;
+  if (paid) {
+    const month = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+      Date.UTC(paid.year, paid.month - 1, 1),
+    );
+    return `Paid in ${month}`;
   }
-  const month = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
-    Date.UTC(paid.year, paid.month - 1, 1),
-  );
-  return `Paid with the payroll of ${month}`;
+  return request.status === 'Approved' ? 'Not paid yet' : null;
 }

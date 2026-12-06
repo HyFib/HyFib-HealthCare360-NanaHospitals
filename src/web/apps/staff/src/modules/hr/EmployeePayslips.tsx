@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { hrQueries, type PayslipListItem } from './api';
 import type { PickedEmployee } from './EmployeePicker';
 import type { PayrollRunStatus } from './labels';
+import { formatLopDays } from './payroll';
 import { PayslipDialog } from './PayslipView';
 import { currentMonth, monthLabel, yearOptions } from './shared/dates';
 import { Amount, RevealButton, Stack, Toolbar } from './shared/layout';
@@ -66,8 +67,14 @@ export function EmployeePayslips({ employee }: { employee: PickedEmployee }) {
         columns={[
           { key: 'month', header: 'Month', render: (r) => monthLabel(r.year, r.month) },
           { key: 'status', header: 'Payroll', render: (r) => <StatusBadge status={r.runStatus} /> },
-          { key: 'days', header: 'Paid days', align: 'end', render: (r) => r.payslip.payableDays },
-          { key: 'lop', header: 'Loss of pay', align: 'end', priority: 'low', render: (r) => r.payslip.lopDays },
+          { key: 'days', header: 'Paid days', align: 'end', render: (r) => formatLopDays(r.payslip.payableDays) },
+          {
+            key: 'lop',
+            header: 'Loss of pay',
+            align: 'end',
+            priority: 'low',
+            render: (r) => formatLopDays(r.payslip.lopDays),
+          },
           {
             key: 'gross',
             header: 'Gross',

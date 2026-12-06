@@ -13,13 +13,28 @@ import {
   type OvertimeStage,
   type OvertimeStatus,
 } from './labels';
-import { MIN_REASON, overtimeStatusTone, overtimeTimes, paidWith } from './overtime';
+import { MIN_REASON, overtimeStatusTone, overtimeTimes, paymentText } from './overtime';
 import { OvertimeEvidence } from './OvertimeEvidence';
 import { formatMinutes } from './shared/dates';
 import { ReasonDialog } from './shared/ReasonDialog';
 
 export function OvertimeStatusBadge({ status }: { status: OvertimeStatus }) {
   return <StatusBadge status={status} tone={overtimeStatusTone(status)} label={overtimeStatusLabel[status]} />;
+}
+
+/** Where an approved request was paid ("Paid in November 2026") or that it has not been yet. */
+export function OvertimePaymentBadge({ request }: { request: OvertimeRequestDto }) {
+  const text = paymentText(request);
+  if (!text) {
+    return null;
+  }
+  return (
+    <StatusBadge
+      status={request.paidIn ? 'Paid' : 'NotPaid'}
+      tone={request.paidIn ? 'success' : 'warning'}
+      label={text}
+    />
+  );
 }
 
 /** The two stages of a request: who decided each, when and with what note. */
@@ -234,7 +249,7 @@ export function OvertimeTable({
             <span>
               {showStatus && <OvertimeStatusBadge status={r.status} />}
               <OvertimeStages request={r} />
-              {paidWith(r) && <Caption1 block>{paidWith(r)}</Caption1>}
+              <OvertimePaymentBadge request={r} />
             </span>
           ),
         },

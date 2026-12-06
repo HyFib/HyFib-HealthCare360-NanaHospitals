@@ -23,6 +23,7 @@ import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { hrQueries, type SalaryStructureDto } from './api';
 import { HR_PERMISSIONS } from './labels';
+import { payBasisLabel } from './payroll';
 import { SalaryStructureDialog } from './SalaryStructureDialog';
 import { Detail, DetailGrid } from './shared/DetailGrid';
 import { Amount, RevealButton, Stack, Toolbar } from './shared/layout';
@@ -114,6 +115,7 @@ export function EmployeeSalary({
               <Detail label="Monthly TDS">
                 <Amount value={current.monthlyTds} hidden={hidden} />
               </Detail>
+              <Detail label="Pay basis">{payBasisLabel[current.payBasis]}</Detail>
               <Detail label="Statutory">
                 <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
                   <Badge appearance="tint" color={current.pfApplicable ? 'success' : 'informative'}>
@@ -147,6 +149,7 @@ export function EmployeeSalary({
                 align: 'end',
                 render: (s) => <Amount value={s.monthlyGross} hidden={hidden} />,
               },
+              { key: 'basis', header: 'Pay basis', priority: 'low', render: (s) => payBasisLabel[s.payBasis] },
               { key: 'notes', header: 'Notes', priority: 'low', render: (s) => s.notes ?? '—' },
             ]}
             size="small"

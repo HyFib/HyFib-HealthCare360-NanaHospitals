@@ -33,6 +33,7 @@ import {
   LockClosedRegular,
   MoneyRegular,
   PaymentRegular,
+  ScalesRegular,
 } from '@fluentui/react-icons';
 import { formatDateOnly, formatDateTime, formatInr, isApiError, todayIso, useDebouncedValue } from '@hc360/core';
 import {
@@ -55,7 +56,7 @@ import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { hrApi, hrKeys, hrQueries, type PayrollProcessResult, type PayrollRunDto } from '@/modules/hr/api';
 import { HR_PERMISSIONS as P, PAYROLL_VIEWERS } from '@/modules/hr/labels';
-import { runActions, runStepIndex, runStepLabel, RUN_STEPS, type RunAction } from '@/modules/hr/payroll';
+import { formatLopDays, runActions, runStepIndex, runStepLabel, RUN_STEPS, type RunAction } from '@/modules/hr/payroll';
 import { payRefusal } from '@/modules/hr/makerChecker';
 import { PayrollInputsPanel } from '@/modules/hr/PayrollInputs';
 import { PayslipDialog } from '@/modules/hr/PayslipView';
@@ -127,6 +128,7 @@ function RunView({ run }: { run: PayrollRunDto }) {
   const queryClient = useQueryClient();
   const canProcess = usePermission(P.payrollProcess);
   const canApprove = usePermission(P.payrollApprove);
+  const canSeeOvertime = usePermission(P.attendanceManage);
   const actions = runActions(run.status, { process: canProcess, approve: canApprove });
   const has = (action: RunAction) => actions.includes(action);
   const [pending, setPending] = useState<Pending>(null);
@@ -204,6 +206,20 @@ function RunView({ run }: { run: PayrollRunDto }) {
         ]}
         actions={
           <>
+            {canSeeOvertime && (
+              <Button
+                appearance="subtle"
+                icon={<ScalesRegular />}
+                onClick={() =>
+                  void navigate({
+                    to: '/hr/overtime/reconciliation',
+                    search: { year: run.year, month: run.month },
+                  })
+                }
+              >
+                Overtime reconciliation
+              </Button>
+            )}
             {has('delete') && (
               <Button appearance="subtle" icon={<DeleteRegular />} onClick={() => setPending('delete')}>
                 Delete
@@ -529,8 +545,21 @@ function Payslips({ run }: { run: PayrollRunDto }) {
               </span>
             ),
           },
-          { key: 'days', header: 'Paid days', align: 'end', width: 90, render: (p) => p.payableDays },
-          { key: 'lop', header: 'Loss of pay', align: 'end', width: 100, render: (p) => (p.lopDays ? p.lopDays : '—') },
+          { key: 'days', header: 'Paid days', align: 'end', width: 90, render: (p) => formatLopDays(p.payableDays) },
+          {
+            key: 'lop',
+            header: 'Loss of pay',
+            align: 'end',
+            width: 100,
+            render: (p) => (p.lopDays ? formatLopDays(p.lopDays) : '—'),
+          },
+          {
+            key: 'overtime',
+            header: 'Overtime',
+            align: 'end',
+            priority: 'low',
+            render: (p) => (p.overtimeAmount > 0 ? formatInr(p.overtimeAmount) : '—'),
+          },
           { key: 'gross', header: 'Gross', align: 'end', priority: 'low', render: (p) => formatInr(p.grossEarnings) },
           {
             key: 'deductions',

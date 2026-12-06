@@ -7,10 +7,10 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { hrApi, hrKeys, hrQueries, type OvertimeRequestDto } from '@/modules/hr/api';
 import { overtimeCategoryLabel, overtimeLocationLabel } from '@/modules/hr/labels';
-import { canCancelOvertime, overtimeTimes, paidWith } from '@/modules/hr/overtime';
+import { canCancelOvertime, overtimeTimes } from '@/modules/hr/overtime';
 import { OvertimeApplyForm } from '@/modules/hr/OvertimeApplyForm';
 import { OvertimeEvidence } from '@/modules/hr/OvertimeEvidence';
-import { OvertimeStages, OvertimeStatusBadge } from '@/modules/hr/OvertimeTable';
+import { OvertimePaymentBadge, OvertimeStages, OvertimeStatusBadge } from '@/modules/hr/OvertimeTable';
 import { SelfServicePage } from '@/modules/hr/SelfServicePage';
 import { formatMinutes } from '@/modules/hr/shared/dates';
 import { Stack } from '@/modules/hr/shared/layout';
@@ -106,7 +106,7 @@ function MyOvertime() {
                   <span>
                     <OvertimeStatusBadge status={r.status} />
                     <OvertimeStages request={r} />
-                    {paidWith(r) && <Caption1 block>{paidWith(r)}</Caption1>}
+                    <OvertimePaymentBadge request={r} />
                   </span>
                 ),
               },

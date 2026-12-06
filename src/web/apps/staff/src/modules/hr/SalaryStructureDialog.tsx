@@ -46,7 +46,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { hrApi, hrKeys, hrQueries, type SalaryComponentDto, type SalaryStructureDto } from './api';
 import { payRefusal } from './makerChecker';
-import { structurePreview } from './payroll';
+import { payBasisHint, payBasisLabel, structurePreview } from './payroll';
 import { addMonths, currentMonth, monthStart } from './shared/dates';
 
 const schema = z.object({
@@ -60,6 +60,7 @@ const schema = z.object({
   esiApplicable: z.boolean(),
   professionalTaxState: z.string().nullable(),
   notes: z.string().trim().max(500),
+  payBasis: z.enum(['Monthly', 'Hourly']),
 });
 
 type Values = z.infer<typeof schema>;
@@ -75,6 +76,12 @@ const useStyles = makeStyles({
   },
   input: { maxWidth: '140px' },
   muted: { color: tokens.colorNeutralForeground3 },
+  basisHints: {
+    margin: 0,
+    paddingLeft: '18px',
+    fontSize: tokens.fontSizeBase200,
+    color: tokens.colorNeutralForeground3,
+  },
 });
 
 /** Salary revision: a new structure closes the previous one the day before it starts. */
@@ -184,6 +191,7 @@ function StructureForm({
       esiApplicable: current?.esiApplicable ?? true,
       professionalTaxState: current?.professionalTaxState ?? states[0]?.stateCode ?? null,
       notes: '',
+      payBasis: current?.payBasis ?? 'Monthly',
     },
   });
 
@@ -226,6 +234,7 @@ function StructureForm({
         professionalTaxState: header.professionalTaxState,
         notes: header.notes.trim() || null,
         lines,
+        payBasis: header.payBasis,
       });
       notify.success(
         'Asked for approval',
@@ -341,6 +350,21 @@ function StructureForm({
               }))}
             />
           </FormGrid>
+          <SelectField
+            control={form.control}
+            name="payBasis"
+            label="Pay basis"
+            required
+            options={(['Monthly', 'Hourly'] as const).map((basis) => ({ value: basis, label: payBasisLabel[basis] }))}
+            hint="How the month's attendance reduces the salary."
+          />
+          <ul className={styles.basisHints} aria-label="What each pay basis means">
+            {(['Monthly', 'Hourly'] as const).map((basis) => (
+              <li key={basis}>
+                <strong>{payBasisLabel[basis]}:</strong> {payBasisHint[basis]}
+              </li>
+            ))}
+          </ul>
           {table(earnings, 'Earnings')}
           {deductions.length > 0 && table(deductions, 'Fixed monthly deductions')}
           {linesError && (

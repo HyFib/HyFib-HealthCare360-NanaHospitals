@@ -508,6 +508,8 @@ const attendanceDay = (
   lateMinutes: 0,
   earlyExitMinutes: 0,
   overtimeMinutes: 0,
+  overtimeWindowMinutes: 0,
+  shortfallMinutes: 0,
   presentDays: 0,
   paidLeaveDays: 0,
   unpaidLeaveDays: 0,
@@ -528,6 +530,8 @@ const ATTENDANCE: AttendanceDayDto[] = [
     lastOut: `${dateIn(-1)}T14:06:00+05:30`,
     workedMinutes: 352,
     lateMinutes: 4,
+    overtimeWindowMinutes: 45,
+    shortfallMinutes: 8,
     presentDays: 1,
     flags: 'Late',
     punchCount: 2,
@@ -540,6 +544,7 @@ const ATTENDANCE: AttendanceDayDto[] = [
     employeeCode: 'NH0533',
     employeeName: 'Kavita Pawar',
     firstIn: `${dateIn(-1)}T07:58:00+05:30`,
+    shortfallMinutes: null,
     absentDays: 1,
     flags: 'MissingPunch',
     punchCount: 1,
@@ -561,6 +566,9 @@ const SUMMARY: AttendanceSummaryRow[] = [
     lateDays: 2,
     lateMinutes: 19,
     overtimeMinutes: 90,
+    overtimeWindowMinutes: 120,
+    shortfallMinutes: 225,
+    shortfallUnknownDays: 2,
     missingPunchDays: 0,
     nightShifts: 6,
     shifts: [
@@ -978,6 +986,7 @@ const STRUCTURES: SalaryStructureDto[] = [
     professionalTaxState: 'MH',
     notes: null,
     monthlyGross: 38_200,
+    payBasis: 'Hourly',
     lines: [
       {
         salaryComponentId: id('3c'),
@@ -1062,6 +1071,8 @@ const PAYSLIPS: PayslipListItem[] = [
     minimumWageHeld: false,
     minimumWageShortfall: 0,
     minimumWageUnchecked: false,
+    overtimeMinutes: 90,
+    overtimeAmount: 1_200,
   },
   {
     id: id('44'),
@@ -1078,6 +1089,8 @@ const PAYSLIPS: PayslipListItem[] = [
     minimumWageHeld: true,
     minimumWageShortfall: 1_700,
     minimumWageUnchecked: false,
+    overtimeMinutes: 0,
+    overtimeAmount: 0,
   },
 ];
 
@@ -1096,12 +1109,13 @@ const PAYSLIP: PayslipDto = {
   panMasked: 'XXXXX1234X',
   uan: '100987654321',
   daysInMonth: 31,
-  payableDays: 31,
-  lopDays: 0,
+  payableDays: 30.4591,
+  lopDays: 0.5409,
   missingAttendanceDays: 0,
   earnings: [
     { code: 'BASIC', name: 'Basic pay', fullAmount: 22_000, amount: 22_000, isStatutory: false },
     { code: 'HRA', name: 'House rent allowance', fullAmount: 8_800, amount: 8_800, isStatutory: false },
+    { code: 'OT', name: 'Overtime (1.5 h)', fullAmount: 1_200, amount: 1_200, isStatutory: false },
   ],
   deductions: [
     { code: 'PF', name: 'Provident fund', fullAmount: 2_640, amount: 2_640, isStatutory: true },
@@ -1121,6 +1135,22 @@ const PAYSLIP: PayslipDto = {
   minimumWageShortfall: 0,
   minimumWageHeld: false,
   minimumWageUnchecked: false,
+  payBasis: 'Hourly',
+  shortfallMinutes: 225,
+  overtimeMinutes: 90,
+  overtimeAmount: 1_200,
+  overtimeItems: [
+    {
+      requestId: id('f1'),
+      workDate: dateIn(-12),
+      approvedMinutes: 120,
+      evidencedMinutes: 90,
+      paidMinutes: 90,
+      hourlyWage: 400,
+      multiplier: 2,
+      amount: 1_200,
+    },
+  ],
 };
 
 // ------------------------------------------------------------------ the signed-in user's self-service

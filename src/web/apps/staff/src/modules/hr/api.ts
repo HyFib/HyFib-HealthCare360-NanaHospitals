@@ -828,6 +828,13 @@ export interface AttendanceDayDto {
   lateMinutes: number;
   earlyExitMinutes: number;
   overtimeMinutes: number;
+  /** Minutes inside closed OT-In/OT-Out windows, approved or not (not overtime when inside the duty). */
+  overtimeWindowMinutes: number;
+  /**
+   * Minutes short of the schedule. null = the day was worked out before short hours were recorded: not known, which is not
+   * the same as none (computing the day again fills it in).
+   */
+  shortfallMinutes: number | null;
   presentDays: number;
   paidLeaveDays: number;
   unpaidLeaveDays: number;
@@ -900,6 +907,12 @@ export interface AttendanceSummaryRow {
   lateDays: number;
   lateMinutes: number;
   overtimeMinutes: number;
+  /** The month's minutes inside closed OT-In/OT-Out windows. */
+  overtimeWindowMinutes: number;
+  /** The month's minutes short of the schedule, on the days where they are known. */
+  shortfallMinutes: number;
+  /** Days worked out before short hours were recorded: their shortfall is not in `shortfallMinutes`. */
+  shortfallUnknownDays: number;
   missingPunchDays: number;
   /** Days worked on a night shift: the night-duty allowance. */
   nightShifts: number;
@@ -1290,6 +1303,9 @@ export interface SalaryStructureLineInput {
   value: number;
 }
 
+/** How the month is paid against the attendance: loss of pay by the day (Monthly) or for every minute short (Hourly). */
+export type PayBasis = 'Monthly' | 'Hourly';
+
 export interface SaveSalaryStructureRequest {
   effectiveFrom: string;
   annualCtc: number | null;
@@ -1300,6 +1316,7 @@ export interface SaveSalaryStructureRequest {
   professionalTaxState: string | null;
   notes: string | null;
   lines: SalaryStructureLineInput[];
+  payBasis: PayBasis;
 }
 
 export interface SalaryStructureLineDto {
@@ -1326,6 +1343,7 @@ export interface SalaryStructureDto {
   notes: string | null;
   monthlyGross: number;
   lines: SalaryStructureLineDto[];
+  payBasis: PayBasis;
 }
 
 export interface PayrollRunDto {
@@ -1394,6 +1412,8 @@ export interface PayslipListItem {
   minimumWageShortfall: number;
   /** Could not be compared with a minimum wage (no designation, no state, no minimum set). */
   minimumWageUnchecked: boolean;
+  overtimeMinutes: number;
+  overtimeAmount: number;
 }
 
 export interface PayslipLineDto {
@@ -1402,6 +1422,21 @@ export interface PayslipLineDto {
   fullAmount: number;
   amount: number;
   isStatutory: boolean;
+}
+
+/** One approved overtime request a payslip pays. */
+export interface OvertimePayItem {
+  requestId: string;
+  /** The day worked, "yyyy-MM-dd". */
+  workDate: string;
+  approvedMinutes: number;
+  /** What the attendance reader proves for the day (all the day's requests together, less what another payroll paid). */
+  evidencedMinutes: number;
+  /** The smaller of the two, in whole blocks. */
+  paidMinutes: number;
+  hourlyWage: number;
+  multiplier: number;
+  amount: number;
 }
 
 export interface PayslipDto {
@@ -1438,6 +1473,12 @@ export interface PayslipDto {
   minimumWageShortfall: number;
   minimumWageHeld: boolean;
   minimumWageUnchecked: boolean;
+  payBasis: PayBasis;
+  /** Minutes short of the schedule charged at the hourly rate (Hourly only; 0 on Monthly). */
+  shortfallMinutes: number;
+  overtimeMinutes: number;
+  overtimeAmount: number;
+  overtimeItems: OvertimePayItem[];
 }
 
 // ------------------------------------------------------------------ self-service

@@ -22,6 +22,11 @@ import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { SubNav } from '@/modules/hr/shared/SubNav';
 
 export const Route = createFileRoute('/_app/hr/overtime/reconciliation')({
+  /** The month to open on (the payroll run page links here with its own). */
+  validateSearch: (s: Record<string, unknown>): { year?: number; month?: number } => ({
+    year: typeof s.year === 'number' && s.year >= 2000 && s.year <= 2100 ? s.year : undefined,
+    month: typeof s.month === 'number' && s.month >= 1 && s.month <= 12 ? s.month : undefined,
+  }),
   component: () => (
     <RequirePermission permission={P.attendanceManage} what="the overtime reconciliation">
       <ReconciliationPage />
@@ -48,8 +53,9 @@ function ExceptionBadges({ kinds }: { kinds: readonly OvertimeExceptionKind[] })
 
 function ReconciliationPage() {
   const now = currentMonth();
-  const [year, setYear] = useState(now.year);
-  const [month, setMonth] = useState(now.month);
+  const search = Route.useSearch();
+  const [year, setYear] = useState(search.year ?? now.year);
+  const [month, setMonth] = useState(search.month ?? now.month);
   const data = useQuery(hrQueries.overtimeReconciliation(year, month));
   const totals = data.data?.totals;
 

@@ -93,6 +93,24 @@ export function formatDays(value: number | null | undefined): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(/\.0$/, '');
 }
 
+/** Why a day's short hours show "Not known" (shown as the tooltip on the cell). */
+export const SHORTFALL_NOT_KNOWN_HINT =
+  'This day was worked out before short hours were recorded, so they are not known (which is not the same as none). Compute the day again to fill it in.';
+
+/** A day's minutes short of the schedule: "—" for none, the time for some, "Not known" for a day worked out before they were recorded. */
+export function formatShortfall(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) {
+    return 'Not known';
+  }
+  return formatMinutes(minutes);
+}
+
+/** A month's short hours over the days where they are known, then how many days are not: "3 h 45 min (2 days not known)". */
+export function shortfallTotalText(minutes: number, unknownDays: number): string {
+  const known = formatMinutes(minutes);
+  return unknownDays > 0 ? `${known} (${unknownDays} day${unknownDays === 1 ? '' : 's'} not known)` : known;
+}
+
 /** Whether a day on the sheet can still be corrected by a regularisation request. */
 export function canRegularise(day: { isLocked: boolean; status: AttendanceStatus; flags: string }): boolean {
   if (day.isLocked) {
@@ -246,6 +264,9 @@ export function summaryCsvRows(rows: readonly AttendanceSummaryRow[]): (string |
       'Late days',
       'Late minutes',
       'Overtime minutes',
+      'OT-In to OT-Out minutes',
+      'Short minutes (days where known)',
+      'Days short hours not known',
       'Missed punches',
       'Night duties',
       ...codes.map((code) => `Days on ${code}`),
@@ -263,6 +284,9 @@ export function summaryCsvRows(rows: readonly AttendanceSummaryRow[]): (string |
       r.lateDays,
       r.lateMinutes,
       r.overtimeMinutes,
+      r.overtimeWindowMinutes,
+      r.shortfallMinutes,
+      r.shortfallUnknownDays,
       r.missingPunchDays,
       r.nightShifts,
       ...codes.map((code) => r.shifts.find((s) => s.code === code)?.days ?? 0),
