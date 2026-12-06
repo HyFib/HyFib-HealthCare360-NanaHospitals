@@ -73,6 +73,10 @@ public sealed partial class PatientAccessGuardTests
         ["GET /api/v1/health-checkups/packages/{id:guid}/eligibility"] =
             "Answers whether a package suits a patient, and which of its tests do not apply, from their gender and age alone (HealthCheckupService.EligibilityAsync). No name and nothing of their record is shown. Booking the package checks (BookAsync, EnsureCanRecordAsync).",
 
+        // Mortuary
+        ["PUT /api/v1/mortuary/slots"] =
+            "Saves the cold-storage slots and answers with each slot and the body in it, by number and the deceased's name, a restricted patient's too (MortuaryService.SaveSlotsAsync, SlotsAsync), as the slot board shows the mortuary; opening, receiving or releasing the body checks (MortuaryEndpoints.OpenAsync). Only the hospital administrator, who may open restricted records, holds mortuary.configure by default." + Undecided,
+
         // Pharmacy
         ["POST /api/v1/pharmacy/ndps/counts"] =
             "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
@@ -255,8 +259,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/lab/samples/{id:guid}/reject",
         "POST /api/v1/lab/unmatched-results/{id:guid}/assign",
         "POST /api/v1/lab/unmatched-results/{id:guid}/discard",
-
-        "PUT /api/v1/mortuary/slots",
 
         "POST /api/v1/mrd/births/{id:guid}/report",
         "POST /api/v1/mrd/deaths/{id:guid}/report",
