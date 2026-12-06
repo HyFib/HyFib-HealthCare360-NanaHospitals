@@ -40,7 +40,8 @@ each commit. No person has reviewed the changes yet.
   the CRM executive, the blood bank officer, the dialysis technician, and the insurance desk. Each was already refused
   the page the action is on, so no screen they use changes. SECURITY.md section 3, item 16, lists what each loses.
 - **Each guard was proved test-first.** Each module's new tests failed on the code without the guard, every case, and
-  pass with it. The module's existing suites pass with it ("Proof").
+  pass with it. The module's existing suites pass with it, and so do every unit-test project and the existing
+  integration tests that make a record restricted ("Proof").
 - **The test's walk was fixed twice.** It follows a filter class made for each request (`AddEndpointFilter<T>()`, or a
   filter factory), with a self-test (`e73ca57f`). It tells a generic method's instantiations apart (`4fb966e6`): it kept
   one finding for all of them, so what an endpoint was found to read depended on the order the endpoints were read. A
@@ -75,8 +76,9 @@ open a restricted record (`patients.restricted.read`), and only doctors and nurs
 
 ## The commits
 
-One commit per module, in the order made. "Guarded" counts the endpoints that now check; "Masked" the pages that now
-show initials and so left the list; the last two columns count the entries added to `NeedsNoCheck`.
+One commit per module, in the order made, then the report and a fix. "Guarded" counts the endpoints that now check;
+"Masked" the pages that now show initials and so left the list; the last two columns count the entries added to
+`NeedsNoCheck`.
 
 | Commit | Module | Guarded | Masked | Need no check | Left to the hospital | Tests |
 |---|---|---|---|---|---|---|
@@ -117,7 +119,8 @@ show initials and so left the list; the last two columns count the entries added
 | `e73bbbb9` | Insurance | 1 | | 2 | 4 | `InsuranceActionsOnRestrictedRecordTests` (1) |
 | `58d5692a` | Remote monitoring | 5 | | 2 | 4 | `RpmActionsOnRestrictedRecordTests` (5) |
 | `e7e0bf58` | Video consultations | 2 | | | 4 | `TelehealthActionsOnRestrictedRecordTests` (2) |
-| This commit | The baseline removed, this report | | | | | `PatientAccessGuardTests` (SECURITY.md names each left) |
+| `dbbeb903` | The baseline removed, this report | | | | | `PatientAccessGuardTests` (SECURITY.md names each left) |
+| `482b4337` | The ward round's query tests, which CI's build found broken ("Proof") | | | | | `WardRoundQueryTests` (the Inpatient module's unit tests) |
 | | **Total** | **82** | **6** | **113** | **68** | |
 
 Each commit's message names the endpoints that gained the check or were listed, and why. The lab's seven cases cover
@@ -149,6 +152,22 @@ failed or skipped. The new test was seen to fail on a route SECURITY.md leaves o
 to the hospital. No route's permission changed (the 22 permission lines this round touched keep their permissions), so
 `serverAccess.json`, `roles.json` and `ROLES.md` were not regenerated: `RolesInventoryTests` and
 `StaffAccessFixtureTests` (6 of 6) pass with them as they are.
+
+CI's build of the PR found a test this round had broken: `WardRoundQueryTests`, in the Inpatient module's unit tests,
+built the early warning service without the guard that `4cc6c6f9` gave it (CS7036). The modules' unit-test projects
+had not been built here. `482b4337` passes the guard. Then, at it, these were run here:
+
+- **The 19 modules' unit-test projects, `Platform.Tests` and `Integrations.Tests`:** 13,794 tests. 13,783 pass, and 11
+  are skipped: Windows features, a browser not installed here, and a check that cannot fail when run as root. The six
+  restore tests of `Platform.Tests` failed at first, while PostgreSQL was down after the container restarted, and pass
+  once it was started.
+- **The 61 integration test classes that came before this round and make a record restricted**, which the new checks
+  could have refused. They were found by what makes one: a VIP flag, a sensitive category, or a diagnosis or procedure
+  code that puts the record in one. This round changed none of them: 289 of 289 pass.
+- **`ArchitectureTests`:** 217 of 217 pass.
+
+`Desktop.Tests` and `LabAgent.Tests` build only on Windows. Neither they, `Setup.Tests` nor `LoadTest.Tests` reference
+a server module.
 
 ## Left to the hospital
 
