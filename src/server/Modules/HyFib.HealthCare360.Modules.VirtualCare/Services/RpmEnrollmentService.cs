@@ -8,9 +8,10 @@ namespace HyFib.HealthCare360.Modules.VirtualCare.Services;
 /// <summary>
 /// RPM enrolment, thresholds and device registration (RPM-01..03). A new enrolment starts with the programme's default
 /// limits (<see cref="DefaultThresholds"/>) so alerts work from the first reading; clinicians then tailor them. Device
-/// API keys are returned exactly once.
+/// API keys are returned exactly once. Each change to a patient's enrolment, or that gives a device to it, opens the patient's
+/// chart first (<see cref="PatientAccessGuard.EnsureCanOpenChartAsync"/>, EHR-07), as <c>GET /rpm/enrollments/{id}</c> does.
 /// </summary>
-public sealed class RpmEnrollmentService(HospitalDbContext db, ICurrentUser currentUser, TimeProvider time)
+public sealed class RpmEnrollmentService(HospitalDbContext db, PatientAccessGuard guard, ICurrentUser currentUser, TimeProvider time)
 {
     public const int MaxStartOffsetDays = 30;
 
@@ -94,6 +95,12 @@ public sealed class RpmEnrollmentService(HospitalDbContext db, ICurrentUser curr
             return Error.NotFound(nameof(RpmEnrollment), id);
         }
 
+        var access = await guard.EnsureCanOpenChartAsync(enrollment.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
+        }
+
         db.SetExpectedVersion(enrollment, request.Version);
         var team = await CareTeamAsync(request.CareTeamPractitionerIds, request.PrimaryPractitionerId, ct);
         if (team.IsFailure)
@@ -138,6 +145,12 @@ public sealed class RpmEnrollmentService(HospitalDbContext db, ICurrentUser curr
             return Error.NotFound(nameof(RpmEnrollment), id);
         }
 
+        var access = await guard.EnsureCanOpenChartAsync(enrollment.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
+        }
+
         if (await db.Set<RpmReading>().AnyAsync(r => r.EnrollmentId == id, ct) || await db.Set<RpmAlert>().AnyAsync(a => a.EnrollmentId == id, ct))
         {
             return Error.Rule("rpm.enrollment_in_use", "This enrolment already has readings or alerts. Complete or withdraw it instead.");
@@ -162,6 +175,12 @@ public sealed class RpmEnrollmentService(HospitalDbContext db, ICurrentUser curr
         if (enrollment is null)
         {
             return Error.NotFound(nameof(RpmEnrollment), id);
+        }
+
+        var access = await guard.EnsureCanOpenChartAsync(enrollment.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
         }
 
         for (var i = 0; i < request.Thresholds.Count; i++)
@@ -280,6 +299,16 @@ public sealed class RpmEnrollmentService(HospitalDbContext db, ICurrentUser curr
             return Error.Rule("rpm.device_inactive", "This device is deactivated.");
         }
 
+        // The patient the device is taken from is changed as much as the one it goes to.
+        if (device.EnrollmentId is { } current && current != enrollmentId)
+        {
+            var left = await EnsureCanOpenEnrollmentAsync(current, ct);
+            if (left.IsFailure)
+            {
+                return left;
+            }
+        }
+
         RpmEnrollment? enrollment = null;
         if (enrollmentId is { } wanted)
         {
@@ -318,9 +347,21 @@ public sealed class RpmEnrollmentService(HospitalDbContext db, ICurrentUser curr
             return Error.Field("enrollmentId", "Choose an enrolment of this facility.");
         }
 
+        var access = await guard.EnsureCanOpenChartAsync(enrollment.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         return enrollment.IsClosed
             ? Error.Rule("rpm.enrollment_closed", "This enrolment has ended; devices cannot be assigned to it.")
             : enrollment;
+    }
+
+    private async Task<Result> EnsureCanOpenEnrollmentAsync(Guid enrollmentId, CancellationToken ct)
+    {
+        var patientId = await db.Set<RpmEnrollment>().Where(e => e.Id == enrollmentId).Select(e => (Guid?)e.PatientId).FirstOrDefaultAsync(ct);
+        return patientId is null ? Result.Success() : await guard.EnsureCanOpenChartAsync(patientId.Value, ct);
     }
 
     /// <summary>Care-team members must be active practitioners; the primary (if given) must be one of them.</summary>

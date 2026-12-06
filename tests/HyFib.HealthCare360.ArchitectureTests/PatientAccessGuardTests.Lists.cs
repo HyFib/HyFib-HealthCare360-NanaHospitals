@@ -375,6 +375,20 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/queue/{id:guid}/complete"] =
             "Finishes a patient's token and closes an out-patient visit once nothing is outstanding (VisitService.FinishAsync). It answers with the token, never a name. The front office runs the queue for every patient and cannot break the glass." + Undecided,
 
+        // RPM
+        ["POST /api/v1/rpm/alerts/{id:guid}/acknowledge"] =
+            "Marks an alert seen, with an optional note, answering 204 (RpmAlertEndpoints.ChangeAsync): the care team works the alert queue, which shows a restricted patient as Restricted patient with the UHID, severity and status kept so the work is still done (RpmAlertEndpoints.List, WorkListPrivacy.Mask); rpm.alerts.manage belongs to Doctor and Nurse, who must break the glass to open the chart." + Undecided,
+        ["POST /api/v1/rpm/alerts/{id:guid}/resolve"] =
+            "Resolves an alert, with what was done, answering 204 (RpmAlertEndpoints.ChangeAsync): the care team works the alert queue, which shows a restricted patient as Restricted patient with the UHID, severity and status kept so the work is still done (RpmAlertEndpoints.List, WorkListPrivacy.Mask); rpm.alerts.manage belongs to Doctor and Nurse, who must break the glass to open the chart." + Undecided,
+        ["POST /api/v1/rpm/devices/{id:guid}/deactivate"] =
+            "Retires a device and answers 204 (RpmEnrollmentService.DeactivateDeviceAsync): it changes the device's own record (RpmDevice) and shows nothing of the patient it was given to. It meets the patient's record only on the way.",
+        ["POST /api/v1/rpm/devices/{id:guid}/rotate-key"] =
+            "Issues a device a new API key and answers with the key only (RpmEnrollmentService.RotateKeyAsync, DeviceKeyIssued): it changes the device's own record (RpmDevice) and shows nothing of the patient it was given to. It meets the patient's record only on the way.",
+        ["POST /api/v1/rpm/enrollments"] =
+            "Enrols a patient the clinician picks in the patient search (a restricted patient shows there by initials and UHID) and answers with the enrolment's id only (RpmEnrollmentService.EnrollAsync); a patient already enrolled is refused without the name ('whoever enrols may not open a restricted patient's record'), and the monitoring lists show a restricted patient as Restricted patient (WorkListPrivacy); rpm.manage belongs to Doctor, HospitalAdmin and Nurse. VirtualCareWorkListPrivacyTests has a doctor enrol a restricted patient without breaking the glass." + Undecided,
+        ["POST /api/v1/rpm/enrollments/{id:guid}/readings"] =
+            "Enters a reading by a person (a nurse on a follow-up call) and answers with the counts of readings accepted and alerts raised (RpmIngestionService.IngestAsync, IngestResult): the alert it raises reaches the care team by the patient's UHID only, with no reading (WorkListPrivacy, RpmAlertNotices); rpm.manage belongs to Doctor, HospitalAdmin and Nurse. A device's own upload (POST /api/v1/rpm/ingest) proves itself by its key and has no user. VirtualCareWorkListPrivacyTests has a nurse enter a restricted patient's reading without breaking the glass, and counts the alert it raises." + Undecided,
+
         // Scheduling
         ["POST /api/v1/scheduling/appointments/"] =
             "Books an appointment for any patient (AppointmentEndpoints.Book). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); the booking comes back masked as the lists show it, a restricted patient by initials and without its reason or notes (AppointmentEndpoints.ToDetailResultAsync, AppointmentPrivacy). Opening the booking checks (AppointmentEndpoints.Get).",
@@ -435,18 +449,6 @@ public sealed partial class PatientAccessGuardTests
     /// </summary>
     private static readonly string[] Unchecked =
     [
-        "DELETE /api/v1/rpm/enrollments/{id:guid}",
-        "POST /api/v1/rpm/alerts/{id:guid}/acknowledge",
-        "POST /api/v1/rpm/alerts/{id:guid}/resolve",
-        "POST /api/v1/rpm/devices/",
-        "POST /api/v1/rpm/devices/{id:guid}/assign",
-        "POST /api/v1/rpm/devices/{id:guid}/deactivate",
-        "POST /api/v1/rpm/devices/{id:guid}/rotate-key",
-        "POST /api/v1/rpm/enrollments",
-        "POST /api/v1/rpm/enrollments/{id:guid}/readings",
-        "PUT /api/v1/rpm/enrollments/{id:guid}",
-        "PUT /api/v1/rpm/enrollments/{id:guid}/thresholds",
-
         "POST /api/v1/telehealth/sessions",
         "POST /api/v1/telehealth/sessions/{id:guid}/cancel",
         "POST /api/v1/telehealth/sessions/{id:guid}/end",
