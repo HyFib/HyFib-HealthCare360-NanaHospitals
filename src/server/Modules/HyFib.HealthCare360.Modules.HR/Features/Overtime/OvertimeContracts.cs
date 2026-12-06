@@ -10,10 +10,15 @@ namespace HyFib.HealthCare360.Modules.HR.Features.Overtime;
 /// <param name="Computed">The day's attendance was worked out; when it is not, the other fields are zero and prove nothing either way.</param>
 /// <param name="WorkedMinutes">Minutes worked on the day, the regular span and the overtime windows together.</param>
 /// <param name="OvertimeMinutes">The overtime the day's attendance proves.</param>
-/// <param name="Flags">The day's attendance flags (late, overtime, an overtime window, an overtime start that was never closed).</param>
-public sealed record OvertimeEvidenceDto(bool Computed, int WorkedMinutes, int OvertimeMinutes, AttendanceFlags Flags);
-// TODO(slice A): OvertimeWindowMinutes — the minutes inside closed reader windows (AttendanceDay.OvertimeWindowMinutes). Add the
-// property here and read it in OvertimeService.EvidenceAsync once slice A's column exists; the parent wires it.
+/// <param name="Flags">
+/// The day's attendance flags: late, overtime, an overtime window marked with OT-In and OT-Out, an OT-In never closed, an
+/// overtime start inferred because no OT-In was pressed.
+/// </param>
+/// <param name="OvertimeWindowMinutes">
+/// The minutes inside the overtime windows marked on the terminal and closed (OT-In to OT-Out): the overtime as the employee
+/// marked it. Part of <paramref name="WorkedMinutes"/>; only what goes beyond the schedule is <paramref name="OvertimeMinutes"/>.
+/// </param>
+public sealed record OvertimeEvidenceDto(bool Computed, int WorkedMinutes, int OvertimeMinutes, AttendanceFlags Flags, int OvertimeWindowMinutes = 0);
 
 /// <summary>An overtime request with who asked, who decided each stage, and the reader's evidence for its day.</summary>
 public sealed record OvertimeRequestDto(
@@ -91,6 +96,7 @@ public sealed record OvertimePoliciesDto(OvertimeTermsDto Default, OvertimeTerms
 public sealed record AddOvertimePolicyRequest(DateOnly EffectiveFrom, decimal StandardMonthlyHours, decimal RateMultiplier, int BlockMinutes, int ApplyWithinDays, string? Notes);
 
 /// <summary>One employee-day of the reconciliation (see <see cref="OvertimeReconciliation"/>).</summary>
+/// <param name="Flags">The day's attendance flags: an OT-In never closed, an overtime start inferred, and the rest.</param>
 public sealed record OvertimeReconciliationDayDto(
     DateOnly Date,
     bool Computed,
@@ -98,7 +104,8 @@ public sealed record OvertimeReconciliationDayDto(
     int ApprovedMinutes,
     int PendingMinutes,
     int PayableMinutes,
-    IReadOnlyList<OvertimeExceptionKind> Exceptions);
+    IReadOnlyList<OvertimeExceptionKind> Exceptions,
+    AttendanceFlags Flags = AttendanceFlags.None);
 
 public sealed record OvertimeReconciliationTotalsDto(int Days, int EvidencedMinutes, int ApprovedMinutes, int PendingMinutes, int PayableMinutes, int ExceptionDays);
 

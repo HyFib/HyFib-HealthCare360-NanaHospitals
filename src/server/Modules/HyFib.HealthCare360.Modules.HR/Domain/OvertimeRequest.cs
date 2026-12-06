@@ -371,6 +371,12 @@ public enum OvertimeExceptionKind
 
     /// <summary>A request for the day is still waiting for an approval.</summary>
     Pending,
+
+    /// <summary>
+    /// The reader shows an OT-In that nothing closed: its minutes are not counted until the return time is corrected (a
+    /// missed-punch regularisation), so the day proves less than was worked.
+    /// </summary>
+    Unclosed,
 }
 
 /// <summary>One employee-day of a reconciliation: what the reader proves, what was approved and waits, and what will be paid.</summary>
@@ -391,9 +397,15 @@ public static class OvertimeReconciliation
     /// <param name="approvedMinutes">Minutes of the day's fully approved requests.</param>
     /// <param name="pendingMinutes">Minutes of the day's requests still waiting for an approval.</param>
     /// <param name="blockMinutes">The payment block of the terms in force on the day.</param>
-    public static OvertimeDayReconciliation Reconcile(bool computed, int evidencedMinutes, int approvedMinutes, int pendingMinutes, int blockMinutes)
+    /// <param name="unclosed">The day has an OT-In nothing closed (<see cref="AttendanceFlags.OvertimeUnclosed"/>).</param>
+    public static OvertimeDayReconciliation Reconcile(bool computed, int evidencedMinutes, int approvedMinutes, int pendingMinutes, int blockMinutes, bool unclosed = false)
     {
         var exceptions = new List<OvertimeExceptionKind>();
+        if (unclosed)
+        {
+            exceptions.Add(OvertimeExceptionKind.Unclosed);
+        }
+
         if (evidencedMinutes >= Math.Max(1, blockMinutes) && approvedMinutes == 0 && pendingMinutes == 0)
         {
             exceptions.Add(OvertimeExceptionKind.Unapproved);

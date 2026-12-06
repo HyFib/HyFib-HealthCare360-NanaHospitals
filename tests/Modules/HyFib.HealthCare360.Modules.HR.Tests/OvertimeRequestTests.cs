@@ -398,4 +398,15 @@ public sealed class OvertimeRequestTests
 
         OvertimeReconciliation.Reconcile(computed: false, 0, 60, 0, 30).Exceptions.ShouldBeEmpty();
     }
+
+    [Fact]
+    public void An_ot_in_never_closed_is_an_exception_to_correct_before_payroll()
+    {
+        // Approved 2 h, the reader shows an OT-In with no OT-Out: nothing proved until the return time is corrected.
+        var unclosed = OvertimeReconciliation.Reconcile(computed: true, evidencedMinutes: 0, approvedMinutes: 120, pendingMinutes: 0, blockMinutes: 30, unclosed: true);
+
+        unclosed.Exceptions.ShouldBe([OvertimeExceptionKind.Unclosed, OvertimeExceptionKind.NoEvidence]);
+        unclosed.PayableMinutes.ShouldBe(0);
+        OvertimeReconciliation.Reconcile(true, 0, 0, 0, 30, unclosed: true).Exceptions.ShouldBe([OvertimeExceptionKind.Unclosed]);
+    }
 }

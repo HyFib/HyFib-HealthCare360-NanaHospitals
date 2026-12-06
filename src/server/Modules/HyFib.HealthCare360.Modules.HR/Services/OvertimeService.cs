@@ -334,14 +334,12 @@ public sealed class OvertimeService(
         var dates = requests.Select(r => r.WorkDate).Distinct().ToList();
         var wanted = requests.Select(r => (r.EmployeeId, r.WorkDate)).ToHashSet();
 
-        // TODO(slice A): also select a.OvertimeWindowMinutes (the minutes inside closed reader windows) and the OvertimeWindow /
-        // OvertimeUnclosed flags it adds to AttendanceFlags, and carry them in OvertimeEvidenceDto; the parent wires it.
         var days = await db.Set<AttendanceDay>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(a => employeeIds.Contains(a.EmployeeId) && dates.Contains(a.Date))
-            .Select(a => new { a.EmployeeId, a.Date, a.WorkedMinutes, a.OvertimeMinutes, a.Flags })
+            .Select(a => new { a.EmployeeId, a.Date, a.WorkedMinutes, a.OvertimeMinutes, a.Flags, a.OvertimeWindowMinutes })
             .ToListAsync(ct);
         return days.Where(a => wanted.Contains((a.EmployeeId, a.Date)))
-            .ToDictionary(a => (a.EmployeeId, a.Date), a => new OvertimeEvidenceDto(true, a.WorkedMinutes, a.OvertimeMinutes, a.Flags));
+            .ToDictionary(a => (a.EmployeeId, a.Date), a => new OvertimeEvidenceDto(true, a.WorkedMinutes, a.OvertimeMinutes, a.Flags, a.OvertimeWindowMinutes));
     }
 
     // ---- Reconciliation --------------------------------------------------------------------------------------------------
@@ -375,18 +373,20 @@ public sealed class OvertimeService(
             .ToListAsync(ct);
         var requested = requests.Select(r => r.EmployeeId).Distinct().ToList();
 
-        // The days the reader proves overtime for, and the days that have requests (to tell "not worked out" from "none proved").
+        // The days the reader proves overtime for, those with an OT-In nothing closed (HR corrects the return time before payroll),
+        // and the days of employees with requests (to tell "not worked out" from "none proved").
         var days = await db.Set<AttendanceDay>().AsNoTracking()
-            .Where(a => a.Date >= first && a.Date <= last && (a.OvertimeMinutes > 0 || requested.Contains(a.EmployeeId)))
-            .Select(a => new { a.EmployeeId, a.Date, a.OvertimeMinutes })
+            .Where(a => a.Date >= first && a.Date <= last
+                        && (a.OvertimeMinutes > 0 || a.Flags.HasFlag(AttendanceFlags.OvertimeUnclosed) || requested.Contains(a.EmployeeId)))
+            .Select(a => new { a.EmployeeId, a.Date, a.OvertimeMinutes, a.Flags })
             .ToListAsync(ct);
         var policies = await db.Set<OvertimePolicy>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(p => p.FacilityId == facilityId).ToListAsync(ct);
 
         // Every day read tells whether a request's day was worked out; only days with overtime proved or asked for are listed (the
         // other days of an employee with a request prove nothing and ask for nothing).
-        var evidence = days.ToDictionary(a => (a.EmployeeId, a.Date), a => a.OvertimeMinutes);
-        var keys = days.Where(a => a.OvertimeMinutes > 0).Select(a => (a.EmployeeId, a.Date))
+        var evidence = days.ToDictionary(a => (a.EmployeeId, a.Date), a => (a.OvertimeMinutes, a.Flags));
+        var keys = days.Where(a => a.OvertimeMinutes > 0 || a.Flags.HasFlag(AttendanceFlags.OvertimeUnclosed)).Select(a => (a.EmployeeId, a.Date))
             .Concat(requests.Select(r => (r.EmployeeId, Date: r.WorkDate))).Distinct().ToList();
         var names = await EmployeeNames.ByIdAsync(db, keys.Select(k => k.EmployeeId), ct);
 
@@ -395,14 +395,16 @@ public sealed class OvertimeService(
             var rows = group.OrderBy(k => k.Date).Select(k =>
             {
                 var onDay = requests.Where(r => r.EmployeeId == k.EmployeeId && r.WorkDate == k.Date).ToList();
-                var computed = evidence.ContainsKey(k);
+                var computed = evidence.TryGetValue(k, out var day);
                 var result = OvertimeReconciliation.Reconcile(
                     computed,
-                    evidence.GetValueOrDefault(k),
+                    day.OvertimeMinutes,
                     onDay.Where(r => r.Status == OvertimeStatus.Approved).Sum(r => r.Minutes),
                     onDay.Where(r => r.IsPending).Sum(r => r.Minutes),
-                    OvertimeTerms.InForce(policies, k.Date).BlockMinutes);
-                return new OvertimeReconciliationDayDto(k.Date, computed, result.EvidencedMinutes, result.ApprovedMinutes, result.PendingMinutes, result.PayableMinutes, result.Exceptions);
+                    OvertimeTerms.InForce(policies, k.Date).BlockMinutes,
+                    day.Flags.HasFlag(AttendanceFlags.OvertimeUnclosed));
+                return new OvertimeReconciliationDayDto(
+                    k.Date, computed, result.EvidencedMinutes, result.ApprovedMinutes, result.PendingMinutes, result.PayableMinutes, result.Exceptions, day.Flags);
             }).ToList();
             var (code, name) = names.TryGetValue(group.Key, out var n) ? n : (string.Empty, string.Empty);
             return new OvertimeReconciliationEmployeeDto(group.Key, code, name, Totals(rows), rows);
