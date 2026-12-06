@@ -962,6 +962,11 @@ export interface OvertimeEvidenceDto {
   overtimeWindowMinutes?: number;
   /** Flags enum as sent by the server: "None" or "Overtime, OvertimeWindow". */
   flags: string;
+  /**
+   * The attendance day all this is read from, when it is not the day the request starts: the night shift's day, for
+   * overtime the morning after it. Absent when it is the request's own day.
+   */
+  date?: string | null;
 }
 
 export interface OvertimeRequestDto {

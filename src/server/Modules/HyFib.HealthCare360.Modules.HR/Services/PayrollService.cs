@@ -590,8 +590,9 @@ public sealed class PayrollService(
     }
 
     /// <summary>
-    /// The overtime the run may pay (<see cref="OvertimeContext"/>). The evidence is read for each request's own day, which may be
-    /// in an earlier month (a late approval), not for the run's month; so are the structures in force on those days.
+    /// The overtime the run may pay (<see cref="OvertimeContext"/>). The evidence is read on the attendance day each request is read
+    /// on (<see cref="OvertimeDays"/>: the night's, for overtime the morning after a night shift), which may be in an earlier month
+    /// (a late approval), not for the run's month; so are the structures in force on those days.
     /// </summary>
     private async Task<OvertimeContext> LoadOvertimeAsync(PayrollRun run, IQueryable<Employee> onRolls, CancellationToken ct)
     {
@@ -600,18 +601,22 @@ public sealed class PayrollService(
             .AsNoTracking()
             .Select(r => new { r.Id, r.EmployeeId, r.WorkDate, r.StartTime, r.Minutes })
             .ToListAsync(ct);
-        var approved = requests.ToLookup(r => r.EmployeeId, r => new ApprovedOvertime(r.Id, r.WorkDate, r.StartTime, r.Minutes));
         if (requests.Count == 0)
         {
             return new OvertimeContext(
-                policies, approved, new Dictionary<(Guid, DateOnly), (int, AttendanceFlags)>(), new Dictionary<(Guid, DateOnly), int>(), new HashSet<int>(),
-                new Dictionary<Guid, IReadOnlyList<EmployeeSalaryStructure>>());
+                policies, Array.Empty<ApprovedOvertime>().ToLookup(_ => Guid.Empty), new Dictionary<(Guid, DateOnly), (int, AttendanceFlags)>(),
+                new Dictionary<(Guid, DateOnly), int>(), new HashSet<int>(), new Dictionary<Guid, IReadOnlyList<EmployeeSalaryStructure>>());
         }
 
-        // Only the employee-days the requests are for, not every day between the first and the last of them.
+        var days = await OvertimeAttendanceDays.ResolveAsync(db, requests.Select(r => new OvertimeStart(r.EmployeeId, r.WorkDate, r.StartTime)), ct);
+        var approved = requests.ToLookup(
+            r => r.EmployeeId,
+            r => new ApprovedOvertime(r.Id, r.WorkDate, r.StartTime, r.Minutes, days[new OvertimeStart(r.EmployeeId, r.WorkDate, r.StartTime)]));
+
+        // Only the employee-days the requests are read on, not every day between the first and the last of them.
         var employeeIds = requests.Select(r => r.EmployeeId).Distinct().ToList();
-        var dates = requests.Select(r => r.WorkDate).Distinct().ToList();
-        var wanted = requests.Select(r => (r.EmployeeId, r.WorkDate)).ToHashSet();
+        var wanted = approved.SelectMany(g => g.Select(r => (EmployeeId: g.Key, Date: r.Day))).ToHashSet();
+        var dates = wanted.Select(k => k.Date).Distinct().ToList();
         var evidence = (await db.Set<AttendanceDay>().AsNoTracking()
                 .Where(a => employeeIds.Contains(a.EmployeeId) && dates.Contains(a.Date))
                 .Select(a => new { a.EmployeeId, a.Date, a.OvertimeMinutes, a.Flags })
@@ -620,16 +625,21 @@ public sealed class PayrollService(
             .GroupBy(a => (a.EmployeeId, a.Date))
             .ToDictionary(g => g.Key, g => (g.First().OvertimeMinutes, g.First().Flags));
 
-        // What other payrolls paid for the same days (a second request of a day approved after the first was paid): a day is never
-        // paid more than it proves, whichever payroll pays its requests.
-        var paidBefore = (await (
-                    from settlement in db.Set<OvertimeSettlement>()
-                    join request in db.Set<OvertimeRequest>() on settlement.OvertimeRequestId equals request.Id
-                    where settlement.PayrollRunId != run.Id && employeeIds.Contains(settlement.EmployeeId) && dates.Contains(request.WorkDate)
-                    select new { settlement.EmployeeId, request.WorkDate, settlement.PaidMinutes })
-                .ToListAsync(ct))
-            .Where(p => wanted.Contains((p.EmployeeId, p.WorkDate)))
-            .GroupBy(p => (p.EmployeeId, p.WorkDate))
+        // What other payrolls paid for the same attendance days (a second request of a day approved after the first was paid): a day
+        // is never paid more than it proves, whichever payroll pays its requests. A paid request is read on its own attendance day
+        // too, so those asked for the day after each are looked at as well (the morning after a night shift).
+        var askedOn = dates.Concat(dates.Select(d => d.AddDays(1))).Distinct().ToList();
+        var settled = await (
+                from settlement in db.Set<OvertimeSettlement>()
+                join request in db.Set<OvertimeRequest>() on settlement.OvertimeRequestId equals request.Id
+                where settlement.PayrollRunId != run.Id && employeeIds.Contains(settlement.EmployeeId) && askedOn.Contains(request.WorkDate)
+                select new { request.EmployeeId, request.WorkDate, request.StartTime, settlement.PaidMinutes })
+            .ToListAsync(ct);
+        var settledDays = await OvertimeAttendanceDays.ResolveAsync(db, settled.Select(p => new OvertimeStart(p.EmployeeId, p.WorkDate, p.StartTime)), ct);
+        var paidBefore = settled
+            .Select(p => (Key: (p.EmployeeId, Date: settledDays[new OvertimeStart(p.EmployeeId, p.WorkDate, p.StartTime)]), p.PaidMinutes))
+            .Where(p => wanted.Contains(p.Key))
+            .GroupBy(p => p.Key)
             .ToDictionary(g => g.Key, g => g.Sum(p => p.PaidMinutes));
 
         // A month whose payroll is approved, paid or locked is not worked out again (AttendanceService), so what its days prove is final.
@@ -922,8 +932,9 @@ public sealed class PayrollService(
             : LopCalculator.Compute(run.Year, run.Month, joined, left, exempt, attendance, lopOverride);
 
     /// <summary>
-    /// The employee's approved overtime the payslip pays (<see cref="OvertimePay.ForPayslip"/>), each day at the hourly wage of the
-    /// structure in force on it and the terms in force on it: overtime of an earlier month is paid as that month would have paid it.
+    /// The employee's approved overtime the payslip pays (<see cref="OvertimePay.ForPayslip"/>), each attendance day at the hourly
+    /// wage of the structure in force on it and the terms in force on it: overtime of an earlier month is paid as that month would
+    /// have paid it.
     /// </summary>
     private static OvertimePayslip OvertimeOf(PayrollRun run, Employee employee, IReadOnlyList<EmployeeSalaryStructure> structures, PayrollContext context)
     {

@@ -869,6 +869,59 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
         problem.ShouldContain("not as a monthly line of the structure");
     }
 
+    // ---- 16 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Overtime_after_a_night_shift_is_asked_for_on_the_morning_it_starts_and_is_read_and_paid_on_the_nights_attendance()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Nights", await NightShiftAsync(admin));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+
+        // The night of Thursday 26 November, 22:00 to 6:00, then OT-In at 6:30 and OT-Out at 8:30 on Friday morning. A night's punch
+        // window runs six hours past its end, so the reader gives the overtime to Thursday's attendance, not Friday's.
+        var halfPastSix = new TimeOnly(6, 30);
+        var halfPastEight = new TimeOnly(8, 30);
+        await PunchAsync(Server, employee.Id, pin, Thursday.ToDateTime(new TimeOnly(22, 0)));
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(new TimeOnly(6, 0)));
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(halfPastSix), statusCode: 4);
+        await PunchAsync(Server, employee.Id, pin, Friday.ToDateTime(halfPastEight), statusCode: 5);
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(Thursday, Friday, employee.Id));
+        (await DayAsync(admin, employee.Id, Thursday)).OvertimeWindowMinutes.ShouldBe(120);
+        (await DayAsync(admin, employee.Id, Friday)).OvertimeWindowMinutes.ShouldBe(0);
+
+        // Asked for as the form asks, on the day the overtime starts (Friday, 6:30 to 8:30): the approvers see the night's evidence.
+        var id = await RaiseAsync(manager, employee, Friday, halfPastSix, halfPastEight);
+        (await RequestAsync(admin, employee.Id, id)).Evidence.OvertimeMinutes.ShouldBe(120);
+        await ApproveBothAsync(admin, id);
+
+        // The month's reconciliation puts the request beside the night that proves it, and lists nothing on Friday.
+        var days = (await admin.GetAsync<OvertimeReconciliationDto>("/api/v1/hr/overtime/reconciliation?year=2026&month=11"))
+            .Employees.Single(e => e.EmployeeId == employee.Id).Days;
+        days.Single(d => d.Date == Thursday).ShouldSatisfyAllConditions(
+            d => d.EvidencedMinutes.ShouldBe(120),
+            d => d.ApprovedMinutes.ShouldBe(120),
+            d => d.PayableMinutes.ShouldBe(120),
+            d => d.Exceptions.ShouldBeEmpty());
+        days.ShouldNotContain(d => d.Date == Friday);
+
+        // November's payroll pays the 2 h at twice the hourly wage, on the request as it was asked for.
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        var payslip = await PayslipAsync(admin, november, employee);
+        payslip.OvertimeAmount.ShouldBe(400m);
+        payslip.OvertimeItems.ShouldNotBeNull().ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            i => i.RequestId.ShouldBe(id),
+            i => i.WorkDate.ShouldBe(Friday),
+            i => i.EvidencedMinutes.ShouldBe(120),
+            i => i.PaidMinutes.ShouldBe(120));
+    }
+
     // ---- Steps -------------------------------------------------------------------------------------------------------------------
 
     private const string Policies = "/api/v1/hr/payroll/overtime-policies";
@@ -917,6 +970,15 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
         var code = "ITL" + Letters(8).ToUpperInvariant();
         var created = await admin.PostAsync<JsonElement>("/api/v1/hr/shifts",
             new SaveShiftRequest(code, "Long day " + code, new TimeOnly(8, 0), new TimeOnly(18, 30), 30, 10, false, 240, 420, 30, "#1A73E8", true, null));
+        return created.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>A night shift of 22:00 to 6:00 with a half-hour break: it ends on the next calendar day.</summary>
+    private static async Task<Guid> NightShiftAsync(ApiClient admin)
+    {
+        var code = "ITN" + Letters(8).ToUpperInvariant();
+        var created = await admin.PostAsync<JsonElement>("/api/v1/hr/shifts",
+            new SaveShiftRequest(code, "Night " + code, new TimeOnly(22, 0), new TimeOnly(6, 0), 30, 10, true, 240, 420, 30, "#3949AB", true, null));
         return created.GetProperty("id").GetGuid();
     }
 

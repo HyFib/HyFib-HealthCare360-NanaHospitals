@@ -318,7 +318,7 @@ public sealed class OvertimeService(
                 r.Id, r.EmployeeId, code, name, department, r.WorkDate, r.StartTime, r.EndTime, r.Minutes, r.Category, r.Location, r.Place, r.Reason, r.Status,
                 r.RequestedByName, r.RequestedAt, r.RaisedOnBehalf, r.OperationsApproverName, r.OperationsDecidedAt, r.OperationsNote, r.HrApproverName,
                 r.HrDecidedAt, r.HrNote, r.RejectedAtStage, r.RejectionReason, r.CancelledAt,
-                evidence.GetValueOrDefault((r.EmployeeId, r.WorkDate)) ?? new OvertimeEvidenceDto(false, 0, 0, AttendanceFlags.None), r.Version,
+                evidence.GetValueOrDefault(r.Id) ?? new OvertimeEvidenceDto(false, 0, 0, AttendanceFlags.None), r.Version,
                 paidIn.GetValueOrDefault(r.Id));
         })];
     }
@@ -340,32 +340,56 @@ public sealed class OvertimeService(
             .ToDictionaryAsync(s => s.OvertimeRequestId, s => new OvertimePaidInDto(s.PayrollRunId, s.Year, s.Month), ct);
     }
 
-    /// <summary>What the attendance of each request's day proves; a day not worked out yet has no entry.</summary>
-    private async Task<Dictionary<(Guid EmployeeId, DateOnly Date), OvertimeEvidenceDto>> EvidenceAsync(IReadOnlyList<OvertimeRequest> requests, CancellationToken ct)
+    /// <summary>
+    /// What the attendance proves for each request, by request: read on the attendance day the request is read on, as payroll reads
+    /// it (<see cref="OvertimeDays"/>: the night's, for overtime the morning after a night shift). A request whose day is not
+    /// worked out yet has no entry.
+    /// </summary>
+    private async Task<Dictionary<Guid, OvertimeEvidenceDto>> EvidenceAsync(IReadOnlyList<OvertimeRequest> requests, CancellationToken ct)
     {
         if (requests.Count == 0)
         {
             return [];
         }
 
-        // Only the days the requests are for (a page holds a few dozen), not every day between the first and the last of them.
-        var employeeIds = requests.Select(r => r.EmployeeId).Distinct().ToList();
-        var dates = requests.Select(r => r.WorkDate).Distinct().ToList();
-        var wanted = requests.Select(r => (r.EmployeeId, r.WorkDate)).ToHashSet();
+        var dayOf = await OvertimeAttendanceDays.ResolveAsync(db, requests.Select(StartOf), ct);
 
-        var days = await db.Set<AttendanceDay>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
-            .Where(a => employeeIds.Contains(a.EmployeeId) && dates.Contains(a.Date))
-            .Select(a => new { a.EmployeeId, a.Date, a.WorkedMinutes, a.OvertimeMinutes, a.Flags, a.OvertimeWindowMinutes })
-            .ToListAsync(ct);
-        return days.Where(a => wanted.Contains((a.EmployeeId, a.Date)))
-            .ToDictionary(a => (a.EmployeeId, a.Date), a => new OvertimeEvidenceDto(true, a.WorkedMinutes, a.OvertimeMinutes, a.Flags, a.OvertimeWindowMinutes));
+        // Only the days the requests are read on (a page holds a few dozen), not every day between the first and the last of them.
+        var employeeIds = requests.Select(r => r.EmployeeId).Distinct().ToList();
+        var wanted = dayOf.Select(d => (d.Key.EmployeeId, Date: d.Value)).ToHashSet();
+        var dates = wanted.Select(k => k.Date).Distinct().ToList();
+        var days = (await db.Set<AttendanceDay>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(a => employeeIds.Contains(a.EmployeeId) && dates.Contains(a.Date))
+                .Select(a => new { a.EmployeeId, a.Date, a.WorkedMinutes, a.OvertimeMinutes, a.Flags, a.OvertimeWindowMinutes })
+                .ToListAsync(ct))
+            .Where(a => wanted.Contains((a.EmployeeId, a.Date)))
+            .ToDictionary(a => (a.EmployeeId, a.Date));
+
+        var evidence = new Dictionary<Guid, OvertimeEvidenceDto>(requests.Count);
+        foreach (var request in requests)
+        {
+            var date = dayOf[StartOf(request)];
+            if (days.TryGetValue((request.EmployeeId, date), out var day))
+            {
+                evidence[request.Id] = new OvertimeEvidenceDto(
+                    true, day.WorkedMinutes, day.OvertimeMinutes, day.Flags, day.OvertimeWindowMinutes, date == request.WorkDate ? null : date);
+            }
+        }
+
+        return evidence;
     }
+
+    /// <summary>A request as its attendance day is decided (<see cref="OvertimeAttendanceDays"/>).</summary>
+    private static OvertimeStart StartOf(OvertimeRequest request) => new(request.EmployeeId, request.WorkDate, request.StartTime);
 
     // ---- Reconciliation --------------------------------------------------------------------------------------------------
 
     /// <summary>
     /// A month's overtime at the signed-in facility, employee-day by employee-day: what the reader proves, what was approved, what
-    /// waits, and what payroll will pay (the smaller of the first two, in whole blocks), with what needs HR's attention.
+    /// waits, and what payroll will pay (the smaller of the first two, in whole blocks), with what needs HR's attention. Each
+    /// request is on the attendance day it is read on, as payroll reads it (<see cref="OvertimeDays"/>): overtime asked for the
+    /// morning after a night shift is on the night's day, so that asked for the 1st after the night of the month before's last day
+    /// is in that month.
     /// </summary>
     public async Task<Result<OvertimeReconciliationDto>> ReconcileAsync(int year, int month, CancellationToken ct)
     {
@@ -386,11 +410,14 @@ public sealed class OvertimeService(
 
         var first = new DateOnly(year, month, 1);
         var last = first.AddMonths(1).AddDays(-1);
-        var requests = await db.Set<OvertimeRequest>().AsNoTracking()
-            .Where(r => r.WorkDate >= first && r.WorkDate <= last
+        var dayAfter = last.AddDays(1);
+        var asked = await db.Set<OvertimeRequest>().AsNoTracking()
+            .Where(r => r.WorkDate >= first && r.WorkDate <= dayAfter
                         && (r.Status == OvertimeStatus.PendingOperations || r.Status == OvertimeStatus.PendingHr || r.Status == OvertimeStatus.Approved))
             .ToListAsync(ct);
-        var requested = requests.Select(r => r.EmployeeId).Distinct().ToList();
+        var dayOf = await OvertimeAttendanceDays.ResolveAsync(db, asked.Select(StartOf), ct);
+        var requests = asked.Select(r => (Request: r, Date: dayOf[StartOf(r)])).Where(r => r.Date >= first && r.Date <= last).ToList();
+        var requested = requests.Select(r => r.Request.EmployeeId).Distinct().ToList();
 
         // The days the reader proves overtime for, those with an OT-In nothing closed (HR corrects the return time before payroll),
         // and the days of employees with requests (to tell "not worked out" from "none proved").
@@ -406,14 +433,14 @@ public sealed class OvertimeService(
         // other days of an employee with a request prove nothing and ask for nothing).
         var evidence = days.ToDictionary(a => (a.EmployeeId, a.Date), a => (a.OvertimeMinutes, a.Flags));
         var keys = days.Where(a => a.OvertimeMinutes > 0 || a.Flags.HasFlag(AttendanceFlags.OvertimeUnclosed)).Select(a => (a.EmployeeId, a.Date))
-            .Concat(requests.Select(r => (r.EmployeeId, Date: r.WorkDate))).Distinct().ToList();
+            .Concat(requests.Select(r => (r.Request.EmployeeId, r.Date))).Distinct().ToList();
         var names = await EmployeeNames.ByIdAsync(db, keys.Select(k => k.EmployeeId), ct);
 
         var employees = keys.GroupBy(k => k.EmployeeId).Select(group =>
         {
             var rows = group.OrderBy(k => k.Date).Select(k =>
             {
-                var onDay = requests.Where(r => r.EmployeeId == k.EmployeeId && r.WorkDate == k.Date).ToList();
+                var onDay = requests.Where(r => r.Request.EmployeeId == k.EmployeeId && r.Date == k.Date).Select(r => r.Request).ToList();
                 var computed = evidence.TryGetValue(k, out var day);
                 var result = OvertimeReconciliation.Reconcile(
                     computed,

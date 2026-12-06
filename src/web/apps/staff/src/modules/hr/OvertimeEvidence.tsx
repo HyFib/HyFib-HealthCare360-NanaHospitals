@@ -1,5 +1,6 @@
 import { Badge, Caption1, makeStyles, Text, tokens } from '@fluentui/react-components';
 import { WarningRegular } from '@fluentui/react-icons';
+import { formatDateOnly } from '@hc360/core';
 import { parseAttendanceFlags } from './attendance';
 import type { OvertimeRequestDto } from './api';
 import { attendanceFlagLabel } from './labels';
@@ -16,7 +17,8 @@ const useStyles = makeStyles({
 /**
  * What the attendance reader proves for the day, beside what was asked: worked time, the overtime the reader shows and
  * the minutes inside OT-In/OT-Out windows. When the reader shows less than was asked, it says so: at most the smaller is
- * paid. An OT-In with no OT-Out is highlighted, as it proves nothing until the return time is corrected.
+ * paid. An OT-In with no OT-Out is highlighted, as it proves nothing until the return time is corrected. Overtime the
+ * morning after a night shift is read from the night's attendance, and the day it is read from is named.
  */
 export function OvertimeEvidence({ request }: { request: OvertimeRequestDto }) {
   const styles = useStyles();
@@ -33,6 +35,11 @@ export function OvertimeEvidence({ request }: { request: OvertimeRequestDto }) {
   const flags = parseAttendanceFlags(evidence.flags).filter((f) => f === 'OvertimeWindow' || f === 'OvertimeUnclosed');
   return (
     <div className={styles.box}>
+      {evidence.date && evidence.date !== request.workDate && (
+        <Caption1 className={styles.muted}>
+          From the attendance of {formatDateOnly(evidence.date)}, the night shift&apos;s day
+        </Caption1>
+      )}
       <Text>Worked {formatMinutes(evidence.workedMinutes)}</Text>
       <Text weight="semibold">Reader overtime {formatMinutes(evidence.overtimeMinutes)}</Text>
       {evidence.overtimeWindowMinutes !== undefined && (

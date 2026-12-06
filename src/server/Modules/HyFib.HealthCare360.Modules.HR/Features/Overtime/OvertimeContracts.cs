@@ -4,7 +4,7 @@ using HyFib.HealthCare360.Modules.HR.Services;
 namespace HyFib.HealthCare360.Modules.HR.Features.Overtime;
 
 /// <summary>
-/// What the attendance reader proves for the day an overtime request is for, read from the day's attendance. Overtime is paid
+/// What the attendance reader proves for the day an overtime request is read on, from the day's attendance. Overtime is paid
 /// up to the smaller of the minutes approved and the minutes proved here, so an approver sees both side by side.
 /// </summary>
 /// <param name="Computed">The day's attendance was worked out; when it is not, the other fields are zero and prove nothing either way.</param>
@@ -18,7 +18,11 @@ namespace HyFib.HealthCare360.Modules.HR.Features.Overtime;
 /// The minutes inside the overtime windows marked on the terminal and closed (OT-In to OT-Out): the overtime as the employee
 /// marked it. Part of <paramref name="WorkedMinutes"/>; only what goes beyond the schedule is <paramref name="OvertimeMinutes"/>.
 /// </param>
-public sealed record OvertimeEvidenceDto(bool Computed, int WorkedMinutes, int OvertimeMinutes, AttendanceFlags Flags, int OvertimeWindowMinutes = 0);
+/// <param name="Date">
+/// The attendance day all this is read from, when it is not the day the request starts: the night shift's day, for overtime
+/// the morning after it (<see cref="OvertimeDays"/>). Absent when it is the request's own day.
+/// </param>
+public sealed record OvertimeEvidenceDto(bool Computed, int WorkedMinutes, int OvertimeMinutes, AttendanceFlags Flags, int OvertimeWindowMinutes = 0, DateOnly? Date = null);
 
 /// <summary>The payroll that paid an overtime request: the one whose approval settled it (<see cref="OvertimeSettlement"/>).</summary>
 public sealed record OvertimePaidInDto(Guid PayrollRunId, int Year, int Month);

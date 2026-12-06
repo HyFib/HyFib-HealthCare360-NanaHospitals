@@ -277,6 +277,46 @@ public sealed class OvertimePayTests
     }
 
     [Fact]
+    public void Overtime_the_morning_after_a_night_shift_is_paid_on_the_nights_attendance_with_its_other_requests()
+    {
+        // The night of 26 November: an hour asked for from 20:00 before it, and 2 h asked for from 6:30 on the 27th after it. Both
+        // are read on the 26th, which proves 2.5 h: the evening's hour first, then 1.5 h of the morning's. Each keeps its own date.
+        var night = new DateOnly(2026, 11, 26);
+        var evening = Request(60, new TimeOnly(20, 0), night);
+        var morning = new ApprovedOvertime(Guid.CreateVersion7(), night.AddDays(1), new TimeOnly(6, 30), 120, night);
+        var read = new List<DateOnly>();
+
+        var slip = OvertimePay.ForPayslip([morning, evening], 2026, date =>
+        {
+            read.Add(date);
+            return Facts(proved: 150);
+        });
+
+        read.ShouldBe([night]);
+        slip.Items.Select(i => (i.RequestId, i.WorkDate, i.EvidencedMinutes, i.PaidMinutes)).ShouldBe(
+        [
+            (evening.RequestId, night, 150, 60),
+            (morning.RequestId, night.AddDays(1), 150, 90),
+        ]);
+        slip.Warnings.ShouldBe(["Overtime approved 3 h on 26 Nov and 27 Nov (26 Nov's attendance), the reader shows 2.5 h: 2.5 h paid."]);
+    }
+
+    [Fact]
+    public void A_warning_names_the_day_asked_for_and_the_attendance_day_it_is_read_on()
+    {
+        var night = new DateOnly(2026, 11, 26);
+        var morning = new ApprovedOvertime(Guid.CreateVersion7(), night.AddDays(1), new TimeOnly(6, 30), 120, night);
+
+        var slip = OvertimePay.ForPayslip([morning], 2026, _ => Facts(proved: 0, flags: AttendanceFlags.OvertimeUnclosed));
+
+        slip.Warnings.ShouldBe(
+        [
+            "Overtime approved 2 h on 27 Nov (26 Nov's attendance), the reader shows none: not paid.",
+            "An OT-In on 27 Nov (26 Nov's attendance) was never closed: correct the return time to pay it.",
+        ]);
+    }
+
+    [Fact]
     public void Without_approved_overtime_nothing_is_paid_and_no_day_is_read()
     {
         var slip = OvertimePay.ForPayslip([], 2026, _ => throw new InvalidOperationException("No day to read."));

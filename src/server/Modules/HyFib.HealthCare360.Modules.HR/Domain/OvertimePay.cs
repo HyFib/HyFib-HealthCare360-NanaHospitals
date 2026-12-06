@@ -3,15 +3,25 @@ using System.Globalization;
 namespace HyFib.HealthCare360.Modules.HR.Domain;
 
 /// <summary>An approved overtime request, as payroll pays it.</summary>
-/// <param name="StartTime">When it starts on its day: the requests of one day share what the reader proves in this order.</param>
+/// <param name="WorkDate">The day the overtime starts, as it was asked for.</param>
+/// <param name="StartTime">When it starts on that day: the requests read on one attendance day share what it proves in the order they start.</param>
 /// <param name="Minutes">The minutes approved.</param>
-public sealed record ApprovedOvertime(Guid RequestId, DateOnly WorkDate, TimeOnly StartTime, int Minutes);
+/// <param name="AttendanceDate">
+/// The attendance day it is read on (<see cref="OvertimeDays.AttendanceDate"/>), when that is not <paramref name="WorkDate"/>: the
+/// day of a night shift, for overtime that starts the morning after it.
+/// </param>
+public sealed record ApprovedOvertime(Guid RequestId, DateOnly WorkDate, TimeOnly StartTime, int Minutes, DateOnly? AttendanceDate = null)
+{
+    /// <summary>The attendance day the request is read and paid on: <see cref="AttendanceDate"/>, else the day it starts.</summary>
+    public DateOnly Day => AttendanceDate ?? WorkDate;
+}
 
 /// <summary>One approved overtime request on a payslip: what was approved, what the reader proves, what is paid and at what rate.</summary>
 /// <param name="ApprovedMinutes">The minutes approved for the request.</param>
+/// <param name="WorkDate">The day the overtime starts, as it was asked for, whichever attendance day it is read on.</param>
 /// <param name="EvidencedMinutes">
-/// The overtime the attendance of the request's day proves, for all the day's requests together, less what another payroll has
-/// already paid for the same day.
+/// The overtime the attendance day the request is read on proves, for all the requests read on it together, less what another
+/// payroll has already paid for the same attendance day.
 /// </param>
 /// <param name="PaidMinutes">
 /// What is paid: the day's requests together are paid the smaller of the minutes approved and the minutes proved, in whole blocks
@@ -23,7 +33,7 @@ public sealed record ApprovedOvertime(Guid RequestId, DateOnly WorkDate, TimeOnl
 public sealed record OvertimePayItem(
     Guid RequestId, DateOnly WorkDate, int ApprovedMinutes, int EvidencedMinutes, int PaidMinutes, decimal HourlyWage, decimal Multiplier, decimal Amount);
 
-/// <summary>What payroll knows of a day an employee has approved overtime on.</summary>
+/// <summary>What payroll knows of an attendance day an employee's approved overtime is read on.</summary>
 /// <param name="Computed">The day's attendance was worked out; until it is, the day proves nothing either way and nothing is paid for it.</param>
 /// <param name="OvertimeMinutes">The overtime the day's attendance proves (<see cref="AttendanceDay.OvertimeMinutes"/>).</param>
 /// <param name="Flags">How the day was marked on the reader: an OT-In never closed, an overtime start not marked.</param>
@@ -82,7 +92,10 @@ public static class OvertimePay
     /// here: its minutes are in <paramref name="paidBefore"/>, which the reader's evidence has already paid for, so the day is never
     /// paid more than it proves.
     /// </summary>
-    /// <param name="requests">The day's approved requests not yet paid, all of one employee and one day.</param>
+    /// <param name="requests">
+    /// The approved requests not yet paid that are read on one attendance day of one employee: those that start on it, and those
+    /// that start the morning after its night shift.
+    /// </param>
     /// <param name="evidencedMinutes">The overtime the day's attendance proves (<see cref="AttendanceDay.OvertimeMinutes"/>).</param>
     /// <param name="hourlyWage">The hourly wage of the structure in force on the day.</param>
     /// <param name="terms">The overtime terms in force on the day.</param>
@@ -92,7 +105,7 @@ public static class OvertimePay
         var evidence = Math.Max(0, evidencedMinutes - Math.Max(0, paidBefore));
         var left = OvertimeReconciliation.Payable(requests.Sum(r => r.Minutes), evidence, terms.BlockMinutes);
         var items = new List<OvertimePayItem>(requests.Count);
-        foreach (var request in requests.OrderBy(r => r.StartTime).ThenBy(r => r.RequestId))
+        foreach (var request in requests.OrderBy(r => r.WorkDate).ThenBy(r => r.StartTime).ThenBy(r => r.RequestId))
         {
             var paid = Math.Clamp(request.Minutes, 0, left);
             left -= paid;
@@ -107,7 +120,8 @@ public static class OvertimePay
     public static decimal Amount(int paidMinutes, decimal hourlyWage, decimal multiplier) => Money.Round(paidMinutes * hourlyWage * multiplier / 60m);
 
     /// <summary>
-    /// The overtime of one payslip: each day of the employee's approved requests that no payroll has paid (<see cref="PayDay"/>),
+    /// The overtime of one payslip: each attendance day the employee's approved requests that no payroll has paid are read on
+    /// (<see cref="ApprovedOvertime.Day"/>, <see cref="PayDay"/>),
     /// and a warning for what will not be paid as it was approved, so payroll can have it put right before approving: a day
     /// whose attendance is not worked out yet (not paid now: the first payroll after it is worked out pays it), more approved
     /// than the reader proves, an OT-In never closed, an overtime start not marked with OT-In.
@@ -120,17 +134,16 @@ public static class OvertimePay
     /// </summary>
     /// <param name="requests">The employee's approved requests not yet paid, from joining to the payroll month's end.</param>
     /// <param name="payrollYear">The payroll's year: a day of another year is named with its year.</param>
-    /// <param name="facts">What payroll knows of a day the requests are for.</param>
+    /// <param name="facts">What payroll knows of an attendance day the requests are read on.</param>
     public static OvertimePayslip ForPayslip(IEnumerable<ApprovedOvertime> requests, int payrollYear, Func<DateOnly, OvertimeDayFacts> facts)
     {
         var items = new List<OvertimePayItem>();
         var warnings = new List<string>();
-        foreach (var day in requests.GroupBy(r => r.WorkDate).OrderBy(g => g.Key))
+        foreach (var day in requests.GroupBy(r => r.Day).OrderBy(g => g.Key))
         {
-            var date = day.Key;
-            var known = facts(date);
+            var known = facts(day.Key);
             var approved = day.Sum(r => r.Minutes);
-            var when = date.ToString(date.Year == payrollYear ? "dd MMM" : "dd MMM yyyy", CultureInfo.InvariantCulture);
+            var when = When(day.Key, day.Select(r => r.WorkDate), payrollYear);
             if (!known.Computed)
             {
                 if (!known.Closed)
@@ -169,6 +182,20 @@ public static class OvertimePay
         }
 
         return new OvertimePayslip(items, warnings);
+    }
+
+    /// <summary>
+    /// The day a warning names: the attendance day; or, for overtime asked for on another day (the morning after a night shift),
+    /// the days asked for and the attendance day they are read on, "27 Nov (26 Nov's attendance)", so payroll finds both the
+    /// request and the day to correct. A day of a year other than the payroll's is named with its year.
+    /// </summary>
+    private static string When(DateOnly attendanceDate, IEnumerable<DateOnly> asked, int payrollYear)
+    {
+        string Name(DateOnly date) => date.ToString(date.Year == payrollYear ? "dd MMM" : "dd MMM yyyy", CultureInfo.InvariantCulture);
+        var dates = asked.Distinct().Order().ToList();
+        return dates is [var only] && only == attendanceDate
+            ? Name(attendanceDate)
+            : $"{string.Join(" and ", dates.Select(Name))} ({Name(attendanceDate)}'s attendance)";
     }
 
     /// <summary>Minutes as hours with up to two decimals: "6.5", "1.83", "8".</summary>

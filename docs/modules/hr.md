@@ -466,12 +466,16 @@ counts.
 
 `OvertimeRequestDto` carries the request, who decided each stage (name, time, note), the rejection's stage and reason,
 and the reader's evidence for its day: `evidence: {computed, workedMinutes, overtimeMinutes, flags,
-overtimeWindowMinutes}`, the worked time, the overtime beyond the schedule, and the minutes marked inside OT-In/OT-Out
-windows (*Overtime on the reader*, above); and `paidIn: {payrollRunId, year, month}`, the payroll whose approval paid it,
+overtimeWindowMinutes, date?}`, the worked time, the overtime beyond the schedule, and the minutes marked inside OT-In/OT-Out
+windows (*Overtime on the reader*, above), read on the attendance day the request is read on (*Applying*, below), with
+that day as `date` when it is not the request's own; and `paidIn: {payrollRunId, year, month}`, the payroll whose approval paid it,
 none until one has (*Overtime* under the payroll calculators, below).
 
 **Applying.** Staff mark overtime on the reader and also apply for it, under My HR → Overtime:
-- the day: the attendance day the overtime began on (an end earlier than the start is the next morning's), and the times;
+- the day the overtime starts, and the times (an end earlier than the start is the next morning's). The request is read
+  where the reader puts its OT-In: on the attendance day whose punch window holds the moment it starts (`OvertimeDays`).
+  Overtime the morning after a night shift is asked for on that morning and read on the night's attendance, as payroll,
+  the approvers' evidence and the reconciliation all read it; the approvers are shown that day;
 - what it was for: `Procedure`, `Emergency`, `Camp`, `PatientTransfer`, `StaffCover`, `ShiftHandover`, `FestivalDuty` or
   `Other`;
 - whether it was on the premises or away (`OnPremises`, `OffPremises`; the place, up to 200 characters, is required
@@ -505,9 +509,10 @@ rejection at either stage, to the employee, and to whoever applied on the employ
 month's payroll lock first and, in the same transaction, sends the processed payrolls from the work date's month back to
 draft (`PayrollReprocessing`), so they are processed again with the overtime approved.
 
-**Reconciliation** (HR → Overtime → Reconciliation) works through a month employee-day by employee-day. It shows what the
-reader proves, what was approved, what is still waiting, and what is payable: the smaller of the first two, in whole
-blocks of the terms in force on the day. It flags each day that needs a look:
+**Reconciliation** (HR → Overtime → Reconciliation) works through a month employee-day by employee-day, each request on
+the attendance day it is read on (overtime asked for the 1st after the last night of the month before is in that month).
+It shows what the reader proves, what was approved, what is still waiting, and what is payable: the smaller of the first
+two, in whole blocks of the terms in force on the day. It flags each day that needs a look:
 - `Unapproved`: the reader proves at least one block, and nobody applied for it;
 - `NoEvidence`: overtime is approved for a computed day that shows none;
 - `ShortOfApproved`: more was approved than the reader proves;
@@ -689,16 +694,17 @@ Calculators (pure, unit-tested):
 * **Overtime** (`OvertimePay`, HR-12). The employee's approved requests are paid with the salary as one earning,
   "Overtime (6.5 h)", under the `OT` pay head's name and wage treatment (seeded `Excluded`: PF counts it only in the half
   rule, and the minimum wage, compared with the structure's regular wages, does not count it; with no `OT` head, as
-  "Overtime", left out of wages, Code on Wages s.2(y)). For each employee-day the day's requests together are paid the
-  smaller of the minutes they were approved for and the minutes the attendance proves (`overtimeMinutes`, beyond the
-  schedule, less what another payroll already paid for the day), in whole blocks (`OvertimeReconciliation.Payable`, the
+  "Overtime", left out of wages, Code on Wages s.2(y)). For each attendance day the requests read on it (the night's, for
+  overtime the morning after a night shift: *Applying*, above) are paid together the smaller of the minutes they were
+  approved for and the minutes the attendance proves (`overtimeMinutes`, beyond the schedule, less what another payroll
+  already paid for the day), in whole blocks (`OvertimeReconciliation.Payable`, the
   reconciliation's own rule), shared out in the order they start, at the terms' multiple of the hourly wage: the
   structure's wages for a full month under the Code on Wages (the half rule included; the `OT` head and pay on leaving
   left out) ÷ the standard monthly hours, to the paisa. The structure and the terms are those in force on the day worked,
   so November's overtime paid with December's salary is paid as November would have paid it.
 
-  A payroll pays the requests, approved and not settled by another payroll, for days from the employee's joining to its
-  month's end, so overtime approved after its month's payroll is paid by the next one. A day whose attendance is not
+  A payroll pays the requests, approved and not settled by another payroll, asked for days from the employee's joining to
+  its month's end, so overtime approved after its month's payroll is paid by the next one. A day whose attendance is not
   worked out yet is not paid and is warned about (the first payroll after it is worked out pays it); so are more approved
   than proved, an OT-In never closed and an overtime start not marked. A request whose month's payroll is closed and
   that the reader proves nothing for is left out silently: the warning would come back every month to no purpose, and

@@ -88,6 +88,23 @@ const INFERRED = request({
     flags: 'Overtime, OvertimeWindow, OvertimeStartInferred',
   },
 });
+const AFTER_NIGHT = request({
+  id: id('06'),
+  employeeName: 'Rekha Joseph',
+  employeeCode: 'NH0640',
+  workDate: '2026-12-05',
+  startTime: '06:30:00',
+  endTime: '08:30:00',
+  minutes: 120,
+  evidence: {
+    computed: true,
+    workedMinutes: 600,
+    overtimeMinutes: 120,
+    overtimeWindowMinutes: 120,
+    flags: 'Overtime, OvertimeWindow',
+    date: '2026-12-04',
+  },
+});
 const FOR_HR = request({
   id: id('04'),
   status: 'PendingHr',
@@ -196,7 +213,7 @@ describe('applying for overtime', SCREEN_TESTS, () => {
 
 describe('the Operations queue', SCREEN_TESTS, () => {
   it('shows the evidence next to what was asked, with the mismatch, the unclosed OT-In and a day not computed yet', async () => {
-    fakeServer({ 'GET /api/v1/hr/overtime/operations': paged([SHORT, UNCLOSED, NOT_COMPUTED, INFERRED]) });
+    fakeServer({ 'GET /api/v1/hr/overtime/operations': paged([SHORT, UNCLOSED, NOT_COMPUTED, INFERRED, AFTER_NIGHT]) });
     openScreen('/hr/overtime', OPERATIONS);
 
     const table = await screen.findByRole('table', { name: 'Overtime waiting for Operations' }, SLOW);
@@ -227,6 +244,14 @@ describe('the Operations queue', SCREEN_TESTS, () => {
 
     const pending = rows.find((r) => within(r).queryByText('Divya Rao'))!;
     expect(within(pending).getByText('Not computed yet')).toBeInTheDocument();
+
+    // Overtime the morning after a night shift is read from the night's attendance, and the approver is told which day that is.
+    const afterNight = rows.find((r) => within(r).queryByText('Rekha Joseph'))!;
+    expect(
+      within(afterNight).getByText("From the attendance of 04 Dec 2026, the night shift's day"),
+    ).toBeInTheDocument();
+    expect(within(afterNight).getByText('Reader overtime 2 h')).toBeInTheDocument();
+    expect(within(short).queryByText(/From the attendance of/)).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'HR approval' })).not.toBeInTheDocument();
   });
 

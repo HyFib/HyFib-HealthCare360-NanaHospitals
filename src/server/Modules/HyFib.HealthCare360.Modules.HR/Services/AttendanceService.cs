@@ -182,12 +182,14 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
             .ToDictionaryAsync(a => (a.EmployeeId, a.Date), ct);
 
         // The days with approved overtime: payroll pays the smaller of what was approved and what the day proves, so only there
-        // does a change in the overtime a day proves change pay. Elsewhere it is a figure on a report, and sends nothing back.
+        // does a change in the overtime a day proves change pay. Elsewhere it is a figure on a report, and sends nothing back. A
+        // request is read on its own day or, the morning after a night shift, on the night's (OvertimeDays): both are counted, as
+        // the shifts are being worked out again here.
         var overtimeApproved = (await db.Set<OvertimeRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
-                .Where(r => ids.Contains(r.EmployeeId) && r.Status == OvertimeStatus.Approved && r.WorkDate >= from && r.WorkDate <= to)
+                .Where(r => ids.Contains(r.EmployeeId) && r.Status == OvertimeStatus.Approved && r.WorkDate >= from && r.WorkDate <= planTo)
                 .Select(r => new { r.EmployeeId, r.WorkDate })
                 .ToListAsync(ct))
-            .Select(r => (r.EmployeeId, r.WorkDate))
+            .SelectMany(r => new[] { (r.EmployeeId, r.WorkDate), (r.EmployeeId, r.WorkDate.AddDays(-1)) })
             .ToHashSet();
 
         // The structures paid by the hour in force during the batch's months: only their payroll pays on a day's hours short
