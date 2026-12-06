@@ -27,6 +27,48 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/beds/{id:guid}/reserve"] =
             "Reserves a bed for a patient (BedService.ReserveAsync): it checks only that the patient is active and puts their id on the bed (BedDto.ReservedForPatientId). Nothing of the record is shown or changed. The admission desk reserves beds for every patient and cannot break the glass." + Undecided,
 
+        // Billing
+        ["GET /api/v1/billing/disputes/{id:guid}"] =
+            "Shows a chargeback case (PaymentDisputeService.GetAsync): its number, the bank's reason and deadline, the receipt's number, mode and amount, and the staff who worked it, never the patient (PaymentDisputeDto).",
+        ["GET /api/v1/billing/gateway/exceptions/{id:guid}"] =
+            "Shows a reconciliation exception (GatewayDiscrepancyService.GetAsync): the gateway's ids and amounts, and the bill, receipt, refund or booking it concerns by number only, never a patient's name (GatewayDiscrepancyDto).",
+        ["GET /api/v1/billing/gateway/settlements/{id:guid}"] =
+            "Shows a gateway settlement and its transactions (GatewaySettlementService.GetAsync): gateway ids, amounts and fees, and the receipt or refund each matched by number only, never a patient (SettlementLineDto).",
+        ["GET /api/v1/billing/pos/sales/{id:guid}"] =
+            "The counter's poll of a card/UPI sale (PosService.RefreshAsync), answered with the sale's terminal, amount, status and receipt id, no patient (PosSaleDto). It meets the patient's bill or stay only on the way to recording an approved sale's receipt where the sale was started, which checks.",
+        ["GET /api/v1/billing/shifts/{id:guid}"] =
+            "Shows a cashier's shift (ShiftService.GetAsync): its counter, float, totals by payment mode and receipt count (ShiftDto). It reads the shift's receipts and refunds only to add them up, never a patient.",
+        ["POST /api/v1/billing/disputes/"] =
+            "Opens a chargeback case from the bank's notice, by receipt number (PaymentDisputeService.OpenFromNoticeAsync), and answers with the case, never the patient (PaymentDisputeDto). It meets the receipt only to tie the case to it.",
+        ["POST /api/v1/billing/disputes/{id:guid}/accept-loss"] =
+            "Asks a second person to reverse the receipt payment a chargeback took back (PaymentDisputeService.AcceptLossAsync, ReversalService.RequestReceiptReversalAsync): once approved, the patient's bill owes the money again, or their advance holds less. It answers with the request, by receipt, bill or admission numbers and amounts, no name. The accountant, who works every patient's chargebacks from a list that names no patient (PaymentDisputeService.ListAsync) and may not break the glass, accepts the loss; asking from the receipt itself checks (PaymentEndpoints.ReverseReceipt)." + Undecided,
+        ["POST /api/v1/billing/disputes/{id:guid}/details"] =
+            "Corrects a chargeback case's details (PaymentDisputeService.DescribeAsync): it changes only the case and answers with it, never the patient (PaymentDisputeDto).",
+        ["POST /api/v1/billing/disputes/{id:guid}/evidence"] =
+            "Records the evidence sent to the bank for a chargeback (PaymentDisputeService.RecordEvidenceAsync): it changes only the case and answers with it, never the patient (PaymentDisputeDto).",
+        ["POST /api/v1/billing/disputes/{id:guid}/won"] =
+            "Closes a chargeback case as won (PaymentDisputeService.WinAsync): it changes only the case and answers with it, never the patient (PaymentDisputeDto).",
+        ["POST /api/v1/billing/gateway/exceptions/{id:guid}/record-receipt"] =
+            "Records the receipt for money the gateway took that no receipt records, on the bill, admission or booking it was paid for, or else as an advance in the patient's name (GatewayDiscrepancyActions.RecordReceiptAsync), and answers with the exception by document numbers only (GatewayDiscrepancyDto). The accountant, who works every patient's reconciliation exceptions from a list that names no patient (GatewayDiscrepancyService.ListAsync) and may not break the glass, records it. Running the check again (retry) records a receipt through the same code, but only where the order was for, as the gateway's webhook would." + Undecided,
+        ["POST /api/v1/billing/gateway/exceptions/{id:guid}/resolve"] =
+            "Marks a reconciliation exception resolved with the accountant's note (GatewayDiscrepancyService.ResolveAsync): it changes only the exception and answers with it by document numbers, never a name (GatewayDiscrepancyDto).",
+        ["POST /api/v1/billing/gateway/exceptions/{id:guid}/retry"] =
+            "Runs a reconciliation exception's check again (GatewayDiscrepancyActions.RetryAsync) and answers with a message and the exception by document numbers, never a name. It meets the patient's bill or stay only on the way to recording a payment the gateway took where its order was for, as the gateway's webhook would.",
+        ["POST /api/v1/billing/packages/"] =
+            "Adds a package to the tariff, with its price and covers (PackageEndpoints.Create), and answers with the package (PackageDetail). It meets admissions only to count the stays on the package for the approver (PackageApprovals.AskAsync), never a patient.",
+        ["POST /api/v1/billing/payment-links/"] =
+            "Sends a payment link for a bill's balance or an admission's advance (PaymentGatewayService.CreateLinkAsync): the patient's name, phone and e-mail go to the payment gateway with the order, and the link to the patient's own phone by SMS or WhatsApp; it answers with the order by ids and amount, no name (GatewayOrderDto). Cashiers, billing and the front office, who may not break the glass, pick the bill or admission on the payment-links page from the bill and admission lists, which show a restricted patient by initials (BillEndpoints.List, IpEndpoints.List, HiddenNamesAsync)." + Undecided,
+        ["POST /api/v1/billing/payment-links/{id:guid}/refresh"] =
+            "Asks the gateway whether a payment link was paid (PaymentGatewayService.RefreshAsync) and answers with the order by ids and amount, no name (GatewayOrderDto). It meets the patient's bill or stay only on the way to recording a captured payment where the link was for, as the gateway's webhook would.",
+        ["POST /api/v1/billing/pos/sales/{id:guid}/cancel"] =
+            "Cancels a card/UPI sale on the terminal, with the cashier's note (PosService.CancelAsync), and answers with the sale, no patient (PosSaleDto).",
+        ["POST /api/v1/billing/pos/settlements/lines/{id:guid}/review"] =
+            "Records an accountant's review of an acquirer's settled transaction (PosSettlementService.ReviewAsync) and answers with the line: amounts, terminal and card details, and the receipt or refund by number, never a patient (PosSettlementService.ToDtosAsync).",
+        ["POST /api/v1/billing/shifts/{id:guid}/close"] =
+            "Closes a cashier's shift with the cash declared (ShiftService.CloseAsync) and answers with the shift (ShiftDto). It reads the shift's receipts and refunds only to add them up, never a patient.",
+        ["PUT /api/v1/billing/packages/{id:guid}"] =
+            "Changes a package's price or covers (PackageEndpoints.Update) and answers with the package (PackageDetail) or the request for a second person. It meets admissions only to count the stays on the package for the approver (PackageApprovals.AskAsync), never a patient.",
+
         // Canteen
         ["POST /api/v1/canteen/sales"] =
             "Rings up a canteen bill (CanteenService.CreateSaleAsync). A patient it names is only checked to exist and kept as an id. The bill carries the name the counter typed (CustomerName), never the registration's.",
@@ -278,30 +320,6 @@ public sealed partial class PatientAccessGuardTests
         "GET /api/v1/abdm/shares/{id:guid}",
         "POST /api/v1/abdm/shares/{id:guid}/dismiss",
         "POST /api/v1/abdm/shares/{id:guid}/registered",
-
-        "GET /api/v1/billing/disputes/{id:guid}",
-        "GET /api/v1/billing/gateway/exceptions/{id:guid}",
-        "GET /api/v1/billing/gateway/settlements/{id:guid}",
-        "GET /api/v1/billing/pos/sales/{id:guid}",
-        "GET /api/v1/billing/refunds/{id:guid}/payout-ways",
-        "GET /api/v1/billing/shifts/{id:guid}",
-        "POST /api/v1/billing/disputes/",
-        "POST /api/v1/billing/disputes/{id:guid}/accept-loss",
-        "POST /api/v1/billing/disputes/{id:guid}/details",
-        "POST /api/v1/billing/disputes/{id:guid}/evidence",
-        "POST /api/v1/billing/disputes/{id:guid}/won",
-        "POST /api/v1/billing/gateway/exceptions/{id:guid}/record-receipt",
-        "POST /api/v1/billing/gateway/exceptions/{id:guid}/resolve",
-        "POST /api/v1/billing/gateway/exceptions/{id:guid}/retry",
-        "POST /api/v1/billing/packages/",
-        "POST /api/v1/billing/payment-links/",
-        "POST /api/v1/billing/payment-links/{id:guid}/refresh",
-        "POST /api/v1/billing/pos/sales/",
-        "POST /api/v1/billing/pos/sales/{id:guid}/cancel",
-        "POST /api/v1/billing/pos/settlements/lines/{id:guid}/review",
-        "POST /api/v1/billing/shifts/{id:guid}/close",
-        "POST /api/v1/billing/visits/{visitId:guid}/payer/",
-        "PUT /api/v1/billing/packages/{id:guid}",
 
         "GET /api/v1/blood-bank/requests/{id:guid}/compatible-units",
         "POST /api/v1/blood-bank/donors/{id:guid}/donations",
