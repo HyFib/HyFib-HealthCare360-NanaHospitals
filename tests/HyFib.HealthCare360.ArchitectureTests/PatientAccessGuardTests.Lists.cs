@@ -15,6 +15,10 @@ public sealed partial class PatientAccessGuardTests
             "The AI engine posts its finding for every study it reads, a restricted record's too, so a VIP's study keeps its triage and urgent alert; its account holds no restricted-read (RadiologyEndpoints.Map).",
         ["GET /api/v1/radiology/reports/{reportId:guid}"] = ResolvesReport,
         ["GET /api/v1/cardiology/reports/{reportId:guid}"] = ResolvesReport,
+
+        // Pharmacy
+        ["POST /api/v1/pharmacy/ndps/counts"] =
+            "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
     };
 
     /// <summary>
@@ -245,13 +249,6 @@ public sealed partial class PatientAccessGuardTests
         "GET /api/v1/patients/downtime-blocks/{id:guid}",
         "POST /api/v1/patients/",
         "POST /api/v1/patients/downtime-blocks/{id:guid}/void",
-
-        "POST /api/v1/pharmacy/adr/{id:guid}/submit",
-        "POST /api/v1/pharmacy/ndps/counts",
-        "POST /api/v1/pharmacy/queue/{id:guid}/close",
-        "POST /api/v1/pharmacy/queue/{id:guid}/refills",
-        "POST /api/v1/pharmacy/refills/{id:guid}/reject",
-        "POST /api/v1/pharmacy/ward-indents/{id:guid}/cancel",
 
         "POST /api/v1/physio/referrals",
         "POST /api/v1/physio/referrals/{id:guid}/assessments",

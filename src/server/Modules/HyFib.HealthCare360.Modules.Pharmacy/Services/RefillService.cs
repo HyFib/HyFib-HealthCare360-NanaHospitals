@@ -58,6 +58,13 @@ public sealed class RefillService(
             return Error.NotFound(nameof(PharmacyQueueEntry), entryId);
         }
 
+        // The authorisation is written on the patient's prescription: only by someone who may open the record (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(entry.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
+        }
+
         // Read before the authorisation is applied: lowering or ending refills is what a pharmacist does on hearing of a lapse,
         // so only an authorisation that grants more is held to the registration.
         var grantsMore = entry.GrantsMoreRefills(refills, validUntil);
@@ -319,6 +326,13 @@ public sealed class RefillService(
         if (request is null)
         {
             return Error.NotFound(nameof(RefillRequest), requestId);
+        }
+
+        // Deciding a refill opens the patient's record, as approving it does (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(request.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
         }
 
         var rejected = request.Reject(currentUser.UserId, reason.Trim(), time.GetUtcNow());
