@@ -110,6 +110,12 @@ public sealed class PayApprovals(
             details.Add(new("Attendance", "Exempt from attendance: paid for every day on the rolls, with loss of pay only for unpaid leave."));
         }
 
+        if (request.PayBasis == PayBasis.Hourly)
+        {
+            details.Add(new("Pay basis",
+                "By the hour: every hour short of the schedule (late beyond grace, early exit, absence, unpaid leave) is a loss of pay at the month's pay divided by the standard monthly hours. Overtime is paid on either basis."));
+        }
+
         if (request.Notes is { Length: > 0 } notes)
         {
             details.Add(new("Notes", notes.Trim()));

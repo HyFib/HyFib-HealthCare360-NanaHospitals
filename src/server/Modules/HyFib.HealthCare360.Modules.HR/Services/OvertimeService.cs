@@ -296,7 +296,7 @@ public sealed class OvertimeService(
 
     /// <summary>
     /// The requests named (employee, department, from any facility: an employee who moved keeps the requests of the branch they
-    /// worked at) and each with the reader's evidence for its day, read in queries of their own.
+    /// worked at), each with the reader's evidence for its day and the payroll that paid it, read in queries of their own.
     /// </summary>
     private async Task<List<OvertimeRequestDto>> ToDtosAsync(IReadOnlyList<OvertimeRequest> requests, CancellationToken ct)
     {
@@ -308,6 +308,7 @@ public sealed class OvertimeService(
         var departmentNames = await db.Set<Department>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(d => departmentIds.Contains(d.Id)).Select(d => new { d.Id, d.Name }).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         var evidence = await EvidenceAsync(requests, ct);
+        var paidIn = await PaidInAsync(requests, ct);
 
         return [.. requests.Select(r =>
         {
@@ -317,8 +318,26 @@ public sealed class OvertimeService(
                 r.Id, r.EmployeeId, code, name, department, r.WorkDate, r.StartTime, r.EndTime, r.Minutes, r.Category, r.Location, r.Place, r.Reason, r.Status,
                 r.RequestedByName, r.RequestedAt, r.RaisedOnBehalf, r.OperationsApproverName, r.OperationsDecidedAt, r.OperationsNote, r.HrApproverName,
                 r.HrDecidedAt, r.HrNote, r.RejectedAtStage, r.RejectionReason, r.CancelledAt,
-                evidence.GetValueOrDefault((r.EmployeeId, r.WorkDate)) ?? new OvertimeEvidenceDto(false, 0, 0, AttendanceFlags.None), r.Version);
+                evidence.GetValueOrDefault((r.EmployeeId, r.WorkDate)) ?? new OvertimeEvidenceDto(false, 0, 0, AttendanceFlags.None), r.Version,
+                paidIn.GetValueOrDefault(r.Id));
         })];
+    }
+
+    /// <summary>
+    /// The payroll that paid each approved request, from the settlements its approval wrote (one in force per request; a reopened
+    /// payroll's are removed). Read from any facility, as the requests are.
+    /// </summary>
+    private async Task<Dictionary<Guid, OvertimePaidInDto>> PaidInAsync(IReadOnlyList<OvertimeRequest> requests, CancellationToken ct)
+    {
+        var approved = requests.Where(r => r.Status == OvertimeStatus.Approved).Select(r => r.Id).ToList();
+        if (approved.Count == 0)
+        {
+            return [];
+        }
+
+        return await db.Set<OvertimeSettlement>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(s => approved.Contains(s.OvertimeRequestId))
+            .ToDictionaryAsync(s => s.OvertimeRequestId, s => new OvertimePaidInDto(s.PayrollRunId, s.Year, s.Month), ct);
     }
 
     /// <summary>What the attendance of each request's day proves; a day not worked out yet has no entry.</summary>

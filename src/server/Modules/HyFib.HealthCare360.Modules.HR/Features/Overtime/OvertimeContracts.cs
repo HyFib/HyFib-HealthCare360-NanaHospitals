@@ -20,7 +20,11 @@ namespace HyFib.HealthCare360.Modules.HR.Features.Overtime;
 /// </param>
 public sealed record OvertimeEvidenceDto(bool Computed, int WorkedMinutes, int OvertimeMinutes, AttendanceFlags Flags, int OvertimeWindowMinutes = 0);
 
-/// <summary>An overtime request with who asked, who decided each stage, and the reader's evidence for its day.</summary>
+/// <summary>The payroll that paid an overtime request: the one whose approval settled it (<see cref="OvertimeSettlement"/>).</summary>
+public sealed record OvertimePaidInDto(Guid PayrollRunId, int Year, int Month);
+
+/// <summary>An overtime request with who asked, who decided each stage, the reader's evidence for its day, and where it was paid.</summary>
+/// <param name="PaidIn">The payroll that paid it; none while no approved payroll has (a request whose day proves nothing is never paid).</param>
 public sealed record OvertimeRequestDto(
     Guid Id,
     Guid EmployeeId,
@@ -49,7 +53,8 @@ public sealed record OvertimeRequestDto(
     string? RejectionReason,
     DateTimeOffset? CancelledAt,
     OvertimeEvidenceDto Evidence,
-    uint Version);
+    uint Version,
+    OvertimePaidInDto? PaidIn = null);
 
 /// <summary>The fields of an application for overtime, as the employee, and HR on their behalf, send them.</summary>
 public interface IOvertimeApplication

@@ -1,5 +1,5 @@
-using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Domain;
+using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 
 namespace HyFib.HealthCare360.Modules.HR.Persistence;
 
@@ -127,9 +127,10 @@ internal sealed class PayslipConfiguration : IEntityTypeConfiguration<Payslip>
         b.Property(x => x.BankAccountMasked).HasMaxLength(24);
         b.Property(x => x.BankAccountCipher).HasMaxLength(256).IsProtectedValue();
         b.Property(x => x.BankIfscCipher).HasMaxLength(256).IsProtectedValue();
-        b.Property(x => x.PayableDays).HasPrecision(6, 2);
-        b.Property(x => x.LopDays).HasPrecision(6, 2);
+        b.Property(x => x.PayableDays).HasPrecision(8, HourlyLopCalculator.DayDecimals);
+        b.Property(x => x.LopDays).HasPrecision(8, HourlyLopCalculator.DayDecimals);
         b.Property(x => x.MinimumWageShortfall).HasPrecision(14, 2);
+        b.Property(x => x.OvertimeItems).HasJsonRows();
         b.HasOne<PayrollRun>().WithMany().HasForeignKey(x => x.PayrollRunId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.PayslipId).OnDelete(DeleteBehavior.Cascade);
@@ -145,7 +146,7 @@ internal sealed class PayslipLineConfiguration : IEntityTypeConfiguration<Paysli
         b.ToTable("payslip_lines", HrSchema.Name);
         b.HasKey(x => x.Id);
         b.Property(x => x.Code).HasMaxLength(24);
-        b.Property(x => x.Name).HasMaxLength(100);
+        b.Property(x => x.Name).HasMaxLength(PayslipLine.MaxNameLength);
         b.HasIndex(x => x.PayslipId);
     }
 }

@@ -392,6 +392,14 @@ public static class OvertimeReconciliation
     public static int FloorToBlock(int minutes, int blockMinutes) =>
         blockMinutes <= 0 ? Math.Max(0, minutes) : Math.Max(0, minutes) / blockMinutes * blockMinutes;
 
+    /// <summary>
+    /// The overtime of an employee-day that is paid: the smaller of the minutes approved and the minutes the attendance proves,
+    /// rounded down to the block. The one rule the reconciliation and the payroll (<see cref="OvertimePay"/>) both use, so the
+    /// two can never disagree.
+    /// </summary>
+    public static int Payable(int approvedMinutes, int evidencedMinutes, int blockMinutes) =>
+        FloorToBlock(Math.Min(approvedMinutes, evidencedMinutes), blockMinutes);
+
     /// <param name="computed">The day's attendance was worked out (a day not yet worked out has no evidence either way).</param>
     /// <param name="evidencedMinutes">The overtime the attendance of the day proves.</param>
     /// <param name="approvedMinutes">Minutes of the day's fully approved requests.</param>
@@ -426,6 +434,6 @@ public static class OvertimeReconciliation
             exceptions.Add(OvertimeExceptionKind.Pending);
         }
 
-        return new OvertimeDayReconciliation(evidencedMinutes, approvedMinutes, pendingMinutes, FloorToBlock(Math.Min(approvedMinutes, evidencedMinutes), blockMinutes), exceptions);
+        return new OvertimeDayReconciliation(evidencedMinutes, approvedMinutes, pendingMinutes, Payable(approvedMinutes, evidencedMinutes, blockMinutes), exceptions);
     }
 }

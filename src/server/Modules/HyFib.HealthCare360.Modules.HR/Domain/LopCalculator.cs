@@ -1,9 +1,20 @@
 namespace HyFib.HealthCare360.Modules.HR.Domain;
 
 /// <summary>Loss-of-pay facts of one computed attendance day.</summary>
-public sealed record AttendanceLopDay(DateOnly Date, decimal AbsentDays, decimal UnpaidLeaveDays);
+/// <param name="ShortfallMinutes">
+/// How far the day fell short of its schedule beyond grace, plus its unpaid leave (<see cref="AttendanceDay.ShortfallMinutes"/>):
+/// what staff paid by the hour lose (<see cref="HourlyLopCalculator"/>). Null on a day worked out before hours short were
+/// recorded, which cannot be paid by the hour; the day-basis <see cref="LopCalculator"/> does not read it.
+/// </param>
+public sealed record AttendanceLopDay(DateOnly Date, decimal AbsentDays, decimal UnpaidLeaveDays, int? ShortfallMinutes = 0);
 
-public sealed record LopResult(int DaysInMonth, int EmployedDays, decimal PayableDays, decimal LopDays, int MissingAttendanceDays);
+/// <param name="ShortfallMinutes">The minutes short the hourly basis charged (<see cref="HourlyLopCalculator"/>); 0 on the day basis.</param>
+/// <param name="StaleAttendanceDays">
+/// Days of the employed part of the month whose attendance was worked out before hours short were recorded, so the hourly basis
+/// cannot pay them (<see cref="HourlyLopCalculator"/>): the month's attendance must be worked out again first. 0 on the day basis.
+/// </param>
+public sealed record LopResult(
+    int DaysInMonth, int EmployedDays, decimal PayableDays, decimal LopDays, int MissingAttendanceDays, int ShortfallMinutes = 0, int StaleAttendanceDays = 0);
 
 /// <summary>
 /// Loss of pay (LOP) for a payroll month on the calendar-day basis common in India (salary × payable days ÷ days in

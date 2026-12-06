@@ -2,6 +2,7 @@ using System.Text;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
+using HyFib.HealthCare360.Modules.HR.Persistence;
 using HyFib.HealthCare360.Platform.Notifications;
 using Microsoft.EntityFrameworkCore.Storage;
 using ApprovalPayload = HyFib.HealthCare360.Platform.Approvals.ApprovalPayload;
@@ -211,7 +212,8 @@ public sealed class PayrollService(
             return Error.Forbidden("payroll.maker_checker", made);
         }
 
-        var result = run.Approve(userId, time.GetUtcNow());
+        var approvedAt = time.GetUtcNow();
+        var result = run.Approve(userId, approvedAt);
         if (result.IsFailure)
         {
             return result;
@@ -242,13 +244,98 @@ public sealed class PayrollService(
                 $"{unpaid.Count} payslip(s) are paid by bank transfer with no bank account in force: {Named(unpaid)}. Approve the account waiting for approval, or change how they are paid, then process again.");
         }
 
-        await db.SaveChangesAsync(ct);
+        // Every check has passed: each overtime request the payroll pays is settled, so no other payroll pays it again. A request
+        // another payroll settled meanwhile (approved at the same moment, past the re-check above) fails on the one settlement a
+        // request has, and the whole approval is undone.
+        var settled = payslips.SelectMany(p => p.OvertimeItems.Where(i => i.PaidMinutes > 0).Select(i => (Payslip: p, Item: i))).ToList();
+        foreach (var (payslip, item) in settled)
+        {
+            db.Add(new OvertimeSettlement
+            {
+                FacilityId = run.FacilityId,
+                OvertimeRequestId = item.RequestId,
+                PayrollRunId = run.Id,
+                PayslipId = payslip.Id,
+                EmployeeId = payslip.EmployeeId,
+                Year = run.Year,
+                Month = run.Month,
+                PaidMinutes = item.PaidMinutes,
+                Amount = item.Amount,
+                SettledAt = approvedAt,
+            });
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (OvertimeSettlementConfiguration.AlreadySettled(ex))
+        {
+            // Nothing of the approval is saved: what failed is dropped, so that nothing saved later in the request saves it.
+            db.ChangeTracker.Clear();
+            return await SettledElsewhereAsync(transaction, run, settled, ct);
+        }
+
         await CommitAsync(transaction, ct);
         return result;
     }
 
-    public Task<Result> ReopenAsync(Guid runId, string reason, bool bankFileRecalled, CancellationToken ct) =>
-        ChangeAsync(runId, run => run.Reopen(reason, bankFileRecalled), ct);
+    /// <summary>
+    /// The approval refused because another payroll settled some of the overtime this one pays, while it was being approved: the
+    /// approval is rolled back, and the requests are named. Approving again works the payslips out again, without them, and sends
+    /// the payroll back to draft to be processed so.
+    /// </summary>
+    private async Task<Result> SettledElsewhereAsync(
+        IDbContextTransaction? transaction, PayrollRun run, IReadOnlyList<(Payslip Payslip, OvertimePayItem Item)> settled, CancellationToken ct)
+    {
+        const string again = "Approve it again: the payslips are worked out again without them, and the payroll goes back to draft to be processed so.";
+        if (transaction is null)
+        {
+            // The caller's transaction failed with the save; it cannot be read in any more, so the requests are not named.
+            return Error.Conflict("payroll.overtime_settled", $"Overtime this payroll pays was paid by another payroll approved at the same moment. {again}");
+        }
+
+        await transaction.RollbackAsync(ct);
+        var ids = settled.Select(s => s.Item.RequestId).ToList();
+        var elsewhere = await db.Set<OvertimeSettlement>().AsNoTracking()
+            .Where(s => ids.Contains(s.OvertimeRequestId) && s.PayrollRunId != run.Id)
+            .Select(s => new { s.OvertimeRequestId, s.Year, s.Month })
+            .ToDictionaryAsync(s => s.OvertimeRequestId, ct);
+        var named = settled.Where(s => elsewhere.ContainsKey(s.Item.RequestId))
+            .OrderBy(s => s.Payslip.EmployeeCode).ThenBy(s => s.Item.WorkDate)
+            .Select(s =>
+            {
+                var paidBy = elsewhere[s.Item.RequestId];
+                return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{s.Payslip.EmployeeCode} {s.Payslip.EmployeeName}'s overtime on {s.Item.WorkDate:dd MMM yyyy} by the {new DateOnly(paidBy.Year, paidBy.Month, 1):MMM yyyy} payroll");
+            })
+            .ToList();
+        var list = named.Count == 0 ? "overtime this payroll pays was paid by another payroll" : string.Join("; ", named.Take(5)) + (named.Count > 5 ? $"; and {named.Count - 5} more" : string.Empty);
+        return Error.Conflict("payroll.overtime_settled", $"Paid by another payroll approved at the same moment: {list}. {again}");
+    }
+
+    /// <summary>
+    /// Sends an approved payroll back for corrections (<see cref="PayrollRun.Reopen"/>). The overtime it settled is unsettled in the
+    /// same save, so the requests are free for the payroll that pays them: this one, processed and approved again, or the next.
+    /// </summary>
+    public async Task<Result> ReopenAsync(Guid runId, string reason, bool bankFileRecalled, CancellationToken ct)
+    {
+        var run = await db.Set<PayrollRun>().FirstOrDefaultAsync(r => r.Id == runId, ct);
+        if (run is null)
+        {
+            return Error.NotFound(nameof(PayrollRun), runId);
+        }
+
+        var result = run.Reopen(reason, bankFileRecalled);
+        if (result.IsFailure)
+        {
+            return result;
+        }
+
+        db.RemoveRange(await db.Set<OvertimeSettlement>().Where(s => s.PayrollRunId == runId).ToListAsync(ct));
+        await db.SaveChangesAsync(ct);
+        return result;
+    }
 
     public async Task<Result> MarkPaidAsync(Guid runId, MarkPayrollPaidRequest request, CancellationToken ct)
     {
@@ -395,7 +482,8 @@ public sealed class PayrollService(
         PayrollTaxContext Tax,
         IReadOnlyList<StatutoryRateSet> Rates,
         IReadOnlyList<MinimumWageSetting> MinimumWageSettings,
-        IReadOnlyDictionary<Guid, StaffCategory> DesignationCategories)
+        IReadOnlyDictionary<Guid, StaffCategory> DesignationCategories,
+        OvertimeContext Overtime)
     {
         /// <summary>
         /// What the employee's payslip is compared with for the run's month: the minimum of the state on the salary structure
@@ -409,16 +497,30 @@ public sealed class PayrollService(
         }
     }
 
+    /// <summary>
+    /// What the month's payslips need for overtime and the hourly basis: the facility's overtime terms (their standard monthly hours
+    /// are also the divisor of the hourly basis), each employee's approved requests no other payroll settled
+    /// (<see cref="OvertimeSelection"/>), what the attendance of their days proves and how it was marked, the minutes of those days
+    /// other payrolls already paid, the months whose payroll is closed (their attendance is final), and the salary structures of
+    /// the employees with requests, which may be in force on days of earlier months.
+    /// </summary>
+    private sealed record OvertimeContext(
+        IReadOnlyList<OvertimePolicy> Policies,
+        ILookup<Guid, ApprovedOvertime> Requests,
+        IReadOnlyDictionary<(Guid EmployeeId, DateOnly Date), (int Minutes, AttendanceFlags Flags)> Evidence,
+        IReadOnlyDictionary<(Guid EmployeeId, DateOnly Date), int> PaidBefore,
+        IReadOnlySet<int> ClosedMonths,
+        IReadOnlyDictionary<Guid, IReadOnlyList<EmployeeSalaryStructure>> Structures);
+
     /// <summary>How a payslip was compared with the minimum wage, and what the disability certificate did to its ESI ceiling.</summary>
     private sealed record PayslipOutcome(MinimumWageCheck Check, bool Held, bool DisabilityLapsed);
 
     private async Task<PayrollContext> LoadContextAsync(PayrollRun run, CancellationToken ct)
     {
         var (start, end) = (run.PeriodStart, run.PeriodEnd);
-        var employees = await db.Set<Employee>().AsNoTracking()
-            .Where(e => e.FacilityId == run.FacilityId && e.JoiningDate <= end && (e.LeavingDate == null || e.LeavingDate >= start))
-            .OrderBy(e => e.EmployeeCode)
-            .ToListAsync(ct);
+        var onRolls = db.Set<Employee>().AsNoTracking()
+            .Where(e => e.FacilityId == run.FacilityId && e.JoiningDate <= end && (e.LeavingDate == null || e.LeavingDate >= start));
+        var employees = await onRolls.OrderBy(e => e.EmployeeCode).ToListAsync(ct);
         var ids = employees.Select(e => e.Id).ToList();
 
         var structures = (await db.Set<EmployeeSalaryStructure>().AsNoTracking().Include(s => s.Lines)
@@ -434,7 +536,7 @@ public sealed class PayrollService(
 
         var attendance = await db.Set<AttendanceDay>().AsNoTracking()
             .Where(a => ids.Contains(a.EmployeeId) && a.Date >= start && a.Date <= end)
-            .Select(a => new { a.EmployeeId, Day = new AttendanceLopDay(a.Date, a.AbsentDays, a.UnpaidLeaveDays) })
+            .Select(a => new { a.EmployeeId, Day = new AttendanceLopDay(a.Date, a.AbsentDays, a.UnpaidLeaveDays, a.ShortfallMinutes) })
             .ToListAsync(ct);
 
         // Attendance-exempt staff are not computed daily, so their unpaid (LOP) leave comes straight from approved requests.
@@ -467,6 +569,7 @@ public sealed class PayrollService(
         var rates = (await db.Set<StatutoryRateSetting>().AsNoTracking().ToListAsync(ct)).Select(r => r.ToSet()).ToList();
         var minimumWageSettings = await db.Set<MinimumWageSetting>().AsNoTracking().ToListAsync(ct);
         var categories = await db.Set<Designation>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Category, ct);
+        var overtime = await LoadOvertimeAsync(run, onRolls, ct);
 
         return new PayrollContext(
             employees,
@@ -482,7 +585,67 @@ public sealed class PayrollService(
             tax,
             rates,
             minimumWageSettings,
-            categories);
+            categories,
+            overtime);
+    }
+
+    /// <summary>
+    /// The overtime the run may pay (<see cref="OvertimeContext"/>). The evidence is read for each request's own day, which may be
+    /// in an earlier month (a late approval), not for the run's month; so are the structures in force on those days.
+    /// </summary>
+    private async Task<OvertimeContext> LoadOvertimeAsync(PayrollRun run, IQueryable<Employee> onRolls, CancellationToken ct)
+    {
+        var policies = await db.Set<OvertimePolicy>().AsNoTracking().Where(p => p.FacilityId == run.FacilityId).ToListAsync(ct);
+        var requests = await OvertimeSelection.ForPayroll(db.Set<OvertimeRequest>(), db.Set<OvertimeSettlement>(), onRolls, run.Id, run.PeriodEnd)
+            .AsNoTracking()
+            .Select(r => new { r.Id, r.EmployeeId, r.WorkDate, r.StartTime, r.Minutes })
+            .ToListAsync(ct);
+        var approved = requests.ToLookup(r => r.EmployeeId, r => new ApprovedOvertime(r.Id, r.WorkDate, r.StartTime, r.Minutes));
+        if (requests.Count == 0)
+        {
+            return new OvertimeContext(
+                policies, approved, new Dictionary<(Guid, DateOnly), (int, AttendanceFlags)>(), new Dictionary<(Guid, DateOnly), int>(), new HashSet<int>(),
+                new Dictionary<Guid, IReadOnlyList<EmployeeSalaryStructure>>());
+        }
+
+        // Only the employee-days the requests are for, not every day between the first and the last of them.
+        var employeeIds = requests.Select(r => r.EmployeeId).Distinct().ToList();
+        var dates = requests.Select(r => r.WorkDate).Distinct().ToList();
+        var wanted = requests.Select(r => (r.EmployeeId, r.WorkDate)).ToHashSet();
+        var evidence = (await db.Set<AttendanceDay>().AsNoTracking()
+                .Where(a => employeeIds.Contains(a.EmployeeId) && dates.Contains(a.Date))
+                .Select(a => new { a.EmployeeId, a.Date, a.OvertimeMinutes, a.Flags })
+                .ToListAsync(ct))
+            .Where(a => wanted.Contains((a.EmployeeId, a.Date)))
+            .GroupBy(a => (a.EmployeeId, a.Date))
+            .ToDictionary(g => g.Key, g => (g.First().OvertimeMinutes, g.First().Flags));
+
+        // What other payrolls paid for the same days (a second request of a day approved after the first was paid): a day is never
+        // paid more than it proves, whichever payroll pays its requests.
+        var paidBefore = (await (
+                    from settlement in db.Set<OvertimeSettlement>()
+                    join request in db.Set<OvertimeRequest>() on settlement.OvertimeRequestId equals request.Id
+                    where settlement.PayrollRunId != run.Id && employeeIds.Contains(settlement.EmployeeId) && dates.Contains(request.WorkDate)
+                    select new { settlement.EmployeeId, request.WorkDate, settlement.PaidMinutes })
+                .ToListAsync(ct))
+            .Where(p => wanted.Contains((p.EmployeeId, p.WorkDate)))
+            .GroupBy(p => (p.EmployeeId, p.WorkDate))
+            .ToDictionary(g => g.Key, g => g.Sum(p => p.PaidMinutes));
+
+        // A month whose payroll is approved, paid or locked is not worked out again (AttendanceService), so what its days prove is final.
+        var closed = (await db.Set<PayrollRun>().AsNoTracking()
+                .Where(r => r.FacilityId == run.FacilityId && r.Id != run.Id && r.Status != PayrollRunStatus.Draft && r.Status != PayrollRunStatus.Processed)
+                .Select(r => (r.Year * 100) + r.Month)
+                .ToListAsync(ct))
+            .ToHashSet();
+
+        var structures = (await db.Set<EmployeeSalaryStructure>().AsNoTracking().Include(s => s.Lines)
+                .Where(s => employeeIds.Contains(s.EmployeeId) && s.EffectiveFrom <= run.PeriodEnd)
+                .ToListAsync(ct))
+            .GroupBy(s => s.EmployeeId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<EmployeeSalaryStructure>)[.. g.OrderBy(s => s.EffectiveFrom)]);
+
+        return new OvertimeContext(policies, approved, evidence, paidBefore, closed, structures);
     }
 
     /// <param name="structures">The employee's salary structures in force during the month, oldest first; the last is the one in
@@ -494,17 +657,39 @@ public sealed class PayrollService(
         var lopOverride = inputs.LastOrDefault(i => i.Kind == PayrollInputKind.LopDaysOverride)?.Amount;
         var tdsOverride = inputs.LastOrDefault(i => i.Kind == PayrollInputKind.TdsOverride)?.Amount;
         var attendance = context.Attendance[employee.Id].ToList();
-        var lop = LopCalculator.Compute(run.Year, run.Month, employee.JoiningDate, employee.LeavingDate, employee.IsAttendanceExempt, attendance, lopOverride);
+
+        // The month's loss of pay on the basis of the structure in force at its end; by the hour, at the standard monthly hours of
+        // the overtime terms in force then.
+        var terms = OvertimeTerms.InForce(context.Overtime.Policies, run.PeriodEnd);
+        var lop = Lop(structure, run, employee.JoiningDate, employee.LeavingDate, employee.IsAttendanceExempt, attendance, terms, lopOverride);
 
         var lines = LinesOf(structure, context);
 
-        // A revision during the month: each structure pays its own days, not the new one the whole month.
-        var parts = structures.Count > 1 ? Parts(run, employee, structures, context, attendance, lopOverride, lop) : null;
+        // A revision during the month: each structure pays its own days, on its own basis, not the new one the whole month.
+        var split = structures.Count > 1 ? Parts(run, employee, structures, context, attendance, lopOverride, lop, terms) : null;
+        var parts = split?.Select(p => p.Part).ToList();
+
+        // The hours short charged by the hour, and the days that could not be charged because their attendance was worked out
+        // before hours short were recorded: the month's on one structure, each hourly part's on a revision.
+        var shortfall = split?.Sum(p => p.Lop.ShortfallMinutes) ?? lop.ShortfallMinutes;
+        var stale = split?.Sum(p => p.Lop.StaleAttendanceDays) ?? lop.StaleAttendanceDays;
+
         var adjustments = inputs
             .Where(i => i.Kind is PayrollInputKind.Earning or PayrollInputKind.Deduction)
             .Select(i => new PayrollAdjustmentInput(i.ComponentCode, i.Description, i.Kind == PayrollInputKind.Earning ? SalaryComponentKind.Earning : SalaryComponentKind.Deduction, i.Amount,
                 context.Components.Values.FirstOrDefault(c => c.Code == i.ComponentCode)?.WageTreatment ?? WageTreatment.Wages))
             .ToList();
+
+        // Approved overtime as one earning under the overtime head, so PF (the half rule), ESI, professional tax and TDS treat it as
+        // they treat that head, and the minimum wage, compared with the structure's regular wages, does not count it.
+        var overtime = OvertimeOf(run, employee, structures, context);
+        if (overtime.Amount > 0)
+        {
+            var head = OvertimeHead(context);
+            adjustments.Add(new PayrollAdjustmentInput(
+                SalaryComponent.OvertimeCode, OvertimeLineName(head?.Name, overtime.PaidMinutes), SalaryComponentKind.Earning, overtime.Amount,
+                head?.WageTreatment ?? WageTreatment.Excluded));
+        }
 
         var schedule = structure.ProfessionalTaxState is { } state ? context.ProfessionalTax.GetValueOrDefault(state) : null;
         decimal? earlierHalfYear = schedule?.Frequency == ProfessionalTaxFrequency.HalfYearly && context.EarlierHalfYearGross.TryGetValue(employee.Id, out var earlier)
@@ -562,6 +747,16 @@ public sealed class PayrollService(
             warnings.Add($"{lop.MissingAttendanceDays} day(s) without computed attendance were treated as absent.");
         }
 
+        // A day worked out before hours short were recorded cannot be paid by the hour: as no time short it would pay an absent day
+        // in full. An error, which holds the approval, until the month's attendance is worked out again.
+        if (stale > 0)
+        {
+            warnings.Add($"Attendance for {stale} day(s) of {new DateOnly(run.Year, run.Month, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} was worked out before hours short were recorded: work out the month's attendance again before paying by the hour.");
+        }
+
+        warnings.AddRange(overtime.Warnings);
+        warnings.AddRange(PaidTwice(overtime.Amount, inputs, structures.Select(s => LinesOf(s, context))));
+
         // The bank file pays only an account in force, so a bank transfer with none would leave the employee unpaid: an error, not a
         // warning, that holds the approval (nothing to pay, nothing to hold).
         var noAccount = employee.PaymentMode == SalaryPaymentMode.BankTransfer && (employee.BankAccountCipher is null || employee.BankIfscCipher is null)
@@ -600,11 +795,16 @@ public sealed class PayrollService(
         payslip.PaymentMode = employee.PaymentMode;
         payslip.BankAccountMasked = employee.BankAccountMasked;
         payslip.Warnings = warnings;
-        payslip.HasErrors = result.HasErrors || noAccount;
+        payslip.HasErrors = result.HasErrors || noAccount || stale > 0;
         payslip.MinimumWageShortfall = result.MinimumWageShortfall;
         payslip.MinimumWage = minimum.Wage;
         payslip.MinimumWageHeld = held;
         payslip.MinimumWageUnchecked = minimum.CannotBeChecked;
+        payslip.PayBasis = structure.PayBasis;
+        payslip.ShortfallMinutes = shortfall;
+        payslip.OvertimeMinutes = overtime.PaidMinutes;
+        payslip.OvertimeAmount = overtime.Amount;
+        payslip.OvertimeItems = [.. overtime.Items];
         payslip.Lines.Clear();
         payslip.Lines.AddRange(result.Lines.Select(l => new PayslipLine
         {
@@ -689,12 +889,13 @@ public sealed class PayrollService(
     /// <summary>
     /// The structures in force during the month, each with the days payable under it: from its start (the first one, from the
     /// month's start) to the day before the next one starts (the last one, to the month's end), on the rolls, less the loss of pay
-    /// that fell in those days. A loss-of-pay override for the month is shared out by the days on the rolls each covers.
+    /// that fell in those days, on the structure's own basis (by the day, or by the hour at <paramref name="terms"/>). A loss-of-pay
+    /// override for the month is shared out by the days on the rolls each covers.
     /// </summary>
-    private static List<StructurePart> Parts(PayrollRun run, Employee employee, IReadOnlyList<EmployeeSalaryStructure> structures, PayrollContext context,
-        IReadOnlyList<AttendanceLopDay> attendance, decimal? lopOverride, LopResult month)
+    private static List<(StructurePart Part, LopResult Lop)> Parts(PayrollRun run, Employee employee, IReadOnlyList<EmployeeSalaryStructure> structures, PayrollContext context,
+        IReadOnlyList<AttendanceLopDay> attendance, decimal? lopOverride, LopResult month, OvertimeTerms terms)
     {
-        var parts = new List<StructurePart>(structures.Count);
+        var parts = new List<(StructurePart Part, LopResult Lop)>(structures.Count);
         for (var i = 0; i < structures.Count; i++)
         {
             var from = i == 0 || structures[i].EffectiveFrom < run.PeriodStart ? run.PeriodStart : structures[i].EffectiveFrom;
@@ -703,11 +904,99 @@ public sealed class PayrollService(
             var left = employee.LeavingDate is { } leaving && leaving < to ? leaving : to;
             var onRolls = Math.Max(0, left.DayNumber - joined.DayNumber + 1);
             decimal? share = lopOverride is { } total && month.EmployedDays > 0 ? total * onRolls / month.EmployedDays : null;
-            var lop = LopCalculator.Compute(run.Year, run.Month, joined, left, employee.IsAttendanceExempt, attendance, share);
-            parts.Add(new StructurePart(LinesOf(structures[i], context), lop.PayableDays));
+            var lop = Lop(structures[i], run, joined, left, employee.IsAttendanceExempt, attendance, terms, share);
+            parts.Add((new StructurePart(LinesOf(structures[i], context), lop.PayableDays), lop));
         }
 
         return parts;
+    }
+
+    /// <summary>
+    /// Loss of pay on <paramref name="structure"/>'s basis: a day for each day absent (<see cref="LopCalculator"/>), or the hours short
+    /// at the hourly rate (<see cref="HourlyLopCalculator"/>).
+    /// </summary>
+    private static LopResult Lop(EmployeeSalaryStructure structure, PayrollRun run, DateOnly joined, DateOnly? left, bool exempt,
+        IReadOnlyList<AttendanceLopDay> attendance, OvertimeTerms terms, decimal? lopOverride) =>
+        structure.PayBasis == PayBasis.Hourly
+            ? HourlyLopCalculator.Compute(run.Year, run.Month, joined, left, exempt, attendance, terms, lopOverride)
+            : LopCalculator.Compute(run.Year, run.Month, joined, left, exempt, attendance, lopOverride);
+
+    /// <summary>
+    /// The employee's approved overtime the payslip pays (<see cref="OvertimePay.ForPayslip"/>), each day at the hourly wage of the
+    /// structure in force on it and the terms in force on it: overtime of an earlier month is paid as that month would have paid it.
+    /// </summary>
+    private static OvertimePayslip OvertimeOf(PayrollRun run, Employee employee, IReadOnlyList<EmployeeSalaryStructure> structures, PayrollContext context)
+    {
+        var overtime = context.Overtime;
+        return OvertimePay.ForPayslip(overtime.Requests[employee.Id], run.Year, date =>
+        {
+            var structure = StructureOn(overtime.Structures.GetValueOrDefault(employee.Id), date) ?? structures[^1];
+            var terms = OvertimeTerms.InForce(overtime.Policies, date);
+            var computed = overtime.Evidence.TryGetValue((employee.Id, date), out var evidence);
+            return new OvertimeDayFacts(
+                computed,
+                evidence.Minutes,
+                evidence.Flags,
+                overtime.ClosedMonths.Contains((date.Year * 100) + date.Month),
+                overtime.PaidBefore.GetValueOrDefault((employee.Id, date)),
+                OvertimePay.HourlyWage(LinesOf(structure, context), terms.StandardMonthlyHours),
+                terms);
+        });
+    }
+
+    /// <summary>
+    /// The structure in force on <paramref name="date"/>; before the first one, the first, as a month's first structure pays from the
+    /// month's start (<see cref="Parts"/>).
+    /// </summary>
+    private static EmployeeSalaryStructure? StructureOn(IReadOnlyList<EmployeeSalaryStructure>? structures, DateOnly date) =>
+        structures?.LastOrDefault(s => s.IsEffectiveOn(date)) ?? structures?.FirstOrDefault(s => s.EffectiveFrom > date);
+
+    /// <summary>
+    /// The pay head overtime is paid under: HR's "OT" earning, for its name and its wage treatment, unless it is one overtime cannot be
+    /// (a deduction, pay on leaving); without one, overtime is paid as "Overtime", left out of wages (the Code on Wages 2019, s.2(y)).
+    /// </summary>
+    private static SalaryComponent? OvertimeHead(PayrollContext context) =>
+        context.Components.Values.FirstOrDefault(c => c.Code == SalaryComponent.OvertimeCode && c.Kind == SalaryComponentKind.Earning
+                                                      && c.WageTreatment != WageTreatment.PaidOnLeaving);
+
+    /// <summary>
+    /// What may pay the overtime approved requests pay a second time: an amount entered by hand for the month, an approved input,
+    /// which stays; or an "OT" line of a salary structure saved before overtime was paid from requests, which is paid as it was
+    /// saved (a structure saved now cannot have one, <see cref="SalaryStructureService"/>). Payroll is told, not stopped: the
+    /// amount or the line may pay something else, and only HR knows. Nothing when the requests pay nothing, so a month without
+    /// approved overtime is worked out as it always was.
+    /// </summary>
+    /// <param name="requestsPay">What the employee's approved overtime requests pay on the payslip.</param>
+    /// <param name="inputs">The employee's inputs for the month.</param>
+    /// <param name="structureLines">The pay heads of each salary structure in force during the month.</param>
+    internal static List<string> PaidTwice(decimal requestsPay, IEnumerable<PayrollInput> inputs, IEnumerable<IReadOnlyList<SalaryLineInput>> structureLines)
+    {
+        var warnings = new List<string>();
+        if (requestsPay <= 0)
+        {
+            return warnings;
+        }
+
+        var paid = $"Overtime is paid from approved overtime requests (₹{Money.FormatInr(requestsPay)})";
+        if (inputs.Any(i => i.Kind == PayrollInputKind.Earning && string.Equals(i.ComponentCode, SalaryComponent.OvertimeCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            warnings.Add($"{paid}, and overtime was also entered by hand for this month: the entered amount may pay the same overtime twice. Take it off if it does.");
+        }
+
+        if (structureLines.Any(lines => lines.Any(l => l.Code == SalaryComponent.OvertimeCode && l.Kind == SalaryComponentKind.Earning)))
+        {
+            warnings.Add($"{paid}, and the salary structure also pays overtime as a monthly line: the line may pay the same overtime twice. Revise the structure without it if it does.");
+        }
+
+        return warnings;
+    }
+
+    /// <summary>"Overtime (6.5 h)": the head's name and the hours paid, within a payslip line's length.</summary>
+    private static string OvertimeLineName(string? head, int minutes)
+    {
+        var hours = $" ({OvertimePay.Hours(minutes)} h)";
+        var name = string.IsNullOrWhiteSpace(head) ? "Overtime" : head.Trim();
+        return (name.Length + hours.Length > PayslipLine.MaxNameLength ? name[..(PayslipLine.MaxNameLength - hours.Length)].TrimEnd() : name) + hours;
     }
 
     /// <summary>
@@ -753,9 +1042,11 @@ public sealed class PayrollService(
     /// pays and costs (gross, deductions, TDS, net, the employer's PF and ESI), its loss of pay, how it compares with the minimum
     /// wage (the minimum, the shortfall, whether there is one to compare with), whose hold is decided at approval from these, and
     /// what the TDS of this month and the next ones reads from it: the standard gross, basic and HRA (the month's, or a full
-    /// month's), and whether TDS was worked out without a PAN (s.206AA). "net ₹28,000.00 then, ₹27,250.00 now".
+    /// month's), and whether TDS was worked out without a PAN (s.206AA). "net ₹28,000.00 then, ₹27,250.00 now". Also the overtime
+    /// paid and which requests pay it, which the approval settles from the processed payslip (a request another payroll settled
+    /// since is not paid again), and the pay basis and the hours short it charged.
     /// </summary>
-    private static List<string> Differences(Payslip processed, Payslip now)
+    internal static List<string> Differences(Payslip processed, Payslip now)
     {
         var differences = new List<string>();
         foreach (var (what, then, current) in new[]
@@ -796,10 +1087,10 @@ public sealed class PayrollService(
             differences.Add(WithoutPan(now) ? "TDS without a PAN (s.206AA) now, not then" : "TDS without a PAN (s.206AA) then, not now");
         }
 
-        if (Saved(processed.LopDays) != Saved(now.LopDays))
+        if (SavedDays(processed.LopDays) != SavedDays(now.LopDays))
         {
             differences.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"loss of pay {Saved(processed.LopDays):0.##} day(s) then, {Saved(now.LopDays):0.##} now"));
+                $"loss of pay {SavedDays(processed.LopDays):0.####} day(s) then, {SavedDays(now.LopDays):0.####} now"));
         }
 
         if (Minimum(processed) != Minimum(now))
@@ -807,7 +1098,29 @@ public sealed class PayrollService(
             differences.Add($"minimum wage {Words(processed)} then, {Words(now)} now");
         }
 
+        if (processed.OvertimeMinutes != now.OvertimeMinutes)
+        {
+            differences.Add($"overtime {OvertimePay.Hours(processed.OvertimeMinutes)} h then, {OvertimePay.Hours(now.OvertimeMinutes)} h now");
+        }
+
+        if (!OvertimePaid(processed).SetEquals(OvertimePaid(now)))
+        {
+            differences.Add("overtime requests paid changed");
+        }
+
+        if (processed.PayBasis != now.PayBasis)
+        {
+            differences.Add($"paid {Basis(processed.PayBasis)} then, {Basis(now.PayBasis)} now");
+        }
+
+        if (processed.ShortfallMinutes != now.ShortfallMinutes)
+        {
+            differences.Add($"short hours {OvertimePay.Hours(processed.ShortfallMinutes)} h then, {OvertimePay.Hours(now.ShortfallMinutes)} h now");
+        }
+
         return differences;
+
+        static string Basis(PayBasis basis) => basis == PayBasis.Hourly ? "by the hour" : "by the month";
 
         static (decimal? Wage, bool Unchecked) Minimum(Payslip p) => (Saved(p.MinimumWage), p.MinimumWageUnchecked);
 
@@ -824,9 +1137,10 @@ public sealed class PayrollService(
     /// professional tax. TDS is the year's tax spread over its months (s.192): the months left in the year take up a difference
     /// in this one. Not in March, the year's last month, nor in the month an employee leaves in: no month is left to take it up,
     /// so the payslip is worked out again. Nor when a PAN was added or taken off since: without one, TDS is at least 20 % of the
-    /// income (s.206AA), a rule of its own, not a projection the months left correct.
+    /// income (s.206AA), a rule of its own, not a projection the months left correct. Nor when the overtime paid, the requests that
+    /// pay it, the pay basis or the hours short differ: what the payroll pays and settles is not a matter of TDS.
     /// </summary>
-    private static bool TdsOnly(PayrollRun run, Employee employee, Payslip processed, Payslip now) =>
+    internal static bool TdsOnly(PayrollRun run, Employee employee, Payslip processed, Payslip now) =>
         run.Month != 3
         && !(employee.LeavingDate is { } leaving && leaving.Year == run.Year && leaving.Month == run.Month)
         && WithoutPan(processed) == WithoutPan(now)
@@ -841,10 +1155,18 @@ public sealed class PayrollService(
         && Saved(processed.NetPay + processed.Tds) == Saved(now.NetPay + now.Tds)
         && Saved(processed.EmployerPf) == Saved(now.EmployerPf)
         && Saved(processed.EmployerEsi) == Saved(now.EmployerEsi)
-        && Saved(processed.LopDays) == Saved(now.LopDays)
+        && SavedDays(processed.LopDays) == SavedDays(now.LopDays)
         && Saved(processed.MinimumWageShortfall) == Saved(now.MinimumWageShortfall)
         && Saved(processed.MinimumWage) == Saved(now.MinimumWage)
-        && processed.MinimumWageUnchecked == now.MinimumWageUnchecked;
+        && processed.MinimumWageUnchecked == now.MinimumWageUnchecked
+        && processed.OvertimeMinutes == now.OvertimeMinutes
+        && OvertimePaid(processed).SetEquals(OvertimePaid(now))
+        && processed.PayBasis == now.PayBasis
+        && processed.ShortfallMinutes == now.ShortfallMinutes;
+
+    /// <summary>The overtime requests a payslip pays, with the minutes each: what its payroll's approval settles.</summary>
+    private static HashSet<(Guid RequestId, int PaidMinutes)> OvertimePaid(Payslip payslip) =>
+        [.. payslip.OvertimeItems.Where(i => i.PaidMinutes > 0).Select(i => (i.RequestId, i.PaidMinutes))];
 
     /// <summary>The month's and a full month's amount of the earning <paramref name="code"/> on the payslip, as it keeps them (two decimals).</summary>
     private static (decimal Amount, decimal FullAmount) Earned(Payslip payslip, string code)
@@ -860,18 +1182,30 @@ public sealed class PayrollService(
 
     private static decimal? Saved(decimal? value) => value is { } amount ? Saved(amount) : null;
 
+    /// <summary>Days as a payslip keeps them (<see cref="HourlyLopCalculator.DayDecimals"/> decimals).</summary>
+    private static decimal SavedDays(decimal days) => Math.Round(days, HourlyLopCalculator.DayDecimals, MidpointRounding.AwayFromZero);
+
     /// <summary>
     /// Why <paramref name="userId"/> made the month, or null (maker-checker; review theme T3: the maker is whoever made, changed or
-    /// asked for it, not only who saved it): they processed it, at any time; they entered one of its inputs or took one off, the
-    /// soft-deleted ones included; or they asked for a change to it that was approved: an earning, an override, an import, a
-    /// deduction taken off, a leave encashment. What an approval made is saved by the approver, who checked it; it was made by
-    /// whoever asked for it.
+    /// asked for it, not only who saved it): they processed it, at any time; they asked for overtime it pays; they entered one of
+    /// its inputs or took one off, the soft-deleted ones included; or they asked for a change to it that was approved: an earning,
+    /// an override, an import, a deduction taken off, a leave encashment. What an approval made is saved by the approver, who
+    /// checked it; it was made by whoever asked for it.
     /// </summary>
     private async Task<string?> MakerAsync(PayrollRun run, Guid userId, CancellationToken ct)
     {
         if (run.ProcessedByUserId == userId || run.ProcessedByUserIds.Contains(userId))
         {
             return "You processed this payroll, so someone else approves it.";
+        }
+
+        // Overtime the payroll pays was made by whoever asked for it, the employee or HR on their behalf, as an earning entered was;
+        // the two who approved the request checked it, as the approver of an input did, so they may approve the payroll.
+        var overtime = (await db.Set<Payslip>().AsNoTracking().Where(p => p.PayrollRunId == run.Id).Select(p => p.OvertimeItems).ToListAsync(ct))
+            .SelectMany(items => items).Where(i => i.PaidMinutes > 0).Select(i => i.RequestId).Distinct().ToList();
+        if (overtime.Count > 0 && await db.Set<OvertimeRequest>().AsNoTracking().AnyAsync(r => overtime.Contains(r.Id) && r.RequestedByUserId == userId, ct))
+        {
+            return "You asked for overtime this payroll pays, so someone else approves it.";
         }
 
         var inputs = await db.Set<PayrollInput>().IgnoreQueryFilters().AsNoTracking()

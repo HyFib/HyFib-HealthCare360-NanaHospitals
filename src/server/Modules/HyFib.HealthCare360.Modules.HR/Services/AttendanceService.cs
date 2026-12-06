@@ -190,6 +190,15 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
             .Select(r => (r.EmployeeId, r.WorkDate))
             .ToHashSet();
 
+        // The structures paid by the hour in force during the batch's months: only their payroll pays on a day's hours short
+        // (HourlyLopCalculator), so only there does a change in them change pay. Elsewhere it is a figure on a report.
+        var (monthStart, monthEnd) = (new DateOnly(from.Year, from.Month, 1), new DateOnly(to.Year, to.Month, 1).AddMonths(1).AddDays(-1));
+        var hourly = (await db.Set<EmployeeSalaryStructure>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                .Where(s => ids.Contains(s.EmployeeId) && s.PayBasis == PayBasis.Hourly && s.EffectiveFrom <= monthEnd && (s.EffectiveTo == null || s.EffectiveTo >= monthStart))
+                .Select(s => new { s.EmployeeId, s.EffectiveFrom, s.EffectiveTo })
+                .ToListAsync(ct))
+            .ToLookup(s => s.EmployeeId, s => (s.EffectiveFrom, s.EffectiveTo));
+
         var now = time.GetUtcNow();
         var written = 0;
         var payChanged = new HashSet<(int Year, int Month)>();
@@ -253,11 +262,9 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                 if (day.Apply(outcome, planned.Shift, HrClock.ToUtc, dayPunches.Count, now).IsSuccess)
                 {
                     written++;
-                    // Hours short worked out for the first time on a day computed before they were recorded (null) change no pay:
-                    // a payroll by the hour refuses such a day rather than paying it.
-                    var overtimeChanged = day.OvertimeMinutes != overtimeBefore && overtimeApproved.Contains((employee.Id, date));
-                    var shortfallChanged = shortfallBefore is { } before && day.ShortfallMinutes != before;
-                    if (day.LopDays != lossOfPayBefore || overtimeChanged || shortfallChanged)
+                    if (ChangesPay(
+                            lossOfPayBefore, day.LopDays, overtimeBefore, day.OvertimeMinutes, overtimeApproved.Contains((employee.Id, date)), shortfallBefore,
+                            day.ShortfallMinutes, PaidByTheHourIn(hourly[employee.Id], date)))
                     {
                         payChanged.Add((date.Year, date.Month));
                     }
@@ -265,9 +272,9 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
             }
         }
 
-        // A processed payroll was worked out with the loss of pay, the overtime proved for approved overtime and the hours short as
-        // they were (a correction approved since, leave decided, punches that came late): payroll pays all three, so its month goes
-        // back to draft, to be processed again before it can be approved.
+        // A processed payroll was worked out with the loss of pay, the overtime proved for approved overtime and the hours short of
+        // staff paid by the hour as they were (a correction approved since, leave decided, punches that came late): payroll pays all
+        // three, so its month goes back to draft, to be processed again before it can be approved.
         if (payChanged.Count > 0)
         {
             await PayrollReprocessing.SendBackFacilityMonthsAsync(db, facilityId, payChanged, ct);
@@ -280,6 +287,32 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         }
 
         return written;
+    }
+
+    /// <summary>
+    /// Whether a day worked out again changes what a payroll pays, so that a processed payroll of its month goes back to draft: its
+    /// loss of pay changed; the overtime it proves changed and overtime was approved for it (payroll pays the smaller of the two);
+    /// or its hours short changed and the employee is paid by the hour that month. Hours short worked out for the first time on a
+    /// day computed before they were recorded (none before) change no pay: a payroll by the hour refuses such a day rather than
+    /// paying it.
+    /// </summary>
+    internal static bool ChangesPay(
+        decimal lossOfPayBefore, decimal lossOfPayNow, int overtimeBefore, int overtimeNow, bool overtimeApproved, int? shortfallBefore, int? shortfallNow,
+        bool paidByTheHour) =>
+        lossOfPayNow != lossOfPayBefore
+        || (overtimeApproved && overtimeNow != overtimeBefore)
+        || (paidByTheHour && shortfallBefore is { } before && shortfallNow != before);
+
+    /// <summary>
+    /// Whether a structure paid by the hour is in force at some time in <paramref name="date"/>'s month: the payroll of that month
+    /// then reads the day's hours short, for the month's loss of pay (on the structure in force at its end) or for the part of a
+    /// revised month that structure pays.
+    /// </summary>
+    internal static bool PaidByTheHourIn(IEnumerable<(DateOnly From, DateOnly? To)> hourlyStructures, DateOnly date)
+    {
+        var monthStart = new DateOnly(date.Year, date.Month, 1);
+        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
+        return hourlyStructures.Any(s => s.From <= monthEnd && (s.To is null || s.To >= monthStart));
     }
 
     /// <summary>

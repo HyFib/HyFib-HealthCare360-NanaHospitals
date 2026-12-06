@@ -22055,6 +22055,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("notes");
 
+                    b.Property<string>("PayBasis")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("pay_basis");
+
                     b.Property<bool>("PfApplicable")
                         .HasColumnType("boolean")
                         .HasColumnName("pf_applicable");
@@ -22944,6 +22950,113 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("overtime_requests", "hr");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.OvertimeSettlement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer")
+                        .HasColumnName("month");
+
+                    b.Property<Guid>("OvertimeRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("overtime_request_id");
+
+                    b.Property<int>("PaidMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("paid_minutes");
+
+                    b.Property<Guid>("PayrollRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payroll_run_id");
+
+                    b.Property<Guid>("PayslipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payslip_id");
+
+                    b.Property<DateTimeOffset>("SettledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id")
+                        .HasName("pk_overtime_settlements");
+
+                    b.HasIndex("EmployeeId")
+                        .HasDatabaseName("ix_overtime_settlements_employee_id");
+
+                    b.HasIndex("FacilityId")
+                        .HasDatabaseName("ix_overtime_settlements_facility_id");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_overtime_settlements_is_deleted");
+
+                    b.HasIndex("OvertimeRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_overtime_settlements_request")
+                        .HasFilter("is_deleted = false");
+
+                    b.HasIndex("PayrollRunId")
+                        .HasDatabaseName("ix_overtime_settlements_payroll_run_id");
+
+                    b.HasIndex("PayslipId")
+                        .HasDatabaseName("ix_overtime_settlements_payslip_id");
+
+                    b.ToTable("overtime_settlements", "hr");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.PayrollInput", b =>
                 {
                     b.Property<Guid>("Id")
@@ -23315,8 +23428,8 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnName("is_deleted");
 
                     b.Property<decimal>("LopDays")
-                        .HasPrecision(6, 2)
-                        .HasColumnType("numeric(6,2)")
+                        .HasPrecision(8, 4)
+                        .HasColumnType("numeric(8,4)")
                         .HasColumnName("lop_days");
 
                     b.Property<decimal?>("MinimumWage")
@@ -23350,9 +23463,29 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("net_pay");
 
+                    b.Property<decimal>("OvertimeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("overtime_amount");
+
+                    b.Property<string>("OvertimeItems")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("overtime_items");
+
+                    b.Property<int>("OvertimeMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("overtime_minutes");
+
+                    b.Property<string>("PayBasis")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("pay_basis");
+
                     b.Property<decimal>("PayableDays")
-                        .HasPrecision(6, 2)
-                        .HasColumnType("numeric(6,2)")
+                        .HasPrecision(8, 4)
+                        .HasColumnType("numeric(8,4)")
                         .HasColumnName("payable_days");
 
                     b.Property<string>("PaymentMode")
@@ -23374,6 +23507,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("professional_tax");
+
+                    b.Property<int>("ShortfallMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("shortfall_minutes");
 
                     b.Property<decimal>("StandardGross")
                         .HasPrecision(18, 2)
@@ -57698,6 +57835,37 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_overtime_requests_employees_employee_id");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.OvertimeSettlement", b =>
+                {
+                    b.HasOne("HyFib.HealthCare360.Modules.HR.Domain.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_overtime_settlements_employees_employee_id");
+
+                    b.HasOne("HyFib.HealthCare360.Modules.HR.Domain.OvertimeRequest", null)
+                        .WithMany()
+                        .HasForeignKey("OvertimeRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_overtime_settlements_overtime_requests_overtime_request_id");
+
+                    b.HasOne("HyFib.HealthCare360.Modules.HR.Domain.PayrollRun", null)
+                        .WithMany()
+                        .HasForeignKey("PayrollRunId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_overtime_settlements_payroll_run_payroll_run_id");
+
+                    b.HasOne("HyFib.HealthCare360.Modules.HR.Domain.Payslip", null)
+                        .WithMany()
+                        .HasForeignKey("PayslipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_overtime_settlements_payslip_payslip_id");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.PayrollInput", b =>
