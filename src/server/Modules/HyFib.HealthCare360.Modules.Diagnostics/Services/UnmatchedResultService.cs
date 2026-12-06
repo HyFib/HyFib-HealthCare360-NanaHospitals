@@ -92,6 +92,10 @@ internal sealed class UnmatchedResultService(
         ? InstrumentResultSink.WithoutSamplePatient(unmatched.Detail) ?? WorkListPrivacy.RestrictedText
         : unmatched.Detail;
 
+    /// <summary>The patient of the tube the analyser named, when it named one of the lab's tubes; null otherwise, or when there is no such result.</summary>
+    public Task<Guid?> PatientOfAsync(Guid id, CancellationToken ct) =>
+        db.Set<UnmatchedLabResult>().AsNoTracking().Where(u => u.Id == id).Select(u => u.PatientId).FirstOrDefaultAsync(ct);
+
     /// <summary>
     /// Puts the analyser's result on a test of a sample in the lab, through the result entry path: interpreted against
     /// the patient's interval, delta-checked, with the analyser's unit, flags and status, and left for a person to verify.

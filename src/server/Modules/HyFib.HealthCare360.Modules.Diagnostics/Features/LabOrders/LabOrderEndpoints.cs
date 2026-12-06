@@ -153,11 +153,30 @@ internal static class LabOrderEndpoints
     private static async Task<IResult> Create(CreateLabOrderRequest request, LabOrderService service, CancellationToken ct) =>
         (await service.CreateManualAsync(request, ct)).ToCreated(o => $"/api/v1/lab/orders/{o.Id}");
 
-    private static async Task<IResult> RetryCharges(Guid id, LabOrderService service, CancellationToken ct) =>
-        (await service.RetryChargesAsync(id, ct)).ToOk();
+    // Retrying an order's charges (which answers with the tests still not charged) and cancelling its test work on the
+    // patient's record: a user who may not open the record (restricted) is refused as the order refuses them (EHR-07).
+    private static async Task<IResult> RetryCharges(Guid id, LabOrderService service, PatientAccessGuard guard, CancellationToken ct) =>
+        await RefusedAsync(guard, await service.PatientOfOrderAsync(id, ct), ct) is { } refused
+            ? refused
+            : (await service.RetryChargesAsync(id, ct)).ToOk();
 
-    private static async Task<IResult> CancelItem(Guid itemId, CancelLabItemRequest request, LabOrderService service, CancellationToken ct) =>
-        (await service.CancelItemAsync(itemId, request.Reason, ct)).ToNoContent();
+    private static async Task<IResult> CancelItem(
+        Guid itemId, CancelLabItemRequest request, LabOrderService service, PatientAccessGuard guard, CancellationToken ct) =>
+        await RefusedAsync(guard, await service.PatientOfItemAsync(itemId, ct), ct) is { } refused
+            ? refused
+            : (await service.CancelItemAsync(itemId, request.Reason, ct)).ToNoContent();
+
+    /// <summary>The refusal for a patient whose record the user may not open; null when they may, or when no order names one.</summary>
+    private static async Task<IResult?> RefusedAsync(PatientAccessGuard guard, Guid? patientId, CancellationToken ct)
+    {
+        if (patientId is not { } id)
+        {
+            return null;
+        }
+
+        var access = await guard.EnsureCanOpenAsync(id, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : null;
+    }
 
     /// <summary>
     /// Cumulative (trend) report of released results for a patient, grouped per analyte, with the results kept under the

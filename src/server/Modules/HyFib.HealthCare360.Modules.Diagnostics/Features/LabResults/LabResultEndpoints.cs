@@ -171,7 +171,7 @@ internal static class LabResultEndpoints
             : (await results.RecordCriticalCallAsync(id, request, ct)).ToCreated(callId => $"/api/v1/lab/critical-calls/{callId}");
 
     /// <summary>The refusal for results of a patient whose record the user may not open; null when they may open every one.</summary>
-    private static async Task<IResult?> RefusedAsync(LabResultService results, PatientAccessGuard guard, IEnumerable<Guid> resultIds, CancellationToken ct)
+    internal static async Task<IResult?> RefusedAsync(LabResultService results, PatientAccessGuard guard, IEnumerable<Guid> resultIds, CancellationToken ct)
     {
         foreach (var patientId in await results.PatientsOfAsync(resultIds, ct))
         {

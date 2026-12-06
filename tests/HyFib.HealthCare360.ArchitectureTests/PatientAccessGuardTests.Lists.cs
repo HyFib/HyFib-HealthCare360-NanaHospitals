@@ -79,6 +79,20 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/idsp/cases/{id:guid}/nikshay"] =
             "Records the Ni-kshay ID a tuberculosis case was notified under (IdspService.RecordNikshayAsync): notifying tuberculosis is the law for every patient. The answer withholds a restricted patient's name, UHID, contact details and test result (IdspService.RowsAsync, OpenableAsync).",
 
+        // Lab
+        ["POST /api/v1/lab/orders/"] =
+            "Registers a walk-in or outside-referral order at the lab counter, for a patient found by the patient search, which shows a restricted patient by initials and UHID (PatientEndpoints.Search), and answers with the order's ids, tube barcodes and tests only (LabOrderService.CreateManualAsync). Front office and the lab technician, who register every walk-in, cannot break the glass; the tubes are then drawn and received from masked lists (SampleEndpoints.PendingCollection)." + Undecided,
+        ["POST /api/v1/lab/orders/{id:guid}/collect"] =
+            "Records the draw of a patient's tubes, and an HIV test's consent, and answers with their labels: full name, UHID, age and sex, and tests, a restricted patient's too (SampleService.CollectAsync). The phlebotomist (lab technician), who finds a restricted patient on the masked collection list to draw their tubes (SampleEndpoints.PendingCollection), cannot break the glass." + Undecided,
+        ["GET /api/v1/lab/orders/{id:guid}/labels"] =
+            "Reprints a patient's tube labels as first printed: full name, UHID, age and sex, and tests, a restricted patient's too (SampleService.LabelsAsync), as collecting answers with them. The lab technician who replaces a torn or smudged label cannot break the glass." + Undecided,
+        ["POST /api/v1/lab/samples/{id:guid}/reject"] =
+            "Rejects a tube on receipt, discarding its values not yet verified and optionally ordering a new tube, and answers with ids and the new barcode only (SampleService.RejectAsync). The receiving desk (lab technician, pathologist) handles every patient's tubes and cannot break the glass; receiving a tube (SampleService.ReceiveAsync) does not check either." + Undecided,
+        ["POST /api/v1/lab/samples/{id:guid}/recollect"] =
+            "Orders a new tube for a rejected one and answers with ids and the new barcode only (SampleService.RecollectAsync). The receiving desk (lab technician, pathologist) handles every patient's tubes and cannot break the glass; receiving a tube (SampleService.ReceiveAsync) does not check either." + Undecided,
+        ["POST /api/v1/lab/unmatched-results/{id:guid}/discard"] =
+            "Sets aside an analyser result that went on no test, with a reason (UnmatchedResultService.DiscardAsync). It changes only the lab's unmatched-result entry, never the patient's tube, results or report, and answers with no content.",
+
         // Mortuary
         ["PUT /api/v1/mortuary/slots"] =
             "Saves the cold-storage slots and answers with each slot and the body in it, by number and the deceased's name, a restricted patient's too (MortuaryService.SaveSlotsAsync, SlotsAsync), as the slot board shows the mortuary; opening, receiving or releasing the body checks (MortuaryEndpoints.OpenAsync). Only the hospital administrator, who may open restricted records, holds mortuary.configure by default." + Undecided,
@@ -305,19 +319,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/insurance/policies/",
         "POST /api/v1/insurance/policies/{id:guid}/verify",
         "PUT /api/v1/insurance/policies/{id:guid}",
-
-        "GET /api/v1/lab/orders/{id:guid}/labels",
-        "POST /api/v1/lab/orders/",
-        "POST /api/v1/lab/orders/items/{itemId:guid}/cancel",
-        "POST /api/v1/lab/orders/{id:guid}/charges/retry",
-        "POST /api/v1/lab/orders/{id:guid}/collect",
-        "POST /api/v1/lab/outsourcing/items/{itemId:guid}/receive",
-        "POST /api/v1/lab/reports/{id:guid}/amend",
-        "POST /api/v1/lab/reports/{id:guid}/release",
-        "POST /api/v1/lab/samples/{id:guid}/recollect",
-        "POST /api/v1/lab/samples/{id:guid}/reject",
-        "POST /api/v1/lab/unmatched-results/{id:guid}/assign",
-        "POST /api/v1/lab/unmatched-results/{id:guid}/discard",
 
         "POST /api/v1/mrd/births/{id:guid}/report",
         "POST /api/v1/mrd/deaths/{id:guid}/report",

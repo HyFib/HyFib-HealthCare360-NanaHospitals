@@ -1,5 +1,7 @@
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
+using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
 using HyFib.HealthCare360.Modules.Diagnostics.Services;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Diagnostics.Features.UnmatchedResults;
 
@@ -27,8 +29,21 @@ internal static class UnmatchedResultEndpoints
         [AsParameters] PageQuery query, UnmatchedResultStatus? status, UnmatchedResultService service, CancellationToken ct) =>
         TypedResults.Ok(await service.ListAsync(query.ToRequest(), status ?? UnmatchedResultStatus.Open, ct));
 
-    private static async Task<IResult> Assign(Guid id, AssignUnmatchedResultRequest request, UnmatchedResultService service, CancellationToken ct) =>
-        (await service.AssignAsync(id, request, ct)).ToNoContent();
+    // Putting the analyser's value on a test enters a result in the patient's record, and the value was read from the tube
+    // of the patient the analyser named, which the list withholds from a user who may not open that record: a user who may
+    // not open either record (restricted) is refused, as entering a result by hand is (EHR-07).
+    private static async Task<IResult> Assign(
+        Guid id, AssignUnmatchedResultRequest request, UnmatchedResultService service, LabResultService results, PatientAccessGuard guard, CancellationToken ct)
+    {
+        if (await service.PatientOfAsync(id, ct) is { } tubePatient && await guard.EnsureCanOpenAsync(tubePatient, ct) is { IsFailure: true } denied)
+        {
+            return denied.Error!.ToProblem();
+        }
+
+        return await LabResultEndpoints.RefusedAsync(results, guard, [request.ResultId], ct) is { } refused
+            ? refused
+            : (await service.AssignAsync(id, request, ct)).ToNoContent();
+    }
 
     private static async Task<IResult> Discard(Guid id, DiscardUnmatchedResultRequest request, UnmatchedResultService service, CancellationToken ct) =>
         (await service.DiscardAsync(id, request.Reason, ct)).ToNoContent();
