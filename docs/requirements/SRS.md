@@ -4,11 +4,26 @@
 |---|---|
 | Product | HyFib HealthCare360 (HC360) — Hospital Information & Management System |
 | Customer | Nana Hospitals |
-| Document revision | **2.5 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
+| Document revision | **2.6 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
 | Status | Baseline for implementation |
 | Owner | HyFib Product Engineering |
 
 ---
+
+## Revision 2.6 (6 December 2026) — overtime marked on the reader and approved twice
+
+Nana Hospitals pays its staff on the hours they work and the overtime they do. On 6 December 2026 it asked HyFib to
+build overtime around the attendance reader. Staff mark the reader when they go out of the hospital for any overtime
+activity, and when they stay on. Overtime is applied for in HC360 and approved maker-checker style by the HR department
+and the Operations department managers, both approvals mandatory. Until then overtime was kept by hand, on sheets beside
+the punches, and some of it was worked away from the hospital, where no punch showed it. The requirements below have IDs
+of their own, traced in TRACEABILITY.md under *Revision 2.6*.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| HR-09 | Overtime is marked on the attendance reader: staff press OT-In when overtime begins, also when they leave the hospital for an overtime job (a camp, a patient transfer), and OT-Out when it ends or they are back. Worked time is the union of the regular duty and the marked overtime, so no minute counts twice and the time at home between a duty and a call-in does not count. Overtime on a holiday or week off counts from 30 minutes, however short, and a short call-in leaves the day a day off. An OT-In with no OT-Out counts nothing until its return time is corrected, and an OT-Out with no OT-In is flagged for the approvers. The live attendance board reads the overtime keys as attendance does. | Must |
+| HR-10 | Overtime is applied for in HC360, by the employee or by HR on the employee's behalf: the day, the times, what it was for, on the premises or away (and where), and why. It is applied for within a set number of days of the day worked (7 by default), never overlapping another request of the employee, and never for staff exempt from attendance, whose overtime no reader proves. It is approved first by an Operations department manager and then by HR. Both approvals are needed, from two different people, neither the one who asked nor the employee. A rejection gives its reason, the people concerned are told at each step, and a request is withdrawn only while it waits. | Must |
+| HR-11 | Before payroll, HR reconciles each month's overtime employee-day by employee-day: what the reader proves against what was approved and what still waits, with the days that need a look (overtime proved but not applied for, approved but not proved, approved beyond the proof, still waiting, an OT-In never closed). The terms overtime is worked out on (the hours in a month, the multiple of the hourly wage, the block it counts in, the days to apply within) are kept as versions from the first of a month, added by those who approve payroll and never for a month already paid. | Must |
 
 ## Revision 2.5 (5 December 2026) — a medicine is checked on every path to the patient
 

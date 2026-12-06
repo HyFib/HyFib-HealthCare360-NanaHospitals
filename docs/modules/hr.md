@@ -2,8 +2,10 @@
 
 Project: `src/server/Modules/HyFib.HealthCare360.Modules.HR` · schema `hr` · depends on Platform only (layer 2).
 Covers SRS **HR-01..08** (employee master, designations, shift rostering, biometric attendance, leave, payroll with
-PF/ESI/PT/TDS, payslips, credential expiry), **INT-BIO** (ZKTeco-style attendance terminals) and **ROS-01..09** (roster
-periods, rules, coverage, rotations, swaps, and doctors' OPD slots following the roster).
+PF/ESI/PT/TDS, payslips, credential expiry), **HR-09..11** (overtime marked on the attendance reader, applied for in HC360
+and approved by Operations then HR, reconciled against the reader month by month), **INT-BIO** (ZKTeco-style attendance
+terminals) and **ROS-01..09** (roster periods, rules, coverage, rotations, swaps, and doctors' OPD slots following the
+roster).
 
 ## Permissions
 
@@ -17,6 +19,8 @@ periods, rules, coverage, rotations, swaps, and doctors' OPD slots following the
 | `hr.payroll.process` | HrManager, HospitalAdmin | Salary structures, inputs, processing |
 | `hr.payroll.approve` | HrManager, HospitalAdmin | Approve/reopen/pay/lock payroll, bank file, PT slabs |
 | `hr.credentials.manage` | HrManager, HospitalAdmin | Licences/certifications; receives expiry alerts |
+| `hr.overtime.operations` | HospitalAdmin | The first of overtime's two approvals, an Operations Department manager's: grant it to the role the Operations managers have |
+| `hr.overtime.approve` | HrManager, HospitalAdmin | The second and final approval of overtime, HR's |
 | `hr.self` | all staff roles | Self-service (own published roster, swap and change requests) and reporting-manager approvals |
 
 Reporting managers approve their direct reportees' leave and regularisations through `/me/team/...` with `hr.self`.
@@ -53,6 +57,14 @@ settlement is still kept from its employee, and a rejoiner's new record takes th
 records not separated). `GET /api/v1/hr/payroll/pending-changes?runId&employeeId`
 and `GET /api/v1/hr/leave/balances/pending?employeeId` list what waits; `EmployeeDetail.pendingPaymentDetails` the
 payment details asked for.
+
+**Overtime is approved twice (maker-checker slice 17, MAKER-CHECKER.md).** An overtime request is approved first by an
+Operations Department manager (`hr.overtime.operations`) and then by HR (`hr.overtime.approve`). The two approvers are two
+different people, and neither is the one who asked for the overtime nor the employee whose overtime it is. These rules
+are checked on the request itself, by user id, so a hospital administrator who holds both permissions still needs a
+second person: 403 `overtime.self`, `overtime.own` and `overtime.same_approver`. The decisions are kept on the request,
+as a leave request's are, not in the approvals inbox: both approvers' names, times and notes, data-audited. A request
+says the overtime may be paid; it does not prove the work. The attendance reader does (*Overtime*, below).
 
 ## Endpoints
 
@@ -321,13 +333,59 @@ night shift's out-punch), as they arrive; the punches are acknowledged whatever 
 whose punches are saved in the read's transaction, the recompute runs in a savepoint, so its failure is rolled back alone and
 the punches stay.
 
-Daily rules (`AttendanceCalculator`, unit-tested): first punch is in and last punch is out. Worked time is the span
-minus the shift break. A single punch is a missed punch (absent until regularised). Worked time ≥ full-day minutes
-is Present, ≥ half-day minutes is HalfDay, otherwise Absent. Late is counted from shift start once the grace period
-is exceeded, and early exit likewise. Overtime is worked time beyond the net shift once it passes the threshold. All
-work on a holiday or week off is overtime. Approved leave, including half days, and on-duty override punches. The
-fractions `presentDays + paidLeaveDays + unpaidLeaveDays + absentDays + offDays` always add up to 1 and drive
-loss-of-pay. Night shifts are handled by `PunchAllocator` (each day owns a punch window around its shift).
+Daily rules (`AttendanceCalculator`, unit-tested):
+- The first punch is in and the last punch is out. Worked time is the span minus the shift break.
+- A single punch is a missed punch, absent until regularised.
+- Worked time ≥ full-day minutes is Present, ≥ half-day minutes is HalfDay, otherwise Absent (without a shift, 7 and 4
+  hours).
+- Late is counted from shift start once the grace period is exceeded, and early exit likewise.
+- Overtime is worked time beyond the day's schedule once it passes the threshold (30 minutes without a shift). The
+  schedule is the shift's net minutes, or the full day (7 hours) with no shift.
+- On a holiday or week off, every minute worked is overtime once it reaches the threshold, however short. A one-hour
+  call-in counts its hour, and the day stays a day off when it is less than a half day: it is flagged `Overtime`, not
+  `WorkedOnOffDay`, so the month's shift tally does not count it as a duty (or a night duty).
+- Approved leave, including half days, and on-duty override punches.
+
+The fractions `presentDays + paidLeaveDays + unpaidLeaveDays + absentDays + offDays` always add up to 1 and drive
+loss-of-pay. `shortfallMinutes` is how far a working day falls short of its schedule, recorded for staff paid by the
+hour:
+- the minutes expected after leave that were not worked, once they are more than the shift's grace period, plus the
+  unpaid part of the leave. The schedule is the one overtime is counted beyond, so no day is both short and in overtime;
+- a full day's unpaid leave, or an absent day, is short by the whole schedule;
+- a day off, a full day's paid leave, or a day on duty is 0;
+- a day worked out before 6 December 2026 has none recorded: null, not known, rather than 0.
+
+Night shifts are handled by `PunchAllocator` (each day owns a punch window around its shift).
+
+**Overtime on the reader** (`OvertimeWindows`, unit-tested). Staff press **OT-In** on the attendance terminal when
+overtime begins, also when they leave the hospital for an overtime job (a camp, a patient transfer), and **OT-Out** when
+it ends or they are back. Only these two keys carry a meaning: OT-In is punch state 4 and OT-Out state 5. The in/out
+states of the other keys cannot be relied on (staff press whichever is nearest, ADMS reads a missing state as 0, the
+training simulator sends 255), so every other punch is read as before. A day's punches become regular punches and
+overtime windows:
+- an OT-In opens a window;
+- an OT-Out, or the next regular punch, closes it;
+- an OT-Out with no window open closes one begun at the punch before it (the employee stayed on after the out-punch);
+- the same overtime key pressed again within 10 minutes is ignored.
+
+Worked time is the union of the regular span and the closed windows, so a minute is never counted twice and the evening
+at home is never counted:
+- "In 07:55, OT-In 16:02, OT-Out 20:10" is 07:55–20:10;
+- "In 08:00, out 16:00, OT-In 21:00, OT-Out 01:00" is 08:00–16:00 plus 21:00–01:00.
+
+Whether the employee was in when a window began is read from the parity of the regular punches before it. The break is
+taken off only when there was regular duty. An overtime job past midnight, or past the day's punch window, keeps the
+OT-Out that ends it, up to 16 hours after the OT-In; the next morning's in-punch is never taken. Shifts are read from
+the regular punches only, so a night call-in does not make a day look like a night shift. The flags:
+- `OvertimeWindow` (256): an overtime window was closed. `overtimeWindowMinutes` is the time inside closed windows,
+  for reports;
+- `OvertimeUnclosed` (512): an OT-In with no OT-Out. Its minutes are not counted until the return time is corrected (a
+  missed-punch correction adds the time, which closes the window);
+- `OvertimeStartInferred` (1024): an OT-Out with no OT-In before it, the overtime taken to begin at the punch before
+  it. The approvers see the flag beside the request and check the start against what was asked.
+
+A processed payroll goes back to draft when a day's loss of pay changes (as before), when a day's known short hours
+change, or when the overtime a day proves changes on a day with approved overtime.
 Day planning order: rostered shift (wins even on holidays), rostered week off, holiday, fixed weekly off, then the shift
 read from the punches for an employee with other shifts (auto shift, below), or else the default shift.
 
@@ -363,8 +421,13 @@ computed only once it is over, so the board reads the punches as they come in, f
 the rolls today, not exempt), optionally of one department. Days are planned as the computation plans them (roster,
 weekly off, holidays, the shift read from the punches, approved corrections), so the board and the next morning's sheet
 agree. The day shown is the one whose punch window holds the moment: a night nurse still on duty at 03:00 is shown on
-last night's shift. With punches (one pressed twice within 10 minutes counted once), an odd number is **In** and an even
-number **Left**, with the arrival's lateness and an early exit past the grace period. With none: **On duty outside**
+last night's shift. With punches (one pressed twice within 10 minutes counted once), the overtime keys are read as the
+computation reads them: an OT-In nothing has closed yet is **In** (on overtime, on the premises or away on an overtime
+job) and keeps the day it began on, so a call-in past midnight stays on its day until a later day's punch shows its
+OT-Out was forgotten; an overtime closed after the day's last duty punch has **Left**. Otherwise an odd number of duty
+punches (the regular punches that closed no overtime) is **In** and an even number **Left**, with the arrival's lateness
+and an early exit past the grace period. The board does not tell overtime on the premises from an overtime job away:
+both are In. With none: **On duty outside**
 (approved on-duty), **Off** (a holiday or week off with no shift), **On leave**, **No shift** (a working day with nothing
 planned), and then the shift's times decide: **Expected** until its grace period is over, **Late, not in** until it ends,
 and **Absent**. `terminals` lists the facility's active terminals and whether each is heard from, since punches made on
@@ -384,6 +447,85 @@ screen shows *Night duties* and *Shifts worked*, and its CSV has a *Night duties
 for each shift worked that month. The allowance itself is paid as before, through the `NIGHT` pay head (a fixed amount
 in the salary structure, or an additional earning entered for the month): payroll does not work it out from these
 counts.
+
+### Overtime (HR-09..11)
+| Method | Path | Permission | Body → Response |
+|---|---|---|---|
+| GET | `/api/v1/hr/me/overtime` | hr.self | → `PagedResult<OvertimeRequestDto>`: one's own requests, from every facility, waiting ones first |
+| POST | `/api/v1/hr/me/overtime` | hr.self | `RaiseOvertimeRequest {workDate, startTime, endTime, category, location, place?, reason}` → 201 id |
+| POST | `/api/v1/hr/me/overtime/{id}/cancel` | hr.self | withdraws a waiting request (whoever asked for it, or the employee) → 204 |
+| GET | `/api/v1/hr/overtime?status&from&to&employeeId&departmentId` | attendance.manage | → `PagedResult<OvertimeRequestDto>` of the signed-in facility |
+| POST | `/api/v1/hr/overtime` | attendance.manage | `RaiseOvertimeOnBehalfRequest {employeeId, …}`: HR applies for an employee of its facility → 201 id |
+| GET | `/api/v1/hr/overtime/operations` | overtime.operations | the first queue: requests waiting for Operations, oldest day first |
+| POST | `/api/v1/hr/overtime/{id}/operations/approve` · `/reject` | overtime.operations | `{note?}` · `{reason}` (≥ 10 characters) → 204 |
+| GET | `/api/v1/hr/overtime/hr` | overtime.approve | the second queue: requests Operations approved, waiting for HR, oldest day first |
+| POST | `/api/v1/hr/overtime/{id}/hr/approve` · `/reject` | overtime.approve | `{note?}` · `{reason}` (≥ 10 characters) → 204 |
+| GET | `/api/v1/hr/overtime/reconciliation?year&month` | attendance.manage | → `OvertimeReconciliationDto`: per employee-day, the reader's evidence against the approvals, with exceptions and totals |
+| GET | `/api/v1/hr/payroll/overtime-policies` | payroll.process | → `{default, inForce, today, versions}` |
+| POST | `/api/v1/hr/payroll/overtime-policies` | payroll.approve | `AddOvertimePolicyRequest {effectiveFrom (1st of a month), standardMonthlyHours 100–300, rateMultiplier 1–4, blockMinutes 1/5/10/15/30/60, applyWithinDays 0–31, notes?}` → 201 |
+
+`OvertimeRequestDto` carries the request, who decided each stage (name, time, note), the rejection's stage and reason,
+and the reader's evidence for its day: `evidence: {computed, workedMinutes, overtimeMinutes, flags,
+overtimeWindowMinutes}`, the worked time, the overtime beyond the schedule, and the minutes marked inside OT-In/OT-Out
+windows (*Overtime on the reader*, above).
+
+**Applying.** Staff mark overtime on the reader and also apply for it, under My HR → Overtime:
+- the day: the attendance day the overtime began on (an end earlier than the start is the next morning's), and the times;
+- what it was for: `Procedure`, `Emergency`, `Camp`, `PatientTransfer`, `StaffCover`, `ShiftHandover`, `FestivalDuty` or
+  `Other`;
+- whether it was on the premises or away (`OnPremises`, `OffPremises`; the place, up to 200 characters, is required
+  away);
+- the reason, 10–500 characters.
+
+The request is refused in these cases:
+- 422 `overtime.too_short`: shorter than 30 minutes, or than the payment block if that is longer;
+- 422 `overtime.too_long`: longer than 16 hours (another request covers the rest);
+- 422 `overtime.too_late`: more than the terms' days after the day worked (7 by default);
+- 422 `overtime.too_early`: more than 31 days ahead;
+- 422 `overtime.place_required`: away from the hospital without saying where;
+- 422 `overtime.not_employed`: for a day the employee was not on the rolls;
+- 422 `overtime.attendance_exempt`: for an employee exempt from attendance, whose overtime no reader can prove;
+- 409 `overtime.overlap`: overlapping another waiting or approved request of the employee, compared as actual times
+  across midnight.
+
+HR applies on an employee's behalf only for an employee of the facility it is working in (403 `hr.not_approver`). The
+request still needs both approvals, and HR, having asked, approves neither. The employee's Operations approvers
+(`hr.overtime.operations` holders of the facility) are told of each request.
+
+**Deciding.** Operations decides first, HR second:
+- a rejection needs a reason, which the employee is told;
+- a request is decided once at each stage (422 `overtime.not_pending`);
+- approvers see and decide the requests of the facility they are signed in at;
+- a waiting request is withdrawn only by whoever asked for it or by the employee (403 `overtime.cancel_forbidden`). A
+  manager who finds it wrong rejects it, so the refusal is on the record.
+
+Operations' approval is told to HR's approvers (`hr.overtime.approve` holders) and to the employee; HR's decision, or a
+rejection at either stage, to the employee, and to whoever applied on the employee's behalf. HR's approval takes the
+month's payroll lock first and, in the same transaction, sends the processed payrolls from the work date's month back to
+draft (`PayrollReprocessing`), so they are processed again with the overtime approved.
+
+**Reconciliation** (HR → Overtime → Reconciliation) works through a month employee-day by employee-day. It shows what the
+reader proves, what was approved, what is still waiting, and what is payable: the smaller of the first two, in whole
+blocks of the terms in force on the day. It flags each day that needs a look:
+- `Unapproved`: the reader proves at least one block, and nobody applied for it;
+- `NoEvidence`: overtime is approved for a computed day that shows none;
+- `ShortOfApproved`: more was approved than the reader proves;
+- `Pending`: a request for the day is still waiting;
+- `Unclosed`: an OT-In nothing closed, listed even when nobody applied, so its return time is corrected first.
+
+Each row carries the day's attendance flags (an unclosed OT-In, an inferred start).
+
+**Terms** (HR → Payroll → Overtime terms) are kept as versions, each from the first of a month. A version is added and
+never edited, so what a month was worked out on stays explainable. Without a version, the defaults apply:
+- 208 hours make a month: 26 days of 8 hours, the divisor of the hourly wage;
+- overtime is worth **2×** the hourly wage, the Code on Wages 2019 s.14 minimum for an employee it covers. The terms
+  accept 1–4×; a multiple below 2× is lawful only for staff the Code does not cover, which HC360 does not check;
+- overtime counts in blocks of 30 minutes; a part block does not count;
+- it can be applied for up to 7 days after the day worked.
+
+A version for a month whose payroll, or a later month's, is approved, paid or locked is refused (422
+`overtime.policy_closed_month`), and so are two versions from one date (409 `overtime.policy_exists`). Adding a version
+sends the processed payrolls from its month back to draft, and is audited as `payroll.overtime_policy_added`.
 
 ### Leave and holidays
 | Method | Path | Permission | Body → Response |
@@ -598,7 +740,8 @@ is kept with their record's facility.
 `GET profile` · `GET roster?from&to` (published and locked periods only) · `GET roster/colleagues?from&to` ·
 `GET/POST roster/swaps` · `POST roster/swaps/{id}/accept`, `decline` or `cancel` · `GET attendance?from&to` · `GET credentials` · `GET leave/balances?year` ·
 `GET/POST leave/requests` · `POST leave/requests/{id}/cancel` · `GET/POST attendance/regularisations` ·
-`POST attendance/regularisations/{id}/cancel` · `GET payslips` (approved months only) · `GET payslips/{id}` ·
+`POST attendance/regularisations/{id}/cancel` · `GET/POST overtime` · `POST overtime/{id}/cancel` ·
+`GET payslips` (approved months only) · `GET payslips/{id}` ·
 `GET team/leave-requests?status` · `POST team/leave-requests/{id}/approve|reject` · `GET team/regularisations?status` ·
 `POST team/regularisations/{id}/approve|reject`. The employee is always resolved from the signed-in user (403
 `hr.self.not_linked` when the user has no employee record).
@@ -692,7 +835,9 @@ so finds none lapsed while HR is not loaded).
 
 ## Notifications
 In-app only (`NotifyUsersAsync` / `NotifyPermissionHoldersAsync`): leave and regularisation requests (to the manager,
-or HR when there is no manager), decisions (to the employee), a roster published (to its staff), a published roster
+or HR when there is no manager), decisions (to the employee), overtime applied for (to the facility's
+`hr.overtime.operations` holders), approved by Operations (to its `hr.overtime.approve` holders and the employee),
+approved by HR or rejected (to the employee, and to whoever applied on the employee's behalf), a roster published (to its staff), a published roster
 changed (to each staff member whose duties change, with the reason), a swap asked for, agreed, declined, approved or
 rejected (to the two people), salary bank account changed (to the employee, as a
 fraud alert), salary credited, credential expiry, separated employee (to `admin.users.manage` holders), an attendance

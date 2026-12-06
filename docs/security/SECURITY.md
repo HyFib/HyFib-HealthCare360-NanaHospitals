@@ -1011,6 +1011,15 @@ and grants nothing.
       posted to the month's payroll inputs, audited `leave.encashed` with both names. Settling a full and final statement
       (`…/full-and-final/settle`, `hr.payroll.approve`, never one's own) debits the leave it pays out, once
       (`settlement.already_settled`);
+  - overtime (MAKER-CHECKER.md, slice 17). A request (`POST /api/v1/hr/me/overtime`, or HR's on an employee's behalf)
+    is approved twice, on the request itself rather than in the approvals inbox: first by an Operations Department
+    manager (`hr.overtime.operations`), then by HR (`hr.overtime.approve`). The two approvers are two different people
+    (`overtime.same_approver`), neither the one who asked (`overtime.self`) nor the employee whose overtime it is
+    (`overtime.own`), checked by user id, so a hospital administrator who holds both permissions still needs a second
+    person. A rejection at either stage needs a reason, told to the employee; both decisions are on the request with
+    their names, times and notes, data-audited. HR's approval takes the month's payroll lock and sends the month's
+    processed payrolls back to draft in the same transaction. The reader's OT-In and OT-Out are the evidence the
+    approvers see beside the request, with a start the reader did not mark flagged (`OvertimeStartInferred`);
   - the PCPNDT Form F, the MTP second opinion and the mortuary (MAKER-CHECKER.md, slice 9):
     - an **ultrasound in pregnancy** (a study whose procedure requires a Form F) is cancelled only before its scan begins.
       Once started on the machine, acquired, or found in PACS, `POST /api/v1/radiology/studies/{id}/cancel` is refused
