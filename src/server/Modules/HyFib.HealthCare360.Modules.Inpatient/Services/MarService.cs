@@ -588,6 +588,7 @@ public sealed class MarService(
         }
 
         var now = time.GetUtcNow();
+        var grace = await GraceAsync(entry.FacilityId, ct);
 
         // A dose charted as given is checked and saved in one transaction, the stewardship requests it relies on read FOR SHARE,
         // so a rejection, a stop or a withdrawal recorded at that moment is read by the check or recorded after the dose.
@@ -597,8 +598,7 @@ public sealed class MarService(
             // A restricted antibiotic past its first 24 hours, rejected, or no longer approved, is not charted as given, at a time
             // the server bounds: a slot's own time less the grace, or now for an extra dose put on the chart for later. Other
             // medicines are not checked.
-            var stewardshipCheck = await WardStewardshipGate.CheckRecordAsync(
-                stewardship, entry, order, request.AdministeredAt, await GraceAsync(entry.FacilityId, ct), now, ct);
+            var stewardshipCheck = await WardStewardshipGate.CheckRecordAsync(stewardship, entry, order, request.AdministeredAt, grace, now, ct);
             if (stewardshipCheck.IsFailure)
             {
                 return stewardshipCheck.Error!;
@@ -624,9 +624,11 @@ public sealed class MarService(
             return witness.Error!;
         }
 
+        // A dose on the round is not charted as given before its order was written, nor more than the ward's grace period before
+        // it is due, whatever the medicine (medication-safety-6).
         var recorded = entry.Record(
             new MarOutcome(request.Outcome, request.AdministeredAt, request.Reason, request.BatchNumber, witness.Value, request.Notes),
-            currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now);
+            currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now, grace, order?.CreatedAt);
         if (recorded.IsFailure)
         {
             return recorded.Error!;
@@ -640,7 +642,7 @@ public sealed class MarService(
                 await given.CommitAsync(ct);
             }
 
-            return ToDto(entry, now, await GraceAsync(entry.FacilityId, ct), order);
+            return ToDto(entry, now, grace, order);
         }
 
         // A dose recorded as missed is an error of omission (NCC MERP): it goes to the incident register in the same save.
@@ -658,7 +660,7 @@ public sealed class MarService(
         }
 
         await transaction.CommitAsync(ct);
-        return ToDto(entry, now, await GraceAsync(entry.FacilityId, ct), order);
+        return ToDto(entry, now, grace, order);
     }
 
     /// <summary>
@@ -803,29 +805,18 @@ public sealed class MarService(
         }
 
         // A medicine typed in with no order behind it has had no prescribing safety check: it gets the one a ward order gets
-        // (the patient's allergies, interactions and duplicates with their current medicines, the maximum dose), and a
-        // blocking alert stops it unless a clinical reason is given, audited at Critical. An extra dose of an order was checked
-        // when the order was written.
+        // (the patient's allergies, interactions and duplicates with their current medicines, the maximum dose). A blocking
+        // alert refuses it, and no reason lets the ward go over it: nobody ordered it. The doctor writes the order over the
+        // alert, where the reason is asked for and audited, and the dose is given against that order (SRS revision 2.5). An
+        // extra dose of an order was checked when the order was written.
         var entryId = Guid.CreateVersion7();
-        MedicationSafetyResult? overridden = null;
         if (order is null)
         {
             var safety = AdHocSafety(await safetyCheck.CheckAsync(admission.PatientId, new WardMedicine(entryId, null, request.DrugName!.Trim(), null, null,
                 Clean(request.Route), request.Dose.Trim(), "STAT"), null, ct));
-            var overrideReason = Clean(request.OverrideReason);
             if (safety.IsBlocked)
             {
-                if (overrideReason is null)
-                {
-                    return SafetyBlock(safety);
-                }
-
-                if (overrideReason.Length < 10)
-                {
-                    return Error.Field("overrideReason", "Give the clinical reason for giving it anyway (at least 10 characters).");
-                }
-
-                overridden = safety;
+                return UnorderedMedicine.Refusal(safety);
             }
         }
 
@@ -864,16 +855,11 @@ public sealed class MarService(
             // A dose with no order behind it is always witnessed: nobody prescribed it, so the second nurse is the only check.
             var recorded = entry.Record(
                 new MarOutcome(MarStatus.Given, entry.ScheduledAt, request.Reason, request.BatchNumber, witness.Value, request.Notes),
-                currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now);
+                currentUser.UserId, currentUser.DisplayName, MarRules.RequiresWitness(order), now, await GraceAsync(admission.FacilityId, ct), order?.CreatedAt);
             if (recorded.IsFailure)
             {
                 return recorded.Error!;
             }
-        }
-
-        if (overridden is not null)
-        {
-            audit.Add(AdHocOverrideAudit(entry, overridden, Clean(request.OverrideReason)!));
         }
 
         await db.SaveChangesAsync(ct);
@@ -891,26 +877,6 @@ public sealed class MarService(
     /// </summary>
     private static MedicationSafetyResult AdHocSafety(MedicationSafetyResult safety) =>
         new([.. safety.Alerts.Where(a => a.Kind != "Route")]);
-
-    /// <summary>A medicine typed in on the MAR over a blocking safety alert, audited at Critical as a ward order's override is.</summary>
-    private static AuditEntry AdHocOverrideAudit(MedicationAdministration entry, MedicationSafetyResult safety, string reason)
-    {
-        var summary = $"Extra dose of {entry.DrugName} {entry.Dose} with no order: {reason}";
-        return new(AuditCategories.Clinical, "medication.safety_override", summary.Length <= 1000 ? summary : summary[..999] + "…")
-        {
-            PatientId = entry.PatientId,
-            EntityType = nameof(MedicationAdministration),
-            EntityId = entry.Id.ToString(),
-            Severity = AuditSeverity.Critical,
-            Details = new
-            {
-                entry.AdmissionId,
-                OverrideReason = reason,
-                Overridden = safety.Alerts.Where(a => a.IsBlocking).ToList(),
-                Alerts = safety.Alerts,
-            },
-        };
-    }
 
     /// <summary>
     /// The second nurse who witnessed the dose, from their confirmation at this screen; none when none was sent. The

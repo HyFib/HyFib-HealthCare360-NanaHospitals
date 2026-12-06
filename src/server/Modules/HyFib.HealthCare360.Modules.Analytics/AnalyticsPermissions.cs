@@ -10,18 +10,34 @@ public static class AnalyticsPermissions
     public const string MisRead = "analytics.mis.read";
     public const string FinanceRead = "analytics.finance.read";
     public const string ClinicalRead = "analytics.clinical.read";
+
+    /// <summary>The purchase, sales, margin, tax, MIS, indent and stock reports of the pharmacy and front office (RPT-01).</summary>
+    public const string PharmacyRead = "analytics.pharmacy.read";
+
+    /// <summary>
+    /// Reports of the pharmacy that list individual patients (the patient-wise sales report, the Schedule H register). The
+    /// audited patient-level rule of the framework applies as it does to clinical reports: every page viewed and every
+    /// export records the patients listed, the reports are never scheduled or e-mailed, and a restricted patient is shown
+    /// as the viewer may see them.
+    /// </summary>
+    public const string PharmacyPatientsRead = "analytics.pharmacy.patients.read";
     public const string DashboardsManage = "analytics.dashboards.manage";
     public const string SchedulesManage = "analytics.schedules.manage";
     public const string KpiTargetsManage = "analytics.kpi_targets.manage";
 
     /// <summary>Any analytics reader (the catalogue, KPIs and dashboards are filtered per report afterwards).</summary>
-    public static readonly string[] AnyRead = [MisRead, FinanceRead, ClinicalRead];
+    public static readonly string[] AnyRead = [MisRead, FinanceRead, ClinicalRead, PharmacyRead, PharmacyPatientsRead];
 
     internal static IEnumerable<PermissionDefinition> All { get; } =
     [
         new(MisRead, "Analytics", "View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR", [SystemRoles.MisAnalyst, SystemRoles.HospitalAdmin, SystemRoles.Accountant]),
         new(FinanceRead, "Analytics", "View revenue, collections, dues, discounts, refunds and doctor-fee reports", [SystemRoles.Accountant, SystemRoles.HospitalAdmin]),
         new(ClinicalRead, "Analytics", "View clinical quality reports, including reports that list individual patients (audited)", [SystemRoles.HospitalAdmin, SystemRoles.QualityManager, SystemRoles.MrdOfficer]),
+        new(PharmacyRead, "Analytics", "View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports",
+            [SystemRoles.Pharmacist, SystemRoles.FrontOffice, SystemRoles.HospitalAdmin]),
+        new(PharmacyPatientsRead, "Analytics",
+            "View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited)",
+            [SystemRoles.Pharmacist, SystemRoles.FrontOffice, SystemRoles.HospitalAdmin]),
         new(DashboardsManage, "Analytics", "Build, share and edit BI dashboards", [SystemRoles.HospitalAdmin, SystemRoles.MisAnalyst]),
         new(SchedulesManage, "Analytics", "Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI", [SystemRoles.HospitalAdmin, SystemRoles.MisAnalyst]),
         new(KpiTargetsManage, "Analytics", "Set each KPI's target and amber and red thresholds for the facility, and who is told when it is missed", [SystemRoles.HospitalAdmin]),

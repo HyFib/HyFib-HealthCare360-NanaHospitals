@@ -55,7 +55,7 @@ internal static class CreditNoteDocument
     public static async Task<PrintableDocument> BuildAsync(
         BillDetail bill, CreditNoteDto note, CreditNoteRecipient recipient, DocumentAssets assets, MissingIrn? missingIrn,
         CancellationToken cancellationToken) =>
-        Build(bill, note, recipient, await assets.LetterheadAsync(bill.FacilityId, PrintTemplateCatalog.Bill, cancellationToken), missingIrn);
+        Build(bill, note, recipient, await assets.LetterheadAsync(bill.FacilityId, PrintTemplateCatalog.CreditNote, cancellationToken), missingIrn);
 
     public static PrintableDocument Build(
         BillDetail bill, CreditNoteDto note, CreditNoteRecipient recipient, DocumentLetterhead letterhead, MissingIrn? missingIrn = null)

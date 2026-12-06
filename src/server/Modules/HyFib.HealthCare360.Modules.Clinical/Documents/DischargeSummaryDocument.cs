@@ -21,12 +21,12 @@ internal static class DischargeSummaryDocument
         """;
 
     /// <summary>
-    /// The document as the facility's discharge summaries template says (HMS-04), with the facility logo and, once signed,
-    /// the consultant's signature image.
+    /// The document as the facility's discharge summary template says (HMS-04, TPL-07: its own, else the clinical notes
+    /// one), with the facility logo and, once signed, the consultant's signature image.
     /// </summary>
     public static async Task<PrintableDocument> BuildAsync(DischargeSummaryPrint print, DocumentAssets assets, DocumentText text, CancellationToken cancellationToken)
     {
-        var template = await assets.TemplateAsync(PrintTemplateCatalog.ClinicalNote, print.Letterhead?.FacilityId, cancellationToken);
+        var template = await assets.TemplateAsync(PrintTemplateCatalog.DischargeSummary, print.Letterhead?.FacilityId, cancellationToken);
         var logo = template.ShowLogo ? await assets.ImageAsync(print.Letterhead?.LogoFileId, cancellationToken) : null;
         var signature = IsDraft(print) ? null : await assets.ImageAsync(print.Consultant?.SignatureFileId, cancellationToken);
         return Build(print, logo, signature, template, text);

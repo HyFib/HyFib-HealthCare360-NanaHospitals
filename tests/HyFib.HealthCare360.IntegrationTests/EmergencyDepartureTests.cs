@@ -7,7 +7,10 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
 using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static HyFib.HealthCare360.IntegrationTests.DischargeStays;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 using VitalReportStatus = HyFib.HealthCare360.Modules.Clinical.Domain.VitalReportStatus;
@@ -80,6 +83,23 @@ public sealed class EmergencyDepartureTests(HospitalServer server)
         (await frontOffice.GetAsync<VisitDetail>($"/api/v1/visits/{visit.Id}")).Status.ShouldBe(VisitStatus.Completed);
         (await doctor.GetAsync<ErBoard>($"{Er}/board")).Rows.ShouldNotContain(r => r.CaseId == row.CaseId);
         (await AuditAsync(server, patientId, "er.died")).ShouldContain(death.SerialNumber);
+    }
+
+    [Fact]
+    public async Task Platform_integrity_1_an_open_emergency_case_follows_its_patient_when_the_record_is_merged_into_another()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var mrd = await server.SignInAsync(Users.MrdOfficer);
+        var (duplicateId, _, row) = await ArrivedAsync(frontOffice, doctor);
+        var kept = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
+
+        await MakerChecker.MergeAsync(mrd, await server.SignInAsync(Users.MrdVerifier), duplicateId, kept.Id, "Unknown trauma patient identified");
+
+        // The visit moved to the record kept, so the case on it does too, or a death and an MLC would land on the dead UHID.
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<EmergencyCase>().IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == row.CaseId).Select(c => c.PatientId).SingleAsync(TestContext.Current.CancellationToken)).ShouldBe(kept.Id);
     }
 
     [Fact]

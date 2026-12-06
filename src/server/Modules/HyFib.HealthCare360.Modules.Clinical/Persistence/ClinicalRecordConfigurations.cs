@@ -99,6 +99,41 @@ internal sealed class VitalSignsConfiguration : IEntityTypeConfiguration<VitalSi
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.PatientId, x.RecordedAt });
         b.HasIndex(x => x.EncounterId);
+
+        // The out-patient journey's vitals step looks for a set of the visit's own (SRS OPW-02).
+        b.HasIndex(x => x.VisitId).HasFilter("visit_id IS NOT NULL");
+    }
+}
+
+internal sealed class VitalsNotTakenConfiguration : IEntityTypeConfiguration<VitalsNotTaken>
+{
+    /// <summary>One "vitals not taken" per visit: the second of two at the same moment is refused.</summary>
+    public const string OnePerVisit = "ux_vitals_not_taken_visit";
+
+    public void Configure(EntityTypeBuilder<VitalsNotTaken> b)
+    {
+        b.ToTable("vitals_not_taken", ClinicalSchema.Name);
+        b.Property(x => x.Reason).HasMaxLength(300);
+        b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Visit>().WithMany().HasForeignKey(x => x.VisitId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.VisitId).IsUnique().HasDatabaseName(OnePerVisit);
+        b.HasIndex(x => x.PatientId);
+    }
+}
+
+internal sealed class NoMedicinesPrescribedConfiguration : IEntityTypeConfiguration<NoMedicinesPrescribed>
+{
+    /// <summary>One "no medicines prescribed" per visit: the second of two at the same moment is refused.</summary>
+    public const string OnePerVisit = "ux_no_medicines_prescribed_visit";
+
+    public void Configure(EntityTypeBuilder<NoMedicinesPrescribed> b)
+    {
+        b.ToTable("no_medicines_prescribed", ClinicalSchema.Name);
+        b.Property(x => x.Note).HasMaxLength(500);
+        b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Visit>().WithMany().HasForeignKey(x => x.VisitId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.VisitId).IsUnique().HasDatabaseName(OnePerVisit);
+        b.HasIndex(x => x.PatientId);
     }
 }
 

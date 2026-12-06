@@ -40,9 +40,12 @@ import {
 import { addDays, fromIstInput, istDate, toIstInput } from '../time';
 import type { WitnessConfirmed } from '@/modules/witness/api';
 import { WitnessPanel } from '@/modules/witness/WitnessPanel';
-import { DispensingSafetyReview } from '@/modules/pharmacy/DispensingSafetyReview';
-import { overrideReasonProblem, reasonToSend, type DispensingAlert } from '@/modules/pharmacy/dispensingSafety';
-import { WARD_SAFETY_BLOCK, wardAlertsFromProblem } from '../wardOrderSafety';
+import { UnorderedMedicineReview } from '@/modules/pharmacy/DispensingSafetyReview';
+import {
+  ORDER_REQUIRED,
+  orderRequiredAlertsFromProblem,
+  type DispensingAlert,
+} from '@/modules/pharmacy/dispensingSafety';
 import { RecordDoseDialog, type DoseToRecord } from './RecordDoseDialog';
 
 const useStyles = makeStyles({
@@ -283,11 +286,10 @@ export function AdHocDoseDialog({
   const [witness, setWitness] = useState<WitnessConfirmed | null>(null);
   const [notes, setNotes] = useState('');
   // A medicine typed in with no order gets the prescribing safety check a ward order gets (review finding
-  // medication-safety-4): what stops it is charted only with the clinical reason, which the server audits at Critical.
+  // medication-safety-4). What stops it is not charted at all: nobody ordered it, so the doctor writes the order over the
+  // alert, with the clinical reason, and the dose is charted against that order.
   const [safetyAlerts, setSafetyAlerts] = useState<DispensingAlert[]>([]);
-  const [overrideReason, setOverrideReason] = useState('');
   const safetyStopped = order === null && safetyAlerts.some((a) => a.isBlocking);
-  const safetyWhat = 'giving it anyway';
 
   const pickOrder = (id: string) => {
     setOrderId(id);
@@ -310,7 +312,6 @@ export function AdHocDoseDialog({
         batchNumber: batch.trim() || null,
         witnessConfirmationId: witness?.confirmationId ?? null,
         notes: notes.trim() || null,
-        overrideReason: reasonToSend(safetyStopped, overrideReason),
       }),
     onSuccess: () => {
       notify.success(givenNow ? 'Dose recorded as given' : 'Dose added to the chart');
@@ -322,9 +323,9 @@ export function AdHocDoseDialog({
       if (isApiError(error) && error.code === 'witness.confirmation_unusable') {
         setWitness(null);
       }
-      const found = isApiError(error) ? wardAlertsFromProblem(error.code, error.data) : null;
+      const found = isApiError(error) ? orderRequiredAlertsFromProblem(error.code, error.data) : null;
       if (found) {
-        setSafetyAlerts(found.map(({ itemIds: _itemIds, ...alert }) => alert));
+        setSafetyAlerts(found);
       }
     },
   });
@@ -336,7 +337,7 @@ export function AdHocDoseDialog({
     dose.trim().length > 0 &&
     (!needsWitness || witness !== null) &&
     (givenNow || fromIstInput(scheduledAt) !== null) &&
-    (!safetyStopped || overrideReasonProblem(overrideReason, safetyWhat) === null);
+    !safetyStopped;
 
   const guard = useUnsavedChanges({
     dirty: useValuesChanged({
@@ -404,10 +405,28 @@ export function AdHocDoseDialog({
               )}
               <div className={styles.two}>
                 <Field label="Dose" required>
-                  <Input value={dose} onChange={(_, d) => setDose(d.value)} maxLength={64} placeholder="e.g. 500 mg" />
+                  {/* What the check found holds for the medicine, dose and route it checked: a change to any of them goes
+                      back to the server, which checks it afresh (a dose corrected below the maximum, say). */}
+                  <Input
+                    value={dose}
+                    onChange={(_, d) => {
+                      setDose(d.value);
+                      setSafetyAlerts([]);
+                    }}
+                    maxLength={64}
+                    placeholder="e.g. 500 mg"
+                  />
                 </Field>
                 <Field label="Route">
-                  <Input value={route} onChange={(_, d) => setRoute(d.value)} maxLength={32} list="mar-routes" />
+                  <Input
+                    value={route}
+                    onChange={(_, d) => {
+                      setRoute(d.value);
+                      setSafetyAlerts([]);
+                    }}
+                    maxLength={32}
+                    list="mar-routes"
+                  />
                   <datalist id="mar-routes">
                     {COMMON_ROUTES.map((r) => (
                       <option key={r} value={r} />
@@ -442,15 +461,9 @@ export function AdHocDoseDialog({
                 <Textarea value={notes} onChange={(_, d) => setNotes(d.value)} maxLength={500} rows={2} />
               </Field>
               {order === null && (
-                <DispensingSafetyReview
-                  alerts={safetyAlerts}
-                  reason={overrideReason}
-                  onReasonChange={setOverrideReason}
-                  what={safetyWhat}
-                  disabled={add.isPending}
-                />
+                <UnorderedMedicineReview alerts={safetyAlerts} then="then chart the dose against it" />
               )}
-              {add.error && !(isApiError(add.error) && add.error.code === WARD_SAFETY_BLOCK) && (
+              {add.error && !(isApiError(add.error) && add.error.code === ORDER_REQUIRED) && (
                 <MessageBar intent="error" layout="multiline">
                   <MessageBarBody>
                     {isApiError(add.error) ? add.error.userMessage : 'The dose could not be recorded.'}

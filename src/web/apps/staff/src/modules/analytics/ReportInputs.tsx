@@ -28,6 +28,9 @@ const LOOKUPS: Partial<Record<ReportParameterKind, { kind: LookupKind; all: stri
   Ward: { kind: 'wards', all: 'All wards' },
   Store: { kind: 'stores', all: 'All stores' },
   Theatre: { kind: 'theatres', all: 'All theatres' },
+  Vendor: { kind: 'vendors', all: 'All suppliers' },
+  Item: { kind: 'items', all: 'All items' },
+  Manufacturer: { kind: 'manufacturers', all: 'All manufacturers' },
 };
 
 const ALL = '__all';

@@ -135,7 +135,9 @@ function PrescriptionView({ prescription: rx }: { prescription: PrescriptionDto 
           <div className={styles.actions}>
             <StatusBadge status={rx.status} />
             <DigitalSignatureBadge prescription={rx} />
-            {canIssueFinalCopy(rx) && <DocumentButtons path={prescriptionDocument(rx.id)} printLabel="Print (A5)" />}
+            {canIssueFinalCopy(rx) && (
+              <DocumentButtons path={prescriptionDocument(rx.id)} documentType="prescription" printLabel="Print (A5)" />
+            )}
             {canWrite && rx.status !== 'Draft' && (
               <Button icon={<ArrowRepeatAllRegular />} disabled={repeat.isPending} onClick={() => repeat.mutate()}>
                 Repeat

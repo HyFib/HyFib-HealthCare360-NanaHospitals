@@ -28,7 +28,8 @@ public sealed record ErasureLedgerEntry(Guid Id, Guid RequestId, string RequestN
 /// <list type="bullet">
 /// <item>The file is beside the audit anchors, in the folder the servers share when there are several
 /// (<c>privacy/erasure-ledger.log</c>), and is copied, line by line as it is written, to the backups' second copy
-/// (<c>HealthCare360:Backup:SecondaryDirectory</c>) when one is set, so it outlives the Server Node's own disk.</item>
+/// (<c>HealthCare360:Backup:SecondaryDirectory</c>) when one is set, so it outlives the Server Node's own disk. A copy in a
+/// folder the OneDrive client syncs is replaced whole with each erasure instead (<see cref="ErasureLedgerFiles.ReplaceMirror"/>).</item>
 /// <item>Every backup carries both, inside its encryption, and a restore adds their lines, with those of the copy beside
 /// the backup file, to the ledger of the server it restores onto (<see cref="ErasureLedgerFiles"/>), so the replay there
 /// applies them however the server that made them was lost: on new hardware, from the second disk or the off-site copy.</item>
@@ -78,7 +79,7 @@ public sealed class ErasureLedger(DataDirectories directories, IOptions<Platform
             {
                 try
                 {
-                    AppendLine(mirror, line);
+                    AppendToMirror(mirror, [line]);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -148,13 +149,30 @@ public sealed class ErasureLedger(DataDirectories directories, IOptions<Platform
         var missing = entries.Where(e => !present.Contains(e.Id)).ToList();
         lock (Write)
         {
-            foreach (var entry in missing)
-            {
-                AppendLine(mirror, JsonSerializer.Serialize(entry, Json));
-            }
+            AppendToMirror(mirror, [.. missing.Select(e => JsonSerializer.Serialize(e, Json))]);
         }
 
         return missing.Count;
+    }
+
+    /// <summary>Adds lines to the copy: appended on a disk; in a synced folder, by replacing it whole through the staging folder.</summary>
+    private void AppendToMirror(string mirror, IReadOnlyList<string> lines)
+    {
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        if (BackupSecondary.Of(options.Value.Backup, directories) is { IsSynced: true } synced)
+        {
+            ErasureLedgerFiles.ReplaceMirror(synced, directories, lines);
+            return;
+        }
+
+        foreach (var line in lines)
+        {
+            AppendLine(mirror, line);
+        }
     }
 
     private static ErasureLedgerEntry? TryRead(string line)

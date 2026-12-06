@@ -84,6 +84,7 @@ public static class ReportPdf
             FileName = ReportExporter.FileStem(document),
             Footer = Footer(document),
             Landscape = IsLandscape(columns, totals is null ? rows : [.. rows, totals]),
+            Template = letterhead.Template,
             Styles = DocumentParts.Styles + Styles,
             Body = Html.Of($"""
                 <div class="mis">
@@ -113,6 +114,9 @@ public static class ReportPdf
         ArgumentNullException.ThrowIfNull(document);
         return document.FacilityId is null
             ? new DocumentLetterhead(document.Organisation, null, null, null, null, null, null, null, null, null, null, facility.Logo)
+            {
+                Template = facility.Template,
+            }
             : facility with { Name = document.Organisation };
     }
 

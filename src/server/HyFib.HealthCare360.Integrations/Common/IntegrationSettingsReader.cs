@@ -50,12 +50,27 @@ internal sealed class IntegrationSettingsReader(
     /// False for inbound callbacks: delivery receipts for messages sent before an administrator disabled the
     /// integration must still be verified and applied.
     /// </param>
-    public async Task<IntegrationConfig<TSettings, TSecrets>> ReadAsync<TSettings, TSecrets>(
+    public Task<IntegrationConfig<TSettings, TSecrets>> ReadAsync<TSettings, TSecrets>(
         string integration, Guid? facilityId, bool requireEnabled, CancellationToken cancellationToken)
+        where TSettings : class, IIntegrationSettings
+        where TSecrets : class, new() =>
+        ReadForAsync<TSettings, TSecrets>(integration, facilityId ?? currentUser.FacilityId, requireEnabled, cancellationToken);
+
+    /// <summary>
+    /// The settings for all facilities, whoever is signed in: what background work uses, for screens that show what it
+    /// does (the WhatsApp Web session runs on them).
+    /// </summary>
+    public Task<IntegrationConfig<TSettings, TSecrets>> ReadForAllFacilitiesAsync<TSettings, TSecrets>(
+        string integration, bool requireEnabled, CancellationToken cancellationToken)
+        where TSettings : class, IIntegrationSettings
+        where TSecrets : class, new() =>
+        ReadForAsync<TSettings, TSecrets>(integration, null, requireEnabled, cancellationToken);
+
+    private async Task<IntegrationConfig<TSettings, TSecrets>> ReadForAsync<TSettings, TSecrets>(
+        string integration, Guid? facility, bool requireEnabled, CancellationToken cancellationToken)
         where TSettings : class, IIntegrationSettings
         where TSecrets : class, new()
     {
-        var facility = facilityId ?? currentUser.FacilityId;
         var display = IntegrationNames.DisplayName(integration);
 
         TSettings? values;

@@ -267,6 +267,7 @@ try {
     $signedMade = New-HospitalBundle $signedArtifacts $signedOutput (Get-ReleaseFacts $signedRows) $signedRows $prerequisites $commit '2026-11-24 10:00 UTC' 'tools/release/New-HC360HospitalBundle.ps1'
     $signedText = Get-Content -LiteralPath (Join-Path $signedMade.Path 'START-HERE.txt') -Raw
     Assert ($signedMade.Name -eq 'HC360-Hospital-1.0.0-win-x64' -and $signedText -notmatch 'UNSIGNED' -and $signedText -match '-SecondaryBackupDir' -and $signedText -notmatch '-Mode TestServer') 'a signed release: named by its version, and the live server''s command'
+    Assert ($signedText -match [regex]::Escape("-SyncedBackupDir 'D:\OneDrive - Nana Hospitals\HC360-Backups'") -and $signedText -notmatch 'E:\\HC360-Backups') 'with the second copy of the backups in the hospital''s OneDrive folder, not a USB disk (its answer of 5 December 2026)'
     Assert ($signedText -match 'double-click\s+HC360-Setup-1\.0\.0-win-x64\.exe' -and $signedText -match 'for the hospital''s live server') 'and HC360-Setup double-clicked for the live server'
     $problems = @(Get-CommandProblems (Get-Commands $signedText))
     Assert ($problems.Count -eq 0 -and $signedText -match 'workstation-kit') "whose commands parse and use the scripts' own parameters, and the workstations from the kit ($($problems -join ' | '))"

@@ -151,7 +151,8 @@ internal static class VitalRegistrationEndpoints
     }
 
     private static async Task<IResult> BirthDocument(
-        Guid id, VitalRegistrationService vital, ClinicalAccess access, DocumentAssets assets, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, VitalRegistrationService vital, ClinicalAccess access, DocumentAssets assets, DocumentPrinter printer,
+        CancellationToken ct)
     {
         if (await vital.FindBirthAsync(id, ct) is not { } birth)
         {
@@ -161,11 +162,15 @@ internal static class VitalRegistrationEndpoints
         var opened = await access.OpenAsync(birth.MotherPatientId, $"Printed birth {birth.SerialNumber}", ct);
         return opened.IsFailure
             ? opened.Error!.ToProblem()
-            : TypedResults.Ok(VitalRegistrationDocuments.Birth(await vital.BirthDtoAsync(birth, ct), await assets.LetterheadAsync(birth.FacilityId, ct)).ToDto());
+            : (await printer.PrintOrProblemAsync(PrintTemplateCatalog.BirthReport, birth.FacilityId, choice,
+                async token => VitalRegistrationDocuments.Birth(
+                    await vital.BirthDtoAsync(birth, token), await assets.LetterheadAsync(birth.FacilityId, PrintTemplateCatalog.BirthReport, token)), ct))
+                .ToDocumentResult();
     }
 
     private static async Task<IResult> DeathDocument(
-        Guid id, VitalRegistrationService vital, ClinicalAccess access, DocumentAssets assets, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, VitalRegistrationService vital, ClinicalAccess access, DocumentAssets assets, DocumentPrinter printer,
+        CancellationToken ct)
     {
         if (await vital.FindDeathAsync(id, ct) is not { } death)
         {
@@ -175,7 +180,10 @@ internal static class VitalRegistrationEndpoints
         var opened = await access.OpenAsync(death.PatientId, $"Printed death certificate {death.SerialNumber}", ct);
         return opened.IsFailure
             ? opened.Error!.ToProblem()
-            : TypedResults.Ok(VitalRegistrationDocuments.Death(await vital.DeathDtoAsync(death, ct), await assets.LetterheadAsync(death.FacilityId, ct)).ToDto());
+            : (await printer.PrintOrProblemAsync(PrintTemplateCatalog.DeathReport, death.FacilityId, choice,
+                async token => VitalRegistrationDocuments.Death(
+                    await vital.DeathDtoAsync(death, token), await assets.LetterheadAsync(death.FacilityId, PrintTemplateCatalog.DeathReport, token)), ct))
+                .ToDocumentResult();
     }
 
     private static async Task<IResult> BirthExport(int? year, int? month, VitalRegistrationService vital, IAuditLogger audit, TimeProvider time, CancellationToken ct)

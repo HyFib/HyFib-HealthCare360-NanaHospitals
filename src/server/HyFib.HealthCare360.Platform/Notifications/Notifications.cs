@@ -674,8 +674,9 @@ internal static class TemplateSwitch
 
 /// <summary>Outbox handlers that render templates and call the configured channel provider.</summary>
 /// <param name="contexts">
-/// For the log's sending mark and outcome, each committed at once on a connection of its own; none for a handler made by hand
-/// (tests), which then commits them on <paramref name="db"/>, outside any outbox transaction.
+/// For the log, read, and its sending mark and outcome each committed at once, on connections of their own, so that the outbox's
+/// transaction holds no lock on the message log while the provider is called; none for a handler made by hand (tests), which
+/// then uses <paramref name="db"/>, outside any outbox transaction.
 /// </param>
 internal abstract class NotificationDeliveryHandler(
     HospitalDbContext db, NotificationTemplateRenderer renderer, IEnumerable<INotificationDocumentSource> documents, TimeProvider time, ILogger logger,
@@ -702,7 +703,7 @@ internal abstract class NotificationDeliveryHandler(
     public async Task HandleAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
         var delivery = message.Read<NotificationDelivery>();
-        var log = await db.Set<NotificationLog>().FirstOrDefaultAsync(l => l.Id == delivery.LogId, cancellationToken);
+        var log = await FindLogAsync(delivery.LogId, cancellationToken);
         if (log is { Status: NotificationStatus.Sent or NotificationStatus.Delivered })
         {
             // Sent, its outcome committed, but its message is delivered again (the outbox's commit failed, or the server stopped,
@@ -776,27 +777,71 @@ internal abstract class NotificationDeliveryHandler(
         }
 
         var result = await SendAsync(delivery, rendered, file, cancellationToken);
+        var now = time.GetUtcNow();
+
+        // A message its provider asked to wait (it paces itself, or a cap was reached) is still queued, unless the wait
+        // takes it past its expiry: the outbox then ends it without coming back here, so the log says now that it failed.
+        var waits = result is { Success: false, Permanent: false, RetryAfter: { } wait } && now + wait < OutboxRetryPolicy.ExpiryOf(message);
         if (log is not null)
         {
             // Committed at once, not with the message, and whatever the token says: a timeout or a stop right after the send
-            // must not lose that it went.
+            // must not lose that it went. A message its provider asked to wait was not sent: it stays queued, its mark
+            // cleared, so that the try the provider asked for takes it again and sends it.
             await RecordOutcomeAsync(
                 log,
-                result.Success ? NotificationStatus.Sent : NotificationStatus.Failed,
+                result.Success ? NotificationStatus.Sent : waits ? NotificationStatus.Queued : NotificationStatus.Failed,
                 result.ProviderMessageId,
                 // Providers quote the recipient back in their errors (Twilio: "The 'To' number +91… is not valid").
                 SensitiveText.RedactOrNull(result.Error) ?? missing,
-                result.Success ? time.GetUtcNow() : null);
+                result.Success ? now : null);
         }
 
         if (!result.Success)
         {
-            logger.LogWarning("Notification {TemplateKey} via {Channel} failed: {Error}", delivery.TemplateKey, delivery.Channel, result.Error);
+            if (!waits)
+            {
+                logger.LogWarning("Notification {TemplateKey} via {Channel} failed: {Error}", delivery.TemplateKey, delivery.Channel, result.Error);
+            }
 
-            // A provider that did not answer is told apart from one that refused, so the outbox can let it cool down.
-            var error = result.Error ?? "Delivery failed.";
-            throw result.ProviderUnreachable ? new ProviderUnreachableException(error) : new InvalidOperationException(error);
+            // What the failure means decides what the outbox does: a provider that did not answer cools down, one that
+            // refused for good is not tried again, one that asked to wait is tried when it said.
+            throw result.ToException("Delivery failed.");
         }
+    }
+
+    /// <summary>
+    /// The message's log, tracked by the outbox's context from here on, or null. It is read on a connection of its own, as its
+    /// sending mark and outcome are written. Read in the outbox's transaction, it kept a lock on the message log until the
+    /// message's outcome was committed, through the provider's call: the month's partitions, which need the table to
+    /// themselves (<see cref="PartitionMaintenance"/>), waited behind every message being sent, and every message logged
+    /// meanwhile waited behind them. So did the mark and the outcome, which that transaction waits for: neither went on until
+    /// the partitions gave up on the table (<see cref="PartitionMaintenance.LockTimeout"/>).
+    /// </summary>
+    private async Task<NotificationLog?> FindLogAsync(Guid logId, CancellationToken ct)
+    {
+        if (contexts is null)
+        {
+            return await db.Set<NotificationLog>().FirstOrDefaultAsync(l => l.Id == logId, ct);
+        }
+
+        // As a tracking query would give it: the instance this context has already, when it has one.
+        if (db.Set<NotificationLog>().Local.FirstOrDefault(l => l.Id == logId) is { } tracked)
+        {
+            return tracked;
+        }
+
+        NotificationLog? log;
+        await using (var own = await contexts.CreateDbContextAsync(ct))
+        {
+            log = await own.Set<NotificationLog>().AsNoTracking().FirstOrDefaultAsync(l => l.Id == logId, ct);
+        }
+
+        if (log is not null)
+        {
+            db.Attach(log);
+        }
+
+        return log;
     }
 
     /// <summary>Marks the log as being sent, committed at once; false when a try began before and recorded no outcome.</summary>

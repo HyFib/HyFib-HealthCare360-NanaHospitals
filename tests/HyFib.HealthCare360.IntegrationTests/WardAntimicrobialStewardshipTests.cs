@@ -126,21 +126,29 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         (await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/mar/{doses[0].Id}/record", Given(doses[0]))).Status.ShouldBe(MarStatus.Given);
         (await ExtraDoseRefusalAsync(nurse, admission.Id, order.Id, dose: "500 mg")).ShouldBeNull();
 
-        // Given early in the round and charted with its true time, more than the grace period before its slot: as before.
-        (await RecordAsync(nurse, doses[1], doses[1].ScheduledAt.AddMinutes(-45))).Status.ShouldBe(HttpStatusCode.OK);
+        // Given early in the round and charted with its true time: more than the grace period before its slot is refused, as for
+        // every medicine (medication-safety-6; SRS revision 2.5); within it, the dose goes.
+        var later = await MoveDoseAsync(nurse, admission.Id, doses[1].Id, DateTimeOffset.UtcNow.AddMinutes(45));
+        (await RecordAsync(nurse, later, DateTimeOffset.UtcNow)).Code.ShouldBe("mar.too_early");
+        var soon = await MoveDoseAsync(nurse, admission.Id, doses[1].Id, DateTimeOffset.UtcNow.AddMinutes(20));
+        (await RecordAsync(nurse, soon, DateTimeOffset.UtcNow)).Status.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]
-    public async Task A_medicine_stewardship_does_not_cover_is_charted_as_before_early_and_back_entered_from_paper()
+    public async Task A_medicine_stewardship_does_not_cover_is_charted_early_only_within_the_grace_period_and_back_entered_from_paper_as_before()
     {
         var (doctor, nurse, _, _, admission) = await WardAsync();
         var paracetamol = await WardDrugAsync(doctor, "DRG-PCM650");
         var order = await OrderDrugAsync(doctor, admission.Id, paracetamol, "650 mg", "Oral");
         order.Stewardship.ShouldBeNull();
 
-        // A dose given early in a round, charted later with its true time, more than the grace period before its slot.
+        // A dose given early in a round and charted with its true time: more than the grace period before its slot it is refused,
+        // as a restricted antibiotic's is (medication-safety-6; SRS revision 2.5); within it, it is charted.
         var doses = await DueDosesAsync(nurse, admission.Id, order.Id);
-        (await RecordAsync(nurse, doses[0], doses[0].ScheduledAt.AddMinutes(-45))).Status.ShouldBe(HttpStatusCode.OK);
+        var later = await MoveDoseAsync(nurse, admission.Id, doses[0].Id, DateTimeOffset.UtcNow.AddMinutes(45));
+        (await RecordAsync(nurse, later, DateTimeOffset.UtcNow)).Code.ShouldBe("mar.too_early");
+        var soon = await MoveDoseAsync(nurse, admission.Id, doses[0].Id, DateTimeOffset.UtcNow.AddMinutes(20));
+        (await RecordAsync(nurse, soon, DateTimeOffset.UtcNow)).Status.ShouldBe(HttpStatusCode.OK);
 
         // After a downtime the order is entered, then a dose given on paper three hours ago, before the order was entered: put on
         // the chart for later at the paper's time, then recorded as given then (the staff app's "given earlier").

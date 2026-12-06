@@ -85,8 +85,9 @@ public sealed record SummaryNominee(string Name, string Relationship);
 /// Builds the <see cref="DataSummary"/> from <see cref="PersonalDataCatalogue"/>: each counted table is found in the
 /// EF model by name and counted by its patient column, so no module needs to know about this summary. Records deleted
 /// in the application are not counted; every facility of the group is. A table whose records stay under the record they
-/// were made for when it is merged (<see cref="PersonalDataSource.KeptAsIssued"/>: the lab tests, scans and heart tests) is
-/// counted for the records merged into the patient too, those whoever reads the summary may see (<see cref="MergedRecords"/>).
+/// were made for when it is merged (<see cref="PersonalDataSource.KeptAsIssued"/>: the lab tests, scans and heart tests, and
+/// what the merge keeps on the duplicate, such as its audit trail and the messages sent to it) is counted for the records
+/// merged into the patient too, those whoever reads the summary may see (<see cref="MergedRecords"/>).
 /// </summary>
 public sealed class PersonalDataInventory(
     HospitalDbContext db,
@@ -365,6 +366,7 @@ public sealed class PersonalDataInventory(
         "twilio" => "Twilio",
         "gupshup" => "Gupshup",
         "meta" or "cloudapi" => "Meta (WhatsApp Business)",
+        "whatsapp-web" => "Meta (WhatsApp, through the hospital's own WhatsApp Business app)",
         "smtp" => "The hospital's e-mail server",
         "razorpay" => "Razorpay",
         "anthropic" => "Anthropic",

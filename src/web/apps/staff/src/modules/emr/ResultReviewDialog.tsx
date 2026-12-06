@@ -116,7 +116,10 @@ function LabResults({ reportId }: { reportId: string }) {
     section.tests.flatMap((test) => test.results.map((result) => ({ test: test.name, result }))),
   );
   return (
-    <Section title="Results" actions={<DocumentButtons path={labReportDocument(reportId)} />}>
+    <Section
+      title="Results"
+      actions={<DocumentButtons path={labReportDocument(reportId)} documentType="report.lab" documentName="report" />}
+    >
       <Table size="small" aria-label="Results">
         <TableHeader>
           <TableRow>

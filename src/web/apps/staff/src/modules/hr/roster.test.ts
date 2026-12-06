@@ -10,14 +10,24 @@ import {
   coverage,
   diffRoster,
   entryIdsByCell,
+  gapsByDay,
   MIN_ROSTER_OVERRIDE_REASON,
+  monthOf,
   needsOverrideReason,
   noteCell,
   paint,
+  parseRotationSteps,
+  periodFor,
+  removedEntries,
   replacedEntries,
+  ROSTER_PERIOD_LOCKED,
+  ROSTER_REASON_REQUIRED,
   ROSTER_REGISTRATION_LAPSED,
   rosterChanges,
+  ruleLimit,
+  ruleScopeLabel,
   sameItems,
+  swapText,
   type CellItem,
 } from './roster';
 
@@ -204,5 +214,91 @@ describe('a lapsed council registration', () => {
     expect(conflictsTitle([lapsed, shortRest])).toContain('your reason');
     expect(conflictsTitle([lapsed, clash])).toBe('1 clash(es) must be fixed before saving');
     expect(conflictsTitle([shortRest])).toBe('Warnings: you can save after confirming');
+  });
+});
+
+describe('roster periods on the board', () => {
+  const periods = [
+    { id: 'icu', departmentId: 'ICU', fromDate: '2026-12-01', toDate: '2026-12-31' },
+    { id: 'all', departmentId: null, fromDate: '2027-01-01', toDate: '2027-01-31' },
+    { id: 'ward', departmentId: 'WARD', fromDate: '2026-12-10', toDate: '2026-12-20' },
+  ];
+
+  it('finds the department period first, then the whole facility period', () => {
+    expect(periodFor(periods, 'ICU', '2026-12-05')?.id).toBe('icu');
+    expect(periodFor(periods, 'ICU', '2027-01-05')?.id).toBe('all');
+    expect(periodFor(periods, 'WARD', '2026-12-05')).toBeUndefined();
+    expect(periodFor(periods, null, '2026-12-15')).toBeUndefined();
+  });
+
+  it('takes the month of a day', () => {
+    expect(monthOf('2026-12-25')).toBe('2026-12-01');
+  });
+
+  it('takes away the cleared cells with the versions first seen', () => {
+    const seen = { 'a|2026-12-01': [entry('1', 'a', '2026-12-01', 'mor', '07:00:00')] };
+    expect(removedEntries(seen, ['1', 'x'])).toEqual([{ id: '1', version: 100 }]);
+  });
+
+  it('lists the days that fall short of a coverage minimum', () => {
+    const gaps = gapsByDay([
+      { date: '2026-12-01', required: 2, rostered: 1 },
+      { date: '2026-12-01', required: 1, rostered: 1 },
+      { date: '2026-12-02', required: 1, rostered: 0 },
+    ]);
+    expect(Object.keys(gaps)).toEqual(['2026-12-01', '2026-12-02']);
+    expect(gaps['2026-12-01']).toHaveLength(1);
+  });
+
+  it('knows the refusals that need the planner again', () => {
+    expect(ROSTER_REASON_REQUIRED).toBe('roster.reason_required');
+    expect(ROSTER_PERIOD_LOCKED).toBe('roster.period_locked');
+  });
+});
+
+describe('rules, rotations and swaps', () => {
+  it('reads a rotation as typed', () => {
+    expect(parseRotationSteps(' mor, MOR  eve;off ')).toEqual(['MOR', 'MOR', 'EVE', 'OFF']);
+    expect(parseRotationSteps('   ')).toEqual([]);
+  });
+
+  it('reads a rule limit: empty is no limit, else a whole number in range', () => {
+    expect(ruleLimit('', 1, 24)).toEqual({ ok: true, value: null });
+    expect(ruleLimit(' 12 ', 1, 24)).toEqual({ ok: true, value: 12 });
+    expect(ruleLimit('0', 1, 24).ok).toBe(false);
+    expect(ruleLimit('25', 1, 24).ok).toBe(false);
+    expect(ruleLimit('7.5', 1, 24).ok).toBe(false);
+    expect(ruleLimit('abc', 1, 24).ok).toBe(false);
+  });
+
+  it('names who rules apply to', () => {
+    expect(ruleScopeLabel({ category: null })).toBe('Everyone');
+    expect(ruleScopeLabel({ category: 'Nursing' })).toBe('Nursing staff');
+  });
+
+  it('says what a swap gives each person', () => {
+    const swap = {
+      id: 's',
+      kind: 'Swap' as const,
+      status: 'AwaitingApproval' as const,
+      requesterId: 'a',
+      requesterName: 'Anitha',
+      requesterDate: '2026-12-07',
+      requesterDuty: 'NGT',
+      colleagueId: 'b',
+      colleagueName: 'Bharathi',
+      colleagueDate: '2026-12-09',
+      colleagueDuty: 'MOR',
+      requestedDuty: null,
+      reason: 'Family function',
+      responseNote: null,
+      requestedAt: '2026-12-01T10:00:00Z',
+      approvalId: 'p',
+      approvalVersion: 1,
+      version: 1,
+    };
+    expect(swapText(swap)).toContain('Anitha gives');
+    expect(swapText(swap)).toContain('Bharathi gives');
+    expect(swapText({ ...swap, kind: 'Change', requestedDuty: 'Week off' })).toContain('NGT → Week off');
   });
 });

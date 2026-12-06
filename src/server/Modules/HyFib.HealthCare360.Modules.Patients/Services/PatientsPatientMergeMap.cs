@@ -28,5 +28,6 @@ internal sealed class PatientsPatientMergeMap : IPatientMergeMap
             .Moves<QueueToken>(nameof(QueueToken.PatientId), typeof(PatientRegistrationService))
             .Moves<StoredFile>(nameof(StoredFile.PatientId), typeof(PatientRegistrationService))
             .Moves<Visit>(nameof(Visit.PatientId), typeof(PatientRegistrationService))
+            .Moves<VisitJourneyOverride>(nameof(VisitJourneyOverride.PatientId), typeof(PatientRegistrationService))
             .Moves<VisitorPass>(nameof(VisitorPass.PatientId), typeof(PatientRegistrationService));
 }

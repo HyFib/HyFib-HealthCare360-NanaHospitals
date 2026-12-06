@@ -310,6 +310,19 @@ try {
     Write-PrimaryRecord $recordPath $recordJson
     Write-PrimaryRecord $recordPath $recordJson
     Assert ([System.IO.File]::ReadAllText($recordPath) -ceq $recordJson -and @(Get-ChildItem -LiteralPath (Join-Path $root 'nas') -Filter '*.tmp').Count -eq 0) 'it is written whole, over an earlier one, leaving no temporary file'
+
+    # SRS BKS-02: in a folder the OneDrive client syncs, the record is written in the staging folder and moved in whole.
+    $syncedRecord = Join-Path $root 'OneDrive - Nana Hospitals\HC360-Backups\hc360-primary.json'
+    $staging = Join-Path $root 'data\backup-staging'
+    Write-PrimaryRecord $syncedRecord $recordJson $staging
+    Write-PrimaryRecord $syncedRecord $recordJson $staging
+    Assert ([System.IO.File]::ReadAllText($syncedRecord) -ceq $recordJson) 'in a synced folder it is moved in whole from the staging folder'
+    Assert (@(Get-ChildItem -LiteralPath (Split-Path -Parent $syncedRecord)).Count -eq 1 -and @(Get-ChildItem -LiteralPath $staging).Count -eq 0) 'leaving no temporary file in the synced folder or the staging folder'
+    $syncedSettings = '{ "HealthCare360": { "Backup": { "SecondaryDirectory": "C:\\Users\\hc360backup\\OneDrive - Nana Hospitals\\HC360-Backups", "SecondaryKind": "SyncedFolder" } } }' | ConvertFrom-Json
+    Assert ((Get-SyncedStagingFolder $syncedSettings 'C:\HC360Data') -eq 'C:\HC360Data\backup-staging') 'the staging folder is backup-staging in the data folder by default'
+    $syncedSettings.HealthCare360.Backup | Add-Member -NotePropertyName 'SyncedFolder:StagingDirectory' -NotePropertyValue 'C:\HC360-Staging'
+    Assert ((Get-SyncedStagingFolder $syncedSettings 'C:\HC360Data') -eq 'C:\HC360-Staging') 'or the one the settings name'
+    Assert ($null -eq (Get-SyncedStagingFolder ('{ "HealthCare360": { "Backup": { "SecondaryDirectory": "\\\\nas\\hc360" } } }' | ConvertFrom-Json) 'C:\HC360Data')) 'and there is none for a disk or NAS share'
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

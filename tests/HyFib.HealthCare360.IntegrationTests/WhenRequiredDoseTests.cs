@@ -135,7 +135,7 @@ public sealed class WhenRequiredDoseTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_weekly_order_is_not_given_again_the_next_day_but_is_six_days_on()
+    public async Task A_weekly_order_is_not_given_again_the_next_day_but_is_on_its_day_a_week_on()
     {
         // A weekly order has no schedule, so each dose is charted as an extra one; those had no limit, and weekly methotrexate
         // could be charted every day (medication-safety-3, review of 4 December 2026).
@@ -151,7 +151,8 @@ public sealed class WhenRequiredDoseTests(HospitalServer server)
         (await RefusalAsync(nurse, Mar(stay.Id), Dose(order.Id, givenNow: true))).ShouldBe(PrnLimits.LongIntervalCode);
         (await GivenAsync(order.Id)).ShouldBe(1);
 
-        await GivenAtAsync(first.Id, DateTimeOffset.UtcNow.AddDays(-6).AddMinutes(-5));
+        // A weekly dose is due on its day, a week on (SRS revision 2.5): six days on is the day before it.
+        await GivenAtAsync(first.Id, DateTimeOffset.UtcNow.AddDays(-7));
         (await nurse.PostAsync<MarEntryDto>(Mar(stay.Id), Dose(order.Id, givenNow: true))).Status.ShouldBe(MarStatus.Given);
     }
 

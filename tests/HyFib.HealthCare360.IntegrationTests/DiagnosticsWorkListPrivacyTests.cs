@@ -14,6 +14,7 @@ using HyFib.HealthCare360.Modules.Diagnostics.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -163,6 +164,72 @@ public sealed class DiagnosticsWorkListPrivacyTests(HospitalServer server)
         var seen = (await UnmatchedAsync(admin, tube.Barcode)).ShouldHaveSingleItem();
         (seen.Value, seen.InstrumentUnit, seen.InstrumentFlags, seen.IsRestricted).ShouldBe(("250", "mg/dL", "H", false));
         seen.InstrumentComment.ShouldBe("Repeat on a fresh sample");
+    }
+
+    [Fact]
+    public async Task Diagnostics_01_the_critical_alert_for_an_unmatched_result_of_a_restricted_patient_names_neither_the_patient_nor_the_reading()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var (vip, name) = await RegisterAsync(admin, vip: true);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS", vip.Id);
+
+        // The analyser names another patient for the VIP's tube and flags glucose HH (critical).
+        var other = await LabVerificationTests.RegisterPatientAsync(server);
+        var raw = string.Join("\r",
+            @"H|\^&|||EM360|||||||P|1", $"P|1|{other.Uhid}", $"O|1|{tube.Barcode}||^^^GLU|R", "R|1|^^^GLU|600|mg/dL||HH||F", "L|1|N");
+        var india = TimeZoneInfo.CreateCustomTimeZone("IST", TimeSpan.FromHours(5.5), "IST", "IST");
+        var results = AstmMessageMapper.MapResults(AstmRecords.Parse(raw), "EM360", raw, DateTimeOffset.UtcNow, india);
+        var instrument = new LabInstrumentSettings { Code = "EM360", Name = "EM360", Protocol = LabProtocol.Astm };
+        (await server.Services.GetRequiredService<ILabMessageProcessor>().SubmitResultsAsync(instrument, results, raw, Ct)).Accepted.ShouldBeTrue();
+
+        // The bench technician is alerted (the outbox delivers every two seconds); the alert is the unmatched list's row, so it hides what the list hides.
+        UserNotificationDto? alert = null;
+        for (var waited = 0; waited < 60 && alert is null; waited++)
+        {
+            alert = (await lab.GetAsync<PagedResult<UserNotificationDto>>("/api/v1/notifications?pageSize=200")).Items
+                .FirstOrDefault(n => n.Title.StartsWith("Critical analyser result to match") && n.Body is { } b && b.Contains(tube.Barcode));
+            if (alert is null)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+            }
+        }
+
+        alert.ShouldNotBeNull("The bench was not alerted at all.");
+        alert.Body!.ShouldNotContain(name);
+        alert.Body!.ShouldNotContain(vip.Uhid);
+        // The reading as a number: "600" is also inside this year's UHIDs (NH26000…), and the alert names the patient the
+        // analyser sent, whose record is not restricted.
+        alert.Body!.ShouldNotMatch(@"\b600\b");
+    }
+
+    [Fact]
+    public async Task Diagnostics_02_the_critical_value_alert_to_the_verifiers_does_not_name_a_restricted_patient_or_the_value()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var (vip, name) = await RegisterAsync(admin, vip: true);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-ELECTROLYTES", vip.Id);
+
+        await LabVerificationTests.EnterAsync(admin, tube, new Dictionary<string, string> { ["NA"] = "138", ["K"] = "7.2", ["CL"] = "101", ["HCO3"] = "24" });
+
+        UserNotificationDto? alert = null;
+        for (var waited = 0; waited < 60 && alert is null; waited++)
+        {
+            alert = (await pathologist.GetAsync<PagedResult<UserNotificationDto>>("/api/v1/notifications?pageSize=200")).Items
+                .FirstOrDefault(n => n.Title.StartsWith("Critical value awaiting verification") && n.Body is { } b
+                    && (b.Contains(name) || b.Contains(vip.Uhid) || b.Contains("Restricted", StringComparison.OrdinalIgnoreCase)));
+            if (alert is null)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+            }
+        }
+
+        alert.ShouldNotBeNull("The pathologist was not alerted at all.");
+        alert.Body!.ShouldNotContain(name);
+        // Named as the fix of diagnostics-02 names a restricted record to those who may not open it: by UHID alone (2df12b4e).
+        alert.Body!.ShouldStartWith($"Restricted patient ({vip.Uhid})");
+        alert.Body!.ShouldNotContain("7.2");
     }
 
     /// <summary>

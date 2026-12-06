@@ -12,7 +12,9 @@ import {
 import { formatExpiry, formatPercent, formatQty } from '@/modules/inventory/format';
 import type { GoodsReceiptDetail, PurchaseOrderDetail } from './api';
 
-/** Purchase orders and goods receipt notes (A4), with the purchase print template. */
+/** Purchase orders and goods receipt notes (A4), each with its own template, else the purchase documents' (TPL-07). */
+
+type PurchaseDocument = 'purchase.order' | 'purchase.grn';
 
 const STYLES = `
   .small { font-size: 10px; color: #444; }
@@ -27,13 +29,18 @@ const STYLES = `
   .sign { display: flex; justify-content: space-between; margin-top: 44px; }`;
 
 /** The letterhead with GSTIN and PAN, which the supplier's invoice quotes, and the title. */
-function heading(letterhead: Letterhead, title: string): string {
-  return `${letterheadHtml(letterhead, templateFor(letterhead, 'purchase'), { taxIds: true })}
+function heading(letterhead: Letterhead, type: PurchaseDocument, title: string): string {
+  return `${letterheadHtml(letterhead, templateFor(letterhead, 'purchase', type), { taxIds: true })}
     <h2 style="margin-top:10px">${escapeHtml(title)}</h2>`;
 }
 
-function page(body: string, title: string, letterhead: Letterhead): string {
-  return printDocument(body, { title, pageSize: 'A4', styles: STYLES, template: templateFor(letterhead, 'purchase') });
+function page(body: string, title: string, letterhead: Letterhead, type: PurchaseDocument): string {
+  return printDocument(body, {
+    title,
+    pageSize: 'A4',
+    styles: STYLES,
+    template: templateFor(letterhead, 'purchase', type),
+  });
 }
 
 function taxColumns(interState: boolean): string {
@@ -84,7 +91,7 @@ export function buildPurchaseOrderHtml(order: PurchaseOrderDetail, letterhead: L
     )
     .join('');
   const body = `
-    ${heading(letterhead, `Purchase order ${order.number}`)}
+    ${heading(letterhead, 'purchase.order', `Purchase order ${order.number}`)}
     <table class="meta">
       <tr><td>To</td><td><b>${escapeHtml(order.vendorName)}</b>${order.vendorGstin ? `<br/>GSTIN ${escapeHtml(order.vendorGstin)}` : ''}</td>
           <td>Order date</td><td>${escapeHtml(formatDateOnly(order.orderDate))}</td></tr>
@@ -97,7 +104,7 @@ export function buildPurchaseOrderHtml(order: PurchaseOrderDetail, letterhead: L
     ${order.remarks ? `<p>${escapeHtml(order.remarks)}</p>` : ''}
     <p class="small">Rates exclude GST. Please quote this order number on your invoice. Medicines must carry batch, expiry and MRP; goods expiring within 90 days may be refused.</p>
     <div class="sign"><div>Prepared by</div><div>Authorised signatory${order.approvedAt ? ` (approved ${escapeHtml(formatDateTime(order.approvedAt))})` : ''}</div></div>`;
-  return page(body, `Purchase order ${order.number}`, letterhead);
+  return page(body, `Purchase order ${order.number}`, letterhead, 'purchase.order');
 }
 
 /** Goods receipt note (A4) as posted: batches, expiry, MRP, free goods and the GST split. */
@@ -113,7 +120,7 @@ export function buildGoodsReceiptHtml(grn: GoodsReceiptDetail, letterhead: Lette
     )
     .join('');
   const body = `
-    ${heading(letterhead, `Goods receipt note ${grn.number}`)}
+    ${heading(letterhead, 'purchase.grn', `Goods receipt note ${grn.number}`)}
     <table class="meta">
       <tr><td>Vendor</td><td><b>${escapeHtml(grn.vendorName)}</b>${grn.vendorGstin ? `<br/>GSTIN ${escapeHtml(grn.vendorGstin)}` : ''}</td><td>Received on</td><td>${escapeHtml(formatDateOnly(grn.receivedOn))}</td></tr>
       <tr><td>Vendor invoice</td><td>${escapeHtml(grn.vendorInvoiceNumber)}${grn.vendorInvoiceDate ? ` dated ${escapeHtml(formatDateOnly(grn.vendorInvoiceDate))}` : ''}</td><td>Store</td><td>${escapeHtml(grn.storeName)}</td></tr>
@@ -124,7 +131,7 @@ export function buildGoodsReceiptHtml(grn: GoodsReceiptDetail, letterhead: Lette
     ${totalsTable(grn)}
     ${grn.remarks ? `<p>${escapeHtml(grn.remarks)}</p>` : ''}
     <div class="sign"><div>Received by (store)</div><div>Checked by</div></div>`;
-  return page(body, `GRN ${grn.number}`, letterhead);
+  return page(body, `GRN ${grn.number}`, letterhead, 'purchase.grn');
 }
 
 export async function printPurchaseOrder(order: PurchaseOrderDetail, letterhead: Letterhead): Promise<void> {

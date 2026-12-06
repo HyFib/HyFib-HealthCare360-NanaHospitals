@@ -16,6 +16,26 @@ export const QUEUE_STATUSES = ['Pending', 'PartiallyDispensed', 'Dispensed', 'Ca
 export type QueueEntryStatus = (typeof QUEUE_STATUSES)[number];
 export type QueueLineStatus = QueueEntryStatus;
 
+/** Why what was left of an out-patient prescription was not dispensed, as the pharmacist closed it (SRS OPW-05). */
+export const PHARMACY_REMAINDERS = ['Declined', 'BoughtOutside', 'NotInStock'] as const;
+export type PharmacyRemainder = (typeof PHARMACY_REMAINDERS)[number];
+
+export const REMAINDER_LABEL: Record<PharmacyRemainder, string> = {
+  Declined: 'The patient declined it',
+  BoughtOutside: 'The patient bought it outside',
+  NotInStock: 'It is not in stock',
+};
+
+/**
+ * Whether closing the entry says why the rest was not dispensed: an out-patient prescription of a visit (not a refill) is
+ * the visit's pharmacy step (SRS OPW-05), which the server holds until it is dispensed or closed saying why.
+ */
+export function isVisitPrescription(
+  entry: Pick<QueueEntryDetail, 'visitId' | 'isInpatient' | 'refillOfEntryId'>,
+): boolean {
+  return Boolean(entry.visitId) && !entry.isInpatient && !entry.refillOfEntryId;
+}
+
 export const PAYMENT_MODES = ['Cash', 'Card', 'Upi', 'Credit'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
 export const paymentModeLabel: Record<PaymentMode, string> = {
@@ -126,6 +146,8 @@ export interface QueueEntryDetail {
   dispensedOnPaperAt?: string | null;
   /** The invoice the paper sale was entered under, when it has been entered. */
   paperSaleNumber?: string | null;
+  /** Why what was left was not dispensed, as the pharmacist closed it; null for one dispensed in full or closed without saying. */
+  remainder?: PharmacyRemainder | null;
 }
 
 export interface SalePayment {
@@ -148,6 +170,11 @@ export interface DispenseLineRequest {
    * prescribed; sent only once the server refused it (`pharmacy.substitution_form_mismatch`). Audited at Critical.
    */
   formOverrideReason?: string | null;
+  /**
+   * The reason (at least 10 characters) for giving the batch named while one that expires earlier has stock; sent only once
+   * the server refused it (`stock.expiry_order`, modules/pharmacy/expiryOrder.ts). Audited.
+   */
+  laterBatchReason?: string | null;
 }
 
 export interface DispenseRequest {
@@ -236,7 +263,8 @@ export interface CounterSaleRequest {
   customerName: string | null;
   customerPhone: string | null;
   prescription: ExternalPrescription | null;
-  lines: { itemId: string; quantity: number; batchId: string | null }[];
+  /** `laterBatchReason`: as on a dispensing line, for a batch sold while one that expires earlier has stock. */
+  lines: { itemId: string; quantity: number; batchId: string | null; laterBatchReason?: string | null }[];
   discountPercent: number;
   payments: SalePayment[];
   confirmControlledDrugs: boolean;
@@ -518,6 +546,8 @@ export interface IpIssueLineInput {
   prescriberConsent: boolean;
   /** As on a dispensing line: the clinical reason for issuing another dosage form or release than the one prescribed. */
   formOverrideReason?: string | null;
+  /** As on a dispensing line: the reason for issuing the batch named while one that expires earlier has stock. */
+  laterBatchReason?: string | null;
 }
 
 export interface IpIssueRequest {
@@ -534,11 +564,6 @@ export interface IpIssueRequest {
    * lasts that long (review finding PH-3); without it the server refuses with `ip_issue.short_expiry`.
    */
   shortExpiryReason?: string | null;
-  /**
-   * The pharmacist's clinical reason for issuing a medicine the allergy and interaction check stops: one with no prescription
-   * line behind it that is not on the patient's ward chart (`pharmacy.safety_block`, the findings in `data`). Audited at Critical.
-   */
-  safetyOverrideReason?: string | null;
 }
 
 export interface IpIssueCreated {
@@ -926,7 +951,12 @@ export const pharmacyTerminalApi: TerminalSaleApi = {
 export const pharmacyApi = {
   dispense: (entryId: string, body: DispenseRequest) =>
     api.post<PharmacySaleCreated>(`${BASE}/queue/${entryId}/dispense`, body),
-  closeEntry: (entryId: string, reason: string) => api.post<void>(`${BASE}/queue/${entryId}/close`, { reason }),
+  /**
+   * Closes the entry: what is still outstanding will not be dispensed. An out-patient prescription of a visit says why
+   * (`remainder`) where the facility enforces the out-patient steps: 400 on `remainder` otherwise.
+   */
+  closeEntry: (entryId: string, reason: string, remainder: PharmacyRemainder | null = null) =>
+    api.post<void>(`${BASE}/queue/${entryId}/close`, remainder ? { reason, remainder } : { reason }),
   /** The prescription was dispensed on paper during a downtime: it leaves the queue as dispensed. */
   dispensedOnPaper: (entryId: string, body: { at: string; invoiceNumber: string | null; note: string | null }) =>
     api.post<void>(`${BASE}/queue/${entryId}/dispensed-on-paper`, body),
@@ -951,6 +981,12 @@ export const pharmacyApi = {
   raiseWardIndent: (body: RaiseWardIndentRequest) =>
     api.post<{ id: string; number: string }>(`${BASE}/ward-indents`, body),
   cancelWardIndent: (id: string, reason: string) => api.post<void>(`${BASE}/ward-indents/${id}/cancel`, { reason }),
+  /**
+   * Issues to an admitted patient. A medicine with no prescription line behind it that is not on the patient's ward chart gets
+   * the allergy and interaction check: what stops it is refused with no way over it (422 `medication.order_required`, the
+   * findings in `data`), as no doctor ordered it; once the doctor has written the order, it is issued as any medicine on the
+   * chart.
+   */
   issueToWard: (body: IpIssueRequest) => api.post<IpIssueCreated>(`${BASE}/ip-issues`, body),
   /** A ward return: made at once (201) when restocked; asked for (202) when a line is not restocked, for a second pharmacist. */
   wardReturn: (issueId: string, body: WardReturnRequest) =>

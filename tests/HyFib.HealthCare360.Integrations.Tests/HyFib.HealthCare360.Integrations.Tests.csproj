@@ -2,4 +2,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\server\HyFib.HealthCare360.Integrations\HyFib.HealthCare360.Integrations.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- The page that stands in for WhatsApp Web in the WhatsApp Web provider's browser tests. -->
+    <EmbeddedResource Include="WhatsApp\Web\FakeWhatsAppWeb.html" LogicalName="FakeWhatsAppWeb.html" />
+  </ItemGroup>
 </Project>

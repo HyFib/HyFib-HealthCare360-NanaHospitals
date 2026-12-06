@@ -103,6 +103,9 @@ export function BookingSheet({
   const toast = useToast();
   const now = useNow(60_000, open);
   const [phase, setPhase] = useState<Phase>({ name: 'form' });
+  // The time being booked, from "Book" to the done view. Booking takes its seat, so the page's times, read again after
+  // the booking, may no longer offer it (one seat a time); the sheet still shows the booking and its payment (N5).
+  const [booking, setBooking] = useState<PublicSlot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const schema = useMemo(() => bookingSchema(t, video), [t, video]);
 
@@ -118,6 +121,7 @@ export function BookingSheet({
   const close = () => {
     const booked = phase.name === 'done';
     setPhase({ name: 'form' });
+    setBooking(null);
     setError(null);
     form.reset();
     onClose();
@@ -140,6 +144,7 @@ export function BookingSheet({
     const chosenFee = values.visitType === 'FollowUp' ? doctor.feeFollowUp : doctor.feeNew;
     const payOnline = values.payment === 'online' && chosenFee > 0;
     setError(null);
+    setBooking(slot);
     setPhase({ name: 'working', label: 'booking.booking' });
     try {
       const result = await appointmentApi.book({
@@ -182,6 +187,7 @@ export function BookingSheet({
       setPhase({ name: 'done', appointment: result.appointment, paid, note });
     } catch (err) {
       setPhase({ name: 'form' });
+      setBooking(null);
       if (applyServerErrors(err, form.setError)) {
         return;
       }
@@ -196,7 +202,8 @@ export function BookingSheet({
     }
   });
 
-  if (!slot) {
+  const shown = phase.name === 'form' ? slot : (booking ?? slot);
+  if (!shown) {
     return null;
   }
 
@@ -282,7 +289,7 @@ export function BookingSheet({
           singleColumn
           items={[
             { label: t('common.doctor'), value: doctor.name },
-            { label: t('booking.confirm.when'), value: describeWhen(slot.startsAt, f, t, now) },
+            { label: t('booking.confirm.when'), value: describeWhen(shown.startsAt, f, t, now) },
             {
               label: t('booking.confirm.where'),
               value: (

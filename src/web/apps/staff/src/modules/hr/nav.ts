@@ -1,5 +1,5 @@
 /** Tabs between the sibling screens of each HR area (rendered with SubNav). */
-import { BALANCE_VIEWERS, HR_PERMISSIONS as P, PAYROLL_VIEWERS } from './labels';
+import { BALANCE_VIEWERS, HR_PERMISSIONS as P, PAYROLL_VIEWERS, ROSTER_VIEWERS } from './labels';
 import type { SubNavItem } from './shared/SubNav';
 
 export const ATTENDANCE_NAV: SubNavItem[] = [
@@ -26,8 +26,15 @@ export const PAYROLL_NAV: SubNavItem[] = [
   { label: 'Minimum wages', to: '/hr/payroll/minimum-wages', permission: PAYROLL_VIEWERS },
 ];
 
+export const ROSTER_NAV: SubNavItem[] = [
+  { label: 'Month board', to: '/hr/roster', permission: ROSTER_VIEWERS },
+  { label: 'Swap requests', to: '/hr/roster-swaps', permission: P.rosterManage },
+  { label: 'Rules, coverage and rotations', to: '/hr/roster-setup', permission: P.rosterManage },
+];
+
 export const SELF_NAV: SubNavItem[] = [
   { label: 'Overview', to: '/hr/me', permission: P.self },
+  { label: 'My roster', to: '/hr/me/roster', permission: P.self },
   { label: 'Leave', to: '/hr/me/leave', permission: P.self },
   { label: 'Attendance', to: '/hr/me/attendance', permission: P.self },
   { label: 'Payslips', to: '/hr/me/payslips', permission: P.self },

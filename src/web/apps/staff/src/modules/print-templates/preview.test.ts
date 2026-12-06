@@ -1,83 +1,59 @@
-import { DEFAULT_PRINT_TEMPLATE, type Letterhead, type PrintTemplate } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
-import type { PrintTemplateItem } from './api';
-import { templatePreviewHtml } from './preview';
+import { DEFAULT_TEMPLATE_OPTIONS, type DocumentTypeDto } from './api';
+import { toForm } from './form';
+import { previewOf, previewRequest, previewTitle } from './preview';
 
-const letterhead: Letterhead = {
-  name: 'Nana <Hospitals>',
-  address: '12 MG Road, Pune',
-  gstin: '27AAACN1234F1Z5',
-  logo: 'data:image/png;base64,iVBORw0KGgo=',
-};
+// TPL-08: the preview is the server's rendering of the values being edited, on sample data.
 
-const bills: PrintTemplateItem = {
-  key: 'bill',
-  name: 'Bills',
+const opBills: DocumentTypeDto = {
+  key: 'bill.op',
+  name: 'OP bills',
   area: 'Billing',
-  covers: 'Tax invoices and bills of supply.',
-  papers: [],
+  covers: 'Outpatient tax invoices and bills of supply, on A4.',
+  kind: 'bill',
+  papers: ['A4', 'Letter'],
   allowsPreprinted: true,
-  hospitalWide: DEFAULT_PRINT_TEMPLATE,
-  facility: null,
-  hospitalWideVersion: null,
-  facilityVersion: null,
+  sections: [{ key: 'payments', name: 'Payments received', statutory: false }],
+  statutoryCopies: 'Services',
+  registered: true,
+  printedByStaffApp: false,
+  variants: [],
+  printsWith: null,
 };
 
-const stationery: PrintTemplate = {
-  letterhead: 'Preprinted',
-  topSpaceMm: 40,
-  bottomSpaceMm: 15,
-  showLogo: true,
-  closingNote: 'Subject to Pune jurisdiction.',
-  paper: null,
-};
+const labReports: DocumentTypeDto = { ...opBills, key: 'report.lab', name: 'Laboratory reports', registered: false };
 
-describe('the print template preview', () => {
-  it('draws the page with the letterhead, the logo and the closing note', () => {
-    const html = templatePreviewHtml(bills, DEFAULT_PRINT_TEMPLATE, letterhead);
+describe('previewRequest', () => {
+  it('sends the values being edited, not yet saved, as the template', () => {
+    const values = { ...toForm(DEFAULT_TEMPLATE_OPTIONS, opBills), footerText: 'Regd. office: Pune', copies: 2 };
 
-    expect(html).toContain('width: 210mm;');
-    expect(html).toContain('padding: 12mm 12mm 12mm;');
-    expect(html).toContain('Nana &lt;Hospitals&gt;');
-    expect(html).toContain('<img class="lh-logo"');
-    expect(html).toContain('GSTIN 27AAACN1234F1Z5');
-    expect(html).toContain('<div class="sample-title">Tax invoice</div>');
-    expect(html).not.toContain('class="space"');
-    expect(html).not.toContain('<script');
+    expect(previewRequest(values, opBills)).toEqual({
+      documentType: 'bill.op',
+      template: expect.objectContaining({ footerText: 'Regd. office: Pune', copies: 2 }),
+      reprint: false,
+      copy: null,
+    });
   });
 
-  it('outlines the room left for pre-printed stationery and leaves its letterhead to the paper', () => {
-    const html = templatePreviewHtml(bills, stationery, letterhead);
+  it('shows a reprint only of a financial document', () => {
+    const values = toForm(DEFAULT_TEMPLATE_OPTIONS, opBills);
 
-    expect(html).toContain('padding: 52mm 12mm 27mm;');
-    expect(html).toContain('<div class="space" style="top:12mm;height:40mm">The stationery\'s letterhead</div>');
-    expect(html).toContain('<div class="space" style="bottom:12mm;height:15mm">The stationery\'s footer</div>');
-    expect(html).toContain('@page { size: A4; margin: 52mm 12mm 27mm; }');
-    expect(html).not.toContain('Nana &lt;Hospitals&gt;');
-    expect(html).toContain('GSTIN 27AAACN1234F1Z5');
-    expect(html).toContain('<div class="closing-note">Subject to Pune jurisdiction.</div>');
+    expect(previewRequest(values, opBills, { reprint: true }).reprint).toBe(true);
+    expect(previewRequest(values, labReports, { reprint: true }).reprint).toBe(false);
   });
 
-  it('shows prescriptions on the paper chosen, and 80 mm bills on a roll', () => {
-    const prescriptions: PrintTemplateItem = {
-      ...bills,
-      key: 'prescription',
-      name: 'Prescriptions',
-      papers: ['A5', 'A4'],
-    };
+  it('shows the copy asked for', () => {
+    expect(previewOf(DEFAULT_TEMPLATE_OPTIONS, opBills, { copy: 'supplier' })).toMatchObject({
+      template: DEFAULT_TEMPLATE_OPTIONS,
+      copy: 'supplier',
+    });
+  });
+});
 
-    expect(templatePreviewHtml(prescriptions, DEFAULT_PRINT_TEMPLATE, letterhead)).toContain('width: 148mm;');
-    expect(templatePreviewHtml(prescriptions, { ...DEFAULT_PRINT_TEMPLATE, paper: 'A4' }, letterhead)).toContain(
-      'width: 210mm;',
-    );
-
-    const roll = templatePreviewHtml(
-      { ...bills, key: 'sales-invoice', name: 'Pharmacy and canteen bills', allowsPreprinted: false },
-      stationery,
-      letterhead,
-    );
-    expect(roll).toContain('width: 80mm;');
-    expect(roll).toContain('<header class="lh compact">');
-    expect(roll).not.toContain('class="space"');
+describe('previewTitle', () => {
+  it('names the preview, a reprint or a saved version', () => {
+    expect(previewTitle(opBills)).toBe('OP bills: preview');
+    expect(previewTitle(opBills, { reprint: true })).toBe('OP bills: a reprint');
+    expect(previewTitle(opBills, { variant: 'Standard', version: 3 })).toBe('Standard, version 3');
   });
 });

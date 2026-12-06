@@ -129,7 +129,7 @@ Put them beside the registers the pharmacy signs today:
 | Network | On the hospital's cabled LAN (the hospital, 12 November); the cable's speed is not shown | A network cable to a gigabit port of the switch, running at 1 Gbps; the Private profile; a DHCP reservation | **Cabled. The speed is to confirm**: the preflight grades it |
 | Activation | "Activate Windows" across the screen (12 November); product ID ending AAOEM | Windows activated with the hospital's licence | **Not activated: activate before go-live** (below) |
 | UPS | None (the hospital's answer) | 30 minutes or more, connected by USB (SRS 3.2, every profile) | **Missing: buy before go-live** (below) |
-| Backup copies | No NAS and no USB disk (the hospital's answer) | An external backup target, a USB drive or a NAS (SRS 3.2, every profile) | **Missing: buy before go-live** (below) |
+| Backup copies | No NAS and no USB disk, and none to come: the backups go to a OneDrive account, synced on the server and the lab PC (the hospital's answers, section 6) | An external backup target, a USB drive or a NAS (SRS 3.2, every profile), or a folder OneDrive syncs whose copy is shown to have left the server (SRS BKS-01, BKS-02) | **Decided: the hospital's OneDrive folder and the lab PC** (below, *To buy before go-live*) |
 | Use | In daily use at a desk (the hospital's answer); everyday programs on the taskbar (browsers, WhatsApp, Office and others) | "One dedicated Windows machine" | **Departs from DEPLOYMENT.md** (below) |
 
 ### A PC in daily use as the server
@@ -144,8 +144,8 @@ can do both. But a PC someone works at all day brings risks a server must not ha
 - **Power cuts.** Without a UPS on USB, a cut can damage the database. The preflight counts the stops Windows did not
   expect.
 
-**The recommendation is a dedicated server, with this PC kept as a workstation.** The hospital is buying a UPS and
-backup disks in any case (below), and for 40 staff at once the SRS asks for 8 cores, which this PC does not have. A
+**The recommendation is a dedicated server, with this PC kept as a workstation.** The hospital is buying a UPS in any
+case (below), and for 40 staff at once the SRS asks for 8 cores, which this PC does not have. A
 machine to SRS 3.2 Medium has 8 cores, 32 GB and two 1 TB NVMe SSDs, mirrored.
 
 If HC360 runs on this PC all the same, these are conditions of go-live, not advice:
@@ -155,6 +155,9 @@ If HC360 runs on this PC all the same, these are conditions of go-live, not advi
   Desktop like any workstation.
 - WhatsApp, browsing and downloads move to another PC if at all possible. What stays runs under that standard account.
 - It is on the UPS, with the USB cable connected.
+- The backups' Windows account (`hc360backup`, DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*)
+  stays signed in beside the desk user's, locked, and the desk user switches user (Windows key + L, then their own
+  account) rather than signing it out: OneDrive syncs the backups only while that account is signed in.
 - The load test (section 4, step 6) runs with the desk user's everyday programs open, as on a working day.
 - The decision is recorded in writing, because it departs from DEPLOYMENT.md.
 
@@ -189,19 +192,30 @@ SRS 3.2 asks every profile for a UPS and an external backup target, and the hosp
 - **A UPS with a USB data cable**, which Windows then shows as a battery. It keeps the PC and its monitor running for 30
   minutes or more: measure what they draw, and read the maker's runtime chart at that load. Put the access point and
   switch the workstations use on a UPS too, or nobody reaches the server in a power cut.
-- **Two USB disks for the backup copies.** Give both the same drive letter (Disk Management), keep one connected as the
-  copy target, and swap them once a week in the daytime, taking the other off site. HC360 encrypts its backups
-  (AES-256-GCM), so a disk taken home holds nothing readable without the recovery key. The copy is made with the
-  nightly backup at 01:30, so a disk swapped in the day misses nothing. A night with no disk connected leaves that
-  backup without its copy: the Backups screen shows "No" in its copy column, the administrators are told in the app the
-  next morning, and System health warns. After three nights without a copy the warning turns critical and is told to
-  IT on-call by SMS (DEPLOYMENT.md section 8). Buy **2 TB disks and format them NTFS** (sizing below). Each disk keeps
-  one copy of every stored document and the backups made while it was connected, and catches up on the documents it
-  missed when it comes back.
-- **An off-site bucket.** The two disks are in the hospital most of the week, and a disk swapped by hand is easily
-  forgotten. The owner asked that once online, the backups are backed up: HC360 uploads each night's backup, encrypted,
-  to an S3-compatible bucket in India (AWS Mumbai or Hyderabad, OCI, or another store hosted in India) within 15
-  minutes, locked there for 35 days so nobody can delete it. The hospital opens the account in its own name and keeps
+- **The backup copies: the hospital's OneDrive and the lab PC, not USB disks.** The hospital's answer (section 6):
+  "There is no external hard drive for the backup, we will be having two machines - one is high end machine in the
+  hospitals and lab machine - and one drive account for backup syncing once the application pasted the files or
+  folders in the one drive folder." So HC360 puts each night's backup, whole, in a folder the OneDrive client syncs on
+  the server; OneDrive uploads it; and the lab PC, signed in to the same OneDrive, checks every file of each backup
+  against the manifest the server wrote and keeps the newest whole backups in a vault of its own, outside OneDrive
+  (DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*). The Backups screen and System health show
+  whether OneDrive and the lab PC hold the night's backup, and say so, critically and to IT on-call, once neither does.
+  The hospital needs:
+  - a Microsoft 365 account used for nothing but the backups, with 1 TB of OneDrive (sizes below);
+  - on both machines, a Windows session signed in to that OneDrive and kept signed in, locked: OneDrive syncs only while
+    its user is signed in;
+  - by the end of the first year, a 2 TB disk in the lab PC (section 7).
+
+  HC360 encrypts the backups (AES-256-GCM) and the documents before OneDrive sees them, and never puts a key there, so
+  Microsoft holds nothing readable without the recovery key. But sync is not a backup: a deletion, or ransomware's
+  encryption, on the server reaches OneDrive and the lab PC as faithfully as a backup does. The lab PC's vault keeps
+  what it holds; OneDrive's recycle bin and *Restore your OneDrive* go back 93 and 30 days; and the off-site bucket
+  below, whose copies nobody can delete for 35 days, is now the one copy ransomware cannot reach.
+- **An off-site bucket.** The OneDrive folder and the lab PC are reached from the server and the hospital's network,
+  and whoever holds the OneDrive's password can delete its copy. The owner asked that once online, the backups are
+  backed up: HC360 uploads each night's backup, encrypted, to an S3-compatible bucket in India (AWS Mumbai or
+  Hyderabad, OCI, or another store hosted in India) within 15 minutes, locked there for 35 days so nobody can delete
+  it. The hospital opens the account in its own name and keeps
   its administrator login. It holds about 35 backups and six weekly copies of the documents (sizing below). The internet
   line must carry a night's backup within the day, and once a week every document: 100 GB takes about 23 hours at 10
   Mbit/s, so measure the line before relying on the bucket.
@@ -215,10 +229,16 @@ docs/design/incremental-backup.md, sections 2 and 5.7). Space needed, with *R* b
 a year old: every backup of the last 14 days, and the last of each of 8 weeks and of 12 months), a dump of *D* and
 documents of *Docs*:
 
-- **The server's backup folder, and each USB disk:** about *R* × *D* + *Docs*. Each USB disk keeps as many backups as
-  the server, since retention counts the backups each disk holds. After the data encryption key is rotated every
-  document is copied once more, and the old copies stay, *Docs* more, until the last backup made before the rotation
-  goes: up to 342 days, as the monthly backups are kept a year.
+- **The server's backup folder:** about *R* × *D* + *Docs*. After the data encryption key is rotated every document is
+  copied once more, and the old copies stay, *Docs* more, until the last backup made before the rotation goes: up to
+  342 days, as the monthly backups are kept a year.
+- **The hospital's OneDrive folder:** about 14 × *D* + *Docs*. It keeps fewer backups than the server: every backup of
+  the last 7 days, and the last of each of 4 weeks and of 3 months (63 days at the longest), so after a key rotation
+  the old copies stay 63 days. OneDrive keeps each file HC360 removes in its recycle bin, against the account's storage
+  until the recycle bin is emptied (once a month), and a retention policy, if the hospital sets one (DEPLOYMENT.md
+  section 8), keeps up to 28 dumps more.
+- **The lab PC:** the folder's `db` (about 14 × *D*) and its vault in the first year, on its own SSD; the whole folder
+  and a larger vault once it has a 2 TB disk (section 7).
 - **The off-site bucket:** about 35 × *D* + 6 × *Docs*.
 
 The hospital's own figures are not measured yet. Run `deploy\windows\Measure-HC360BackupSizing.ps1 -MeasureDump` on
@@ -229,12 +249,18 @@ day**, with dumps of about 5 GB in year 1 and 15 GB in year 3.
 | | Year 1 | Year 3 | Before (every document in every backup), year 3 |
 |---|---|---|---|
 | Server's backup folder (30 backups) | 0.24 TB | 0.72 TB (1.0 TB after a key rotation) | 8.7 TB |
-| Each USB disk (as many backups, on each of two disks swapped weekly) | 0.24 TB | 0.72 TB (1.0 TB after a key rotation) | 8.7 TB |
+| The hospital's OneDrive folder (about 14 backups) | 0.16 TB | 0.48 TB (0.76 TB after a key rotation) | — |
+| The OneDrive's storage in all: the folder, a month of the recycle bin, and a retention policy's copies | 0.41 TB | 1.2 TB (0.92 TB with the recycle bin emptied weekly) | — |
+| The lab PC: `db` and a 40 GB vault in year 1; the whole folder and a 900 GB vault in year 3 | 0.11 TB | 1.4 TB | — |
 | Off-site bucket | 0.72 TB | 2.2 TB | 10 TB |
 
 What this means for this PC: by year 3 the documents (about 0.27 TB), the database and the backup folder no longer fit
 on one 1 TB disk together. Put the backup folder on a disk of its own (`HealthCare360:Backup:Directory`), not the
-Windows disk. Most of the backup space is then the 30 dumps, not the documents.
+Windows disk. Most of the backup space is then the 30 dumps, not the documents. Put OneDrive's folder on that disk too
+(DEPLOYMENT.md section 8): the staging folder HC360 writes each file in first must be on the OneDrive folder's disk.
+For the OneDrive account, 1 TB (the Microsoft 365 business plans' OneDrive) is enough for two years; by the third,
+empty the recycle bin every week, or move the account to a plan whose OneDrive can be raised to 5 TB (Microsoft 365
+E3 or E5). For the lab PC, its 238 GB SSD holds the first year only (section 7).
 
 ## 4. Deploying to this machine, step by step
 
@@ -258,17 +284,23 @@ monitor is set up. The dates are against the release on 23 November.
 
    It changes nothing. Send its JSON report to HyFib. Expect a Warn on the processor cores (6 of 8) until the load test.
    *Check:* no Fail, and a decision written beside each Warn.
-2. **Buy and connect the UPS and the two USB backup disks** (section 3, *To buy before go-live*).
-   *Check:* in the preflight, *UPS on USB* passes and *Second disk for backup copies* lists the USB disk. *Disk write
-   cache* is Pass, or a Warn that the installer's fsync setting covers (step 5): with no UPS yet, a power cut can lose
-   work still in the disk's cache, which the UPS and that setting prevent.
+2. **Buy and connect the UPS, and get the backups' Microsoft 365 account** (section 3, *To buy before go-live*): an
+   account used for nothing else, with 1 TB of OneDrive, its password kept with the recovery key's holders, off the
+   server.
+   *Check:* in the preflight, *UPS on USB* passes and *Second disk for backup copies* lists the disk that will hold the
+   backup folder and OneDrive's folder. *Disk write cache* is Pass, or a Warn that the installer's fsync setting covers
+   (step 5): with no UPS yet, a power cut can lose work still in the disk's cache, which the UPS and that setting
+   prevent.
 3. **Prepare Windows:**
    - Keep the machine's name, DESKTOP-RMI9PCM: it is not renamed (the hospital's decision, 25 November 2026), and
      never once HC360 is installed.
    - Run Windows Update until nothing is pending.
    - Secure the server physically, since its disks are not encrypted (SECURITY.md, *Disk encryption*): a locked room
      or cabinet, a firmware (UEFI) administrator password, start-up from its own disk only, Secure Boot on.
-   - Give the two USB backup disks the same drive letter, e.g. `E:`.
+   - Make a standard (not administrator) Windows account for the backups, `hc360backup`. Sign in to it, set up OneDrive
+     with the backups' account, its folder on the backup disk (`D:`), and make `HC360-Backups` in it, set to **Always
+     keep on this device** (DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*, steps 1 and 2). Lock
+     it, and never sign it out.
    - Make a standard (not administrator) Windows account for the person who works at the PC (section 3).
    - Connect it to a gigabit port of the hospital's switch by a Cat5e or Cat6 cable, set the Private profile, and
      reserve the address the report gives for its MAC address.
@@ -301,15 +333,20 @@ monitor is set up. The dates are against the release on 23 November.
 
    ```powershell
    .\Install-HC360Server.ps1 -CreateDatabase -FacilityCode NH -FacilityName 'Nana Hospitals' `
-       -SecondaryBackupDir 'E:\HC360-Backups'
+       -SyncedBackupDir 'D:\OneDrive - Nana Hospitals\HC360-Backups' -BackupStagingDir 'D:\HC360-Staging' `
+       -OneDriveAccount "$env:COMPUTERNAME\hc360backup"
    ```
 
-   `E:` is the USB backup disks' drive letter. Write down the CA fingerprint and the first administrator password.
-   *Check:* Administration › System health shows nothing red. Then unplug the USB disk and press **Back up now**
-   (Administration › Backups): the copy column says "No", the administrators are told in the app, and System health
-   shows `backup.copy_failed`. Plug the disk back in and back up again: the warning clears. Restart the server once:
-   HC360 starts with Windows, and the network card is from then on never powered down (DEPLOYMENT.md section 3).
-   Then pull the server's network cable for a minute: System health shows "Cable disconnected". Plug it back in:
+   The OneDrive folder is the one step 3 made, and the staging folder must be on its disk. Write down the CA fingerprint
+   and the first administrator password.
+   *Check:* Administration › System health shows nothing red but `backup.synced_no_evidence`, which clears once the lab
+   PC's witness reports (step 10). Press **Back up now** (Administration › Backups): the copy column says Yes, and the
+   *OneDrive folder and lab PC* section names the backup's manifest. In OneDrive on the web, signed in with the backups'
+   account, `HC360-Backups\db` holds the backup within the hour (longer for the first, which brings every document), and
+   holds no `.key`, `.pfx` or settings file. Restart the server once:
+   HC360 starts with Windows, and the network card is from then on never powered down (DEPLOYMENT.md section 3). Sign
+   in as `hc360backup` again and lock it: OneDrive does not sync until that account is signed in, after every restart
+   (DEPLOYMENT.md section 8 says how Autologon can do it). Then pull the server's network cable for a minute: System health shows "Cable disconnected". Plug it back in:
    System health says it is back, and within a few minutes IT's phone gets one SMS that it is connected again, saying
    when it was lost and when it was back. The server reaches the SMS gateway over that cable, so the alert of the loss
    could not go while it was out: Administration › Notifications shows it suppressed, withdrawn.
@@ -326,7 +363,8 @@ monitor is set up. The dates are against the release on 23 November.
      (`Invoke-HC360RestoreDrill.ps1 -ExportReference`). On a spare PC, download the backup and its generation from the
      bucket with the hospital's own login (DEPLOYMENT.md section 8, *Restoring from the off-site copy*), and run the
      restore drill on it (`Invoke-HC360RestoreDrill.ps1 -BackupFile ... -ReferenceFile ...`, section 8, *Restore drill
-     every quarter*). Do the same from one of the USB disks.
+     every quarter*). Do the same from a copy of the OneDrive folder, on a spare PC installed with `-NoSecondaryBackup`
+     (DEPLOYMENT.md section 8, *Restoring from the OneDrive folder or the lab PC's vault*).
 
    *Check:* the night's backup shows Yes in the Backups screen's *Off site* column, and the bucket shows it locked for 35
    days. Backups › Recovery key lists both holders, and System health shows neither `backup.offsite_stale` nor
@@ -338,7 +376,9 @@ monitor is set up. The dates are against the release on 23 November.
 10. **Install the workstations** (DEPLOYMENT.md section 5), the pharmacy's first, and the lab PC (section 7).
     *Check:* on each, `Test-NetConnection DESKTOP-RMI9PCM -Port 7360` ends with `TcpTestSucceeded : True`, and HC360
     Desktop's connection pill shows "Network: Cable · 1 Gbps" (or "100 Mbps" for a workstation on an older switch,
-    which is enough for a workstation).
+    which is enough for a workstation). On the lab PC, set up its part in the backups (section 7, *Its part in the
+    backups*): within the hour Administration › Backups shows its report, holding the night's backup whole, and System
+    health no longer shows `backup.synced_no_evidence`.
 11. **Run the registers in parallel** (section 2 above).
     *Check:* the pharmacist-in-charge signs them off.
 12. **Start the DLT registration: today, 14 November. Owner: the hospital's IT head, with the signatory who may register
@@ -391,7 +431,7 @@ None of these depends on HyFib's word:
 | Every workstation reaches the server | `Test-NetConnection DESKTOP-RMI9PCM -Port 7360` from each, and its connection pill showing the cable |
 | It is fast enough | The load test on this machine (PERF-01), and pg_test_fsync's figures for its disk |
 | The data survives a failure | A backup verified, downloaded from the off-site bucket, then restored on another PC (step 8) |
-| Each night's backup leaves the server | The Backups screen's *Off site* column says Yes for each night's backup, and the bucket holds it, locked for 35 days. At each weekly swap, the disk going off site holds the last night's backup file, and `backup verify --in` passes on it (DEPLOYMENT.md section 8). That a missing copy is noticed: the disk unplugged at step 7, System health's `backup.offsite_stale`, and an alert drill's SMS on IT's phone for the critical alert |
+| Each night's backup leaves the server | The Backups screen's *Off site* column says Yes for each night's backup, and the bucket holds it, locked for 35 days. The *OneDrive folder and lab PC* section shows OneDrive holding it, and the lab PC's report holding it whole in its vault (DEPLOYMENT.md section 8). That a missing copy is noticed: `backup.synced_no_evidence` at step 7 until the lab PC reports, System health's `backup.offsite_stale`, `backup.cloud_unconfirmed` and `backup.lab_copy_stale`, and an alert drill's SMS on IT's phone for the critical alert |
 | Two people hold the recovery key | Backups › Recovery key lists both, and System health shows no `backup.recovery_key_custodians`; once a quarter, each types it in again, or System health says so (`backup.recovery_key_unchecked`) |
 | The registers are right | The day-by-day reconciliation against the current software's printouts, signed by the pharmacist-in-charge, and then the Drugs Inspector |
 | Each drug is in the right schedule | The Schedule H1 list (G.S.R. 588(E), 2013, and later amendments), molecule by molecule |
@@ -407,7 +447,7 @@ None of these depends on HyFib's word:
 |---|---|---|
 | How many staff use the system at once at the busiest hour? | 40 | The Medium profile: 8 cores asked, 6 here. The load test decides (section 3) |
 | Is this PC spare, or someone's desk PC? | Not spare: in daily use at a desk | It departs from DEPLOYMENT.md: a dedicated server is recommended, and if not, the conditions in section 3 apply |
-| Is there a UPS with USB, and a NAS or USB disk for backup copies? | No | Both are to be bought before go-live (section 3) |
+| Is there a UPS with USB, and a NAS or USB disk for backup copies? | No | The UPS is to be bought before go-live (section 3). The backup copies: the hospital's answer of 5 December 2026 below, OneDrive and the lab PC, with no disk bought |
 | Where is the current pharmacy software's database? | Not applicable | No data is moved. HC360's item master is built afresh (section 4, step 9) |
 | What should be done about the tramadol supplies already in the H register? | Nothing: not applicable | Only HC360's own item master must class tramadol as H1 (section 2) |
 
@@ -419,6 +459,12 @@ The hospital's answers of 12 November 2026:
 | How are the machines connected? | One server, the clients (nurses, front office, doctors and the rest) on the hospital's LAN | A cabled LAN: what HC360 now does for one, and the checks, are in section 7 |
 | The lab PC? | "A different CPU" (photograph: i5-6500T, 8 GB, 238 GB SSD) | Fit for HC360 Desktop and the lab agent; its Windows is to confirm (section 7) |
 
+The hospital's answer of 5 December 2026 on the backup copies:
+
+| Question | Answer | What it changes |
+|---|---|---|
+| Where do the backup copies go, with no NAS or USB disk? | "There is no external hard drive for the backup, we will be having two machines - one is high end machine in the hospitals and lab machine - and one drive account for backup syncing once the application pasted the files or folders in the one drive folder." | No USB disks are bought. HC360 puts each backup, whole, in a folder OneDrive syncs on the server; the lab PC, signed in to the same OneDrive, checks each backup and keeps the newest whole ones in a vault (section 3; DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*; SRS 2.3.C). The hospital provides a Microsoft 365 account for the backups, keeps both machines signed in to it, and adds a 2 TB disk to the lab PC in the first year |
+
 Still open:
 1. Does the pharmacist-in-charge want Doctor before Patient, and "Drug Report" as the title? Which signature lines?
 2. Will the hospital buy a dedicated server, or run HC360 on this PC under the conditions in section 3?
@@ -427,6 +473,10 @@ Still open:
    the HC360 lab agent (section 7). Their connections and line settings are in
    [NANA-THENI-ANSWERS-LAB.md](NANA-THENI-ANSWERS-LAB.md).
 4. Which Windows, and which version, is the lab PC on (section 7)?
+5. The backups' Microsoft 365 account: its name, its plan (1 TB of OneDrive), who holds its password, and whether the
+   hospital's Microsoft 365 administrator will set a retention policy on its OneDrive and let HC360's app registration
+   read it for the cloud check (DEPLOYMENT.md section 8)?
+6. Does the lab PC have a free drive bay or M.2 slot for the 2 TB disk (section 7)?
 
 ## 7. The cabled LAN and the lab PC (12 November 2026)
 
@@ -463,7 +513,7 @@ HC360 was written for a server on WiFi (SRS assumption A-09). On a cabled LAN th
 |---|---|---|---|
 | Processor | Intel Core i5-6500T: 4 cores, 4 threads, 2.5 GHz, a 35 W part from 2015 (6th generation) | HC360 Desktop (WebView2) and, for serial analysers, the lab agent: any 64-bit (x64) PC | Enough. HC360 Desktop and the lab agent are the same x64 programs on any CPU |
 | Memory | 8 GB, 2400 MHz | — | Enough |
-| Storage | 238 GB SSD | — | Enough |
+| Storage | 238 GB SSD | HC360 Desktop and the lab agent: little. Its part in the backups (below): the OneDrive folder's `db` and a vault, about 0.11 TB in year 1, 1.4 TB in year 3 (section 3) | **Enough for the first year** of the backups; a 2 TB disk before the end of it (below) |
 | Graphics | Intel HD Graphics 530 | — | Enough |
 | Name | DESKTOP-RLOF787 | Any; HC360 names the workstation at enrolment ("Lab PC") | — |
 | Windows | Settings › About in the Windows 11 style; the version is not shown; product ID 00330-80000-00000-AA881 | Windows 10 version 2004 or later, still getting security updates | **To confirm** (below) |
@@ -501,6 +551,28 @@ the PC is up, or enter it by hand. A small UPS for the lab PC (and the analysers
 results flowing through short cuts and the generator's changeover.
 *Check:* switch the lab PC's mains off and on; once Windows is up, the agent shows as online in Lab setup › Analysers
 within a minute, without anyone signing in.
+
+**Its part in the backups.** The lab PC is the second machine of the hospital's answer on backups (section 6): OneDrive
+on it, signed in with the backups' account, brings down each backup the server puts in the OneDrive folder, and the lab
+agent's backup witness checks every file against the server's manifest every hour, keeps the newest whole backups in a
+vault outside OneDrive, and reports to the server what it holds (DEPLOYMENT.md section 8, *Backups in the hospital's
+OneDrive folder*, *On the lab PC*). For that:
+- **A Windows session signed in to OneDrive, kept signed in.** OneDrive syncs only while its Windows user is signed in;
+  the lab agent runs without. Lock the screen rather than sign out, and sign in again after every restart or power cut.
+  A lab PC that stops syncing shows as `backup.lab_copy_stale` in System health 36 hours after its last good backup.
+- **Files On-Demand off for the backups' folder**, and Storage Sense never making its files online-only: the witness
+  never opens a file that is only in the cloud. The installer sets the folder to stay on the PC.
+- **The Recycle Bin set to remove files at once** on the OneDrive folder's drive, for that user: OneDrive moves each
+  backup HC360 removes into it, where it would fill the disk and keep patients' data past the privacy notice's period.
+- **Room.** The 238 GB SSD holds Windows, HC360 Desktop, the folder's `db` and a 40 GB vault in the first year
+  (`-BackupDatabaseOnly`). Before that year ends, add a 2 TB SSD (in a free bay or M.2 slot, or in place of the 238 GB
+  one, cloned), sync the whole folder and run the installer again for a 900 GB vault: the vault then holds every
+  document, and a restore from it needs nothing from OneDrive.
+- **Its Windows kept updated** (above): it holds the backups, encrypted, of every patient record.
+
+*Check:* Administration › Backups, *OneDrive folder and lab PC*, shows the lab PC's report within the hour, with the
+night's backup checked whole and kept in its vault. The quarterly restore drill alternates between a copy of the
+OneDrive folder and the vault (`HC360LabAgent.exe vault-restore`, DEPLOYMENT.md section 8).
 
 ### The release itself
 

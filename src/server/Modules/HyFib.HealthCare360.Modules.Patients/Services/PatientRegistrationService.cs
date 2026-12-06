@@ -632,6 +632,11 @@ public sealed class PatientRegistrationService(
             token.PatientId = target.Id;
         }
 
+        foreach (var stepLetGo in await db.Set<VisitJourneyOverride>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(o => o.PatientId == sourceId).ToListAsync(ct))
+        {
+            stepLetGo.PatientId = target.Id;
+        }
+
         foreach (var consent in await db.Set<PatientConsent>().Where(c => c.PatientId == sourceId).ToListAsync(ct))
         {
             consent.PatientId = target.Id;

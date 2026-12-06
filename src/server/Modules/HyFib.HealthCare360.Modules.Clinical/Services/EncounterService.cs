@@ -22,6 +22,7 @@ public sealed class EncounterService(
     HospitalDbContext db,
     ClinicalAccess access,
     VisitService visits,
+    OutpatientJourneyService journey,
     IAdmissionDirectory admissions,
     IStayCareTeams careTeams,
     ICurrentUser currentUser,
@@ -161,6 +162,13 @@ public sealed class EncounterService(
             if (open is not null)
             {
                 return Error.Conflict("encounter.already_open", "An unsigned encounter already exists for this visit. Continue it instead.", new { encounterId = open });
+            }
+
+            // The consultation begins with the first doctor's encounter: not before the visit's vital signs, or why they were
+            // not taken, are recorded, unless an exception stands (SRS OPW-03), where the facility enforces the out-patient steps.
+            if (visit.Status == VisitStatus.Open && await journey.RefusalAsync(visit, OutpatientGate.StartConsultation, ct) is { } held)
+            {
+                return held;
             }
 
             type = request.Type ?? MapVisitType(visit.Type);

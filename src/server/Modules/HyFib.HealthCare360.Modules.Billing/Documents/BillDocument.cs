@@ -12,6 +12,12 @@ internal sealed record BillTotalRow(string Label, decimal Amount, bool Strong = 
 internal sealed record GstSummaryRow(string Sac, decimal Rate, decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst = 0);
 
 /// <summary>
+/// Whom a bill is issued to when that is not the patient: a payer registered for GST, by name, GSTIN and address, as CGST
+/// rule 46(d) asks a tax invoice to name a registered recipient (TPL-05).
+/// </summary>
+internal sealed record BillRecipient(string Name, string Gstin, string? Address);
+
+/// <summary>
 /// The A4 bill (MB-05, OPB, IPB): a tax invoice when any line carries GST, otherwise a bill of supply (most healthcare
 /// services are exempt), an IP interim or final bill, or the estimate printed from a draft. It shows the hospital's name,
 /// address and tax ids with its logo, the patient and payer, every line with its SAC code, package, discount and GST, the
@@ -55,18 +61,81 @@ internal static class BillDocument
 
         """;
 
-    /// <summary>The bill under the letterhead of the facility that issued it, as its bills template says (HMS-04).</summary>
-    public static async Task<PrintableDocument> BuildAsync(BillDetail bill, DocumentAssets assets, DocumentText text, CancellationToken cancellationToken) =>
-        Build(bill, await assets.LetterheadAsync(bill.FacilityId, PrintTemplateCatalog.Bill, cancellationToken), text);
+    /// <summary>
+    /// The bill under the letterhead of the facility that issued it, as the template of its type says (HMS-04, TPL-07): its
+    /// own type's, else the bills template; issued to its payer when that is registered for GST, else to the patient.
+    /// </summary>
+    public static async Task<PrintableDocument> BuildAsync(
+        BillDetail bill, HospitalDbContext db, DocumentAssets assets, DocumentText text, CancellationToken cancellationToken)
+    {
+        var letterhead = await assets.LetterheadAsync(bill.FacilityId, DocumentType(bill), cancellationToken);
+        return Build(bill, letterhead, text, await RecipientAsync(db, bill, cancellationToken));
+    }
 
-    public static PrintableDocument Build(BillDetail bill, DocumentLetterhead letterhead, DocumentText? text = null)
+    /// <summary>
+    /// The bill's recipient when that is not the patient: its payer, once registered for GST (a B2B supply, as its
+    /// e-invoice and credit notes say too). Null for a bill to the patient, or to a payer with no GSTIN.
+    /// </summary>
+    public static async Task<BillRecipient?> RecipientAsync(HospitalDbContext db, BillDetail bill, CancellationToken cancellationToken)
+    {
+        if (bill.PayerId is not { } payerId)
+        {
+            return null;
+        }
+
+        var payer = await db.Set<Payer>().AsNoTracking().Where(p => p.Id == payerId)
+            .Select(p => new { p.Name, p.Gstin, p.Address })
+            .FirstOrDefaultAsync(cancellationToken);
+        return payer is { Gstin.Length: > 0 } ? new BillRecipient(payer.Name, payer.Gstin, payer.Address) : null;
+    }
+
+    /// <summary>The type the bill prints as (TPL-07): an OP bill, an IP final bill, or an IP interim bill.</summary>
+    public static string DocumentType(BillDetail bill) => bill.Type == BillType.InPatient
+        ? bill.IsFinalBill ? PrintTemplateCatalog.IpBill : PrintTemplateCatalog.InterimBill
+        : PrintTemplateCatalog.OpBill;
+
+    /// <summary>
+    /// The bill as staff print or download it (TPL-03, TPL-04): with the template and copies chosen. A finalized bill goes
+    /// through the issued-document register, so its first print is the original and every later one a marked reprint with
+    /// the original's template; a draft is an estimate, which no register keeps; a cancelled bill prints again as a reprint
+    /// once issued, and else unmarked.
+    /// </summary>
+    public static Task<Result<PrintableDocument>> PrintAsync(
+        BillDetail bill, DocumentChoice? choice, DocumentPrinter printer, HospitalDbContext db, DocumentAssets assets, CancellationToken cancellationToken)
+    {
+        Task<PrintableDocument> Build(CancellationToken ct) => BuildAsync(bill, db, assets, DocumentText.English, ct);
+        if (bill.Status == BillStatus.Draft || bill.BillNumber is not { } number)
+        {
+            return printer.PrintAsync(DocumentType(bill), bill.FacilityId, choice, Build, cancellationToken);
+        }
+
+        var issue = new DocumentIssue(DocumentType(bill), bill.Id, number, bill.FacilityId,
+            CanIssue: bill.Status is not (BillStatus.Cancelled or BillStatus.Refunded), PatientId: bill.PatientId);
+        return printer.IssueAsync(issue, choice, Build, cancellationToken);
+    }
+
+    /// <summary>
+    /// The bill as its template says (TPL-02): the optional sections it leaves out (payments, amount in words, tariff, notes,
+    /// signature lines) do not print; what the law asks of an invoice (the tax ids, the recipient, SAC codes, the GST, a
+    /// device's particulars) always does.
+    /// </summary>
+    public static PrintableDocument Build(BillDetail bill, DocumentLetterhead letterhead, DocumentText? text = null, BillRecipient? recipient = null)
     {
         text ??= DocumentText.English;
-        var title = Title(bill, text);
+        var template = letterhead.Template;
+        var title = Title(bill, text, recipient);
         // "This is a computer-generated tax invoice": the title inside the sentence, in lower case in English.
         var closing = text.Format("doc.bill.computer_generated", ("title", text.IsEnglish ? LowerFirst(title) : title))
             + (letterhead.Note is { } note ? $" {note}" : "");
-        var notes = string.IsNullOrWhiteSpace(bill.Notes) ? Html.Empty : Html.Of($"<div class=\"foot\">{Html.Lines(bill.Notes)}</div>");
+        var notes = string.IsNullOrWhiteSpace(bill.Notes) || !template.Shows(PrintTemplateCatalog.SectionNotes)
+            ? Html.Empty
+            : Html.Of($"<div class=\"foot\">{Html.Lines(bill.Notes)}</div>");
+        var words = template.Shows(PrintTemplateCatalog.SectionAmountInWords)
+            ? Html.Of($"<div class=\"words\">{text.Format("doc.bill.payable_by_patient_words", ("words", AmountInWords.Rupees(bill.PatientAmount)))}</div>")
+            : Html.Empty;
+        var sign = template.Shows(PrintTemplateCatalog.SectionSignatureLines)
+            ? Html.Of($"<div class=\"sign\"><div>{text["doc.bill.sign_patient"]}</div><div>{text["doc.bill.sign_authorised"]}</div></div>")
+            : Html.Empty;
         return new PrintableDocument
         {
             Title = bill.BillNumber is { } number ? $"{title} {number}" : title,
@@ -79,19 +148,20 @@ internal static class BillDocument
                 <div class="bill">
                   {Stamp(bill, text)}
                   {Header(letterhead, title, [(text["doc.bill.number"], bill.BillNumber ?? text["doc.bill.draft"]), (text["doc.date"], DocumentFormat.DateTime(bill.FinalizedAt ?? bill.CreatedAt))], text)}
-                  {PatientBox(bill, text)}
+                  {PatientBox(bill, text, template.Shows(PrintTemplateCatalog.SectionTariff))}
+                  {RecipientBox(bill, recipient, text)}
                   {EInvoiceBox(bill, text)}
                   {Cancellation(bill, text)}
                   {LinesTable(bill, text)}
                   <div class="keep">
                     {TotalsTable(bill, text)}
-                    <div class="words">{text.Format("doc.bill.payable_by_patient_words", ("words", AmountInWords.Rupees(bill.PatientAmount)))}</div>
+                    {words}
                   </div>
                   {GstTable(bill, text)}
-                  {PaymentsTable(bill, text)}
+                  {(template.Shows(PrintTemplateCatalog.SectionPayments) ? PaymentsTable(bill, text) : Html.Empty)}
                   {notes}
                   <div class="keep">
-                    <div class="sign"><div>{text["doc.bill.sign_patient"]}</div><div>{text["doc.bill.sign_authorised"]}</div></div>
+                    {sign}
                     <div class="foot">{closing}</div>
                   </div>
                 </div>
@@ -129,10 +199,11 @@ internal static class BillDocument
     }
 
     /// <summary>
-    /// "Tax invoice" when any line carries GST, otherwise "Bill of supply"; IP bills add "IP bill" or "IP final bill".
-    /// A draft is an estimate, not a bill.
+    /// The title by the supply (TPL-05): "Tax invoice" when any line carries GST, otherwise "Bill of supply" (CGST rule 49);
+    /// "Invoice-cum-bill of supply" when GST is charged on some lines and others are exempt, to a recipient not registered
+    /// for GST (rule 46A). IP bills add "IP bill" or "IP final bill". A draft is an estimate, not a bill.
     /// </summary>
-    public static string Title(BillDetail bill, DocumentText? text = null)
+    public static string Title(BillDetail bill, DocumentText? text = null, BillRecipient? recipient = null)
     {
         text ??= DocumentText.English;
         if (bill.Status == BillStatus.Draft)
@@ -140,9 +211,18 @@ internal static class BillDocument
             return text["doc.bill.estimate"];
         }
 
-        var kind = bill.IsTaxInvoice ? text["doc.bill.tax_invoice"] : text["doc.bill.bill_of_supply"];
+        var kind = !bill.IsTaxInvoice ? text["doc.bill.bill_of_supply"]
+            : recipient is null && bill.Lines.Any(l => l.TaxRate == 0) ? text["doc.bill.invoice_cum_bill_of_supply"]
+            : text["doc.bill.tax_invoice"];
         return bill.Type == BillType.InPatient ? $"{kind} · {(bill.IsFinalBill ? text["doc.bill.ip_final_bill"] : text["doc.bill.ip_bill"])}" : kind;
     }
+
+    /// <summary>
+    /// "Maharashtra (27)": a GST state by name and code, as an invoice writes the recipient's state and the place of supply.
+    /// An unknown code prints as it is.
+    /// </summary>
+    public static string StateLabel(string? code) =>
+        code is null ? DocumentFormat.Missing : $"{Gstin.States.GetValueOrDefault(code, code)} ({code})";
 
     /// <summary>The word printed across every page of a copy that is not a valid bill.</summary>
     public static string? Watermark(BillDetail bill, DocumentText? text = null) => bill.Status switch
@@ -340,11 +420,12 @@ internal static class BillDocument
     private static Html Stamp(BillDetail bill, DocumentText text) =>
         Watermark(bill, text) is { } stamp ? Html.Of($"<div class=\"stamp\">{stamp}</div>") : Html.Empty;
 
-    private static Html PatientBox(BillDetail bill, DocumentText text)
+    // The tariff, package and co-pay print unless the template leaves them out.
+    private static Html PatientBox(BillDetail bill, DocumentText text, bool showsTariff)
     {
-        var tariff = string.IsNullOrWhiteSpace(bill.TariffPlanName) ? Html.Empty : Html.Of($"<div>{text["doc.bill.tariff"]}: {bill.TariffPlanName}</div>");
-        var coPay = bill.CoPayPercent > 0 ? Html.Of($"<div>{text["doc.bill.co_pay"]}: {Percent(bill.CoPayPercent)}</div>") : Html.Empty;
-        var package = bill.Package is { } p ? Html.Of($"<div>{text["doc.bill.package"]}: {p.Name}</div>") : Html.Empty;
+        var tariff = !showsTariff || string.IsNullOrWhiteSpace(bill.TariffPlanName) ? Html.Empty : Html.Of($"<div>{text["doc.bill.tariff"]}: {bill.TariffPlanName}</div>");
+        var coPay = showsTariff && bill.CoPayPercent > 0 ? Html.Of($"<div>{text["doc.bill.co_pay"]}: {Percent(bill.CoPayPercent)}</div>") : Html.Empty;
+        var package = showsTariff && bill.Package is { } p ? Html.Of($"<div>{text["doc.bill.package"]}: {p.Name}</div>") : Html.Empty;
         return Html.Of($"""
             <div class="box grid">
               <div>{text["doc.patient"]}: <b>{bill.PatientName ?? DocumentFormat.Missing}</b></div>
@@ -354,6 +435,43 @@ internal static class BillDocument
               {tariff}
               {package}
               {coPay}
+            </div>
+            """);
+    }
+
+    /// <summary>
+    /// Whom the bill is issued to and where it is supplied (CGST rule 46(d), (e), (m), (o); TPL-05): a payer registered for
+    /// GST by name, GSTIN, address and the state of its GSTIN, else the patient (named above) with the state recorded as the
+    /// place of supply; on a tax invoice, the place of supply and that no tax is payable on reverse charge (a hospital's
+    /// supplies never are). Statutory, so no template leaves it out. An estimate is no invoice, so a draft has none, and a
+    /// bill of supply to the patient asks for nothing more than the patient's name above (rule 49).
+    /// </summary>
+    private static Html RecipientBox(BillDetail bill, BillRecipient? recipient, DocumentText text)
+    {
+        if (bill.Status == BillStatus.Draft || (recipient is null && !bill.IsTaxInvoice))
+        {
+            return Html.Empty;
+        }
+
+        var state = recipient is null ? bill.PlaceOfSupply : Gstin.StateCode(recipient.Gstin) ?? bill.PlaceOfSupply;
+        var billedTo = recipient is null
+            ? Html.Empty
+            : Html.Of($"""
+                <div>{text["doc.bill.billed_to"]}: <b>{recipient.Name}</b></div>
+                <div>GSTIN: <b>{recipient.Gstin}</b></div>
+                {(recipient.Address is { } address ? Html.Of($"<div>{address}</div>") : Html.Empty)}
+                """);
+        var supply = bill.IsTaxInvoice
+            ? Html.Of($"""
+                <div>{text.Format("doc.bill.place_of_supply", ("state", StateLabel(bill.PlaceOfSupply)))}</div>
+                <div>{text["doc.bill.reverse_charge_no"]}</div>
+                """)
+            : Html.Empty;
+        return Html.Of($"""
+            <div class="box grid recipient">
+              {billedTo}
+              <div>{text.Format("doc.bill.state", ("state", StateLabel(state)))}</div>
+              {supply}
             </div>
             """);
     }
@@ -411,12 +529,12 @@ internal static class BillDocument
     private static Html GstTable(BillDetail bill, DocumentText text)
     {
         var rows = bill.IsTaxInvoice ? GstSummary(bill.Lines) : [];
+        // The place of supply prints with the recipient, on every tax invoice.
         if (rows.Count > 0 && IsInterState(bill))
         {
-            var state = bill.PlaceOfSupply is { } code ? $"{Gstin.States.GetValueOrDefault(code, code)} ({code})" : DocumentFormat.Missing;
             return Html.Of($"""
                 <section class="keep">
-                  <h3>{text["doc.bill.gst_summary"]} · {text.Format("doc.bill.place_of_supply", ("state", state))}</h3>
+                  <h3>{text["doc.bill.gst_summary"]}</h3>
                   <table class="lines">
                     <thead><tr><th>SAC</th><th class="num">{text["doc.bill.taxable_value"]}</th><th class="num">IGST %</th><th class="num">IGST</th></tr></thead>
                     <tbody>{rows.Select(g => Html.Of($"<tr><td>{g.Sac}</td><td class=\"num\">{DocumentFormat.Money(g.Taxable)}</td><td class=\"num\">{Percent(g.Rate)}</td><td class=\"num\">{DocumentFormat.Money(g.Igst)}</td></tr>"))}</tbody>

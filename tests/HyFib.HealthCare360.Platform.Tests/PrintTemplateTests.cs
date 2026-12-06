@@ -27,7 +27,7 @@ public sealed class PrintTemplateTests
         PrintTemplateCatalog.All.ShouldAllBe(d => d.Name.Length > 0 && d.Covers.EndsWith('.'));
         PrintTemplateCatalog.Find("no-such-template").ShouldBeNull();
         PrintTemplateCatalog.SettingKey(PrintTemplateCatalog.Bill).ShouldBe("print.bill");
-        Prescriptions.Papers.ShouldBe([DocumentPageSize.A5, DocumentPageSize.A4]);
+        Prescriptions.Papers.ShouldBe([DocumentPageSize.A5, DocumentPageSize.A4, DocumentPageSize.Letter]);
         CounterBills.AllowsPreprinted.ShouldBeFalse("80 mm rolls are never pre-printed");
     }
 

@@ -120,6 +120,26 @@ describe('pharmacy prints', () => {
     expect(html).not.toContain('<td>CGST</td>');
   });
 
+  it("prints a registered buyer's address, and on every invoice that no tax is payable on reverse charge (CGST rule 46)", () => {
+    const address = '4 FC Road, Pune 411004';
+    const b2b = buildReceiptHtml(
+      {
+        ...sale,
+        buyerGstin: '27AAACH7409R1ZA',
+        buyerLegalName: 'Sree Clinic',
+        buyerAddress: address,
+        placeOfSupply: '27',
+      },
+      { name: 'Nana Hospitals', gstin: '27AABCN1234F1Z3' },
+    );
+    const counter = buildReceiptHtml({ ...sale, buyerAddress: address }, { name: 'Nana Hospitals' });
+
+    expect(b2b).toContain(`<td>Buyer address</td><td class="right">${address}</td>`);
+    expect(b2b).toContain('<td>Tax payable on reverse charge</td><td class="right">No</td>');
+    expect(counter).not.toContain('Buyer address');
+    expect(counter).toContain('<td>Tax payable on reverse charge</td><td class="right">No</td>');
+  });
+
   it('prints an escaped GST invoice with CGST/SGST, payments and the substitution note', () => {
     const html = buildReceiptHtml(sale, { name: 'Nana Hospitals', gstin: '27AAACH9876K1Z2' });
     expect(html).toContain('size: 80mm auto');
@@ -166,6 +186,30 @@ describe('pharmacy prints', () => {
 
     expect(html).toContain('<img class="lh-logo" src="data:image/png;base64,iVBORw0KGgo=" alt="">');
     expect(html).toContain('<div class="closing-note">Medicines once sold are taken back only with the bill.</div>');
+  });
+
+  it("leaves out the payments when the pharmacy invoice's own template does, never the GST or the prescriber (TPL-02)", () => {
+    const html = buildReceiptHtml(sale, {
+      name: 'Nana Hospitals',
+      gstin: '27AAACH9876K1Z2',
+      types: {
+        'invoice.pharmacy': {
+          letterhead: 'Printed',
+          topSpaceMm: 0,
+          bottomSpaceMm: 0,
+          showLogo: true,
+          closingNote: null,
+          paper: null,
+          hiddenSections: ['payments', 'schedule-warnings', 'tax-breakup'],
+        },
+      },
+    });
+
+    expect(buildReceiptHtml(sale, { name: 'Nana Hospitals' })).toContain('Paid by UPI (UTR99)');
+    expect(html).not.toContain('Paid by UPI (UTR99)');
+    expect(html).toContain('<td>CGST</td>');
+    expect(html).toContain('GSTIN 27AAACH9876K1Z2');
+    expect(html).toContain('<td>Prescription</td>');
   });
 
   it('prints medicines given free of cost by law with the law and the MLC entry, not as a discount', () => {

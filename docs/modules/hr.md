@@ -2,7 +2,8 @@
 
 Project: `src/server/Modules/HyFib.HealthCare360.Modules.HR` · schema `hr` · depends on Platform only (layer 2).
 Covers SRS **HR-01..08** (employee master, designations, shift rostering, biometric attendance, leave, payroll with
-PF/ESI/PT/TDS, payslips, credential expiry) and **INT-BIO** (ZKTeco-style attendance terminals).
+PF/ESI/PT/TDS, payslips, credential expiry), **INT-BIO** (ZKTeco-style attendance terminals) and **ROS-01..09** (roster
+periods, rules, coverage, rotations, swaps, and doctors' OPD slots following the roster).
 
 ## Permissions
 
@@ -11,12 +12,12 @@ PF/ESI/PT/TDS, payslips, credential expiry) and **INT-BIO** (ZKTeco-style attend
 | `hr.employees.read` | HrManager, HospitalAdmin | View employees, designations, credentials |
 | `hr.employees.manage` | HrManager, HospitalAdmin | Add/edit employees, bank details, designations, leave policies; separation |
 | `hr.attendance.manage` | HrManager, HospitalAdmin | Terminals, attendance, holidays, regularisation approvals |
-| `hr.roster.manage` | HrManager, HospitalAdmin | Shifts and duty roster |
+| `hr.roster.manage` | HrManager, HospitalAdmin | Shifts and duty roster: periods (publish, lock), rules, coverage minimums, rotations; approves swap and change requests (never their own) |
 | `hr.leave.approve` | HrManager, HospitalAdmin | Approve leave for anyone; credit/adjust balances |
 | `hr.payroll.process` | HrManager, HospitalAdmin | Salary structures, inputs, processing |
 | `hr.payroll.approve` | HrManager, HospitalAdmin | Approve/reopen/pay/lock payroll, bank file, PT slabs |
 | `hr.credentials.manage` | HrManager, HospitalAdmin | Licences/certifications; receives expiry alerts |
-| `hr.self` | all staff roles | Self-service and reporting-manager approvals |
+| `hr.self` | all staff roles | Self-service (own published roster, swap and change requests) and reporting-manager approvals |
 
 Reporting managers approve their direct reportees' leave and regularisations through `/me/team/...` with `hr.self`.
 The service re-checks the reporting line. HR (`hr.leave.approve` / `hr.attendance.manage`) can decide requests only
@@ -75,16 +76,90 @@ All list endpoints accept `page, pageSize, search, sort, desc` and return `{ ite
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
 | GET | `/api/v1/hr/shifts` | roster.manage, attendance.manage or employees.read | → `ShiftDto[]` |
-| POST/PUT | `/api/v1/hr/shifts[/{id}]` | roster.manage | `SaveShiftRequest {code, name, startTime, endTime, breakMinutes, graceMinutes, isNightShift, halfDayMinutes?, fullDayMinutes?, overtimeThresholdMinutes, color}` |
-| GET | `/api/v1/hr/roster?from&to&departmentId&employeeId` | roster.manage or attendance.manage | ≤ 62 days → `RosterEntryDto[]` |
+| POST/PUT | `/api/v1/hr/shifts[/{id}]` | roster.manage | `SaveShiftRequest {code, name, startTime, endTime, breakMinutes, graceMinutes, isNightShift, allowsOpd, halfDayMinutes?, fullDayMinutes?, overtimeThresholdMinutes, color}`; `allowsOpd` (true unless set; the seeded night shift `NGT` false): whether a doctor on the shift sees outpatients (*Doctors' slots follow the roster*, below) |
+| GET | `/api/v1/hr/roster?from&to&departmentId&employeeId` | roster.manage or attendance.manage | ≤ 62 days → `RosterEntryDto[]` (each with its `periodId`) |
+| GET | `/api/v1/hr/roster/board?from&to&departmentId&category&search&page&pageSize` | roster.manage or attendance.manage | ≤ 42 days → `PagedResult<RosterBoardRowDto {employeeId, employeeCode, employeeName, departmentId, departmentName, designationName, category, isDoctor, entries[]}>`: the staff on the rolls in the range (or with duties in it), of the department and staff category (from the designation), searched by name or code, by department then name; 50 a page, at most 100. The month board's rows, with no cap on staff |
 | POST | `/api/v1/hr/roster/check` | roster.manage | `SaveRosterRequest` → `RosterCheckResult {canSave, hasWarnings, conflicts, needsOverrideReason}` (dry run; `needsOverrideReason` when someone's council registration has lapsed on a day they are put on a shift) |
-| PUT | `/api/v1/hr/roster` | roster.manage | `SaveRosterRequest {assignments[{employeeId,date,shiftId|isWeekOff,notes}], replaceExisting=true, acknowledgeWarnings, overrideReason?}` → `RosterSaveResult`; 409 `roster.conflicts` (errors), `roster.registration_lapsed` (give `overrideReason`, at least 10 characters; `data` lists the lapsed registrations and the warnings, to answer together) or `roster.warnings` (acknowledge to save), `data` = `RosterConflictDto[]`; 400 on `overrideReason` shorter than 10 characters |
-| POST | `/api/v1/hr/roster/copy-week` | roster.manage | `CopyRosterWeekRequest {sourceWeekStart, targetWeekStart, departmentId, acknowledgeWarnings, overrideReason?}`, with a save's checks and refusals |
-| DELETE | `/api/v1/hr/roster/{id}` | roster.manage | 204 |
+| PUT | `/api/v1/hr/roster` | roster.manage | `SaveRosterRequest {assignments[{employeeId,date,shiftId or isWeekOff,notes}], replaceExisting=true, acknowledgeWarnings, replacing?[{id,version}], overrideReason?, changeReason?, remove?[{id,version}]}` → `RosterSaveResult`; 409 `roster.conflicts` (errors), `roster.registration_lapsed` (give `overrideReason`, at least 10 characters; `data` lists the lapsed registrations and the warnings, to answer together) or `roster.warnings` (acknowledge to save), `data` = `RosterConflictDto[]`; 422 `roster.reason_required` (a published period changes only with `changeReason`, at least 10 characters) or `roster.period_locked`; 400 on `overrideReason` shorter than 10 characters. `remove` takes away, in the same save, the entries of cells the planner cleared, at the versions seen |
+| POST | `/api/v1/hr/roster/copy-week` | roster.manage | `CopyRosterWeekRequest {sourceWeekStart, targetWeekStart, departmentId, acknowledgeWarnings, overrideReason?, changeReason?}`, with a save's checks and refusals |
+| DELETE | `/api/v1/hr/roster/{id}?reason` | roster.manage | 204; `reason` needed in a published period, refused in a locked one |
+| GET/POST | `/api/v1/hr/roster/periods[?from&to&departmentId]` | GET roster.manage or attendance.manage; POST roster.manage | `CreateRosterPeriodRequest {departmentId?, fromDate, toDate, name?}` (≤ 62 days; no department: the whole facility) → 201; 409 `roster.period_overlap` when a period of the same department (or the facility) covers any of its days |
+| GET | `/api/v1/hr/roster/periods/{id}`, `/{id}/revisions` | roster.manage or attendance.manage | `RosterPeriodDto {departmentId, fromDate, toDate, name, status, publishedAt, lockedAt, revisionCount, entries, version}`; `RosterRevisionDto[] {number, kind (Published, Changed, Swap, Locked), reason, changedByName, changedAt, acknowledged, changes[{employeeId, employeeName, date, before, after}]}` |
+| GET | `/api/v1/hr/roster/periods/{id}/review` | roster.manage | → `RosterPeriodReview {canPublish, needsReason, conflicts, gaps}`: every rule breach in the period (blocks and warnings) and every coverage gap |
+| POST | `/api/v1/hr/roster/periods/{id}/publish` | roster.manage | `{version, reason?}` → `RosterPeriodDto`; 422 `roster.publish_blocked` (a block stands, `data` the conflicts), `roster.publish_unacknowledged` (warnings or gaps, and no reason), `roster.period_not_draft` |
+| POST | `/api/v1/hr/roster/periods/{id}/lock` | roster.manage | `{version}` → `RosterPeriodDto`; 422 `roster.period_not_published` |
+| POST | `/api/v1/hr/roster/periods/{id}/rotation` | roster.manage | `ApplyRotationRequest {patternId, members[{employeeId, startStep}], from?, to?, overwrite}` → `RosterSaveResult`; a draft only (422 `roster.rotation_not_draft`), members of the period's department |
+| GET/POST/PUT/DELETE | `/api/v1/hr/roster/rotations[/{id}]` | roster.manage | `SaveRotationPatternRequest {name, steps[] (shift codes, OFF for a week off; at most 56), isActive, version?}` (PUT with the version); 400 on a code that is not an active shift |
+| GET/PUT/DELETE | `/api/v1/hr/roster/rules[/{scope}]` | roster.manage | `scope` `default` (everyone at the facility) or a staff category; `SaveRosterRulesRequest {minimumRestHours, restSeverity, maxHoursPerDay?, dailySeverity, maxHoursPerWeek?, weeklySeverity, maxConsecutiveNights?, nightsSeverity, leaveSeverity, registrationSeverity, version?}` (the first save creates the set); DELETE takes a category's own rules away (422 `roster.rules_default` for `default`) |
+| GET | `/api/v1/hr/roster/coverage?from&to&departmentId&shortOnly` | roster.manage or attendance.manage | ≤ 62 days → `CoverageDayDto[] {date, departmentId, shiftId, shiftCode, category, required, rostered, isShort}` |
+| GET/POST/PUT/DELETE | `/api/v1/hr/roster/coverage/minimums[/{id}]` | GET roster.manage or attendance.manage; writes roster.manage | `CreateCoverageMinimumRequest {departmentId, shiftId, category, minimum (1 to 50)}` (409 `roster.minimum_exists`), `UpdateCoverageMinimumRequest {minimum, version}` |
+| GET | `/api/v1/hr/roster/swaps?status` | roster.manage | → `RosterSwapDto[]`: the facility's swap and change requests, with the approval that decides each (`approvalId`, `approvalVersion`) |
 
-Conflict rules (`RosterConflictDetector`): overlapping duties, a shift and a week off on the same day, duplicates,
-and rostering outside employment are **errors**. Less than 8 h rest between duty days and duty during approved leave
-are **warnings**. A contiguous double duty on one date is allowed.
+**Roster periods (ROS-01).** A period is a department's roster, or the whole facility's (no department), for up to 62
+days; periods of one department (or of the facility) never overlap, and a cell belongs to its department's period
+covering the day, else the facility's (`RosterPeriodRules.For`; each cell records it, `RosterEntry.PeriodId`). A period
+is `Draft`, then `Published`, then `Locked`:
+* **Draft:** planned freely; rule breaches are reported as warnings and wait for publishing.
+* **Publishing** (`POST /publish`) is refused while a block stands, and needs a reason that acknowledges every warning
+  and every coverage gap (the review lists them). The reason, and what it acknowledged, are revision 1; the staff on the
+  roster are told (`Roster published`); audited `roster.published`.
+* **Published:** a change (a save, a copied week, a removal, an approved swap) needs `changeReason` (at least 10
+  characters) and is a revision: who, when, the reason, and each cell before and after. A block is never saved into it;
+  warnings are acknowledged as before. The staff whose duties change are told, with the reason.
+* **Locked** (`POST /lock`, from published): read-only, because attendance and payroll rely on it (422
+  `roster.period_locked`); audited `roster.locked`.
+
+Saves, publishing and locking take the facility's roster lock (`RosterLocks`), so a publish never misses a save made at
+the same moment. Staff see only published (or locked) rosters in self-service; a cell planned before periods existed is
+shown as before, and a day no period covers is planned as before periods existed.
+
+**Rules (ROS-03, `RosterRuleBook`, `RosterConflictDetector`).** Overlapping duties, a shift and a week off on the same
+day, duplicates and rostering outside employment are always **errors**. The others are set per facility, for everyone
+(`default`) and per staff category (from the designation), each `Warn` or `Block`:
+* the fewest hours of rest between the end of one day's duty and the start of the next day's (in place of the fixed 8 h);
+* the most hours of duty a day and a week (net of breaks, counted on the day a duty starts; weeks run Monday to Sunday);
+* the most night shifts on consecutive days;
+* a duty on a day of approved leave, and a duty on a day the council registration has lapsed (as a warning it still
+  needs the planner's `overrideReason`, below).
+
+A category with no rules of its own follows the facility's; a facility with none set has the defaults: 8 h rest, 8 h a
+day and 48 h a week (the Tamil Nadu Shops and Establishments Act, as warnings because 12-hour hospital shifts are
+common), 4 nights in a row, every one a warning. A contiguous double duty on one date is allowed.
+
+**Coverage (ROS-04).** A minimum is the fewest staff of a category a department needs on a shift every day (an ICU's
+nights: two nursing staff, one doctor). The staff who count are rostered on that shift that day, of the department and
+the category, and not on approved leave (`CoverageCalculator`). `GET /coverage` lists each day against each minimum; the
+board marks the days short; publishing with a gap needs the reason.
+
+**Rotations (ROS-05, `RotationGenerator`).** A pattern is a repeating sequence of shift codes (`OFF` for a week off),
+one step a day. Applied to a draft period for some of its department's staff, each from a step of their own, it fills
+the chosen days (the whole period by default) with a save's checks; days already planned are kept unless `overwrite`.
+Audited `roster.rotation_applied`.
+
+**Swaps and changes (ROS-06, `RosterSwapService`).** From self-service a staff member asks to swap one of their own
+published duties still to come with a colleague's in the same department (colleagues' published duties are listed by
+`GET me/roster/colleagues`), or asks HR to change one (to another shift, or a week off), with a reason of at least 10
+characters. The colleague agrees or declines (`POST me/roster/swaps/{id}/accept` or `decline`); the requester may
+withdraw while the colleague has not answered (`cancel`). Once agreed (a change: at once), the request waits in the
+approvals inbox as kind `hr.roster_swap`, for a `hr.roster.manage` holder other than the two people. Approving applies it
+to the published roster as a revision (kind `Swap`), with the rules checked again; a request whose duties changed since
+it was asked is refused (`approval.stale`) and must be asked afresh. Both people are told at each step. One open request
+per duty (`roster.swap_open`); not with oneself, across facilities, for a past day, or in a draft or locked period
+(`roster.swap_*`). Once a request waits for HR, the requester cannot withdraw it from self-service: HR rejects it.
+
+**Doctors on the roster (ROS-02).** A doctor is the employee record linked to the practitioner (`Employee.PractitionerId`,
+one live record at most); the board marks them. A consultant not on the payroll is entered as an employee of
+employment type `Consultant`, linked to the practitioner; payroll runs then list them as having no salary structure (a
+warning). A practitioner with no employee record is not rostered, and their weekly schedule alone decides their slots.
+
+**Doctors' slots follow the roster (ROS-07).** HR implements `IDoctorDutySource` (below). Approved leave (half days split
+at 13:00) always takes a doctor's slots away. On a day a published or locked period of a facility has the doctor in it
+(any cell, a week off included), their OPD slots at that facility are only within their duties on shifts that allow OPD
+(a night shift's into the next morning); on any other day their weekly schedule applies unchanged. Approving a leave,
+cancelling an approved one, publishing a period and changing a published one tell Scheduling's listener in the same
+transaction (`DoctorDutyNotices`), which flags the bookings left outside duty and tells their patients, as for a leave
+entered in Scheduling (`docs/modules/scheduling.md`). A change to a shift's hours or `allowsOpd` does not look again at
+bookings already made.
 
 **A lapsed council registration.** A shift on a day the employee's medical council registration (a doctor's: the Tamil
 Nadu Medical Council, TNMC, another State Medical Council or the national register) or nursing council registration (a
@@ -277,9 +352,11 @@ usual one:
 * A day computed on a shift read this way is flagged `AutoShift` (128; "Shift from punches" on the screens) and keeps the
   shift (`shiftId`), so the sheet, the month's shift counts and the live board say which shift it was.
 
-Staff with no other shifts are planned as before, on the roster or their usual shift. Rostering stays the way to plan
-shifts the punches cannot tell apart (two with nearly the same start and end). Not built: a floating weekly off for
-rotating staff who are not rostered; their days off are the fixed weekly off, holidays and leave.
+Staff with no other shifts are planned as before, on the roster or their usual shift. A rotation (ROS-05, above) puts
+rotating staff on the roster instead, and a roster entry always wins over a shift read from the punches: auto shift is
+for the staff HR does not roster. Rostering stays the way to plan shifts the punches cannot tell apart (two with nearly
+the same start and end). Not built: a floating weekly off for rotating staff who are not rostered; their days off are
+the fixed weekly off, holidays and leave.
 
 **Today: the live board** (`AttendanceBoardService`, `AttendanceNow`; HR → Attendance → *Today*). A day's attendance is
 computed only once it is over, so the board reads the punches as they come in, for everyone whose attendance is kept (on
@@ -514,7 +591,8 @@ signed in at: their record, declaration, salary structure and payslips are read 
 is kept with their record's facility.
 
 ### Self-service (`/api/v1/hr/me`, permission `hr.self`)
-`GET profile` · `GET roster?from&to` · `GET attendance?from&to` · `GET credentials` · `GET leave/balances?year` ·
+`GET profile` · `GET roster?from&to` (published and locked periods only) · `GET roster/colleagues?from&to` ·
+`GET/POST roster/swaps` · `POST roster/swaps/{id}/accept`, `decline` or `cancel` · `GET attendance?from&to` · `GET credentials` · `GET leave/balances?year` ·
 `GET/POST leave/requests` · `POST leave/requests/{id}/cancel` · `GET/POST attendance/regularisations` ·
 `POST attendance/regularisations/{id}/cancel` · `GET payslips` (approved months only) · `GET payslips/{id}` ·
 `GET team/leave-requests?status` · `POST team/leave-requests/{id}/approve|reject` · `GET team/regularisations?status` ·
@@ -570,6 +648,18 @@ sourceReference)`** records a payroll deduction, for example canteen staff credi
 * The month it posted to is not deleted while it holds the deduction (`payroll.has_posted_inputs`): the canteen does not
   post it again.
 
+**`IDoctorDutySource`** (Platform contract, `Platform/Contracts/DoctorDutyContracts.cs`, ROS-07 and ROS-09): HR registers
+`DoctorDutySource` in place of Platform's stand-in (`NullDoctorDutySource`: no doctor rostered, no leave known).
+* `DutyAsync(practitionerIds, from, to, ct)` → for each practitioner HR knows, `DoctorDuty {Rostered (facility, day),
+  OpdDuty, Leave}`; `DoctorDuty.Allows(facilityId, date, start, end)` is the rule above. A practitioner HR does not roster
+  and who has no approved leave is left out. Scheduling reads it for slots, booking, reminders, the waitlist and stranded
+  bookings.
+* `OnDutyAsync(facilityId, departmentId, staffCategory?, at, ct)` → `OnDutyStaff[] {employeeId, name, userId,
+  practitionerId, staffCategory, shiftCode, from, to}`: who a published roster has on duty at that moment in the
+  department, of the category when one is given, less those on approved leave then. For routing work to whoever is on
+  duty (task tracking); no endpoint.
+* HR tells `IDoctorDutyListener` (implemented by Scheduling) of each change to doctors' duty, inside its transaction.
+
 **`IRegistrationStanding`** (Platform contract, `Platform/Contracts/RegistrationContracts.cs`) answers, for the modules
 that may not reference HR, whether a practitioner's council registration has lapsed on a day. HR registers
 `RegistrationStanding` in place of Platform's stand-in (`NullRegistrationStanding`, which knows of no registration and
@@ -598,7 +688,9 @@ so finds none lapsed while HR is not loaded).
 
 ## Notifications
 In-app only (`NotifyUsersAsync` / `NotifyPermissionHoldersAsync`): leave and regularisation requests (to the manager,
-or HR when there is no manager), decisions (to the employee), salary bank account changed (to the employee, as a
+or HR when there is no manager), decisions (to the employee), a roster published (to its staff), a published roster
+changed (to each staff member whose duties change, with the reason), a swap asked for, agreed, declined, approved or
+rejected (to the two people), salary bank account changed (to the employee, as a
 fraud alert), salary credited, credential expiry, separated employee (to `admin.users.manage` holders), an attendance
 terminal not heard from (to `hr.attendance.manage` holders, once per outage), an attendance terminal whose memory is
 nearly full (to `hr.attendance.manage` holders, once until it has room again), and punches a terminal sent late for a
@@ -616,7 +708,8 @@ Realtime: `hr.attendance.punched` on the facility topic (`facility:{id}`) when p
 ARREARS, INCENTIVE, LEAVE_ENC (taxable, outside PF and ESI wages); deductions CANTEEN, ADVANCE, LOAN, UNIFORM, OTHER_DED; statutory PF/ESI/PT/TDS), professional
 tax for **TN** (half-yearly, collected in Sep and Mar: ₹0 / 180 / 430 / 930 / 1,025 / 1,250 at ₹21,001 / 30,001 /
 45,001 / 60,001 / 75,001) and **KA** (₹200 a month from ₹25,000, ₹300 in February), and shifts GEN 09:00–17:30, MOR
-07:00–14:00, EVE 14:00–21:00 and NGT 21:00–07:00 per facility. National holidays (26 Jan, 1 May, 15 Aug, 2 Oct) are
+07:00–14:00, EVE 14:00–21:00 and NGT 21:00–07:00 per facility (NGT does not allow OPD when seeded; a shift a hospital
+already had keeps allowing it). National holidays (26 Jan, 1 May, 15 Aug, 2 Oct) are
 seeded for this year and next. Five demo employees with salary structures are added only when `SeedDemoData` is on.
 **Verify the professional-tax slabs with the local body before go-live.**
 

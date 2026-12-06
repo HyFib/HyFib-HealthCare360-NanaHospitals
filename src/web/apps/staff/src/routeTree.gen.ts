@@ -111,6 +111,8 @@ import { Route as AppHrIndexRouteImport } from './routes/_app/hr/index'
 import { Route as AppHrCredentialsRouteImport } from './routes/_app/hr/credentials'
 import { Route as AppHrDesignationsRouteImport } from './routes/_app/hr/designations'
 import { Route as AppHrRosterRouteImport } from './routes/_app/hr/roster'
+import { Route as AppHrRosterSetupRouteImport } from './routes/_app/hr/roster-setup'
+import { Route as AppHrRosterSwapsRouteImport } from './routes/_app/hr/roster-swaps'
 import { Route as AppHrShiftsRouteImport } from './routes/_app/hr/shifts'
 import { Route as AppInpatientIndexRouteImport } from './routes/_app/inpatient/index'
 import { Route as AppInpatientAdmitRouteImport } from './routes/_app/inpatient/admit'
@@ -179,6 +181,7 @@ import { Route as AppPrivacyRetentionRouteImport } from './routes/_app/privacy/r
 import { Route as AppPrivacySdfRouteImport } from './routes/_app/privacy/sdf'
 import { Route as AppPrivacySettingsRouteImport } from './routes/_app/privacy/settings'
 import { Route as AppPurchaseIndexRouteImport } from './routes/_app/purchase/index'
+import { Route as AppPurchasePaymentsRouteImport } from './routes/_app/purchase/payments'
 import { Route as AppPurchaseVendorsRouteImport } from './routes/_app/purchase/vendors'
 import { Route as AppQualityIndexRouteImport } from './routes/_app/quality/index'
 import { Route as AppQualityAuditsRouteImport } from './routes/_app/quality/audits'
@@ -211,6 +214,8 @@ import { Route as AppSetupPrintTemplatesRouteImport } from './routes/_app/setup/
 import { Route as AppSetupServicesRouteImport } from './routes/_app/setup/services'
 import { Route as AppSetupSpecialtiesRouteImport } from './routes/_app/setup/specialties'
 import { Route as AppSmartAuthorizeRouteImport } from './routes/_app/smart/authorize'
+import { Route as AppTasksIndexRouteImport } from './routes/_app/tasks/index'
+import { Route as AppTasksTurnaroundRouteImport } from './routes/_app/tasks/turnaround'
 import { Route as AppTelehealthIndexRouteImport } from './routes/_app/telehealth/index'
 import { Route as AppTelehealthSessionIdRouteImport } from './routes/_app/telehealth/$sessionId'
 import { Route as AppWorkstationPrintersRouteImport } from './routes/_app/workstation/printers'
@@ -218,6 +223,7 @@ import { Route as AppAdminIntegrationsIndexRouteImport } from './routes/_app/adm
 import { Route as AppAdminIntegrationsInboundRouteImport } from './routes/_app/admin/integrations/inbound'
 import { Route as AppAdminIntegrationsLogsRouteImport } from './routes/_app/admin/integrations/logs'
 import { Route as AppAdminIntegrationsSimulatorRouteImport } from './routes/_app/admin/integrations/simulator'
+import { Route as AppAdminIntegrationsWhatsappWebRouteImport } from './routes/_app/admin/integrations/whatsapp-web'
 import { Route as AppAnalyticsDashboardsIndexRouteImport } from './routes/_app/analytics/dashboards/index'
 import { Route as AppAnalyticsDashboardsDashboardIdRouteImport } from './routes/_app/analytics/dashboards/$dashboardId'
 import { Route as AppAnalyticsReportsIndexRouteImport } from './routes/_app/analytics/reports/index'
@@ -287,6 +293,7 @@ import { Route as AppHrMeApplyLeaveRouteImport } from './routes/_app/hr/me/apply
 import { Route as AppHrMeAttendanceRouteImport } from './routes/_app/hr/me/attendance'
 import { Route as AppHrMeLeaveRouteImport } from './routes/_app/hr/me/leave'
 import { Route as AppHrMePayslipsRouteImport } from './routes/_app/hr/me/payslips'
+import { Route as AppHrMeRosterRouteImport } from './routes/_app/hr/me/roster'
 import { Route as AppHrMeTeamRouteImport } from './routes/_app/hr/me/team'
 import { Route as AppHrPayrollIndexRouteImport } from './routes/_app/hr/payroll/index'
 import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app/hr/payroll/components'
@@ -877,6 +884,16 @@ const AppHrRosterRoute = AppHrRosterRouteImport.update({
   path: '/hr/roster',
   getParentRoute: () => AppRoute,
 } as any)
+const AppHrRosterSetupRoute = AppHrRosterSetupRouteImport.update({
+  id: '/hr/roster-setup',
+  path: '/hr/roster-setup',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrRosterSwapsRoute = AppHrRosterSwapsRouteImport.update({
+  id: '/hr/roster-swaps',
+  path: '/hr/roster-swaps',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppHrShiftsRoute = AppHrShiftsRouteImport.update({
   id: '/hr/shifts',
   path: '/hr/shifts',
@@ -1220,6 +1237,11 @@ const AppPurchaseIndexRoute = AppPurchaseIndexRouteImport.update({
   path: '/purchase/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPurchasePaymentsRoute = AppPurchasePaymentsRouteImport.update({
+  id: '/purchase/payments',
+  path: '/purchase/payments',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPurchaseVendorsRoute = AppPurchaseVendorsRouteImport.update({
   id: '/purchase/vendors',
   path: '/purchase/vendors',
@@ -1380,6 +1402,16 @@ const AppSmartAuthorizeRoute = AppSmartAuthorizeRouteImport.update({
   path: '/smart/authorize',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTasksIndexRoute = AppTasksIndexRouteImport.update({
+  id: '/tasks/',
+  path: '/tasks/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTasksTurnaroundRoute = AppTasksTurnaroundRouteImport.update({
+  id: '/tasks/turnaround',
+  path: '/tasks/turnaround',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppTelehealthIndexRoute = AppTelehealthIndexRouteImport.update({
   id: '/telehealth/',
   path: '/telehealth/',
@@ -1417,6 +1449,12 @@ const AppAdminIntegrationsSimulatorRoute =
   AppAdminIntegrationsSimulatorRouteImport.update({
     id: '/admin/integrations/simulator',
     path: '/admin/integrations/simulator',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppAdminIntegrationsWhatsappWebRoute =
+  AppAdminIntegrationsWhatsappWebRouteImport.update({
+    id: '/admin/integrations/whatsapp-web',
+    path: '/admin/integrations/whatsapp-web',
     getParentRoute: () => AppRoute,
   } as any)
 const AppAnalyticsDashboardsIndexRoute =
@@ -1788,6 +1826,11 @@ const AppHrMeLeaveRoute = AppHrMeLeaveRouteImport.update({
 const AppHrMePayslipsRoute = AppHrMePayslipsRouteImport.update({
   id: '/hr/me/payslips',
   path: '/hr/me/payslips',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrMeRosterRoute = AppHrMeRosterRouteImport.update({
+  id: '/hr/me/roster',
+  path: '/hr/me/roster',
   getParentRoute: () => AppRoute,
 } as any)
 const AppHrMeTeamRoute = AppHrMeTeamRouteImport.update({
@@ -2270,6 +2313,8 @@ export interface FileRoutesByFullPath {
   '/hr/credentials': typeof AppHrCredentialsRoute
   '/hr/designations': typeof AppHrDesignationsRoute
   '/hr/roster': typeof AppHrRosterRoute
+  '/hr/roster-setup': typeof AppHrRosterSetupRoute
+  '/hr/roster-swaps': typeof AppHrRosterSwapsRoute
   '/hr/shifts': typeof AppHrShiftsRoute
   '/inpatient/admit': typeof AppInpatientAdmitRoute
   '/inpatient/beds': typeof AppInpatientBedsRoute
@@ -2323,6 +2368,7 @@ export interface FileRoutesByFullPath {
   '/privacy/retention': typeof AppPrivacyRetentionRoute
   '/privacy/sdf': typeof AppPrivacySdfRoute
   '/privacy/settings': typeof AppPrivacySettingsRoute
+  '/purchase/payments': typeof AppPurchasePaymentsRoute
   '/purchase/vendors': typeof AppPurchaseVendorsRoute
   '/quality/audits': typeof AppQualityAuditsRoute
   '/quality/downtime': typeof AppQualityDowntimeRoute
@@ -2351,6 +2397,7 @@ export interface FileRoutesByFullPath {
   '/setup/services': typeof AppSetupServicesRoute
   '/setup/specialties': typeof AppSetupSpecialtiesRoute
   '/smart/authorize': typeof AppSmartAuthorizeRoute
+  '/tasks/turnaround': typeof AppTasksTurnaroundRoute
   '/telehealth/$sessionId': typeof AppTelehealthSessionIdRoute
   '/workstation/printers': typeof AppWorkstationPrintersRoute
   '/ambulance/': typeof AppAmbulanceIndexRoute
@@ -2394,10 +2441,12 @@ export interface FileRoutesByFullPath {
   '/radiology/': typeof AppRadiologyIndexRoute
   '/rpm/': typeof AppRpmIndexRoute
   '/scheduling/': typeof AppSchedulingIndexRoute
+  '/tasks/': typeof AppTasksIndexRoute
   '/telehealth/': typeof AppTelehealthIndexRoute
   '/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
   '/admin/integrations/simulator': typeof AppAdminIntegrationsSimulatorRoute
+  '/admin/integrations/whatsapp-web': typeof AppAdminIntegrationsWhatsappWebRoute
   '/analytics/dashboards/$dashboardId': typeof AppAnalyticsDashboardsDashboardIdRoute
   '/analytics/reports/$reportId': typeof AppAnalyticsReportsReportIdRoute
   '/billing/bills/$billId': typeof AppBillingBillsBillIdRoute
@@ -2441,6 +2490,7 @@ export interface FileRoutesByFullPath {
   '/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/hr/me/leave': typeof AppHrMeLeaveRoute
   '/hr/me/payslips': typeof AppHrMePayslipsRoute
+  '/hr/me/roster': typeof AppHrMeRosterRoute
   '/hr/me/team': typeof AppHrMeTeamRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
@@ -2622,6 +2672,8 @@ export interface FileRoutesByTo {
   '/hr/credentials': typeof AppHrCredentialsRoute
   '/hr/designations': typeof AppHrDesignationsRoute
   '/hr/roster': typeof AppHrRosterRoute
+  '/hr/roster-setup': typeof AppHrRosterSetupRoute
+  '/hr/roster-swaps': typeof AppHrRosterSwapsRoute
   '/hr/shifts': typeof AppHrShiftsRoute
   '/inpatient/admit': typeof AppInpatientAdmitRoute
   '/inpatient/beds': typeof AppInpatientBedsRoute
@@ -2675,6 +2727,7 @@ export interface FileRoutesByTo {
   '/privacy/retention': typeof AppPrivacyRetentionRoute
   '/privacy/sdf': typeof AppPrivacySdfRoute
   '/privacy/settings': typeof AppPrivacySettingsRoute
+  '/purchase/payments': typeof AppPurchasePaymentsRoute
   '/purchase/vendors': typeof AppPurchaseVendorsRoute
   '/quality/audits': typeof AppQualityAuditsRoute
   '/quality/downtime': typeof AppQualityDowntimeRoute
@@ -2703,6 +2756,7 @@ export interface FileRoutesByTo {
   '/setup/services': typeof AppSetupServicesRoute
   '/setup/specialties': typeof AppSetupSpecialtiesRoute
   '/smart/authorize': typeof AppSmartAuthorizeRoute
+  '/tasks/turnaround': typeof AppTasksTurnaroundRoute
   '/telehealth/$sessionId': typeof AppTelehealthSessionIdRoute
   '/workstation/printers': typeof AppWorkstationPrintersRoute
   '/ambulance': typeof AppAmbulanceIndexRoute
@@ -2746,10 +2800,12 @@ export interface FileRoutesByTo {
   '/radiology': typeof AppRadiologyIndexRoute
   '/rpm': typeof AppRpmIndexRoute
   '/scheduling': typeof AppSchedulingIndexRoute
+  '/tasks': typeof AppTasksIndexRoute
   '/telehealth': typeof AppTelehealthIndexRoute
   '/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
   '/admin/integrations/simulator': typeof AppAdminIntegrationsSimulatorRoute
+  '/admin/integrations/whatsapp-web': typeof AppAdminIntegrationsWhatsappWebRoute
   '/analytics/dashboards/$dashboardId': typeof AppAnalyticsDashboardsDashboardIdRoute
   '/analytics/reports/$reportId': typeof AppAnalyticsReportsReportIdRoute
   '/billing/bills/$billId': typeof AppBillingBillsBillIdRoute
@@ -2793,6 +2849,7 @@ export interface FileRoutesByTo {
   '/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/hr/me/leave': typeof AppHrMeLeaveRoute
   '/hr/me/payslips': typeof AppHrMePayslipsRoute
+  '/hr/me/roster': typeof AppHrMeRosterRoute
   '/hr/me/team': typeof AppHrMeTeamRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
@@ -2976,6 +3033,8 @@ export interface FileRoutesById {
   '/_app/hr/credentials': typeof AppHrCredentialsRoute
   '/_app/hr/designations': typeof AppHrDesignationsRoute
   '/_app/hr/roster': typeof AppHrRosterRoute
+  '/_app/hr/roster-setup': typeof AppHrRosterSetupRoute
+  '/_app/hr/roster-swaps': typeof AppHrRosterSwapsRoute
   '/_app/hr/shifts': typeof AppHrShiftsRoute
   '/_app/inpatient/admit': typeof AppInpatientAdmitRoute
   '/_app/inpatient/beds': typeof AppInpatientBedsRoute
@@ -3029,6 +3088,7 @@ export interface FileRoutesById {
   '/_app/privacy/retention': typeof AppPrivacyRetentionRoute
   '/_app/privacy/sdf': typeof AppPrivacySdfRoute
   '/_app/privacy/settings': typeof AppPrivacySettingsRoute
+  '/_app/purchase/payments': typeof AppPurchasePaymentsRoute
   '/_app/purchase/vendors': typeof AppPurchaseVendorsRoute
   '/_app/quality/audits': typeof AppQualityAuditsRoute
   '/_app/quality/downtime': typeof AppQualityDowntimeRoute
@@ -3057,6 +3117,7 @@ export interface FileRoutesById {
   '/_app/setup/services': typeof AppSetupServicesRoute
   '/_app/setup/specialties': typeof AppSetupSpecialtiesRoute
   '/_app/smart/authorize': typeof AppSmartAuthorizeRoute
+  '/_app/tasks/turnaround': typeof AppTasksTurnaroundRoute
   '/_app/telehealth/$sessionId': typeof AppTelehealthSessionIdRoute
   '/_app/workstation/printers': typeof AppWorkstationPrintersRoute
   '/_app/ambulance/': typeof AppAmbulanceIndexRoute
@@ -3100,10 +3161,12 @@ export interface FileRoutesById {
   '/_app/radiology/': typeof AppRadiologyIndexRoute
   '/_app/rpm/': typeof AppRpmIndexRoute
   '/_app/scheduling/': typeof AppSchedulingIndexRoute
+  '/_app/tasks/': typeof AppTasksIndexRoute
   '/_app/telehealth/': typeof AppTelehealthIndexRoute
   '/_app/admin/integrations/inbound': typeof AppAdminIntegrationsInboundRoute
   '/_app/admin/integrations/logs': typeof AppAdminIntegrationsLogsRoute
   '/_app/admin/integrations/simulator': typeof AppAdminIntegrationsSimulatorRoute
+  '/_app/admin/integrations/whatsapp-web': typeof AppAdminIntegrationsWhatsappWebRoute
   '/_app/analytics/dashboards/$dashboardId': typeof AppAnalyticsDashboardsDashboardIdRoute
   '/_app/analytics/reports/$reportId': typeof AppAnalyticsReportsReportIdRoute
   '/_app/billing/bills/$billId': typeof AppBillingBillsBillIdRoute
@@ -3147,6 +3210,7 @@ export interface FileRoutesById {
   '/_app/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/_app/hr/me/leave': typeof AppHrMeLeaveRoute
   '/_app/hr/me/payslips': typeof AppHrMePayslipsRoute
+  '/_app/hr/me/roster': typeof AppHrMeRosterRoute
   '/_app/hr/me/team': typeof AppHrMeTeamRoute
   '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/_app/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
@@ -3330,6 +3394,8 @@ export interface FileRouteTypes {
     | '/hr/credentials'
     | '/hr/designations'
     | '/hr/roster'
+    | '/hr/roster-setup'
+    | '/hr/roster-swaps'
     | '/hr/shifts'
     | '/inpatient/admit'
     | '/inpatient/beds'
@@ -3383,6 +3449,7 @@ export interface FileRouteTypes {
     | '/privacy/retention'
     | '/privacy/sdf'
     | '/privacy/settings'
+    | '/purchase/payments'
     | '/purchase/vendors'
     | '/quality/audits'
     | '/quality/downtime'
@@ -3411,6 +3478,7 @@ export interface FileRouteTypes {
     | '/setup/services'
     | '/setup/specialties'
     | '/smart/authorize'
+    | '/tasks/turnaround'
     | '/telehealth/$sessionId'
     | '/workstation/printers'
     | '/ambulance/'
@@ -3454,10 +3522,12 @@ export interface FileRouteTypes {
     | '/radiology/'
     | '/rpm/'
     | '/scheduling/'
+    | '/tasks/'
     | '/telehealth/'
     | '/admin/integrations/inbound'
     | '/admin/integrations/logs'
     | '/admin/integrations/simulator'
+    | '/admin/integrations/whatsapp-web'
     | '/analytics/dashboards/$dashboardId'
     | '/analytics/reports/$reportId'
     | '/billing/bills/$billId'
@@ -3501,6 +3571,7 @@ export interface FileRouteTypes {
     | '/hr/me/attendance'
     | '/hr/me/leave'
     | '/hr/me/payslips'
+    | '/hr/me/roster'
     | '/hr/me/team'
     | '/hr/payroll/components'
     | '/hr/payroll/minimum-wages'
@@ -3682,6 +3753,8 @@ export interface FileRouteTypes {
     | '/hr/credentials'
     | '/hr/designations'
     | '/hr/roster'
+    | '/hr/roster-setup'
+    | '/hr/roster-swaps'
     | '/hr/shifts'
     | '/inpatient/admit'
     | '/inpatient/beds'
@@ -3735,6 +3808,7 @@ export interface FileRouteTypes {
     | '/privacy/retention'
     | '/privacy/sdf'
     | '/privacy/settings'
+    | '/purchase/payments'
     | '/purchase/vendors'
     | '/quality/audits'
     | '/quality/downtime'
@@ -3763,6 +3837,7 @@ export interface FileRouteTypes {
     | '/setup/services'
     | '/setup/specialties'
     | '/smart/authorize'
+    | '/tasks/turnaround'
     | '/telehealth/$sessionId'
     | '/workstation/printers'
     | '/ambulance'
@@ -3806,10 +3881,12 @@ export interface FileRouteTypes {
     | '/radiology'
     | '/rpm'
     | '/scheduling'
+    | '/tasks'
     | '/telehealth'
     | '/admin/integrations/inbound'
     | '/admin/integrations/logs'
     | '/admin/integrations/simulator'
+    | '/admin/integrations/whatsapp-web'
     | '/analytics/dashboards/$dashboardId'
     | '/analytics/reports/$reportId'
     | '/billing/bills/$billId'
@@ -3853,6 +3930,7 @@ export interface FileRouteTypes {
     | '/hr/me/attendance'
     | '/hr/me/leave'
     | '/hr/me/payslips'
+    | '/hr/me/roster'
     | '/hr/me/team'
     | '/hr/payroll/components'
     | '/hr/payroll/minimum-wages'
@@ -4035,6 +4113,8 @@ export interface FileRouteTypes {
     | '/_app/hr/credentials'
     | '/_app/hr/designations'
     | '/_app/hr/roster'
+    | '/_app/hr/roster-setup'
+    | '/_app/hr/roster-swaps'
     | '/_app/hr/shifts'
     | '/_app/inpatient/admit'
     | '/_app/inpatient/beds'
@@ -4088,6 +4168,7 @@ export interface FileRouteTypes {
     | '/_app/privacy/retention'
     | '/_app/privacy/sdf'
     | '/_app/privacy/settings'
+    | '/_app/purchase/payments'
     | '/_app/purchase/vendors'
     | '/_app/quality/audits'
     | '/_app/quality/downtime'
@@ -4116,6 +4197,7 @@ export interface FileRouteTypes {
     | '/_app/setup/services'
     | '/_app/setup/specialties'
     | '/_app/smart/authorize'
+    | '/_app/tasks/turnaround'
     | '/_app/telehealth/$sessionId'
     | '/_app/workstation/printers'
     | '/_app/ambulance/'
@@ -4159,10 +4241,12 @@ export interface FileRouteTypes {
     | '/_app/radiology/'
     | '/_app/rpm/'
     | '/_app/scheduling/'
+    | '/_app/tasks/'
     | '/_app/telehealth/'
     | '/_app/admin/integrations/inbound'
     | '/_app/admin/integrations/logs'
     | '/_app/admin/integrations/simulator'
+    | '/_app/admin/integrations/whatsapp-web'
     | '/_app/analytics/dashboards/$dashboardId'
     | '/_app/analytics/reports/$reportId'
     | '/_app/billing/bills/$billId'
@@ -4206,6 +4290,7 @@ export interface FileRouteTypes {
     | '/_app/hr/me/attendance'
     | '/_app/hr/me/leave'
     | '/_app/hr/me/payslips'
+    | '/_app/hr/me/roster'
     | '/_app/hr/me/team'
     | '/_app/hr/payroll/components'
     | '/_app/hr/payroll/minimum-wages'
@@ -5030,6 +5115,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrRosterRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/hr/roster-setup': {
+      id: '/_app/hr/roster-setup'
+      path: '/hr/roster-setup'
+      fullPath: '/hr/roster-setup'
+      preLoaderRoute: typeof AppHrRosterSetupRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/roster-swaps': {
+      id: '/_app/hr/roster-swaps'
+      path: '/hr/roster-swaps'
+      fullPath: '/hr/roster-swaps'
+      preLoaderRoute: typeof AppHrRosterSwapsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/hr/shifts': {
       id: '/_app/hr/shifts'
       path: '/hr/shifts'
@@ -5506,6 +5605,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPurchaseIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/purchase/payments': {
+      id: '/_app/purchase/payments'
+      path: '/purchase/payments'
+      fullPath: '/purchase/payments'
+      preLoaderRoute: typeof AppPurchasePaymentsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/purchase/vendors': {
       id: '/_app/purchase/vendors'
       path: '/purchase/vendors'
@@ -5730,6 +5836,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSmartAuthorizeRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/tasks/': {
+      id: '/_app/tasks/'
+      path: '/tasks'
+      fullPath: '/tasks/'
+      preLoaderRoute: typeof AppTasksIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/tasks/turnaround': {
+      id: '/_app/tasks/turnaround'
+      path: '/tasks/turnaround'
+      fullPath: '/tasks/turnaround'
+      preLoaderRoute: typeof AppTasksTurnaroundRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/telehealth/': {
       id: '/_app/telehealth/'
       path: '/telehealth'
@@ -5777,6 +5897,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/integrations/simulator'
       fullPath: '/admin/integrations/simulator'
       preLoaderRoute: typeof AppAdminIntegrationsSimulatorRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/admin/integrations/whatsapp-web': {
+      id: '/_app/admin/integrations/whatsapp-web'
+      path: '/admin/integrations/whatsapp-web'
+      fullPath: '/admin/integrations/whatsapp-web'
+      preLoaderRoute: typeof AppAdminIntegrationsWhatsappWebRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/analytics/dashboards/': {
@@ -6260,6 +6387,13 @@ declare module '@tanstack/react-router' {
       path: '/hr/me/payslips'
       fullPath: '/hr/me/payslips'
       preLoaderRoute: typeof AppHrMePayslipsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/me/roster': {
+      id: '/_app/hr/me/roster'
+      path: '/hr/me/roster'
+      fullPath: '/hr/me/roster'
+      preLoaderRoute: typeof AppHrMeRosterRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/hr/me/team': {
@@ -6854,6 +6988,8 @@ interface AppRouteChildren {
   AppHrCredentialsRoute: typeof AppHrCredentialsRoute
   AppHrDesignationsRoute: typeof AppHrDesignationsRoute
   AppHrRosterRoute: typeof AppHrRosterRoute
+  AppHrRosterSetupRoute: typeof AppHrRosterSetupRoute
+  AppHrRosterSwapsRoute: typeof AppHrRosterSwapsRoute
   AppHrShiftsRoute: typeof AppHrShiftsRoute
   AppInpatientAdmitRoute: typeof AppInpatientAdmitRoute
   AppInpatientBedsRoute: typeof AppInpatientBedsRoute
@@ -6907,6 +7043,7 @@ interface AppRouteChildren {
   AppPrivacyRetentionRoute: typeof AppPrivacyRetentionRoute
   AppPrivacySdfRoute: typeof AppPrivacySdfRoute
   AppPrivacySettingsRoute: typeof AppPrivacySettingsRoute
+  AppPurchasePaymentsRoute: typeof AppPurchasePaymentsRoute
   AppPurchaseVendorsRoute: typeof AppPurchaseVendorsRoute
   AppQualityAuditsRoute: typeof AppQualityAuditsRoute
   AppQualityDowntimeRoute: typeof AppQualityDowntimeRoute
@@ -6935,6 +7072,7 @@ interface AppRouteChildren {
   AppSetupServicesRoute: typeof AppSetupServicesRoute
   AppSetupSpecialtiesRoute: typeof AppSetupSpecialtiesRoute
   AppSmartAuthorizeRoute: typeof AppSmartAuthorizeRoute
+  AppTasksTurnaroundRoute: typeof AppTasksTurnaroundRoute
   AppTelehealthSessionIdRoute: typeof AppTelehealthSessionIdRoute
   AppWorkstationPrintersRoute: typeof AppWorkstationPrintersRoute
   AppAmbulanceIndexRoute: typeof AppAmbulanceIndexRoute
@@ -6978,10 +7116,12 @@ interface AppRouteChildren {
   AppRadiologyIndexRoute: typeof AppRadiologyIndexRoute
   AppRpmIndexRoute: typeof AppRpmIndexRoute
   AppSchedulingIndexRoute: typeof AppSchedulingIndexRoute
+  AppTasksIndexRoute: typeof AppTasksIndexRoute
   AppTelehealthIndexRoute: typeof AppTelehealthIndexRoute
   AppAdminIntegrationsInboundRoute: typeof AppAdminIntegrationsInboundRoute
   AppAdminIntegrationsLogsRoute: typeof AppAdminIntegrationsLogsRoute
   AppAdminIntegrationsSimulatorRoute: typeof AppAdminIntegrationsSimulatorRoute
+  AppAdminIntegrationsWhatsappWebRoute: typeof AppAdminIntegrationsWhatsappWebRoute
   AppAnalyticsDashboardsDashboardIdRoute: typeof AppAnalyticsDashboardsDashboardIdRoute
   AppAnalyticsReportsReportIdRoute: typeof AppAnalyticsReportsReportIdRoute
   AppBillingBillsBillIdRoute: typeof AppBillingBillsBillIdRoute
@@ -7025,6 +7165,7 @@ interface AppRouteChildren {
   AppHrMeAttendanceRoute: typeof AppHrMeAttendanceRoute
   AppHrMeLeaveRoute: typeof AppHrMeLeaveRoute
   AppHrMePayslipsRoute: typeof AppHrMePayslipsRoute
+  AppHrMeRosterRoute: typeof AppHrMeRosterRoute
   AppHrMeTeamRoute: typeof AppHrMeTeamRoute
   AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
   AppHrPayrollMinimumWagesRoute: typeof AppHrPayrollMinimumWagesRoute
@@ -7205,6 +7346,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppHrCredentialsRoute: AppHrCredentialsRoute,
   AppHrDesignationsRoute: AppHrDesignationsRoute,
   AppHrRosterRoute: AppHrRosterRoute,
+  AppHrRosterSetupRoute: AppHrRosterSetupRoute,
+  AppHrRosterSwapsRoute: AppHrRosterSwapsRoute,
   AppHrShiftsRoute: AppHrShiftsRoute,
   AppInpatientAdmitRoute: AppInpatientAdmitRoute,
   AppInpatientBedsRoute: AppInpatientBedsRoute,
@@ -7258,6 +7401,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPrivacyRetentionRoute: AppPrivacyRetentionRoute,
   AppPrivacySdfRoute: AppPrivacySdfRoute,
   AppPrivacySettingsRoute: AppPrivacySettingsRoute,
+  AppPurchasePaymentsRoute: AppPurchasePaymentsRoute,
   AppPurchaseVendorsRoute: AppPurchaseVendorsRoute,
   AppQualityAuditsRoute: AppQualityAuditsRoute,
   AppQualityDowntimeRoute: AppQualityDowntimeRoute,
@@ -7286,6 +7430,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSetupServicesRoute: AppSetupServicesRoute,
   AppSetupSpecialtiesRoute: AppSetupSpecialtiesRoute,
   AppSmartAuthorizeRoute: AppSmartAuthorizeRoute,
+  AppTasksTurnaroundRoute: AppTasksTurnaroundRoute,
   AppTelehealthSessionIdRoute: AppTelehealthSessionIdRoute,
   AppWorkstationPrintersRoute: AppWorkstationPrintersRoute,
   AppAmbulanceIndexRoute: AppAmbulanceIndexRoute,
@@ -7329,10 +7474,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppRadiologyIndexRoute: AppRadiologyIndexRoute,
   AppRpmIndexRoute: AppRpmIndexRoute,
   AppSchedulingIndexRoute: AppSchedulingIndexRoute,
+  AppTasksIndexRoute: AppTasksIndexRoute,
   AppTelehealthIndexRoute: AppTelehealthIndexRoute,
   AppAdminIntegrationsInboundRoute: AppAdminIntegrationsInboundRoute,
   AppAdminIntegrationsLogsRoute: AppAdminIntegrationsLogsRoute,
   AppAdminIntegrationsSimulatorRoute: AppAdminIntegrationsSimulatorRoute,
+  AppAdminIntegrationsWhatsappWebRoute: AppAdminIntegrationsWhatsappWebRoute,
   AppAnalyticsDashboardsDashboardIdRoute:
     AppAnalyticsDashboardsDashboardIdRoute,
   AppAnalyticsReportsReportIdRoute: AppAnalyticsReportsReportIdRoute,
@@ -7382,6 +7529,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHrMeAttendanceRoute: AppHrMeAttendanceRoute,
   AppHrMeLeaveRoute: AppHrMeLeaveRoute,
   AppHrMePayslipsRoute: AppHrMePayslipsRoute,
+  AppHrMeRosterRoute: AppHrMeRosterRoute,
   AppHrMeTeamRoute: AppHrMeTeamRoute,
   AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
   AppHrPayrollMinimumWagesRoute: AppHrPayrollMinimumWagesRoute,

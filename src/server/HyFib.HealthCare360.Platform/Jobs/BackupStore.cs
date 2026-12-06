@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using HyFib.HealthCare360.Platform.Files.OneDrive;
 using HyFib.HealthCare360.Platform.Hosting;
 
 namespace HyFib.HealthCare360.Platform.Jobs;
@@ -34,6 +35,10 @@ public sealed class BackupStoreException(string message) : IOException(message);
 /// <item>Unused documents are looked for only when every archive's list is there and verifies; otherwise none is removed.</item>
 /// <item>Archives go by grandfather-father-son retention (<see cref="BackupRetention"/>), and a document goes only once no
 /// archive kept in the folder lists it (<see cref="Prune"/>).</item>
+/// <item>In a folder the OneDrive client syncs (a <see cref="BackupStoreLayout"/>, SRS BKS-01) every file is written in the
+/// staging folder and moved in whole, the lock is held there too, the documents are kept in the synced folder's
+/// <c>files\</c> beside the archives' <c>db\</c>, and the QuickXorHash of each file written is noted
+/// (<see cref="QuickXorHashes"/>) for the backup's manifest.</item>
 /// </list>
 /// </summary>
 internal sealed partial class BackupStore
@@ -70,15 +75,18 @@ internal sealed partial class BackupStore
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly TimeProvider _time;
+    private readonly BackupStoreLayout? _layout;
+    private readonly Dictionary<string, string> _quickXorHashes = new(StringComparer.Ordinal);
     private BackupStoreLock? _held;
 
-    private BackupStore(string directory, BackupStoreMarker marker, TimeProvider time, bool appendOnly)
+    private BackupStore(string directory, BackupStoreMarker marker, TimeProvider time, bool appendOnly, BackupStoreLayout? layout = null)
     {
         Directory = directory;
         Marker = marker;
         _time = time;
-        AppendOnly = appendOnly;
-        Generation = appendOnly ? CurrentGeneration(directory, time.GetUtcNow()) : null;
+        _layout = layout;
+        AppendOnly = appendOnly && layout is null;
+        Generation = AppendOnly ? CurrentGeneration(directory, time.GetUtcNow()) : null;
     }
 
     public string Directory { get; }
@@ -91,8 +99,31 @@ internal sealed partial class BackupStore
     /// <summary>The generation tonight's documents go into in an append-only folder (<c>gen-yyyyMMdd</c>); null otherwise.</summary>
     public string? Generation { get; }
 
-    /// <summary>Where the documents are kept: the folder itself, or tonight's generation in an append-only folder.</summary>
-    private string BlobRoot => Generation is null ? Directory : Path.Combine(Directory, Generation);
+    /// <summary>Whether the folder is synced by the OneDrive client (<see cref="BackupStoreLayout"/>): files are written in the staging folder and moved in.</summary>
+    public bool Synced => _layout is not null;
+
+    /// <summary>The folder whose <c>blobs\</c> holds the documents: this one, or a synced folder's <c>files\</c>.</summary>
+    public string BlobDirectory => _layout?.BlobDirectory ?? Directory;
+
+    /// <summary>The staging folder of a synced folder, where its files are written before they are moved in; null for any other folder.</summary>
+    public string? StagingDirectory => _layout?.StagingDirectory;
+
+    /// <summary>
+    /// The QuickXorHash (as Microsoft Graph gives it) of each file this store wrote into a synced folder, by its full path:
+    /// the documents, lists and archives copied in. Empty for any other folder.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> QuickXorHashes => _quickXorHashes;
+
+    /// <summary>Where the documents are kept: the folder itself, a synced folder's <c>files\</c>, or tonight's generation in an append-only folder.</summary>
+    private string BlobRoot => _layout?.BlobDirectory ?? (Generation is null ? Directory : Path.Combine(Directory, Generation));
+
+    /// <summary>
+    /// Where a file bound for <paramref name="target"/> is written until it is complete: beside it, or in a synced folder's
+    /// staging folder, under a name of its own ending in <paramref name="extension"/>.
+    /// </summary>
+    private string TemporaryFor(string target, string extension) => _layout is { } layout
+        ? Path.Combine(layout.StagingDirectory, Path.GetFileName(target) + "." + Guid.NewGuid().ToString("N") + extension)
+        : target + "." + Guid.NewGuid().ToString("N") + extension;
 
     /// <summary>
     /// Opens the folder, marking it as this installation's the first time. Archives already there were made before
@@ -101,11 +132,18 @@ internal sealed partial class BackupStore
     /// </summary>
     /// <param name="installation">The fingerprint of the original field key, the same on every server restored from these backups.</param>
     /// <param name="appendOnly">The folder is known to be append-only (<c>HealthCare360:Backup:SecondaryAppendOnly</c>).</param>
-    /// <exception cref="BackupStoreException">The folder is another installation's, or of a later format.</exception>
-    public static BackupStore Open(string directory, string installation, ReadOnlySpan<byte> referencesKey, TimeProvider time, bool appendOnly = false)
+    /// <param name="layout">The folder is synced by the OneDrive client: where its documents and staging folder are.</param>
+    /// <exception cref="BackupStoreException">The folder is another installation's, or of a later format; or its staging folder is on another volume.</exception>
+    public static BackupStore Open(string directory, string installation, ReadOnlySpan<byte> referencesKey, TimeProvider time, bool appendOnly = false,
+        BackupStoreLayout? layout = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installation);
         var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(directory));
+        if (layout is not null)
+        {
+            return OpenSynced(full, installation, referencesKey, time, layout);
+        }
+
         System.IO.Directory.CreateDirectory(full);
         var markerPath = Path.Combine(full, MarkerFileName);
         if (ReadMarker(markerPath) is { } existing)
@@ -130,6 +168,66 @@ internal sealed partial class BackupStore
         {
             // Another server marked it first: theirs is the one that counts.
             return Check(new BackupStore(full, ReadMarker(markerPath)!, time, appendOnly), installation);
+        }
+
+        return store;
+    }
+
+    /// <summary>The second copy's folder, of either kind (<see cref="BackupSecondaryTarget"/>).</summary>
+    /// <param name="appendOnly">The setting <c>HealthCare360:Backup:SecondaryAppendOnly</c>, which a synced folder ignores.</param>
+    public static BackupStore OpenSecondary(BackupSecondaryTarget target, string installation, ReadOnlySpan<byte> referencesKey, TimeProvider time, bool appendOnly)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return Open(target.StoreDirectory, installation, referencesKey, time, appendOnly && !target.IsSynced, target.Layout);
+    }
+
+    /// <summary>
+    /// Opens a folder the OneDrive client syncs. It is never append-only (OneDrive lets HC360 rename and delete), and is
+    /// not probed: a probe file would be uploaded. Its marker is written in the staging folder and moved in, as everything.
+    /// The staging folder must be on the folder's volume, for the move to be a rename the client cannot catch half done.
+    /// </summary>
+    private static BackupStore OpenSynced(string full, string installation, ReadOnlySpan<byte> referencesKey, TimeProvider time, BackupStoreLayout layout)
+    {
+        layout = new BackupStoreLayout(
+            Path.GetFullPath(Environment.ExpandEnvironmentVariables(layout.BlobDirectory)),
+            Path.GetFullPath(Environment.ExpandEnvironmentVariables(layout.StagingDirectory)));
+        if (BackupSecondary.Overlap(layout.StagingDirectory, full) || BackupSecondary.Overlap(layout.StagingDirectory, layout.BlobDirectory))
+        {
+            throw new BackupStoreException(
+                $"The staging folder {layout.StagingDirectory} must be outside the synced folder ({full}): the OneDrive client would upload files still being written.");
+        }
+
+        if (!string.Equals(Path.GetPathRoot(layout.StagingDirectory), Path.GetPathRoot(full), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BackupStoreException(
+                $"The staging folder {layout.StagingDirectory} is on another volume than the synced folder {full}, so a finished file could not be moved in by a " +
+                $"rename: set {SyncedFolderOptions.Section}:StagingDirectory to a folder on {Path.GetPathRoot(full)}.");
+        }
+
+        System.IO.Directory.CreateDirectory(layout.StagingDirectory);
+        System.IO.Directory.CreateDirectory(full);
+        System.IO.Directory.CreateDirectory(layout.BlobDirectory);
+        var markerPath = Path.Combine(full, MarkerFileName);
+        if (ReadMarker(markerPath) is { } existing)
+        {
+            return Check(new BackupStore(full, existing, time, appendOnly: false, layout), installation);
+        }
+
+        var created = new BackupStoreMarker(Format, installation, time.GetUtcNow());
+        var store = new BackupStore(full, created, time, appendOnly: false, layout);
+        foreach (var archive in store.ArchiveNames().Where(a => !File.Exists(store.ReferencesPath(a))))
+        {
+            store.WriteReferences(archive, [], referencesKey);
+        }
+
+        try
+        {
+            BackupSecondary.Place(layout.StagingDirectory, markerPath, JsonSerializer.SerializeToUtf8Bytes(created, Json), replace: false);
+        }
+        catch (IOException) when (File.Exists(markerPath))
+        {
+            // Another server marked it first: theirs is the one that counts.
+            return Check(new BackupStore(full, ReadMarker(markerPath)!, time, appendOnly: false, layout), installation);
         }
 
         return store;
@@ -238,7 +336,9 @@ internal sealed partial class BackupStore
     /// <exception cref="BackupStoreException">Another backup holds it.</exception>
     public BackupStoreLock Lock()
     {
-        var path = Path.Combine(Directory, LockFileName);
+        // In a synced folder the lock is held in the staging folder: a lock file there would be uploaded, and would stay
+        // locked for the OneDrive client.
+        var path = Path.Combine(_layout?.StagingDirectory ?? Directory, LockFileName);
         try
         {
             FileStream file;
@@ -336,6 +436,21 @@ internal sealed partial class BackupStore
     public bool HasCopy(string id) =>
         AppendOnly ? BackupBlobs.Candidates(Directory, id).Any(path => !File.Exists(path + BadExtension)) : File.Exists(PathOf(id));
 
+    /// <summary>The QuickXorHash of a file, as Microsoft Graph gives it.</summary>
+    public static async Task<string> QuickXorHashOfFileAsync(string path, CancellationToken ct)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var hash = new QuickXorHash();
+        var buffer = new byte[1 << 20];
+        int read;
+        while ((read = await file.ReadAsync(buffer, ct)) > 0)
+        {
+            hash.Append(buffer.AsSpan(0, read));
+        }
+
+        return hash.ToBase64();
+    }
+
     /// <summary>
     /// The copies of documents in the folder, in every generation, whose names start with two hex digits that fall in share
     /// <paramref name="share"/> of <paramref name="shares"/>: read back one share a night, every copy is read back once every
@@ -344,9 +459,12 @@ internal sealed partial class BackupStore
     public IEnumerable<(string Id, string Path)> CopiesInShare(int share, int shares)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(shares);
-        var roots = new List<string> { Path.Combine(Directory, BlobsFolder) };
-        roots.AddRange(System.IO.Directory.EnumerateDirectories(Directory, GenerationPrefix + "*").Order(StringComparer.Ordinal)
-            .Select(generation => Path.Combine(generation, BlobsFolder)));
+        var roots = new List<string> { Path.Combine(BlobDirectory, BlobsFolder) };
+        if (!Synced)
+        {
+            roots.AddRange(System.IO.Directory.EnumerateDirectories(Directory, GenerationPrefix + "*").Order(StringComparer.Ordinal)
+                .Select(generation => Path.Combine(generation, BlobsFolder)));
+        }
         foreach (var root in roots.Where(System.IO.Directory.Exists))
         {
             foreach (var first in System.IO.Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
@@ -377,10 +495,10 @@ internal sealed partial class BackupStore
     public void Discard(BackupStoreLock held, string path)
     {
         RequireLock(held);
-        if (!Path.GetFullPath(path).StartsWith(Directory + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+        if (!Path.GetFullPath(path).StartsWith(BlobDirectory + Path.DirectorySeparatorChar, StringComparison.Ordinal)
             || !Path.GetFileName(path).EndsWith(BlobExtension, StringComparison.Ordinal))
         {
-            throw new ArgumentException($"'{path}' is not a copy of a document in {Directory}.", nameof(path));
+            throw new ArgumentException($"'{path}' is not a copy of a document in {BlobDirectory}.", nameof(path));
         }
 
         if (!AppendOnly)
@@ -394,8 +512,9 @@ internal sealed partial class BackupStore
     }
 
     /// <summary>
-    /// Copies a document in unless it is here already. It is written beside its place, flushed to the disk and then renamed,
-    /// so a document under its own name is always complete; a copy cut short (a power cut, an unplugged disk) is replaced.
+    /// Copies a document in unless it is here already. It is written beside its place (in a synced folder, in the staging
+    /// folder), flushed to the disk and then renamed, so a document under its own name is always complete; a copy cut short
+    /// (a power cut, an unplugged disk) is replaced.
     /// </summary>
     /// <returns>Whether it was copied.</returns>
     /// <exception cref="InvalidDataException">The file's content is not <paramref name="id"/>: it changed after it was hashed.</exception>
@@ -416,10 +535,11 @@ internal sealed partial class BackupStore
             return true;
         }
 
-        var temp = target + "." + Guid.NewGuid().ToString("N") + TempExtension;
+        var temp = TemporaryFor(target, TempExtension);
         try
         {
             string written;
+            var quickXor = Synced ? new QuickXorHash() : null;
             await using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true))
             await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true))
             {
@@ -429,6 +549,7 @@ internal sealed partial class BackupStore
                 while ((read = await source.ReadAsync(buffer, ct)) > 0)
                 {
                     hash.AppendData(buffer, 0, read);
+                    quickXor?.Append(buffer.AsSpan(0, read));
                     await output.WriteAsync(buffer.AsMemory(0, read), ct);
                 }
 
@@ -443,6 +564,11 @@ internal sealed partial class BackupStore
 
             StampTimes(temp);
             File.Move(temp, target, overwrite: true);
+            if (quickXor is not null)
+            {
+                _quickXorHashes[target] = quickXor.ToBase64();
+            }
+
             return true;
         }
         finally
@@ -541,7 +667,7 @@ internal sealed partial class BackupStore
         checkpoint?.Invoke("secondary list written");
 
         var target = Path.Combine(Directory, name);
-        var temp = AppendOnly ? target : target + PartialExtension;
+        var temp = AppendOnly ? target : PartialPath(name);
         if (!AppendOnly)
         {
             // Left by a copy that stopped: this one holds the lock, so it is nobody's.
@@ -549,6 +675,7 @@ internal sealed partial class BackupStore
         }
 
         string read;
+        var quickXor = Synced ? new QuickXorHash() : null;
         await using (var input = new FileStream(archive, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan))
         await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
         {
@@ -558,6 +685,7 @@ internal sealed partial class BackupStore
             while ((count = await input.ReadAsync(buffer, ct)) > 0)
             {
                 hash.AppendData(buffer, 0, count);
+                quickXor?.Append(buffer.AsSpan(0, count));
                 await output.WriteAsync(buffer.AsMemory(0, count), ct);
             }
 
@@ -585,7 +713,53 @@ internal sealed partial class BackupStore
             File.Move(temp, target, overwrite: true);
         }
 
+        if (quickXor is not null)
+        {
+            _quickXorHashes[target] = quickXor.ToBase64();
+        }
+
         return null;
+    }
+
+    /// <summary>Where an archive copied in is written until it is whole: beside its place, or in a synced folder's staging folder.</summary>
+    private string PartialPath(string archiveName) =>
+        Path.Combine(_layout?.StagingDirectory ?? Directory, archiveName + PartialExtension);
+
+    /// <summary>
+    /// Puts the server's own copy of an archive (<paramref name="source"/>) in place of the copy here, which no longer
+    /// matches: over it on a disk; in a synced folder written whole in the staging folder first and moved over it, so the
+    /// OneDrive client never uploads a copy half written.
+    /// </summary>
+    public async Task ReplaceArchiveAsync(BackupStoreLock held, string source, string archiveName, CancellationToken ct)
+    {
+        RequireLock(held);
+        var name = CheckArchiveName(archiveName);
+        var target = Path.Combine(Directory, name);
+        if (_layout is null)
+        {
+            File.Copy(source, target, overwrite: true);
+            return;
+        }
+
+        var temp = PartialPath(name);
+        File.Delete(temp);
+        var quickXor = new QuickXorHash();
+        await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.Asynchronous | FileOptions.SequentialScan))
+        await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous))
+        {
+            var buffer = new byte[1 << 20];
+            int count;
+            while ((count = await input.ReadAsync(buffer, ct)) > 0)
+            {
+                quickXor.Append(buffer.AsSpan(0, count));
+                await output.WriteAsync(buffer.AsMemory(0, count), ct);
+            }
+
+            output.Flush(flushToDisk: true);
+        }
+
+        File.Move(temp, target, overwrite: true);
+        _quickXorHashes[target] = quickXor.ToBase64();
     }
 
     private static void StampTimes(string path)
@@ -632,16 +806,29 @@ internal sealed partial class BackupStore
         var bytes = Encoding.UTF8.GetBytes(body.ToString());
         var text = body.Append("mac ").Append(Convert.ToHexStringLower(HMACSHA256.HashData(key, bytes))).Append('\n').ToString();
         var path = ReferencesPath(archiveName);
+        var content = Encoding.UTF8.GetBytes(text);
         if (AppendOnly)
         {
             // Nothing is removed from an append-only folder, so a list is only ever read by a restore, which does not use it.
-            WriteDurably(path, Encoding.UTF8.GetBytes(text));
+            WriteDurably(path, content);
             return;
         }
 
-        var temp = path + "." + Guid.NewGuid().ToString("N") + TempExtension;
-        WriteDurably(temp, Encoding.UTF8.GetBytes(text));
-        File.Move(temp, path, overwrite: true);
+        var temp = TemporaryFor(path, TempExtension);
+        try
+        {
+            WriteDurably(temp, content);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+
+        if (Synced)
+        {
+            _quickXorHashes[path] = QuickXorHash.Of(content);
+        }
     }
 
     /// <summary>The documents an archive needs, from its list, or null when it has none.</summary>
@@ -739,18 +926,21 @@ internal sealed partial class BackupStore
             archivesDeleted++;
         }
 
-        // Left by a run that stopped: every run holds the lock, and this one does now, so none of these is in use.
+        // Left by a run that stopped: every run holds the lock, and this one does now, so none of these is in use. In a
+        // synced folder they are in the staging folder.
         var leftovers = 0;
-        foreach (var partial in System.IO.Directory.EnumerateFiles(Directory, "*" + BackupService.FileExtension + PartialExtension))
+        var working = _layout?.StagingDirectory ?? Directory;
+        foreach (var partial in System.IO.Directory.EnumerateFiles(working, "*" + BackupService.FileExtension + PartialExtension))
         {
             File.Delete(partial);
             leftovers++;
         }
 
-        // Only the store's own temporary files: other features write into the secondary folder too (the erasure ledger's
-        // and the number series' mirrors).
-        foreach (var temp in System.IO.Directory.EnumerateFiles(Directory, "*" + ReferencesExtension + ".*" + TempExtension)
-            .Concat(System.IO.Directory.EnumerateFiles(Directory, "hc360-probe-*" + TempExtension + "*")))
+        // Only the store's own temporary files: other features write into the secondary folder, and its staging folder, too
+        // (the erasure ledger's and the number series' mirrors).
+        foreach (var temp in System.IO.Directory.EnumerateFiles(working, "*" + ReferencesExtension + ".*" + TempExtension)
+            .Concat(System.IO.Directory.EnumerateFiles(working, "hc360-probe-*" + TempExtension + "*"))
+            .Concat(_layout is null ? [] : System.IO.Directory.EnumerateFiles(working, "*" + BlobExtension + ".*" + TempExtension)))
         {
             File.Delete(temp);
             leftovers++;
@@ -766,7 +956,7 @@ internal sealed partial class BackupStore
             }
         }
 
-        var blobs = Path.Combine(Directory, BlobsFolder);
+        var blobs = Path.Combine(BlobDirectory, BlobsFolder);
         if (System.IO.Directory.Exists(blobs))
         {
             foreach (var temp in System.IO.Directory.EnumerateFiles(blobs, "*" + TempExtension, SearchOption.AllDirectories))

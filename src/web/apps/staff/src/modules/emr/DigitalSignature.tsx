@@ -221,7 +221,11 @@ export function SignedPrescriptionNotice({
           It is in the pharmacy queue{where}. Print it or download the PDF for the patient if needed.
         </MessageBarBody>
         <MessageBarActions>
-          <DocumentButtons path={prescriptionDocument(prescription.id)} printLabel="Print (A5)" />
+          <DocumentButtons
+            path={prescriptionDocument(prescription.id)}
+            documentType="prescription"
+            printLabel="Print (A5)"
+          />
           {another}
         </MessageBarActions>
       </MessageBar>

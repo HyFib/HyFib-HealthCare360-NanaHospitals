@@ -31,7 +31,7 @@ internal sealed class BillDocumentSource(
         }
 
         var language = await languages.LanguageOfAsync(bill.PatientId, cancellationToken);
-        var document = await BillDocument.BuildAsync(bill, assets, DocumentText.For(language), cancellationToken);
+        var document = await BillDocument.BuildAsync(bill, db, assets, DocumentText.For(language), cancellationToken);
         return new NotificationFile($"{document.FileName}.pdf", await renderer.RenderAsync(document.ToPdfSource(), cancellationToken), "application/pdf");
     }
 }

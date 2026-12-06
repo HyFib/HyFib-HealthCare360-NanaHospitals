@@ -1,0 +1,493 @@
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using HyFib.HealthCare360.Modules.Patients;
+using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Localization;
+using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.Platform.Security;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace HyFib.HealthCare360.ArchitectureTests;
+
+/// <summary>
+/// Review of 4 December 2026, diagnostics-03 and the pattern behind it: restricted-record checks were added endpoint by
+/// endpoint, so sibling endpoints were missed (a lab result was entered, verified and reopened by a user its result sheet
+/// refuses). A staff endpoint that addresses a patient's record checks that the user may open it, with one of
+/// <see cref="PatientAccessGuard"/>'s <c>EnsureCanOpen…</c> checks, or is listed: with why it need not
+/// (<see cref="NeedsNoCheck"/>), or, for today's endpoints that do neither, in a baseline to be worked down
+/// (<see cref="Unchecked"/>, not reviewed one by one). A new endpoint that does neither fails the test, and so does a listed
+/// one that now checks or is gone, so the lists only shrink.
+/// <para>
+/// An endpoint addresses a patient's record when its route names the patient (<c>{patientId}</c>), or names a record by its
+/// id, or (a change) its request names records by id, and its code reads or changes a record that is a patient's: the
+/// registration (<see cref="Patient"/>) or a module's record that carries a <c>PatientId</c>. A page opened by an id whose
+/// code withholds restricted patients (the guard's <c>WithheldChartsAsync</c>, <c>RestrictedPatientsAsync</c>,
+/// <c>HiddenNamesAsync</c> or <c>OpenableAsync</c>) lists what that id holds, a ward's patients or a bench's tubes, and keeps
+/// the lists' rule instead (SECURITY.md, Restricted records); a change made by an id addresses the record all the same. The
+/// portal's and the anonymous endpoints are not staff endpoints: they answer the patient, or no one, by rules of their own.
+/// </para>
+/// <para>
+/// What an endpoint's code reads, and whether it checks, is read from the compiled code, as <see cref="PortalMessageTests"/>
+/// reads messages: from the endpoint's handler, every call into HC360's code is followed (async methods, lambdas, an
+/// interface call to its one implementation), and the records each module's code names are noted. An interface with
+/// several implementations is not followed, nor are the records HC360's platform code names (the audit trail,
+/// notifications, files), which name a patient without being their record. A check in an endpoint filter of HC360's code
+/// around the handler, as the privacy requests' actions have (authz-privacy-03), is a check of the endpoint
+/// (<see cref="Filters"/>); a filter neither reads nor withholds for it.
+/// </para>
+/// <para>
+/// Out of its reach, and held by tests of their own: a list that names restricted patients without withholding them
+/// (authz-privacy-01, the pharmacy's recall trace: StoreControlsTests), and texts sent outside an endpoint's answer
+/// (diagnostics-01 and diagnostics-02, the critical-value alerts: CriticalValueNotifierTests). See
+/// docs/reviews/FIXES-2026-12-05.md.
+/// </para>
+/// </summary>
+public sealed partial class PatientAccessGuardTests
+{
+    private static readonly Lazy<IReadOnlyList<Addressing>> Endpoints = new(Read);
+
+    [Fact]
+    public void Every_staff_endpoint_that_addresses_a_patients_record_checks_that_the_user_may_open_it()
+    {
+        var unchecked_ = Endpoints.Value.Where(e => e.AddressesARecord && !e.Checks).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
+        var listed = NeedsNoCheck.Keys.Concat(Unchecked).ToList();
+
+        listed.GroupBy(key => key, StringComparer.Ordinal).Where(same => same.Count() > 1).Select(same => same.Key).ShouldBeEmpty("listed twice");
+        var notListed = unchecked_.Where(key => !listed.Contains(key, StringComparer.Ordinal)).Order(StringComparer.Ordinal).ToList();
+        notListed.ShouldBeEmpty(
+            "These endpoints address a patient's record and do not check that the user may open it. Check it with PatientAccessGuard "
+            + "before answering or changing anything (as the lab's result sheet and its changes do), or add the endpoint to NeedsNoCheck "
+            + "with why it need not:\n" + string.Join('\n', notListed));
+        var stale = listed.Where(key => !unchecked_.Contains(key)).Order(StringComparer.Ordinal).ToList();
+        stale.ShouldBeEmpty("Listed, but they now check, no longer address a record, or are gone; take them off the list:\n" + string.Join('\n', stale));
+    }
+
+    [Fact]
+    public void The_check_finds_the_guard_of_the_lab_results_and_the_records_their_endpoints_address()
+    {
+        // The result sheet checked before; entering, verifying, reopening and documenting a call check since diagnostics-03.
+        // Were the walk to miss either the records or the check, the test above would check nothing.
+        string[] results =
+        [
+            "GET /api/v1/lab/samples/{id:guid}/results",
+            "POST /api/v1/lab/results",
+            "POST /api/v1/lab/results/verify",
+            "POST /api/v1/lab/results/{id:guid}/reopen",
+            "POST /api/v1/lab/results/{id:guid}/critical-calls",
+        ];
+        foreach (var key in results)
+        {
+            var endpoint = Endpoints.Value.Single(e => e.Key == key);
+            (endpoint.AddressesARecord, endpoint.Checks).ShouldBe((true, true), key);
+        }
+
+        // The worklist withholds restricted patients: the lists' rule.
+        Endpoints.Value.Single(e => e.Key == "GET /api/v1/lab/worklist").Withholds.ShouldBeTrue();
+        Endpoints.Value.Count(e => e.AddressesARecord && e.Checks).ShouldBeGreaterThan(300, "the guard was not found where it is");
+    }
+
+    [Fact]
+    public void The_check_finds_a_guard_in_a_filter_around_the_handler()
+    {
+        // The privacy requests' actions check in a filter, ForThoseWhoMayOpen (authz-privacy-03, review of 4 December 2026),
+        // not in their handlers. Were the walk to miss it, they would be taken for endpoints that do not check.
+        foreach (var action in (string[])["start", "verify", "assign", "notes", "corrections", "close"])
+        {
+            var key = $"POST /api/v1/privacy/requests/{{id:guid}}/{action}";
+            var endpoint = Endpoints.Value.Single(e => e.Key == key);
+            (endpoint.AddressesARecord, endpoint.Checks).ShouldBe((true, true), key);
+        }
+    }
+
+    /// <summary>An endpoint (one HTTP method of it), whether it addresses a patient's record, checks, or withholds.</summary>
+    private sealed record Addressing(string Key, bool AddressesARecord, bool Checks, bool Withholds);
+
+    private static IReadOnlyList<Addressing> Read()
+    {
+        var app = EndpointAuthorizationTests.App.Value;
+        HashSet<Type> records;
+        using (var scope = app.Services.CreateScope())
+        {
+            records =
+            [
+                .. scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Model.GetEntityTypes()
+                    .Where(e => e.ClrType == typeof(Patient) || (e.FindProperty("PatientId") is not null && Code.IsModule(e.ClrType)))
+                    .Select(e => e.ClrType),
+            ];
+        }
+
+        var code = new Code(records);
+        var portalPolicy = PermissionPolicyProvider.Prefix + PatientsPermissions.Portal;
+        var found = new List<Addressing>();
+        foreach (var endpoint in ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
+        {
+            var route = "/" + (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
+            if (endpoint.Metadata.GetMetadata<MethodInfo>() is not { } handler
+                || endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null
+                || RequestLanguageMiddleware.PatientPathPrefixes.Any(prefix => route.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(a => a.Policy == portalPolicy))
+            {
+                continue;
+            }
+
+            var reach = code.Reach(handler);
+            var checks = reach.Checks || Filters(endpoint.RequestDelegate, handler).Any(filter => code.Reach(filter).Checks);
+            var guids = handler.GetParameters().Where(p => (Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType) == typeof(Guid))
+                .Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var namesPatient = endpoint.RoutePattern.Parameters.Any(p => p.Name.Equals("patientId", StringComparison.OrdinalIgnoreCase));
+            var namesRecord = endpoint.RoutePattern.Parameters.Any(p => guids.Contains(p.Name) || p.ParameterPolicies.Any(policy => policy.Content == "guid"));
+            var body = endpoint.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType;
+            var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is { Count: > 0 } named ? named : ["ANY"];
+            foreach (var method in methods)
+            {
+                // A change made to a record by its id addresses it, whatever names its answer or its messages withhold; a page
+                // opened by an id that withholds restricted patients is a list of what that id holds (a ward's, a bench's).
+                var addresses = namesPatient || (reach.Reads && (method is "GET" or "HEAD"
+                    ? namesRecord && !reach.Withholds
+                    : namesRecord || (body is not null && NamesRecords(body, 0))));
+                found.Add(new Addressing($"{method} {route}", addresses, checks, reach.Withholds));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The endpoint filters of HC360's code around <paramref name="handler"/>, as methods: a filter given as a method or a
+    /// lambda (<c>AddEndpointFilter(ForThoseWhoMayOpen)</c>), and the <c>InvokeAsync</c> of one given as an object. ASP.NET Core
+    /// composes an endpoint's filters into its request delegate, so they are found in what that delegate holds: the delegates
+    /// and closures it captures, and theirs. A filter class made anew for each request (<c>AddEndpointFilter&lt;T&gt;()</c>) is
+    /// not held, and not found.
+    /// </summary>
+    private static List<MethodBase> Filters(RequestDelegate? requestDelegate, MethodInfo handler)
+    {
+        var found = new List<MethodBase>();
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var held = new Stack<(object? Value, int Depth)>([(requestDelegate, 0)]);
+        while (held.TryPop(out var next))
+        {
+            if (next.Value is not { } value || next.Depth > 32 || !seen.Add(value))
+            {
+                continue;
+            }
+
+            switch (value)
+            {
+                case Delegate call:
+                    if (call.Method != handler && Code.IsOurs(call.Method.DeclaringType))
+                    {
+                        found.Add(call.Method);
+                    }
+
+                    held.Push((call.Target, next.Depth + 1));
+                    foreach (var part in call.GetInvocationList().Where(part => !ReferenceEquals(part, call)))
+                    {
+                        held.Push((part, next.Depth + 1));
+                    }
+
+                    break;
+                case IEndpointFilter filter when Code.IsOurs(filter.GetType()):
+                    var map = filter.GetType().GetInterfaceMap(typeof(IEndpointFilter));
+                    found.AddRange(map.TargetMethods);
+                    break;
+                case Array items:
+                    foreach (var item in items)
+                    {
+                        held.Push((item, next.Depth + 1));
+                    }
+
+                    break;
+                default:
+                    var type = value.GetType();
+                    if (!type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) && type.FullName != "System.Runtime.CompilerServices.Closure")
+                    {
+                        break;
+                    }
+
+                    for (var declaring = type; declaring is not null && declaring != typeof(object); declaring = declaring.BaseType)
+                    {
+                        foreach (var field in declaring.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                        {
+                            if (!field.FieldType.IsPrimitive && field.FieldType != typeof(string))
+                            {
+                                held.Push((field.GetValue(value), next.Depth + 1));
+                            }
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Whether a request names records by id: a <see cref="Guid"/> "…Id", a list of "…Ids", or items that do.</summary>
+    private static bool NamesRecords(Type type, int depth)
+    {
+        if (depth > 3 || type == typeof(string) || type.Namespace?.StartsWith("HyFib.", StringComparison.Ordinal) != true)
+        {
+            return false;
+        }
+
+        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            var value = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            if (value == typeof(Guid) && property.Name.EndsWith("Id", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (value.IsGenericType && typeof(System.Collections.IEnumerable).IsAssignableFrom(value) && value.GetGenericArguments() is [var item]
+                && ((item == typeof(Guid) && property.Name.EndsWith("Ids", StringComparison.Ordinal)) || NamesRecords(item, depth + 1)))
+            {
+                return true;
+            }
+
+            if (value.IsClass && NamesRecords(value, depth + 1))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// HC360's compiled code, each method read once: the methods it calls, and whether it names a patient's record, checks
+    /// that the user may open one, or withholds restricted patients from a list.
+    /// </summary>
+    private sealed class Code(HashSet<Type> records)
+    {
+        private const int Depth = 12;
+        private static readonly OpCode[] OneByte = new OpCode[0x100];
+        private static readonly OpCode[] TwoByte = new OpCode[0x100];
+        private static readonly string[] Withholding = ["WithheldChartsAsync", "RestrictedPatientsAsync", "HiddenNamesAsync", "OpenableAsync"];
+        private readonly Dictionary<(Module, int), Facts> _facts = [];
+        private readonly Lazy<ILookup<Type, Type>> _implementations = new(Implementations);
+
+        static Code()
+        {
+            foreach (var field in typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static))
+            {
+                var code = (OpCode)field.GetValue(null)!;
+                var value = unchecked((ushort)code.Value);
+                if (code.Size == 1)
+                {
+                    OneByte[value] = code;
+                }
+                else
+                {
+                    TwoByte[value & 0xFF] = code;
+                }
+            }
+        }
+
+        public static bool IsModule(Type type) => type.Assembly.GetName().Name?.StartsWith("HyFib.HealthCare360.Modules.", StringComparison.Ordinal) == true;
+
+        public static bool IsOurs(Type? type) =>
+            type?.Assembly.GetName().Name is { } name && name.StartsWith("HyFib.HealthCare360.", StringComparison.Ordinal) && !name.EndsWith("Tests", StringComparison.Ordinal);
+
+        public (bool Reads, bool Checks, bool Withholds) Reach(MethodBase handler)
+        {
+            var (reads, checks, withholds) = (false, false, false);
+            var seen = new HashSet<(Module, int)>();
+            var queue = new Queue<(MethodBase Method, int Depth)>([(handler, 0)]);
+            while (queue.TryDequeue(out var next))
+            {
+                if (next.Depth > Depth || !seen.Add((next.Method.Module, next.Method.MetadataToken)))
+                {
+                    continue;
+                }
+
+                var facts = FactsOf(next.Method);
+                (reads, checks, withholds) = (reads || facts.Reads, checks || facts.Checks, withholds || facts.Withholds);
+                foreach (var callee in facts.Calls)
+                {
+                    queue.Enqueue((callee, next.Depth + 1));
+                }
+            }
+
+            return (reads, checks, withholds);
+        }
+
+        private Facts FactsOf(MethodBase method)
+        {
+            if (_facts.TryGetValue((method.Module, method.MetadataToken), out var known))
+            {
+                return known;
+            }
+
+            var facts = method.DeclaringType == typeof(PatientAccessGuard) && method.Name.Contains("EnsureCanOpen", StringComparison.Ordinal) ? new Facts([], false, true, false)
+                : method.DeclaringType == typeof(PatientAccessGuard) && Withholding.Contains(method.Name) ? new Facts([], false, false, true)
+                : Read(method);
+            _facts[(method.Module, method.MetadataToken)] = facts;
+            return facts;
+        }
+
+        private Facts Read(MethodBase method)
+        {
+            var calls = new List<MethodBase>();
+            if (method.GetCustomAttribute<StateMachineAttribute>() is { } machine
+                && machine.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is { } moveNext)
+            {
+                calls.Add(moveNext);
+            }
+
+            byte[]? il;
+            try
+            {
+                il = method.GetMethodBody()?.GetILAsByteArray();
+            }
+            catch (InvalidOperationException)
+            {
+                il = null;
+            }
+
+            var reads = false;
+            var notes = method.DeclaringType is { } declaring && IsModule(declaring);
+            var typeArguments = method.DeclaringType is { IsGenericType: true } generic ? generic.GetGenericArguments() : null;
+            var methodArguments = method.IsGenericMethod ? method.GetGenericArguments() : null;
+            for (var at = 0; il is not null && at < il.Length;)
+            {
+                var code = il[at] == 0xFE ? TwoByte[il[at + 1]] : OneByte[il[at]];
+                at += code.Size;
+                switch (code.OperandType)
+                {
+                    case OperandType.InlineMethod or OperandType.InlineTok or OperandType.InlineType or OperandType.InlineField:
+                        MemberInfo? member;
+                        try
+                        {
+                            member = method.Module.ResolveMember(BitConverter.ToInt32(il, at), typeArguments, methodArguments);
+                        }
+                        catch (Exception e) when (e is ArgumentException or BadImageFormatException)
+                        {
+                            // A member of a generic instantiation this reading cannot resolve: framework code here.
+                            member = null;
+                        }
+
+                        reads |= notes && Names(member);
+                        if (member is MethodBase callee && IsOurs(callee.DeclaringType))
+                        {
+                            calls.Add(callee);
+                            calls.AddRange(ImplementationOf(callee));
+                        }
+
+                        at += 4;
+                        break;
+                    case OperandType.InlineSwitch:
+                        at += 4 + (4 * BitConverter.ToInt32(il, at));
+                        break;
+                    case OperandType.InlineNone:
+                        break;
+                    case OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar:
+                        at += 1;
+                        break;
+                    case OperandType.InlineVar:
+                        at += 2;
+                        break;
+                    case OperandType.InlineI8 or OperandType.InlineR:
+                        at += 8;
+                        break;
+                    default:
+                        at += 4;
+                        break;
+                }
+            }
+
+            return new Facts(calls, reads, false, false);
+        }
+
+        /// <summary>Whether a member the code uses names a patient's record: the type, a member of it, or a generic over it.</summary>
+        private bool Names(MemberInfo? member) => member switch
+        {
+            Type type => NamesType(type),
+            MethodBase method => (method.DeclaringType is { } declaring && NamesType(declaring)) || (method.IsGenericMethod && method.GetGenericArguments().Any(NamesType)),
+            FieldInfo field => field.DeclaringType is { } declaring && NamesType(declaring),
+            _ => false,
+        };
+
+        private bool NamesType(Type type) =>
+            records.Contains(type)
+            || (type.IsGenericType && type.GetGenericArguments().Any(NamesType))
+            || (type.HasElementType && NamesType(type.GetElementType()!));
+
+        /// <summary>For a call of an interface method: the method of its one implementation in HC360 (the guard's own, always).</summary>
+        private IEnumerable<MethodBase> ImplementationOf(MethodBase callee)
+        {
+            if (callee is not MethodInfo { IsVirtual: true } method || method.DeclaringType is not { IsInterface: true } contract)
+            {
+                return [];
+            }
+
+            var definition = contract.IsGenericType ? contract.GetGenericTypeDefinition() : contract;
+            var types = _implementations.Value[definition].ToList();
+            if (types.Count != 1 && !types.Contains(typeof(PatientAccessGuard)))
+            {
+                return [];
+            }
+
+            var targets = new List<MethodBase>();
+            foreach (var type in types.Where(t => types.Count == 1 || t == typeof(PatientAccessGuard)))
+            {
+                foreach (var implemented in type.GetInterfaces().Where(i => (i.IsGenericType ? i.GetGenericTypeDefinition() : i) == definition))
+                {
+                    InterfaceMapping map;
+                    try
+                    {
+                        map = type.GetInterfaceMap(implemented);
+                    }
+                    catch (ArgumentException)
+                    {
+                        continue;
+                    }
+
+                    targets.AddRange(map.InterfaceMethods.Select((m, i) => (m, i))
+                        .Where(pair => pair.m.MetadataToken == method.MetadataToken && map.TargetMethods[pair.i].DeclaringType == type)
+                        .Select(pair => (MethodBase)map.TargetMethods[pair.i]));
+                }
+            }
+
+            return targets;
+        }
+
+        /// <summary>HC360's classes by the interfaces they implement (generic interfaces by their definition).</summary>
+        private static ILookup<Type, Type> Implementations()
+        {
+            var types = new List<Type>();
+            foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory, "HyFib.HealthCare360.*.dll"))
+            {
+                if (Path.GetFileNameWithoutExtension(file).EndsWith("Tests", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    types.AddRange(Assembly.Load(AssemblyName.GetAssemblyName(file)).GetTypes());
+                }
+                catch (ReflectionTypeLoadException partial)
+                {
+                    types.AddRange(partial.Types.OfType<Type>());
+                }
+                catch (BadImageFormatException)
+                {
+                    // Not a .NET assembly.
+                }
+            }
+
+            return types.Where(t => t is { IsInterface: false, IsAbstract: false })
+                .SelectMany(t => t.GetInterfaces().Select(i => (Contract: i.IsGenericType ? i.GetGenericTypeDefinition() : i, Type: t)))
+                .Distinct()
+                .ToLookup(pair => pair.Contract, pair => pair.Type);
+        }
+
+        private sealed record Facts(List<MethodBase> Calls, bool Reads, bool Checks, bool Withholds);
+    }
+}

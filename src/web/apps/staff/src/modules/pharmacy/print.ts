@@ -6,6 +6,7 @@ import {
   letterheadHtml,
   printDocument,
   printHtml,
+  showsSection,
   templateFor,
   type DispensingLabel,
   type Letterhead,
@@ -67,13 +68,17 @@ const RECEIPT_STYLES = `
   .cancelled { border: 2px solid #b00; color: #b00; font-weight: 800; text-align: center; margin: 4px 0; }
   .einvoice-due { font-weight: 800; font-size: 10.5px; border: 1.5px solid #000; padding: 2px 4px; margin: 4px 0; }`;
 
-/** 80 mm GST invoice / cash memo for a pharmacy sale (OP dispensing or counter sale), with the sales-invoice template. */
+/**
+ * 80 mm GST invoice / cash memo for a pharmacy sale (OP dispensing or counter sale), with the pharmacy invoice's template.
+ * The template may leave out the payments received, never the GST details or the prescriber of a scheduled medicine.
+ */
 export function buildReceiptHtml(
   sale: PharmacySaleDetail,
   letterhead: Letterhead,
   options: { copyLabel?: string } = {},
 ): string {
-  const template = templateFor(letterhead, 'sales-invoice');
+  // The pharmacy's own invoice template, else the sales invoices' (TPL-07).
+  const template = templateFor(letterhead, 'sales-invoice', 'invoice.pharmacy');
   const customer = sale.buyerLegalName
     ? escapeHtml(sale.buyerLegalName)
     : sale.customerName
@@ -93,7 +98,7 @@ export function buildReceiptHtml(
   const interState = sale.igstAmount !== 0;
   const terminalLine = (p: { cardLast4?: string | null; approvalCode?: string | null }) =>
     terminalDetailsLine({ cardLast4: p.cardLast4, approvalCode: p.approvalCode });
-  const payments = sale.payments
+  const payments = (showsSection(template, 'payments') ? sale.payments : [])
     .map(
       (p) =>
         `<tr><td>${p.isRefund ? 'Refund' : 'Paid'} by ${escapeHtml(paymentModeLabel[p.mode])}${p.reference ? ` (${escapeHtml(p.reference)})` : ''}${terminalLine(p) ? `<br><span class="muted">${escapeHtml(terminalLine(p))}</span>` : ''}</td><td class="right">${escapeHtml(formatInr(p.isRefund ? -p.amount : p.amount))}</td></tr>`,
@@ -110,7 +115,9 @@ export function buildReceiptHtml(
         <tr><td>Date</td><td class="right">${escapeHtml(formatDateTime(sale.soldAt))}</td></tr>
         <tr><td>${sale.buyerGstin ? 'Buyer' : 'Patient'}</td><td class="right">${customer}</td></tr>
         ${sale.buyerGstin ? `<tr><td>Buyer GSTIN</td><td class="right">${escapeHtml(sale.buyerGstin)}</td></tr>` : ''}
+        ${sale.buyerGstin && sale.buyerAddress ? `<tr><td>Buyer address</td><td class="right">${escapeHtml(sale.buyerAddress)}</td></tr>` : ''}
         ${sale.placeOfSupply ? `<tr><td>Place of supply</td><td class="right">${escapeHtml(gstStateName(sale.placeOfSupply) ?? sale.placeOfSupply)}</td></tr>` : ''}
+        <tr><td>Tax payable on reverse charge</td><td class="right">No</td></tr>
         ${sale.prescriberName ? `<tr><td>Prescriber</td><td class="right">${escapeHtml(sale.prescriberName)}${sale.prescriberRegistrationNumber ? ` (Reg. ${escapeHtml(sale.prescriberRegistrationNumber)})` : ''}</td></tr>` : ''}
         ${sale.prescriptionNumber || sale.prescriptionDate ? `<tr><td>Prescription</td><td class="right">${escapeHtml([sale.prescriptionNumber, sale.prescriptionDate ? `dated ${formatDateOnly(sale.prescriptionDate)}` : null].filter(Boolean).join(' '))}</td></tr>` : ''}
       </table>

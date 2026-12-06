@@ -9,7 +9,13 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
 /// <summary>An outside (paper) prescription presented at the counter for prescription-only medicines.</summary>
 public sealed record ExternalPrescription(string PrescriberName, string? PrescriberRegistrationNumber, DateOnly? PrescriptionDate, string? Reference);
 
-public sealed record CounterSaleLine(Guid ItemId, decimal Quantity, Guid? BatchId);
+/// <param name="BatchId">The batch scanned or picked at the counter; FEFO when omitted.</param>
+/// <param name="LaterBatchReason">
+/// The pharmacist's reason (at least 10 characters) for selling the batch named while a batch of the medicine in the store that
+/// expires earlier has stock this sale leaves behind; audited. Without it such a line is refused (422 <c>stock.expiry_order</c>,
+/// naming the earlier batch).
+/// </param>
+public sealed record CounterSaleLine(Guid ItemId, decimal Quantity, Guid? BatchId, string? LaterBatchReason = null);
 
 /// <summary>
 /// A buyer registered for GST (a clinic, a nursing home). <paramref name="DeliveryState"/>: the GST state code the goods
@@ -249,6 +255,7 @@ public sealed class CounterSaleRequestValidator : AbstractValidator<CounterSaleR
         {
             line.RuleFor(l => l.ItemId).NotEmpty();
             line.RuleFor(l => l.Quantity).GreaterThan(0);
+            line.RuleFor(l => l.LaterBatchReason).LaterBatchReason();
         });
         RuleFor(x => x.SafetyOverrideReason).OverrideReason("selling over the safety check");
         RuleFor(x => x.DiscountPercent).InclusiveBetween(0, 100);

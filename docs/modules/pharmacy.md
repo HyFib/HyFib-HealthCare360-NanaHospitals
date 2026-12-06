@@ -53,9 +53,9 @@ Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{
 | GET | `/queue/{id}?storeId` | same | → `QueueEntryDetail` (lines with availability, MRP and nearest expiry in `storeId`; prescriber and registration number; refill status; `safetyOverrideReason`, and on each line its `safetyOverride` and who acknowledged it, when, and their note) |
 | POST | `/queue/{id}/lines/{lineId}/acknowledge-override` | `pharmacy.dispense` | `AcknowledgeOverrideRequest` (note?, up to 500) → 204. 422 `pharmacy.no_override`, `pharmacy.override_acknowledged`, `queue.closed`; 403 `pharmacy.override_own_prescription` for the account that signed the prescription |
 | POST | `/queue/{id}/safety-check` | `pharmacy.dispense` | `DispensingSafetyCheckRequest` (lines[queueLineId, itemId]: the product chosen for each line; paperAt?: the time on the paper when the dispensing is entered from a paper sale, which the 24 hours are measured to, as the dispensing measures them; not in the future) → 200 `DispensingSafetyCheckResponse` (checked: whether the dispensing gets the allergy and interaction check, isBlocked, alerts[key, kind, severity, isBlocking, message, detail, acknowledgedAtSigning]). Nothing is saved: the screen shows what the dispensing will find before it is made, and the dispensing checks again. Through `PatientAccessGuard` |
-| POST | `/queue/{id}/dispense` | `pharmacy.dispense` | `DispenseRequest` (storeId, lines[queueLineId, itemId, quantity, batchId?, substitutionReason, prescriberConsent, formOverrideReason?], counsellingNotes, discountPercent, payments[mode Cash/Card/Upi/Credit, amount, reference, terminalSaleId?], confirmControlledDrugs, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (id, invoiceNumber, netAmount, paidAmount, dueAmount, status, safetyAlerts: what the allergy and interaction check found, warnings and any blocking finding gone ahead over). 422 `pharmacy.substitution_form_mismatch` (data: queueLineId, prescribed, dispensed), and `pharmacy.safety_block` for a refill or a prescription dispensed late (data: the findings); 400 on a reason under 10 characters |
+| POST | `/queue/{id}/dispense` | `pharmacy.dispense` | `DispenseRequest` (storeId, lines[queueLineId, itemId, quantity, batchId?, substitutionReason, prescriberConsent, formOverrideReason?, laterBatchReason?], counsellingNotes, discountPercent, payments[mode Cash/Card/Upi/Credit, amount, reference, terminalSaleId?], confirmControlledDrugs, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (id, invoiceNumber, netAmount, paidAmount, dueAmount, status, safetyAlerts: what the allergy and interaction check found, warnings and any blocking finding gone ahead over). 422 `pharmacy.substitution_form_mismatch` (data: queueLineId, prescribed, dispensed), `stock.expiry_order` for a batch named out of expiry order (data: each such batch, below), and `pharmacy.safety_block` for a refill or a prescription dispensed late (data: the findings); 400 on a reason under 10 characters |
 | POST | `/queue/{id}/dispensed-on-paper` | `pharmacy.dispense` | `DispensedOnPaperRequest` (at: the time on the paper, not in the future; invoiceNumber? of the paper sale entered from paper, for the same patient; note? where the paper sale is kept; one of the two) → 204. Closes an OP prescription that was handed over on paper during a downtime, as dispensed, so it leaves the queue and cannot be dispensed again (`queue.closed`). 400 on `invoiceNumber` or `at`; 422 `queue.closed`, `pharmacy.inpatient_prescription`, `backentry.late`. Audited (`pharmacy.dispensed_on_paper`, Warning). `QueueEntryDetail` carries `dispensedOnPaperAt` and `paperSaleNumber` |
-| POST | `/queue/{id}/close` | `pharmacy.dispense` or `pharmacy.ip.issue` | `PharmacyReasonRequest` → 204. Partly dispensed lines count as dispensed, untouched lines are cancelled |
+| POST | `/queue/{id}/close` | `pharmacy.dispense` or `pharmacy.ip.issue` | `CloseQueueEntryRequest` (reason, up to 300; remainder?: `Declined`, `BoughtOutside` or `NotInStock`, why what was left was not dispensed) → 204. Partly dispensed lines count as dispensed, untouched lines are cancelled. An out-patient prescription of a visit says why (400 on `remainder` without it) where the facility enforces the out-patient steps (*The out-patient journey's pharmacy steps*) |
 | POST | `/queue/{id}/refills` | `pharmacy.refills` | `AuthorizeRefillsRequest` (refills 1–12, validUntil > today, note, overrideReason?) → 204; 422 `refill.prescriber_registration_lapsed` (*Refill rules*) |
 
 Dispensing rules. OP entries only; IP prescriptions are issued to the ward. The store must be a pharmacy store.
@@ -73,6 +73,21 @@ Dispensing rules. OP entries only; IP prescriptions are issued to the ward. The 
 * **Partial supply**: each line dispenses up to its remaining quantity (`queue.over_dispense`). The entry stays
   *PartiallyDispensed* until every line is done.
 * **FEFO** or a scanned batch, with a minimum shelf life of min(course days, 30), so medicine never expires mid-course.
+* **Batches in expiry order** (PH-01 to PH-03, SRS revision 2.4). On a dispensing, a counter sale and an issue to the
+  ward, a batch the screen names (scanned, picked, or the screen's own first-expiry-first-out plan, which names every
+  batch it takes) is refused while another usable batch of the medicine in the store expires earlier and still has stock
+  once the whole hand-over is taken, judged by the line's shelf-life rule: an earlier batch that does not last the
+  course, or the days an issue to the ward must last, does not count. The order of the lines does not matter, so a plan
+  that takes what the earlier batch has left and the rest from a later one goes. The refusal is 422
+  `stock.expiry_order`, with every such batch in `data` (`itemId`, `itemName`, `batchId`, `batchNumber`, `expiryDate`,
+  and the earliest batch before it: `earlierBatchId`, `earlierBatchNumber`, `earlierExpiryDate`, `earlierAvailable`).
+  The pharmacist picks in expiry order, or gives the reason for the batch named (`laterBatchReason` on the line, at
+  least 10 characters: the strip in the patient's hand, say), and it goes, audited against the batch given
+  (`stock.later_batch_issued`, Warning, with both batches, the document and the reason). A sale entered from paper after
+  a downtime is checked too: its reason says why that batch went. The screens show the refusal under the lines with
+  **Pick in expiry order** and the reason (`expiryOrder.ts`, `LaterBatchReview`). Before this, the server took any batch
+  a screen named; the check is `StockService`'s (`StockIssueRequest.KeepExpiryOrder`, *Stock rules* in
+  `docs/modules/supplychain.md`), and store-to-store issues and transfers keep FEFO without it.
 * **Substitution** (`SubstitutionPolicy`). Dispensing the prescribed item, or any brand of a generically prescribed
   drug in the same strength, dosage form and release, is not a substitution. Anything else must be the same generic and
   strength, and needs a reason and the prescriber's consent. It is flagged on the invoice line with the prescribed drug
@@ -176,7 +191,7 @@ blocked, expired or used up is warned about, not picked. Scanners that type like
 | GET | `/sales?page&from&to&status&type&storeId&withDues` | `pharmacy.sales` or `pharmacy.returns` | → paged `PharmacySaleListItem` |
 | GET | `/sales/{id}` · `/sales/{id}/returns` | same | → `PharmacySaleDetail` (GST invoice: HSN, batch, expiry, CGST/SGST, round-off, payments, each refund with the payment it paid back; `pending`: a cancellation or return waiting for approval; `ownSale`: the reader sold it or took its payment) · `SaleReturnDto[]`. A registered patient's invoice, and its returns, open as the patient's record does (403 `patient.restricted`), each read recorded as access to it |
 | POST | `/sales/safety-check` | `pharmacy.sales` | `CounterSaleSafetyCheckRequest` (patientId?, itemIds) → 200 `DispensingSafetyCheckResponse` (checked, isBlocked, alerts): the allergy and interaction check the sale will get (below), before it is made; nothing is saved. A patient goes through `PatientAccessGuard` |
-| POST | `/sales/counter` | `pharmacy.sales` | `CounterSaleRequest` (storeId, patientId? or customerName/customerPhone, prescription? {prescriberName, prescriberRegistrationNumber, prescriptionDate, reference}, lines[itemId, quantity, batchId?], discountPercent, payments, confirmControlledDrugs, buyer? {gstin, legalName, deliveryState?, address?}, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (with `safetyAlerts`). 422 `pharmacy.safety_block` (data: the findings) when the allergy and interaction check stops it (below). The outside prescription is kept as presented, its date with it (`PharmacySaleDetail.prescriptionDate`, printed on the invoice beside its reference), so the sale is matched to the paper it was made against; a date after today is refused (400 `prescription.prescriptionDate`). Cash is held to the Income-tax Act's limit with the billing counters' (422 `payments.cash_limit`, see `docs/modules/billing.md`): an invoice is one transaction, and a patient's cash counts with what they paid at billing that day |
+| POST | `/sales/counter` | `pharmacy.sales` | `CounterSaleRequest` (storeId, patientId? or customerName/customerPhone, prescription? {prescriberName, prescriberRegistrationNumber, prescriptionDate, reference}, lines[itemId, quantity, batchId?, laterBatchReason?], discountPercent, payments, confirmControlledDrugs, buyer? {gstin, legalName, deliveryState?, address?}, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (with `safetyAlerts`). 422 `pharmacy.safety_block` (data: the findings) when the allergy and interaction check stops it (below), and `stock.expiry_order` for a batch named out of expiry order (*Batches in expiry order*). The outside prescription is kept as presented, its date with it (`PharmacySaleDetail.prescriptionDate`, printed on the invoice beside its reference), so the sale is matched to the paper it was made against; a date after today is refused (400 `prescription.prescriptionDate`). Cash is held to the Income-tax Act's limit with the billing counters' (422 `payments.cash_limit`, see `docs/modules/billing.md`): an invoice is one transaction, and a patient's cash counts with what they paid at billing that day |
 | POST | `/sales/{id}/payments` | `pharmacy.sales` | `CollectPaymentRequest` (mode, amount, reference, terminalSaleId?) → 204 (`payment.exceeds_due`, `payments.cash_limit`) |
 | POST | `/terminal-sales` | `pharmacy.dispense` or `pharmacy.sales` | `{amount, terminalId, mode Card/Upi, patientId?}` → `CounterTerminalSale` (id, counter, provider, terminalId, transactionId, amount, mode, status, approvalCode, cardLast4, rrn, message, usedFor, createdAt, completedAt). Pushes the amount to the terminal |
 | GET | `/terminal-sales/{id}` | same | → `CounterTerminalSale` (polls the terminal; the screen asks every 2 seconds) |
@@ -335,7 +350,7 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 | POST | `/ward-indents` | `pharmacy.ip.indent` | `RaiseWardIndentRequest` (patientId, admissionId, visitId, wardName, bedLabel, urgency Routine/Stat, prescriptionId? (the in-patient e-prescription it supplies), remarks, lines[itemId, quantity, remarks]) → 201 `PharmacyDocumentCreated`; 400 on `admissionId` (an admission of another patient, of another facility, or none: *The patient's own stay*); 422 `admission.closed` / `admission.cancelled` for a stay that has ended or was cancelled; 400 on `prescriptionId` (not one of the patient's in-patient prescriptions of the admission) |
 | POST | `/ward-indents/{id}/cancel` | `pharmacy.ip.issue` or `pharmacy.ip.indent` | `PharmacyReasonRequest` → 204 (what was already issued stays issued) |
 | GET | `/ip-issues?page&admissionId&patientId` · `/ip-issues/{id}` | same | → paged `IpIssueListItem` · `IpIssueDetail` (lines with charge ids, returns, `pending`: a ward return waiting for a second pharmacist) |
-| POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); 400 on `admissionId` and 422 `admission.closed` / `admission.cancelled` as for an indent, whatever the issue is against (a direct issue's patient and admission, an indent's, a prescription's); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue) |
+| POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?, laterBatchReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); 400 on `admissionId` and 422 `admission.closed` / `admission.cancelled` as for an indent, whatever the issue is against (a direct issue's patient and admission, an indent's, a prescription's); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue). A batch named out of expiry order is refused as at the counter (422 `stock.expiry_order`, *Batches in expiry order*). A medicine no doctor ordered that the allergy and interaction check blocks is refused (422 `medication.order_required`, *A medicine no doctor ordered*) |
 | POST | `/ip-issues/{id}/returns` | `pharmacy.ip.issue` | `WardReturnRequest` (lines[ipIssueLineId, quantity, restock], reason; each line once) → 201 `WardReturnCreated` (id, number, creditAmount) when every line is restocked; otherwise 202 `ApprovalRequestDto` (kind `pharmacy.ward_return`) for a second pharmacist |
 
 **The patient's own stay.** The ward names the patient and the admission an indent or a direct issue is for, and what
@@ -367,6 +382,18 @@ What is issued, up to what is left on the line, is counted on the queue entry, w
 charge it again; more than is left (a replacement ampoule) is the indent's own. A statutory register entry names the
 prescription and its doctor. A medicine the prescription does not carry is issued on the indent alone, and the MAR
 charts it on the chart's line of that drug, if any (`docs/modules/inpatient.md`, *What the pharmacy issues*).
+
+**A medicine no doctor ordered** (review medication-safety-4; SRS revision 2.5). A medicine on an issue that no
+prescription line carries (on an indent with no prescription line behind it, or a direct issue) and that is not on the
+patient's ward chart (an active ward order, or a medicine issued before, matched by drug item or by generic name;
+`IWardMedicines`) gets the allergy and interaction check a prescription gets when it is handed over: against the
+patient's active allergies, their current medicines and what the pharmacy dispensed to them lately
+(`IDispensingSafetyCheck`). A blocking finding refuses the issue with 422 `medication.order_required`, every finding in
+`data`, blocking ones first; no reason of the pharmacist's lets it go, as nobody prescribed the medicine
+(`UnorderedMedicine`). The doctor writes the order over the alert, where the clinical reason is asked for and audited,
+and the medicine is issued against it. A warning does not stop the issue and is audited with it. A medicine on the
+chart was checked when it went on it. The check runs when the medicine is issued, not when the indent is raised; the
+issue screen shows the alerts, says to ask the doctor for the order, and offers no way over them.
 
 **A batch that lasts** (review finding PH-3). FEFO, or a batch named, with a minimum shelf life sized to what the issue
 supplies: an issue against an indent, daily or STAT, and a direct issue supply the doses due now and last to the end of
@@ -414,8 +441,8 @@ the indent's words as given.
 |---|---|---|---|
 | GET | `/registers/controlled?page&storeId&itemId&schedule&from&to` | `pharmacy.registers` | → paged `ControlledRegisterRow` (Schedule H1/X and NDPS; per item and store in posting order: movement, quantity in/out, running balance, batch/expiry, patient name/UHID/address, prescriber and registration number, prescription and document number, recorded by, remarks); each page read is audited (`pharmacy.register.viewed`), and a restricted patient the reader may not open is named by the initials without the address |
 | GET | `/registers/controlled/export?…` | `pharmacy.registers` | → CSV (UTF-8 BOM, IST times, formula-injection-safe cells), every name and address in full (the register the inspector is given); the export is audited |
-| GET | `/registers/schedule-h?page&storeId&from&to` | `pharmacy.registers` | → paged `ScheduleHRegisterRow` (Schedule H supplies from sales and IP issues, with patient, prescriber and prescription; H1 lines are in the controlled register); each page read audited, a restricted patient by the initials as above |
-| GET | `/registers/schedule-h/export?…` | `pharmacy.registers` | → CSV, audited |
+| GET | `/registers/schedule-h?page&storeId&from&to` | `pharmacy.registers` | → paged `ScheduleHRegisterRow` (Schedule H supplies from sales and IP issues, with patient and address, prescriber with registration number and address, prescription number and date, drug, batch, expiry and quantity, as Rule 65 of the Drugs and Cosmetics Rules 1945 asks; H1 lines are in the controlled register); each page read audited, a restricted patient by the initials and without the address as above. The Analytics report `schedule-h-register` reads the same query (`ScheduleHRegisterQuery`), see [pharmacy-reports.md](pharmacy-reports.md) |
+| GET | `/registers/schedule-h/export?…` | `pharmacy.registers` | → CSV with the same columns, audited |
 
 The controlled-drug register holds exactly one line per stock-ledger movement (unique `ledger_entry_id`). Pharmacy
 documents write their own lines with the patient and prescriber. A line is dated as its stock moved: at its stock-ledger
@@ -558,6 +585,34 @@ or return asked on an invoice, and a ward return asked on an issue, name a restr
 approval request's summary and details, whoever asked, since whoever decides it reads them later
 (`PatientAccessGuard.RestrictedPatientsAsync`).
 
+## The out-patient journey's pharmacy steps (SRS 2.3.D)
+
+Pharmacy reports two steps of an out-patient visit's journey to Patients (`PharmacyJourneySource`, the Platform contract
+`IOutpatientJourneySource`; the journey, its setting `patients.outpatientJourney.mandatory` and its gates are in
+[patients.md](patients.md#the-out-patient-journeys-steps-are-mandatory-srs-23d-opw-)). Counter sales (OTC) are outside
+the journey: a Schedule H, H1 or X medicine is still not sold over the counter without a prescription (`SchedulePolicy`,
+422 `pharmacy.prescription_required`), visit or not.
+
+**Pharmacy (OPW-05).** The visit's prescriptions in the queue (out-patient, not refills) are its pharmacy step. It is not
+applicable with none, pending while one is pending or partly dispensed (`opd.pharmacy_pending`, naming each prescription
+and how many medicines are left), and Done once each is dispensed or closed: "Prescription NHRX… dispensed", "…
+dispensed, the rest not in stock", "… not dispensed: bought outside". Closing a visit's prescription says why the rest was
+not dispensed (`queue_entries.remainder`: declined, bought outside, not in stock), where the facility enforces the steps.
+The dispensing or close (or the dispensing on paper) that leaves none of the visit's prescriptions waiting raises
+`VisitPharmacyResolved` with every entry of the visit. It runs in the transaction that saves the entry and takes the
+visit's advisory lock (`EncounterLocks`) before it reads the visit's other prescriptions, holding it to the commit: two
+pharmacists closing the visit's last two prescriptions at the same moment are put one after the other, and the second,
+reading the first's closed, raises it once. The journey endpoint, which reads the entries, stays the authority.
+
+**Pharmacy bill (OPW-06).** A dispensing names the visit on its sale (`sales.visit_id`; a refill's sale names none). The
+step is pending while the medicines wait (`opd.pharmacy_bill_pending`), not applicable when nothing was dispensed, pending
+while an invoice of the visit leaves the patient something to pay ("Invoice NHPH…: Rs.26.00 due: collect it at the
+pharmacy counter"), and Done once none does: paid in full, or the balance left on credit to the payer the visit is on (an
+insurer, a corporate or a government scheme verified at check-in). A self-paying patient's credit is a balance still
+owed, collected with `POST /sales/{id}/payments`. Sales from before sales named their visit are found by their queue entry
+(or their paper sale number). The dispensing that settles an invoice, or the collection that pays it off, raises
+`VisitBillSettled` (`bill: Pharmacy`, `Paid` or `OnPayerCredit`).
+
 ## Events
 
 | Event | Direction | Behaviour |
@@ -569,6 +624,8 @@ approval request's summary and details, whoever asked, since whoever decides it 
 | `ControlledStockMoved` (SupplyChain) | handled | Writes the register line for movements whose reference module does not start with `pharmacy.` (pharmacy writes its own) |
 | `DayBookEntryBackdated` (Platform.Contracts) | raised | When a sale is entered from paper for an earlier day (India time), in the sale's transaction. Billing queues that day's Tally day book again if it went already (docs/modules/billing.md). Nothing is raised for a paper of today |
 | `MedicationDispensed` (Platform.Contracts) | raised | On OP dispensing and counter sales to a registered patient (walk-in customers have none), and on every IP issue. Feeds medication history and the nursing MAR (handled by Inpatient) |
+| `VisitPharmacyResolved` (Platform.Contracts) | raised | By the dispensing or close of a visit's out-patient prescription that leaves none of the visit's prescriptions waiting, in its transaction: `visitId`, `patientId`, `facilityId`, `queueEntryIds`, `byUserId`, `at` (SRS OPW-05) |
+| `VisitBillSettled` (Platform.Contracts) | raised | By the dispensing that settles a visit's invoice, or the collection that pays off its balance: `bill: Pharmacy`, the invoice's id, number and net amount, `Paid` or `OnPayerCredit` (SRS OPW-06) |
 
 Contracts used: `IDispensingSafetyCheck` (Platform.Contracts, implemented by Clinical's `DispensingMedicationSafety`): the
 allergy and interaction check of an e-prescription for a refill, an e-prescription dispensed more than a day after it was
@@ -630,8 +687,8 @@ hours (default 72, 1 to 336; lengthening it waits for a second administrator). S
 ## Tables (schema `pharmacy`)
 
 `queue_entries` (unique `prescription_id` where `refill_of_entry_id IS NULL`; `safety_override_reason`,
-`signed_by_user_id`; `dispensed_on_paper_at` and `paper_sale_number` for a prescription dispensed on paper during a downtime), `queue_lines` (`safety_override` and who acknowledged it, when, with their note), `sales` (unique
-`invoice_number`; `entered_from_paper_at` for a sale written on paper during a downtime), `sale_items`, `sale_payments` (a refund's `refund_of_payment_id`; `approval_code`, `card_last4` and
+`signed_by_user_id`; `dispensed_on_paper_at` and `paper_sale_number` for a prescription dispensed on paper during a downtime; `remainder`, why what was left was not dispensed; indexed `visit_id`), `queue_lines` (`safety_override` and who acknowledged it, when, with their note), `sales` (unique
+`invoice_number`; `entered_from_paper_at` for a sale written on paper during a downtime; `visit_id`, the out-patient visit whose prescription it dispenses), `sale_items`, `sale_payments` (a refund's `refund_of_payment_id`; `approval_code`, `card_last4` and
 `terminal_sale_id` of a payment taken on the terminal), `sale_returns` (unique `return_number`), `sale_return_items`,
 `ward_indents`, `ward_indent_lines`, `ip_issues`, `ip_issue_lines`, `ward_returns`, `ward_return_lines`,
 `controlled_drug_register` (unique `ledger_entry_id`), `refill_requests`, `narcotic_counts`, `narcotic_count_lines`,

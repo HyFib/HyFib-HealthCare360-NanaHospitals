@@ -1,3 +1,5 @@
+using HyFib.HealthCare360.SharedKernel;
+
 namespace HyFib.HealthCare360.Platform.Contracts;
 
 /// <summary>
@@ -102,7 +104,8 @@ public sealed record DispensingSafetyRequest(
 /// handed over, the ward's, <see cref="IWardMedicines"/>, and what the pharmacy dispensed to them lately), as a prescription
 /// line is. With no patient (a walk-in customer), line against line only. Dose and route are not checked: a counter sale has
 /// neither, and a prescription's were checked when it was signed. A blocking alert stops the hand-over unless a clinical
-/// reason is given for going ahead.
+/// reason is given for going ahead, but for a medicine that reaches an in-patient with no doctor's order
+/// (<see cref="UnorderedMedicine"/>), where no reason lets it go.
 /// </summary>
 public interface IDispensingSafetyCheck
 {
@@ -117,4 +120,30 @@ public interface IDispensingSafetyCheck
 public interface IWardMedicines
 {
     Task<IReadOnlyList<WardMedicine>> ActiveAsync(Guid patientId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// A medicine that reaches an in-patient with no doctor's order behind it (review medication-safety-4; SRS revision 2.5): an
+/// extra dose the ward types in on the medication chart with no order, and a medicine the IP pharmacy issues on an indent with
+/// no prescription, or directly, that is not on the patient's ward chart. It passes the safety checks of a doctor's order, and
+/// a blocking finding refuses it: no reason lets the ward or the pharmacy go over the alert, as nobody prescribed it. The
+/// doctor writes the order over the alert, where the clinical reason is asked for and audited, and the dose is given, and the
+/// medicine issued, against that order.
+/// </summary>
+public static class UnorderedMedicine
+{
+    public const string BlockCode = "medication.order_required";
+
+    /// <summary>The refusal, naming what blocks it, with every finding for the screen to show, blocking ones first.</summary>
+    public static Error Refusal(MedicationSafetyResult safety)
+    {
+        ArgumentNullException.ThrowIfNull(safety);
+        return new Error(BlockCode,
+            $"The allergy and interaction check found what stops this: {string.Join(" ", safety.Alerts.Where(a => a.IsBlocking).Select(a => a.Message))} "
+            + "No doctor has ordered it for the patient, so it cannot go over the alert: ask the doctor to write the order, with the clinical "
+            + "reason for going ahead.")
+        {
+            Data = safety.Alerts,
+        };
+    }
 }

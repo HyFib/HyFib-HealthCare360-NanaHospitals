@@ -287,28 +287,27 @@ describe('an extra dose of a controlled drug given now', () => {
     expect(screen.getByRole('button', { name: 'Record as given' })).toBeDisabled();
   });
 
-  it('shows the allergy that stops a medicine typed in, and charts it only with the clinical reason', async () => {
+  it('shows the allergy that stops a medicine typed in, and asks for the doctor’s order, never a reason', async () => {
     confirm.mockResolvedValue(CONFIRMED);
-    addAdHocDose
-      .mockRejectedValueOnce(
-        new ApiError({
-          status: 422,
-          title: 'Cannot complete this action',
-          code: 'medication.safety_block',
-          detail: 'The safety check found problems that stop this order.',
-          data: [
-            {
-              key: 'class-allergy:penicillins',
-              kind: 'ClassAllergy',
-              severity: 'Major',
-              isBlocking: true,
-              message: 'ALLERGY: Cap. Amoxicillin 500 mg is a penicillin; ANAPHYLAXIS to penicillins is recorded.',
-              detail: null,
-            },
-          ],
-        }),
-      )
-      .mockResolvedValueOnce({});
+    addAdHocDose.mockRejectedValueOnce(
+      new ApiError({
+        status: 422,
+        title: 'Cannot complete this action',
+        code: 'medication.order_required',
+        detail:
+          'The allergy and interaction check found what stops this: ALLERGY: Cap. Amoxicillin 500 mg is a penicillin; ANAPHYLAXIS to penicillins is recorded. No doctor has ordered it for the patient, so it cannot go over the alert: ask the doctor to write the order, with the clinical reason for going ahead.',
+        data: [
+          {
+            key: 'class-allergy:penicillins',
+            kind: 'ClassAllergy',
+            severity: 'Major',
+            isBlocking: true,
+            message: 'ALLERGY: Cap. Amoxicillin 500 mg is a penicillin; ANAPHYLAXIS to penicillins is recorded.',
+            detail: null,
+          },
+        ],
+      }),
+    );
     openExtra(null);
 
     await userEvent.type(screen.getByRole('textbox', { name: /Medicine name/ }), 'Cap. Amoxicillin 500 mg');
@@ -319,16 +318,74 @@ describe('an extra dose of a controlled drug given now', () => {
     const record = screen.getByRole('button', { name: 'Record as given' });
     await userEvent.click(record);
 
+    // What stops it, once, and the way on: the doctor writes the order over the alert (review finding medication-safety-4;
+    // SRS revision 2.5). No reason is asked for, none was sent, and the dose cannot be sent again as it is.
     expect(await screen.findByText(/ANAPHYLAXIS to penicillins/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask the doctor to write the order/)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /clinical reason/i })).not.toBeInTheDocument();
     expect(record).toBeDisabled();
+    expect(addAdHocDose).toHaveBeenCalledTimes(1);
+    const [, sent] = addAdHocDose.mock.calls[0] as [string, NursingApi.AddAdHocDoseRequest];
+    expect(sent).not.toHaveProperty('overrideReason');
 
-    const reason = 'Consultant confirmed: tolerated amoxicillin last month';
-    await userEvent.type(screen.getByRole('textbox', { name: /clinical reason/i }), reason);
-    await userEvent.click(record);
-    await waitFor(() => expect(addAdHocDose).toHaveBeenCalledTimes(2));
-    const [, first] = addAdHocDose.mock.calls[0] as [string, NursingApi.AddAdHocDoseRequest];
-    const [, second] = addAdHocDose.mock.calls[1] as [string, NursingApi.AddAdHocDoseRequest];
-    expect(first.overrideReason).toBeNull();
-    expect(second.overrideReason).toBe(reason);
+    // Another medicine typed in is checked afresh.
+    await userEvent.type(screen.getByRole('textbox', { name: /Medicine name/ }), ' x');
+    expect(screen.queryByText(/ANAPHYLAXIS to penicillins/)).not.toBeInTheDocument();
   });
+
+  // The server checks a medicine typed in by its name, dose and route (MarService). What it refused stops the dose only
+  // as it was checked: a dose or route changed goes back to the server, which checks it afresh and refuses it again if
+  // it still has to.
+  it.each([
+    { name: 'dose', role: 'textbox', label: /^Dose/, value: '500 mg' },
+    { name: 'route', role: 'combobox', label: /^Route/, value: 'IV' },
+  ] as const)(
+    'sends a medicine refused at the maximum dose for a fresh check once its $name is changed',
+    async (field) => {
+      confirm.mockResolvedValue(CONFIRMED);
+      addAdHocDose
+        .mockRejectedValueOnce(
+          new ApiError({
+            status: 422,
+            title: 'Cannot complete this action',
+            code: 'medication.order_required',
+            detail: 'The allergy and interaction check found what stops this.',
+            data: [
+              {
+                key: 'max-dose:paracetamol:e1',
+                kind: 'MaxDose',
+                severity: 'Major',
+                isBlocking: true,
+                message: 'MAXIMUM DOSE: total paracetamol would be 5000 mg/day, above the maximum of 4000 mg/day.',
+                detail: null,
+              },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce({});
+      openExtra(null);
+
+      await userEvent.type(screen.getByRole('textbox', { name: /Medicine name/ }), 'Tab. Paracetamol 500 mg');
+      await userEvent.type(screen.getByRole('textbox', { name: /^Dose/ }), '5000 mg');
+      await userEvent.type(screen.getByRole('combobox', { name: /^Route/ }), 'Oral');
+      await witnessTypes('nurse2', PASSWORD);
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm witness' }));
+      await screen.findByText(CONFIRMED.name);
+      const record = screen.getByRole('button', { name: 'Record as given' });
+      await userEvent.click(record);
+      expect(await screen.findByText(/MAXIMUM DOSE/)).toBeInTheDocument();
+      expect(record).toBeDisabled();
+
+      const input = screen.getByRole(field.role, { name: field.label });
+      await userEvent.clear(input);
+      await userEvent.type(input, field.value);
+      expect(screen.queryByText(/MAXIMUM DOSE/)).not.toBeInTheDocument();
+      expect(record).toBeEnabled();
+
+      await userEvent.click(record);
+      await waitFor(() => expect(addAdHocDose).toHaveBeenCalledTimes(2));
+      const [, sent] = addAdHocDose.mock.calls[1] as [string, NursingApi.AddAdHocDoseRequest];
+      expect(sent[field.name]).toBe(field.value);
+    },
+  );
 });

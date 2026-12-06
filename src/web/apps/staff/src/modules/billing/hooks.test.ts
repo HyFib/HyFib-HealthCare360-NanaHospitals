@@ -71,6 +71,17 @@ describe('useBillingPrint', () => {
     expect(sendToPrinter).not.toHaveBeenCalled();
   });
 
+  it('prints the A4 bill with the template and copy chosen (TPL-04)', async () => {
+    const { result } = renderHook(() => useBillingPrint(), { wrapper });
+
+    await result.current.printBill(bill, 'A4', { template: 'v2', copy: 'all' });
+
+    expect(printServerDocument).toHaveBeenCalledWith({
+      path: '/api/v1/billing/bills/b1',
+      choice: { template: 'v2', copy: 'all' },
+    });
+  });
+
   it('prints the 80 mm bill on the counter printer from the browser', async () => {
     const { result } = renderHook(() => useBillingPrint(), { wrapper });
 

@@ -53,6 +53,29 @@ public sealed class ErasureLedgerTests : IDisposable
     }
 
     [Fact]
+    public void In_a_synced_folder_each_erasure_replaces_the_copy_whole_and_a_missing_copy_is_completed_the_same_way()
+    {
+        // SRS BKS-02: the OneDrive client uploads every change of a file; the copy is never appended to in place.
+        var options = new PlatformOptions { DataDirectory = Path.Combine(_root, "data") };
+        options.Backup.SecondaryDirectory = Path.Combine(_root, "OneDrive - Nana Hospitals", "HC360-Backups");
+        options.Backup.SecondaryKind = BackupSecondaryKind.SyncedFolder;
+        var server = Machine(options);
+        var ledger = Ledger(server, options, new AuditSealKey(server, new EphemeralDataProtectionProvider()));
+        ledger.MirrorPath.ShouldBe(Path.Combine(options.Backup.SecondaryDirectory, BackupSecondary.DbFolder, ErasureLedger.FileName));
+
+        ledger.Append(Entry("NHDPR2600001"));
+        ledger.Append(Entry("NHDPR2600002"));
+        File.ReadAllLines(ledger.MirrorPath!).Length.ShouldBe(2);
+        Directory.EnumerateFiles(Path.GetDirectoryName(ledger.MirrorPath!)!).ShouldBe([ledger.MirrorPath!]);
+
+        // The copy lost (OneDrive's folder emptied): the replay completes it, again by replacing it whole.
+        File.Delete(ledger.MirrorPath!);
+        ledger.CompleteMirror(ledger.Read().Entries).ShouldBe(2);
+        File.ReadAllLines(ledger.MirrorPath!).Length.ShouldBe(2);
+        ledger.Read().Rejected.ShouldBe(0);
+    }
+
+    [Fact]
     public void A_line_put_back_that_this_servers_audit_seal_key_did_not_seal_is_never_read_as_an_erasure()
     {
         var options = new PlatformOptions { DataDirectory = Path.Combine(_root, "new") };

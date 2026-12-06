@@ -10,6 +10,8 @@ export const SUPPLY_PERMISSIONS = {
   purchaseManage: 'purchase.manage',
   purchaseApprove: 'purchase.approve',
   grnReceive: 'purchase.grn.receive',
+  /** Record payments to suppliers against purchase invoices, and set suppliers' opening balances. */
+  paymentsManage: 'purchase.payments.manage',
   /** Checks a goods receipt against the supplier's invoice and posts it into stock (never one's own). */
   grnApprove: 'purchase.grn.approve',
   /** Record refrigerator and freezer temperatures and the action taken on an excursion. */
@@ -60,7 +62,10 @@ export const VENDOR_READERS = [
   S.grnApprove,
   S.assetsManage,
   S.assetsMaintenance,
+  S.paymentsManage,
 ] as const;
 export const PURCHASE_READERS = [S.purchaseManage, S.purchaseApprove, S.grnReceive, S.grnApprove] as const;
+/** Payments made to suppliers. */
+export const PAYMENT_READERS = [S.paymentsManage, S.purchaseManage, S.purchaseApprove] as const;
 export const COLD_CHAIN_READERS = [S.coldChainRecord, S.coldChainManage, S.stockRead] as const;
 export const ASSET_READERS = [S.assetsRead, S.assetsManage, S.assetsMaintenance] as const;

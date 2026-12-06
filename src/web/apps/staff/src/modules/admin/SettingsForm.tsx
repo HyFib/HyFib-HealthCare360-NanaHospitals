@@ -51,6 +51,7 @@ import {
   specSecretKeys,
   toFormValues,
   validateSettings,
+  visibleNotices,
   type FormValues,
   type Scope,
   type SecretStatus,
@@ -349,6 +350,10 @@ function SettingsFormBody({
         if (visible.length === 0) {
           return null;
         }
+        // A notice shows below the group of the field it depends on, such as a provider's risks below the provider.
+        const notices = visibleNotices(spec, values).filter((notice) =>
+          visible.some((field) => fieldId(field) === notice.when.field),
+        );
         return (
           <div key={group.title ?? `group-${index}`} className={styles.group}>
             {group.title && (
@@ -367,6 +372,14 @@ function SettingsFormBody({
                 ),
               )}
             </FormGrid>
+            {notices.map((notice) => (
+              <MessageBar key={notice.title} intent="warning" layout="multiline">
+                <MessageBarBody>
+                  <MessageBarTitle>{notice.title}</MessageBarTitle>
+                  {notice.text}
+                </MessageBarBody>
+              </MessageBar>
+            ))}
           </div>
         );
       })}

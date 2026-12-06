@@ -67,17 +67,18 @@ internal static class FormFEndpoints
         await GuardAsync(db, guard, id, ct) ?? (await forms.CompleteAsync(id, request, ct)).ToOk();
 
     private static async Task<IResult> Document(
-        Guid id, FormFService forms, DocumentAssets assets, PatientAccessGuard guard, IAuditLogger audit, HospitalDbContext db, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, FormFService forms, DocumentAssets assets, DocumentPrinter printer, PatientAccessGuard guard,
+        IAuditLogger audit, HospitalDbContext db, CancellationToken ct)
     {
-        var (document, problem) = await PrintableAsync(id, "Printed", forms, assets, guard, audit, db, ct);
+        var (document, problem) = await PrintableAsync(id, "Printed", choice, forms, assets, printer, guard, audit, db, ct);
         return problem ?? TypedResults.Ok(document!.ToDto());
     }
 
     private static async Task<IResult> Pdf(
-        Guid id, FormFService forms, DocumentAssets assets, IPdfRenderer renderer, PatientAccessGuard guard, IAuditLogger audit, HospitalDbContext db,
-        CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, FormFService forms, DocumentAssets assets, DocumentPrinter printer, IPdfRenderer renderer,
+        PatientAccessGuard guard, IAuditLogger audit, HospitalDbContext db, CancellationToken ct)
     {
-        var (document, problem) = await PrintableAsync(id, "Downloaded", forms, assets, guard, audit, db, ct);
+        var (document, problem) = await PrintableAsync(id, "Downloaded", choice, forms, assets, printer, guard, audit, db, ct);
         return problem ?? await document!.ToPdfAsync(renderer, ct);
     }
 
@@ -130,8 +131,8 @@ internal static class FormFEndpoints
     }
 
     private static async Task<(PrintableDocument? Document, IResult? Problem)> PrintableAsync(
-        Guid id, string verb, FormFService forms, DocumentAssets assets, PatientAccessGuard guard, IAuditLogger audit, HospitalDbContext db,
-        CancellationToken ct)
+        Guid id, string verb, DocumentChoice choice, FormFService forms, DocumentAssets assets, DocumentPrinter printer, PatientAccessGuard guard,
+        IAuditLogger audit, HospitalDbContext db, CancellationToken ct)
     {
         if (await GuardAsync(db, guard, id, ct) is { } refused)
         {
@@ -146,7 +147,8 @@ internal static class FormFEndpoints
 
         var facility = await db.Set<ImagingStudy>().AsNoTracking().Where(s => s.Id == id).Select(s => s.FacilityId).FirstAsync(ct);
         await audit.PatientRecordAccessedAsync(form.PatientId, $"{verb} PCPNDT Form F {form.FormNumber}", ct);
-        return (FormFDocument.Build(form, await assets.LetterheadAsync(facility, ct)), null);
+        return await printer.PrintOrProblemAsync(PrintTemplateCatalog.FormF, facility, choice,
+            async token => FormFDocument.Build(form, await assets.LetterheadAsync(facility, PrintTemplateCatalog.FormF, token)), ct);
     }
 
     private static async Task<IResult?> GuardAsync(HospitalDbContext db, PatientAccessGuard guard, Guid studyId, CancellationToken ct)

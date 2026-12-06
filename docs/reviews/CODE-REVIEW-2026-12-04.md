@@ -3,6 +3,11 @@
 Risk-driven review of HC360 at `6ecb348f`. Claude only, no Codex (the user's choice): 13 agents ran in four stages, then the
 session checked the highest-severity results by hand.
 
+_Added on 5 December 2026:_ main fixed these findings (see "Still open after the fixes", at the end).
+[FIXES-2026-12-05.md](FIXES-2026-12-05.md) reports what was added on top for the seven that the functional test
+reproduced: the rules decided on 5 December for medication-safety-4 and -6, stricter checks for medication-safety-1 and
+-3, two gaps of platform-integrity-1, and a test of the class behind diagnostics-03.
+
 ## How it was done
 
 1. **Risk map.** Five risk areas were chosen by harm and by where `fix:` commits clustered in the last 12 months: medication

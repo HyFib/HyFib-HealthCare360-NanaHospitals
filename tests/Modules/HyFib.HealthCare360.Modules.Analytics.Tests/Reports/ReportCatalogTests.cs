@@ -93,8 +93,15 @@ public sealed class ReportCatalogTests
     {
         var patientLevel = Reports.Where(r => r.ContainsPatientIdentifiers).ToList();
 
-        patientLevel.Select(r => r.Id).ShouldBe(["adverse-discharges", "critical-values", "ot-register"], ignoreOrder: true);
-        patientLevel.ShouldAllBe(r => r.Permissions.SequenceEqual(new[] { AnalyticsPermissions.ClinicalRead }));
+        var clinical = patientLevel.Where(r => r.PatientPermission is null).ToList();
+        var pharmacy = patientLevel.Where(r => r.PatientPermission is not null).ToList();
+        clinical.Select(r => r.Id).ShouldBe(["adverse-discharges", "critical-values", "ot-register"], ignoreOrder: true);
+        clinical.ShouldAllBe(r => r.Permissions.SequenceEqual(new[] { AnalyticsPermissions.ClinicalRead }));
+
+        // The pharmacy's patient-level reports have a permission of their own, held by the pharmacy and front office, and are
+        // audited and never scheduled exactly like the clinical ones.
+        pharmacy.ShouldAllBe(r => r.PatientPermission == AnalyticsPermissions.PharmacyPatientsRead
+            && r.Permissions.SequenceEqual(new[] { AnalyticsPermissions.PharmacyPatientsRead }));
         patientLevel.ShouldAllBe(r => !r.CanSchedule);
         patientLevel.ShouldAllBe(r => r.Columns.Any(c => c.IsPatientIdentifier));
         Reports.Where(r => !r.ContainsPatientIdentifiers).ShouldAllBe(r => r.Columns.All(c => !c.IsPatientIdentifier));
@@ -114,12 +121,21 @@ public sealed class ReportCatalogTests
         mis.ShouldNotContain(r => r.Category == ReportCategory.Statutory, "tax, payroll cost and claims are money: finance only");
         mis.ShouldNotContain(r => r.ContainsPatientIdentifiers);
         mis.ShouldContain(r => r.Id == "hr-headcount");
-        finance.ShouldAllBe(r => r.Category == ReportCategory.Revenue || r.Category == ReportCategory.Pharmacy || r.Category == ReportCategory.Statutory);
+        ReportCategory[] financeCategories =
+            [ReportCategory.Revenue, ReportCategory.Pharmacy, ReportCategory.Statutory, ReportCategory.Purchase, ReportCategory.Sales, ReportCategory.Margin, ReportCategory.Tax, ReportCategory.Mis, ReportCategory.Stock];
+        finance.ShouldAllBe(r => financeCategories.Contains(r.Category));
+        finance.ShouldNotContain(r => r.ContainsPatientIdentifiers, "accounts reads the books, not the patients in them");
         finance.Count(r => r.Category == ReportCategory.Statutory).ShouldBe(6);
         finance.ShouldContain(r => r.Id == "pharmacy-sales-margin");
         clinical.ShouldContain(r => r.Id == "critical-values");
         clinical.ShouldContain(r => r.Id == "discharge-outcomes");
         clinical.ShouldNotContain(r => r.Id == "hr-headcount");
+        var pharmacist = catalog.VisibleTo(Actor(AnalyticsPermissions.PharmacyRead)).Select(r => r.Descriptor).ToList();
+        pharmacist.ShouldNotContain(r => r.ContainsPatientIdentifiers, "patient-level reports need the patient permission");
+        pharmacist.ShouldAllBe(r => r.Permissions.Contains(AnalyticsPermissions.PharmacyRead));
+        var withPatients = catalog.VisibleTo(Actor(AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.PharmacyPatientsRead)).Select(r => r.Descriptor).ToList();
+        withPatients.Where(r => r.ContainsPatientIdentifiers).ShouldAllBe(r => r.PatientPermission == AnalyticsPermissions.PharmacyPatientsRead);
+        withPatients.ShouldNotContain(r => r.Id == "critical-values", "the pharmacy permission does not open clinical patient lists");
         catalog.VisibleTo(Actor("*")).Count().ShouldBe(Reports.Count);
         catalog.VisibleTo(Actor("lab.results.verify")).ShouldBeEmpty();
     }
@@ -132,6 +148,8 @@ public sealed class ReportCatalogTests
         definitions[AnalyticsPermissions.MisRead].DefaultRoles.ShouldBe(["MisAnalyst", "HospitalAdmin", "Accountant"], ignoreOrder: true);
         definitions[AnalyticsPermissions.FinanceRead].DefaultRoles.ShouldBe(["Accountant", "HospitalAdmin"], ignoreOrder: true);
         definitions[AnalyticsPermissions.ClinicalRead].DefaultRoles.ShouldBe(["HospitalAdmin", "QualityManager", "MrdOfficer"], ignoreOrder: true);
+        definitions[AnalyticsPermissions.PharmacyRead].DefaultRoles.ShouldBe(["Pharmacist", "FrontOffice", "HospitalAdmin"], ignoreOrder: true);
+        definitions[AnalyticsPermissions.PharmacyPatientsRead].DefaultRoles.ShouldBe(["Pharmacist", "FrontOffice", "HospitalAdmin"], ignoreOrder: true);
         definitions[AnalyticsPermissions.DashboardsManage].DefaultRoles.ShouldBe(["HospitalAdmin", "MisAnalyst"], ignoreOrder: true);
         definitions[AnalyticsPermissions.SchedulesManage].DefaultRoles.ShouldBe(["HospitalAdmin", "MisAnalyst"], ignoreOrder: true);
     }

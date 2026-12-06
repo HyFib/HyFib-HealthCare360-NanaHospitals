@@ -95,6 +95,113 @@ upgrade is run again. The check names the patient, facility and department where
 facility or patient row is missing too, named by its id, so nothing the index would refuse slips past it. The check-in's
 own look holds on every day.
 
+## The out-patient journey's steps are mandatory (SRS 2.3.D, OPW-)
+
+An out-patient visit, and a teleconsultation, goes through its steps in order: **check-in** (from an appointment, or a
+walk-in the front desk registers as one), **vital signs** before the doctor starts, the consultation's **outcome** (a
+signed prescription for the visit, or "no medicines prescribed"), the **pharmacy** (every medicine of the visit's
+prescriptions dispensed, or the rest declined, bought outside or not in stock), and both **bills** settled (the
+consultation's, charged at check-in, and the pharmacy's). The server enforces them; the screens only show them.
+Admissions, the emergency department and health check-ups keep their own journeys.
+
+**Who reports which step.** Patients reports the check-in and puts the journey together
+(`OutpatientJourneyService`); each other step is reported by the module that owns its facts through the Platform contract
+`IOutpatientJourneySource` (`Platform/Contracts/OutpatientJourneyContracts.cs`), as discharge holds are: Clinical the
+vitals and the consultation (`ClinicalJourneySource`), Pharmacy the pharmacy and its bill (`PharmacyJourneySource`), Billing
+the consultation bill (`BillingJourneySource`). A step reports Pending (with a hold code), Done (who and when), or Not
+applicable; Patients applies the overrides recorded on the visit and the gates.
+
+**The setting.** `patients.outpatientJourney.mandatory` (hospital-wide or per facility) is **on unless set to false**,
+as it ships. Off, nothing is refused and the journey is only shown. Turning it off waits for a second administrator
+(`SettingGuard`); turning it on is at once.
+
+**Origin (OPW-01).** Every out-patient visit says how the patient came: `Visit.Origin` is `Appointment` for a check-in
+from an appointment (whatever the request says) or `WalkIn`. With the rule on, `POST /api/v1/visits` for an out-patient
+visit with no appointment and no origin is answered 400 with the field `origin` ("Check the patient in from their
+appointment, or register them as a walk-in."); a visit entered from paper keeps what the paper says. The validator refuses
+an appointment's visit marked walk-in, and a walk-in marked as from an appointment. Visits from before the rule have no
+origin; their check-in step reads "Checked in (whether booked or a walk-in was not recorded)".
+
+**The gates.** Each service that takes a step asks `OutpatientJourneyService.RefusalAsync` at its gate, for an open (or
+in-progress) visit the journey covers, while the facility enforces the steps:
+
+| Gate | Where | Needs | Refused with (422) |
+|---|---|---|---|
+| The doctor starts the consultation | `POST /api/v1/queue/{id}/start`; the first doctor's encounter for the visit (`EncounterService`) | Vitals | `opd.vitals_required` |
+| The doctor finishes the consultation | `POST /api/v1/queue/{id}/complete` | Vitals, consultation | `opd.consultation_outcome_required` |
+| The visit is completed | `POST /api/v1/visits/{id}/complete` | Every step | `opd.journey_incomplete` |
+
+A refusal names every step still outstanding in its message ("Visit OP-2026-000123 cannot be completed yet. Consultation:
+… Consultation bill: …") and in its data: `data: { visitId, gate, outstanding: [{ step, code, message }] }`, each `code`
+the step's hold code (`opd.vitals_pending`, `opd.consultation_outcome_pending`, `opd.pharmacy_pending`,
+`opd.consultation_bill_pending`, `opd.pharmacy_bill_pending`). The completion is checked under the visit's lock
+(`EncounterLocks`), which an override takes too.
+
+**When the visit closes.** With the rule on, the doctor's finish completes an out-patient visit only when nothing is
+outstanding (a consultation with no medicines and a free follow-up, say); otherwise the visit stays in progress for the
+pharmacy and the bills, the appointment stays in consultation, and the front desk completes the visit once they are done.
+With the rule off, the finish completes the visit as before.
+
+A visit left in progress that way also completes by itself. `OutpatientVisitCloserJob` runs every 2 minutes on nodes that run
+jobs and calls `OutpatientVisitCloser.RunOnceAsync`, which completes an out-patient visit or teleconsultation that is in
+progress at a facility enforcing the steps, was visited in the last 7 days, whose doctor is done (its queue token is
+completed, or, with no token, the consultation is done or overridden) and which has no step outstanding for the visit's
+completion. It goes oldest first, at most 200 a run. Each visit is completed as the desk completes it: under the visit's lock,
+the journey read again, the token finished, `VisitCompleted` raised, and the queue screens told. The audit entry
+(`patients.visit.completed`) says the visit was completed automatically once every step was resolved. A visit that fails is
+logged and skipped, and the others carry on.
+
+**Exceptions to the vitals (OPW-03).** An emergency or priority token and a teleconsultation need no vitals before the
+doctor (the step is not applicable). Otherwise a nurse or doctor may record why they were not taken
+(`POST /api/v1/emr/visits/{visitId}/vitals-not-taken`, see [clinical.md](clinical.md)), which stands for the vitals.
+
+**Overrides (OPW-08).** `POST /api/v1/visits/{id}/journey/overrides` `{ step, reason }` (permission
+`visits.journey.override`, held by the hospital administrator only) lets a **pending** step go with a reason (10 to 500
+characters): recorded on the visit (`patients.visit_journey_overrides`, one per visit and step, with the hold code and what
+was pending), audited as **Critical** (`visit.journey_overridden`) and raised as `VisitJourneyHoldOverridden`. The step
+then shows as Overridden, with who, when and why. Refused: the check-in (400, field `step`), a visit the journey does not
+cover (422 `opd.not_outpatient`), a closed visit (422 `visit.closed`), a facility that does not enforce the steps (422
+`opd.journey_not_mandatory`), a step done or not needed (422 `opd.nothing_to_override`), one already overridden (409
+`opd.already_overridden`).
+
+**The journey (OPW-09).** `GET /api/v1/visits/{id}/journey` (`visits.read`) answers `VisitJourneyDto`: `covered` (an
+out-patient visit or teleconsultation), `mandatory` (the facility enforces the steps), `currentStep` (the first pending
+step, null when none), `steps[]` (`step`, `status` Pending/Done/Overridden/NotApplicable, `summary`, `holdCode`,
+`byUserId`, `byName`, `at`, `override { holdCode, pending, reason, byUserId, byName, at }`) and `outstanding[]` (what the
+completion still needs, as a refusal lists it). It is the authority on a visit's steps: the journey's events tell other
+modules a step was resolved, but a step with several facts (two prescriptions, two invoices) is complete only when all are.
+
+**In the staff app.** The patient's page shows the steps of their out-patient visit in progress under the journey card
+(`OutpatientStepsCard`, for `visits.read`): each step's status, who did it and when, the current step, and any override
+with its reason. Where the steps are mandatory, a pending step offers what lets it go on: "Vital signs not taken…"
+(`clinical.vitals.record`), "No medicines prescribed…" (`clinical.prescriptions.sign`) and "Override…"
+(`visits.journey.override`). The front desk's check-in registers the patient as a walk-in (`origin: WalkIn`; a booking is
+checked in from its appointment), and closing a visit's prescription at the pharmacy asks why the rest was not dispensed.
+The queue, the visit list and the other screens show a refusal's message, with the steps outstanding, as they show any
+other refusal.
+
+Each desk's own screen for one visit also shows where the visit stands (`OutpatientStepStatus`, for `visits.read`; it
+reads the same query as the card, so it adds no request when both are open): "Next: Vital signs" or "All steps done", the
+messages of what is still outstanding, and whether the facility enforces the steps. It shows nothing for a visit the steps
+do not cover. Never a list's rows, so a long list sends no request per row.
+
+| Desk | Where the current step shows |
+| --- | --- |
+| Front desk | The check-in dialog, once the patient is checked in (beside the token and visit number) |
+| Nurse | The Vitals section of the encounter workspace, above the vitals entry (`clinical.vitals.record`) |
+| Doctor | The head of the encounter workspace, beside the note's status |
+| Pharmacy | A prescription's page in the queue (`/pharmacy/queue/{entryId}`), when the entry has a visit |
+| Billing | The bill workspace (`BillWorkspace`), when the bill has a visit |
+
+A screen whose own actions change a step reads the journey again when they settle: the vitals are recorded, the encounter
+is signed, a prescription is signed, a pharmacy entry is dispensed or closed, and a bill is finalised or paid. Others'
+changes arrive with the facility's `visits.changed` event, and the query refreshes every minute.
+
+**Events.** Each is raised by the module that owns the fact, in the transaction that records it (Platform contract):
+`VisitVitalsResolved` and `VisitConsultationConcluded` (Clinical), `VisitPharmacyResolved` and `VisitBillSettled`
+for the pharmacy bill (Pharmacy), `VisitBillSettled` for the consultation bill (Billing), `VisitJourneyHoldOverridden`
+(Patients).
+
 ## Merging two records with open visits
 
 A merge (one person asks, `POST /api/v1/patients/{id}/merge`; another approves, `POST /api/v1/approvals/{id}/approve`)
@@ -132,7 +239,10 @@ refused, as before.
 |---|---|---|---|
 | POST | `/api/v1/patients/duplicates` | `patients.register` | `DuplicateCheckRequest` (firstName, lastName, dateOfBirth, phone, abhaNumber, aadhaarNumber) → `DuplicateCandidate[]` (the five likeliest) |
 | POST | `/api/v1/patients` | `patients.register` | `RegisterPatientRequest` (… `confirmedNotDuplicate`, `notDuplicateReason`, `notDuplicateOf[]`, `whatsAppOptIn`, `privacyNoticeGiven`, `paper`) → 201 `PatientCreated { id, uhid }`; 409 `patient.possible_duplicate`, `patient.abha_in_use`, `patient.aadhaar_in_use`; 400 `patient.not_duplicate_reason` |
-| POST | `/api/v1/visits` | `visits.manage` | `CreateVisitRequest` → 201 `VisitDetail` (with `token`); 409 `visit.already_open { visitId, visitNumber, token }` |
+| POST | `/api/v1/visits` | `visits.manage` | `CreateVisitRequest` (… `origin`: `Appointment` or `WalkIn`) → 201 `VisitDetail` (with `token`, `origin`); 409 `visit.already_open { visitId, visitNumber, token }`; 400 `origin` (an out-patient visit with neither an appointment nor an origin, where the steps are mandatory) |
+| GET | `/api/v1/visits/{id}/journey` | `visits.read` | → `VisitJourneyDto` (the out-patient journey, above) |
+| POST | `/api/v1/visits/{id}/journey/overrides` | `visits.journey.override` | `OverrideJourneyStepRequest { step, reason }` → `VisitJourneyDto`; 409 `opd.already_overridden`; 422 `opd.nothing_to_override`, `opd.journey_not_mandatory`, `opd.not_outpatient`, `visit.closed` |
+| POST | `/api/v1/visits/{id}/complete` | `visits.manage` | → `VisitDetail`; 422 `opd.journey_incomplete { visitId, gate, outstanding[] }` while a step is outstanding |
 
 ## Audit
 
@@ -140,6 +250,7 @@ refused, as before.
 |---|---|---|
 | `patient.not_duplicate_confirmed` | Warning (deliberate: a routine desk override, as above) | A patient registered over strong matches the desk confirmed are somebody else: the reason and the records (UHID, score, reason) |
 | `patient.merged` | Warning | A duplicate merged into the record kept, after a second person approved it |
+| `visit.journey_overridden` | Critical | A pending step of an out-patient visit let go by the hospital administrator: the step, its hold code, what was pending, and the reason |
 
 ## Privacy: documents and visitor passes
 

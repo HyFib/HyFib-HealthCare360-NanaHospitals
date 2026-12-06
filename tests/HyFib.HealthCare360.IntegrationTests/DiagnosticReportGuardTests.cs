@@ -102,6 +102,23 @@ public sealed class DiagnosticReportGuardTests(HospitalServer server)
             .ShouldBe(line.Version, "refused, nothing changed");
     }
 
+    [Fact]
+    public async Task Diagnostics_03_a_restricted_records_lab_results_are_entered_only_by_those_who_may_open_the_record()
+    {
+        var admin = await server.SignInAsync(HospitalServer.Users.Admin);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var vip = await RegisterAsync(admin, vip: true);
+        var tube = await LabVerificationTests.ReceivedSampleAsync(server, "LAB-FBS", vip);
+        var sheetPath = $"/api/v1/lab/samples/{tube.Id}/results";
+        var sheet = await admin.GetAsync<ResultSheet>(sheetPath);
+        (await StatusAsync(lab, HttpMethod.Get, sheetPath, null)).ShouldBe(HttpStatusCode.Forbidden, "the technician may not open the VIP's sheet");
+
+        var entry = new EnterResultsRequest([.. sheet.Lines.Select(l => new ResultEntry(l.ResultId, "95", null, null, null, null))]);
+        (await StatusAsync(lab, HttpMethod.Post, "/api/v1/lab/results", entry)).ShouldBe(HttpStatusCode.Forbidden,
+            "entering results answers with the sheet lines, so it is closed to them as the sheet is");
+        (await admin.GetAsync<ResultSheet>(sheetPath)).Lines.ShouldAllBe(l => l.Status == LabResultStatus.Pending, "refused, nothing changed");
+    }
+
     /// <summary>
     /// The AI engine's findings on a restricted record's study (review of 2 December 2026): they are the patient's clinical
     /// record, yet any radiologist read them and their review notes, with no access log, and reviewed one. They open and are

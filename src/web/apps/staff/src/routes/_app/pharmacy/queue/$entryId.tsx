@@ -68,14 +68,16 @@ import { useState } from 'react';
 import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
 import { AuthorizeRefillsDialog } from '@/modules/pharmacy/AuthorizeRefillsDialog';
+import { CloseEntryDialog } from '@/modules/pharmacy/CloseEntryDialog';
 import { PatientBannerWithFlags } from '@/modules/emr/PatientBannerWithFlags';
+import { OutpatientStepStatus } from '@/modules/front-office/OutpatientStepStatus';
+import { outpatientStepKeys } from '@/modules/front-office/outpatientSteps';
 import { sumNumbers } from '@/modules/inventory/decimal';
 import type { BatchStock } from '@/modules/inventory/api';
 import { dispensingShelfLifeDays, usableQuantity } from '@/modules/inventory/fefo';
 import { addDays, formatQty, parseNumber } from '@/modules/inventory/format';
 import { workflowTone, type DrugSchedule } from '@/modules/inventory/labels';
 import { LineTable } from '@/modules/inventory/LineTable';
-import { ReasonDialog } from '@/modules/inventory/ReasonDialog';
 import { WorkingStorePicker, StoreProblem } from '@/modules/inventory/StorePicker';
 import { ItemFlags } from '@/modules/inventory/StockBits';
 import { useWorkingStore } from '@/modules/inventory/stores';
@@ -143,6 +145,18 @@ import {
   type FormMismatch,
   type KeyedAlerts,
 } from '@/modules/pharmacy/dispensingSafety';
+import { LaterBatchReview } from '@/modules/pharmacy/LaterBatchReview';
+import {
+  EXPIRY_ORDER,
+  expiryOrderFromProblem,
+  expiryOrderKey,
+  laterBatchReasonFor,
+  laterBatchReasonProblem,
+  refusalsInPlay,
+  rememberRefusals,
+  type ExpiryOrderRefusal,
+  type ExpiryOrderRefusals,
+} from '@/modules/pharmacy/expiryOrder';
 import { SafetyOverrides } from '@/modules/pharmacy/SafetyOverrides';
 import { unacknowledgedOverrides } from '@/modules/pharmacy/overrideAcknowledgement';
 import { ipIssueAmount, priceSaleLine, saleTotals, type SaleLinePrice } from '@/modules/pharmacy/pricing';
@@ -353,6 +367,9 @@ function EntryScreen({
   const [safetyReason, setSafetyReason] = useState('');
   // Products the server refused for their dosage form or release, by line (and the product, which another choice clears).
   const [formMismatches, setFormMismatches] = useState<Record<string, FormMismatch & { itemId: string }>>({});
+  // Batches the server refused because one of the medicine that expires earlier has stock, and the reasons given for them.
+  const [laterBatches, setLaterBatches] = useState<ExpiryOrderRefusals>({});
+  const [laterReasons, setLaterReasons] = useState<Record<string, string>>({});
 
   const open = entry.status === 'Pending' || entry.status === 'PartiallyDispensed';
   const openLines = entry.lines.filter((l) => l.status === 'Pending' || l.status === 'PartiallyDispensed');
@@ -469,6 +486,16 @@ function EntryScreen({
   const pending = active.some((p) => p.plan?.pending);
   const overridesWaiting = unacknowledgedOverrides(active.map((p) => p.line)).length > 0;
   const problems = active.flatMap((p) => p.problems.map((problem) => `${p.item?.name ?? p.line.drugName}: ${problem}`));
+  // A batch refused for expiry order stands while a line names it: pick in expiry order, or give the reason for it.
+  const laterRefusals = refusalsInPlay(
+    laterBatches,
+    active.flatMap((p) =>
+      p.item ? (p.plan?.allocation.allocations ?? []).map((a) => ({ itemId: p.item!.itemId, batchId: a.batchId })) : [],
+    ),
+  );
+  const laterProblems = laterRefusals.flatMap(
+    (r) => laterBatchReasonProblem(r, laterReasons[expiryOrderKey(r.itemId, r.batchId)]) ?? [],
+  );
   const shortDated: { itemName: string; batch: ShortDatedBatch }[] = active.flatMap((p) =>
     (p.plan?.shortDated ?? []).map((batch) => ({ itemName: p.item?.name ?? p.line.drugName, batch })),
   );
@@ -511,6 +538,7 @@ function EntryScreen({
     !pending &&
     !overridesWaiting &&
     problems.length === 0 &&
+    laterProblems.length === 0 &&
     (controlled.length === 0 || confirmControlled) &&
     !(safetyLines.length > 0 && safetyCheck.isLoading) &&
     safetyProblem === null &&
@@ -519,6 +547,18 @@ function EntryScreen({
 
   const setChoice = (lineId: string, patch: Partial<LineChoice>) =>
     setChoices((prev) => ({ ...prev, [lineId]: { ...prev[lineId], ...patch } }));
+
+  // The lines naming a batch refused for expiry order take their batches in that order (first expiry first out) instead.
+  const pickInExpiryOrder = (refusal: ExpiryOrderRefusal) => {
+    for (const p of plans) {
+      if (
+        p.item?.itemId === refusal.itemId &&
+        (p.plan?.allocation.allocations ?? []).some((a) => a.batchId === refusal.batchId)
+      ) {
+        setChoice(p.line.id, { batchId: null });
+      }
+    }
+  };
 
   // A scanned strip or pharmacy tag (INT-BAR): is it on this prescription, and which batch is in hand?
   const checkScanned = (row: PharmacyStockRow) => {
@@ -572,6 +612,10 @@ function EntryScreen({
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.sales });
     void queryClient.invalidateQueries({ queryKey: pharmacyKeys.ward });
+    // Dispensing is the visit's pharmacy step.
+    if (entry.visitId) {
+      void queryClient.invalidateQueries({ queryKey: outpatientStepKeys.visit(entry.visitId) });
+    }
   };
 
   const submit = useMutation({
@@ -596,6 +640,7 @@ function EntryScreen({
             substitutionReason: p.kind === 'substitution' ? (p.choice.reason ?? '').trim() : null,
             prescriberConsent: p.kind === 'substitution' && Boolean(p.choice.consent),
             ...(p.formMismatch ? { formOverrideReason: reasonToSend(true, p.choice.formReason ?? '') } : {}),
+            laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, p.item!.itemId, a.batchId),
           })),
         );
         const issued = await pharmacyApi.issueToWard({
@@ -620,6 +665,7 @@ function EntryScreen({
           substitutionReason: p.kind === 'substitution' ? (p.choice.reason ?? '').trim() : null,
           prescriberConsent: p.kind === 'substitution' && Boolean(p.choice.consent),
           ...(p.formMismatch ? { formOverrideReason: reasonToSend(true, p.choice.formReason ?? '') } : {}),
+          laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, p.item!.itemId, a.batchId),
         })),
       );
       const sale = await pharmacyApi.dispense(entry.id, {
@@ -664,6 +710,11 @@ function EntryScreen({
           ...known,
           [refusedLine.line.id]: { ...mismatch, itemId: refusedLine.item!.itemId },
         }));
+      }
+      // A batch named while one that expires earlier has stock: the way out is asked for under the lines.
+      const outOfOrder = isApiError(error) ? expiryOrderFromProblem(error.code, error.data) : null;
+      if (outOfOrder) {
+        setLaterBatches((known) => rememberRefusals(known, outOfOrder));
       }
       if (
         isApiError(error) &&
@@ -842,6 +893,7 @@ function EntryScreen({
         )}
         {refreshing && <Spinner size="extra-tiny" aria-label="Refreshing" />}
       </div>
+      <OutpatientStepStatus visitId={entry.visitId} />
 
       {changedElsewhere && (
         <MessageBar intent="warning">
@@ -1195,6 +1247,13 @@ function EntryScreen({
                   what={dispensingAnywayWords}
                   disabled={!canDispense || submit.isPending}
                 />
+                <LaterBatchReview
+                  refusals={laterRefusals}
+                  reasons={laterReasons}
+                  onReasonChange={(key, reason) => setLaterReasons((known) => ({ ...known, [key]: reason }))}
+                  onPickInOrder={pickInExpiryOrder}
+                  disabled={!canDispense || submit.isPending}
+                />
                 {safetyLines.length > 0 && safetyCheck.isError && (
                   <Caption1>
                     The allergy and interaction check could not be run now. It runs again when you dispense.
@@ -1203,7 +1262,7 @@ function EntryScreen({
                 {submit.error &&
                   !(
                     isApiError(submit.error) &&
-                    [DISPENSING_SAFETY_BLOCK, FORM_MISMATCH].includes(submit.error.code ?? '')
+                    [DISPENSING_SAFETY_BLOCK, FORM_MISMATCH, EXPIRY_ORDER].includes(submit.error.code ?? '')
                   ) && (
                     <MessageBar intent="error" layout="multiline">
                       <MessageBarBody>
@@ -1508,38 +1567,6 @@ function SubstituteDialog({
         {guard.dialogs}
       </DialogSurface>
     </Dialog>
-  );
-}
-
-function CloseEntryDialog({ entry, onClose }: { entry: QueueEntryDetail; onClose: () => void }) {
-  const notify = useNotify();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const close = useMutation({
-    mutationFn: (reason: string) => pharmacyApi.closeEntry(entry.id, reason),
-    onSuccess: () => {
-      notify.success(`Prescription ${entry.prescriptionNumber} closed`);
-      void queryClient.invalidateQueries({ queryKey: pharmacyKeys.queue });
-      void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
-      void navigate({ to: '/pharmacy/queue', search: { ip: entry.isInpatient || undefined } });
-    },
-  });
-  const partial = entry.lines.some((l) => l.dispensedQuantity > 0);
-  return (
-    <ReasonDialog
-      title={`Close prescription ${entry.prescriptionNumber}?`}
-      confirmLabel="Close prescription"
-      destructive
-      busy={close.isPending}
-      error={close.error}
-      placeholder="e.g. Patient bought the rest outside, doctor stopped the medicine"
-      onSubmit={(reason) => close.mutate(reason)}
-      onClose={onClose}
-    >
-      {partial
-        ? 'Lines already partly supplied count as supplied; lines not started are cancelled. The prescription leaves the queue.'
-        : 'Nothing has been supplied yet: every line is cancelled and the prescription leaves the queue.'}
-    </ReasonDialog>
   );
 }
 

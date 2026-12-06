@@ -794,13 +794,17 @@ one). See [Chargebacks](#chargebacks) for what happens behind them.
 
 All of them answer 422 `billing.dispute_closed` for a case won or lost, and 409 when someone changed it meanwhile.
 
-### Patient portal — `/api/v1/portal/bills`, `/api/v1/portal/refunds` (`patients.portal`, own/linked patients only)
+### Patient portal — `/api/v1/portal/bills`, `/api/v1/portal/receipts`, `/api/v1/portal/refunds` (`patients.portal`, own/linked patients only)
 | Method | Path | Request → response |
 |---|---|---|
 | GET | `/` · `/{id}` | → `PortalBillListItem[]` / `PortalBillDetail` (lines with `isReturn`, the bill's own `refunds`, no staff names or internal codes) |
 | GET | `/{id}/pdf` | → `application/pdf` `bill-<number>.pdf`: the same [printed bill](#the-printed-bill) the counter prints, for the bills listed above only (finalized, part-paid, paid, refunded); audited ("Downloaded bill … as a PDF (patient portal)"); 503 `pdf.unavailable` when the server cannot make PDFs |
 | POST | `/{id}/pay` | → `PortalPaymentOrder` (gateway checkout / link) |
 | POST | `/{id}/payments/{orderId}/verify` | → `PortalPaymentStatus` |
+| GET | `/api/v1/portal/receipts?patientId=` | → `PortalReceipt[]`, newest first: the online payments (`Source` `PaymentGateway`) of the patients the account sees, or of the one asked for (403 `portal.patient_denied` for anyone else): `receiptNumber` (the counter's series), `purpose`, `amount`, `modes`, `paidOnline`, `paymentReference` (the gateway's payment id), `receivedAt`, the bill or the appointment it paid for, `reversedAmount`. Never the counter, the cashier or the receipt's note. Payer settlements are never listed (PP-02, SRS revision 2.4) |
+| GET | `/api/v1/portal/receipts?appointmentId=` | → the receipt of the appointment's prepayment: the advance paid for it, or the payment it carries from a booking that was moved. 404 for no such appointment; 403 `portal.patient_denied` for another patient's |
+| GET | `/api/v1/portal/receipts/{id}` | → `PortalReceipt`, for any receipt but a payer settlement, of a patient the number reaches; 403 `portal.patient_denied` otherwise, 404 when there is none |
+| GET | `/api/v1/portal/receipts/{id}/pdf` | → `application/pdf` `receipt-<number>.pdf`: the receipt under the letterhead of the facility's default payment receipt (`receipt.payment`, [Print templates](print-templates.md)), with the patient, UHID, what it paid for, the amount in figures and, unless the template leaves it out, in words, each way it was paid with its reference (the gateway's payment id for an online payment) and any part reversed; labels in the patient's language. Audited ("Downloaded receipt … as a PDF (patient portal)"); 403 and 404 as above; 503 `pdf.unavailable` when the server cannot make PDFs |
 | GET | `/api/v1/portal/refunds?patientId=` | → `PortalRefund[]`, newest first, of the patients the account sees (or of the one asked for; 403 `portal.patient_denied` for anyone else): number, bill number, purpose, amount, `stage`, `requestedAt`, `sentAt`, `mode`, `reference`, `creditedAt` |
 
 Where a refund stands, for the patient (`PortalRefunds.StageOf`, first match):
@@ -1704,6 +1708,23 @@ For the modules whose B2B documents are e-invoices ([GST e-invoicing](#gst-e-inv
   cancelled. Billing asks it for every `BillDetail` and for a credit note when it is printed; the pharmacy for a B2B
   sale's detail (`PharmacySaleDetail.missingIrn`), which the invoice print reads.
 
+### The out-patient journey's consultation bill (`IOutpatientJourneySource`, SRS 2.3.D)
+* `BillingJourneySource` reports one step of an out-patient visit's journey to Patients: the **consultation bill**
+  (OPW-06), from the consultation charged at check-in (`ChargeService.ConsultationSource`, keyed on the visit) and the
+  bill holding it. The journey, its setting `patients.outpatientJourney.mandatory` and its gates are in
+  [patients.md](patients.md#the-out-patient-journeys-steps-are-mandatory-srs-23d-opw-).
+* Not applicable for a free follow-up (charged `CONS-FU` at nothing), a consultation charged at nothing, or a visit with
+  no consultation charged. Done when the charge was cancelled with its reason ("Consultation charge waived: …", the
+  charge-cancel rules and their approval above `billing.chargeCancel.approvalAbove` unchanged), or when the bill holding it
+  is Paid: by the patient, by an advance, by the payer's cover ("settled, the payer's share on credit"), or by a credit note
+  or write-off clearing the due (the bill's own audited waivers). Pending (`opd.consultation_bill_pending`) while the
+  charge is on no live bill (unbilled, or on a draft, cancelled or refunded bill) or the bill still has something due
+  ("Bill NHOP…: Rs.350.00 due: the billing desk collects it").
+* `ConsultationBillSettledHandler` (`BillPaid`, same transaction): a bill of a visit paid in full raises
+  `VisitBillSettled` (`bill: Consultation`, the bill's id, number and net amount; `OnPayerCredit` while the payer's share
+  is still to come, `Paid` otherwise) through each consultation charge on it (`Charge.SettleConsultationForVisit`). The
+  `Bill` entity is not changed.
+
 ## Events
 
 Raised:
@@ -1720,6 +1741,9 @@ Raised:
   again.
 * `BillPaymentReversed` (Billing-internal) — a bill paid in full owes again; under the "paid" trigger its doctors'
   fees are reversed, and accrue again when it is paid.
+* `VisitBillSettled` (Platform) — the bill holding an out-patient visit's consultation is paid in full (raised by
+  `ConsultationBillSettledHandler` on `BillPaid`): `visitId`, `patientId`, `facilityId`, `bill: Consultation`,
+  `documentId`, `documentNumber`, `amount`, `settlement` (`Paid` or `OnPayerCredit`), `byUserId`, `at` (SRS OPW-06).
 * `BillPaid` (Billing-internal) — the patient's share of a bill is settled in full, whatever settled it: a payment by
   any route, an IP or patient advance adjusted, the payer's cover of a bill born settled, or a credit note or write-off
   clearing the due. Raised on each move to Paid (after `BillFinalized` for a bill born settled), so a bill that owes
@@ -1745,6 +1769,7 @@ Handled (all inside the raising transaction; handlers stage changes and never sa
 | `AppointmentCancelled` | For a cancelled (not rescheduled) prepaid booking, queues the same message to refund it |
 | `BillFinalized`, `BillPaid`, `BillCancelled`, `BillPaymentReversed` | Doctor-fee accrual (idempotent per bill line; a line whose accrual was reversed accrues again) and reversal |
 | `BillFinalized` | A bill with GST to a payer with a GSTIN queues `billing.einvoice.generate` ([Automatic IRNs](#automatic-irns)) |
+| `BillPaid` | `ConsultationBillSettledHandler`: a bill of an out-patient visit holding its consultation raises `VisitBillSettled` (the visit's consultation bill settled, SRS OPW-06) |
 | `GoodsReceiptPosted` (Supply chain) | A goods receipt of an earlier day queues `billing.tally.late-purchase`: its day goes to Tally again if it went already ([The Tally day book](#the-tally-day-book)) |
 | `DayBookEntryBackdated` (Pharmacy) | A pharmacy sale entered from paper for an earlier day queues `billing.tally.late-entry`: its day goes to Tally again if it went already ([The Tally day book](#the-tally-day-book)) |
 

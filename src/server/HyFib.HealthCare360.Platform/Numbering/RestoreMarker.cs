@@ -84,7 +84,8 @@ public sealed class RestoreMarker(DataDirectories directories, TimeProvider time
 /// The restore this server last started after (<see cref="NumberSeriesStartupCheck.RestoreSetting"/>): the marker's
 /// content, when start-up acted on it, the high-water mark it used (null when none was found), and the series it raised.
 /// <paramref name="Timeline"/> is set when it was no restore but a move to a newer timeline of the cluster (a failover or a
-/// point-in-time recovery, <see cref="RestoreMarkerContent.Timeline"/>).
+/// point-in-time recovery, <see cref="RestoreMarkerContent.Timeline"/>). <paramref name="Margin"/> is how far past the mark the
+/// series were raised (<see cref="NumberSeriesMarks.Margin"/>); null in a record written before it was kept.
 /// </summary>
 public sealed record ServerRestore(
     DateTimeOffset RestoredAt,
@@ -93,7 +94,8 @@ public sealed record ServerRestore(
     DateTimeOffset StartedAt,
     DateTimeOffset? MarkWrittenAt,
     IReadOnlyList<RaisedNumberSeries> Raised,
-    int? Timeline = null);
+    int? Timeline = null,
+    long? Margin = null);
 
 /// <summary>
 /// A series start-up raised past the high-water mark, as System health names it: what staff call its numbers, the facility
@@ -192,7 +194,7 @@ internal sealed class RestoreHealthWarnings(ISettingsService settings, NumberSer
         else
         {
             text.Append(CultureInfo.InvariantCulture,
-                $"So that numbers already printed on cards, wristbands and invoices are not issued again, start-up moved {restore.Raised.Count} number series {NumberSeriesHighWater.Margin} past the last numbers issued before it (high-water mark of {At(restore.MarkWrittenAt.Value)}): ");
+                $"So that numbers already printed on cards, wristbands and invoices are not issued again, start-up moved {restore.Raised.Count} number series {restore.Margin ?? NumberSeriesHighWater.Margin} past the last numbers issued before it (high-water mark of {At(restore.MarkWrittenAt.Value)}): ");
             AppendRaised(text, restore.Raised);
         }
 

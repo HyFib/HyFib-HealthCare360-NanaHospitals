@@ -30,7 +30,8 @@ public sealed class RecordCopyService(
     DocumentAssets assets,
     ServerNodeBoard servers,
     ICurrentUser currentUser,
-    TimeProvider time)
+    TimeProvider time,
+    DocumentPrinter printer)
 {
     /// <summary>The <see cref="StoredFile.Category"/> of a copy's files.</summary>
     public const string FileCategory = "record-copy";
@@ -241,8 +242,11 @@ public sealed class RecordCopyService(
         return (found.File, stored.Value.Content);
     }
 
-    /// <summary>The certificate under BSA 2023 s.63(4) for a copy issued as documents.</summary>
-    public async Task<Result<PrintableDocument>> CertificateAsync(Guid requestId, CancellationToken ct)
+    /// <summary>
+    /// The certificate under BSA 2023 s.63(4) for a copy issued as documents, with the template and copies chosen (TPL-04,
+    /// TPL-06).
+    /// </summary>
+    public async Task<Result<PrintableDocument>> CertificateAsync(Guid requestId, DocumentChoice? choice, CancellationToken ct)
     {
         var request = await db.Set<RecordRequest>().AsNoTracking().Include(r => r.Files).FirstOrDefaultAsync(r => r.Id == requestId, ct);
         if (request is null)
@@ -265,13 +269,16 @@ public sealed class RecordCopyService(
         var issuedBy = request.IssuedByUserId is { } userId
             ? await db.Set<User>().AsNoTracking().Where(u => u.Id == userId).Select(u => u.DisplayName).FirstOrDefaultAsync(ct)
             : null;
-        var letterhead = await assets.LetterheadAsync(request.FacilityId, ct);
-        var hospital = string.Join(", ", new[] { letterhead.LegalName ?? letterhead.Name, letterhead.Address }.Where(s => !string.IsNullOrWhiteSpace(s)));
         var requestedBy = request.RequestingDepartment is { Length: > 0 } department ? $"{request.RequestedByName}, {department}" : request.RequestedByName;
-        return RecordCopyCertificate.Build(
-            new RecordCopyCertificateModel(request.RequestNumber, request.Purpose, requestedBy, patient.FullName, patient.Uhid, issuedAt,
-                issuedBy ?? "—", hospital, request.Files),
-            letterhead);
+        return await printer.PrintAsync(PrintTemplateCatalog.RecordCopyCertificate, request.FacilityId, choice, async token =>
+        {
+            var letterhead = await assets.LetterheadAsync(request.FacilityId, PrintTemplateCatalog.RecordCopyCertificate, token);
+            var hospital = string.Join(", ", new[] { letterhead.LegalName ?? letterhead.Name, letterhead.Address }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            return RecordCopyCertificate.Build(
+                new RecordCopyCertificateModel(request.RequestNumber, request.Purpose, requestedBy, patient.FullName, patient.Uhid, issuedAt,
+                    issuedBy ?? "—", hospital, request.Files),
+                letterhead);
+        }, ct);
     }
 
     /// <summary>

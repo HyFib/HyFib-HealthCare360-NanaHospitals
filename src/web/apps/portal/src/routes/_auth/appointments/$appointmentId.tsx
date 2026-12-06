@@ -26,6 +26,9 @@ import type { PortalAppointment } from '@/lib/types';
 import { appointmentApi, appointmentQueries } from '@/modules/appointments/api';
 import { APPOINTMENT_STATUS, isOpenAppointment, PAYMENT_STATUS, VISIT_TYPE } from '@/modules/appointments/labels';
 import { confirmReturnedPayment, payAppointment } from '@/modules/appointments/payment';
+import { receiptQueries } from '@/modules/bills/api';
+import { PaymentReceipts } from '@/modules/bills/PaymentReceipts';
+import { ReportCard } from '@/modules/reports/ReportParts';
 import { videoQueries } from '@/modules/video/api';
 import { useHospitalName } from '@/shell/hooks';
 import { useActiveProfile } from '@/shell/profileContext';
@@ -224,6 +227,8 @@ function AppointmentDetail({ appointment, back }: { appointment: PortalAppointme
         />
       </section>
 
+      {appointment.paymentStatus === 'PaidOnline' && <AppointmentReceipts appointment={appointment} />}
+
       {returned && returnCheck.isFetching && <Notice intent="info">{t('payment.verifying')}</Notice>}
       {returned && !returnCheck.isFetching && returnCheck.data?.status === 'pending' && (
         <Notice
@@ -324,5 +329,23 @@ function AppointmentDetail({ appointment, back }: { appointment: PortalAppointme
         </Field>
       </ConfirmDialog>
     </PortalPage>
+  );
+}
+
+/** PP-02 (SRS revision 2.4): the receipt of the money paid online for this appointment, and the hospital's PDF of it. */
+function AppointmentReceipts({ appointment }: { appointment: PortalAppointment }) {
+  const t = useT();
+  const { profile } = useActiveProfile();
+  const receipts = useQuery(receiptQueries.appointment(profile.id, appointment.id));
+  if (receipts.isError) {
+    return <ErrorBlock error={receipts.error} onRetry={() => void receipts.refetch()} />;
+  }
+  if (!receipts.isSuccess || receipts.data.length === 0) {
+    return null;
+  }
+  return (
+    <ReportCard title={t('bills.receipt.title')} labelled>
+      <PaymentReceipts receipts={receipts.data} showFor={false} />
+    </ReportCard>
   );
 }

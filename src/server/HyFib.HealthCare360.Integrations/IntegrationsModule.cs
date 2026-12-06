@@ -50,6 +50,7 @@ public sealed class IntegrationsModule : IModule
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
         IntegrationAdminEndpoints.Map(endpoints);
+        WhatsAppWebEndpoints.Map(endpoints);
         LabelEndpoints.Map(endpoints);
         SmsWebhookEndpoints.Map(endpoints);
         WhatsAppWebhookEndpoints.Map(endpoints);

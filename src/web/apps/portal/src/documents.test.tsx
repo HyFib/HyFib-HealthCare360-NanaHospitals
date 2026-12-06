@@ -2,7 +2,7 @@ import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { useSession, type AuthUser } from '@hc360/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DocumentActions } from '@/components/DocumentActions';
@@ -12,9 +12,11 @@ import type {
   CardiologyReportView,
   DischargeSummaryDto,
   LabReportView,
+  PortalAppointment,
   PortalBillDetail,
   PortalPrescriptionDetail,
   PortalProfile,
+  PortalReceipt,
   RadiologyReportView,
   ReportLetterhead,
   ReportPatient,
@@ -36,6 +38,9 @@ const RX_AWAITING_DSC_ID = '7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d';
 const SUMMARY_ID = '5e6f7a8b-9c0d-4e1f-8a3b-4c5d6e7f8a9b';
 const BILL_ID = '6f7a8b9c-0d1e-4f2a-9b4c-5d6e7f8a9b0c';
 const BILL_PDF = `/api/v1/portal/bills/${BILL_ID}/pdf`;
+const APPOINTMENT_ID = '8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f';
+const RECEIPT_ID = '9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a';
+const RECEIPT_PDF = `/api/v1/portal/receipts/${RECEIPT_ID}/pdf`;
 const RELEASED = '2026-09-28T08:00:00Z';
 const SLOW = { timeout: 8000 };
 const HINT =
@@ -327,6 +332,50 @@ const BILL: PortalBillDetail = {
   refunds: [],
 };
 
+const APPOINTMENT: PortalAppointment = {
+  id: APPOINTMENT_ID,
+  number: 'NHAP2600000123',
+  patientId: PATIENT_ID,
+  patientName: 'Asha Verma',
+  practitionerId: '0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b',
+  practitionerName: 'Dr. Meera Iyer',
+  specialtyName: 'General Medicine',
+  departmentName: 'Medicine',
+  facilityId: '1f2a3b4c-5d6e-4f7a-8b8c-9d0e1f2a3b4c',
+  facilityName: 'Nana Hospitals, Pune',
+  startsAt: '2026-12-20T04:30:00Z',
+  endsAt: '2026-12-20T04:45:00Z',
+  status: 'Booked',
+  visitType: 'New',
+  isTelehealth: false,
+  paymentStatus: 'PaidOnline',
+  feeAmount: 500,
+  currency: 'INR',
+  reason: null,
+  canCancel: true,
+  canReschedule: true,
+  canPay: false,
+};
+
+/** An appointment's prepayment: money paid online before any bill (PP-02, SRS revision 2.4). */
+const RECEIPT: PortalReceipt = {
+  id: RECEIPT_ID,
+  receiptNumber: 'NHRC2600000042',
+  purpose: 'Advance',
+  patientId: PATIENT_ID,
+  patientName: 'Asha Verma',
+  amount: 500,
+  modes: 'PaymentGateway',
+  paidOnline: true,
+  paymentReference: 'pay_Q1x2y3z4w5',
+  receivedAt: '2026-12-05T06:10:00Z',
+  billId: null,
+  billNumber: null,
+  appointmentId: APPOINTMENT_ID,
+  appointmentNumber: 'NHAP2600000123',
+  reversedAmount: 0,
+};
+
 /** The PDF of each document, with the file name the server gives it. */
 const PDF_NAMES: Record<string, string> = {
   [`/api/v1/portal/reports/lab/${LAB_ID}/pdf`]: 'lab-report-LAB2600123.pdf',
@@ -335,6 +384,7 @@ const PDF_NAMES: Record<string, string> = {
   [`/api/v1/portal/prescriptions/${RX_ID}/pdf`]: 'prescription-RX2600123.pdf',
   [`/api/v1/portal/discharge-summaries/${SUMMARY_ID}/pdf`]: 'discharge-summary-NH26000123-2026-09-25.pdf',
   [BILL_PDF]: 'bill-OP2600001.pdf',
+  [RECEIPT_PDF]: 'receipt-NHRC2600000042.pdf',
 };
 
 function json(body: unknown, status = 200): Response {
@@ -359,15 +409,16 @@ function pdf(fileName: string): Response {
   });
 }
 
-const calls: { method: string; path: string; language: string | null }[] = [];
+const calls: { method: string; path: string; search: string; language: string | null }[] = [];
 let pdfAnswer: (fileName: string) => Response | Promise<Response>;
+let receiptsAnswer: () => PortalReceipt[];
 let saved: SavedFile[];
 
 const fakeServer = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   const method = (init?.method ?? 'GET').toUpperCase();
-  const { pathname } = new URL(raw, 'https://portal.test');
-  calls.push({ method, path: pathname, language: new Headers(init?.headers).get('X-HC360-Language') });
+  const { pathname, search } = new URL(raw, 'https://portal.test');
+  calls.push({ method, path: pathname, search, language: new Headers(init?.headers).get('X-HC360-Language') });
   const pdfName = PDF_NAMES[pathname];
   if (method === 'GET' && pdfName) {
     return pdfAnswer(pdfName);
@@ -393,6 +444,14 @@ const fakeServer = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): P
       return json(SUMMARY);
     case `GET /api/v1/portal/bills/${BILL_ID}`:
       return json(BILL);
+    case 'GET /api/v1/portal/bills':
+      return json({ items: [], page: 1, pageSize: 50, totalCount: 0 });
+    case 'GET /api/v1/portal/refunds':
+      return json([]);
+    case 'GET /api/v1/portal/receipts':
+      return json(receiptsAnswer());
+    case `GET /api/v1/portal/appointments/${APPOINTMENT_ID}`:
+      return json(APPOINTMENT);
     default:
       return json({ title: 'Not found', status: 404 }, 404);
   }
@@ -415,6 +474,7 @@ beforeAll(() => {
 beforeEach(() => {
   calls.length = 0;
   pdfAnswer = pdf;
+  receiptsAnswer = () => [RECEIPT];
   useProfileStore.getState().select(null);
   vi.stubGlobal('fetch', fakeServer);
   saved = catchDownloads();
@@ -594,6 +654,66 @@ describe('Download PDF', () => {
     expect(await findToast('PDF आपके डाउनलोड में सहेज दिया गया है।')).toBeInTheDocument();
     expect(saved).toHaveLength(1);
     expect(calls.find((call) => call.path.endsWith('/pdf'))?.language).toBe('hi');
+  });
+});
+
+describe('the receipt of an online payment (PP-02, SRS revision 2.4)', () => {
+  const receiptLists = () => calls.filter((call) => call.method === 'GET' && call.path === '/api/v1/portal/receipts');
+
+  it("is on the appointment's page, with the gateway's payment id and the hospital's PDF", async () => {
+    const user = userEvent.setup();
+    openAt(`/portal/appointments/${APPOINTMENT_ID}`);
+    const receipt = await screen.findByRole('region', { name: 'Payment receipt' }, SLOW);
+    expect(receipt).toHaveTextContent('₹500.00 · Advance payment');
+    expect(receipt).toHaveTextContent('Paid online');
+    expect(receipt).toHaveTextContent('Receipt NHRC2600000042 · Payment ID pay_Q1x2y3z4w5');
+    // The page is the appointment's: the receipt does not name it again.
+    expect(receipt).not.toHaveTextContent('For appointment');
+    expect(receiptLists().map((call) => call.search)).toEqual([`?appointmentId=${APPOINTMENT_ID}`]);
+
+    await user.click(within(receipt).getByRole('button', { name: 'Download PDF of receipt NHRC2600000042' }));
+    expect(await findToast('The PDF was saved to your downloads.')).toBeInTheDocument();
+    expect(saved.map((file) => file.name)).toEqual(['receipt-NHRC2600000042.pdf']);
+    expect(saved[0]?.blob.type).toBe('application/pdf');
+    expect(sent('GET', RECEIPT_PDF)).toHaveLength(1);
+  });
+
+  it('is listed under Bills with the appointment it paid for', async () => {
+    const user = userEvent.setup();
+    openAt('/portal/bills');
+    const payments = await screen.findByRole('region', { name: 'Online payments' }, SLOW);
+    expect(payments).toHaveTextContent(
+      'Receipt NHRC2600000042 · Payment ID pay_Q1x2y3z4w5 · For appointment NHAP2600000123',
+    );
+    expect(receiptLists().map((call) => call.search)).toEqual([`?patientId=${PATIENT_ID}`]);
+
+    await user.click(within(payments).getByRole('button', { name: 'Download PDF of receipt NHRC2600000042' }));
+    expect(await findToast('The PDF was saved to your downloads.')).toBeInTheDocument();
+    expect(sent('GET', RECEIPT_PDF)).toHaveLength(1);
+  });
+
+  it('waits for the receipt the server writes just after the gateway confirms the payment', async () => {
+    let answers = 0;
+    receiptsAnswer = () => (answers++ === 0 ? [] : [RECEIPT]);
+    openAt(`/portal/appointments/${APPOINTMENT_ID}`);
+    expect(await screen.findByRole('heading', { name: 'Dr. Meera Iyer', level: 1 }, SLOW)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Payment receipt' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Payment receipt' }, SLOW)).toHaveTextContent('NHRC2600000042');
+    expect(receiptLists()).toHaveLength(2);
+  });
+
+  it('speaks Hindi, and asks the server for the PDF in Hindi', async () => {
+    useLanguageStore.getState().setLanguage('hi');
+    const user = userEvent.setup();
+    openAt('/portal/bills');
+    const payments = await screen.findByRole('region', { name: 'ऑनलाइन भुगतान' }, SLOW);
+    expect(payments).toHaveTextContent(
+      'रसीद NHRC2600000042 · भुगतान आईडी pay_Q1x2y3z4w5 · अपॉइंटमेंट NHAP2600000123 के लिए',
+    );
+
+    await user.click(within(payments).getByRole('button', { name: 'रसीद NHRC2600000042 का PDF डाउनलोड करें' }));
+    expect(await findToast('PDF आपके डाउनलोड में सहेज दिया गया है।')).toBeInTheDocument();
+    expect(calls.find((call) => call.path === RECEIPT_PDF)?.language).toBe('hi');
   });
 });
 

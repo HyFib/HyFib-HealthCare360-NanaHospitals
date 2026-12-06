@@ -81,7 +81,8 @@ internal static class EmergencyEndpoints
     }
 
     private static async Task<IResult> WoundCertificateDocument(
-        Guid id, EmergencyService er, PatientAccessGuard guard, IAuditLogger audit, DocumentAssets assets, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, EmergencyService er, PatientAccessGuard guard, IAuditLogger audit, DocumentAssets assets,
+        DocumentPrinter printer, CancellationToken ct)
     {
         var opened = await OpenAsync(id, er, guard, ct);
         if (opened.IsFailure)
@@ -96,12 +97,15 @@ internal static class EmergencyEndpoints
 
         await audit.PatientRecordAccessedAsync(opened.Value.PatientId, $"Printed the wound certificate of MLC {record.Entry.Number}", ct);
         var signature = await assets.ImageAsync(record.Doctor?.SignatureFileId, ct);
-        return TypedResults.Ok(MedicoLegalDocuments.WoundCertificate(record, wound, await assets.LetterheadAsync(record.Entry.FacilityId, ct), signature).ToDto());
+        return (await printer.PrintOrProblemAsync(PrintTemplateCatalog.WoundCertificate, record.Entry.FacilityId, choice,
+            async token => MedicoLegalDocuments.WoundCertificate(
+                record, wound, await assets.LetterheadAsync(record.Entry.FacilityId, PrintTemplateCatalog.WoundCertificate, token), signature), ct))
+            .ToDocumentResult();
     }
 
     private static async Task<IResult> CourtReport(
-        Guid id, CourtReportRequest request, EmergencyService er, PatientAccessGuard guard, IAuditLogger audit, DocumentAssets assets, TimeProvider time,
-        CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, CourtReportRequest request, EmergencyService er, PatientAccessGuard guard, IAuditLogger audit,
+        DocumentAssets assets, DocumentPrinter printer, TimeProvider time, CancellationToken ct)
     {
         var opened = await OpenAsync(id, er, guard, ct);
         if (opened.IsFailure)
@@ -118,7 +122,10 @@ internal static class EmergencyEndpoints
         await audit.PatientRecordAccessedAsync(opened.Value.PatientId,
             $"Issued the medico-legal report of MLC {record.Entry.Number} to {request.Court.Trim()}{(request.CaseReference is { Length: > 0 } c ? $" ({c.Trim()})" : string.Empty)}", ct);
         var signature = await assets.ImageAsync(record.Doctor?.SignatureFileId, ct);
-        return TypedResults.Ok(MedicoLegalDocuments.CourtReport(record, request, await assets.LetterheadAsync(record.Entry.FacilityId, ct), signature, time.GetUtcNow()).ToDto());
+        return (await printer.PrintOrProblemAsync(PrintTemplateCatalog.CourtReport, record.Entry.FacilityId, choice,
+            async token => MedicoLegalDocuments.CourtReport(
+                record, request, await assets.LetterheadAsync(record.Entry.FacilityId, PrintTemplateCatalog.CourtReport, token), signature, time.GetUtcNow()), ct))
+            .ToDocumentResult();
     }
 
     private static async Task<IResult> Get(Guid id, EmergencyService er, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
@@ -187,7 +194,8 @@ internal static class EmergencyEndpoints
     }
 
     private static async Task<IResult> Document(
-        Guid id, EmergencyService er, PatientAccessGuard guard, IAuditLogger audit, DocumentAssets assets, CancellationToken ct)
+        Guid id, [AsParameters] DocumentChoice choice, EmergencyService er, PatientAccessGuard guard, IAuditLogger audit, DocumentAssets assets,
+        DocumentPrinter printer, CancellationToken ct)
     {
         var opened = await OpenAsync(id, er, guard, ct);
         if (opened.IsFailure)
@@ -201,7 +209,10 @@ internal static class EmergencyEndpoints
         }
 
         await audit.PatientRecordAccessedAsync(opened.Value.PatientId, $"Printed MLC intimation {mlc.Entry.Number}", ct);
-        return TypedResults.Ok(MlcDocument.Build(mlc.Entry, mlc.Patient, await assets.LetterheadAsync(mlc.Entry.FacilityId, ct)).ToDto());
+        return (await printer.PrintOrProblemAsync(PrintTemplateCatalog.MlcCertificate, mlc.Entry.FacilityId, choice,
+            async token => MlcDocument.Build(
+                mlc.Entry, mlc.Patient, await assets.LetterheadAsync(mlc.Entry.FacilityId, PrintTemplateCatalog.MlcCertificate, token)), ct))
+            .ToDocumentResult();
     }
 
     private static async Task<IResult> Register(DateOnly? from, DateOnly? to, EmergencyService er, TimeProvider time, CancellationToken ct)

@@ -244,6 +244,9 @@ internal sealed class HrSeeder(IOptions<PlatformOptions> options, INumberSeries 
                 FullDayMinutes = full,
                 OvertimeThresholdMinutes = 30,
                 IsNightShift = night,
+
+                // A night on duty is casualty and the wards, not outpatients.
+                AllowsOpd = !night,
                 Color = color,
             });
         }

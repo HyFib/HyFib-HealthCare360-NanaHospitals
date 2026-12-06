@@ -73,6 +73,9 @@ public sealed class ClinicalModule : IModule
         services.AddScoped<DoctorHandovers>();
         services.AddScoped<DischargeSummaryService>();
         services.AddScoped<IDischargeHoldSource, DischargeSummaryDischargeHold>();
+
+        // The vitals and the consultation's outcome of an out-patient visit's journey (SRS OPW-02..04).
+        services.AddScoped<IOutpatientJourneySource, ClinicalJourneySource>();
         services.AddScoped<CodingService>();
         services.AddScoped<IVerifiedCodingSource, VerifiedCodingSource>();
         services.AddScoped<IProcedureCatalogue, ProcedureCatalogue>();
@@ -114,6 +117,7 @@ public sealed class ClinicalModule : IModule
         PatientRecordEndpoints.Map(endpoints);
         EncounterEndpoints.Map(endpoints);
         VitalEndpoints.Map(endpoints);
+        Features.Journey.OutpatientStepEndpoints.Map(endpoints);
         FlagEndpoints.Map(endpoints);
         DiagnosisEndpoints.Map(endpoints);
         NoteEndpoints.Map(endpoints);

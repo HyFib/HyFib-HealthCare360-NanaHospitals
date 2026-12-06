@@ -83,8 +83,12 @@ const PAGES: PortalPage[] = [
   {
     name: 'bills',
     path: '/portal/bills',
-    // The bills and, below them, the refunds: credited, with the bank and returned by the bank.
+    // The bills, the online payments with their receipts, and the refunds: credited, with the bank and returned by the bank.
     ready: (page) => page.getByText('Refund RF2600019', { exact: false }),
+    // The online payments come from a request of their own: checked once the receipt shows.
+    act: async (page) => {
+      await expect(page.getByText(/NHRC2600000042/).first()).toBeVisible();
+    },
   },
   { name: 'reports', path: '/portal/reports', ready: (page) => page.getByText('Complete blood count') },
   {

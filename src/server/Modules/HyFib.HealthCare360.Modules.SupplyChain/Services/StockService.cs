@@ -11,12 +11,19 @@ public sealed record StockReference(string Module, Guid? Id, string? Number = nu
 /// <summary>
 /// One item wanted by the caller. <paramref name="BatchId"/> restricts the issue to a scanned batch;
 /// <paramref name="LineId"/> is echoed back on the resulting movements so callers can map batches to their lines;
-/// <paramref name="MinimumShelfLifeDays"/> overrides the request's shelf-life rule for this line.
+/// <paramref name="MinimumShelfLifeDays"/> overrides the request's shelf-life rule for this line;
+/// <paramref name="LaterBatchReason"/> lets the batch named go out of expiry order (<see cref="StockIssueRequest.KeepExpiryOrder"/>), audited.
 /// </summary>
-public sealed record StockDemand(Guid ItemId, decimal Quantity, Guid? BatchId = null, Guid? LineId = null, int? MinimumShelfLifeDays = null);
+public sealed record StockDemand(
+    Guid ItemId, decimal Quantity, Guid? BatchId = null, Guid? LineId = null, int? MinimumShelfLifeDays = null, string? LaterBatchReason = null);
 
 /// <param name="Movement">Issue, Sale, Dispense, Consumption or TransferOut.</param>
 /// <param name="ConsumeReservations">Use stock reserved under (<c>Reference.Module</c>, <c>Reference.Id</c>) first.</param>
+/// <param name="KeepExpiryOrder">
+/// Refuse a batch a line names while a usable batch of the item in the store, lasting the line's shelf life, expires earlier and
+/// has stock the issue leaves behind (422 <c>stock.expiry_order</c>), unless the line gives the reason (PH-01: the pharmacy's
+/// dispensing, counter sales and issues to the ward).
+/// </param>
 public sealed record StockIssueRequest(
     Guid StoreId,
     StockMovementType Movement,
@@ -25,7 +32,8 @@ public sealed record StockIssueRequest(
     bool AllowPartial = false,
     int MinimumShelfLifeDays = 0,
     bool ConsumeReservations = false,
-    Guid? CounterpartStoreId = null);
+    Guid? CounterpartStoreId = null,
+    bool KeepExpiryOrder = false);
 
 /// <summary>A batch that moved, with what callers need for their own documents (invoice line, issue slip, register).</summary>
 public sealed record StockMovement(
@@ -214,6 +222,7 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
         var today = Today;
         var movements = new List<StockMovement>();
         var shortfalls = new List<StockShortfall>();
+        var items = new Dictionary<Guid, Item>();
         foreach (var line in request.Lines)
         {
             var slot = await LoadSlotAsync(store.Value, line.ItemId, ct);
@@ -222,6 +231,7 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
                 return slot.Error!;
             }
 
+            items[line.ItemId] = slot.Value.Item;
             var remaining = line.Quantity;
             if (request.ConsumeReservations && request.Reference.Id is { } referenceId)
             {
@@ -264,7 +274,85 @@ public sealed class StockService(HospitalDbContext db, ICurrentUser currentUser,
             }
         }
 
+        if (request.KeepExpiryOrder && KeepExpiryOrder(request, items, today) is { IsFailure: true } outOfOrder)
+        {
+            return outOfOrder.Error!;
+        }
+
         return new StockIssueResult(movements, shortfalls);
+    }
+
+    /// <summary>
+    /// The pharmacy's expiry order (PH-01), judged once the whole issue is taken, so the order of its lines does not matter: a
+    /// batch a line names is refused while another usable batch of the item in the store, lasting the line's shelf life,
+    /// expires before it and still has stock. The earliest such batch is named, with what it has left. A line with the
+    /// pharmacist's reason goes, and the reason is audited against the batch given (<c>stock.later_batch_issued</c>).
+    /// </summary>
+    private Result KeepExpiryOrder(StockIssueRequest request, IReadOnlyDictionary<Guid, Item> items, DateOnly today)
+    {
+        var refusals = new List<ExpiryOrderRefusal>();
+        var audits = new List<AuditEntry>();
+        foreach (var line in request.Lines)
+        {
+            var batches = db.Set<StockBatch>().Local.Where(b => b.StoreId == request.StoreId && b.ItemId == line.ItemId).ToList();
+            if (line.BatchId is not { } batchId || batches.FirstOrDefault(b => b.Id == batchId) is not { } named)
+            {
+                continue;
+            }
+
+            var cutoff = today.AddDays(Math.Max(line.MinimumShelfLifeDays ?? request.MinimumShelfLifeDays, 0));
+            var earlier = batches
+                .Where(b => b.QuantityAvailable > 0 && !b.IsSameLot(named) && b.EnsureIssuable(today).IsSuccess
+                            && b.ExpiryDate is { } expiry && expiry >= cutoff && (named.ExpiryDate is null || expiry < named.ExpiryDate))
+                .OrderBy(b => b.ExpiryDate)
+                .ThenBy(b => b.ReceivedOn)
+                .ThenBy(b => b.BatchNumber, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (earlier is null)
+            {
+                continue;
+            }
+
+            var item = items[line.ItemId];
+            var refusal = new ExpiryOrderRefusal(
+                item.Id, item.Name, named.Id, named.BatchNumber, named.ExpiryDate, earlier.Id, earlier.BatchNumber, earlier.ExpiryDate, earlier.QuantityAvailable);
+            if (string.IsNullOrWhiteSpace(line.LaterBatchReason))
+            {
+                refusals.Add(refusal);
+                continue;
+            }
+
+            var reason = line.LaterBatchReason.Trim();
+            var summary = $"{request.Reference.Number ?? request.Reference.Module}: {StockErrors.ExpiryOrderWords(refusal)} Given with the reason: {reason}";
+            audits.Add(new AuditEntry(AuditCategories.Data, "stock.later_batch_issued", summary.Length <= 1000 ? summary : summary[..1000])
+            {
+                EntityType = nameof(StockBatch),
+                EntityId = named.Id.ToString(),
+                Severity = AuditSeverity.Warning,
+                Details = new
+                {
+                    reference = new { request.Reference.Module, request.Reference.Id, request.Reference.Number },
+                    storeId = request.StoreId,
+                    refusal.ItemId,
+                    refusal.BatchNumber,
+                    refusal.ExpiryDate,
+                    line.Quantity,
+                    refusal.EarlierBatchId,
+                    refusal.EarlierBatchNumber,
+                    refusal.EarlierExpiryDate,
+                    refusal.EarlierAvailable,
+                    reason,
+                },
+            });
+        }
+
+        if (refusals.Count > 0)
+        {
+            return StockErrors.ExpiryOrder(refusals.DistinctBy(r => (r.ItemId, r.BatchId)).ToList());
+        }
+
+        audits.ForEach(audit.Add);
+        return Result.Success();
     }
 
     /// <summary>

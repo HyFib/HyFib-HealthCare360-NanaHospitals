@@ -67,9 +67,17 @@ public static class BackupRetention
 
         // An append-only second copy keeps every backup for the share's own retention, at least the daily backups' days and
         // a generation (docs/design/incremental-backup.md, sections 5.6 and 5.7).
-        if (options.Backup.SecondaryAppendOnly && options.Backup.SecondaryDirectory is { Length: > 0 })
+        if (options.Backup.SecondaryAppendOnly && options.Backup.SecondaryDirectory is { Length: > 0 } && options.Backup.SecondaryKind == BackupSecondaryKind.Disk)
         {
             days = Math.Max(days, AppendOnlyMinimumDays(options.Backup.Retention));
+        }
+
+        // A synced folder keeps the backups its own retention keeps, and OneDrive keeps each file deleted from it in its
+        // recycle bins for CloudRecycleDays more (SRS BKS-07). The lab PC's vault keeps none longer than the server's own
+        // retention, which the server tells it in answer to each report (BackupWitnessAnswer).
+        if (options.Backup.SecondaryKind == BackupSecondaryKind.SyncedFolder && options.Backup.SecondaryDirectory is { Length: > 0 })
+        {
+            days = Math.Max(days, options.Backup.SyncedFolder.Retention.LongestDays + Math.Max(options.Backup.SyncedFolder.CloudRecycleDays, 0));
         }
 
         BackupOffsiteSettings? offsite;

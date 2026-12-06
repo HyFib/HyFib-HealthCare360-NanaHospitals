@@ -7,7 +7,7 @@ the WHO ICD-API. It also holds the server's PDF renderer, which drives headless 
 | | |
 |---|---|
 | Project | `src/server/HyFib.HealthCare360.Integrations` (module key `integrations`, registered by `IntegrationsModule`) |
-| Schema | `integrations`: `simulator_messages`, `simulator_transactions`, `whatsapp_inbound_messages`, `lab_order_downloads`, `lab_gateway_nodes` (each server's analyser and modality worklist server status, with several servers) (the integration log itself is the platform's `integration_logs`) |
+| Schema | `integrations`: `simulator_messages`, `simulator_transactions`, `whatsapp_inbound_messages`, `whatsapp_web_sends`, `whatsapp_web_status`, `whatsapp_web_commands` and `whatsapp_web_acknowledgements` (the WhatsApp Web provider, [whatsapp-web.md](whatsapp-web.md)), `lab_order_downloads`, `lab_gateway_nodes` (each server's analyser and modality worklist server status, with several servers) (the integration log itself is the platform's `integration_logs`) |
 | Requirements | SRS §5: INT-SMS, INT-WA, INT-PG, INT-POS, INT-TALLY, INT-PACS, INT-LAB, INT-BAR, INT-ICD; SEC-10 (PHI in logs) |
 | Tests | `tests/HyFib.HealthCare360.Integrations.Tests`: about 800 tests covering signatures, templates, every provider against a fake HTTP handler, the routers other modules resolve (payment, POS, PACS, ICD), webhook parsers, WhatsApp STOP/START handling, Tally XML, DICOM JSON, QIDO-RS, WADO-RS and STOW-RS against a fake PACS (with the DICOM rewriting of objects sent), the modality worklist server answering fo-dicom's own client on a local port, worklist matching and settings, the HL7/MLLP and ASTM E1381/E1394 sessions over an in-memory socket (host queries, order download, contention, size limits), the lab agent relay over an in-memory WebSocket, PHI masking, labels, validators and DI wiring. `tests/HyFib.HealthCare360.LabAgent.Tests` runs the lab agent against the server's relay end to end (Windows). `tests/HyFib.HealthCare360.IntegrationTests` (`LabAnalyserTests`, `LabConnectionTests`, `ModalityWorklistStatusTests`) covers the connection rules, facility scoping, the relay endpoint, the order queue's claims and the status each server shares against PostgreSQL, and `CardiologyPacsTests` sends an echo's DICOM files through the whole server to the PACS simulator |
 
@@ -81,6 +81,17 @@ the WHO ICD-API. It also holds the server's PDF renderer, which drives headless 
   provider's cool-down: after 3 in a row its messages wait 30 s, doubling to 5 min, without being tried, while every other
   provider carries on. The outbox handlers name their provider (`IOutboxHandler.Provider`): `sms`, `whatsapp` (template
   messages and STOP/START confirmations), `email` (notifications and scheduled reports), `abdm` (linking and transfers).
+* **Refused for good, or not now.** `SendResult.Rejected` (`Permanent`) is a refusal that trying again cannot change,
+  such as a number not on WhatsApp: the message fails at once (`ProviderRejectedException`). `SendResult.Later`
+  (`RetryAfter`) asks for the message to come back later (`ProviderRetryLaterException`). Waiting is not failing: the
+  message comes back when asked with its tries as they were (so its back-off does not grow) and the reason noted, and
+  a message that waited many times still has every try for a real failure. With `PausesProvider` the wait is the
+  provider's own (WhatsApp Web's pace and daily cap): the outbox tries none of that provider's messages until then,
+  without counting it towards a cool-down, and the message keeps its place in the queue. The hold is kept in memory on
+  the server running the background jobs, so after a restart the first message asks again. Without `PausesProvider`
+  only that message waits. A wait that would end after the message expires ends it at once (*Expired* if it was never
+  tried, else *Failed*), and its notification log shows *Failed*; while it waits, the log stays *Queued*. See
+  [WhatsApp Web](whatsapp-web.md#sending).
 * **Outbox lanes.** Every handler here is on the internet lane, except `LabOrderOutboxHandler`, which only adds the
   order to the analysers' queue in the database: an analyser's order never waits behind SMS and WhatsApp, and is not held
   after a restore. See [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) (Internet outage).
@@ -167,6 +178,11 @@ webhooks accept `?facility=<id>` to select whose credentials verify them.
 
 ### WhatsApp (INT-WA)
 
+* **Providers.** `meta` (the Meta WhatsApp Cloud API, the supported way), `simulator` (training), and `whatsapp-web`,
+  which drives the hospital's own WhatsApp Business app linked as a device, with no API. Automating WhatsApp Web
+  breaches WhatsApp's terms of service and the number can be banned for it: it is described, with its risks, limits
+  and the administrator's acknowledgement it needs, in [whatsapp-web.md](whatsapp-web.md) (SRS 2.3.B, WAW-01 to
+  WAW-10). The rest of this section is about the Cloud API.
 * Meta Cloud API template messages go to `POST /{version}/{phoneNumberId}/messages`. Parameters are sanitised
   (newlines, tabs and long runs of spaces are rejected by Meta) and the language is mapped through `languageCodes`. The
   body parameters are the whole text, or the HC360 template's placeholders, as `parameters` says
@@ -1023,8 +1039,8 @@ run day and night and HC360 Desktop closes when its user signs out. Installing a
 
 * **Enrolment.** The agent is an enrolled device of kind `LabAgent` ("Lab analyser agent" in Administration ›
   Devices), with a one-time code like HC360 Desktop. Its device secret is protected with machine DPAPI on the lab PC.
-  A lab agent's credential is accepted only by the lab agent endpoints: it never counts as an enrolled workstation for
-  sign-in, and the desktop heartbeat refuses it.
+  A lab agent's credential is accepted only by the lab agent endpoints and the backup witness's report (below): it
+  never counts as an enrolled workstation for sign-in, and the desktop heartbeat refuses it.
 * **Pinned CA.** Enrolment requires the hospital CA fingerprint (there is nobody at a service to confirm one). Every
   call the agent makes, the relay included, accepts only a server certificate that chains to exactly that CA
   (intermediates the server sends are used), is for a TLS server (serverAuth) and names the host the agent contacts.
@@ -1048,6 +1064,14 @@ run day and night and HC360 Desktop closes when its user signs out. Installing a
   grows to a minute.
 * **Logging.** The agent logs ports, connections and byte counts, never the bytes. Warnings and errors go to the
   Windows Application log (source *HyFib HC360 Lab Agent*).
+* **Backup witness** (SRS BKS-04 to BKS-07). Where the backups' second copy is the hospital's OneDrive folder, the same
+  service, once its installer is given `-BackupSyncedFolder` and `-BackupVaultDir`, checks every file of the backups
+  OneDrive brings to the lab PC against the manifest the server wrote, and keeps the newest whole ones in a vault
+  outside OneDrive, within a quota (DEPLOYMENT.md section 8, *Backups in the hospital's OneDrive folder*). Every hour it
+  reports what it found to `POST /api/v1/devices/backup-witness` (in Platform, `BackupWitness`), with the same
+  credential headers and the `device` rate limit; the answer, `{ keepDays }`, is how long the vault may keep a backup,
+  the server's own backup period. It never touches the relays, and a report that cannot be sent is sent again every
+  five minutes until the next pass.
 
 #### HL7 v2 over MLLP
 
@@ -1575,7 +1599,7 @@ Permissions:
   per-instrument allow-lists, which every network analyser's connection must have.
 * Lab agents authenticate with their device id and secret (compared in constant time) on every call, may relay only
   the analysers assigned to them, and are checked again every minute. A lab agent's credential is refused everywhere
-  else, sign-in included. The agent trusts only the pinned hospital CA.
+  else but the backup witness's report, sign-in included. The agent trusts only the pinned hospital CA.
 * The modality worklist listener admits only listed modalities, by calling AE title and IP address together, and
   closes other connections before reading anything. It checks the modality again on every query, serves only the
   modality's own facility, writes one PHI access audit entry per answer before sending it, masks patient keys in the

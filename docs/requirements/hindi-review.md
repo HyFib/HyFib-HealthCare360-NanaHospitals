@@ -545,3 +545,31 @@ Hindi are typed by the hospital in its service master and are not in this list. 
 | 57 | `doc.rates.note.multiplier` | For a patient in a room, the procedures, surgery, nursing and doctors' visits listed below cost their rate times the room's multiplier. The nursing and visit charges in this table already include it. | किसी कमरे में भर्ती रोगी के लिए नीचे दी गई प्रक्रियाएँ, सर्जरी, नर्सिंग और डॉक्टर की विज़िट उनकी दर को उस कमरे के गुणक से गुणा करके लगती हैं। इस तालिका के नर्सिंग और विज़िट शुल्क में यह पहले से शामिल है। | |
 | 58 | `doc.rates.note.emergency_fee` | A doctor's own consultation fee, where they have one, is charged in place of the emergency consultation. | डॉक्टर का अपना परामर्श शुल्क हो तो आपातकालीन परामर्श की जगह वही लिया जाता है। | |
 | 59 | `doc.rates.note.packages` | A package covers the services its terms include, up to their limits; other services are charged at the rates in this list. | पैकेज में उसकी शर्तों में शामिल सेवाएँ उनकी सीमा तक आती हैं; बाकी सेवाओं पर इस सूची की दरें लगती हैं। | |
+
+## The receipt (downloaded from the patient portal)
+
+The receipt a patient downloads from the portal for money paid online (PP-02, SRS revision 2.4): an appointment's
+prepayment, or a bill paid online. Its labels are in the language the patient reads the portal in; the receipt number,
+amounts, the UHID and the payment ID print as they are. It reuses the bill's words for the patient, the date, the mode of
+payment and the amount (rows 1, 3 and the `doc.bill.*` rows above), and the amount in words stays in English, as on the
+bill. Please check especially "अग्रिम राशि" (*advance*, as on the bill), "भुगतान आईडी" (*payment ID*, the gateway's reference the patient's bank also shows) and row 15 (the line a patient reads when part of a payment never reached the
+hospital).
+
+| # | Key | English | Hindi | OK? |
+|---|---|---|---|---|
+| 1 | `doc.receipt.title` | Receipt | रसीद | |
+| 2 | `doc.receipt.number` | Receipt no. | रसीद सं. | |
+| 3 | `doc.receipt.footer_number` | Receipt {number} | रसीद {number} | |
+| 4 | `doc.receipt.for` | For | किसके लिए | |
+| 5 | `doc.receipt.for.advance_appointment` | Advance for appointment {number} | अपॉइंटमेंट {number} के लिए अग्रिम राशि | |
+| 6 | `doc.receipt.for.advance` | Advance | अग्रिम राशि | |
+| 7 | `doc.receipt.for.deposit` | In-patient deposit | भर्ती रोगी की जमा राशि | |
+| 8 | `doc.receipt.for.bill` | Payment of bill {number} | बिल {number} का भुगतान | |
+| 9 | `doc.receipt.for.payment` | Payment | भुगतान | |
+| 10 | `doc.receipt.amount_received` | Amount received | प्राप्त राशि | |
+| 11 | `doc.receipt.amount_words` | Received (in words): {words} | प्राप्त राशि (शब्दों में): {words} | |
+| 12 | `doc.receipt.paid_by` | Paid by | भुगतान का विवरण | |
+| 13 | `doc.receipt.reference` | Reference | संदर्भ | |
+| 14 | `doc.receipt.payment_id` | Payment ID {id} | भुगतान आईडी {id} | |
+| 15 | `doc.receipt.reversed` | {amount} of this payment was not received and was reversed. | इस भुगतान में से {amount} प्राप्त नहीं हुए, इसलिए उन्हें वापस लिया गया। | |
+| 16 | `doc.receipt.computer_generated` | This is a computer-generated receipt. | यह कंप्यूटर द्वारा बनाई गई रसीद है। | |

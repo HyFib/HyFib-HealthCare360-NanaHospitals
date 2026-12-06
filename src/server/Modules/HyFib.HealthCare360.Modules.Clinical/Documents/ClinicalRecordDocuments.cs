@@ -99,6 +99,8 @@ internal sealed class ClinicalRecordDocuments(
     {
         var mlc = await db.Set<MlcRecord>().AsNoTracking().FirstOrDefaultAsync(m => m.Id == id && m.PatientId == patientId, ct);
         var patient = await db.Set<Patient>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == patientId, ct);
-        return mlc is null || patient is null ? null : MlcDocument.Build(mlc, patient, await assets.LetterheadAsync(mlc.FacilityId, ct));
+        return mlc is null || patient is null
+            ? null
+            : MlcDocument.Build(mlc, patient, await assets.LetterheadAsync(mlc.FacilityId, PrintTemplateCatalog.MlcCertificate, ct));
     }
 }

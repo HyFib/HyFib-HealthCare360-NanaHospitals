@@ -30,6 +30,7 @@ are local (IST) calendar dates through `HospitalClock` / `TimeProvider`.
 | `purchase.manage` | Vendors, requisitions, purchase orders | StoreKeeper, HospitalAdmin, PurchaseOfficer |
 | `purchase.approve` | Approve/reject requisitions and orders; post a supplier payable adjustment someone else raised | HospitalAdmin |
 | `purchase.grn.receive` | Goods receipt against vendor invoices; send a receipt for approval | StoreKeeper, HospitalAdmin |
+| `purchase.payments.manage` | Record and cancel payments to suppliers against purchase invoices; set a supplier's opening balance (RPT-06) | Accountant, PurchaseOfficer, HospitalAdmin |
 | `purchase.grn.approve` | Check a goods receipt against the supplier's invoice and post it into stock (never one's own); post a purchase return (debit note) someone else raised | HospitalAdmin, PurchaseOfficer |
 | `inventory.cold_chain.record` | Record refrigerator and freezer temperatures (the twice-daily register) and the action taken on an excursion | StoreKeeper, HospitalAdmin, Pharmacist, Nurse |
 | `inventory.cold_chain.manage` | Set up refrigerators and freezers, their allowed range and their data loggers' keys; decide the batches an excursion held: ask for one to be released as usable (a second person approves) or discard it | StoreKeeper, HospitalAdmin, Pharmacist |
@@ -262,6 +263,21 @@ invoice, for the stores `billing.tally.ledgers` `purchasesFrom` names (the pharm
 [billing.md, The Tally day book](billing.md#the-tally-day-book). A receipt posted after the day it was received joins
 that day's day book: posting it raises the Platform event `GoodsReceiptPosted`, and Billing queues that day for Tally
 again when it went already.
+
+### Supplier payments and opening balances — `/api/v1/purchase/payments`, `/api/v1/purchase/opening-balances` (RPT-06)
+
+| Method | Path | Permission | Request → response |
+|---|---|---|---|
+| GET | `/payments?page&vendorId&from&to&status` · `/opening-balances?vendorId` | `purchase.payments.manage`, `purchase.manage` or `purchase.approve` | → payments with what each settled and any advance · each supplier's opening balance |
+| POST | `/payments` | `purchase.payments.manage` | `RecordVendorPaymentRequest` (vendorId, paidOn, mode, reference, amount, remarks, allocations[goodsReceiptId, amount]) → the payment; the part not allocated is an advance. Refused when an allocation exceeds what the invoice still owes |
+| POST | `/payments/{id}/cancel` | `purchase.payments.manage` | `{reason}` → the payment cancelled; its allocations are released |
+| GET | `/vendors/{vendorId}/open-invoices` | as above | → posted invoices with amount, paid and outstanding |
+| PUT | `/opening-balances/{vendorId}` | `purchase.payments.manage` | `SaveOpeningBalanceRequest` (asOf, amount, note, version) → what the supplier was owed when the books began in HC360 |
+
+`purchase.payments.manage` is held by Accountant, PurchaseOfficer and HospitalAdmin. The supplier ledger report
+([pharmacy-reports.md](pharmacy-reports.md)) is the opening balance plus purchase invoices, debit notes, payable
+adjustments and payments (`SupplierLedger.Build`). An item's GST unit quantity code is `Item.Uqc` (a nullable field the
+item form sets; the base unit gives it until then: tablet `TBS`, millilitre `MLT`, otherwise `NOS`).
 
 ### Assets — `/api/v1/assets` (AST-01/02/06, tag Assets)
 | Method | Path | Permission | Request → response |
@@ -517,6 +533,12 @@ the pricing's waits beside it in Approvals. A new item's pricing applies at once
   the earliest receipt, then batch number. Expired, blocked and empty batches are never allocated, but the expiry
   day itself is usable. An optional minimum shelf life skips batches that expire before a course ends. A
   scanned batch is used first.
+* **Expiry order of a batch named** (`StockIssueRequest.KeepExpiryOrder`, PH-01): the pharmacy's dispensing, counter
+  sales and issues to the ward ask for it. Once the whole issue is taken, a batch a line names is refused while another
+  usable batch of the item in the store, lasting the line's shelf life, expires earlier and still has stock (422
+  `stock.expiry_order`, every such batch with the earliest batch before it). A line with a `LaterBatchReason` goes, and
+  the reason is audited against the batch given (`stock.later_batch_issued`). Indents and transfers between stores do
+  not ask for it.
 * **Invariants**: `0 ≤ quantity_reserved ≤ quantity_on_hand` on every batch, enforced in the domain and by the check
   constraint `ck_stock_batches_quantities`. A batch is identified by (store, item, batch number, expiry, MRP, supplier).
 * **Concurrency**: movements of one item in one store are serialised with a transaction-scoped
@@ -528,9 +550,10 @@ the pricing's waits beside it in Approvals. A new item's pricing applies at once
   one batch for more than is on hand, never take the batch below zero, what succeeded is exactly what left it, and the
   ledger's balances follow one another.
 * **Error codes**: `stock.insufficient` (with `{itemName, available, requested}`), `stock.batch_expired`,
-  `stock.batch_short_expiry`, `stock.batch_blocked`, `stock.batch_not_found`, `stock.wrong_batch`,
-  `stock.invalid_quantity`, `stock.no_lines`, `stock.same_store`, `stock.no_store`, `stock.store_ambiguous`,
-  `store.inactive`. Goods receipt: `grn.order_line_mismatch`, `grn.rate_above_order`, `grn.no_rate_variance`, `grn.rate_variance_raiser`, `grn.no_order`.
+  `stock.batch_short_expiry`, `stock.expiry_order` (with the batches), `stock.batch_blocked`, `stock.batch_not_found`,
+  `stock.wrong_batch`, `stock.invalid_quantity`, `stock.no_lines`, `stock.same_store`, `stock.no_store`,
+  `stock.store_ambiguous`, `store.inactive`. Goods receipt: `grn.order_line_mismatch`, `grn.rate_above_order`,
+  `grn.no_rate_variance`, `grn.rate_variance_raiser`, `grn.no_order`.
 * The ledger (`stock_ledger`) is append-only and is itself the audit trail: who, when, movement type, document
   (`reference_module`, id, number), batch, cost and MRP.
 
@@ -547,7 +570,7 @@ because the advisory locks need a transaction; without one it throws `InvalidOpe
 | `GetBatchesAsync(storeId, itemId, includeEmpty)` | Batches in FEFO order (`BatchStock`: available, reserved, expired/blocked flags, days to expiry) |
 | `GetAvailableAsync(storeId, itemIds)` | Quantity FEFO could issue now, per item |
 | `PlanAsync(storeId, itemId, qty, options)` | FEFO preview, no locks and no changes |
-| `IssueAsync(StockIssueRequest)` | Outward movement (Issue, Sale, Dispense, Consumption, TransferOut): scanned batch or FEFO, optional partial, shelf-life rule, consumes the document's own reservations first → `StockIssueResult` (movements per batch with MRP, cost, GST rate, ledger id, `RequiresRegister`; shortfalls) |
+| `IssueAsync(StockIssueRequest)` | Outward movement (Issue, Sale, Dispense, Consumption, TransferOut): scanned batch or FEFO, optional partial, shelf-life rule, optional expiry order of a batch named (`KeepExpiryOrder`, with each line's `LaterBatchReason`), consumes the document's own reservations first → `StockIssueResult` (movements per batch with MRP, cost, GST rate, ledger id, `RequiresRegister`; shortfalls) |
 | `ReceiveAsync(StockReceipt, movement, reference, counterpartStoreId)` | Inward (Grn, TransferIn, Opening, Return): tops up the matching batch (same lot, expiry, MRP and supplier) or creates it. A cold-chain item received into a store while an excursion is open on one of its units is held under that excursion; an empty batch whose cold-chain holds are all decided and none keeps it (a discard written off) is no longer held for the stock coming in |
 | `ReturnToBatchAsync(batchId, qty, Return/TransferIn, reference, counterpart)` | Put stock back into the batch it came from (held under an open excursion as above) |
 | `AdjustBatchAsync(batchId, delta, Adjustment/ExpiryWriteOff, reference)` | Approved correction |
@@ -617,6 +640,7 @@ calibrations due within 7 days or overdue, and warranties or AMC/CMC contracts l
 | `supplychain.po` | `{FAC}PO{YY}{SEQ:6}` | yearly |
 | `supplychain.grn` | `{FAC}GRN{YY}{SEQ:6}` | yearly |
 | `supplychain.debit_note` / `supplychain.payable_adjustment` | `{FAC}DN{YY}{SEQ:6}` / `{FAC}VPA{YY}{SEQ:6}` | yearly |
+| `supplychain.vendor_payment` | `{FAC}VP{YY}{SEQ:6}` | yearly |
 | `supplychain.indent` / `supplychain.issue` | `{FAC}IND{YY}{SEQ:6}` / `{FAC}ISS{YY}{SEQ:6}` | yearly |
 | `supplychain.transfer` | `{FAC}STN{YY}{SEQ:6}` | yearly |
 | `supplychain.adjustment` / `supplychain.count` | `{FAC}ADJ{YY}{SEQ:6}` / `{FAC}PSC{YY}{SEQ:5}` | yearly |
@@ -675,7 +699,7 @@ orders made after it.
 `stock_reservations`, `purchase_requisitions`/`_lines`, `purchase_orders`/`_lines` (`submitted_by_user_ids` and `edited_by_user_ids`, the order's makers besides its creator; an order waiting for approval at the upgrade that added them keeps whoever saved it last, its submitter), `goods_receipts`/`_lines` (unique
 vendor + vendor invoice number, filter `status <> 'Cancelled'`), `indents`, `indent_lines`, `indent_issues`,
 `indent_issue_lines`, `stock_transfers`/`_lines` (lines carry `received_quantity` when counted short), `store_item_levels`
-(unique store + item), `vendor_debit_notes`/`vendor_debit_note_lines`, `vendor_payable_adjustments`, `stock_adjustments`/`_lines`, `stock_counts`/`_lines` (`counted_by_user_ids`, who entered counts), `assets`
+(unique store + item), `vendor_debit_notes`/`vendor_debit_note_lines`, `vendor_payable_adjustments`, `vendor_payments`/`vendor_payment_allocations`, `vendor_opening_balances`, `stock_adjustments`/`_lines`, `stock_counts`/`_lines` (`counted_by_user_ids`, who entered counts), `assets`
 (unique tag), `asset_contracts`, `pm_plans`, `pm_visits`, `maintenance_tickets`, `calibration_records`,
 `condemnation_requests`, `cold_storage_units` (unique facility + code), `temperature_readings` (unique unit + time for
 logger readings; `while_out_of_use`: taken while the unit was out of use), `cold_chain_excursions` (`stock_moved_out`: what had left the store when it was found in readings sent late; `out_of_use_reason`, `out_of_use_by_user_id`, `out_of_use_by_name`: set when it ended because its unit was taken out of use), `cold_chain_batch_holds` (unique excursion + batch; `spent_at`: when a discard's stock was gone); `cold_storage_units.out_of_use_from` and `out_of_use_until` (when the unit was last taken out of use and put back in use, to the second: readings taken between are kept marked `while_out_of_use` and hold nothing); `stock_batches.cold_chain_hold_reason` (the batch's cold-chain hold, apart from its own `block_reason`). Items carry `ceiling_notification`; goods receipt lines the `ceiling_price`

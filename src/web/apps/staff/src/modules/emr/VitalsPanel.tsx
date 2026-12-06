@@ -42,6 +42,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useId, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
+import { outpatientStepKeys } from '@/modules/front-office/outpatientSteps';
 import { emrApi, emrKeys, emrQueries, type VitalsDto } from './api';
 import { VitalChipList } from './ChartSummary';
 import { ReasonDialog } from './ui';
@@ -113,12 +114,15 @@ function fieldState(
 export function VitalsForm({
   patientId,
   encounterId,
+  visitId = null,
   onSaved,
   onCancel,
   autoFocus = true,
 }: {
   patientId: string;
   encounterId: string | null;
+  /** The out-patient visit the vitals belong to: its steps are read again once they are recorded. */
+  visitId?: string | null;
   onSaved?: (vitals: VitalsDto) => void;
   onCancel?: () => void;
   autoFocus?: boolean;
@@ -173,6 +177,9 @@ export function VitalsForm({
       setValues((current) => ({ ...emptyVitals, temperatureUnit: current.temperatureUnit }));
       setRecordedAt('');
       void queryClient.invalidateQueries({ queryKey: emrKeys.patient(patientId) });
+      if (visitId) {
+        void queryClient.invalidateQueries({ queryKey: outpatientStepKeys.visit(visitId) });
+      }
       notify.success('Vitals recorded');
       onSaved?.(dto);
     },

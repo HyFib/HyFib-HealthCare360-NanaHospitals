@@ -1,6 +1,7 @@
 import type { BatchStock, ItemDetail, StoreDto } from '@/modules/inventory/api';
 import type { PharmacyDashboard, QueueEntryDetail, QueueLineDto, QueueListItem } from '@/modules/pharmacy/api';
 import { paged, STAFF_USER, type FakeAnswers, type FakeRequest } from '../../fakeApi';
+import { visitJourney } from './frontOffice';
 
 // The pharmacy's dispensing queue and one prescription being dispensed, with canned data: three medicines (one of them
 // controlled), their batches in the OP pharmacy and the drug master.
@@ -443,6 +444,8 @@ export const PHARMACY_ANSWERS: FakeAnswers = {
   'GET /api/v1/pharmacy/queue': paged(QUEUE),
   'GET /api/v1/pharmacy/dashboard': DASHBOARD,
   [`GET /api/v1/pharmacy/queue/${ENTRY_ID}`]: ENTRY,
+  // The prescription's visit has steps: the entry's screen shows where the visit is.
+  [`GET /api/v1/visits/${ENTRY.visitId}/journey`]: visitJourney(RAVI, ENTRY.visitId!),
   [`GET /api/v1/pharmacy/queue/${OVERRIDE_ENTRY_ID}`]: OVERRIDE_ENTRY,
   [`POST /api/v1/pharmacy/queue/${ENTRY_ID}/safety-check`]: NOT_CHECKED,
   [`POST /api/v1/pharmacy/queue/${OVERRIDE_ENTRY_ID}/safety-check`]: NOT_CHECKED,

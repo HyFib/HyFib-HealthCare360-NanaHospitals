@@ -75,15 +75,25 @@ import {
   type ShortDatedBatch,
   type WardIssuePlan,
 } from '@/modules/pharmacy/dispense';
+import { LaterBatchReview } from '@/modules/pharmacy/LaterBatchReview';
+import {
+  EXPIRY_ORDER,
+  expiryOrderFromProblem,
+  expiryOrderKey,
+  laterBatchReasonFor,
+  laterBatchReasonProblem,
+  refusalsInPlay,
+  rememberRefusals,
+  type ExpiryOrderRefusal,
+  type ExpiryOrderRefusals,
+} from '@/modules/pharmacy/expiryOrder';
 import { IP_READERS, PHARMACY_PERMISSIONS as P } from '@/modules/pharmacy/permissions';
 import { ipIssueAmount } from '@/modules/pharmacy/pricing';
 import { printIpIssueSlip } from '@/modules/pharmacy/print';
-import { DispensingSafetyReview } from '@/modules/pharmacy/DispensingSafetyReview';
+import { UnorderedMedicineReview } from '@/modules/pharmacy/DispensingSafetyReview';
 import {
-  DISPENSING_SAFETY_BLOCK,
-  dispensingAlertsFromProblem,
-  overrideReasonProblem,
-  reasonToSend,
+  ORDER_REQUIRED,
+  orderRequiredAlertsFromProblem,
   type DispensingAlert,
 } from '@/modules/pharmacy/dispensingSafety';
 import { ShortDatedDialog } from '@/modules/pharmacy/ShortDatedDialog';
@@ -167,6 +177,9 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   const storeId = working.storeId;
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [batchIds, setBatchIds] = useState<Record<string, string | null>>({});
+  // Batches the server refused because one of the medicine that expires earlier has stock, and the reasons given for them.
+  const [laterBatches, setLaterBatches] = useState<ExpiryOrderRefusals>({});
+  const [laterReasons, setLaterReasons] = useState<Record<string, string>>({});
   const [confirmControlled, setConfirmControlled] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [done, setDone] = useState<IpIssueCreated | null>(null);
@@ -178,12 +191,10 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   // Batches that do not last to the end of tomorrow go out only with the pharmacist's reason (review finding PH-3).
   const [askingShortReason, setAskingShortReason] = useState(false);
   const [sentShort, setSentShort] = useState<{ itemName: string; batch: ShortDatedBatch }[]>([]);
-  // A medicine on an indent with no prescription, not on the ward chart, gets the allergy and interaction check: what stops
-  // it goes only with the pharmacist's clinical reason (review finding medication-safety-4).
+  // A medicine on an indent with no prescription, not on the ward chart, gets the allergy and interaction check. What stops
+  // it does not go at all: no doctor ordered it, so the doctor writes the order over the alert, and the same issue then goes
+  // (review finding medication-safety-4).
   const [safetyAlerts, setSafetyAlerts] = useState<DispensingAlert[]>([]);
-  const [safetyReason, setSafetyReason] = useState('');
-  const safetyStopped = safetyAlerts.some((a) => a.isBlocking);
-  const safetyWhat = 'issuing it anyway';
 
   const open = indent.status === 'Pending' || indent.status === 'PartiallyIssued';
   const openLines = indent.lines.filter((l) => l.remainingQuantity > 0);
@@ -224,6 +235,26 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
   const shortDated = active.flatMap((p) =>
     (p.plan?.shortDated ?? []).map((batch) => ({ itemName: p.line.itemName, batch })),
   );
+  // A batch refused for expiry order stands while a line names it: pick in expiry order, or give the reason for it.
+  const laterRefusals = refusalsInPlay(
+    laterBatches,
+    active.flatMap((p) =>
+      (p.plan?.allocation.allocations ?? []).map((a) => ({ itemId: p.line.itemId, batchId: a.batchId })),
+    ),
+  );
+  const laterProblems = laterRefusals.flatMap(
+    (r) => laterBatchReasonProblem(r, laterReasons[expiryOrderKey(r.itemId, r.batchId)]) ?? [],
+  );
+  const pickInExpiryOrder = (refusal: ExpiryOrderRefusal) => {
+    for (const p of plans) {
+      if (
+        p.line.itemId === refusal.itemId &&
+        (p.plan?.allocation.allocations ?? []).some((a) => a.batchId === refusal.batchId)
+      ) {
+        setBatchIds((prev) => ({ ...prev, [p.line.id]: null }));
+      }
+    }
+  };
 
   const issue = useMutation({
     mutationFn: (shortExpiryReason: string | null) =>
@@ -243,14 +274,15 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
             queueLineId: null,
             substitutionReason: null,
             prescriberConsent: false,
+            laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, p.line.itemId, a.batchId),
           })),
         ),
         confirmControlledDrugs: confirmControlled,
         shortExpiryReason,
-        safetyOverrideReason: reasonToSend(safetyStopped, safetyReason),
       }),
     onSuccess: (result, shortExpiryReason) => {
       setAskingShortReason(false);
+      setSafetyAlerts([]);
       setSentShort(shortExpiryReason ? shortDated : []);
       setDone(result);
       void readStay().then((now) => setDestination(wardDestination(raisedFrom, now)));
@@ -259,11 +291,16 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.dashboard });
     },
     onError: (error) => {
-      const found = isApiError(error) ? dispensingAlertsFromProblem(error.code, error.data) : null;
+      const found = isApiError(error) ? orderRequiredAlertsFromProblem(error.code, error.data) : null;
+      setSafetyAlerts(found ?? []);
       if (found) {
         setAskingShortReason(false);
-        setSafetyAlerts(found);
         return;
+      }
+      // A batch named while one that expires earlier has stock: the way out is asked for above the issue button.
+      const outOfOrder = isApiError(error) ? expiryOrderFromProblem(error.code, error.data) : null;
+      if (outOfOrder) {
+        setLaterBatches((known) => rememberRefusals(known, outOfOrder));
       }
       if (
         isApiError(error) &&
@@ -299,9 +336,9 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
     Boolean(storeId) &&
     active.length > 0 &&
     problems.length === 0 &&
+    laterProblems.length === 0 &&
     !pending &&
-    (controlled.length === 0 || confirmControlled) &&
-    (!safetyStopped || overrideReasonProblem(safetyReason, safetyWhat) === null);
+    (controlled.length === 0 || confirmControlled);
   const submit = () => {
     if (ready && !issue.isPending) {
       if (shortDated.length > 0) {
@@ -518,20 +555,25 @@ function IndentScreen({ indent, working }: { indent: WardIndentDetail; working: 
                 }
               />
             )}
-            <DispensingSafetyReview
-              alerts={safetyAlerts}
-              reason={safetyReason}
-              onReasonChange={setSafetyReason}
-              what={safetyWhat}
-              disabled={issue.isPending}
+            <UnorderedMedicineReview alerts={safetyAlerts} then="then issue it again" />
+            <LaterBatchReview
+              refusals={laterRefusals}
+              reasons={laterReasons}
+              onReasonChange={(key, reason) => setLaterReasons((known) => ({ ...known, [key]: reason }))}
+              onPickInOrder={pickInExpiryOrder}
+              disabled={!canIssue || issue.isPending}
             />
-            {issue.error && !(isApiError(issue.error) && issue.error.code === DISPENSING_SAFETY_BLOCK) && (
-              <MessageBar intent="error">
-                <MessageBarBody>
-                  {isApiError(issue.error) ? issue.error.userMessage : 'Nothing was issued. Try again.'}
-                </MessageBarBody>
-              </MessageBar>
-            )}
+            {issue.error &&
+              !(
+                isApiError(issue.error) &&
+                (issue.error.code === ORDER_REQUIRED || issue.error.code === EXPIRY_ORDER)
+              ) && (
+                <MessageBar intent="error">
+                  <MessageBarBody>
+                    {isApiError(issue.error) ? issue.error.userMessage : 'Nothing was issued. Try again.'}
+                  </MessageBarBody>
+                </MessageBar>
+              )}
             {canCancel && (
               <Button icon={<DismissCircleRegular />} onClick={() => setCancelling(true)}>
                 Cancel indent

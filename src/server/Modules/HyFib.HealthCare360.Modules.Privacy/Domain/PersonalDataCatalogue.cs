@@ -6,10 +6,12 @@ namespace HyFib.HealthCare360.Modules.Privacy.Domain;
 /// a counted table must have an index on its patient column (checked by the architecture tests).
 /// </summary>
 /// <param name="KeptAsIssued">
-/// The module keeps these records under the record they were made for when that record is merged into another (Diagnostics:
-/// a tube, an image or a report carries the UHID it was issued under), so the record kept counts those of the records merged
-/// into it too, as far as whoever reads the summary may see them (<c>MergedRecords</c>). Every other module moves a merged
-/// duplicate's records to the record kept.
+/// A merge keeps these records under the record they were made for when that record is merged into another, so the record
+/// kept counts those of the records merged into it too, as far as whoever reads the summary may see them (<c>MergedRecords</c>).
+/// Diagnostics keeps a tube, an image or a report under the UHID it was issued with; other modules keep a record of what
+/// happened to that UHID as it happened (the audit trail, the messages sent to its contacts, its paper UHID, its portal
+/// account). Each module's <c>IPatientMergeMap</c> says which tables a merge keeps; <c>PatientMergeCoverageTests</c> fails
+/// for a counted one not marked here.
 /// </param>
 public sealed record PersonalDataSource(string Table, string Label, bool Counted = true, string Column = "patient_id", bool KeptAsIssued = false);
 
@@ -56,7 +58,7 @@ public static class PersonalDataCatalogue
                 new("patients.patients", "Duplicate registrations merged into yours", Counted: false, Column: "merged_into_patient_id"),
                 new("patients.patient_identity_checks", "Identity checks with your Aadhaar fingerprint"),
                 new("patients.patient_phone_changes", "Changes and checks of your mobile number, each confirmed with a code sent to the number"),
-                new("patients.downtime_uhids", "Your registration on paper while the system was down"),
+                new("patients.downtime_uhids", "Your registration on paper while the system was down", KeptAsIssued: true),
                 // The visit, bill or receipt is listed under its own heading: this says it was written on paper first.
                 new("patients.downtime_numbers", "Your visits, bills and receipts written on paper while the system was down", Counted: false),
                 // A change that needed a second person's approval (joining two registrations, a credit note on a bill): what
@@ -72,6 +74,8 @@ public static class PersonalDataCatalogue
                 new("scheduling.appointments", "Appointments"),
                 new("scheduling.waitlist_entries", "Waiting-list entries"),
                 new("patients.queue_tokens", "Queue tokens", Counted: false),
+                // A step of an out-patient visit let go with a reason (SRS OPW-08): about the visit listed above.
+                new("patients.visit_journey_overrides", "Steps of your out-patient visits let go by an administrator, with the reason", Counted: false),
                 new("patients.enquiries", "Enquiries", Counted: false),
                 new("patients.visitor_passes", "Visitor passes issued during your stays"),
             ]),
@@ -97,6 +101,8 @@ public static class PersonalDataCatalogue
                 new("clinical.immunizations", "Vaccinations"),
                 new("clinical.procedure_records", "Procedures and operations"),
                 new("clinical.vital_signs", "Vital signs"),
+                new("clinical.vitals_not_taken", "Why your vital signs were not taken at an out-patient visit", Counted: false),
+                new("clinical.no_medicines_prescribed", "Consultations that ended with no medicines prescribed", Counted: false),
                 new("clinical.patient_alerts", "Care alerts"),
                 new("clinical.clinical_orders", "Orders for tests and treatment"),
                 new("clinical.package_bookings", "Health check-up packages"),
@@ -105,12 +111,12 @@ public static class PersonalDataCatalogue
                 new("clinical.encounter_codings", "Disease coding of consultations", Counted: false),
                 new("clinical.result_reviews", "Doctors' reviews of your results", Counted: false),
                 new("clinical.record_requests", "Requests for your medical records"),
-                new("interop.abdm_link_requests", "Records linked to your ABHA"),
+                new("interop.abdm_link_requests", "Records linked to your ABHA", KeptAsIssued: true),
                 new("interop.smart_authorization_codes", "Apps a staff member authorized to read your record", Counted: false),
                 new("interop.smart_access_tokens", "Access an authorized app was given to your record", Counted: false),
                 new("interop.abdm_care_contexts", "Each record linked to your ABHA", Counted: false),
                 new("interop.abdm_discoveries", "Searches for your records from your ABHA app", Counted: false),
-                new("interop.abdm_transfers", "Times your records were sent to another provider through ABDM"),
+                new("interop.abdm_transfers", "Times your records were sent to another provider through ABDM", KeptAsIssued: true),
                 new("interop.abdm_consents", "Your ABDM consents for other providers to see your records", Counted: false),
                 new("interop.abdm_profile_shares", "Your ABHA profile shared at a registration counter", Counted: false),
                 new("interop.abdm_abha_verifications", "Checks of your ABHA with ABDM at the hospital", Counted: false),
@@ -259,8 +265,9 @@ public static class PersonalDataCatalogue
             "Your consent for optional messages, which you can withdraw at any time; follow-up is part of your care.",
             PersonalDataRetention.MessageLog,
             [
-                new("platform.notification_logs", "Messages sent to you"),
+                new("platform.notification_logs", "Messages sent to you", KeptAsIssued: true),
                 new("engagement.follow_up_tasks", "Follow-up calls"),
+                new("tasks.work_items", "Hospital tasks about your visit (vitals, consultation, dispensing, billing)"),
                 new("engagement.feedback_invitations", "Feedback invitations", Counted: false),
                 new("engagement.feedback_responses", "Feedback you gave"),
                 new("engagement.complaints", "Complaints"),
@@ -276,7 +283,7 @@ public static class PersonalDataCatalogue
                 new("patients.patient_consents", "Consent records"),
                 new("privacy.consent_artefacts", "Consents given through a consent manager"),
                 new("privacy.guardian_consents", "A parent's or guardian's consent for a child"),
-                new("platform.whatsapp_opt_ins", "WhatsApp opt-ins"),
+                new("platform.whatsapp_opt_ins", "WhatsApp opt-ins", KeptAsIssued: true),
             ]),
         new("documents", "Documents and photos",
             "Documents you gave us or that were scanned into your record, and your photo for identification.",
@@ -291,10 +298,10 @@ public static class PersonalDataCatalogue
             "To let you use the patient portal securely.",
             "Your use of the portal.", PersonalDataRetention.WhileInUse,
             [
-                new("identity.users", "Portal account"),
+                new("identity.users", "Portal account", KeptAsIssued: true),
                 new("patients.portal_family_links", "Family members who see your records in the portal"),
                 new("patients.portal_family_codes", "Codes sent to let a family member see your records", Counted: false),
-                new("patients.portal_links", "Links to the patient portal sent to your mobile number"),
+                new("patients.portal_links", "Links to the patient portal sent to your mobile number", KeptAsIssued: true),
             ]),
         new("safety", "Patient safety reports",
             "Reports of incidents or near misses during your care.",
@@ -311,14 +318,14 @@ public static class PersonalDataCatalogue
             "Times staff used the AI assistant while working on your record. Names and numbers are removed before anything is sent to it.",
             "To help staff write notes and find information; a clinician checks every result.",
             "Part of your care, with a clinician responsible for the result.", PersonalDataRetention.Audit,
-            [new("ai.usage_records", "Uses of the AI assistant on your record")]),
+            [new("ai.usage_records", "Uses of the AI assistant on your record", KeptAsIssued: true)]),
         new("access-log", "Record access log",
             "Who opened, changed, printed or exported your record, and when.",
             "To keep your record secure and find misuse.",
             "Required for security; kept tamper-evident.", PersonalDataRetention.Audit,
             [
-                new("audit.audit_events", "Times your record was opened or changed"),
-                new("patients.break_glass_grants", "Emergency access to your restricted record"),
+                new("audit.audit_events", "Times your record was opened or changed", KeptAsIssued: true),
+                new("patients.break_glass_grants", "Emergency access to your restricted record", KeptAsIssued: true),
             ]),
         new("privacy", "Privacy requests and notices",
             "Your requests about your data, your nominee, and notices we sent you about your data.",
@@ -327,7 +334,7 @@ public static class PersonalDataCatalogue
             [
                 new("privacy.data_requests", "Privacy requests"),
                 new("privacy.nominees", "Nominee"),
-                new("privacy.breach_affected_patients", "Notices about your data"),
+                new("privacy.breach_affected_patients", "Notices about your data", KeptAsIssued: true),
                 new("privacy.erasure_replays", "Erasures carried out again after a restore from a backup", Counted: false),
             ]),
     ];

@@ -4,12 +4,15 @@ using System.Globalization;
 using System.Text.Json;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Hosting;
+using HyFib.HealthCare360.Platform.Integrations;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Modules;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Server;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -185,6 +188,69 @@ public sealed class PartitionMaintenanceTests(HospitalServer server)
         var next = (await RunAsync(month.AddDays(4), monthsAhead: 1)).Single(p => p.Table == "platform.notification_logs");
         next.Created.ShouldContain("notification_logs_2046_05");
         next.Created.ShouldContain("notification_logs_2046_06");
+    }
+
+    /// <summary>
+    /// A message being sent holds no lock on the message log, so a pass meanwhile makes its months. Its delivery read the
+    /// message's log in the transaction that holds the outbox message until the message's outcome is committed, and so kept
+    /// a lock on the table through the provider's call. A pass waited behind it, and the try's mark and outcome, written on
+    /// connections of their own, waited behind the pass while the delivery waited for them: none went on until the pass gave
+    /// up on the table. With messages going, passes left the message log to the next pass, and two of these tests failed on CI
+    /// (5 December 2026).
+    /// </summary>
+    [Fact]
+    public async Task A_message_being_sent_holds_no_lock_on_the_message_log_and_a_pass_meanwhile_makes_its_months()
+    {
+        var month = new DateTime(2058, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var logId = Guid.CreateVersion7();
+        await ExecuteAsync($"INSERT INTO platform.notification_logs (id, created_at, channel, template_key, status) VALUES ('{logId}', now(), 'Sms', 'system.alert', 'Queued')");
+        var delivery = new NotificationDelivery(logId, "system.alert", NotificationChannel.Sms, "+919800000001", "IT on-call", "en",
+            new Dictionary<string, string> { ["server"] = "HC360-SRV", ["message"] = "The server's disk is nearly full." }, null);
+
+        // Delivered as the outbox delivers it: in a transaction open until its outcome is committed, by a context that has not
+        // read the log, with the context factory for what commits on connections of its own.
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+        int backend;
+        await using (var command = db.Database.GetDbConnection().CreateCommand())
+        {
+            command.Transaction = transaction.GetDbTransaction();
+            command.CommandText = "SELECT pg_backend_pid()";
+            backend = (int)(await command.ExecuteScalarAsync(Ct))!;
+        }
+
+        var sms = new HeldSms();
+        var handler = new SmsDeliveryHandler(
+            db, scope.ServiceProvider.GetRequiredService<NotificationTemplateRenderer>(), [], sms, TimeProvider.System,
+            NullLogger<SmsDeliveryHandler>.Instance, null, scope.ServiceProvider.GetRequiredService<IDbContextFactory<HospitalDbContext>>());
+        var message = new OutboxMessage { Type = NotificationService.SmsType, Payload = JsonSerializer.Serialize(delivery, JsonSerializerOptions.Web) };
+        var sending = handler.HandleAsync(message, Ct);
+        try
+        {
+            await sms.Called.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+            // While the provider has the message, the delivery's transaction holds nothing of the message log, and a pass
+            // makes the log's months without waiting for it.
+            (await ScalarAsync<long>($"""
+                SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+                 WHERE l.pid = {backend} AND c.relname LIKE 'notification_logs%'
+                """)).ShouldBe(0, "the delivery's transaction should hold no lock on the message log while the provider is called");
+            var messages = (await RunAsync(month.AddDays(2), monthsAhead: 1)).Single(p => p.Table == "platform.notification_logs");
+            messages.InUse.ShouldBeFalse();
+            messages.Created.ShouldContain("notification_logs_2058_04");
+        }
+        finally
+        {
+            // Answered whatever happened above, and done before its context goes with the scope.
+            sms.Answer.TrySetResult();
+            await Task.WhenAny(sending);
+        }
+
+        await sending;
+        await transaction.CommitAsync(Ct);
+        sms.Sent.ShouldBe(1);
+        (await ScalarAsync<string>($"SELECT status FROM platform.notification_logs WHERE id = '{logId}'")).ShouldBe("Sent");
     }
 
     /// <summary>
@@ -621,6 +687,26 @@ public sealed class PartitionMaintenanceTests(HospitalServer server)
             }
 
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>An SMS gateway that has the message until it is told to answer.</summary>
+    private sealed class HeldSms : ISmsSender
+    {
+        public TaskCompletionSource Called { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Sent { get; private set; }
+
+        public string Provider => "held";
+
+        public async Task<SendResult> SendAsync(SmsMessage message, CancellationToken cancellationToken)
+        {
+            Called.TrySetResult();
+            await Answer.Task.WaitAsync(cancellationToken);
+            Sent++;
+            return SendResult.Ok("sms-held");
         }
     }
 

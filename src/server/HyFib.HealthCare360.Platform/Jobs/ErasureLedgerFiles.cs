@@ -9,7 +9,9 @@ namespace HyFib.HealthCare360.Platform.Jobs;
 /// backups' second copy. A backup takes every line of both, and a restore adds to this server's ledger the lines it lacks,
 /// so the replay at the next start applies again every erasure the restored database does not have, however the server
 /// that made it was lost. Platform moves the lines as they are: what each says, and whether the audit seal key sealed it,
-/// is the replay's to check.
+/// is the replay's to check. In a second copy the OneDrive client syncs (SRS BKS-02) the copy is in <c>db\</c>, beside the
+/// backups, and is never appended to in place: each erasure replaces it whole through the staging folder
+/// (<see cref="ReplaceMirror"/>). Erasures are rare, so this needs no cadence of its own, and the copy is never behind.
 /// </summary>
 public static class ErasureLedgerFiles
 {
@@ -22,13 +24,51 @@ public static class ErasureLedgerFiles
         return Path.Combine(directories.Shared ?? directories.Root, "privacy", FileName);
     }
 
-    /// <summary>The copy kept with the backups' second copy, or null when no second copy is set.</summary>
+    /// <summary>The copy kept with the backups' second copy (in its <c>db\</c> for a synced folder), or null when no second copy is set.</summary>
     public static string? MirrorPath(BackupOptions backup)
     {
         ArgumentNullException.ThrowIfNull(backup);
-        return backup.SecondaryDirectory is { Length: > 0 } secondary
-            ? Path.Combine(Path.GetFullPath(Environment.ExpandEnvironmentVariables(secondary)), FileName)
-            : null;
+        if (backup.SecondaryDirectory is not { Length: > 0 } secondary)
+        {
+            return null;
+        }
+
+        var root = Path.GetFullPath(Environment.ExpandEnvironmentVariables(secondary));
+        return Path.Combine(backup.SecondaryKind == BackupSecondaryKind.SyncedFolder ? Path.Combine(root, BackupSecondary.DbFolder) : root, FileName);
+    }
+
+    /// <summary>
+    /// Adds to the copy in a synced folder (<paramref name="target"/>) each of <paramref name="lines"/> it lacks, by
+    /// replacing it whole: every complete line it has, then the new ones, written in the staging folder and moved over it
+    /// (<see cref="BackupSecondary.Place"/>), so the OneDrive client never uploads a line half written. Returns how many were
+    /// added. Nothing is written to a synced folder that would upload the keys (<see cref="BackupSecondary.KeysRefusal"/>).
+    /// </summary>
+    /// <exception cref="IOException">The copy cannot be read or written, or the folder is refused.</exception>
+    public static int ReplaceMirror(BackupSecondaryTarget target, DataDirectories directories, IEnumerable<string> lines)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(lines);
+        if (!target.IsSynced || target.StagingDirectory is not { } staging)
+        {
+            throw new ArgumentException("Only the copy in a synced folder is replaced whole.", nameof(target));
+        }
+
+        if (BackupSecondary.KeysRefusal(target, directories) is { } refusal)
+        {
+            throw new IOException(refusal);
+        }
+
+        var path = Path.Combine(target.SidecarDirectory, FileName);
+        var kept = ReadLines(path).ToList();
+        var present = kept.ToHashSet(StringComparer.Ordinal);
+        var missing = lines.Where(l => l.Length > 0 && present.Add(l)).ToList();
+        if (missing.Count == 0)
+        {
+            return 0;
+        }
+
+        BackupSecondary.Place(staging, path, Join([.. kept, .. missing]), replace: true);
+        return missing.Count;
     }
 
     /// <summary>

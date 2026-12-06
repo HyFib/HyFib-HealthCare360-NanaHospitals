@@ -135,6 +135,8 @@ function LabReportPage() {
             )}
             <DocumentButtons
               path={labReportDocument(reportId)}
+              documentType="report.lab"
+              documentName="report"
               printAppearance={canVerify && waiting.length > 0 ? 'secondary' : 'primary'}
             />
             <HistoryButton type="LabReport" id={view.reportId} />

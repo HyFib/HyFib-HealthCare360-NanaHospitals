@@ -217,9 +217,57 @@ export type RosterConflictKind =
   | 'OverlappingShifts'
   | 'InsufficientRest'
   | 'OnLeave'
-  | 'RegistrationLapsed';
+  | 'RegistrationLapsed'
+  | 'ExcessDailyHours'
+  | 'ExcessWeeklyHours'
+  | 'ConsecutiveNights';
 /** `Override`: saved only with the planner's reason (a shift on a day the employee's council registration has lapsed). */
 export type ConflictSeverity = 'Warning' | 'Error' | 'Override';
+
+/** A roster period's life (ROS-01): planned, then live for staff (each change a revision), then final for attendance and pay. */
+export const ROSTER_PERIOD_STATUSES = ['Draft', 'Published', 'Locked'] as const;
+export type RosterPeriodStatus = (typeof ROSTER_PERIOD_STATUSES)[number];
+export const ROSTER_PERIOD_STATUS_LABEL: Record<RosterPeriodStatus, string> = {
+  Draft: 'Draft',
+  Published: 'Published',
+  Locked: 'Locked',
+};
+
+export type RosterRevisionKind = 'Published' | 'Changed' | 'Swap' | 'Locked';
+export const ROSTER_REVISION_LABEL: Record<RosterRevisionKind, string> = {
+  Published: 'Published',
+  Changed: 'Changed',
+  Swap: 'Swap approved',
+  Locked: 'Locked',
+};
+
+/** A roster rule's weight (ROS-03): `Warn` goes ahead once acknowledged, `Block` must be fixed before publishing. */
+export const RULE_SEVERITIES = ['Warn', 'Block'] as const;
+export type RuleSeverity = (typeof RULE_SEVERITIES)[number];
+
+export type RosterSwapKind = 'Swap' | 'Change';
+export const ROSTER_SWAP_STATUSES = [
+  'AwaitingColleague',
+  'Declined',
+  'AwaitingApproval',
+  'Approved',
+  'Rejected',
+  'Cancelled',
+  'Lapsed',
+] as const;
+export type RosterSwapStatus = (typeof ROSTER_SWAP_STATUSES)[number];
+export const ROSTER_SWAP_STATUS_LABEL: Record<RosterSwapStatus, string> = {
+  AwaitingColleague: 'Waiting for the colleague',
+  Declined: 'Declined by the colleague',
+  AwaitingApproval: 'Waiting for HR',
+  Approved: 'Approved',
+  Rejected: 'Rejected by HR',
+  Cancelled: 'Cancelled',
+  Lapsed: 'Lapsed',
+};
+
+/** The step of a rotation pattern that means a week off (RotationPattern.OffCode). */
+export const ROTATION_OFF = 'OFF';
 
 export const TITLES = ['Dr.', 'Mr.', 'Ms.', 'Mrs.'] as const;
 
