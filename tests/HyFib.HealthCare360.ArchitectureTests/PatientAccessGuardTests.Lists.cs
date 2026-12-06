@@ -449,15 +449,4 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/visits/{id:guid}/complete"] =
             "Completes a visit (VisitService.CompleteAsync), answering 204, or refusing with each step of its journey still outstanding, such as the lab or the pharmacy, and what it waits for (OutpatientJourneyService.Refusal). The front office, which cannot break the glass, completes visits from the visit list, which shows a restricted patient by initials (VisitEndpoints.List, OpenableAsync)." + Undecided,
     };
-
-    /// <summary>
-    /// Today's endpoints that address a patient's record and do not check: the baseline found on 5 December 2026, when this
-    /// test reached main, not reviewed one by one. The walk follows every call, so some reach a patient's record only on the
-    /// way to what they change; some withhold a restricted patient's name by their own check of the record rather than
-    /// refuse; some may serve such a patient by design. Each is to be checked, or moved to <see cref="NeedsNoCheck"/> with
-    /// why; none is added. The review of 4 December 2026 named those marked with its id.
-    /// </summary>
-    private static readonly string[] Unchecked =
-    [
-    ];
 }

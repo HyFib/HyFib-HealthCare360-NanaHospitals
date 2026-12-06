@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
@@ -20,10 +21,12 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 /// Review of 4 December 2026, diagnostics-03 and the pattern behind it: restricted-record checks were added endpoint by
 /// endpoint, so sibling endpoints were missed (a lab result was entered, verified and reopened by a user its result sheet
 /// refuses). A staff endpoint that addresses a patient's record checks that the user may open it, with one of
-/// <see cref="PatientAccessGuard"/>'s <c>EnsureCanOpen…</c> checks, or is listed: with why it need not
-/// (<see cref="NeedsNoCheck"/>), or, for today's endpoints that do neither, in a baseline to be worked down
-/// (<see cref="Unchecked"/>, not reviewed one by one). A new endpoint that does neither fails the test, and so does a listed
-/// one that now checks or is gone, so the lists only shrink.
+/// <see cref="PatientAccessGuard"/>'s <c>EnsureCanOpen…</c> checks, or is listed with why it need not
+/// (<see cref="NeedsNoCheck"/>). An endpoint that does neither fails the test, and so does a listed one that now checks or
+/// is gone. The 280 endpoints that did neither when the test reached main (5 December 2026) were reviewed one by one on
+/// 6 December: each now checks, no longer addresses a record, or is listed with why. Those that serve a restricted patient
+/// to staff who work on every patient from a list or a search, where that may be by design, are listed as left to the
+/// hospital, and SECURITY.md names each (<see cref="Each_endpoint_left_to_the_hospital_is_named_in_the_security_policy"/>).
 /// <para>
 /// An endpoint addresses a patient's record when its route names the patient (<c>{patientId}</c>), or names a record by its
 /// id, or (a change) its request names records by id, and its code reads or changes a record that is a patient's: the
@@ -47,7 +50,10 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 /// Out of its reach, and held by tests of their own: a list that names restricted patients without withholding them
 /// (authz-privacy-01, the pharmacy's recall trace: StoreControlsTests), and texts sent outside an endpoint's answer
 /// (diagnostics-01 and diagnostics-02, the critical-value alerts: CriticalValueNotifierTests). See
-/// docs/reviews/FIXES-2026-12-05.md.
+/// docs/reviews/FIXES-2026-12-05.md. Out of its reach and held by no test yet: a patient named in the query string (the
+/// list of a patient's insurance policies, <c>GET /api/v1/insurance/policies?patientId=</c>), and a change applied through
+/// an interface with several implementations (a lab report's correction, applied when its approval is given). See
+/// docs/reviews/FIXES-2026-12-06-guard.md, Still open.
 /// </para>
 /// </summary>
 public sealed partial class PatientAccessGuardTests
@@ -58,9 +64,8 @@ public sealed partial class PatientAccessGuardTests
     public void Every_staff_endpoint_that_addresses_a_patients_record_checks_that_the_user_may_open_it()
     {
         var unchecked_ = Endpoints.Value.Where(e => e.AddressesARecord && !e.Checks).Select(e => e.Key).ToHashSet(StringComparer.Ordinal);
-        var listed = NeedsNoCheck.Keys.Concat(Unchecked).ToList();
+        var listed = NeedsNoCheck.Keys.ToList();
 
-        listed.GroupBy(key => key, StringComparer.Ordinal).Where(same => same.Count() > 1).Select(same => same.Key).ShouldBeEmpty("listed twice");
         var notListed = unchecked_.Where(key => !listed.Contains(key, StringComparer.Ordinal)).Order(StringComparer.Ordinal).ToList();
         notListed.ShouldBeEmpty(
             "These endpoints address a patient's record and do not check that the user may open it. Check it with PatientAccessGuard "
@@ -68,6 +73,25 @@ public sealed partial class PatientAccessGuardTests
             + "with why it need not:\n" + string.Join('\n', notListed));
         var stale = listed.Where(key => !unchecked_.Contains(key)).Order(StringComparer.Ordinal).ToList();
         stale.ShouldBeEmpty("Listed, but they now check, no longer address a record, or are gone; take them off the list:\n" + string.Join('\n', stale));
+    }
+
+    [Fact]
+    public void Each_endpoint_left_to_the_hospital_is_named_in_the_security_policy()
+    {
+        // Whether these should check is the hospital's to decide (SECURITY.md, section 3), so the policy names each of them in
+        // its list of those left to the hospital, and names no other there.
+        var policy = File.ReadAllText(Path.Combine(RepositoryRoot(), "docs", "security", "SECURITY.md")).ReplaceLineEndings("\n");
+        var start = policy.IndexOf("  - **Left to the hospital.**", StringComparison.Ordinal);
+        start.ShouldBeGreaterThan(0, "SECURITY.md, Restricted records, has no list of the endpoints left to the hospital");
+        // The list ends where the next point of Restricted records, the next topic or the next section begins.
+        var end = new[] { "\n  - ", "\n- ", "\n#" }.Select(next => policy.IndexOf(next, start + 1, StringComparison.Ordinal))
+            .Where(at => at > 0).DefaultIfEmpty(policy.Length).Min();
+        var named = Route().Matches(policy[start..end]).Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        var left = NeedsNoCheck.Where(entry => entry.Value.EndsWith(Undecided, StringComparison.Ordinal)).Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
+
+        left.ShouldNotBeEmpty();
+        left.Except(named).Order(StringComparer.Ordinal).ShouldBeEmpty("Left to the hospital (Undecided), but SECURITY.md does not name them in its list");
+        named.Except(left).Order(StringComparer.Ordinal).ShouldBeEmpty("Named in SECURITY.md's list of those left to the hospital, but not listed so here");
     }
 
     [Fact]
@@ -152,6 +176,23 @@ public sealed partial class PatientAccessGuardTests
     }
 
     private static IResult Open(Guid id) => Results.NoContent();
+
+    /// <summary>An endpoint as SECURITY.md names it, in code: <c>`POST /api/v1/visits/`</c>.</summary>
+    [GeneratedRegex(@"`((?:GET|POST|PUT|PATCH|DELETE) /api/[^`\s]+)`")]
+    private static partial Regex Route();
+
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "HyFib.HealthCare360.slnx")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("The repository root (HyFib.HealthCare360.slnx) was not found above the test's folder.");
+    }
 
     /// <summary>HC360's code, and this test's own handler and filters, which stand for it in the self-test.</summary>
     private static bool OursOrThisTests(Type? type)

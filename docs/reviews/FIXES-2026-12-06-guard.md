@@ -1,0 +1,250 @@
+# The restricted-record guard's baseline, reviewed
+
+6 December 2026. `PatientAccessGuardTests` came with PR #452 ([FIXES-2026-12-05.md](FIXES-2026-12-05.md)). It reads each
+staff endpoint's compiled code. An endpoint that addresses a patient's record must reach the restricted-record guard
+(`PatientAccessGuard`, e.g. `EnsureCanOpenAsync`), in its handler or in an endpoint filter around it, or be listed in
+`PatientAccessGuardTests.Lists.cs`: in `NeedsNoCheck`, with why it need not (4 endpoints), or in `Unchecked`, a
+baseline of 280 accepted without review. This round reviewed the 280 one by one. It follows
+[FIXES-2026-12-06.md](FIXES-2026-12-06.md) on the same branch, from `1151eb02`, and takes PR #454's task actions as
+the pattern: one place finds the record and checks it, and an integration test shows the refusal, break-the-glass and
+the permission.
+
+One session decided each endpoint and wrote or checked every change. Subagents, each in a worktree of its own,
+drafted the changes and tests of the OT, the laboratory, physiotherapy, the wards and nursing, billing, the blood bank
+and dialysis, CRM and feedback, insurance with video consultations and remote monitoring, dietary and medical records,
+and ABDM and CSSD. The session read each diff, ran each module's tests itself without and with the change, and made
+each commit. No person has reviewed the changes yet.
+
+## Summary
+
+- **The baseline is gone.** Of the 280:
+  - **82 endpoints now check**, each with an integration test of the refusal (403 `patient.restricted`, nothing
+    changed), of break-the-glass, and of the permission;
+  - **6 pages now show a restricted patient by the initials**, as patient search does, so they no longer address the
+    record: an ABHA share, a CSSD recall, two of the dietary orders' pages, and the downtime UHID and number registers;
+  - **11 were found not to address a record** once the test told a generic method's instantiations apart (`4fb966e6`);
+  - **113 need no check**, each listed in `NeedsNoCheck` with a reason that names the code that makes it safe;
+  - **68 are left to the hospital**, below.
+
+  `Unchecked` is removed. A new test fails if SECURITY.md does not name each endpoint left to the hospital, or names
+  one that is not.
+- **68 cases are the hospital's to decide.** Each acts for a restricted (VIP) patient, or names them, for staff who work
+  on every patient from a list or a search, which mostly shows such a patient by the initials: checking a patient in,
+  the OPD queue, a ward accepting a transfer, the tube labels the phlebotomist prints, the OT coordinator's schedule,
+  the meals the kitchen serves, the blood bank issuing a unit. A check would stop most of these roles from doing it for
+  such a patient at all. Each is in `NeedsNoCheck`, marked `Undecided`, and named in SECURITY.md (Restricted records,
+  "Left to the hospital"). Section 3, item 16, asks the hospital to decide them.
+- **What changes for staff.** Where the guard was added, the roles that may neither open a restricted record nor break
+  the glass can no longer do these actions for a restricted patient: the front office, lab technicians and
+  pathologists, pharmacists, the OT coordinator, physiotherapists, cashiers and billing, the medical records officer,
+  the CRM executive, the blood bank officer, the dialysis technician, and the insurance desk. Each was already refused
+  the page the action is on, so no screen they use changes. SECURITY.md section 3, item 16, lists what each loses.
+- **Each guard was proved test-first.** Each module's new tests failed on the code without the guard, every case, and
+  pass with it. The module's existing suites pass with it ("Proof").
+- **The test's walk was fixed twice.** It follows a filter class made for each request (`AddEndpointFilter<T>()`, or a
+  filter factory), with a self-test (`e73ca57f`). It tells a generic method's instantiations apart (`4fb966e6`): it kept
+  one finding for all of them, so what an endpoint was found to read depended on the order the endpoints were read. A
+  test now reads them in reverse and requires the same findings.
+- **Still open:** two blind spots of the test, each with endpoints that do not check today (a patient named in the
+  query string; a change applied when its approval is given), and what the review found in passing ("Still open").
+
+## How each endpoint was decided
+
+Each handler was read down to the database, with the screen that calls it and the roles that hold its permission by
+default (`docs/security/roles.json`). By default only the hospital administrator (and the super administrator) may
+open a restricted record (`patients.restricted.read`), and only doctors and nurses may break the glass
+(`patients.break_glass`).
+
+- **It checks** when it shows or changes clinical or identifying data of a record that may be restricted, and each role
+  that holds its permission has a way in, or reaches it only from a page that already checks: the record's own page,
+  or the page of a sibling action that checks. The check sits where its module's other checks are: in the service that
+  finds the record, as `TaskService.ReachAsync` does, or in one endpoint filter, as the OT's bookings do
+  (`OtBookingAccess.ForThoseWhoMayOpen`).
+- **It need not check** when the link to the patient is incidental (it answers with ids, numbers or counts), it shows
+  only the caller's own data, it masks a restricted patient by its own check (`HiddenNamesAsync`,
+  `WithheldChartsAsync`), or it meets the record only on the way to what it changes: a bed, a vehicle, a package, a
+  schedule. Its reason says which, and names the code.
+- **It is left to the hospital** when a role with no way in does it for a restricted patient from a list or a search
+  that masks them, so a check would stop that role from doing it at all, or when the code or a test says that serving
+  the patient masked is by design. The lists that mask such a patient keep what the work needs: "The token, bed, UHID
+  and safety flags stay, so the patient is still seen to" (SECURITY.md, Restricted records).
+  `SpecialtyCareListPrivacyTests` has the doctor and the blood bank officer issue blood to a VIP without opening the
+  record.
+- **A page that names patients**, where refusing would be wrong (a register, a recall, a meal plan), now shows a
+  restricted patient by the initials, as patient search does, with a test.
+
+## The commits
+
+One commit per module, in the order made. "Guarded" counts the endpoints that now check; "Masked" the pages that now
+show initials and so left the list; the last two columns count the entries added to `NeedsNoCheck`.
+
+| Commit | Module | Guarded | Masked | Need no check | Left to the hospital | Tests |
+|---|---|---|---|---|---|---|
+| `e73ca57f` | The test: a filter class made per request | | | | | `PatientAccessGuardTests` (self-test) |
+| `4bc13dd1` | Pharmacy | 5 | | 1 | | `PharmacyActionsOnRestrictedRecordTests` (5) |
+| `4fb966e6` | The test: a generic method's instantiations | 11 found not to address a record | | | | `PatientAccessGuardTests` (reads in reverse) |
+| `a4b47723` | Doctor fees | | | 6 | | |
+| `d02a57ba` | Canteen | | | 3 | | |
+| `7272696f` | Health checkups | | | 1 | | |
+| `4353cae9` | SMART apps | | | 1 | | |
+| `6708b2e0` | Ambulance | | | 1 | | |
+| `845fc82f` | Doctors' handovers, vitals preview | | | 3 | | |
+| `4aece7a0` | Beds | | | | 1 | |
+| `0a000c35` | Physiotherapy | 5 | | 1 | 4 | `PhysioActionsOnRestrictedRecordTests` (5) |
+| `ee7a4b0a` | OPD queue | | | | 6 | |
+| `14418262` | Front office | | | 4 | 1 | |
+| `76c27151` | Mortuary | | | | 1 | |
+| `7f85f60b` | IDSP | | | 2 | | |
+| `836950a3` | Privacy office | | | 8 | | |
+| `b1fe6377` | Scheduling | | | 18 | | |
+| `cff49557` | Laboratory | 6 | | 1 | 5 | `LabActionsOnRestrictedRecordTests` (7) |
+| `7617866a` | Quality | | | 17 | | |
+| `bcd5c1cc` | OT | 22 | | | 5 | `OtActionsOnRestrictedRecordTests` (22) |
+| `c4a50cad` | Patients: registering, the downtime UHID register | | 1 | 2 | | `DowntimeRegisterPrivacyTests` (1) |
+| `c2e44b6e` | Downtime: the visit number register | | 1 | 2 | | `DowntimeRegisterPrivacyTests` (1) |
+| `5492c1d7` | Visits | | | | 3 | `VisitCancelApprovalTests` (1 changed) |
+| `be635dd7` | Wards (inpatient) | 9 | | | 4 | `InpatientActionsOnRestrictedRecordTests` (9) |
+| `4cc6c6f9` | Nursing | 1 | | | | `NursingActionsOnRestrictedRecordTests` (1) |
+| `4b13fd03` | Billing | 3 | | 17 | 3 | `BillingActionsOnRestrictedRecordTests` (3) |
+| `ce901722` | ABDM | | 1 | 1 | 1 | `AbdmActionsOnRestrictedRecordTests` (1) |
+| `e950617c` | CSSD | | 1 | 4 | 1 | `CssdActionsOnRestrictedRecordTests` (1) |
+| `fc6c4f5a` | Dietary | | 2 | 1 | 4 | `DietaryActionsOnRestrictedRecordTests` (1) |
+| `51333d72` | Medical records | 2 | | | 3 | `MrdActionsOnRestrictedRecordTests` (2) |
+| `8135367b` | CRM | 4 | | 5 | 3 | `CrmActionsOnRestrictedRecordTests` (5) |
+| `094f001e` | Feedback | 1 | | 2 | 3 | `FeedbackActionsOnRestrictedRecordTests` (1) |
+| `31f96aef` | Blood bank | 7 | | 5 | 7 | `BloodBankActionsOnRestrictedRecordTests` (7) |
+| `94e6be9f` | Dialysis | 9 | | 3 | 1 | `DialysisActionsOnRestrictedRecordTests` (9) |
+| `e73bbbb9` | Insurance | 1 | | 2 | 4 | `InsuranceActionsOnRestrictedRecordTests` (1) |
+| `58d5692a` | Remote monitoring | 5 | | 2 | 4 | `RpmActionsOnRestrictedRecordTests` (5) |
+| `e7e0bf58` | Video consultations | 2 | | | 4 | `TelehealthActionsOnRestrictedRecordTests` (2) |
+| This commit | The baseline removed, this report | | | | | `PatientAccessGuardTests` (SECURITY.md names each left) |
+| | **Total** | **82** | **6** | **113** | **68** | |
+
+Each commit's message names the endpoints that gained the check or were listed, and why. The lab's seven cases cover
+six endpoints: assigning an analyser's result is checked for the tube's patient too. CRM's fifth case is the audience
+preview of a campaign, which now names a restricted patient by the initials; it is a POST, so it is listed as needing
+no check rather than leaving the list.
+
+## Proof
+
+Each module's new tests were run on the code without its change (its `src` reverted, the tests kept), then with it,
+with the module's existing suites. The commits made together were proved together.
+
+| Commits | Without the change | With it |
+|---|---|---|
+| Pharmacy | 5 of 5 failed | 29 tests pass, the 5 among them |
+| Laboratory | each of the 7 failed on the refusal | 19 tests pass, the 7 among them; so do the 46 tests that assign an analyser's result |
+| OT and physiotherapy | 27 of 27 failed | 32 tests pass, the 27 among them; so do 56 tests of the OT's and the list-privacy suites |
+| Downtime registers and visits | 3 of 3 failed | 60 tests pass, the 3 among them |
+| Wards and nursing | 10 of 10 failed | 57 tests pass, the 10 among them |
+| Billing, ABDM, CSSD, dietary, medical records, CRM, feedback | 14 of 14 failed | 121 tests pass, the 14 among them |
+| Blood bank, dialysis, insurance, remote monitoring, video consultations | 24 of 24 failed | 137 of 149 tests pass, the 24 among them; the other 12 are `TelehealthGuestRejoinTests`, which fail without this round's change too ("Still open") |
+| All of this round's tests, at the last module commit (`e7e0bf58`) | | 120 of 120 pass, in 22 classes: the 19 this round added, the two suites it changed (`VisitCancelApprovalTests`, `BloodCrossMatchWindowAndReactionHoldTests`), and `TaskActionsOnRestrictedRecordTests` |
+
+The refusals failed with 200, 201, 202 or 204 where 403 `patient.restricted` was expected; the masks failed with the full
+name where the initials were expected.
+
+`dotnet test --project tests/HyFib.HealthCare360.ArchitectureTests -c Release` passes with this commit: 217 tests, none
+failed or skipped. The new test was seen to fail on a route SECURITY.md leaves out and on one it names that is not left
+to the hospital. No route's permission changed (the 22 permission lines this round touched keep their permissions), so
+`serverAccess.json`, `roles.json` and `ROLES.md` were not regenerated: `RolesInventoryTests` and
+`StaffAccessFixtureTests` (6 of 6) pass with them as they are.
+
+## Left to the hospital
+
+SECURITY.md (Restricted records, "Left to the hospital") names the 68 by desk, with what a check would stop, and the
+last commit's message lists them. By desk:
+
+| Desk | Endpoints |
+|---|---|
+| Front office (check-in, visit cancel and complete, admitting, reserving a bed, a visitor's pass) | 6 |
+| OPD queue (call, skip, requeue, start, complete) | 6 |
+| Wards (accepting, declining and cancelling a transfer) | 3 |
+| Laboratory (an order at the counter, drawing tubes and their labels, rejecting a tube or asking for a new one) | 5 |
+| OT coordinator (booking, scheduling, postponing, cancelling, receiving a patient) | 5 |
+| Physiotherapy (referring, and moving, recording and closing a session from the worklist) | 4 |
+| Mortuary (the cold-storage slots) | 1 |
+| Billing (a payment link, a chargeback's loss, money the gateway took) | 3 |
+| ABHA scan and share (marking a share done) | 1 |
+| CSSD (the patient a pack was used on) | 1 |
+| Dietary (ordering, reviewing and stopping a diet; a meal delivered) | 4 |
+| Medical records (asking for, cancelling and returning a paper chart) | 3 |
+| CRM (a follow-up call, a lead linked to a patient, a marketing opt-out) | 3 |
+| Complaints and feedback (opening and registering a complaint, phoned-in feedback) | 3 |
+| Blood bank (asking for blood, emergency release, issuing, a reaction, a return, classifying and closing a reaction) | 7 |
+| Dialysis (booking a session) | 1 |
+| Insurance (a policy's full number; recording, changing and verifying a policy) | 4 |
+| Video consultations (booking, calling off, sending the link again, ending a call) | 4 |
+| Remote monitoring (enrolling, a reading, acknowledging and resolving an alert) | 4 |
+| **Total** | **68** |
+
+Two need a word more:
+
+- **The blood bank end to end.** The tests have the doctor and the blood bank officer issue blood to a VIP, take a
+  reaction and take the unit back without opening the record (`SpecialtyCareListPrivacyTests`). Grouping and
+  cross-matching the sample, authorising a single sample and cancelling the request now check, as opening the request
+  already did. If the blood bank is to serve such a patient end to end, those and the request's page must give way too.
+- **Remote monitoring's alerts.** The doctors and nurses who work the alert queue may break the glass. A check there
+  would ask them to break it first, not stop them.
+
+## Still open
+
+### The test's blind spots
+
+- **A patient named in the query string.** The test sees a record named in the route or in a change's body, not in the
+  query string. The list of a patient's insurance policies (`GET /api/v1/insurance/policies?patientId=`) shows a
+  restricted patient's policies (payer, member id, holder's name, validity, sum insured, verification notes) to billing
+  and the insurance desk, though opening one of them by its id now checks; the search by policy number
+  (`GET /api/v1/insurance/policies/search`) shows the same to whoever has the number. The test's own walk, run by a
+  scratch test (not committed) over the ids the query string carries, finds 28 GETs that read a patient's record that
+  way and neither check nor withhold: 3 name the patient; 6 name a record that may be a patient's (an RPM enrolment's
+  devices, a visit's or stay's tariff quote, a bill's payment links, an admission's invasive devices, an incident's
+  CAPAs and MVPI reviews); 19 filter a list by a store, a ward, a department, a theatre, a doctor, a CSSD load, a form
+  or a user. Besides the policies, the two that name the patient say little: the beds the patient may be given say only
+  which wards may take them, and the feedback list gives ratings without the comment or the name. No change that reads a
+  patient's record takes an id from the query string without the check.
+- **A change applied when its approval is given.** The approvals inbox applies a change asked for elsewhere through
+  `IApprovalAction`, which the modules implement in 59 files, so the test does not follow it. Deciding checks only the
+  approver's permission (`ApprovalService`). The interface asks each action to check again what asking checked, and
+  says a refusal about the checker, such as a record they may not open, leaves the request waiting; which actions do so
+  for a restricted record is not known. Two do not: approving a lab report's correction (`LabAmendmentApproval`,
+  `LabReportService.AmendApprovedAsync`) and approving a discharge (`DischargeService.ApplyApprovedAsync`) change a
+  restricted patient's record without the check that asking for them has.
+- **A check on one path counts as a check.** Issuing a paper chart (`POST /api/v1/mrd/record-requests/{id}/issue`)
+  checks only when the copy holds documents (`RecordCopyService.IssueAsync`). Issuing the paper chart itself is the case
+  of asking for it and returning it, which are left to the hospital.
+- **Records the test cannot tie to a patient.** Receiving tubes by barcode (`POST /api/v1/lab/samples/receive`) names
+  them by strings, and sending an outsourced test (`POST /api/v1/lab/outsourcing/items/{itemId}/send`) works on an
+  order's item, which carries no `PatientId` of its own. Neither answer names the patient.
+
+### Found in passing
+
+- **A transfer's reason goes out by UHID.** Asking for a transfer notifies every holder of `nursing.in_charge` in the
+  facility (by default the hospital administrator; in practice the ward in-charges the hospital names) with the UHID,
+  the wards and the reason (`TransferService.RequestAsync`). The transfer list leaves the reason out for a restricted
+  patient; the notification does not. Like the critical-value alerts of 5 December, a text sent outside an endpoint's
+  answer is out of the test's reach.
+- **`TelehealthGuestRejoinTests` fails before this round's video-consultation change**: 12 of its 13 tests, on
+  `e73bbbb9`, and the same with the change. Each stops where the guest joins the call: "Failed to invoke 'JoinAsGuest'
+  because user is unauthorized". No commit of this branch since `689f3ff1` changes the video-consultation module, the
+  server's host or those tests, and on `689f3ff1`, main's merge of PR #453, which the branch starts from, 12 of the 13
+  fail on the same refusal. The hub class is marked `[AllowAnonymous]`; why the method is refused is not known.
+
+## How to reproduce
+
+The integration tests need PostgreSQL 16, and `HC360_TEST_DATABASE` names a server where they may create and drop
+databases.
+
+```
+dotnet test --project tests/HyFib.HealthCare360.ArchitectureTests -c Release
+dotnet test --project tests/HyFib.HealthCare360.IntegrationTests -c Release -- \
+  --filter-class HyFib.HealthCare360.IntegrationTests.OtActionsOnRestrictedRecordTests
+```
+
+Each module's tests are the classes the table above names. A change reverted: reverse what its commit changed under
+`src`, run its tests, and put `src` back.
+
+```
+git diff <commit>^ <commit> -- src | git apply -R
+git checkout HEAD -- src
+```
