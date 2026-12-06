@@ -233,6 +233,20 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/inpatient/transfer-requests/{id:guid}/cancel"] =
             "The sending ward cancels its transfer request from the transfer list, which masks a restricted patient's name and leaves out the reason and the summary (TransferService.ListAsync, WardPrivacy.Name); it releases the held bed and answers with the same masked row (TransferService.CloseAsync, no decider check). Any holder of the transfer permission may cancel, the front office among them, which cannot break the glass." + Undecided,
 
+        // Insurance
+        ["GET /api/v1/insurance/policies/{id:guid}/policy-number"] =
+            "Reveals a policy's full number, audited as a view of the patient's record (PolicyService.RevealAsync) from the policies page (PolicyNumberReveal on each policy row), which opens a patient picked in the patient search (a restricted patient shows there by initials and UHID) and lists their policies without a check (PayerEndpoints.ListPolicies); insurance.policies.manage belongs to Billing, HospitalAdmin and InsuranceDesk, and only the administrator may open a restricted record." + Undecided,
+        ["POST /api/v1/insurance/non-payable-items/"] =
+            "Asks for a service or category to be added to a payer's non-payable list and answers with the approval waiting (PayerEndpoints.AddNonPayable, NonPayableApprovals.AskAsync). A rule has a payer and a service, never a patient.",
+        ["POST /api/v1/insurance/non-payable-items/{id:guid}/remove"] =
+            "Asks for an item to be taken off a payer's non-payable list and answers with the approval waiting (PayerEndpoints.RemoveNonPayable, NonPayableApprovals.AskAsync). A rule has a payer and a service, never a patient.",
+        ["POST /api/v1/insurance/policies/"] =
+            "Records a policy for a patient and answers with it, its number masked (PolicyService.CreateAsync, PayerEndpoints.ToDtosAsync) on the policies page, which opens a patient picked in the patient search (a restricted patient shows there by initials and UHID) and lists their policies without a check (PayerEndpoints.ListPolicies); insurance.policies.manage belongs to Billing, HospitalAdmin and InsuranceDesk, and only the administrator may open a restricted record." + Undecided,
+        ["POST /api/v1/insurance/policies/{id:guid}/verify"] =
+            "Records that a second person verified the policy with the payer, answering 204 (PolicyService.VerifyAsync) from a row of the policies page, which opens a patient picked in the patient search (a restricted patient shows there by initials and UHID) and lists their policies without a check (PayerEndpoints.ListPolicies); insurance.policies.manage belongs to Billing, HospitalAdmin and InsuranceDesk, and only the administrator may open a restricted record." + Undecided,
+        ["PUT /api/v1/insurance/policies/{id:guid}"] =
+            "Changes a policy's terms, answering 204 (PolicyService.UpdateAsync) from a row of the policies page, which opens a patient picked in the patient search (a restricted patient shows there by initials and UHID) and lists their policies without a check (PayerEndpoints.ListPolicies); insurance.policies.manage belongs to Billing, HospitalAdmin and InsuranceDesk, and only the administrator may open a restricted record." + Undecided,
+
         // Lab
         ["POST /api/v1/lab/orders/"] =
             "Registers a walk-in or outside-referral order at the lab counter, for a patient found by the patient search, which shows a restricted patient by initials and UHID (PatientEndpoints.Search), and answers with the order's ids, tube barcodes and tests only (LabOrderService.CreateManualAsync). Front office and the lab technician, who register every walk-in, cannot break the glass; the tubes are then drawn and received from masked lists (SampleEndpoints.PendingCollection)." + Undecided,
@@ -421,14 +435,6 @@ public sealed partial class PatientAccessGuardTests
     /// </summary>
     private static readonly string[] Unchecked =
     [
-        "GET /api/v1/insurance/policies/{id:guid}",
-        "GET /api/v1/insurance/policies/{id:guid}/policy-number",
-        "POST /api/v1/insurance/non-payable-items/",
-        "POST /api/v1/insurance/non-payable-items/{id:guid}/remove",
-        "POST /api/v1/insurance/policies/",
-        "POST /api/v1/insurance/policies/{id:guid}/verify",
-        "PUT /api/v1/insurance/policies/{id:guid}",
-
         "DELETE /api/v1/rpm/enrollments/{id:guid}",
         "POST /api/v1/rpm/alerts/{id:guid}/acknowledge",
         "POST /api/v1/rpm/alerts/{id:guid}/resolve",
