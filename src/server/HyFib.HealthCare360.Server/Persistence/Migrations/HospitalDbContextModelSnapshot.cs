@@ -20780,6 +20780,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(4,2)")
                         .HasColumnName("absent_days");
 
+                    b.PrimitiveCollection<List<Guid>>("CombinedShiftIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("combined_shift_ids");
+
                     b.Property<DateTimeOffset>("ComputedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("computed_at");

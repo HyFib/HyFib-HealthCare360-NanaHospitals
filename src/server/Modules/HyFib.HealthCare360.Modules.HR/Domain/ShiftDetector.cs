@@ -1,7 +1,28 @@
 namespace HyFib.HealthCare360.Modules.HR.Domain;
 
-/// <summary>A shift a day can be planned on: its id and its time rules.</summary>
-public sealed record ShiftChoice(Guid Id, ShiftTimes Times);
+/// <summary>
+/// A shift a day can be planned on: its id and its time rules. A rostered double duty is one choice: the first of its
+/// shifts, with the time rules of all of them combined (<see cref="ShiftTimes.Combine"/>), and the others in
+/// <see cref="CombinedWith"/>.
+/// </summary>
+public sealed record ShiftChoice(Guid Id, ShiftTimes Times, IReadOnlyList<Guid>? CombinedWith = null)
+{
+    /// <summary>
+    /// The shift of a day the roster puts the employee on <paramref name="rostered"/> (one shift, or several: a double
+    /// duty), leaving out shifts not in <paramref name="shifts"/>; null when none is left.
+    /// </summary>
+    public static ShiftChoice? Rostered(IReadOnlyList<Guid> rostered, IReadOnlyDictionary<Guid, ShiftTimes> shifts)
+    {
+        var known = rostered.Where(shifts.ContainsKey).ToList();
+        if (known.Count == 0)
+        {
+            return null;
+        }
+
+        var others = known.Skip(1).Where(id => id != known[0]).Distinct().ToList();
+        return new ShiftChoice(known[0], ShiftTimes.Combine([.. known.Select(id => shifts[id])]), others.Count > 0 ? others : null);
+    }
+}
 
 /// <summary>
 /// What the calendar says of a day before its punches are read: the kind of day, its shift (rostered, or the employee's usual

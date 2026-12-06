@@ -232,7 +232,7 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
                     db.Add(day);
                 }
 
-                if (day.Apply(outcome, planned.Shift?.Id, HrClock.ToUtc, dayPunches.Count, now).IsSuccess)
+                if (day.Apply(outcome, planned.Shift, HrClock.ToUtc, dayPunches.Count, now).IsSuccess)
                 {
                     written++;
                     if (day.LopDays != lossOfPayBefore)
@@ -272,11 +272,9 @@ public sealed class AttendanceService(HospitalDbContext db, TimeProvider time)
         IReadOnlyDictionary<Guid, ShiftTimes> shifts,
         IReadOnlySet<DateOnly> holidays)
     {
-        var rostered = rosterCells.Where(c => c.ShiftId is { } id && shifts.ContainsKey(id)).Select(c => c.ShiftId!.Value).ToList();
-        if (rostered.Count > 0)
+        if (ShiftChoice.Rostered([.. rosterCells.Select(c => c.ShiftId).OfType<Guid>()], shifts) is { } rostered)
         {
-            var combined = ShiftTimes.Combine(rostered.Select(id => shifts[id]).ToList());
-            return new CalendarDay(date, DayKind.Working, new ShiftChoice(rostered[0], combined), IsRostered: true);
+            return new CalendarDay(date, DayKind.Working, rostered, IsRostered: true);
         }
 
         if (rosterCells.Any(c => c.IsWeekOff))

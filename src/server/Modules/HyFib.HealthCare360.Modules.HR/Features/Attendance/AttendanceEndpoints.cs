@@ -93,6 +93,7 @@ internal static class AttendanceEndpoints
                     a.OvertimeMinutes,
                     a.Flags,
                     a.ShiftId,
+                    a.CombinedShiftIds,
                 })
             .ToListAsync(ct);
         var departments = await db.Set<Department>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
@@ -103,7 +104,7 @@ internal static class AttendanceEndpoints
         var summary = days.GroupBy(d => new { d.EmployeeId, d.EmployeeCode, d.FullName, d.DepartmentId })
             .Select(g =>
             {
-                var tally = ShiftTally.Count(g.Select(d => new TalliedDay(d.ShiftId, d.PresentDays, d.Flags)), shifts);
+                var tally = ShiftTally.Count(g.Select(d => new TalliedDay(d.ShiftId, d.PresentDays, d.Flags, d.CombinedShiftIds)), shifts);
                 return new AttendanceSummaryRow(
                     g.Key.EmployeeId, g.Key.EmployeeCode, g.Key.FullName,
                     g.Key.DepartmentId is { } departmentKey ? departments.GetValueOrDefault(departmentKey) : null,

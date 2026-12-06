@@ -49,6 +49,13 @@ public sealed class AttendanceDay : AuditableEntity, IFacilityScoped
     public Guid EmployeeId { get; set; }
     public DateOnly Date { get; set; }
     public Guid? ShiftId { get; set; }
+
+    /// <summary>
+    /// On a rostered double duty, its other shifts: the day is planned on <see cref="ShiftId"/> with the time rules of all
+    /// of them combined. Empty on any other day.
+    /// </summary>
+    public List<Guid> CombinedShiftIds { get; set; } = [];
+
     public AttendanceStatus Status { get; set; }
     public DateTimeOffset? FirstIn { get; set; }
     public DateTimeOffset? LastOut { get; set; }
@@ -72,15 +79,16 @@ public sealed class AttendanceDay : AuditableEntity, IFacilityScoped
     /// <summary>Loss-of-pay fraction for this day (absence plus unpaid leave).</summary>
     public decimal LopDays => AbsentDays + UnpaidLeaveDays;
 
-    /// <summary>Copies a calculation result onto this row. Locked rows are left untouched.</summary>
-    public Result Apply(AttendanceOutcome outcome, Guid? shiftId, Func<DateTime, DateTimeOffset> toUtc, int punchCount, DateTimeOffset now)
+    /// <summary>Copies a calculation result, and the shift it was planned on, onto this row. Locked rows are left untouched.</summary>
+    public Result Apply(AttendanceOutcome outcome, ShiftChoice? shift, Func<DateTime, DateTimeOffset> toUtc, int punchCount, DateTimeOffset now)
     {
         if (IsLocked)
         {
             return Error.Rule("attendance.locked", "Attendance for this date is locked because payroll has been locked.");
         }
 
-        ShiftId = shiftId;
+        ShiftId = shift?.Id;
+        CombinedShiftIds = [.. shift?.CombinedWith ?? []];
         Status = outcome.Status;
         FirstIn = outcome.FirstIn is { } firstIn ? toUtc(firstIn) : null;
         LastOut = outcome.LastOut is { } lastOut ? toUtc(lastOut) : null;

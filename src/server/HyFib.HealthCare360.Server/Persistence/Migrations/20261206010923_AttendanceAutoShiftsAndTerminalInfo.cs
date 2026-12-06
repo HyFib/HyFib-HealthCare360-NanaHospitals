@@ -105,6 +105,14 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 table: "biometric_devices",
                 type: "integer",
                 nullable: true);
+
+            migrationBuilder.AddColumn<List<Guid>>(
+                name: "combined_shift_ids",
+                schema: "hr",
+                table: "attendance_days",
+                type: "uuid[]",
+                nullable: false,
+                defaultValueSql: "'{}'");
         }
 
         /// <inheritdoc />
@@ -174,6 +182,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 name: "user_count",
                 schema: "hr",
                 table: "biometric_devices");
+
+            migrationBuilder.DropColumn(
+                name: "combined_shift_ids",
+                schema: "hr",
+                table: "attendance_days");
         }
     }
 }

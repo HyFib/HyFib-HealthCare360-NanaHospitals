@@ -22,6 +22,22 @@ public sealed class ShiftDetectorTests
     private static IReadOnlyList<ShiftChoice?> Shifts(IReadOnlyList<PlannedDay> planned) => [.. planned.Select(p => p.Shift)];
 
     [Fact]
+    public void A_rostered_double_duty_is_planned_on_its_first_shift_with_the_times_combined_and_keeps_the_others()
+    {
+        var times = new Dictionary<Guid, ShiftTimes> { [Evening.Id] = Evening.Times, [Night.Id] = Night.Times };
+
+        var single = ShiftChoice.Rostered([Night.Id], times);
+        var doubled = ShiftChoice.Rostered([Evening.Id, Guid.NewGuid(), Night.Id], times);
+
+        single.ShouldBe(Night);
+        doubled.ShouldNotBeNull();
+        doubled.Id.ShouldBe(Evening.Id);
+        doubled.Times.ShouldBe(ShiftTimes.Combine([Evening.Times, Night.Times]));
+        doubled.CombinedWith.ShouldBe([Night.Id]);
+        ShiftChoice.Rostered([Guid.NewGuid()], times).ShouldBeNull();
+    }
+
+    [Fact]
     public void A_run_of_nights_is_read_as_nights_and_each_keeps_its_morning_out_punch()
     {
         var planned = ShiftDetector.Plan(

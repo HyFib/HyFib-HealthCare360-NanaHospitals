@@ -60,4 +60,25 @@ public sealed class ShiftTallyTests
         counts.Shifts.ShouldBe([new ShiftDays("MOR", 2), new ShiftDays("NGT", 2)]);
         ShiftTally.Count([], shifts).ShouldSatisfyAllConditions(c => c.NightShifts.ShouldBe(0), c => c.Shifts.ShouldBeEmpty());
     }
+
+    [Fact]
+    public void A_double_duty_is_a_day_on_each_of_its_shifts_and_one_night_duty_whichever_shift_comes_first()
+    {
+        var evening = Guid.NewGuid();
+        var shifts = new Dictionary<Guid, ShiftTag>(Shifts) { [evening] = new("EVE", IsNight: false) };
+        static TalliedDay Double(Guid first, Guid other, decimal present = 1) => new(first, present, AttendanceFlags.None, [other]);
+
+        var counts = ShiftTally.Count(
+            [
+                Double(evening, Night),
+                Double(Morning, evening),
+                // Two night shifts in one night are one night duty.
+                Double(Night, OldNight),
+                Double(evening, Night, present: 0),
+            ],
+            shifts);
+
+        counts.NightShifts.ShouldBe(2);
+        counts.Shifts.ShouldBe([new ShiftDays("EVE", 2), new ShiftDays("NGT", 2), new ShiftDays("MOR", 1), new ShiftDays("N12", 1)]);
+    }
 }

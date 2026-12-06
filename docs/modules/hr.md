@@ -375,11 +375,15 @@ their count (`{punches}`), and the board refetches; it also refetches every minu
 **Shifts worked** (the month summary, `ShiftTally`). Each row counts the days the employee worked (present, a half day,
 or a holiday or week off worked) on each shift, rostered or read from the punches, told apart by code, most first
 (`shifts`), and how many of them were on a night shift (`nightShifts`, the shift's `isNightShift`): what the night-duty
-allowance and the roster review need. Leave, absence and days off are not counted. A shift deleted since still counts
-under its code. The screen shows *Night duties* and *Shifts worked*, and its CSV has a *Night duties* column and a
-*Days on {code}* column for each shift worked that month. The allowance itself is paid as before, through the `NIGHT`
-pay head (a fixed amount in the salary structure, or an additional earning entered for the month): payroll does not
-work it out from these counts.
+allowance and the roster review need. A double duty counts as a day on each of its shifts, and as one night duty when
+one of them is a night shift, whichever is rostered first: a computed day keeps the double duty's other shifts
+(`AttendanceDay.CombinedShiftIds`) beside the shift it is planned on. Days computed before HC360 kept them count only
+the shift they are planned on until computed again (`POST /api/v1/hr/attendance/compute`), which a month whose payroll
+is approved is not. Leave, absence and days off are not counted. A shift deleted since still counts under its code. The
+screen shows *Night duties* and *Shifts worked*, and its CSV has a *Night duties* column and a *Days on {code}* column
+for each shift worked that month. The allowance itself is paid as before, through the `NIGHT` pay head (a fixed amount
+in the salary structure, or an additional earning entered for the month): payroll does not work it out from these
+counts.
 
 ### Leave and holidays
 | Method | Path | Permission | Body → Response |

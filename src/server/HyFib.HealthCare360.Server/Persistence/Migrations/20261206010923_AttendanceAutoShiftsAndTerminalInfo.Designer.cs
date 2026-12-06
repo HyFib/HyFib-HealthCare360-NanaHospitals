@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace HyFib.HealthCare360.Server.Persistence.Migrations
 {
     [DbContext(typeof(HospitalDbContext))]
-    [Migration("20261206000632_AttendanceAutoShiftsAndTerminalInfo")]
+    [Migration("20261206010923_AttendanceAutoShiftsAndTerminalInfo")]
     partial class AttendanceAutoShiftsAndTerminalInfo
     {
         /// <inheritdoc />
@@ -20782,6 +20782,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasPrecision(4, 2)
                         .HasColumnType("numeric(4,2)")
                         .HasColumnName("absent_days");
+
+                    b.PrimitiveCollection<List<Guid>>("CombinedShiftIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("combined_shift_ids");
 
                     b.Property<DateTimeOffset>("ComputedAt")
                         .HasColumnType("timestamp with time zone")
