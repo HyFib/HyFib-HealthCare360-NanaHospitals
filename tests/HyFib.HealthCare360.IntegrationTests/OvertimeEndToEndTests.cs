@@ -847,6 +847,28 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.IsDeleted, true), CancellationToken.None);
     }
 
+    // ---- 15 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Overtime_is_never_a_fixed_monthly_line_of_a_salary_structure()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        await using var tidy = new Tidy(this);
+        var (employee, _) = await StaffAsync(admin, "Fixed", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        var components = (await admin.GetAsync<List<SalaryComponentDto>>($"{Payroll}/components")).ToDictionary(c => c.Code);
+
+        // A monthly overtime line would pay overtime whether it was worked or not, and on top of the requests: it is refused.
+        using var refused = await admin.SendRawAsync(HttpMethod.Post, $"{Employees}/{employee.Id}/salary-structures",
+            new SaveSalaryStructureRequest(new DateOnly(2025, 12, 1), null, 0, PfApplicable: false, PfOnActualBasic: false, EsiApplicable: false, null, "Appointment letter",
+                [new SalaryStructureLineInput(components["BASIC"].Id, Basic), new SalaryStructureLineInput(components[SalaryComponent.OvertimeCode].Id, 5_000)]));
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var problem = await refused.Content.ReadAsStringAsync(Ct);
+        problem.ShouldContain("lines");
+        problem.ShouldContain("not as a monthly line of the structure");
+    }
+
     // ---- Steps -------------------------------------------------------------------------------------------------------------------
 
     private const string Policies = "/api/v1/hr/payroll/overtime-policies";
