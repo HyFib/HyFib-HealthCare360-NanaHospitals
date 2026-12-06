@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Downtime;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Modules.Patients.Features.Visits;
 using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -27,6 +28,26 @@ public sealed class DowntimeRegisterPrivacyTests(HospitalServer server)
         {
             var row = (await user.GetAsync<DowntimeUhidBlockDetail>($"/api/v1/patients/downtime-blocks/{kit.Block.Id}")).Numbers.ShouldHaveSingleItem();
             (row.Uhid, row.PatientId).ShouldBe((patient.Uhid, patient.Id));
+            return row.PatientName;
+        });
+    }
+
+    [Fact]
+    public async Task The_visit_number_register_shows_a_restricted_patient_as_initials_until_the_glass_is_broken_and_by_name_to_one_who_may_open_the_record()
+    {
+        var mrd = await server.SignInAsync(HospitalServer.Users.MrdOfficer);
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var block = await mrd.PostAsync<DowntimeNumberBlockDetail>("/api/v1/downtime/number-blocks",
+            new IssueDowntimeNumbersRequest(DowntimeNumberKind.Visit, "OPD registration, counter 3", 1));
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", "Nair", isVip: false);
+        var visit = await frontOffice.PostAsync<VisitDetail>("/api/v1/visits", new CreateVisitRequest(
+            patient.Id, VisitType.HealthCheckup, null, null, null, PayerType.Self, null, ReferralSource.Self, null, null, false, null, null,
+            TokenPriority.Normal, IssueToken: false, NotifyPatient: false, Paper: new PaperNumber(block.Numbers[0].Number, DateTimeOffset.UtcNow)));
+
+        await ShouldShowAsInitialsUntilOpenedAsync("downtime numbers", patient.Id, async user =>
+        {
+            var row = (await user.GetAsync<DowntimeNumberBlockDetail>($"/api/v1/downtime/number-blocks/{block.Block.Id}")).Numbers.ShouldHaveSingleItem();
+            (row.Number, row.EntityId, row.PatientId).ShouldBe((visit.VisitNumber, visit.Id, patient.Id));
             return row.PatientName;
         });
     }

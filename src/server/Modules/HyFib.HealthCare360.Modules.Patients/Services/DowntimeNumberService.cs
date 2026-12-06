@@ -18,7 +18,8 @@ public sealed class DowntimeNumberService(
     BackEntryService backEntry,
     ICurrentUser currentUser,
     IAuditLogger audit,
-    TimeProvider time)
+    TimeProvider time,
+    PatientAccessGuard guard)
 {
     private static readonly Error FacilityRequired = Error.Rule("facility.required", "Select a facility first.");
 
@@ -57,6 +58,13 @@ public sealed class DowntimeNumberService(
         var rows = await db.Set<DowntimeNumber>().AsNoTracking().Where(n => n.BlockId == id).OrderBy(n => n.Position).ToListAsync(ct);
         var patientIds = rows.Where(n => n.PatientId != null).Select(n => n.PatientId!.Value).Distinct().ToList();
         var names = await db.Set<Patient>().AsNoTracking().Where(p => patientIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.FullName, ct);
+
+        // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3); the number stays.
+        foreach (var hidden in await guard.HiddenNamesAsync([.. names.Keys], ct))
+        {
+            names[hidden] = PatientNames.Restricted(names[hidden]);
+        }
+
         var facilityName = await db.Set<Facility>().AsNoTracking().Where(f => f.Id == block.FacilityId).Select(f => f.Name).FirstOrDefaultAsync(ct);
         return new DowntimeNumberBlockDetail(
             Summary(block, rows.Count(n => n.Status == DowntimeUhidStatus.Entered), rows.Count(n => n.Status == DowntimeUhidStatus.Voided)),

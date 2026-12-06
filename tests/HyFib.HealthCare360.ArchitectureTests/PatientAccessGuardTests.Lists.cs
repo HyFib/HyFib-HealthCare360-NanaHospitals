@@ -49,6 +49,12 @@ public sealed partial class PatientAccessGuardTests
         ["DELETE /api/v1/doctor-fees/payouts/{id:guid}"] =
             "Discards a doctor's payout and frees its accruals, found by PayoutId (DoctorFeeService.DiscardPayoutAsync). The accruals' patient ids are neither shown nor changed.",
 
+        // Downtime
+        ["POST /api/v1/downtime/number-blocks/{id:guid}/void"] =
+            "Voids an unused number of a downtime block and answers 204 (DowntimeNumberService.VoidAsync). It changes the block, not a patient's record: a number already entered is refused, naming only the number.",
+        ["POST /api/v1/downtime/number-blocks/{id:guid}/return"] =
+            "Returns a downtime block from its counter, voiding the numbers not entered (DowntimeNumberService.ReturnAsync), and answers with the block's register, which shows a restricted patient as initials to a user who may not open the record (DowntimeNumberService.GetAsync, HiddenNamesAsync). Nothing of a patient's record is changed.",
+
         // EMR
         ["POST /api/v1/emr/handovers/"] =
             "A doctor hands their patients, or one patient, to another doctor until a time (DoctorHandovers.RecordAsync). The handover names the patient only by id (DoctorHandoverDto.PatientId) and opens nothing of the record.",
@@ -340,10 +346,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/dietary/orders",
         "POST /api/v1/dietary/orders/{id:guid}/review",
         "POST /api/v1/dietary/orders/{id:guid}/stop",
-
-        "GET /api/v1/downtime/number-blocks/{id:guid}",
-        "POST /api/v1/downtime/number-blocks/{id:guid}/return",
-        "POST /api/v1/downtime/number-blocks/{id:guid}/void",
 
         "GET /api/v1/feedback/complaints/{id:guid}",
         "POST /api/v1/feedback/complaints/",
