@@ -38002,6 +38002,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("payment_provider");
 
+                    b.Property<DateTimeOffset?>("PaymentStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("payment_started_at");
+
                     b.Property<string>("PaymentStatus")
                         .IsRequired()
                         .HasMaxLength(64)
