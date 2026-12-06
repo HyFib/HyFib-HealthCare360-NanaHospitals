@@ -31,8 +31,6 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// </summary>
 public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
 {
-    private const string Attendance = "/api/v1/hr/attendance";
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
@@ -101,7 +99,7 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
         var day = await RecentWorkingDayAsync(admin, daysAgo: 3);
 
         // The terminal has the 21:00 in-punch; the 07:00 out-punch the next morning is missing, so the night is absent.
-        await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(21, 0)));
+        await PunchAsync(server, employee.Id, pin, day.ToDateTime(new TimeOnly(21, 0)));
         await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
         (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
 
@@ -320,8 +318,8 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
             // The month's payroll is approved, so its pay is settled: the day's punches, come late, do not change its attendance,
             // and the recompute says which month it left as it was.
             await SetStatusAsync(run, PayrollRunStatus.Approved);
-            await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(8, 55)));
-            await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(17, 40)));
+            await PunchAsync(server, employee.Id, pin, day.ToDateTime(new TimeOnly(8, 55)));
+            await PunchAsync(server, employee.Id, pin, day.ToDateTime(new TimeOnly(17, 40)));
             var skipped = await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
             skipped.EmployeeDays.ShouldBe(0);
             skipped.SkippedMonths.ShouldBe([day.ToString("MMMM yyyy", CultureInfo.InvariantCulture)]);
@@ -377,8 +375,8 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
         var day = await RecentWorkingDayAsync(admin, daysAgo: 9);
         await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(day, day, employee.Id));
         (await DayAsync(admin, employee.Id, day)).Status.ShouldBe(AttendanceStatus.Absent);
-        await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(8, 55)));
-        await PunchAsync(employee.Id, pin, day.ToDateTime(new TimeOnly(17, 40)));
+        await PunchAsync(server, employee.Id, pin, day.ToDateTime(new TimeOnly(8, 55)));
+        await PunchAsync(server, employee.Id, pin, day.ToDateTime(new TimeOnly(17, 40)));
         var run = await RunAsync(admin, day.Year, day.Month);
         try
         {
@@ -439,44 +437,6 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
             .SingleAsync(Ct);
     }
 
-    /// <summary>A weekday at least <paramref name="daysAgo"/> days back, neither it nor the next day a holiday, within the 45 days a correction may be asked for.</summary>
-    private static async Task<DateOnly> RecentWorkingDayAsync(ApiClient hr, int daysAgo)
-    {
-        var holidays = (await hr.GetAsync<List<HolidayDto>>($"/api/v1/hr/holidays?year={Today.Year}"))
-            .Concat(await hr.GetAsync<List<HolidayDto>>($"/api/v1/hr/holidays?year={Today.Year - 1}"))
-            .Select(h => h.Date).ToHashSet();
-        var day = Today.AddDays(-daysAgo);
-        while (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || holidays.Contains(day) || holidays.Contains(day.AddDays(1)) || holidays.Contains(day.AddDays(-1)))
-        {
-            day = day.AddDays(-1);
-        }
-
-        return day;
-    }
-
-    private static async Task<AttendanceDayDto> DayAsync(ApiClient hr, Guid employeeId, DateOnly day) =>
-        (await hr.GetAsync<PagedResult<AttendanceDayDto>>(string.Create(CultureInfo.InvariantCulture,
-            $"{Attendance}?from={day:yyyy-MM-dd}&to={day:yyyy-MM-dd}&employeeId={employeeId}"))).Items.ShouldHaveSingleItem();
-
-    /// <summary>A punch the terminal recorded at <paramref name="local"/> (India time), straight into the store.</summary>
-    private async Task PunchAsync(Guid employeeId, string pin, DateTime local)
-    {
-        await using var scope = server.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-        var facility = await db.Set<Employee>().IgnoreQueryFilters().Where(e => e.Id == employeeId).Select(e => e.FacilityId).SingleAsync(Ct);
-        db.Add(new AttendancePunch
-        {
-            FacilityId = facility,
-            EmployeeId = employeeId,
-            Pin = pin,
-            PunchedAt = HrClock.ToUtc(local),
-            Direction = PunchDirection.In,
-            Source = PunchSource.DeviceApi,
-            ReceivedAt = DateTimeOffset.UtcNow,
-        });
-        await db.SaveChangesAsync(Ct);
-    }
-
     /// <summary>Sets a payroll's status directly, standing in for an approval that needs every other test's payslips in order.</summary>
     private async Task SetStatusAsync(Guid run, PayrollRunStatus status)
     {
@@ -490,8 +450,6 @@ public sealed class LeaveAndAttendanceReviewTests(HospitalServer server)
         (await admin.PostAsync<Created>("/api/v1/masters/facilities", new SaveFacilityRequest(
             Letters(6).ToUpperInvariant(), "Nana Hospitals Annexe " + Letters(4), null, new Address { City = "Chennai", PinCode = "600002" },
             null, null, null, null, null, null, null, null, null, null, IsActive: false, null))).Id;
-
-    private static string Pin() => Random.Shared.Next(100_000, 999_999).ToString(CultureInfo.InvariantCulture);
 
     private sealed record Created(Guid Id);
 }
