@@ -138,7 +138,7 @@ with the module's existing suites. The commits made together were proved togethe
 | Downtime registers and visits | 3 of 3 failed | 60 tests pass, the 3 among them |
 | Wards and nursing | 10 of 10 failed | 57 tests pass, the 10 among them |
 | Billing, ABDM, CSSD, dietary, medical records, CRM, feedback | 14 of 14 failed | 121 tests pass, the 14 among them |
-| Blood bank, dialysis, insurance, remote monitoring, video consultations | 24 of 24 failed | 137 of 149 tests pass, the 24 among them; the other 12 are `TelehealthGuestRejoinTests`, which fail without this round's change too ("Still open") |
+| Blood bank, dialysis, insurance, remote monitoring, video consultations | 24 of 24 failed | 137 of 149 tests pass, the 24 among them; the other 12 are `TelehealthGuestRejoinTests`, which fail in this container without this round's change too, and pass on CI ("Still open") |
 | All of this round's tests, at the last module commit (`e7e0bf58`) | | 120 of 120 pass, in 22 classes: the 19 this round added, the two suites it changed (`VisitCancelApprovalTests`, `BloodCrossMatchWindowAndReactionHoldTests`), and `TaskActionsOnRestrictedRecordTests` |
 
 The refusals failed with 200, 201, 202 or 204 where 403 `patient.restricted` was expected; the masks failed with the full
@@ -224,11 +224,14 @@ Two need a word more:
   the wards and the reason (`TransferService.RequestAsync`). The transfer list leaves the reason out for a restricted
   patient; the notification does not. Like the critical-value alerts of 5 December, a text sent outside an endpoint's
   answer is out of the test's reach.
-- **`TelehealthGuestRejoinTests` fails before this round's video-consultation change**: 12 of its 13 tests, on
-  `e73bbbb9`, and the same with the change. Each stops where the guest joins the call: "Failed to invoke 'JoinAsGuest'
-  because user is unauthorized". No commit of this branch since `689f3ff1` changes the video-consultation module, the
-  server's host or those tests, and on `689f3ff1`, main's merge of PR #453, which the branch starts from, 12 of the 13
-  fail on the same refusal. The hub class is marked `[AllowAnonymous]`; why the method is refused is not known.
+- **`TelehealthGuestRejoinTests` fails in the Linux container this round ran in**: 12 of its 13 tests, on `e73bbbb9`
+  before this round's video-consultation change, and the same with it. Each stops where the guest joins the call:
+  "Failed to invoke 'JoinAsGuest' because user is unauthorized". On `689f3ff1`, main's merge of PR #453, which the
+  branch starts from, the same 12 fail there on the same refusal, and no commit of this branch since changes the
+  video-consultation module, the server's host or those tests. CI's .NET job, on Windows, runs the whole suite with
+  PostgreSQL, these tests among them, and passed on main (`86ebf7e3`), so the refusal is particular to that container:
+  nothing shows a guest refused elsewhere. Why it happens there is not known; the hub class is marked
+  `[AllowAnonymous]`.
 
 ## How to reproduce
 
