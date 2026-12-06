@@ -75,6 +75,32 @@ public sealed partial class PatientAccessGuardTests
         ["PUT /api/v1/billing/packages/{id:guid}"] =
             "Changes a package's price or covers (PackageEndpoints.Update) and answers with the package (PackageDetail) or the request for a second person. It meets admissions only to count the stays on the package for the approver (PackageApprovals.AskAsync), never a patient.",
 
+        // Blood bank
+        ["GET /api/v1/blood-bank/requests/{id:guid}/compatible-units"] =
+            "Lists the units that suit a request (TransfusionEndpoints.CompatibleUnits): each unit's number, group, volume and expiry (CompatibleUnitDto). It reads the request only for its component and the group of the patient's sample, which it uses to choose the units and never shows.",
+        ["POST /api/v1/blood-bank/donors/{id:guid}/donations"] =
+            "Records a donor's donation (DonorService.CollectAsync), and a donor is not a patient. It names a patient only when the blood replaces blood given to one (ReplacementForPatientId), which it checks exists and keeps as an id; it answers with the donation's id.",
+        ["POST /api/v1/blood-bank/issues/{id:guid}/reactions"] =
+            "Reports a reaction to an issued unit (TransfusionService.ReportReactionAsync), a restricted patient's too, and answers with the reaction's id only. The doctor or the blood bank officer reports it without opening the record (SpecialtyCareListPrivacyTests)." + Undecided,
+        ["POST /api/v1/blood-bank/issues/{id:guid}/return"] =
+            "Takes an issued unit back (TransfusionService.ReturnAsync), a restricted patient's too: it restocks the unit, or discards it when it cannot be restocked, and answers with the issue (the unit, the times, the charge status), never the patient's name. The blood bank officer, who cannot break the glass, must do it, in particular the recall of a unit after a reaction to another unit of its donation (BloodCrossMatchWindowAndReactionHoldTests)." + Undecided,
+        ["POST /api/v1/blood-bank/reactions/{id:guid}/close"] =
+            "Closes the investigation of a reaction with its classification and findings (TransfusionService.CloseReactionAsync) and answers 204. The blood bank officer, who cannot break the glass, does it from the reactions list (reactions.tsx), where a restricted patient is shown as 'Restricted patient' and the reaction in words is withheld (TransfusionEndpoints.ListReactions)." + Undecided,
+        ["POST /api/v1/blood-bank/reactions/{id:guid}/investigate"] =
+            "Starts the investigation of a reaction (TransfusionService.InvestigateReactionAsync): it changes the reaction's state and answers 204. Nothing of the patient is shown.",
+        ["POST /api/v1/blood-bank/requests"] =
+            "Asks for blood for a patient (TransfusionService.CreateRequestAsync), a restricted one too, and answers with the request's id and number only. The doctor or nurse asks from the patient search (PatientPicker, which lists a restricted patient by initials and UHID), and the blood bank officer, who holds bloodbank.requests.create and cannot break the glass, may too." + Undecided,
+        ["POST /api/v1/blood-bank/requests/{id:guid}/emergency-release"] =
+            "The treating doctor authorises uncross-matched release of blood for a request (TransfusionService.AuthoriseEmergencyReleaseAsync), a restricted patient's too: it records the doctor's reason on the request and answers 204. The doctor releases it without opening the record (SpecialtyCareListPrivacyTests)." + Undecided,
+        ["POST /api/v1/blood-bank/requests/{id:guid}/issues"] =
+            "Issues a unit for a request (TransfusionService.IssueAsync), a restricted patient's too, and answers with the issue: the unit, its group and the time, never the patient's name (BloodIssueDto). The blood bank officer, who cannot break the glass, issues it: the request list keeps the UHID, the component and the group so that the blood is still issued (TransfusionEndpoints.ListRequests)." + Undecided,
+        ["POST /api/v1/blood-bank/units/{id:guid}/discard"] =
+            "Discards a unit of blood by its id with a reason (InventoryEndpoints.Discard), and frees the request it was reserved for. It answers 204 and never reads a patient's record.",
+        ["POST /api/v1/blood-bank/units/{id:guid}/release-hold"] =
+            "Lifts the hold on a unit after a reaction to another unit of its donation, with a reason (TransfusionService.ReleaseHoldAsync), and answers 204. It meets the reaction's patient only on the way to what it changes. Nothing of the patient is shown.",
+        ["PUT /api/v1/blood-bank/reactions/{id:guid}/classification"] =
+            "Classifies a reaction, its severity and imputability (ReactionClassificationService.ClassifyAsync), and answers 204, or 202 with the approval a lowering waits for, which shows the unit, who reported the reaction, its severity and type and the officer's reason, never the patient. The blood bank officer, who alone holds bloodbank.reactions.investigate and cannot break the glass, classifies from the reactions list (reactions.tsx, ClassifyReactionDialog), where a restricted patient is shown as 'Restricted patient' and the reaction in words is withheld (TransfusionEndpoints.ListReactions)." + Undecided,
+
         // Canteen
         ["POST /api/v1/canteen/sales"] =
             "Rings up a canteen bill (CanteenService.CreateSaleAsync). A patient it names is only checked to exist and kept as an id. The bill carries the name the counter typed (CustomerName), never the registration's.",
@@ -385,26 +411,6 @@ public sealed partial class PatientAccessGuardTests
     /// </summary>
     private static readonly string[] Unchecked =
     [
-        "GET /api/v1/blood-bank/requests/{id:guid}/compatible-units",
-        "POST /api/v1/blood-bank/donors/{id:guid}/donations",
-        "POST /api/v1/blood-bank/issues/{id:guid}/reactions",
-        "POST /api/v1/blood-bank/issues/{id:guid}/return",
-        "POST /api/v1/blood-bank/issues/{id:guid}/transfusion",
-        "POST /api/v1/blood-bank/reactions/{id:guid}/close",
-        "POST /api/v1/blood-bank/reactions/{id:guid}/investigate",
-        "POST /api/v1/blood-bank/requests",
-        "POST /api/v1/blood-bank/requests/{id:guid}/cancel",
-        "POST /api/v1/blood-bank/requests/{id:guid}/crossmatches",
-        "POST /api/v1/blood-bank/requests/{id:guid}/emergency-release",
-        "POST /api/v1/blood-bank/requests/{id:guid}/grouping",
-        "POST /api/v1/blood-bank/requests/{id:guid}/issues",
-        "POST /api/v1/blood-bank/requests/{id:guid}/single-sample-override",
-        "POST /api/v1/blood-bank/transfusions/{id:guid}/end",
-        "POST /api/v1/blood-bank/transfusions/{id:guid}/observations",
-        "POST /api/v1/blood-bank/units/{id:guid}/discard",
-        "POST /api/v1/blood-bank/units/{id:guid}/release-hold",
-        "PUT /api/v1/blood-bank/reactions/{id:guid}/classification",
-
         "GET /api/v1/dialysis/patients/{patientId:guid}/dialyzers",
         "POST /api/v1/dialysis/dialyzers/{id:guid}/discard",
         "POST /api/v1/dialysis/patients/{patientId:guid}/dialyzers",
