@@ -31,12 +31,14 @@ public sealed class WardRoundQueryTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private WardRoundQueries Queries => new(_db, new Patients.Services.PatientAccessGuard(
+    private Patients.Services.PatientAccessGuard Guard => new(
         _db, Substitute.For<ICurrentUser>(), Substitute.For<IPermissionService>(), Substitute.For<Platform.Auditing.IAuditLogger>(),
-        Substitute.For<Platform.Notifications.INotificationService>(), TimeProvider.System), EarlyWarning, TimeProvider.System);
+        Substitute.For<Platform.Notifications.INotificationService>(), TimeProvider.System);
+
+    private WardRoundQueries Queries => new(_db, Guard, EarlyWarning, TimeProvider.System);
 
     private EarlyWarningService EarlyWarning => new(_db, Substitute.For<Platform.Notifications.INotificationService>(), Substitute.For<Platform.Auditing.IAuditLogger>(),
-        Substitute.For<ICurrentUser>(), TimeProvider.System);
+        Substitute.For<ICurrentUser>(), Guard, TimeProvider.System);
 
     [Fact]
     public void A_doctors_round_covers_their_admissions_and_the_ones_they_visited()
