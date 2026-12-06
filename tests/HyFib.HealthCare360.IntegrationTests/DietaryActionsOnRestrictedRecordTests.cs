@@ -21,26 +21,29 @@ public sealed class DietaryActionsOnRestrictedRecordTests(HospitalServer server)
     {
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
-        var today = server.Today;
+        var (today, tomorrow) = (server.Today, server.Today.AddDays(1));
         var (admissionId, patientId) = await AdmitAsync();
         var diet = await DietStays.DietAsync(doctor, "NORMAL");
         var order = await doctor.PostAsync<DietOrderDto>(DietStays.Orders, DietStays.Order(admissionId, diet, today));
-        await DietStays.GenerateAsync(nurse, today);
+
+        // Tomorrow's meals, which the kitchen plans ahead: a day's plan adds no round whose time has passed, so today's has
+        // none for the diet once dinner is served (19:30, India time).
+        await DietStays.GenerateAsync(nurse, tomorrow);
         await RestrictedRecords.MakeVipAsync(server, patientId);
         var fullName = await RestrictedRecords.FullNameAsync(server, patientId);
 
         var user = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "dietary lists", SupportServicesPermissions.DietOrdersRead, SupportServicesPermissions.DietMeals);
-        (await NamesShownAsync(user, order, admissionId, today)).ShouldAllBe(name => name == PatientNames.Restricted(fullName));
+        (await NamesShownAsync(user, order, admissionId, tomorrow)).ShouldAllBe(name => name == PatientNames.Restricted(fullName));
 
         await RestrictedRecordActors.BreakGlassAsync(user, patientId);
-        (await NamesShownAsync(user, order, admissionId, today)).ShouldAllBe(name => name == fullName);
+        (await NamesShownAsync(user, order, admissionId, tomorrow)).ShouldAllBe(name => name == fullName);
 
         var mayOpen = await RestrictedRecordActors.WhoMayOpenAsync(server, "dietary lists", SupportServicesPermissions.DietOrdersRead, SupportServicesPermissions.DietMeals);
-        (await NamesShownAsync(mayOpen, order, admissionId, today)).ShouldAllBe(name => name == fullName);
+        (await NamesShownAsync(mayOpen, order, admissionId, tomorrow)).ShouldAllBe(name => name == fullName);
     }
 
-    /// <summary>The name each read shows for the patient: the order, the stay's orders, the worklist, the ward's meals.</summary>
-    private static async Task<List<string?>> NamesShownAsync(ApiClient user, DietOrderDto order, Guid admissionId, DateOnly today)
+    /// <summary>The name each read shows for the patient: the order, the stay's orders, the worklist, the ward's meals on <paramref name="date"/>.</summary>
+    private static async Task<List<string?>> NamesShownAsync(ApiClient user, DietOrderDto order, Guid admissionId, DateOnly date)
     {
         var names = new List<string?>
         {
@@ -48,7 +51,7 @@ public sealed class DietaryActionsOnRestrictedRecordTests(HospitalServer server)
             (await user.GetAsync<List<DietOrderDto>>($"/api/v1/dietary/admissions/{admissionId}/orders")).ShouldHaveSingleItem().PatientName,
             (await user.GetAsync<List<DietOrderDto>>(DietStays.Orders)).Single(o => o.Id == order.Id).PatientName,
         };
-        var meals = await DietStays.MealsAsync(user, today, admissionId);
+        var meals = await DietStays.MealsAsync(user, date, admissionId);
         meals.ShouldNotBeEmpty();
         names.AddRange(meals.Select(m => m.PatientName));
         return names;
