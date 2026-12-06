@@ -83,11 +83,12 @@ jobs:
         shell: pwsh
         run: tests/deploy/Enable-TestWindowsSignIn.ps1
 
-      # A hung run fails in 60 minutes instead of the runner's six hours. The whole run takes 30 to 40 minutes on a hosted
-      # Windows runner, and up to 7 more when it crosses midnight in India, where no journey starts
-      # (AwayFromMidnightInIndiaAttribute). Each test assembly also writes a JUnit report.
+      # A hung run fails in 90 minutes instead of the runner's six hours. The whole run takes as long as the integration
+      # tests, which run one at a time: 53 to 55 minutes on a hosted Windows runner on 6 December 2026, for some 2,100 tests,
+      # and up to 7 more when it crosses midnight in India, where no journey starts (AwayFromMidnightInIndiaAttribute). Each
+      # test assembly also writes a JUnit report.
       - name: Test
-        run: dotnet test --solution HyFib.HealthCare360.slnx --no-build -c Release --timeout 60m --report-xunit-junit --results-directory "${{ runner.temp }}/test-results"
+        run: dotnet test --solution HyFib.HealthCare360.slnx --no-build -c Release --timeout 90m --report-xunit-junit --results-directory "${{ runner.temp }}/test-results"
 
       # A failed journey's report is followed by everything the server under test logged meanwhile, tens of thousands of
       # lines that bury the test's name and message. They are here again, alone, as the job's last lines.
