@@ -57,6 +57,18 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/emr/patients/{patientId:guid}/vitals/preview"] =
             "Scores the readings the nurse is typing, before they are saved (VitalSignsAssessor.Assess). It uses only the patient's date of birth, for the age-based ranges (VitalEndpoints.DateOfBirthAsync). Nothing is saved or shown of the record. Saving the readings checks (VitalEndpoints.Record, EnsureCanRecordAsync).",
 
+        // Front office
+        ["POST /api/v1/front-office/enquiries"] =
+            "Saves an enquiry the desk took (FrontOfficeEndpoints.SaveEnquiry): the name, phone and details it typed, and a patient id it neither reads nor checks. It answers with the enquiry's id; nothing of a record is read or shown.",
+        ["PUT /api/v1/front-office/enquiries/{id:guid}"] =
+            "Changes an enquiry the desk took (FrontOfficeEndpoints.SaveEnquiry): the name, phone and details it typed, and a patient id it neither reads nor checks. It answers with no content; nothing of a record is read or shown.",
+        ["POST /api/v1/front-office/visitor-passes/{id:guid}/checkout"] =
+            "Checks a visitor out by the pass's id (FrontOfficeEndpoints.CloseVisitorPass). Nothing of the patient is read, shown or changed.",
+        ["POST /api/v1/front-office/visitor-passes/{id:guid}/revoke"] =
+            "Revokes a visitor's pass by its id (FrontOfficeEndpoints.CloseVisitorPass). Nothing of the patient is read, shown or changed.",
+        ["POST /api/v1/front-office/visitor-passes"] =
+            "Issues a visitor's or attendant's pass to see a patient, a restricted one too (FrontOfficeEndpoints.IssueVisitorPass). It checks only that the patient has no other active attendant pass and answers with the pass's number and validity; the visitor register shows a restricted patient's initials. The front office issues passes and cannot break the glass." + Undecided,
+
         // Health checkups
         ["GET /api/v1/health-checkups/packages/{id:guid}/eligibility"] =
             "Answers whether a package suits a patient, and which of its tests do not apply, from their gender and age alone (HealthCheckupService.EligibilityAsync). No name and nothing of their record is shown. Booking the package checks (BookAsync, EnsureCanRecordAsync).",
@@ -205,12 +217,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/feedback/invitations",
         "POST /api/v1/feedback/responses",
         "PUT /api/v1/feedback/complaints/{id:guid}",
-
-        "POST /api/v1/front-office/enquiries",
-        "POST /api/v1/front-office/visitor-passes",
-        "POST /api/v1/front-office/visitor-passes/{id:guid}/checkout",
-        "POST /api/v1/front-office/visitor-passes/{id:guid}/revoke",
-        "PUT /api/v1/front-office/enquiries/{id:guid}",
 
         "POST /api/v1/idsp/cases/{id:guid}/discard",
         "POST /api/v1/idsp/cases/{id:guid}/nikshay",
