@@ -13,6 +13,9 @@ const FLAG_BITS: Record<AttendanceFlag, number> = {
   Unrostered: 32,
   Regularised: 64,
   AutoShift: 128,
+  OvertimeWindow: 256,
+  OvertimeUnclosed: 512,
+  OvertimeStartInferred: 1024,
 };
 
 /**

@@ -17,6 +17,9 @@ import type {
   MyPayslipItem,
   MinimumWageDto,
   MyProfileDto,
+  OvertimePoliciesDto,
+  OvertimeReconciliationDto,
+  OvertimeRequestDto,
   PayrollInputDto,
   PayrollRunDto,
   PayslipDto,
@@ -1158,6 +1161,116 @@ const MY_PAYSLIPS: MyPayslipItem[] = [
   },
 ];
 
+// ------------------------------------------------------------------ overtime
+
+/** One request in each place it can wait, with the reader's evidence beside what was asked (one day not computed yet). */
+const OVERTIME_BASE: OvertimeRequestDto = {
+  id: id('o1'),
+  employeeId: id('e2'),
+  employeeCode: 'NH-0412',
+  employeeName: 'Lalitha Menon',
+  departmentName: 'Nursing',
+  workDate: dateIn(-1),
+  startTime: '20:00:00',
+  endTime: '01:00:00',
+  minutes: 300,
+  category: 'Camp',
+  location: 'OffPremises',
+  place: 'Village health camp',
+  reason: 'Eye camp ran late with the second batch of patients.',
+  status: 'PendingOperations',
+  requestedByName: 'Lalitha Menon',
+  requestedAt: minutesAgo(600),
+  raisedOnBehalf: false,
+  operationsApproverName: null,
+  operationsDecidedAt: null,
+  operationsNote: null,
+  hrApproverName: null,
+  hrDecidedAt: null,
+  hrNote: null,
+  rejectedAtStage: null,
+  rejectionReason: null,
+  cancelledAt: null,
+  evidence: {
+    computed: true,
+    workedMinutes: 780,
+    overtimeMinutes: 180,
+    overtimeWindowMinutes: 180,
+    flags: 'Overtime, OvertimeWindow',
+  },
+  paidIn: null,
+  version: 1,
+};
+const OVERTIME_WAITING_HR: OvertimeRequestDto = {
+  ...OVERTIME_BASE,
+  id: id('o2'),
+  status: 'PendingHr',
+  operationsApproverName: 'Suresh Pillai',
+  operationsDecidedAt: minutesAgo(120),
+  operationsNote: 'Needed for the camp.',
+  workDate: dateIn(-2),
+  evidence: { computed: true, workedMinutes: 700, overtimeMinutes: 0, flags: 'Overtime, OvertimeUnclosed' },
+};
+const OVERTIME_NOT_COMPUTED: OvertimeRequestDto = {
+  ...OVERTIME_BASE,
+  id: id('o3'),
+  workDate: dateIn(0),
+  evidence: { computed: false, workedMinutes: 0, overtimeMinutes: 0, flags: 'None' },
+};
+const OVERTIME: OvertimeRequestDto[] = [OVERTIME_BASE, OVERTIME_WAITING_HR, OVERTIME_NOT_COMPUTED];
+
+const OVERTIME_DAY = {
+  date: dateIn(-1),
+  computed: true,
+  evidencedMinutes: 180,
+  approvedMinutes: 300,
+  pendingMinutes: 0,
+  payableMinutes: 180,
+  flags: 'Overtime, OvertimeWindow',
+  exceptions: ['ShortOfApproved'] as OvertimeReconciliationDto['employees'][number]['days'][number]['exceptions'],
+};
+const OVERTIME_TOTALS = {
+  days: 1,
+  evidencedMinutes: 180,
+  approvedMinutes: 300,
+  pendingMinutes: 0,
+  payableMinutes: 180,
+  exceptionDays: 1,
+};
+const OVERTIME_RECONCILIATION: OvertimeReconciliationDto = {
+  year,
+  month,
+  employees: [
+    {
+      employeeId: id('e2'),
+      employeeCode: 'NH-0412',
+      employeeName: 'Lalitha Menon',
+      totals: OVERTIME_TOTALS,
+      days: [OVERTIME_DAY],
+    },
+  ],
+  totals: OVERTIME_TOTALS,
+};
+
+const OVERTIME_POLICIES: OvertimePoliciesDto = {
+  default: {
+    standardMonthlyHours: 208,
+    rateMultiplier: 2,
+    blockMinutes: 30,
+    applyWithinDays: 7,
+    standardDayMinutes: 480,
+  },
+  inForce: {
+    standardMonthlyHours: 208,
+    rateMultiplier: 2,
+    blockMinutes: 30,
+    applyWithinDays: 7,
+    standardDayMinutes: 480,
+  },
+  today,
+  versions: [],
+};
+
 /** The rows in the status asked for (?status=Pending), as the server filters them. */
 const inStatus =
   <T extends { status: string }>(rows: T[]) =>
@@ -1197,6 +1310,11 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/hr/attendance/punches': PUNCHES,
   'GET /api/v1/hr/attendance/unmatched-pins': UNMATCHED,
   'GET /api/v1/hr/attendance/regularisations': inStatus(REGULARISATIONS),
+  'GET /api/v1/hr/overtime': paged(OVERTIME),
+  'GET /api/v1/hr/overtime/operations': paged([OVERTIME_BASE, OVERTIME_NOT_COMPUTED]),
+  'GET /api/v1/hr/overtime/hr': paged([OVERTIME_WAITING_HR]),
+  'GET /api/v1/hr/overtime/reconciliation': OVERTIME_RECONCILIATION,
+  'GET /api/v1/hr/payroll/overtime-policies': OVERTIME_POLICIES,
   'GET /api/v1/hr/leave/types': LEAVE_TYPES,
   'GET /api/v1/hr/holidays': HOLIDAYS,
   'GET /api/v1/hr/leave/balances': BALANCES,
@@ -1224,6 +1342,7 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/hr/me/leave/balances': BALANCES,
   'GET /api/v1/hr/me/leave/requests': mine(LEAVE_REQUESTS.slice(1)),
   'GET /api/v1/hr/me/attendance/regularisations': [],
+  'GET /api/v1/hr/me/overtime': paged(OVERTIME),
   'GET /api/v1/hr/me/payslips': MY_PAYSLIPS,
   [`GET /api/v1/hr/me/payslips/${id('45')}`]: { ...PAYSLIP, id: id('45'), employeeId: id('e2') },
   'GET /api/v1/hr/me/team/leave-requests': LEAVE_REQUESTS.slice(0, 1),
