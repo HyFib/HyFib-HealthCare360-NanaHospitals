@@ -2,9 +2,9 @@
 
 Project: `src/server/Modules/HyFib.HealthCare360.Modules.HR` · schema `hr` · depends on Platform only (layer 2).
 Covers SRS **HR-01..08** (employee master, designations, shift rostering, biometric attendance, leave, payroll with
-PF/ESI/PT/TDS, payslips, credential expiry), **HR-09..11** (overtime marked on the attendance reader, applied for in HC360
-and approved by Operations then HR, reconciled against the reader month by month), **INT-BIO** (ZKTeco-style attendance
-terminals) and **ROS-01..09** (roster periods, rules, coverage, rotations, swaps, and doctors' OPD slots following the
+PF/ESI/PT/TDS, payslips, credential expiry), **HR-09..13** (overtime marked on the attendance reader, applied for in HC360
+and approved by Operations then HR, reconciled against the reader month by month and paid once with the salary; pay by
+the hour), **INT-BIO** (ZKTeco-style attendance terminals) and **ROS-01..09** (roster periods, rules, coverage, rotations, swaps, and doctors' OPD slots following the
 roster).
 
 ## Permissions
@@ -448,7 +448,7 @@ for each shift worked that month. The allowance itself is paid as before, throug
 in the salary structure, or an additional earning entered for the month): payroll does not work it out from these
 counts.
 
-### Overtime (HR-09..11)
+### Overtime (HR-09..12)
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
 | GET | `/api/v1/hr/me/overtime` | hr.self | → `PagedResult<OvertimeRequestDto>`: one's own requests, from every facility, waiting ones first |
@@ -467,7 +467,8 @@ counts.
 `OvertimeRequestDto` carries the request, who decided each stage (name, time, note), the rejection's stage and reason,
 and the reader's evidence for its day: `evidence: {computed, workedMinutes, overtimeMinutes, flags,
 overtimeWindowMinutes}`, the worked time, the overtime beyond the schedule, and the minutes marked inside OT-In/OT-Out
-windows (*Overtime on the reader*, above).
+windows (*Overtime on the reader*, above); and `paidIn: {payrollRunId, year, month}`, the payroll whose approval paid it,
+none until one has (*Overtime* under the payroll calculators, below).
 
 **Applying.** Staff mark overtime on the reader and also apply for it, under My HR → Overtime:
 - the day: the attendance day the overtime began on (an end earlier than the start is the next morning's), and the times;
@@ -527,6 +528,9 @@ A version for a month whose payroll, or a later month's, is approved, paid or lo
 `overtime.policy_closed_month`), and so are two versions from one date (409 `overtime.policy_exists`). Adding a version
 sends the processed payrolls from its month back to draft, and is audited as `payroll.overtime_policy_added`.
 
+**Paying** (HR-12). Approved overtime is paid with the salary, by the first payroll approved after HR's approval, up to
+what the reader proves and never twice (*Overtime* under the payroll calculators, below).
+
 ### Leave and holidays
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
@@ -577,21 +581,21 @@ leave is settled in the full and final settlement, which debits what it pays out
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
 | GET | `/api/v1/hr/payroll/components` | payroll.process or .approve | → `SalaryComponentDto[]` |
-| POST/PUT | `/api/v1/hr/payroll/components[/{id}]` | payroll.process | `SaveSalaryComponentRequest {code, name, kind, calculationType: Fixed|PercentOfBasic, defaultValue, isTaxable, sortOrder, isActive, wageTreatment?: Wages|Excluded|PaidOnLeaving}` (none keeps it; BASIC and deductions are `Wages`); PF/ESI/PT/TDS are reserved |
+| POST/PUT | `/api/v1/hr/payroll/components[/{id}]` | payroll.process | `SaveSalaryComponentRequest {code, name, kind, calculationType: Fixed|PercentOfBasic, defaultValue, isTaxable, sortOrder, isActive, wageTreatment?: Wages|Excluded|PaidOnLeaving}` (none keeps it; BASIC and deductions are `Wages`); PF/ESI/PT/TDS are reserved. The overtime pay head `OT` is an earning, counted in wages or left out of them, never a deduction or `PaidOnLeaving` (422 `payroll.overtime_head_invalid`) |
 | GET | `/api/v1/hr/payroll/professional-tax` | payroll.process or .approve | → `ProfessionalTaxScheduleDto[]` |
 | PUT | `/api/v1/hr/payroll/professional-tax/{stateCode}` | payroll.approve | `SaveProfessionalTaxRequest {stateName, frequency: Monthly|HalfYearly, deductionMonths, bands[{incomeFrom, incomeTo, amount, februaryAmount}]}` replaces the state's table (audited) |
 | GET | `/api/v1/hr/payroll/statutory-rates` | payroll.process or .approve | → `StatutoryRatesDto {default, changes[]}` |
 | PUT | `/api/v1/hr/payroll/statutory-rates/{yyyy-MM-01}` | payroll.approve | `SaveStatutoryRatesRequest` (PF, ESI, EPS, EDLI rates and ceilings from that month; audited, version-checked) |
 | GET | `/api/v1/hr/payroll/minimum-wages?stateCode=` | payroll.process or .approve | → `MinimumWageDto[]` {stateCode, category, effectiveFrom, monthlyWage} |
 | PUT | `/api/v1/hr/payroll/minimum-wages/{stateCode}/{category}/{yyyy-MM-01}` | payroll.approve | `SaveMinimumWageRequest {monthlyWage, notes, version}` → 204; lowered, or for a payroll not yet approved → 202 (`hr.minimum_wage`) |
-| GET/POST | `/api/v1/hr/employees/{employeeId}/salary-structures` | GET: process/approve; POST: payroll.process | `SaveSalaryStructureRequest {effectiveFrom, annualCtc, monthlyTds, pfApplicable, pfOnActualBasic, esiApplicable, professionalTaxState, notes, lines[{salaryComponentId, value}]}` → 202 (`hr.salary_structure`); once approved, the new structure closes the previous one. The pay heads and their amounts are in the structure's audit event (`lines`) |
+| GET/POST | `/api/v1/hr/employees/{employeeId}/salary-structures` | GET: process/approve; POST: payroll.process | `SaveSalaryStructureRequest {effectiveFrom, annualCtc, monthlyTds, pfApplicable, pfOnActualBasic, esiApplicable, professionalTaxState, notes, lines[{salaryComponentId, value}], payBasis?: Monthly|Hourly}` (Monthly when left out) → 202 (`hr.salary_structure`); once approved, the new structure closes the previous one. A line under the overtime pay head `OT` is refused (400, field `lines`): overtime is paid from approved requests. The pay heads and their amounts are in the structure's audit event (`lines`) |
 | GET | `/api/v1/hr/payroll/runs?year` | process or approve | → `PayrollRunDto` (incl. `payslipsWithErrors`) |
 | GET | `/api/v1/hr/payroll/runs/{id}` | process or approve | → `PayrollRunDto` |
 | POST | `/api/v1/hr/payroll/runs` | payroll.process | `CreatePayrollRunRequest {year, month, notes}` (one per facility and month, not in the future) |
 | DELETE | `/api/v1/hr/payroll/runs/{id}` | payroll.process | Draft/Processed only, and not while it holds an input another module posted (the canteen's staff credit, a leave encashment), which is not posted again: 422 `payroll.has_posted_inputs` (process it again instead) |
 | POST | `/api/v1/hr/payroll/runs/{id}/process` | payroll.process | → `PayrollProcessResult {payslips, skipped, payslipsWithErrors, messages}` (re-runnable until approved) |
-| POST | `/api/v1/hr/payroll/runs/{id}/approve` | payroll.approve | maker-checker: never by anyone who made the month (403 `payroll.maker_checker`); refused while the run is in draft (422 `payroll.not_processed`), when its payslips worked out again differ from the ones processed (422 `payroll.stale`, and the run goes back to draft), while any payslip has errors (a payslip paid by bank transfer with no account in force and something to pay is one: the bank file would leave it out), or when a payee paid by bank transfer has no account in force at approval (422 `payroll.no_bank_account`) |
-| POST | `/api/v1/hr/payroll/runs/{id}/reopen` | payroll.approve | `ReopenPayrollRequest {reason}` (Approved → Processed) |
+| POST | `/api/v1/hr/payroll/runs/{id}/approve` | payroll.approve | maker-checker: never by anyone who made the month, nor by whoever asked for overtime it pays (403 `payroll.maker_checker`); refused while the run is in draft (422 `payroll.not_processed`), when its payslips worked out again differ from the ones processed (422 `payroll.stale`, and the run goes back to draft), while any payslip has errors (a payslip paid by bank transfer with no account in force and something to pay is one: the bank file would leave it out), or when a payee paid by bank transfer has no account in force at approval (422 `payroll.no_bank_account`). Approved, it settles each overtime request its payslips pay (`hr.overtime_settlements`); overtime it pays that another payroll approved at the same moment settled refuses it (409 `payroll.overtime_settled`, naming the requests: approve again, and the payslips are worked out again without them) |
+| POST | `/api/v1/hr/payroll/runs/{id}/reopen` | payroll.approve | `ReopenPayrollRequest {reason}` (Approved → Processed); removes the overtime settlements its approval wrote, freeing the requests |
 | POST | `/api/v1/hr/payroll/runs/{id}/mark-paid` | payroll.approve | `MarkPayrollPaidRequest {paidOn, reference}`; notifies employees |
 | POST | `/api/v1/hr/payroll/runs/{id}/lock` | payroll.approve | Paid → Locked; also locks the month's attendance |
 | GET | `/api/v1/hr/payroll/runs/{id}/bank-transfer.csv` | payroll.approve | Approved/Paid/Locked only; CSV `EmployeeCode,BeneficiaryName,AccountNumber,IFSC,Amount,Narration` with decrypted accounts; never stored, every export audited, CSV-injection safe. The accounts are the ones in force when the run was approved, fixed on its payslips then (`payslips.bank_account_cipher`, `payroll_runs.bank_details_fixed_at`); a run approved before that has none (422 `payroll.bank_details_not_fixed`: reopen and approve again) |
@@ -599,13 +603,15 @@ leave is settled in the full and final settlement, which debits what it pays out
 | POST | `/api/v1/hr/payroll/runs/{id}/inputs/import` | payroll.process | `ImportPayrollInputsRequest {csv}`: `employeeCode,componentCode,amount[,description]`; all-or-nothing, 400 with line-numbered errors; with an earning in it → 202 `{imported: 0, approval}` (`hr.payroll_import`) |
 | DELETE | `/api/v1/hr/payroll/inputs/{inputId}` | payroll.process | before approval only; a deduction another module posted or another person entered → 202 (`hr.payroll_input_remove`); an earning another module posted (a leave encashment, whose days are debited) → 422 `payroll.posted_earning` (recover it with a deduction and credit the days back) |
 | GET | `/api/v1/hr/payroll/pending-changes?runId&employeeId` | process or approve | → `PendingPayChange[]`: a run's inputs, or an employee's salary structures, waiting for approval |
-| GET | `/api/v1/hr/payroll/runs/{id}/payslips?errorsOnly&search` | process or approve | → `PayslipListItem` |
-| GET | `/api/v1/hr/payroll/payslips/{id}` | process or approve | → `PayslipDto` (payslip JSON: earnings, deductions, employer PF/ESI, masked PAN/account, warnings) |
+| GET | `/api/v1/hr/payroll/runs/{id}/payslips?errorsOnly&search` | process or approve | → `PayslipListItem` (with `overtimeMinutes`, `overtimeAmount`) |
+| GET | `/api/v1/hr/payroll/payslips/{id}` | process or approve | → `PayslipDto` (payslip JSON: earnings, deductions, employer PF/ESI, masked PAN/account, warnings; `payBasis` and the `shortfallMinutes` charged; the overtime paid, `overtimeMinutes`, `overtimeAmount` and `overtimeItems[{requestId, workDate, approvedMinutes, evidencedMinutes, paidMinutes, hourlyWage, multiplier, amount}]`) |
 
 Run states: `Draft → Processed ⇄ (re-process) → Approved → Paid → Locked`, with `Approved → Processed` via reopen.
 A processed run goes back to `Draft` when something its payslips were worked out with changes before it is approved: an
 input added or taken off (by hand, by an import, by an approval, or posted by another module: the canteen's staff credit,
-a leave encashment), attendance or leave that changes loss of pay, a salary structure, a minimum wage, the statutory rates,
+a leave encashment), attendance or leave that changes loss of pay (or the minutes short of an employee paid by the hour,
+or the overtime proved on a day with approved overtime), overtime approved by HR for a day of the month or before it,
+overtime terms, a salary structure, a minimum wage, the statutory rates,
 or an employee's designation, employment type, attendance exemption, disability, joining date or separation. It is
 processed again before it can be approved. Processing, approval, deletion and every input change take the month's lock (a
 transaction-scoped advisory lock per run), so an input saved while the payslips are worked out waits for them and then
@@ -614,7 +620,8 @@ month is being processed can miss it, so approval does not rely on it: under the
 again from what is in force then, and when any employee's gross, deductions, TDS, net, employer's PF or ESI, loss-of-pay
 days or minimum-wage comparison (the minimum, the shortfall, whether there is one to compare with) differ from the ones
 processed, or what the TDS of the month and the next ones reads from the payslip (the standard gross, basic and HRA, and
-whether TDS was worked out without a PAN), or someone is paid now and was not then (or the other way), the month goes back to
+whether TDS was worked out without a PAN), the overtime paid and the requests paying it, the pay basis or the minutes
+short charged, or someone is paid now and was not then (or the other way), the month goes back to
 draft and the approval is refused (422 `payroll.stale`, naming the payslips that changed): it is processed again, then
 approved. The minimum-wage hold itself, and the payment details, are checked as they stand at approval, not compared.
 
@@ -628,7 +635,8 @@ in the month an employee leaves in: no month is left to take it up, so there a T
 other. Nor when pay moved between basic and HRA with the same gross (a salary revision that raced the processing): only TDS
 changes, through the HRA exemption, but the payslip would pay the old split. Nor when a PAN was added or taken off since:
 without one, TDS is at least 20 % of the income (s.206AA), a rule of its own rather than a projection the months left
-correct.
+correct. Nor when the overtime paid, the requests paying it, the pay basis or the minutes short differ: the approval
+settles the requests of the payslips as processed, and pays them.
 
 Employees are told "salary credited" when the run is marked paid only for payslips that paid something (net pay above zero,
 and for a bank transfer an account fixed at approval).
@@ -637,6 +645,52 @@ Calculators (pure, unit-tested):
 * **LOP** (`LopCalculator`): calendar-day basis. LOP = absent days + unpaid leave within the employment period. Days
   with no computed attendance count as absent and are reported. Attendance-exempt staff lose pay only for unpaid
   leave. A `LopDaysOverride` input wins.
+* **Pay basis** (`PayBasis` on the salary structure; the payslip keeps the basis of the structure in force at the month's
+  end). `Monthly`, the default and what every structure saved before 6 December 2026 is: the loss of pay above, a day
+  for each day absent or on unpaid leave, half for half a day; time short within a day counted as present is not
+  deducted. `Hourly`: **loss of pay by the hour** (`HourlyLopCalculator`). The minutes short of the schedule
+  (`shortfallMinutes` of each attendance day: late beyond grace, an early exit, the part of the schedule not worked,
+  unpaid leave) are added up over the month and charged at the month's pay ÷ the standard monthly hours of the overtime
+  terms in force at the month's end (208 by default), as days of loss of pay: minutes ÷ 60 × days in month ÷ standard
+  monthly hours, kept to four decimals (`payable_days` and `lop_days` are numeric(8,4)). The calculator is then the same
+  for both bases, full attendance pays the full month in any month, and the deduction is within a rupee of the hours
+  short at the hourly rate (₹0.33 at most on ₹2,00,000 a month; two decimals could be ₹33 out). A day with no computed
+  attendance is a standard day short (the standard monthly hours ÷ 26: 480 minutes by default) and reported;
+  attendance-exempt staff lose a standard day for each day of unpaid leave; a `LopDaysOverride` wins. A day worked out
+  before minutes short were recorded (before 6 December 2026: `shortfallMinutes` null, *not known* on the attendance
+  sheet) is not charged, and the payslip is an error that holds the approval until the month's attendance is worked out
+  again: read as no time short, it would pay an absent day in full. The payslip keeps the `shortfallMinutes` charged. A
+  month with two structures charges each its own days on its own basis. Minutes short worked out again send a processed
+  payroll back to draft only for an employee paid by the hour that month; for everyone else they are a figure on the
+  sheet. The basis is part of the structure, so changing it is a revision approved by a second person
+  (`hr.salary_structure`).
+* **Overtime** (`OvertimePay`, HR-12). The employee's approved requests are paid with the salary as one earning,
+  "Overtime (6.5 h)", under the `OT` pay head's name and wage treatment (seeded `Excluded`: PF counts it only in the half
+  rule, and the minimum wage, compared with the structure's regular wages, does not count it; with no `OT` head, as
+  "Overtime", left out of wages, Code on Wages s.2(y)). For each employee-day the day's requests together are paid the
+  smaller of the minutes they were approved for and the minutes the attendance proves (`overtimeMinutes`, beyond the
+  schedule, less what another payroll already paid for the day), in whole blocks (`OvertimeReconciliation.Payable`, the
+  reconciliation's own rule), shared out in the order they start, at the terms' multiple of the hourly wage: the
+  structure's wages for a full month under the Code on Wages (the half rule included; the `OT` head and pay on leaving
+  left out) ÷ the standard monthly hours, to the paisa. The structure and the terms are those in force on the day worked,
+  so November's overtime paid with December's salary is paid as November would have paid it.
+
+  A payroll pays the requests, approved and not settled by another payroll, for days from the employee's joining to its
+  month's end, so overtime approved after its month's payroll is paid by the next one. A day whose attendance is not
+  worked out yet is not paid and is warned about (the first payroll after it is worked out pays it); so are more approved
+  than proved, an OT-In never closed and an overtime start not marked. A request whose month's payroll is closed and
+  that the reader proves nothing for is left out silently: the warning would come back every month to no purpose, and
+  the month's reconciliation shows it. The payslip lists each request (`overtimeItems`: approved, proved, paid, the rate,
+  the amount). An `OT` earning entered for the month, or an `OT` line of a structure saved before overtime was paid from
+  requests, is warned about as a possible second payment; a structure saved now cannot have one.
+
+  **Paid once.** Approving the payroll settles every request its payslips pay something for (`hr.overtime_settlements`:
+  the request, the payroll, the payslip, the minutes and the amount; one in force per request, a unique index), so no
+  other payroll selects it again. Two payrolls approved at the same moment cannot both settle a request: the second is
+  refused (409 `payroll.overtime_settled`) and, approved again, works its payslips out again without it. Reopening a
+  payroll removes its settlements, so the requests are paid by it when it is approved again, or by another payroll.
+  Whoever asked for overtime a payroll pays (the employee, or HR on the employee's behalf) does not approve that payroll
+  (403 `payroll.maker_checker`); the two who approved the request may.
 * **Rates and ceilings are configuration, effective-dated** (`StatutoryRateSet`, table `statutory_rate_settings`). Today's
   values are the defaults, in force from July 2019: PF 12 % + 12 % on a ₹15,000 ceiling; ESI 0.75 % + 3.25 % on a ₹21,000
   ceiling, ₹25,000 for an employee recorded as a person with a disability (ESIC notification); the ECR's EPS rate 8.33 % and

@@ -1019,7 +1019,11 @@ and grants nothing.
     person. A rejection at either stage needs a reason, told to the employee; both decisions are on the request with
     their names, times and notes, data-audited. HR's approval takes the month's payroll lock and sends the month's
     processed payrolls back to draft in the same transaction. The reader's OT-In and OT-Out are the evidence the
-    approvers see beside the request, with a start the reader did not mark flagged (`OvertimeStartInferred`);
+    approvers see beside the request, with a start the reader did not mark flagged (`OvertimeStartInferred`). Payroll
+    pays a request once, up to what the reader proves: the approval of the payroll that pays it settles it
+    (`hr.overtime_settlements`, a unique index per request; a second payroll approved at the same moment is refused,
+    `payroll.overtime_settled`), reopening that payroll frees it, a salary structure cannot pay overtime as a monthly
+    line, and whoever asked for overtime a payroll pays does not approve that payroll (`payroll.maker_checker`);
   - the PCPNDT Form F, the MTP second opinion and the mortuary (MAKER-CHECKER.md, slice 9):
     - an **ultrasound in pregnancy** (a study whose procedure requires a Form F) is cancelled only before its scan begins.
       Once started on the machine, acquired, or found in PACS, `POST /api/v1/radiology/studies/{id}/cancel` is refused
