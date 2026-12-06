@@ -4,11 +4,6 @@ import { useProfileStore } from './profileStore';
 
 export type PortalSessionState = 'patient' | 'other' | 'anonymous';
 
-/** Session storage keys the portal writes (cleared at sign-out; none of them holds patient data). */
-export const SESSION_KEYS = {
-  pendingPayment: 'hc360:portal:pending-payment',
-} as const;
-
 /**
  * Restores the session from the portal's HttpOnly refresh cookie (once per page load) and says whether it belongs to
  * a patient-portal user. The staff app keeps its own cookie, so a staff session in the same browser is neither seen
@@ -56,9 +51,4 @@ export async function signOut(queryClient: QueryClient): Promise<void> {
 export function forgetLocalState(queryClient: QueryClient): void {
   queryClient.clear();
   useProfileStore.getState().select(null);
-  try {
-    Object.values(SESSION_KEYS).forEach((key) => sessionStorage.removeItem(key));
-  } catch {
-    // Storage unavailable: nothing was stored.
-  }
 }

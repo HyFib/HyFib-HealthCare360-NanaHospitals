@@ -7,8 +7,8 @@ import {
   VideoRegular,
 } from '@fluentui/react-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { InfoList } from '@/components/InfoList';
 import { BackLink, ButtonLink } from '@/components/links';
@@ -20,7 +20,6 @@ import { useLanguage, useT } from '@/i18n';
 import { useFormat } from '@/i18n/useFormat';
 import { usePortalFeatures } from '@/lib/features';
 import { isGuid } from '@/lib/ids';
-import { hasPendingAppointmentPayment } from '@/lib/payments';
 import { useToast } from '@/lib/toast';
 import type { PortalAppointment } from '@/lib/types';
 import { appointmentApi, appointmentQueries } from '@/modules/appointments/api';
@@ -34,6 +33,11 @@ import { useHospitalName } from '@/shell/hooks';
 import { useActiveProfile } from '@/shell/profileContext';
 
 export const Route = createFileRoute('/_auth/appointments/$appointmentId')({
+  // `returned`: the patient is back from paying for the appointment on the gateway's own page. The page the gateway
+  // sends them back to (/payment-return) asks the server which payment was started last and opens it with this.
+  validateSearch: (search: Record<string, unknown>): { returned?: true } => ({
+    returned: search.returned === true ? true : undefined,
+  }),
   component: AppointmentPage,
 });
 
@@ -106,9 +110,9 @@ function AppointmentDetail({ appointment, back }: { appointment: PortalAppointme
   const [busy, setBusy] = useState<'cancel' | 'pay' | null>(null);
   const [paymentNote, setPaymentNote] = useState<string | null>(null);
   // A payment made on the gateway's own page (the patient is now back here) is confirmed first, by the server's check.
-  const [returned, setReturned] = useState(
-    () => appointment.paymentStatus !== 'PaidOnline' && hasPendingAppointmentPayment(appointment.id),
-  );
+  const { returned: cameBack } = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const [returned, setReturned] = useState(() => appointment.paymentStatus !== 'PaidOnline' && cameBack === true);
   const returnCheck = useQuery({
     queryKey: ['portal', profile.id, 'appointment-payment-verify', appointment.id],
     queryFn: async () => {
@@ -128,6 +132,12 @@ function AppointmentDetail({ appointment, back }: { appointment: PortalAppointme
     retry: false,
     staleTime: Infinity,
   });
+  // Once nothing is left to confirm, the address stops asking for it (a reload shows the appointment as it is).
+  useEffect(() => {
+    if (cameBack && !returned) {
+      void navigate({ search: {}, replace: true });
+    }
+  }, [cameBack, navigate, returned]);
 
   const open = isOpenAppointment(appointment.status);
   // While the hospital has video consultations turned off, a video appointment can only be cancelled here.
