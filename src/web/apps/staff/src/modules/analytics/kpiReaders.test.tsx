@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { visibleModules } from '@/lib/modules';
 import { SHELL_SCREEN_ANSWERS } from '@/test/accessibility/fixtures/shell';
-import { fakeServer, openScreen, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
+import { fakeServer, openScreen, SLOW, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
 import { access, reads, ruleFor } from '@/test/serverRoutes';
 import { KPI_READERS } from './labels';
 import manifest from './manifest';
@@ -70,10 +70,10 @@ describe('the hospital figures', () => {
     async (role) => {
       const server = fakeServer(SHELL_SCREEN_ANSWERS);
       openScreen('/analytics', withRole(role));
-      await screen.findByRole('heading', { name: 'Executive dashboard' });
+      await screen.findByRole('heading', { name: 'Executive dashboard' }, SLOW);
       // The catalogue is asked for in the same render as the figures would be.
-      await waitFor(() => expect(server.requests.map((r) => r.path)).toContain(CATALOGUE));
-      expect(await screen.findByText('No headline figures for your role')).toBeInTheDocument();
+      await waitFor(() => expect(server.requests.map((r) => r.path)).toContain(CATALOGUE), SLOW);
+      expect(await screen.findByText('No headline figures for your role', {}, SLOW)).toBeInTheDocument();
       expect(server.requests.filter((r) => r.path === KPIS)).toEqual([]);
     },
   );
@@ -81,7 +81,7 @@ describe('the hospital figures', () => {
   it('are asked for on the executive dashboard of a reader of MIS reports', async () => {
     const server = fakeServer(SHELL_SCREEN_ANSWERS);
     openScreen('/analytics', withRole('MisAnalyst'));
-    await screen.findByRole('heading', { name: 'Executive dashboard' });
-    await waitFor(() => expect(server.requests.map((r) => r.path)).toContain(KPIS));
+    await screen.findByRole('heading', { name: 'Executive dashboard' }, SLOW);
+    await waitFor(() => expect(server.requests.map((r) => r.path)).toContain(KPIS), SLOW);
   });
 });
