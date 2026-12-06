@@ -44,7 +44,9 @@ each commit. No person has reviewed the changes yet.
   integration tests that make a record restricted ("Proof").
 - **CI's first run stopped at the test step's 60-minute limit.** The new tests waited to sign in, and a dietary test
   failed after dinner time in India; both are fixed. Main's integration tests alone take 55 of the 60 minutes, so the
-  step now has 90, a change to CI for the reviewer to keep or not ("Proof").
+  step now has 90, a change to CI for the reviewer to keep or not. The second run finished in time with one test
+  failed, the ward round's: it read the round of the doctor every test shares, and a round lists 200 patients. The test
+  now has a consultant of its own ("Proof").
 - **The test's walk was fixed twice.** It follows a filter class made for each request (`AddEndpointFilter<T>()`, or a
   filter factory), with a self-test (`e73ca57f`). It tells a generic method's instantiations apart (`4fb966e6`): it kept
   one finding for all of them, so what an endpoint was found to read depended on the order the endpoints were read. A
@@ -127,6 +129,7 @@ the entries added to `NeedsNoCheck`.
 | `4cd816b7` | The new tests' sign-ins, which made CI's run time out ("Proof") | | | | | `RestrictedRecordActors`, `PhysioActionsOnRestrictedRecordTests`, `BloodBankActionsOnRestrictedRecordTests`; `HospitalServer.CreateStaffAccountAsync` returns the account signed in |
 | `1763646b` | The dietary test, which failed after dinner time in India ("Proof") | | | | | `DietaryActionsOnRestrictedRecordTests` |
 | `a7267d07` | CI's test step given 90 minutes ("Proof") | | | | | |
+| `9e536da9` | The ward round test, which failed on CI's second run ("Proof") | | | | | `WardRoundTests` |
 | | **Total** | **82** | **6** | **113** | **68** | |
 
 Each commit's message names the endpoints that gained the check or were listed, and why. The lab's seven cases cover
@@ -197,6 +200,16 @@ the three causes is fixed:
   `a7267d07` gives the test step 90 minutes, and its comment the figures. A hung run still fails long before the
   runner's six hours. It is a change to CI, for the reviewer to keep or not.
 
+CI's second run, at `91636336`, finished in time: the integration tests took 46m59s, 2,211 of 2,221 passing and 9
+skipped. One failed: `WardRoundTests`, whose patient was not on the doctor's round (`Sequence contains no matching
+element`). A round lists at most 200 of a doctor's patients, those admitted first (`WardRoundQueries`), and the test
+admitted its patient, the newest, under the seeded doctor, in whose care other tests leave theirs. This round's tests
+leave 23 there: 14 of the ward actions', 6 of the blood bank's, 2 of the nursing escalation's and 1 of the dietary
+test's. No commit of this round changes the round or what it calls. Run here at `91636336`, the test passes alone, and
+fails the same way, at the same line, after 200 patients are admitted under that doctor. `9e536da9` admits the patient
+under a consultant of the test's own, and the doctor opens that consultant's round, as a doctor covering for a colleague
+does: after the same 200, it passes. The round's limit, seen from the ward, is in "Found in passing".
+
 ## Left to the hospital
 
 SECURITY.md (Restricted records, "Left to the hospital") names the 68 by desk, with what a check would stop, and the
@@ -266,6 +279,12 @@ Two need a word more:
 
 ### Found in passing
 
+- **The ward round says nothing of the patients past its 200th.** It lists a doctor's patients, or a department's
+  (`?departmentId=`), admitted first, at most 200 (`WardRoundQueries.Limit`). Past that, the newest admissions, those
+  likeliest to need seeing first, are left off with nothing on the page to say so. The tests meet it first: eight other
+  checks read the seeded doctor's round, in `WardCareTests` and `InpatientJourneyTests`. They passed on CI, as they run
+  earlier, but each patient a test leaves in that doctor's care brings them nearer to failing as `WardRoundTests` did,
+  on main as on this branch.
 - **A transfer's reason goes out by UHID.** Asking for a transfer notifies every holder of `nursing.in_charge` in the
   facility (by default the hospital administrator; in practice the ward in-charges the hospital names) with the UHID,
   the wards and the reason (`TransferService.RequestAsync`). The transfer list leaves the reason out for a restricted
