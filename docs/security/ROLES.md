@@ -66,41 +66,41 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-299 permissions are declared. 1861 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+301 permissions are declared. 1875 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1861 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 214 | 1350 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 547 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 87 | 581 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 352 | If the user sets it up | Yes |
-| `Billing` | OP/IP billing and charge management | 28 | 248 | If the user sets it up | Yes |
-| `Cashier` | Payments, receipts and day-end closing | 21 | 195 | If the user sets it up | Yes |
-| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 21 | 220 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 37 | 251 | If the user sets it up | Yes |
-| `LabTechnician` | Sample collection, processing and result entry | 20 | 160 | If the user sets it up | Yes |
-| `Pathologist` | Laboratory result verification and sign-off | 21 | 171 | If the user sets it up | Yes |
-| `Radiographer` | Imaging acquisition and modality worklist | 16 | 131 | If the user sets it up | Yes |
-| `Radiologist` | Imaging reporting and sign-off | 20 | 147 | If the user sets it up | Yes |
-| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 14 | 118 | If the user sets it up | Yes |
-| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 14 | 115 | If the user sets it up | Yes |
-| `StoreKeeper` | Stores, stock issues and receipts | 21 | 204 | If the user sets it up | Yes |
-| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 172 | If the user sets it up | Yes |
-| `MrdOfficer` | Medical records, coding and record requests | 39 | 307 | If the user sets it up | Yes |
-| `OtCoordinator` | Operation theatre scheduling and records | 23 | 158 | If the user sets it up | Yes |
-| `DialysisTechnician` | Dialysis sessions and machines | 16 | 125 | If the user sets it up | Yes |
-| `Physiotherapist` | Physiotherapy assessment and sessions | 15 | 115 | If the user sets it up | Yes |
-| `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 137 | If the user sets it up | Yes |
-| `Dietitian` | Diet orders and meal planning | 17 | 137 | If the user sets it up | Yes |
-| `CanteenManager` | Canteen menu and sales | 17 | 110 | If the user sets it up | Yes |
-| `CssdTechnician` | Sterilisation cycles and instrument sets | 16 | 120 | If the user sets it up | Yes |
-| `BiomedicalEngineer` | Assets, maintenance and calibration | 12 | 117 | If the user sets it up | Yes |
-| `HrManager` | Employees, attendance, leave and payroll | 18 | 217 | Required (role) | Yes |
-| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 26 | 180 | Required (administers) | Yes |
-| `QualityManager` | Incidents, risk register and quality indicators | 40 | 307 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 32 | 268 | Required (role) | Yes |
-| `MisAnalyst` | MIS reports and BI dashboards | 13 | 109 | If the user sets it up | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1875 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 216 | 1364 | Required (role) | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 550 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 87 | 584 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 355 | If the user sets it up | Yes |
+| `Billing` | OP/IP billing and charge management | 28 | 251 | If the user sets it up | Yes |
+| `Cashier` | Payments, receipts and day-end closing | 21 | 198 | If the user sets it up | Yes |
+| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 21 | 223 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 37 | 254 | If the user sets it up | Yes |
+| `LabTechnician` | Sample collection, processing and result entry | 20 | 163 | If the user sets it up | Yes |
+| `Pathologist` | Laboratory result verification and sign-off | 21 | 174 | If the user sets it up | Yes |
+| `Radiographer` | Imaging acquisition and modality worklist | 16 | 134 | If the user sets it up | Yes |
+| `Radiologist` | Imaging reporting and sign-off | 20 | 150 | If the user sets it up | Yes |
+| `CardiologyTechnician` | ECG/Echo/TMT acquisition | 14 | 121 | If the user sets it up | Yes |
+| `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 14 | 118 | If the user sets it up | Yes |
+| `StoreKeeper` | Stores, stock issues and receipts | 21 | 207 | If the user sets it up | Yes |
+| `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 175 | If the user sets it up | Yes |
+| `MrdOfficer` | Medical records, coding and record requests | 39 | 310 | If the user sets it up | Yes |
+| `OtCoordinator` | Operation theatre scheduling and records | 23 | 161 | If the user sets it up | Yes |
+| `DialysisTechnician` | Dialysis sessions and machines | 16 | 128 | If the user sets it up | Yes |
+| `Physiotherapist` | Physiotherapy assessment and sessions | 15 | 118 | If the user sets it up | Yes |
+| `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 140 | If the user sets it up | Yes |
+| `Dietitian` | Diet orders and meal planning | 17 | 140 | If the user sets it up | Yes |
+| `CanteenManager` | Canteen menu and sales | 17 | 113 | If the user sets it up | Yes |
+| `CssdTechnician` | Sterilisation cycles and instrument sets | 16 | 123 | If the user sets it up | Yes |
+| `BiomedicalEngineer` | Assets, maintenance and calibration | 12 | 120 | If the user sets it up | Yes |
+| `HrManager` | Employees, attendance, leave and payroll | 19 | 228 | Required (role) | Yes |
+| `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 26 | 183 | Required (administers) | Yes |
+| `QualityManager` | Incidents, risk register and quality indicators | 40 | 310 | Required (administers) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 32 | 271 | Required (role) | Yes |
+| `MisAnalyst` | MIS reports and BI dashboards | 13 | 112 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 64 | If the user sets it up | No, always in use |
 
 ### What each role may do on a new installation
@@ -110,7 +110,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (214 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (216 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -136,7 +136,7 @@ Each permission is listed with its name, by the area that declares it.
 | Emergency | The ER board: patients in the emergency department, most urgent first, with their waits (`clinical.er.board`) |
 | Feedback | Receive the alert when a complaint passes its resolution deadline unresolved (`feedback.complaints.escalations`); Handle patient complaints; receives new-complaint alerts (`feedback.complaints.manage`); Maintain feedback forms and QR codes, record feedback and send feedback links (`feedback.manage`); View feedback responses and analytics (`feedback.read`) |
 | Front Office | View the front-office dashboard (`frontoffice.dashboard`); Record and resolve enquiries (`frontoffice.enquiries`); Issue and close visitor passes (`frontoffice.visitors`) |
-| HR | Biometric terminals, attendance, holidays and regularisation approvals (`hr.attendance.manage`); Maintain staff licences and certifications; receives expiry alerts (`hr.credentials.manage`); Add and edit employees, bank details, designations, leave policies; separate employees (`hr.employees.manage`); View the employee master and credentials (`hr.employees.read`); Approve leave for any employee; credit and adjust leave balances (`hr.leave.approve`); Approve payroll, export the bank transfer file and edit professional-tax slabs (`hr.payroll.approve`); Prepare payroll: salary structures, inputs and processing (`hr.payroll.process`); Shifts and duty rosters (`hr.roster.manage`); Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
+| HR | Biometric terminals, attendance, holidays and regularisation approvals (`hr.attendance.manage`); Maintain staff licences and certifications; receives expiry alerts (`hr.credentials.manage`); Add and edit employees, bank details, designations, leave policies; separate employees (`hr.employees.manage`); View the employee master and credentials (`hr.employees.read`); Approve leave for any employee; credit and adjust leave balances (`hr.leave.approve`); Approve overtime for HR: the second and final approval (`hr.overtime.approve`); Approve overtime for the Operations department: the first of its two approvals (`hr.overtime.operations`); Approve payroll, export the bank transfer file and edit professional-tax slabs (`hr.payroll.approve`); Prepare payroll: salary structures, inputs and processing (`hr.payroll.process`); Shifts and duty rosters (`hr.roster.manage`); Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Health Checkups | Maintain health packages, book and run health checkups (including corporate batches) (`healthcheck.manage`) |
 | Housekeeping | Set up the areas cleaned on a schedule, their frequency and checklists (`housekeeping.manage`); Ask housekeeping for a spill, terminal or routine cleaning (`housekeeping.request`); Verify cleaning someone else did, and see the housekeeping report (`housekeeping.verify`); Do the scheduled and asked-for cleaning against the checklists (`housekeeping.work`) |
 | In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); Initiate, revoke and complete discharges (`inpatient.admissions.discharge`); View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`); Set up wards, rooms and beds (`inpatient.masters.manage`) |
@@ -678,13 +678,13 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>HrManager</strong>: Employees, attendance, leave and payroll (18 permissions)</summary>
+<summary><strong>HrManager</strong>: Employees, attendance, leave and payroll (19 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Canteen | Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
-| HR | Biometric terminals, attendance, holidays and regularisation approvals (`hr.attendance.manage`); Maintain staff licences and certifications; receives expiry alerts (`hr.credentials.manage`); Add and edit employees, bank details, designations, leave policies; separate employees (`hr.employees.manage`); View the employee master and credentials (`hr.employees.read`); Approve leave for any employee; credit and adjust leave balances (`hr.leave.approve`); Approve payroll, export the bank transfer file and edit professional-tax slabs (`hr.payroll.approve`); Prepare payroll: salary structures, inputs and processing (`hr.payroll.process`); Shifts and duty rosters (`hr.roster.manage`); Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
+| HR | Biometric terminals, attendance, holidays and regularisation approvals (`hr.attendance.manage`); Maintain staff licences and certifications; receives expiry alerts (`hr.credentials.manage`); Add and edit employees, bank details, designations, leave policies; separate employees (`hr.employees.manage`); View the employee master and credentials (`hr.employees.read`); Approve leave for any employee; credit and adjust leave balances (`hr.leave.approve`); Approve overtime for HR: the second and final approval (`hr.overtime.approve`); Approve payroll, export the bank transfer file and edit professional-tax slabs (`hr.payroll.approve`); Prepare payroll: salary structures, inputs and processing (`hr.payroll.process`); Shifts and duty rosters (`hr.roster.manage`); Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
