@@ -38,6 +38,10 @@ public sealed partial class PatientAccessGuardTests
         ["DELETE /api/v1/doctor-fees/payouts/{id:guid}"] =
             "Discards a doctor's payout and frees its accruals, found by PayoutId (DoctorFeeService.DiscardPayoutAsync). The accruals' patient ids are neither shown nor changed.",
 
+        // Health checkups
+        ["GET /api/v1/health-checkups/packages/{id:guid}/eligibility"] =
+            "Answers whether a package suits a patient, and which of its tests do not apply, from their gender and age alone (HealthCheckupService.EligibilityAsync). No name and nothing of their record is shown. Booking the package checks (BookAsync, EnsureCanRecordAsync).",
+
         // Pharmacy
         ["POST /api/v1/pharmacy/ndps/counts"] =
             "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
@@ -166,8 +170,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/front-office/visitor-passes/{id:guid}/checkout",
         "POST /api/v1/front-office/visitor-passes/{id:guid}/revoke",
         "PUT /api/v1/front-office/enquiries/{id:guid}",
-
-        "GET /api/v1/health-checkups/packages/{id:guid}/eligibility",
 
         "POST /api/v1/idsp/cases/{id:guid}/discard",
         "POST /api/v1/idsp/cases/{id:guid}/nikshay",
