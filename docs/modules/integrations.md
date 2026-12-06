@@ -595,9 +595,10 @@ their own attendance software uses):
 * **What is read.** Connect (with the COMM Key when the terminal asks for one), check the serial number, read the
   clock and what the terminal holds and has room for (its free-sizes reply), then read the attendance buffer in pieces
   of at most 65,472 bytes, free it, ask for the firmware version (command 1100) and the model name (option
-  `~DeviceName`), and exit. A terminal that cannot give its firmware or model leaves them unknown; the punches read
-  are kept. Fingerprint templates and faces are never asked for, and no punch is deleted from the terminal. The only
-  change ever made is setting its clock, when HR asks.
+  `~DeviceName`), and exit. A terminal that cannot give its firmware or model, does not answer within 5 seconds or
+  drops the connection then leaves them unknown, and nothing more is asked of it; the punches read are kept.
+  Fingerprint templates and faces are never asked for, and no punch is deleted from the terminal. The only change ever
+  made is setting its clock, when HR asks.
 * **Memory.** The free-sizes reply is twenty 32-bit counts: people at the 5th, fingerprints at the 7th and attendance
   records at the 9th; room for fingerprints at the 15th, people at the 16th and records at the 17th. Terminals that
   recognise faces add three more (faces, then room for faces at the 3rd). The terminals' SDK reads its device status

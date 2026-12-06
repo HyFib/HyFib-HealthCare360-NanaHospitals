@@ -29,7 +29,7 @@ internal sealed class ZkTecoTerminal(IntegrationTrace trace) : IAttendanceTermin
             var records = sizes.Records == 0
                 ? []
                 : ZkTecoProtocol.AttendanceRecords(await session.AttendanceBufferAsync(ct), sizes.Records, out skipped);
-            var (firmware, model) = await AboutAsync(session, ct);
+            var (firmware, model) = await AboutAsync(session, ct, cancellationToken);
             var info = new TerminalInfo(firmware, model, sizes.Users, sizes.UserCapacity, sizes.Fingerprints, sizes.FingerprintCapacity,
                 sizes.Faces, sizes.FaceCapacity, sizes.Records, sizes.RecordCapacity);
             return (new AttendanceTerminalRead(true, null, clock, records, info), skipped);
@@ -79,22 +79,37 @@ internal sealed class ZkTecoTerminal(IntegrationTrace trace) : IAttendanceTermin
         return read;
     }
 
+    /// <summary>How long a terminal has to say its firmware and model name, which are read after the punches.</summary>
+    private static readonly TimeSpan AboutTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>
-    /// The firmware version and model name, asked for after the punches: a terminal that cannot say leaves them unknown,
-    /// and the punches read are kept.
+    /// The firmware version and model name, asked for after the punches, within <see cref="AboutTimeout"/> and the time
+    /// left for the read (<paramref name="readToken"/>). A terminal that cannot say, does not answer in time or drops the
+    /// connection leaves what it did not say unknown, and the punches read are kept: only <paramref name="callerToken"/>
+    /// (the server stopping) ends the read.
     /// </summary>
-    private static async Task<(string? Firmware, string? Model)> AboutAsync(ZkTecoSession session, CancellationToken cancellationToken)
+    private static async Task<(string? Firmware, string? Model)> AboutAsync(
+        ZkTecoSession session, CancellationToken readToken, CancellationToken callerToken)
     {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(readToken);
+        timeout.CancelAfter(AboutTimeout);
+        string? firmware = null;
+        string? model = null;
         try
         {
-            var firmware = await session.FirmwareAsync(cancellationToken);
-            var model = ZkTecoProtocol.Printable(await session.OptionAsync("~DeviceName", cancellationToken));
-            return (firmware, model);
+            firmware = await session.FirmwareAsync(timeout.Token);
+            model = ZkTecoProtocol.Printable(await session.OptionAsync("~DeviceName", timeout.Token));
         }
-        catch (Exception ex) when (ex is ZkTecoException or IOException or EndOfStreamException)
+        catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
         {
-            return (null, null);
+            // Not answered in time. Only the goodbye follows, and its answer is not checked, so a late answer does no harm.
         }
+        catch (Exception ex) when (ex is ZkTecoException or IOException)
+        {
+            // Not understood, or the connection dropped (EndOfStreamException is an IOException).
+        }
+
+        return (firmware, model);
     }
 
     /// <summary>

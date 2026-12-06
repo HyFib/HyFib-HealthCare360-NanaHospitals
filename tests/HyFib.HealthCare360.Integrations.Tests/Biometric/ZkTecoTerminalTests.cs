@@ -170,6 +170,24 @@ public sealed class ZkTecoTerminalTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Keeps_the_punches_of_a_terminal_that_does_not_answer_when_asked_its_firmware()
+    {
+        _device.Records = FakeZkTecoTerminal.LongRecord(1, "1001", new DateTime(2026, 10, 8, 9, 2, 15));
+        _device.Unanswered.Add(CmdGetVersion);
+
+        var read = await Provider.ReadAsync(Terminal, Settings, new BiometricSecrets(), Ct);
+
+        read.Success.ShouldBeTrue(read.Error);
+        read.Records.ShouldHaveSingleItem();
+        read.Info.ShouldNotBeNull();
+        read.Info.Firmware.ShouldBeNull();
+        read.Info.DeviceName.ShouldBeNull();
+        read.Info.Records.ShouldBe(1);
+        // Nothing more was asked once the question went unanswered (a late answer could be taken for another's), but goodbye.
+        _device.Commands.SkipWhile(c => c != CmdGetVersion).Skip(1).ShouldAllBe(c => c == CmdExit);
+    }
+
+    [Fact]
     public async Task Reads_the_people_enrolled_in_pieces_and_never_their_passwords_card_numbers_or_fingerprints()
     {
         // 1,000 people in 72-byte entries do not fit one piece, so they come in two.

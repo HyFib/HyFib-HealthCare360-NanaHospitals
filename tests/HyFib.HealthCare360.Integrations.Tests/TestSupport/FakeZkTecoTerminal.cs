@@ -67,6 +67,9 @@ internal sealed class FakeZkTecoTerminal : IAsyncDisposable
     /// <summary>Sends the whole buffer in the reply to the prepare request, as terminals do with a small one.</summary>
     public bool SendBufferAtOnce { get; set; }
 
+    /// <summary>Commands it never answers, as a terminal may leave a question it does not know.</summary>
+    public HashSet<ushort> Unanswered { get; } = [];
+
     /// <summary>Answers a connection with these bytes instead of the protocol (another kind of device).</summary>
     public byte[]? Banner { get; set; }
 
@@ -202,6 +205,10 @@ internal sealed class FakeZkTecoTerminal : IAsyncDisposable
 
             reply = request.ReplyId;
             async Task Send(ushort command, byte[] data) => await stream.WriteAsync(Frame(Reply(command, reply, data)), ct);
+            if (Unanswered.Contains(request.Command))
+            {
+                continue;
+            }
 
             switch (request.Command)
             {
