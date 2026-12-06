@@ -529,7 +529,10 @@ A version for a month whose payroll, or a later month's, is approved, paid or lo
 sends the processed payrolls from its month back to draft, and is audited as `payroll.overtime_policy_added`.
 
 **Paying** (HR-12). Approved overtime is paid with the salary, by the first payroll approved after HR's approval, up to
-what the reader proves and never twice (*Overtime* under the payroll calculators, below).
+what the reader proves and never twice (*Overtime* under the payroll calculators, below). In the staff app the payslip,
+on screen and printed, lists each request it pays (the day, approved, what the reader shows, paid, hourly wage, rate and
+amount, and why a request was paid less than approved); the run's payslips have an *Overtime* column and the run links
+to its month's reconciliation; an approved request shows *Paid in {month}* or *Not paid yet*.
 
 **Going live.** Before the first month paid this way:
 1. Grant `hr.overtime.operations` to the Operations department managers' role: by default only the hospital
@@ -680,6 +683,9 @@ Calculators (pure, unit-tested):
   payroll back to draft only for an employee paid by the hour that month; for everyone else they are a figure on the
   sheet. The basis is part of the structure, so changing it is a revision approved by a second person
   (`hr.salary_structure`), who is shown the basis whenever it is by the hour or differs from the structure in force.
+  In the staff app the salary structure's revision sets the basis (Monthly unless chosen), an hourly payslip shows the
+  basis and its short hours, and the attendance sheet and month summary show the minutes short (*Not known* for a day
+  worked out before they were recorded; the summary's CSV has them in minutes).
 * **Overtime** (`OvertimePay`, HR-12). The employee's approved requests are paid with the salary as one earning,
   "Overtime (6.5 h)", under the `OT` pay head's name and wage treatment (seeded `Excluded`: PF counts it only in the half
   rule, and the minimum wage, compared with the structure's regular wages, does not count it; with no `OT` head, as
