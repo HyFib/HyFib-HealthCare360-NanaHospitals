@@ -1,9 +1,8 @@
 import { Field, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
-import { formatDateTime, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import {
   bloodKeys,
@@ -34,18 +33,10 @@ function DonationsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const facilityId = useFacilityId();
   const canManage = usePermission('bloodbank.inventory.manage');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const donations = useQuery({ ...bloodQueries.donations(filters), enabled: canManage });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   useLiveInvalidation(facilityId ? `facility:${facilityId}` : null, 'bloodbank.changed', [
     ['blood-bank', 'donations'],

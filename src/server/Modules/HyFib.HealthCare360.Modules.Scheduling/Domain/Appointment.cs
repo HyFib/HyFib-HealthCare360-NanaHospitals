@@ -149,6 +149,13 @@ public sealed class Appointment : AuditableEntity, IFacilityScoped
     public decimal? AmountPaid { get; set; }
     public DateTimeOffset? PaidAt { get; set; }
 
+    /// <summary>
+    /// When the patient last started paying for the booking online: the portal attached the gateway order they pay with
+    /// (<see cref="AttachPaymentOrder"/>, at booking or with "Pay now"). Where the gateway's own page sends the patient
+    /// back, the portal asks the server which payment was started last (PP-03), so nothing is kept in the browser.
+    /// </summary>
+    public DateTimeOffset? PaymentStartedAt { get; set; }
+
     /// <summary>The gateway orders this booking had before <see cref="GatewayOrderId"/>, which may still be paid.</summary>
     public List<ReplacedPaymentOrder> ReplacedOrders { get; } = [];
 
@@ -470,6 +477,7 @@ public sealed class Appointment : AuditableEntity, IFacilityScoped
         PaymentProvider = provider;
         GatewayOrderId = orderId;
         PaymentStatus = AppointmentPaymentStatus.Unpaid;
+        PaymentStartedAt = now;
         return Result.Success();
     }
 

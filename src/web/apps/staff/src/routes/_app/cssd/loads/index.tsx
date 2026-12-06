@@ -12,11 +12,11 @@ import {
   Text,
 } from '@fluentui/react-components';
 import { AddRegular, FireRegular } from '@fluentui/react-icons';
-import { formatDateTime, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { cssdQueries, LOAD_STATUS_LABEL, LOAD_STATUSES, loadStatusTone, type LoadStatus } from '@/modules/cssd/api';
 import { IndicatorBadge } from '@/modules/cssd/IndicatorBadge';
@@ -48,8 +48,9 @@ function LoadsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canProcess = usePermission('cssd.process');
   const [creating, setCreating] = useState(false);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const sterilizers = useQuery(cssdQueries.sterilizers());
   const outOfUse = (sterilizers.data ?? []).filter((s) => s.outOfUse !== null);
   const loads = useQuery(
@@ -61,12 +62,6 @@ function LoadsPage() {
       page: search.page,
     }),
   );
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const set = (patch: Partial<LoadsSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }), replace: true });

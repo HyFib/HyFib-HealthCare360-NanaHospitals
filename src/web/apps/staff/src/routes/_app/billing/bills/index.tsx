@@ -1,10 +1,9 @@
 import { Badge, Button, Caption1, Field, Input, SearchBox, Select, Switch, Text } from '@fluentui/react-components';
 import { ReceiptAddRegular } from '@fluentui/react-icons';
-import { formatDateTime, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { Can, usePermission } from '@/lib/permissions';
 import { billingQueries, type BillFilters } from '@/modules/billing/api';
 import { useBillingLive } from '@/modules/billing/hooks';
@@ -65,15 +64,10 @@ function BillsPage() {
     'billing.ip.manage',
     'billing.payments.collect',
   ]);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   useBillingLive();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const filters: BillFilters = {
     search: search.q,

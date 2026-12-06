@@ -31,11 +31,11 @@ import {
   TableRegular,
   TargetArrowRegular,
 } from '@fluentui/react-icons';
-import { formatDateTime, formatRelative, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, formatRelative, useSearchText } from '@hc360/core';
 import { DataTable, ErrorState, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState, type DragEvent } from 'react';
+import { useState, type DragEvent } from 'react';
 import { useDepartments } from '@/lib/lookups';
 import { crmApi, crmKeys, crmQueries, type LeadListItem } from '@/modules/crm/api';
 import {
@@ -125,21 +125,13 @@ function LeadsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const notify = useNotify();
   const queryClient = useQueryClient();
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [adding, setAdding] = useState(false);
   const [losing, setLosing] = useState<LeadListItem | null>(null);
   const [busy, setBusy] = useState(false);
   const board = search.view !== 'list';
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const set = (patch: Partial<LeadsSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

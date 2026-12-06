@@ -260,6 +260,11 @@ the GST returns, statutory returns and claims maker-checker being added elsewher
 
 ## Executive KPIs (`GET /kpis`, BI-01)
 
+The figures are given to a reader of MIS, clinical or finance reports (`analytics.mis.read`, `analytics.clinical.read` or
+`analytics.finance.read`: `AnalyticsPermissions.KpiRead`, the route's rule); revenue and collections to a finance reader
+only. A reader of the pharmacy's reports alone (the front office and the pharmacist) is refused (403), and the staff app
+shows them neither the home page's snapshot nor the executive dashboard's figures (`KPI_READERS`).
+
 Each KPI returns this period, the previous period of the same length (ending the day before `from`), the change %,
 `higherIsBetter`, the report it drills into and its definition; counts and money also return a daily trend.
 

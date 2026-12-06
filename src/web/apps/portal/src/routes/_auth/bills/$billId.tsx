@@ -2,8 +2,8 @@ import { Button, makeStyles, Spinner, tokens } from '@fluentui/react-components'
 import { PaymentRegular, PrintRegular, ReceiptRegular } from '@fluentui/react-icons';
 import { isApiError } from '@hc360/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { useEffect, useState, type ReactNode } from 'react';
 import { DocumentActions } from '@/components/DocumentActions';
 import { BackLink } from '@/components/links';
 import { ListRow, RowCard } from '@/components/ListRow';
@@ -14,7 +14,7 @@ import { StatusPill } from '@/components/StatusPill';
 import { useLanguage, useT } from '@/i18n';
 import { useFormat } from '@/i18n/useFormat';
 import { isGuid } from '@/lib/ids';
-import { clearPendingPayment, isTrainingGateway, peekPendingPayment, runCheckout } from '@/lib/payments';
+import { isTrainingGateway, runCheckout } from '@/lib/payments';
 import { printPortalDocument } from '@/lib/print';
 import { useToast } from '@/lib/toast';
 import type { PortalBillDetail } from '@/lib/types';
@@ -27,6 +27,11 @@ import { useHospitalName } from '@/shell/hooks';
 import { useActiveProfile } from '@/shell/profileContext';
 
 export const Route = createFileRoute('/_auth/bills/$billId')({
+  // `payment`: the gateway order of a payment made on the gateway's own page. The page the gateway sends the patient
+  // back to (/payment-return) asks the server which payment was started last and opens its bill with it.
+  validateSearch: (search: Record<string, unknown>): { payment?: string } => ({
+    payment: typeof search.payment === 'string' && isGuid(search.payment) ? search.payment : undefined,
+  }),
   component: BillPage,
 });
 
@@ -113,8 +118,10 @@ function BillDetail({ bill, back }: { bill: PortalBillDetail; back: ReactNode })
   const { profile } = useActiveProfile();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  // A payment started on the gateway's own page (and now back here) is confirmed first.
-  const [verifyOrder, setVerifyOrder] = useState<string | null>(() => peekPendingPayment(bill.id)?.orderRowId ?? null);
+  const { payment: returnedOrder } = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  // A payment made on the gateway's own page (the patient is now back here) is confirmed first.
+  const [verifyOrder, setVerifyOrder] = useState<string | null>(returnedOrder ?? null);
   const number = bill.billNumber ?? '';
   const status = BILL_STATUS[bill.status];
   const printContext = () => ({ t, f, hospital, uhid: profile.uhid, printedAt: new Date().toISOString() });
@@ -124,9 +131,6 @@ function BillDetail({ bill, back }: { bill: PortalBillDetail; back: ReactNode })
     queryKey: ['portal', profile.id, 'payment-verify', bill.id, verifyOrder],
     queryFn: async () => {
       const result = await billApi.verify(bill.id, verifyOrder ?? '');
-      if (result.status !== 'Created') {
-        clearPendingPayment();
-      }
       if (result.status === 'Paid') {
         void queryClient.invalidateQueries({ queryKey: billQueries.all(profile.id) });
       }
@@ -149,7 +153,6 @@ function BillDetail({ bill, back }: { bill: PortalBillDetail; back: ReactNode })
         hospital,
         description: t('bills.number', { number }),
         language,
-        pending: { kind: 'bill', billId: bill.id, orderRowId: order.id },
       });
       switch (outcome.kind) {
         case 'completed':
@@ -181,6 +184,14 @@ function BillDetail({ bill, back }: { bill: PortalBillDetail; back: ReactNode })
   const paidNow = verification.data?.status === 'Paid';
   const pending = verification.data?.status === 'Created';
   const failed = verification.data && !paidNow && !pending;
+
+  // Once the returned payment's outcome is known, the address stops asking for it (a reload shows the bill as it is).
+  const settled = verification.data !== undefined && !pending;
+  useEffect(() => {
+    if (returnedOrder && settled) {
+      void navigate({ search: {}, replace: true });
+    }
+  }, [navigate, returnedOrder, settled]);
 
   return (
     <PortalPage

@@ -25,7 +25,7 @@ import {
 } from '@fluentui/react-components';
 import { AddRegular, ArrowUploadRegular, DismissRegular, GlobeSearchRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { isApiError, useDebouncedValue } from '@hc360/core';
+import { isApiError, useSearchText } from '@hc360/core';
 import {
   applyServerErrors,
   CloseRequestScope,
@@ -46,7 +46,7 @@ import {
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { usePermission } from '@/lib/permissions';
@@ -350,8 +350,11 @@ function IcdBrowserPage() {
   const canCode = usePermission('mrd.coding');
   const canRead = usePermission('clinical.emr.read');
   const canImport = usePermission('mrd.catalogue.import');
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 250);
+  const [term, setTerm] = useSearchText(
+    search.search,
+    (text) => navigate({ search: (prev) => ({ ...prev, search: text }), replace: true }),
+    250,
+  );
   const [online, setOnline] = useState<{ term: string; release: string } | null>(null);
   const [editing, setEditing] = useState<IcdCodeDto | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
@@ -370,12 +373,6 @@ function IcdBrowserPage() {
       showInactive,
     ),
   );
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({ search: (prev) => ({ ...prev, search: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.search, navigate]);
 
   const chapter = icd10 ? classification.data?.find((c) => c.number === search.chapter) : undefined;
 

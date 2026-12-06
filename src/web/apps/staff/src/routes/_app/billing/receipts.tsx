@@ -14,11 +14,11 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { MoneyOffRegular, MoreHorizontalRegular, PrintRegular, ReceiptRegular } from '@fluentui/react-icons';
-import { formatDateTime, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { billingQueries } from '@/modules/billing/api';
 import { useBillingLive, useBillingPrint } from '@/modules/billing/hooks';
@@ -66,15 +66,10 @@ function ReceiptsPage() {
   const canAsk = usePermission('billing.refunds.request');
   const { printReceiptById } = useBillingPrint();
   const [reversing, setReversing] = useState<string | null>(null);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   useBillingLive();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const today = todayIso();
   const receipts = useQuery({

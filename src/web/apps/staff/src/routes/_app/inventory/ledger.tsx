@@ -11,11 +11,10 @@ import {
   Tooltip,
 } from '@fluentui/react-components';
 import { DismissRegular } from '@fluentui/react-icons';
-import { formatDateTime, formatInr, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, formatInr, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { inventoryQueries, type LedgerRow } from '@/modules/inventory/api';
 import { addDays, formatQty } from '@/modules/inventory/format';
@@ -66,18 +65,13 @@ function LedgerPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const working = useWorkingStore('inventory');
   const canPickItem = usePermission(CATALOG_READERS);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const today = todayIso();
   const from = search.from ?? addDays(today, -30);
   const to = search.to ?? today;
   const storeNames = new Map(working.stores.map((s) => [s.id, s.name]));
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const ledger = useQuery(
     inventoryQueries.ledger({

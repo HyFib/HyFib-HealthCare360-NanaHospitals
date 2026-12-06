@@ -22,11 +22,10 @@ import {
   ImageMultipleRegular,
   MoreHorizontalRegular,
 } from '@fluentui/react-icons';
-import { formatDate, formatTime, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDate, formatTime, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { Can, usePermission } from '@/lib/permissions';
 import { DateRangeFields } from '@/modules/lab/common/DateRangeFields';
 import { useDiagnosticsLive } from '@/modules/lab/common/live';
@@ -92,19 +91,11 @@ function ImagingWorklistPage() {
   const notify = useNotify();
   const queryClient = useQueryClient();
   const canWork = usePermission(RADIOLOGY_PERMISSIONS.worklist);
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const actions = useStudyActions();
   useDiagnosticsLive(LIVE);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const studies = useQuery(
     radiologyQueries.studies({

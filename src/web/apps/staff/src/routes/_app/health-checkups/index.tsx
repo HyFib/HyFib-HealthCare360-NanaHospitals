@@ -18,11 +18,11 @@ import {
   ChevronRightRegular,
   PersonAvailableRegular,
 } from '@fluentui/react-icons';
-import { formatDateOnly, formatTime, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, formatTime, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { addDaysIso } from '@/modules/emr/encounterForm';
 import { checkupQueries, type BookingDto, type BookingListParams } from '@/modules/health-checkups/api';
@@ -79,20 +79,12 @@ function CheckupDayPage() {
   const canManage = usePermission('healthcheck.manage');
   const today = todayIso();
   const date = filters.date ?? today;
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [checkingIn, setCheckingIn] = useState<BookingDto | null>(null);
   const bookings = useQuery(checkupQueries.bookings({ ...filters, date }));
   const counts = countByStatus(bookings.data?.items ?? []);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   const set = (patch: Partial<BookingListParams>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }), replace: true });

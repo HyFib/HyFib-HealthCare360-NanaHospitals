@@ -794,13 +794,14 @@ one). See [Chargebacks](#chargebacks) for what happens behind them.
 
 All of them answer 422 `billing.dispute_closed` for a case won or lost, and 409 when someone changed it meanwhile.
 
-### Patient portal — `/api/v1/portal/bills`, `/api/v1/portal/receipts`, `/api/v1/portal/refunds` (`patients.portal`, own/linked patients only)
+### Patient portal — `/api/v1/portal/bills`, `/api/v1/portal/payments`, `/api/v1/portal/receipts`, `/api/v1/portal/refunds` (`patients.portal`, own/linked patients only)
 | Method | Path | Request → response |
 |---|---|---|
 | GET | `/` · `/{id}` | → `PortalBillListItem[]` / `PortalBillDetail` (lines with `isReturn`, the bill's own `refunds`, no staff names or internal codes) |
 | GET | `/{id}/pdf` | → `application/pdf` `bill-<number>.pdf`: the same [printed bill](#the-printed-bill) the counter prints, for the bills listed above only (finalized, part-paid, paid, refunded); audited ("Downloaded bill … as a PDF (patient portal)"); 503 `pdf.unavailable` when the server cannot make PDFs |
 | POST | `/{id}/pay` | → `PortalPaymentOrder` (gateway checkout / link) |
 | POST | `/{id}/payments/{orderId}/verify` | → `PortalPaymentStatus` |
+| GET | `/api/v1/portal/payments/latest` | → `PortalStartedPayment` `{kind, billId, orderRowId, appointmentId, startedAt}`: the online payment started last in the portal, within the hour, for a patient the number reaches, whatever has become of it since. That is a bill's gateway order (`Channel` `Portal`, by when it was made) or an appointment's payment (`Appointment.PaymentStartedAt`: at booking, or with Pay). 204 when there is none: nothing started within the hour, or only links the counter sent. The page the gateway sends patients back to asks it ([portal.md](portal.md#payments)), so the portal keeps nothing about a payment in the browser. The staff app's address does not serve it (404), like every portal endpoint |
 | GET | `/api/v1/portal/receipts?patientId=` | → `PortalReceipt[]`, newest first: the online payments (`Source` `PaymentGateway`) of the patients the account sees, or of the one asked for (403 `portal.patient_denied` for anyone else): `receiptNumber` (the counter's series), `purpose`, `amount`, `modes`, `paidOnline`, `paymentReference` (the gateway's payment id), `receivedAt`, the bill or the appointment it paid for, `reversedAmount`. Never the counter, the cashier or the receipt's note. Payer settlements are never listed (PP-02, SRS revision 2.4) |
 | GET | `/api/v1/portal/receipts?appointmentId=` | → the receipt of the appointment's prepayment: the advance paid for it, or the payment it carries from a booking that was moved. 404 for no such appointment; 403 `portal.patient_denied` for another patient's |
 | GET | `/api/v1/portal/receipts/{id}` | → `PortalReceipt`, for any receipt but a payer settlement, of a patient the number reaches; 403 `portal.patient_denied` otherwise, 404 when there is none |

@@ -20,11 +20,11 @@ import {
   PersonAddRegular,
   SettingsRegular,
 } from '@fluentui/react-icons';
-import { formatTime, useDebouncedValue } from '@hc360/core';
+import { formatTime, useSearchText } from '@hc360/core';
 import { EmptyState, ErrorState, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { inpatientQueries, WARD_TYPE_LABEL, type BedBoardItem, type BedBoardWard } from '@/modules/inpatient/api';
 import { BedDrawer } from '@/modules/inpatient/BedDrawer';
 import { BED_STATUSES, matchesBedSearch, occupancyBand, type BedStatus } from '@/modules/inpatient/bedState';
@@ -71,15 +71,12 @@ function BedBoardPage() {
 
   const wards = useQuery(inpatientQueries.wards());
   const board = useQuery(inpatientQueries.board(search.wardId ?? null));
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 250);
+  const [term, setTerm] = useSearchText(
+    search.q,
+    (text) => navigate({ search: (prev) => ({ ...prev, q: text }), replace: true }),
+    250,
+  );
   const [selected, setSelected] = useState<{ bedId: string; wardId: string } | null>(null);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const data = board.data ?? [];
   const totals = data.reduce(

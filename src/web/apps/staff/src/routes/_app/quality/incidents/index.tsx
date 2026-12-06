@@ -12,11 +12,10 @@ import {
   Tooltip,
 } from '@fluentui/react-components';
 import { EyeOffRegular, ShieldErrorRegular, WarningRegular } from '@fluentui/react-icons';
-import { formatDateTime, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { isIsoDate } from '@/modules/hr/shared/dates';
 import { FilterPad } from '@/modules/hr/shared/layout';
@@ -82,8 +81,9 @@ function IncidentsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const departments = useDepartments();
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const openOnly = !search.status && search.view !== 'all';
   const sort = search.sort ?? 'reportedAt';
   const desc = search.desc ?? true;
@@ -103,15 +103,6 @@ function IncidentsPage() {
       page: search.page,
     }),
   );
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const set = (patch: Partial<IncidentSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

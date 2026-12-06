@@ -1,10 +1,9 @@
 import { Badge, Button, Caption1, Field, SearchBox, Switch, Text } from '@fluentui/react-components';
 import { AddRegular, StarRegular } from '@fluentui/react-icons';
-import { formatDateOnly, formatPhone, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, formatPhone, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { gstStateName } from '@/modules/inventory/gst';
 import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
@@ -33,14 +32,9 @@ function VendorsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canManage = usePermission(S.purchaseManage);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
 
   const vendors = useQuery(
     purchaseQueries.vendors({ search: search.q, includeInactive: search.inactive, page: search.page }),

@@ -223,6 +223,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | Reports | `GET /api/v1/portal/reports?patientId=`, `GET /api/v1/portal/reports/{lab\|radiology\|cardiology}/{id}`, `GET …/{id}/pdf` (the id is the lab report id, or the scan or heart test's study id). The reports of a duplicate record merged into the patient are listed and opened as the patient's, with the UHID and name they were issued under; one in a protected category only on the patient's own number while no other patient has it ([diagnostics.md](diagnostics.md), *Merged patient records*) |
 | Prescriptions | `GET /api/v1/portal/prescriptions?patientId=`, `GET …/{id}`, `GET …/{id}/pdf`, `GET /api/v1/portal/refills`, `POST /api/v1/portal/refills` |
 | Bills | `GET /api/v1/portal/bills?patientId=`, `GET …/{id}` (with the bill's own `refunds`), `GET …/{id}/pdf`, `POST …/{id}/pay`, `POST …/{id}/payments/{orderRowId}/verify` |
+| Payments | `GET /api/v1/portal/payments/latest` → `PortalStartedPayment {kind: Bill\|Appointment, billId, orderRowId, appointmentId, startedAt}`: the online payment started last in the portal, within the hour, for a patient on the number; 204 when there is none (see *Return page* under [Payments](#payments)) |
 | Receipts | `GET /api/v1/portal/receipts?patientId=` → `PortalReceipt[]`, newest first: the online payments (receipts of the payment gateway) of every patient the account sees, or of the one asked for; `?appointmentId=` instead gives the receipt of that appointment's prepayment, which follows a rescheduled booking; `GET …/{id}` (any receipt but an insurer's settlement); `GET …/{id}/pdf` (see [billing.md](billing.md)). 403 `portal.patient_denied` for a patient the number does not reach, by id too |
 | Refunds | `GET /api/v1/portal/refunds?patientId=` → `PortalRefund[]`, newest first: `refundNumber`, `billNumber`, `purpose` (`Bill`, `Deposit`, `Advance`), `amount`, `stage`, `requestedAt`, `sentAt`, `mode`, `reference`, `creditedAt`; without `patientId`, every patient the account sees; 403 `portal.patient_denied` for anyone else |
 | Records | `GET /api/v1/portal/health-records?patientId=`, `GET /api/v1/portal/discharge-summaries/{id}`, `GET …/{id}/pdf`, `POST /api/v1/portal/record-requests` |
@@ -291,7 +292,8 @@ audio-only, switch cameras, or drop to audio when the connection is poor. The sc
 
 * **Bills.** `POST …/pay` creates a gateway order, and the page opens that gateway's checkout.
   * **Razorpay:** Standard Checkout, loaded only when the patient taps Pay.
-  * **Hosted payment link:** the page opens the link and remembers the order in this tab.
+  * **Hosted payment link:** the page opens the link in this tab. Nothing about the payment is kept in the browser
+    (see *Return page*).
   * **Training gateway (simulator):** the order is already captured.
 
   After any of these, `POST …/payments/{orderRowId}/verify` asks the server to confirm with the gateway server to
@@ -299,10 +301,10 @@ audio-only, switch cameras, or drop to audio when the connection is poor. The sc
 * **Appointments.** Paying online uses `…/payment`, then:
   * **Razorpay:** Checkout, then `…/payment/confirm` with Razorpay's order id, payment id and signature.
   * **Gateway's own page, when Checkout cannot load here** (its script is blocked by the network or the browser):
-    the page asks for `…/payment?hosted=true`, a payment link, opens it and remembers the appointment in this tab.
-    The gateway sends the patient back to `/portal/payment-return`, which opens the appointment, and its page confirms
-    the payment with `…/payment/verify`, server to server. Until the outcome is known (not reported yet, gateway
-    unreachable, or offline) the page says so and offers "Check payment status", and Pay stays hidden.
+    the page asks for `…/payment?hosted=true`, a payment link, and opens it. The gateway sends the patient back to
+    `/portal/payment-return`, which opens the appointment (see *Return page*), and its page confirms the payment with
+    `…/payment/verify`, server to server. Until the outcome is known (not reported yet, gateway unreachable, or
+    offline) the page says so and offers "Check payment status", and Pay stays hidden.
   * **Training gateway (simulator):** confirmed with `…/payment/verify`.
 
   Before the server replaces an appointment's order with a new one, it asks the gateway what became of the old one:
@@ -312,9 +314,19 @@ audio-only, switch cameras, or drop to audio when the connection is poor. The sc
   otherwise a second payment that the hospital refunds once a second person approves. A payment problem never loses the
   booked slot.
 * **Return page.** `/portal/payment-return` is where the gateway sends patients back from its own page: set
-  `integrations.payment.paymentLinkCallbackUrl` to `https://<portal address>/portal/payment-return`. It opens the
-  bill or appointment this tab was paying for; anyone else (for example a patient who paid a link the hospital sent
-  by SMS) is thanked, as the gateway's webhook records their payment anyway.
+  `integrations.payment.paymentLinkCallbackUrl` to `https://<portal address>/portal/payment-return`. Nothing about the
+  payment is kept in the browser. The page asks the server which online payment was started last in the portal, within
+  the hour, for a patient on the signed-in number (`GET /api/v1/portal/payments/latest`): a bill's gateway order made
+  with Pay, or an appointment's payment started at booking or with Pay (`Appointment.PaymentStartedAt`).
+  * It opens that bill with `?payment=<order row id>`, or the appointment with `?returned=true`, in place of the
+    return page, and that page confirms the payment with the gateway. Once the outcome is known the address drops the
+    parameter; while it is not (not reported yet, gateway unreachable, offline), a reload checks again.
+  * This works in a new tab too, as when the phone closed the browser while the patient was in a UPI app.
+  * Anyone else is thanked, as the gateway's webhook records their payment anyway: someone not signed in here, or
+    with nothing started in the portal within the hour, such as a patient who paid a link the hospital sent by SMS
+    (the counter's links are not the portal's). An hour, because a hosted payment link lasts at least that long
+    (`paymentLinkExpiryHours`).
+  * A bill or appointment opened any other way confirms nothing.
 * **When the page is closed after paying.** The patient is still credited. The gateway's webhook, or the server's
   re-check every few minutes, records the bill's receipt or confirms the booking and receipts its advance; the bill
   or appointment shows it the next time the patient looks. Receipts are dated when the gateway took the money, not

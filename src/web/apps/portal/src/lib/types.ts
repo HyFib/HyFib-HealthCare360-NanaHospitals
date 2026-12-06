@@ -1009,6 +1009,15 @@ export interface PortalPaymentStatus {
   dueAmount: number;
 }
 
+/**
+ * GET /api/v1/portal/payments/latest: the online payment started last in the portal, within the hour, for a patient on
+ * the signed-in number (204 when there is none). A bill's comes with the gateway order to confirm; an appointment has
+ * one order at a time, which the server checks by itself.
+ */
+export type PortalStartedPayment =
+  | { kind: 'Bill'; billId: string; orderRowId: string; appointmentId: null; startedAt: string }
+  | { kind: 'Appointment'; billId: null; orderRowId: null; appointmentId: string; startedAt: string };
+
 // ------------------------------------------------------------------ rate list (Clinical Establishments Rules 2012, r.9(i))
 // Source: Modules.Billing/Domain/RateList.cs and Services/RateListService.cs. Public: the same list for everyone.
 

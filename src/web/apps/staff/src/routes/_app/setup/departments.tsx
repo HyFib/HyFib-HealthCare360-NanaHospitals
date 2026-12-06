@@ -10,11 +10,10 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
-import { useDebouncedValue, useSession } from '@hc360/core';
+import { useSearchText, useSession } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { searchFlag, searchId, searchOneOf, searchText } from '@/modules/lab/common/search';
 import { MASTERS_MANAGE, mastersQueries, type DepartmentKind } from '@/modules/masters/api';
@@ -55,17 +54,12 @@ function DepartmentsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const facilityName = useSession((s) => s.user?.facilityName) ?? 'this facility';
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text }), replace: true }),
+  );
   const departments = useQuery(mastersQueries.departments(search.inactive === true));
   const specialties = useQuery(mastersQueries.specialties());
   const set = (patch: Partial<DepartmentsSearch>) => void navigate({ search: (prev) => ({ ...prev, ...patch }) });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const specialtyName = new Map((specialties.data ?? []).map((s) => [s.id, s.name]));
   const rows = departments.data?.filter(

@@ -11,11 +11,10 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { PeopleRegular, PersonAddRegular } from '@fluentui/react-icons';
-import { formatDateTime, humanize, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, humanize, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { toOptions, usePractitioners } from '@/lib/lookups';
 import {
   ADMISSION_STATUS_LABEL,
@@ -61,16 +60,11 @@ function AdmissionsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const permissions = useInpatientPermissions();
   useInpatientRealtime();
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const wards = useQuery(inpatientQueries.wards());
   const doctors = usePractitioners(null);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const inHospitalOnly = search.scope !== 'all' && !search.status;
   const filters: AdmissionFilters = {

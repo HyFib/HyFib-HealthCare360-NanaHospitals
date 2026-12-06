@@ -1,10 +1,10 @@
 import { Button, Field, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
 import { DeleteRegular, LockOpenRegular, PrintRegular } from '@fluentui/react-icons';
-import { useDebouncedValue, type BloodGroup } from '@hc360/core';
+import { useSearchText, type BloodGroup } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import {
   bloodKeys,
@@ -53,20 +53,12 @@ function BloodUnitsPage() {
   const canRead = usePermission('bloodbank.read');
   const canManage = usePermission('bloodbank.inventory.manage');
   const canReleaseHold = usePermission('bloodbank.reactions.investigate');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [discarding, setDiscarding] = useState<BloodUnitDto | null>(null);
   const [releasing, setReleasing] = useState<BloodUnitDto | null>(null);
   const units = useQuery({ ...bloodQueries.units(filters), enabled: canRead });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   useLiveInvalidation(facilityId ? `facility:${facilityId}` : null, 'bloodbank.changed', [bloodKeys.unitLists]);
 

@@ -15,11 +15,11 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { PersonAddRegular } from '@fluentui/react-icons';
-import { useDebouncedValue } from '@hc360/core';
+import { useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { dialysisQueries, SERO_STATUSES, type ProfileFilters, type SeroStatus } from '@/modules/dialysis/api';
 import { SeroBadge } from '@/modules/dialysis/DialysisBadges';
@@ -42,20 +42,12 @@ function DialysisPatientsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canRead = usePermission('dialysis.read');
   const canEnrol = usePermission('dialysis.patients.manage');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [enrolling, setEnrolling] = useState(false);
   const [picked, setPicked] = useState<PickedPatient | null>(null);
   const profiles = useQuery({ ...dialysisQueries.profiles(filters), enabled: canRead });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   if (!canRead) {
     return (

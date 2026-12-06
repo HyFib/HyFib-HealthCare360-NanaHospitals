@@ -24,6 +24,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { EChart } from '@/lib/EChart';
+import { usePermission } from '@/lib/permissions';
 import {
   analyticsKeys,
   analyticsQueries,
@@ -35,7 +36,13 @@ import { kpiTrendOption } from '@/modules/analytics/charts';
 import { describeRange } from '@/modules/analytics/format';
 import { CATEGORY_ICONS } from '@/modules/analytics/icons';
 import { KpiTile, KpiTileSkeleton } from '@/modules/analytics/KpiTile';
-import { CUSTOM_PERIOD, DEFAULT_PERIOD, FEATURED_REPORTS, PERIOD_PRESETS } from '@/modules/analytics/labels';
+import {
+  CUSTOM_PERIOD,
+  DEFAULT_PERIOD,
+  FEATURED_REPORTS,
+  KPI_READERS,
+  PERIOD_PRESETS,
+} from '@/modules/analytics/labels';
 import { isIsoDate, previousRange, resolvePeriod, toSearchInputs } from '@/modules/analytics/params';
 import { ReportParameterForm } from '@/modules/analytics/ReportInputs';
 
@@ -133,7 +140,10 @@ function ExecutiveDashboardPage() {
       : (resolvePeriod(period === CUSTOM_PERIOD ? DEFAULT_PERIOD : period, today) ?? { from: today, to: today });
   const previous = previousRange(range.from, range.to);
 
-  const kpis = useQuery(analyticsQueries.kpis(range.from, range.to, search.facilityId));
+  // The figures are given only to a reader of MIS, clinical or finance reports (KpiService); a reader of the pharmacy's
+  // reports alone is told there are none for the role, and not refused.
+  const canReadKpis = usePermission(KPI_READERS);
+  const kpis = useQuery({ ...analyticsQueries.kpis(range.from, range.to, search.facilityId), enabled: canReadKpis });
   const catalogue = useQuery(analyticsQueries.catalogue());
   const dashboards = useQuery(analyticsQueries.dashboards());
 
@@ -168,13 +178,15 @@ function ExecutiveDashboardPage() {
         }
         actions={
           <>
-            <Tooltip content="Refresh the figures" relationship="label">
-              <Button
-                icon={<ArrowClockwiseRegular />}
-                disabled={kpis.isFetching}
-                onClick={() => void queryClient.invalidateQueries({ queryKey: analyticsKeys.kpis })}
-              />
-            </Tooltip>
+            {canReadKpis && (
+              <Tooltip content="Refresh the figures" relationship="label">
+                <Button
+                  icon={<ArrowClockwiseRegular />}
+                  disabled={kpis.isFetching}
+                  onClick={() => void queryClient.invalidateQueries({ queryKey: analyticsKeys.kpis })}
+                />
+              </Tooltip>
+            )}
             <Button icon={<BoardRegular />} onClick={() => void navigate({ to: '/analytics/dashboards' })}>
               Dashboards
             </Button>
@@ -209,9 +221,9 @@ function ExecutiveDashboardPage() {
         </Caption1>
       </div>
 
-      {kpis.error && !data ? (
+      {canReadKpis && kpis.error && !data ? (
         <ErrorState error={kpis.error} onRetry={() => void kpis.refetch()} title="Could not load the figures" />
-      ) : data && data.kpis.length === 0 ? (
+      ) : !canReadKpis || (data && data.kpis.length === 0) ? (
         <Section>
           <EmptyState
             title="No headline figures for your role"
@@ -234,36 +246,38 @@ function ExecutiveDashboardPage() {
       )}
 
       <div className={styles.columns}>
-        <Section
-          title="Daily trend"
-          description={selectedTrend ? selectedTrend.definition : 'Day-by-day figures for the chosen period'}
-          actions={
-            withTrend.length > 1 && (
-              <TabList
-                size="small"
-                selectedValue={selectedTrend?.key}
-                onTabSelect={(_, d) =>
-                  void navigate({ search: (prev) => ({ ...prev, trend: String(d.value) }), replace: true })
-                }
-                aria-label="Figure to show"
-              >
-                {withTrend.map((k) => (
-                  <Tab key={k.key} value={k.key}>
-                    {k.label}
-                  </Tab>
-                ))}
-              </TabList>
-            )
-          }
-        >
-          {selectedTrend ? (
-            <TrendChart kpi={selectedTrend} />
-          ) : (
-            <Text className={styles.muted}>
-              {kpis.isLoading ? 'Loading…' : 'Choose a period of two days or more to see the daily trend.'}
-            </Text>
-          )}
-        </Section>
+        {canReadKpis && (
+          <Section
+            title="Daily trend"
+            description={selectedTrend ? selectedTrend.definition : 'Day-by-day figures for the chosen period'}
+            actions={
+              withTrend.length > 1 && (
+                <TabList
+                  size="small"
+                  selectedValue={selectedTrend?.key}
+                  onTabSelect={(_, d) =>
+                    void navigate({ search: (prev) => ({ ...prev, trend: String(d.value) }), replace: true })
+                  }
+                  aria-label="Figure to show"
+                >
+                  {withTrend.map((k) => (
+                    <Tab key={k.key} value={k.key}>
+                      {k.label}
+                    </Tab>
+                  ))}
+                </TabList>
+              )
+            }
+          >
+            {selectedTrend ? (
+              <TrendChart kpi={selectedTrend} />
+            ) : (
+              <Text className={styles.muted}>
+                {kpis.isLoading ? 'Loading…' : 'Choose a period of two days or more to see the daily trend.'}
+              </Text>
+            )}
+          </Section>
+        )}
 
         <Section title="Dashboards" description="Saved views of your favourite reports">
           {boards.length === 0 ? (

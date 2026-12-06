@@ -19,11 +19,11 @@ import {
   ChevronRightRegular,
   VideoRegular,
 } from '@fluentui/react-icons';
-import { formatInr, formatTime, useDebouncedValue, useHotkey, useRealtimeEvent, useSession } from '@hc360/core';
+import { formatInr, formatTime, useHotkey, useRealtimeEvent, useSearchText, useSession } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { toOptions, useDepartments, usePractitioners } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
 import {
@@ -123,8 +123,9 @@ function AppointmentsDeskPage() {
   const date = search.date ?? today;
   const departments = useDepartments('Clinical');
   const doctors = usePractitioners(search.departmentId ?? null);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const searchBox = useRef<HTMLInputElement>(null);
 
   const filters = {
@@ -137,12 +138,6 @@ function AppointmentsDeskPage() {
   };
   const appointments = useQuery(schedulingQueries.appointments(filters));
   const summary = useQuery(schedulingQueries.summary(date, search.departmentId));
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: schedulingKeys.appointments });

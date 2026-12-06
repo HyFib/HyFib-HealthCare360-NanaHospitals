@@ -1,10 +1,10 @@
 import { Button, Caption1, Field, makeStyles, SearchBox, Switch, Text, tokens } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
-import { useDebouncedValue } from '@hc360/core';
+import { useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { mrdQueries, type ProcedureCodeDto } from '@/modules/mrd/api';
 import { sourceLabel } from '@/modules/mrd/catalogue';
@@ -41,17 +41,14 @@ function ProcedureCodesPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canCode = usePermission('mrd.coding');
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 250);
+  const [term, setTerm] = useSearchText(
+    search.search,
+    (text) => navigate({ search: (prev) => ({ ...prev, search: text }), replace: true }),
+    250,
+  );
   const [editing, setEditing] = useState<ProcedureCodeDto | 'new' | null>(null);
   const showInactive = canCode && (search.inactive ?? false);
   const codes = useQuery(mrdQueries.procedureCatalogue(search.search ?? '', showInactive));
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({ search: (prev) => ({ ...prev, search: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.search, navigate]);
 
   return (
     <Page>

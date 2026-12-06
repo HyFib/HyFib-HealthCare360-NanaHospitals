@@ -1,6 +1,6 @@
 import { isApiError } from '@hc360/core';
 import type { MessageKey } from '@/i18n';
-import { clearPendingPayment, runCheckout, type CheckoutContext } from '@/lib/payments';
+import { runCheckout, type CheckoutContext } from '@/lib/payments';
 import type { PaymentCheckout } from '@/lib/types';
 import { appointmentApi } from './api';
 
@@ -16,13 +16,13 @@ export type AppointmentPaymentResult =
  * Online prepayment of an appointment: opens the gateway for the order the server created (at booking, or now),
  * then asks the server to verify the payment before the appointment is marked paid: the gateway's signature, or for
  * the training gateway and a hosted payment page a server-to-server status check (`confirmReturnedPayment`, run by
- * the appointment's page when the patient comes back from the hosted page). A payment problem never costs the patient their slot; the
- * appointment simply stays "pay at the hospital".
+ * the appointment's page, which /payment-return opens when the server says this was the payment started last). A
+ * payment problem never costs the patient their slot; the appointment simply stays "pay at the hospital".
  */
 export async function payAppointment(
   appointmentId: string,
   checkout: PaymentCheckout | null,
-  context: Omit<CheckoutContext, 'pending'>,
+  context: Omit<CheckoutContext, 'hostedLink'>,
 ): Promise<AppointmentPaymentResult> {
   let order = checkout;
   if (!order) {
@@ -41,7 +41,6 @@ export async function payAppointment(
 
   const outcome = await runCheckout(order, {
     ...context,
-    pending: { kind: 'appointment', appointmentId },
     hostedLink: async () => {
       try {
         return (await appointmentApi.startPayment(appointmentId, { hosted: true })).paymentLinkUrl;
@@ -92,22 +91,17 @@ const UNSETTLED = new Set(['payment.not_captured', 'payment.in_progress', 'payme
 
 /**
  * Confirms a payment made on the gateway's hosted page, by the server's own check with the gateway. Safe to repeat.
- * The remembered payment is forgotten only once the outcome is known. While it is not (the gateway has not reported the
- * payment, could not be reached, or the network failed), it is kept so the patient can check again ("Check payment
- * status") instead of being offered Pay a second time; the gateway's webhook may mark it paid meanwhile.
+ * While the outcome is not known (the gateway has not reported the payment, could not be reached, or the network
+ * failed), the answer is "pending": the page offers to check again ("Check payment status") instead of offering Pay a
+ * second time, and the gateway's webhook may mark it paid meanwhile.
  */
 export async function confirmReturnedPayment(appointmentId: string): Promise<ReturnedPaymentResult> {
   try {
     await appointmentApi.verifyPayment(appointmentId);
-    clearPendingPayment();
     return { status: 'paid' };
   } catch (error) {
     const unsettled =
       !isApiError(error) || error.status === 0 || error.status >= 500 || UNSETTLED.has(error.code ?? '');
-    if (unsettled) {
-      return { status: 'pending' };
-    }
-    clearPendingPayment();
-    return { status: 'error', error };
+    return unsettled ? { status: 'pending' } : { status: 'error', error };
   }
 }

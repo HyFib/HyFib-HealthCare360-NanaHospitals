@@ -12,7 +12,10 @@ namespace HyFib.HealthCare360.Modules.Tasks.Services;
 /// and comment. Who may act is decided here, not by the screen: a supervisor (<c>tasks.manage</c>) on any task of the
 /// facility, the assignee on theirs, and a member of the role whose queue holds an unassigned task, who takes it by
 /// starting or claiming it; a task the system opened is cancelled or reopened by a supervisor only. Anyone else is refused,
-/// and a task outside one's reach is not found.
+/// and a task outside one's reach is not found. An action on a patient's task opens the patient's record as opening the
+/// task does (EHR-07): a restricted (VIP) record's task is acted on only with <c>patients.restricted.read</c> or a
+/// break-the-glass grant, and is refused (<c>patient.restricted</c>) otherwise. The steps the system closes by itself
+/// (<see cref="TaskAutomation"/>) are no user's action and are not checked.
 /// </summary>
 public sealed class TaskService(
     HospitalDbContext db,
@@ -152,10 +155,10 @@ public sealed class TaskService(
 
     public async Task<Result<Guid>> CommentAsync(Guid id, string text, CancellationToken ct)
     {
-        var item = await db.Set<WorkItem>().FirstOrDefaultAsync(t => t.Id == id, ct);
-        if (item is null || !await CanSeeAsync(item, ct))
+        var reached = await ReachAsync(id, ct);
+        if (reached.IsFailure)
         {
-            return Error.NotFound(nameof(WorkItem), id);
+            return reached.Error!;
         }
 
         var comment = new WorkItemComment { WorkItemId = id, At = time.GetUtcNow(), ByUserId = currentUser.UserId, Text = text.Trim() };
@@ -175,12 +178,13 @@ public sealed class TaskService(
 
     private async Task<Result> ChangeAsync(Guid id, Needs needs, Func<WorkItem, DateTimeOffset, Task<Result>> change, CancellationToken ct)
     {
-        var item = await db.Set<WorkItem>().FirstOrDefaultAsync(t => t.Id == id, ct);
-        if (item is null || !await CanSeeAsync(item, ct))
+        var reached = await ReachAsync(id, ct);
+        if (reached.IsFailure)
         {
-            return Error.NotFound(nameof(WorkItem), id);
+            return reached.Error!;
         }
 
+        var item = reached.Value;
         if (needs == Needs.Work && !await CanWorkAsync(item, ct))
         {
             return Error.Forbidden("task.not_yours", "This task is not yours or in your queue.");
@@ -195,6 +199,31 @@ public sealed class TaskService(
         TasksRealtime.ChangedAfterCommit(outbox, item);
         await db.SaveChangesAsync(ct);
         return Result.Success();
+    }
+
+    /// <summary>
+    /// The task an action is on, if the user may act on it at all: within their reach (not found otherwise, not even its
+    /// existence) and, for a patient's task, with the patient's record open to them, as <see cref="TaskQueries.GetAsync"/>
+    /// asks before showing the task.
+    /// </summary>
+    private async Task<Result<WorkItem>> ReachAsync(Guid id, CancellationToken ct)
+    {
+        var item = await db.Set<WorkItem>().FirstOrDefaultAsync(t => t.Id == id, ct);
+        if (item is null || !await CanSeeAsync(item, ct))
+        {
+            return Error.NotFound(nameof(WorkItem), id);
+        }
+
+        if (item.PatientId is { } patientId)
+        {
+            var access = await guard.EnsureCanOpenAsync(patientId, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!;
+            }
+        }
+
+        return item;
     }
 
     /// <summary>Whether the user supervises tasks (<c>tasks.manage</c>).</summary>

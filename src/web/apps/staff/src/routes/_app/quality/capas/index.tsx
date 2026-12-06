@@ -1,10 +1,10 @@
 import { Button, Caption1, Checkbox, Field, SearchBox, Select, Text } from '@fluentui/react-components';
 import { AddRegular, ClipboardTaskRegular } from '@fluentui/react-icons';
-import { formatDateOnly, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { FilterPad } from '@/modules/hr/shared/layout';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { qualityQueries } from '@/modules/quality/api';
@@ -48,8 +48,9 @@ export const Route = createFileRoute('/_app/quality/capas/')({
 function CapasPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [planning, setPlanning] = useState(false);
   const openOnly = !search.status && search.view !== 'all';
   const capas = useQuery(
@@ -62,15 +63,6 @@ function CapasPage() {
       page: search.page,
     }),
   );
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const set = (patch: Partial<CapaSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

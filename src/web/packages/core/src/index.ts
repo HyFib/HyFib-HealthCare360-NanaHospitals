@@ -10,6 +10,7 @@ export * from './bridge/scans';
 export * from './connection/connection';
 export * from './format/format';
 export * from './hooks/hooks';
+export * from './hooks/searchText';
 export * from './print/documents';
 export * from './print/escape';
 export * from './print/labels';

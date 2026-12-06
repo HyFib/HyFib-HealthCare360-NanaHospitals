@@ -1,5 +1,5 @@
 import { ApiError } from '@hc360/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '@/i18n';
 import { formattersFor } from '@/i18n/useFormat';
 import { NAV_ITEMS, visibleNavItems } from '@/shell/navItems';
@@ -18,15 +18,7 @@ import {
   throttledWaitSeconds,
   toE164,
 } from './otp';
-import {
-  clearPendingPayment,
-  isTrainingGateway,
-  isUsablePaymentLink,
-  hasPendingAppointmentPayment,
-  peekAnyPendingPayment,
-  peekPendingPayment,
-  rememberPendingPayment,
-} from './payments';
+import { isTrainingGateway, isUsablePaymentLink, runCheckout } from './payments';
 import { ageText, BLOOD_GROUP_LABEL, parseAge, personLine } from './people';
 import { otherOwner, resolveActiveProfile } from './profiles';
 import { safeRedirect } from './redirect';
@@ -217,7 +209,7 @@ describe('link tokens', () => {
 });
 
 describe('payments', () => {
-  afterEach(() => clearPendingPayment());
+  afterEach(() => vi.unstubAllGlobals());
 
   it('opens only real https payment pages', () => {
     expect(isUsablePaymentLink('https://rzp.io/i/abc')).toBe(true);
@@ -232,36 +224,27 @@ describe('payments', () => {
     expect(isTrainingGateway({ provider: 'razorpay' })).toBe(false);
   });
 
-  it('remembers a hosted-page payment for its own bill only, until cleared', () => {
-    rememberPendingPayment({ kind: 'bill', billId: 'bill-1', orderRowId: 'order-1' });
-    expect(peekPendingPayment('bill-2')).toBeNull();
-    expect(peekPendingPayment('bill-1')).toEqual({ kind: 'bill', billId: 'bill-1', orderRowId: 'order-1' });
-    // Reading does not consume it (safe to read twice, as React may).
-    expect(peekPendingPayment('bill-1')).not.toBeNull();
-    clearPendingPayment();
-    expect(peekPendingPayment('bill-1')).toBeNull();
-  });
+  it('sends the patient to a hosted payment page and keeps nothing about the payment in the browser', async () => {
+    // The server remembers which payment was started last; the page the gateway sends the patient back to asks it.
+    sessionStorage.clear();
+    localStorage.clear();
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const order = {
+      provider: 'cashfree',
+      orderId: 'order_1',
+      amount: 750,
+      currency: 'INR',
+      checkoutKey: null,
+      paymentLinkUrl: 'https://payments.cashfree.com/links/abc',
+    };
 
-  it('remembers a hosted-page payment for its own appointment only, never as a bill', () => {
-    rememberPendingPayment({ kind: 'appointment', appointmentId: 'appt-1' });
-    expect(hasPendingAppointmentPayment('appt-2')).toBe(false);
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(true);
-    expect(peekPendingPayment('appt-1')).toBeNull();
-    clearPendingPayment();
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(false);
-  });
+    const outcome = await runCheckout(order, { hospital: 'Nana Hospitals', description: 'Bill', language: 'en' });
 
-  it('tells the return page what this tab was paying for', () => {
-    expect(peekAnyPendingPayment()).toBeNull();
-    rememberPendingPayment({ kind: 'appointment', appointmentId: 'appt-1' });
-    expect(peekAnyPendingPayment()).toEqual({ kind: 'appointment', appointmentId: 'appt-1' });
-    rememberPendingPayment({ kind: 'bill', billId: 'bill-1', orderRowId: 'order-1' });
-    expect(peekAnyPendingPayment()).toEqual({ kind: 'bill', billId: 'bill-1', orderRowId: 'order-1' });
-  });
-
-  it('does not take a bill payment for an appointment one', () => {
-    rememberPendingPayment({ kind: 'bill', billId: 'appt-1', orderRowId: 'order-1' });
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(false);
+    expect(outcome).toEqual({ kind: 'redirected' });
+    expect(assign).toHaveBeenCalledWith('https://payments.cashfree.com/links/abc');
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.length).toBe(0);
   });
 });
 

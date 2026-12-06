@@ -26,7 +26,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { AlertUrgentRegular, DismissRegular, OpenRegular, WrenchRegular } from '@fluentui/react-icons';
-import { formatDateTime, formatInr, formatRelative, isApiError, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, formatInr, formatRelative, isApiError, useSearchText } from '@hc360/core';
 import {
   ConfirmDialog,
   DataTable,
@@ -42,7 +42,7 @@ import {
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { assetApi, assetKeys, assetQueries, type TicketDetail, type TicketListItem } from '@/modules/assets/api';
 import { BreakdownDialog } from '@/modules/assets/BreakdownDialog';
@@ -105,15 +105,10 @@ function PriorityBadge({ priority }: { priority: TicketPriority }) {
 function TicketsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.q ?? '');
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const [reporting, setReporting] = useState(false);
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const tickets = useQuery(
     assetQueries.tickets({

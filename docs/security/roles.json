@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 301,
-    "guardedEndpoints": 1875,
+    "guardedEndpoints": 1876,
     "approvalKinds": 95
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1875,
+      "endpoints": 1876,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -498,7 +498,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 355,
+      "endpoints": 354,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -641,7 +641,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 254,
+      "endpoints": 253,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1295,7 +1295,7 @@
       "defaultPermissions": [
         "portal.access"
       ],
-      "endpoints": 64,
+      "endpoints": 65,
       "mfa": "optional",
       "canBeTurnedOff": false
     }
@@ -1589,7 +1589,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 11
     },
     {
       "name": "analytics.pharmacy.read",
@@ -1601,7 +1601,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 11
     },
     {
       "name": "analytics.schedules.manage",
@@ -4244,7 +4244,7 @@
         "Patient"
       ],
       "administrative": false,
-      "endpoints": 64
+      "endpoints": 65
     },
     {
       "name": "privacy.breaches.approve",
