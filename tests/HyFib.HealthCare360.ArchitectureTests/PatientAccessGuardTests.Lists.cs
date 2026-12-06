@@ -65,6 +65,18 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/pharmacy/ndps/counts"] =
             "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
 
+        // Physiotherapy
+        ["POST /api/v1/physio/referrals"] =
+            "Refers a patient found by the patient search, which shows a restricted patient by initials and UHID (PatientEndpoints.Search), to physiotherapy with the reason the referrer enters, and answers with the referral's id only (PhysioService.CreateReferralAsync): the physiotherapist, who registers walk-ins and outside referrals and may not break the glass, picks the patient in the new-referral dialog; a doctor may break it" + Undecided,
+        ["PUT /api/v1/physio/sessions/{id:guid}"] =
+            "Moves a booked session to another time (PhysioService.RescheduleAsync), answering 204: the physiotherapist's worklist offers it on a row that shows a restricted patient as Restricted patient (PhysioEndpoints.Worklist, WithheldChartsAsync), and physio.treatment.manage belongs to physiotherapists alone, who may not break the glass" + Undecided,
+        ["POST /api/v1/physio/sessions/{id:guid}/attend"] =
+            "Records the session as given, with its modalities, note, pain scores and minutes (PhysioService.AttendAsync), answering 204: the physiotherapist's worklist offers it on a row that shows a restricted patient as Restricted patient (PhysioEndpoints.Worklist, WithheldChartsAsync), and physio.treatment.manage belongs to physiotherapists alone, who may not break the glass; the worklist's dialog opens even when the plan it reads is refused" + Undecided,
+        ["POST /api/v1/physio/sessions/{id:guid}/close"] =
+            "Closes a session as missed or cancelled, with a reason (PhysioService.CloseSessionAsync), answering 204: the physiotherapist's worklist offers it on a row that shows a restricted patient as Restricted patient (PhysioEndpoints.Worklist, WithheldChartsAsync), and physio.treatment.manage belongs to physiotherapists alone, who may not break the glass" + Undecided,
+        ["POST /api/v1/physio/sessions/{id:guid}/charges/retry"] =
+            "Posts the session's charges to billing again (PhysioService.RetryChargesAsync) and answers only with the charge's status and billing's message, nothing of the record. It meets the patient's record only on the way to the charges it posts.",
+
         // SMART apps
         ["POST /api/v1/smart/clients/{id:guid}/suspend"] =
             "Suspends a SMART app and revokes every token it holds, by the app's id (SmartAuthorization.RevokeAllAsync). Among them are tokens launched for a patient. Nothing of a patient is read or shown.",
@@ -265,17 +277,6 @@ public sealed partial class PatientAccessGuardTests
         "GET /api/v1/patients/downtime-blocks/{id:guid}",
         "POST /api/v1/patients/",
         "POST /api/v1/patients/downtime-blocks/{id:guid}/void",
-
-        "POST /api/v1/physio/referrals",
-        "POST /api/v1/physio/referrals/{id:guid}/assessments",
-        "POST /api/v1/physio/referrals/{id:guid}/cancel",
-        "POST /api/v1/physio/referrals/{id:guid}/complete",
-        "POST /api/v1/physio/referrals/{id:guid}/sessions",
-        "POST /api/v1/physio/sessions/{id:guid}/attend",
-        "POST /api/v1/physio/sessions/{id:guid}/charges/retry",
-        "POST /api/v1/physio/sessions/{id:guid}/close",
-        "PUT /api/v1/physio/referrals/{id:guid}/plan",
-        "PUT /api/v1/physio/sessions/{id:guid}",
 
         "GET /api/v1/privacy/breaches/{id:guid}",
         "GET /api/v1/privacy/breaches/{id:guid}/report",
