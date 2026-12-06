@@ -1,6 +1,7 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Dietary;
 using HyFib.HealthCare360.Platform.Settings;
@@ -19,6 +20,7 @@ public sealed class MealPlanService(
     IChargePoster chargePoster,
     IBillingStatusProvider billingStatus,
     ISettingsService settings,
+    PatientAccessGuard guard,
     ICurrentUser currentUser,
     TimeProvider time,
     ILogger<MealPlanService> logger)
@@ -203,8 +205,12 @@ public sealed class MealPlanService(
                 join p in db.Set<Patient>() on m.PatientId equals p.Id
                 select new { Meal = m, p.Uhid, p.FullName })
             .ToListAsync(ct);
+
+        // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3); the UHID, bed,
+        // diet and allergies stay, so the meal is still served.
+        var hidden = await guard.HiddenNamesAsync(rows.Select(r => r.Meal.PatientId).Distinct(), ct);
         return rows.Select(r => new PlannedMealDto(r.Meal.Id, r.Meal.PlanDate, r.Meal.Slot, MealSlots.ServiceTime(r.Meal.Slot), r.Meal.AdmissionId, r.Meal.PatientId,
-                r.Uhid, r.FullName, r.Meal.WardId, r.Meal.BedLabel, r.Meal.DietCode, r.Meal.DietName, r.Meal.Preference, r.Meal.Restrictions,
+                r.Uhid, hidden.Contains(r.Meal.PatientId) ? PatientNames.Restricted(r.FullName) : r.FullName, r.Meal.WardId, r.Meal.BedLabel, r.Meal.DietCode, r.Meal.DietName, r.Meal.Preference, r.Meal.Restrictions,
                 r.Meal.AllergyNotes, r.Meal.Instructions, r.Meal.Status, r.Meal.DeliveredAt, r.Meal.DeliveredByName, r.Meal.Remarks, r.Meal.Version))
             .ToList();
     }

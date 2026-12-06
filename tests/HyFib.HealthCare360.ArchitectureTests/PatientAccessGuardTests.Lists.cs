@@ -95,6 +95,18 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/cssd/receipts"] =
             "Receives soiled trays from a department and marks the returned pack issues returned (CssdService.ReceiveSoiledAsync). It counts instruments against the set's count sheet and never reads or shows the patient an issue was used on.",
 
+        // Dietary
+        ["POST /api/v1/dietary/meal-plans/deliveries"] =
+            "Marks the planned meals of one ward and round delivered (MealPlanService.DeliverWardRoundAsync) and answers with the number marked: no patient is named, chosen or shown.",
+        ["POST /api/v1/dietary/meals/{id:guid}/delivery"] =
+            "Records a planned meal delivered, not taken or returned (MealPlanService.RecordDeliveryAsync) and answers with the meal, naming a restricted patient by initials to a user who may not open the record (MealPlanService.MealDtosAsync, HiddenNamesAsync). The canteen manager and the dietitian, who may not open a restricted record, serve and mark meals from the ward's meal plan, which shows the patient by initials with the bed, diet and allergies." + Undecided,
+        ["POST /api/v1/dietary/orders"] =
+            "Writes a diet order for an admission (DietOrderService.CreateAsync) and answers with it, naming a restricted patient by initials to a user who may not open the record (DietOrderService.DtosAsync, HiddenNamesAsync). The dietitian, who may not open a restricted record, orders and changes diets from the orders worklist and the admission picker, which show the patient by initials, bed and diet." + Undecided,
+        ["POST /api/v1/dietary/orders/{id:guid}/review"] =
+            "Marks a diet order reviewed (DietOrderService.ReviewAsync) and answers with it, naming a restricted patient by initials to a user who may not open the record (DietOrderService.DtosAsync, HiddenNamesAsync). The dietitian, who may not open a restricted record, reviews orders from the worklist of orders that need review, which shows the patient by initials." + Undecided,
+        ["POST /api/v1/dietary/orders/{id:guid}/stop"] =
+            "Stops or withdraws a diet order and cancels the meals not yet served (DietOrderService.StopAsync), and answers with the order, naming a restricted patient by initials to a user who may not open the record (DietOrderService.DtosAsync, HiddenNamesAsync). The dietitian, who may not open a restricted record, stops orders from the orders worklist, which shows the patient by initials." + Undecided,
+
         // Doctor fees
         ["POST /api/v1/doctor-fees/rules/"] =
             "Saves a doctor's share rule (DoctorFeeService.SaveRuleAsync). It meets bills only in ShareRuleApprovals.ImpactAsync, which totals recent bill lines by doctor, service and payer for the approver, never by patient.",
@@ -381,14 +393,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/dialysis/sessions/{id:guid}/start",
         "PUT /api/v1/dialysis/patients/{patientId:guid}",
         "PUT /api/v1/dialysis/sessions/{id:guid}/machine",
-
-        "GET /api/v1/dietary/admissions/{admissionId:guid}/orders",
-        "GET /api/v1/dietary/orders/{id:guid}",
-        "POST /api/v1/dietary/meal-plans/deliveries",
-        "POST /api/v1/dietary/meals/{id:guid}/delivery",
-        "POST /api/v1/dietary/orders",
-        "POST /api/v1/dietary/orders/{id:guid}/review",
-        "POST /api/v1/dietary/orders/{id:guid}/stop",
 
         "GET /api/v1/feedback/complaints/{id:guid}",
         "POST /api/v1/feedback/complaints/",
