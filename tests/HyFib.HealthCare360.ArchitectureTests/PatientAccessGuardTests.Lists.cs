@@ -131,6 +131,44 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/queue/{id:guid}/complete"] =
             "Finishes a patient's token and closes an out-patient visit once nothing is outstanding (VisitService.FinishAsync). It answers with the token, never a name. The front office runs the queue for every patient and cannot break the glass." + Undecided,
 
+        // Scheduling
+        ["POST /api/v1/scheduling/appointments/"] =
+            "Books an appointment for any patient (AppointmentEndpoints.Book). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); the booking comes back masked as the lists show it, a restricted patient by initials and without its reason or notes (AppointmentEndpoints.ToDetailResultAsync, AppointmentPrivacy). Opening the booking checks (AppointmentEndpoints.Get).",
+        ["POST /api/v1/scheduling/appointments/{id:guid}/reschedule"] =
+            "Moves a booking (AppointmentBookingService.RescheduleAsync). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); the booking comes back masked as the lists show it, a restricted patient by initials and without its reason or notes (AppointmentEndpoints.ToDetailResultAsync, AppointmentPrivacy). Opening the booking checks (AppointmentEndpoints.Get).",
+        ["POST /api/v1/scheduling/appointments/{id:guid}/cancel"] =
+            "Cancels a booking (AppointmentBookingService.CancelAsync). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); the booking comes back masked as the lists show it, a restricted patient by initials and without its reason or notes (AppointmentEndpoints.ToDetailResultAsync, AppointmentPrivacy). Opening the booking checks (AppointmentEndpoints.Get).",
+        ["POST /api/v1/scheduling/appointments/{id:guid}/confirm"] =
+            "Confirms a booking (AppointmentBookingService.ConfirmAsync). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); the booking comes back masked as the lists show it, a restricted patient by initials and without its reason or notes (AppointmentEndpoints.ToDetailResultAsync, AppointmentPrivacy). Opening the booking checks (AppointmentEndpoints.Get).",
+        ["POST /api/v1/scheduling/appointments/{id:guid}/no-show"] =
+            "Marks a booking a no-show (AppointmentBookingService.MarkNoShowAsync). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); the booking comes back masked as the lists show it, a restricted patient by initials and without its reason or notes (AppointmentEndpoints.ToDetailResultAsync, AppointmentPrivacy). Opening the booking checks (AppointmentEndpoints.Get).",
+        ["POST /api/v1/scheduling/appointments/{id:guid}/check-in"] =
+            "Checks a booking in, which opens the visit and its token (AppointmentBookingService.CheckInAsync). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); it answers with ids, the visit's number and the token's label, never a name.",
+        ["POST /api/v1/scheduling/waitlist/"] =
+            "Puts any patient on a doctor's waitlist (WaitlistEndpoints.Add). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); the request comes back masked as the waitlist shows it, a restricted patient by initials and without its notes (AppointmentPrivacy.Mask).",
+        ["POST /api/v1/scheduling/waitlist/{id:guid}/book"] =
+            "Books a waitlist request's patient into a slot (WaitlistEndpoints.Book). The front desk books and manages a restricted patient's bookings by the module's rule (FO-3, docs/modules/scheduling.md); the booking comes back masked as the lists show it, a restricted patient by initials and without its reason or notes (AppointmentEndpoints.ToDetailResultAsync, AppointmentPrivacy).",
+        ["POST /api/v1/scheduling/waitlist/{id:guid}/cancel"] =
+            "Cancels a waitlist request by its id (WaitlistService.CancelAsync) and answers with no content: nothing of the record is shown.",
+        ["POST /api/v1/scheduling/schedules"] =
+            "Adds a doctor's weekly sessions (ScheduleService.CreateAsync) and answers with their ids. It meets patients only on the way to telling those whose bookings no session covers, by message on their own phones (StrandedPatientNotifier.RefreshAsync).",
+        ["PUT /api/v1/scheduling/schedules/{id:guid}"] =
+            "Changes a doctor's weekly session (ScheduleService.UpdateAsync) and answers with the bookings it leaves without a session, a restricted patient by initials (StrandedPatientNotifier.ForUserAsync, FO-3). Their patients are told by message on their own phones.",
+        ["DELETE /api/v1/scheduling/schedules/{id:guid}"] =
+            "Deletes a doctor's weekly session (ScheduleService.DeleteAsync) and answers with the bookings it leaves without a session, a restricted patient by initials (StrandedPatientNotifier.ForUserAsync, FO-3). Their patients are told by message on their own phones.",
+        ["POST /api/v1/scheduling/exceptions"] =
+            "Saves a doctor's leave or block (ScheduleService.SaveExceptionAsync) and answers with the bookings it strands, a restricted patient by initials (StrandedPatientNotifier.ForUserAsync, FO-3). Their patients are told by message on their own phones.",
+        ["PUT /api/v1/scheduling/exceptions/{id:guid}"] =
+            "Changes a doctor's leave or block (ScheduleService.SaveExceptionAsync) and answers with the bookings it strands, a restricted patient by initials (StrandedPatientNotifier.ForUserAsync, FO-3). Their patients are told by message on their own phones.",
+        ["DELETE /api/v1/scheduling/exceptions/{id:guid}"] =
+            "Withdraws a doctor's leave or block (ScheduleService.DeleteExceptionAsync) and answers with the bookings still left without the doctor, a restricted patient by initials (StrandedPatientNotifier.ForUserAsync, FO-3).",
+        ["POST /api/v1/scheduling/exceptions/{id:guid}/notify-patients"] =
+            "Tells by message, on their own phones, the patients a leave or block strands whom no message reached yet (StrandedPatientNotifier.NotifyAsync), and answers with the list, a restricted patient by initials (AppointmentPrivacy, FO-3).",
+        ["POST /api/v1/scheduling/schedules/{id:guid}/notify-patients"] =
+            "Tells by message, on their own phones, the patients of the bookings a change to the weekly session left without a session (StrandedPatientNotifier.NotifyForSessionAsync), and answers with the list, a restricted patient by initials (AppointmentPrivacy, FO-3).",
+        ["POST /api/v1/scheduling/practitioners/{practitionerId:guid}/extra-sessions/notify-patients"] =
+            "Tells by message, on their own phones, the patients of the bookings the doctor's extra sessions gave and no session covers now (StrandedPatientNotifier.NotifyForExtraSessionsAsync), and answers with the list, a restricted patient by initials (AppointmentPrivacy, FO-3).",
+
         // SMART apps
         ["POST /api/v1/smart/clients/{id:guid}/suspend"] =
             "Suspends a SMART app and revokes every token it holds, by the app's id (SmartAuthorization.RevokeAllAsync). Among them are tokens launched for a patient. Nothing of a patient is read or shown.",
@@ -350,25 +388,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/rpm/enrollments/{id:guid}/readings",
         "PUT /api/v1/rpm/enrollments/{id:guid}",
         "PUT /api/v1/rpm/enrollments/{id:guid}/thresholds",
-
-        "DELETE /api/v1/scheduling/exceptions/{id:guid}",
-        "DELETE /api/v1/scheduling/schedules/{id:guid}",
-        "POST /api/v1/scheduling/appointments/",
-        "POST /api/v1/scheduling/appointments/{id:guid}/cancel",
-        "POST /api/v1/scheduling/appointments/{id:guid}/check-in",
-        "POST /api/v1/scheduling/appointments/{id:guid}/confirm",
-        "POST /api/v1/scheduling/appointments/{id:guid}/no-show",
-        "POST /api/v1/scheduling/appointments/{id:guid}/reschedule",
-        "POST /api/v1/scheduling/exceptions",
-        "POST /api/v1/scheduling/exceptions/{id:guid}/notify-patients",
-        "POST /api/v1/scheduling/practitioners/{practitionerId:guid}/extra-sessions/notify-patients",
-        "POST /api/v1/scheduling/schedules",
-        "POST /api/v1/scheduling/schedules/{id:guid}/notify-patients",
-        "POST /api/v1/scheduling/waitlist/",
-        "POST /api/v1/scheduling/waitlist/{id:guid}/book",
-        "POST /api/v1/scheduling/waitlist/{id:guid}/cancel",
-        "PUT /api/v1/scheduling/exceptions/{id:guid}",
-        "PUT /api/v1/scheduling/schedules/{id:guid}",
 
         "POST /api/v1/telehealth/sessions",
         "POST /api/v1/telehealth/sessions/{id:guid}/cancel",
