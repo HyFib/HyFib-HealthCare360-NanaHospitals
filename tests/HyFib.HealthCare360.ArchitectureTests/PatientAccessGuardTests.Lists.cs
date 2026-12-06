@@ -77,6 +77,20 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/physio/sessions/{id:guid}/charges/retry"] =
             "Posts the session's charges to billing again (PhysioService.RetryChargesAsync) and answers only with the charge's status and billing's message, nothing of the record. It meets the patient's record only on the way to the charges it posts.",
 
+        // Queue
+        ["POST /api/v1/queue/call-next"] =
+            "Calls the department's next waiting token (VisitService.CallNextAsync) and answers with the token: ids, label, status and room, never a name. The waiting-area display shows initials only. The front office runs the queue for every patient and cannot break the glass." + Undecided,
+        ["POST /api/v1/queue/{id:guid}/call"] =
+            "Calls a patient's token to a room (VisitService.CallAsync) and answers with the token: ids, label, status and room, never a name. The waiting-area display shows initials only. The front office runs the queue for every patient and cannot break the glass." + Undecided,
+        ["POST /api/v1/queue/{id:guid}/skip"] =
+            "Skips a patient's token (VisitService.SkipAsync) and answers with the token: ids, label, status and room, never a name. The front office runs the queue for every patient and cannot break the glass." + Undecided,
+        ["POST /api/v1/queue/{id:guid}/requeue"] =
+            "Puts a skipped token back in the queue (VisitService.RequeueAsync) and answers with the token: ids, label, status and room, never a name. The front office runs the queue for every patient and cannot break the glass." + Undecided,
+        ["POST /api/v1/queue/{id:guid}/start"] =
+            "Starts a patient's token and with it the consultation: the visit moves to in progress, unless the out-patient steps hold it (VisitService.StartAsync). It answers with the token, never a name. The front office runs the queue for every patient and cannot break the glass." + Undecided,
+        ["POST /api/v1/queue/{id:guid}/complete"] =
+            "Finishes a patient's token and closes an out-patient visit once nothing is outstanding (VisitService.FinishAsync). It answers with the token, never a name. The front office runs the queue for every patient and cannot break the glass." + Undecided,
+
         // SMART apps
         ["POST /api/v1/smart/clients/{id:guid}/suspend"] =
             "Suspends a SMART app and revokes every token it holds, by the app's id (SmartAuthorization.RevokeAllAsync). Among them are tokens launched for a patient. Nothing of a patient is read or shown.",
@@ -304,13 +318,6 @@ public sealed partial class PatientAccessGuardTests
         "PUT /api/v1/quality/capas/{id:guid}",
         "PUT /api/v1/quality/incidents/{id:guid}",
         "PUT /api/v1/quality/incidents/{id:guid}/investigation/",
-
-        "POST /api/v1/queue/call-next",
-        "POST /api/v1/queue/{id:guid}/call",
-        "POST /api/v1/queue/{id:guid}/complete",
-        "POST /api/v1/queue/{id:guid}/requeue",
-        "POST /api/v1/queue/{id:guid}/skip",
-        "POST /api/v1/queue/{id:guid}/start",
 
         "DELETE /api/v1/rpm/enrollments/{id:guid}",
         "POST /api/v1/rpm/alerts/{id:guid}/acknowledge",
