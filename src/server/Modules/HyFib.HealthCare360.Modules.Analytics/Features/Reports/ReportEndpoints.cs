@@ -42,7 +42,7 @@ internal static class ReportEndpoints
         // Same export for browser downloads (the staff app's api.blob issues GET requests); inputs come from the query.
         group.MapGet("/reports/{id}/export", ExportGet).RequireAnyPermission(AnalyticsPermissions.AnyRead);
 
-        group.MapGet("/kpis", Kpis).RequireAnyPermission(AnalyticsPermissions.AnyRead);
+        group.MapGet("/kpis", Kpis).RequireAnyPermission(AnalyticsPermissions.KpiRead);
         group.MapGet("/kpi-definitions", KpiDefinitionsCatalogue).RequireAnyPermission(AnalyticsPermissions.AnyRead);
         group.MapGet("/lookups/{kind}", Lookups).RequireAnyPermission(AnalyticsPermissions.AnyRead);
         group.MapGet("/status", Status).RequireAnyPermission(AnalyticsPermissions.AnyRead);

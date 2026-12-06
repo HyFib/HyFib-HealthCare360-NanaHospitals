@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { visibleModules } from '@/lib/modules';
 import { SHELL_SCREEN_ANSWERS } from '@/test/accessibility/fixtures/shell';
 import { fakeServer, openScreen, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
-import { access } from '@/test/serverRoutes';
+import { access, reads, ruleFor } from '@/test/serverRoutes';
+import { KPI_READERS } from './labels';
 import manifest from './manifest';
 
 // The server gives the hospital's headline figures (GET /api/v1/analytics/kpis) only to a reader of MIS, clinical or
@@ -44,6 +45,13 @@ describe('the hospital figures', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("are given to the readers the server's route names", () => {
+    // StaffAccessFixtureTests keeps serverAccess.json to the server's rules: were the route's rule to change, this fails
+    // until the widget and the dashboard follow it.
+    const rule = ruleFor(reads, KPIS);
+    expect(rule?.rules.map((anyOf) => [...anyOf].sort())).toEqual([[...KPI_READERS].sort()]);
   });
 
   it('are a home-page widget only for a reader of MIS, clinical or finance reports', () => {

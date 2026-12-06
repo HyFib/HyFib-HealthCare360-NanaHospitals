@@ -496,7 +496,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 352,
+      "endpoints": 351,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -639,7 +639,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 251,
+      "endpoints": 250,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1586,7 +1586,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 11
     },
     {
       "name": "analytics.pharmacy.read",
@@ -1598,7 +1598,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 11
     },
     {
       "name": "analytics.schedules.manage",

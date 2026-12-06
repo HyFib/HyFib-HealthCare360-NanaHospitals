@@ -74,11 +74,11 @@ all-access); the table shows the defaults.
 | `HospitalAdmin` | Hospital administration, masters, users and reports | 214 | 1350 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 547 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 87 | 581 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 352 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 351 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 28 | 248 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 21 | 195 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 21 | 220 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 37 | 251 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 37 | 250 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 20 | 160 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 21 | 171 | If the user sets it up | Yes |
 | `Radiographer` | Imaging acquisition and modality worklist | 16 | 131 | If the user sets it up | Yes |

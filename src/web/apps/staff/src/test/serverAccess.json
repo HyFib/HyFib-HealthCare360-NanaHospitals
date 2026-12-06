@@ -1129,7 +1129,7 @@
     "/api/v1/analytics/extracts/folder analytics.schedules.manage",
     "/api/v1/analytics/kpi-definitions analytics.mis.read|analytics.finance.read|analytics.clinical.read|analytics.pharmacy.read|analytics.pharmacy.patients.read",
     "/api/v1/analytics/kpi-targets analytics.kpi_targets.manage",
-    "/api/v1/analytics/kpis analytics.mis.read|analytics.finance.read|analytics.clinical.read|analytics.pharmacy.read|analytics.pharmacy.patients.read",
+    "/api/v1/analytics/kpis analytics.mis.read|analytics.clinical.read|analytics.finance.read",
     "/api/v1/analytics/lookups/{kind} analytics.mis.read|analytics.finance.read|analytics.clinical.read|analytics.pharmacy.read|analytics.pharmacy.patients.read",
     "/api/v1/analytics/reports analytics.mis.read|analytics.finance.read|analytics.clinical.read|analytics.pharmacy.read|analytics.pharmacy.patients.read",
     "/api/v1/analytics/reports/{id} analytics.mis.read|analytics.finance.read|analytics.clinical.read|analytics.pharmacy.read|analytics.pharmacy.patients.read",
