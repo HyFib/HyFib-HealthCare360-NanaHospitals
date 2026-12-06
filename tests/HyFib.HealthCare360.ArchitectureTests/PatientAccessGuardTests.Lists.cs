@@ -246,6 +246,14 @@ public sealed partial class PatientAccessGuardTests
         // SMART apps
         ["POST /api/v1/smart/clients/{id:guid}/suspend"] =
             "Suspends a SMART app and revokes every token it holds, by the app's id (SmartAuthorization.RevokeAllAsync). Among them are tokens launched for a patient. Nothing of a patient is read or shown.",
+
+        // Visits
+        ["POST /api/v1/visits/"] =
+            "Checks a patient in, with a queue token, and answers with the visit (VisitService.CreateAsync, VisitDetail): its number, department, doctor and token, whether it is a free follow-up of the patient's last visit to that doctor, and what the desk entered; never the patient's name or chart. The front office, which checks in every patient and cannot break the glass, checks a restricted patient in right after registering them, from the registration screen; the patient's own page refuses it (PatientEndpoints.Get)." + Undecided,
+        ["POST /api/v1/visits/{id:guid}/cancel"] =
+            "Cancels a visit at once while the doctor has not started it, and otherwise asks a second person to approve, in a request that names a restricted patient by initials (VisitService.AskCancelAsync, RestrictedPatientsAsync); it answers 204 or the request. The front office, which cannot break the glass, cancels from the visit list, which shows a restricted patient by initials (VisitEndpoints.List, OpenableAsync)." + Undecided,
+        ["POST /api/v1/visits/{id:guid}/complete"] =
+            "Completes a visit (VisitService.CompleteAsync), answering 204, or refusing with each step of its journey still outstanding, such as the lab or the pharmacy, and what it waits for (OutpatientJourneyService.Refusal). The front office, which cannot break the glass, completes visits from the visit list, which shows a restricted patient by initials (VisitEndpoints.List, OpenableAsync)." + Undecided,
     };
 
     /// <summary>
@@ -402,9 +410,5 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/telehealth/sessions/{id:guid}/messages",
         "POST /api/v1/telehealth/sessions/{id:guid}/recording-consent",
         "POST /api/v1/telehealth/sessions/{id:guid}/resend-link",
-
-        "POST /api/v1/visits/",
-        "POST /api/v1/visits/{id:guid}/cancel",
-        "POST /api/v1/visits/{id:guid}/complete",
     ];
 }

@@ -24,7 +24,8 @@ public sealed class VisitService(
     IAuditLogger audit,
     TimeProvider time,
     DowntimeNumberService downtimeNumbers,
-    OutpatientJourneyService journey)
+    OutpatientJourneyService journey,
+    PatientAccessGuard guard)
 {
     /// <summary>
     /// The queue token's message: by SMS, and on WhatsApp once the hospital switches its WhatsApp template on (it is
@@ -296,8 +297,11 @@ public sealed class VisitService(
             return new VisitCancelOutcome(null);
         }
 
+        // The request is kept and read later by approvers who may not open a restricted (VIP) record: it names such a patient,
+        // or one merged into such a record, by initials, as the lists do.
         var patient = await db.Set<Patient>().Where(p => p.Id == visit.PatientId).Select(p => new { p.Uhid, p.FullName }).FirstOrDefaultAsync(ct);
-        var who = patient is null ? "the patient" : $"{patient.FullName} ({patient.Uhid})";
+        var restricted = (await guard.RestrictedPatientsAsync([visit.PatientId], ct)).Contains(visit.PatientId);
+        var who = patient is null ? "the patient" : $"{(restricted ? PatientNames.Restricted(patient.FullName) : patient.FullName)} ({patient.Uhid})";
         var doctor = visit.PractitionerId is { } pid
             ? await db.Set<Practitioner>().Where(p => p.Id == pid).Select(p => p.DisplayName).FirstOrDefaultAsync(ct)
             : null;
