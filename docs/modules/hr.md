@@ -292,9 +292,9 @@ them only when it is told to, and HC360 sends no terminal commands).
 ### Attendance and regularisation
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
-| GET | `/api/v1/hr/attendance?from&to&employeeId&departmentId&status` | attendance.manage | → `AttendanceDayDto` (status, first in/last out, worked/late/early/OT minutes, day fractions, flags) |
+| GET | `/api/v1/hr/attendance?from&to&employeeId&departmentId&status` | attendance.manage | → `AttendanceDayDto` (status, first in/last out, worked/late/early/OT minutes, the minutes marked on the reader (`overtimeWindowMinutes`) and short of the schedule (`shortfallMinutes`, null when not known), day fractions, flags) |
 | GET | `/api/v1/hr/attendance/today?departmentId` | attendance.manage | → `AttendanceBoardDto {asOf, date, rows: AttendanceBoardRow[], terminals: BoardTerminalDto[]}`: the live board (*Today*, below) |
-| GET | `/api/v1/hr/attendance/summary?year&month&departmentId` | attendance.manage | → `AttendanceSummaryRow[]` (the pre-payroll check sheet), with `nightShifts` and `shifts: [{code, days}]` (*Shifts worked*, below) |
+| GET | `/api/v1/hr/attendance/summary?year&month&departmentId` | attendance.manage | → `AttendanceSummaryRow[]` (the pre-payroll check sheet), with `nightShifts` and `shifts: [{code, days}]` (*Shifts worked*, below), and the month's `overtimeWindowMinutes`, `shortfallMinutes` (on the days where they are known) and `shortfallUnknownDays` (the days worked out before short hours were recorded, until worked out again) |
 | POST | `/api/v1/hr/attendance/compute` | attendance.manage | `ComputeAttendanceRequest {from, to (≤ today, ≤ 62 days), employeeId?}` → `{employeeDays, skippedMonths}`: the months of the range whose payroll is approved, paid or locked ("November 2026"), whose days are left as they are; the screens say so |
 | GET | `/api/v1/hr/attendance/punches?employeeId&from&to` | attendance.manage | ≤ 31 days → `PunchDto[]` |
 | GET | `/api/v1/hr/attendance/unmatched-pins` | attendance.manage | PINs seen on terminals without an employee |
