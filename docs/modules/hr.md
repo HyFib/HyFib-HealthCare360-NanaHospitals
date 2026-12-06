@@ -531,6 +531,22 @@ sends the processed payrolls from its month back to draft, and is audited as `pa
 **Paying** (HR-12). Approved overtime is paid with the salary, by the first payroll approved after HR's approval, up to
 what the reader proves and never twice (*Overtime* under the payroll calculators, below).
 
+**Going live.** Before the first month paid this way:
+1. Grant `hr.overtime.operations` to the Operations department managers' role: by default only the hospital
+   administrator holds it. `hr.overtime.approve` stays with HR.
+2. Show staff the terminal's keys: OT-In when overtime begins, also when leaving the hospital for an overtime job, and
+   OT-Out when it ends or on return.
+3. Check the `OT` pay head (seeded as an earning left out of wages): its name is the payslip line's.
+4. Revise the salary structure of each employee paid by the hour to `payBasis: Hourly`, from the first open month (a
+   revision, approved by a second person).
+5. Work the open months' attendance out again (`POST /api/v1/hr/attendance/compute`): days worked out before 6 December
+   2026 have no minutes short, and hold the payslips of staff paid by the hour.
+6. Revise without it any structure that pays overtime as a monthly `OT` line: payroll warns of a second payment until then.
+7. Overtime already paid by hand (a payroll input) is unknown to the settlements: do not approve requests for it.
+8. Run the first month beside the hand-kept overtime sheets: the month's reconciliation against the sheets, and the
+   payslips' overtime against what the sheets would have paid. Differences are the reader's evidence or the sheets' errors,
+   and each should be explained before the payroll is approved.
+
 ### Leave and holidays
 | Method | Path | Permission | Body → Response |
 |---|---|---|---|
