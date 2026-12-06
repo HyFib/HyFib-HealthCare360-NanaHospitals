@@ -66,19 +66,19 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-299 permissions are declared. 1861 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+299 permissions are declared. 1862 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1861 | Required (role) | No, always in use |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1862 | Required (role) | No, always in use |
 | `HospitalAdmin` | Hospital administration, masters, users and reports | 214 | 1350 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 547 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 87 | 581 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 352 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 351 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 28 | 248 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 21 | 195 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 21 | 220 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 37 | 251 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 37 | 250 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 20 | 160 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 21 | 171 | If the user sets it up | Yes |
 | `Radiographer` | Imaging acquisition and modality worklist | 16 | 131 | If the user sets it up | Yes |
@@ -101,7 +101,7 @@ all-access); the table shows the defaults.
 | `QualityManager` | Incidents, risk register and quality indicators | 40 | 307 | Required (administers) | Yes |
 | `Accountant` | Accounts hand-off, doctor fees and Tally | 32 | 268 | Required (role) | Yes |
 | `MisAnalyst` | MIS reports and BI dashboards | 13 | 109 | If the user sets it up | Yes |
-| `Patient` | Patient portal user | 1 | 64 | If the user sets it up | No, always in use |
+| `Patient` | Patient portal user | 1 | 65 | If the user sets it up | No, always in use |
 
 ### What each role may do on a new installation
 

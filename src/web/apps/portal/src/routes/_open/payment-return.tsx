@@ -1,16 +1,21 @@
+import { useSession } from '@hc360/core';
+import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { ButtonLink } from '@/components/links';
 import { PortalPage } from '@/components/PortalPage';
 import { Notice, PageSpinner } from '@/components/States';
 import { useT } from '@/i18n';
-import { peekAnyPendingPayment } from '@/lib/payments';
+import { latestPayment } from '@/lib/payments';
 
 /**
  * Where the payment gateway sends the patient back after its own (hosted) payment page: the gateway has one return
- * address for the whole hospital (`integrations.payment.paymentLinkCallbackUrl`). The bill or appointment this tab was
- * paying for is opened, and its page confirms the payment with the gateway. Someone who paid a link the hospital sent
- * by SMS has nothing remembered here, so they are thanked: the gateway's webhook records their payment anyway.
+ * address for the whole hospital (`integrations.payment.paymentLinkCallbackUrl`). Nothing about the payment was kept in
+ * the browser: the page asks the server which payment the patient started last, within the hour, and opens that bill
+ * or appointment, whose page confirms the payment with the gateway. That works in a new tab too, as when the phone
+ * closed the browser while the patient was in a UPI app. Anyone else (not signed in here, or with nothing started here
+ * within the hour, such as a patient who paid a link the hospital sent by SMS) is thanked: the gateway's webhook
+ * records their payment anyway.
  */
 export const Route = createFileRoute('/_open/payment-return')({
   component: PaymentReturnPage,
@@ -19,21 +24,39 @@ export const Route = createFileRoute('/_open/payment-return')({
 function PaymentReturnPage() {
   const t = useT();
   const navigate = useNavigate();
-  const [pending] = useState(peekAnyPendingPayment);
+  const patient = useSession((s) => s.status === 'authenticated' && s.user?.type === 'patient');
+  const latest = useQuery({
+    queryKey: ['portal', 'payments', 'latest'],
+    queryFn: ({ signal }) => latestPayment(signal),
+    enabled: patient,
+    retry: 1,
+    // Asked once each time the gateway sends the patient here, never again while the page is open.
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const payment = latest.data;
 
   useEffect(() => {
-    if (pending?.kind === 'bill') {
-      void navigate({ to: '/bills/$billId', params: { billId: pending.billId }, replace: true });
-    } else if (pending?.kind === 'appointment') {
+    if (payment?.kind === 'Bill') {
+      void navigate({
+        to: '/bills/$billId',
+        params: { billId: payment.billId },
+        search: { payment: payment.orderRowId },
+        replace: true,
+      });
+    } else if (payment?.kind === 'Appointment') {
       void navigate({
         to: '/appointments/$appointmentId',
-        params: { appointmentId: pending.appointmentId },
+        params: { appointmentId: payment.appointmentId },
+        search: { returned: true },
         replace: true,
       });
     }
-  }, [navigate, pending]);
+  }, [navigate, payment]);
 
-  if (pending) {
+  if (payment || (patient && latest.isPending)) {
     return <PageSpinner label={t('payment.return.opening')} />;
   }
   return (

@@ -1,10 +1,10 @@
 import { Button, Caption1, Field, SearchBox, Select, Text } from '@fluentui/react-components';
 import { AddRegular, WasherRegular } from '@fluentui/react-icons';
-import { formatDateTime, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import {
   cssdQueries,
@@ -36,15 +36,10 @@ function WashesPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canProcess = usePermission('cssd.process');
   const [starting, setStarting] = useState(false);
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const washes = useQuery(cssdQueries.washes({ status: search.status, search: search.q, page: search.page }));
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   return (
     <Page>

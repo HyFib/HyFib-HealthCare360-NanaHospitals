@@ -1,9 +1,8 @@
 import { Caption1, Field, makeStyles, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
-import { formatDateTime, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { pageFromUrl } from '@/modules/admin/integrationsApi';
 import { NoAccess } from '@/modules/admin/NoAccess';
@@ -55,19 +54,14 @@ function DeliveryLogPage() {
   const allowed = usePermission('admin.notifications.manage');
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const page = search.page ?? 1;
   const logs = useQuery({
     ...notificationLogQueries.list({ channel: search.channel, status: search.status, search: search.q, page }),
     enabled: allowed,
   });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const filter = (patch: Partial<DeliveryLogSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

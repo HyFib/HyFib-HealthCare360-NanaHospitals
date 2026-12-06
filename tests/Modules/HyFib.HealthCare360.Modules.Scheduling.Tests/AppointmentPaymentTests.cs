@@ -112,6 +112,21 @@ public sealed class AppointmentPaymentTests
     }
 
     [Fact]
+    public void The_booking_keeps_when_its_payment_was_last_started()
+    {
+        // Where the gateway's own page sends the patient back, the portal asks which payment was started last (PP-03).
+        var appointment = Booked(Start, AppointmentChannel.Portal);
+        appointment.PaymentStartedAt.ShouldBeNull();
+
+        appointment.AttachPaymentOrder("simulator", "order_31", Start.AddDays(-2)).IsSuccess.ShouldBeTrue();
+        appointment.PaymentStartedAt.ShouldBe(Start.AddDays(-2));
+
+        // "Pay now" a day later: a new order, started again.
+        appointment.AttachPaymentOrder("simulator", "order_32", Start.AddDays(-1)).IsSuccess.ShouldBeTrue();
+        appointment.PaymentStartedAt.ShouldBe(Start.AddDays(-1));
+    }
+
+    [Fact]
     public async Task An_unreachable_gateway_asks_the_patient_to_try_again()
     {
         var appointment = BookedWithOrder("order_3");

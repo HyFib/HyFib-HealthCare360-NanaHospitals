@@ -1,10 +1,9 @@
 import { Button, Caption1, Field, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
 import { AddRegular, MegaphoneRegular } from '@fluentui/react-icons';
-import { formatDateTime, formatRelative, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, formatRelative, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { crmQueries } from '@/modules/crm/api';
 import {
@@ -45,20 +44,12 @@ function CampaignsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canManage = usePermission(C.campaignsManage);
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const campaigns = useQuery(
     crmQueries.campaigns({ status: search.status, channel: search.channel, search: search.search, page: search.page }),
   );
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const set = (patch: Partial<CampaignsSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

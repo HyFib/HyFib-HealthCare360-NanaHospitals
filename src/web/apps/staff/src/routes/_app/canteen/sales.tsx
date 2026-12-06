@@ -1,10 +1,10 @@
 import { Button, Caption1, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
 import { CartRegular, ReceiptRegular } from '@fluentui/react-icons';
-import { formatDateOnly, formatInr, formatTime, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, formatInr, formatTime, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import {
   canteenQueries,
@@ -46,8 +46,9 @@ function CanteenSalesPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canSell = usePermission('canteen.sales.create');
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const [openSale, setOpenSale] = useState<string | null>(null);
   const today = todayIso();
   const date = search.date ?? today;
@@ -61,12 +62,6 @@ function CanteenSalesPage() {
       page: search.page,
     }),
   );
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const set = (patch: Partial<SalesSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }), replace: true });

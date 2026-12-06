@@ -1,10 +1,9 @@
 import { Badge, Button, Caption1, Checkbox, Field, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
 import { PersonAddRegular } from '@fluentui/react-icons';
-import { formatDateOnly, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
 import { hrQueries, type EmployeeFilters } from '@/modules/hr/api';
@@ -48,18 +47,10 @@ function EmployeesPage() {
   const canManage = usePermission(P.employeesManage);
   const departments = useDepartments();
   const designations = useQuery(hrQueries.designations(true));
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const employees = useQuery(hrQueries.employees(filters));
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   const set = (patch: Partial<EmployeeFilters>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

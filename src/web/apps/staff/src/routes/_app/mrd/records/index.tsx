@@ -1,10 +1,10 @@
 import { Badge, Button, Field, SearchBox, Select, Switch, Text } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
-import { formatDateOnly, formatDateTime, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { mrdQueries, type MedicalRecordStatus, type RecordListParams } from '@/modules/mrd/api';
 import { NewChartDialog } from '@/modules/mrd/NewChartDialog';
@@ -26,8 +26,9 @@ export const Route = createFileRoute('/_app/mrd/records/')({
 function ChartsPage() {
   const filters = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const records = useQuery(mrdQueries.records(filters));
   // Opening a chart by hand means choosing one of the patient's encounters, which needs the clinical record.
   const canTrack = usePermission('mrd.records');
@@ -36,15 +37,6 @@ function ChartsPage() {
   const [creating, setCreating] = useState(false);
   const set = (patch: Partial<RecordListParams>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }), replace: true });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   return (
     <Page>

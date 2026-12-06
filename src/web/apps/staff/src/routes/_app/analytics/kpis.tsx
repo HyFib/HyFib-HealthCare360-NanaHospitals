@@ -1,10 +1,9 @@
 import { Badge, Caption1, Link as FluentLink, makeStyles, SearchBox, Text, tokens } from '@fluentui/react-components';
 import { BookInformationRegular } from '@fluentui/react-icons';
-import { useDebouncedValue } from '@hc360/core';
+import { useSearchText } from '@hc360/core';
 import { DataTable, EmptyState, ErrorState, LoadingState, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { analyticsQueries, type KpiDefinition } from '@/modules/analytics/api';
 import { filterDefinitions, kpiDirection, kpiUnitLabel } from '@/modules/analytics/definitions';
 import { ANY_ANALYTICS } from '@/modules/analytics/labels';
@@ -40,14 +39,7 @@ function KpiDefinitionsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const definitions = useQuery(analyticsQueries.definitions());
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 250);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: { q: debounced || undefined }, replace: true });
-    }
-  }, [debounced, search.q, navigate]);
+  const [term, setTerm] = useSearchText(search.q, (text) => navigate({ search: { q: text }, replace: true }), 250);
 
   const crumbs = [
     { label: 'Analytics', onClick: () => void navigate({ to: '/analytics' }) },

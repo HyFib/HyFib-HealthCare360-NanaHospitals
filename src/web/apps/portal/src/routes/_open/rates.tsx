@@ -1,10 +1,10 @@
 import { Field, makeStyles, SearchBox, Select, tokens } from '@fluentui/react-components';
 import { ReceiptMoneyRegular } from '@fluentui/react-icons';
-import { isApiError, useDebouncedValue } from '@hc360/core';
+import { isApiError, useSearchText } from '@hc360/core';
 import { EmptyState } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { DocumentActions } from '@/components/DocumentActions';
 import { PortalUnavailable } from '@/components/FeatureOff';
 import { PortalPage } from '@/components/PortalPage';
@@ -73,14 +73,11 @@ function RateListPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { portal, settled } = usePortalFeatures();
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 250);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
+  const [term, setTerm] = useSearchText(
+    search.q,
+    (text) => navigate({ search: (prev) => ({ ...prev, q: text }), replace: true }),
+    250,
+  );
 
   // Asked only once the hospital's switches are known, so a closed portal is never asked.
   const facilities = useQuery({ ...rateListQueries.facilities(), enabled: portal && settled });

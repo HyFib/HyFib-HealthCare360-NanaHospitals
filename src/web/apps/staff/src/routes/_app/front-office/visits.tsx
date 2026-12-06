@@ -1,9 +1,8 @@
 import { Badge, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
-import { formatTime, humanize, todayIso, useDebouncedValue, useRealtimeEvent, useSession } from '@hc360/core';
+import { formatTime, humanize, todayIso, useRealtimeEvent, useSearchText, useSession } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { frontOfficeQueries, type VisitFilters } from '@/modules/front-office/api';
 import { useVisitActions } from '@/modules/front-office/VisitActions';
@@ -32,19 +31,11 @@ function VisitsPage() {
   const queryClient = useQueryClient();
   const facilityId = useSession((s) => s.user?.facilityId);
   const departments = useDepartments('Clinical');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const visits = useQuery(frontOfficeQueries.visits(filters));
   const actions = useVisitActions();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   useRealtimeEvent(facilityId ? `facility:${facilityId}` : null, 'visits.changed', () => {
     void queryClient.invalidateQueries({ queryKey: ['visits', 'list'] });

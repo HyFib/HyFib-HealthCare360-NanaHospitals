@@ -11,11 +11,10 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular, GlobeRegular, VideoRegular } from '@fluentui/react-icons';
-import { formatInr, useDebouncedValue } from '@hc360/core';
+import { formatInr, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { useDepartments } from '@/lib/lookups';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { searchFlag, searchId, searchOneOf, searchPage, searchText } from '@/modules/lab/common/search';
@@ -62,8 +61,9 @@ function PractitionersPage() {
   const styles = useStyles();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const departments = useDepartments();
   const specialties = useQuery(mastersQueries.specialties());
   const practitioners = useQuery(
@@ -78,12 +78,6 @@ function PractitionersPage() {
   );
   const set = (patch: Partial<PractitionersSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const filtered = Boolean(search.q || search.kind || search.departmentId || search.specialtyId);
 

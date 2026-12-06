@@ -18,7 +18,7 @@ import {
   Textarea,
 } from '@fluentui/react-components';
 import { AddRegular, DataTrendingRegular, DeleteRegular } from '@fluentui/react-icons';
-import { formatDateOnly, formatDateTime, isApiError, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, formatDateTime, isApiError, todayIso, useSearchText } from '@hc360/core';
 import {
   ConfirmDialog,
   DataTable,
@@ -33,7 +33,7 @@ import {
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import type { ItemLookup } from '@/modules/inventory/api';
 import { formatQty, parseNumber } from '@/modules/inventory/format';
@@ -87,16 +87,11 @@ function RequisitionsPage() {
   const queryClient = useQueryClient();
   const canManage = usePermission(S.purchaseManage);
   const working = useWorkingStore('purchase');
-  const [term, setTerm] = useState(search.q ?? '');
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
   const [reorderStore, setReorderStore] = useState<string | null>(null);
   const [confirmReorder, setConfirmReorder] = useState(false);
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const requisitions = useQuery(
     purchaseQueries.requisitions({

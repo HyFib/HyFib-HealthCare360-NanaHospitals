@@ -11,11 +11,10 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular, ChatMultipleRegular } from '@fluentui/react-icons';
-import { formatDateTime, useDebouncedValue, useRealtimeEvent, useSession } from '@hc360/core';
+import { formatDateTime, useRealtimeEvent, useSearchText, useSession } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { feedbackKeys, feedbackQueries, type ComplaintListItem } from '@/modules/feedback/api';
 import { ComplaintStatusBadge, PriorityBadge } from '@/modules/feedback/badges';
@@ -100,8 +99,9 @@ function ComplaintsPage() {
   const queryClient = useQueryClient();
   const facilityId = useSession((s) => s.user?.facilityId);
   const departments = useDepartments();
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const view: View = search.view ?? 'open';
   const complaints = useQuery(
     feedbackQueries.complaints({
@@ -125,15 +125,6 @@ function ComplaintsPage() {
   useRealtimeEvent(facilityId ? `facility:${facilityId}` : null, 'feedback.complaint.created', () => {
     void queryClient.invalidateQueries({ queryKey: feedbackKeys.complaints });
   });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const set = (patch: Partial<ComplaintsSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });

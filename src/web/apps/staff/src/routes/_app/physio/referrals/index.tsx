@@ -1,10 +1,10 @@
 import { Badge, Button, Caption1, Field, SearchBox, Select, Switch, Text } from '@fluentui/react-components';
 import { PersonAddRegular } from '@fluentui/react-icons';
-import { formatRelative, useDebouncedValue } from '@hc360/core';
+import { formatRelative, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { NoAccess } from '@/modules/ot/shared/feedback';
 import { useFacilityId, useLiveInvalidation } from '@/modules/ot/shared/hooks';
@@ -41,19 +41,11 @@ function PhysioReferralsPage() {
   const facilityId = useFacilityId();
   const canRead = usePermission('physio.read');
   const canRefer = usePermission('physio.referrals.manage');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [referring, setReferring] = useState(false);
   const referrals = useQuery({ ...physioQueries.referrals(filters), enabled: canRead });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   useLiveInvalidation(facilityId ? `facility:${facilityId}` : null, 'physio.worklist.changed', [
     physioKeys.referralLists,

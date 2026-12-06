@@ -50,7 +50,8 @@ reason, complete, cancel with a reason, reopen, and comment. Who may do what: th
 unassigned task waits in, and holders of `tasks.manage`. A task the system opened is cancelled or reopened by a holder of
 `tasks.manage` only (403 `task.system_owned` for anyone else): it closes by itself when the work is recorded, and
 cancelling it takes the step out of the visit's end-to-end record. A task the user may not see is answered as not found;
-one the user may see but not work answers 403 `task.not_yours`. A task's detail says which actions the user may take
+one the user may see but not work answers 403 `task.not_yours`; one of a restricted patient whose record the user may not
+open answers 403 `patient.restricted` (see Patient data). A task's detail says which actions the user may take
 (`canWork`, `canCancel`, `canReopen`, `canManage`), and the drawer offers only those.
 
 ## Service levels and escalation
@@ -96,8 +97,12 @@ average wait and number late of the completed tasks.
 ## Patient data
 
 `PatientId` is on the task and in the privacy catalogue (`tasks.work_items`). Lists name a patient by UHID and name; a
-restricted (VIP) patient by initials. Opening a task about a patient needs the same access as opening the chart
-(`PatientAccessGuard`) and is audited as a record access. The realtime message carries ids and the status only.
+restricted (VIP) patient by initials. Opening a task about a patient, and each action on it (assign, claim, start, block,
+complete, cancel, reopen, comment), needs the patient's record open to the user (`PatientAccessGuard.EnsureCanOpenAsync`):
+a restricted (VIP) patient's task needs `patients.restricted.read` or a break-the-glass grant, and is refused otherwise
+(403 `patient.restricted`), the task left as it was. A sensitive category (HIV, mental health…) closes the chart, not the
+task. Opening is audited as a record access. The steps the system opens and closes from the modules' events
+(`TaskAutomation`) are no user's action and are not checked. The realtime message carries ids and the status only.
 
 ## Realtime
 

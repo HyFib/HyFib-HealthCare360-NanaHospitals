@@ -10,11 +10,11 @@ import {
   Tooltip,
 } from '@fluentui/react-components';
 import { LockClosedRegular, NumberSymbolRegular } from '@fluentui/react-icons';
-import { useDebouncedValue, useSession } from '@hc360/core';
+import { useSearchText, useSession } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { NoAccess } from '@/modules/admin/NoAccess';
 import {
@@ -66,16 +66,11 @@ function NumberFormatsPage() {
   const facilityName = useSession((s) => s.user?.facilityName ?? null);
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text }), replace: true }),
+  );
   const [editing, setEditing] = useState<string | null>(null);
   const list = useQuery({ ...numberingQueries.list(), enabled: allowed });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   if (!allowed) {
     return (

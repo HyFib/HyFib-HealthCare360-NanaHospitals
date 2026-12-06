@@ -1,6 +1,5 @@
 import { ApiError } from '@hc360/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearPendingPayment, hasPendingAppointmentPayment } from '@/lib/payments';
 import type { PaymentCheckout } from '@/lib/types';
 import type * as AppointmentApi from './api';
 import { appointmentApi } from './api';
@@ -23,6 +22,12 @@ const hostedOrder: PaymentCheckout = {
   paymentLinkUrl: 'https://pay.example.com/l/abc',
 };
 
+/** Nothing about the payment is kept in the browser: /payment-return asks the server which one was started last. */
+function expectNothingKeptInTheBrowser() {
+  expect(sessionStorage.length).toBe(0);
+  expect(localStorage.length).toBe(0);
+}
+
 describe('paying for an appointment on the gateway’s hosted page (SRS PP-03)', () => {
   const assign = vi.fn();
 
@@ -30,40 +35,39 @@ describe('paying for an appointment on the gateway’s hosted page (SRS PP-03)',
     vi.mocked(appointmentApi.verifyPayment).mockReset();
     vi.stubGlobal('location', { ...window.location, assign });
     assign.mockReset();
+    sessionStorage.clear();
+    localStorage.clear();
   });
 
   afterEach(() => {
-    clearPendingPayment();
     vi.unstubAllGlobals();
   });
 
-  it('opens the hosted page and remembers the appointment, instead of refusing to take the payment', async () => {
+  it('opens the hosted page, instead of refusing to take the payment, and keeps nothing in the browser', async () => {
     const result = await payAppointment('appt-1', hostedOrder, context);
 
     expect(result).toEqual({ status: 'redirected' });
     expect(assign).toHaveBeenCalledWith('https://pay.example.com/l/abc');
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(true);
+    expectNothingKeptInTheBrowser();
   });
 
-  it('marks it paid on return once the server confirms it with the gateway, and forgets it', async () => {
+  it('marks it paid on return once the server confirms it with the gateway', async () => {
     await payAppointment('appt-1', hostedOrder, context);
     vi.mocked(appointmentApi.verifyPayment).mockResolvedValue({} as never);
 
     expect(await confirmReturnedPayment('appt-1')).toEqual({ status: 'paid' });
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(false);
   });
 
-  it('keeps it to check again while the gateway has not reported the payment yet', async () => {
+  it('says to check again while the gateway has not reported the payment yet', async () => {
     await payAppointment('appt-1', hostedOrder, context);
     vi.mocked(appointmentApi.verifyPayment).mockRejectedValue(
       new ApiError({ status: 422, title: 'Not paid', code: 'payment.not_captured' }),
     );
 
     expect(await confirmReturnedPayment('appt-1')).toEqual({ status: 'pending' });
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(true);
   });
 
-  it('keeps it to check again while the gateway cannot be reached, so Pay is not offered a second time', async () => {
+  it('says to check again while the gateway cannot be reached, so Pay is not offered a second time', async () => {
     await payAppointment('appt-1', hostedOrder, context);
     vi.mocked(appointmentApi.verifyPayment).mockRejectedValue(
       new ApiError({ status: 422, title: 'Unreachable', code: 'payment.gateway_unavailable' }),
@@ -72,16 +76,14 @@ describe('paying for an appointment on the gateway’s hosted page (SRS PP-03)',
 
     vi.mocked(appointmentApi.verifyPayment).mockRejectedValue(new ApiError({ status: 0, title: 'Offline' }));
     expect(await confirmReturnedPayment('appt-1')).toEqual({ status: 'pending' });
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(true);
   });
 
-  it('forgets it and reports the server’s answer when the check fails otherwise', async () => {
+  it('reports the server’s answer when the check fails otherwise', async () => {
     await payAppointment('appt-1', hostedOrder, context);
     const refusal = new ApiError({ status: 422, title: 'Unavailable', code: 'payment.unavailable' });
     vi.mocked(appointmentApi.verifyPayment).mockRejectedValue(refusal);
 
     expect(await confirmReturnedPayment('appt-1')).toEqual({ status: 'error', error: refusal });
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(false);
   });
 });
 
@@ -92,10 +94,11 @@ describe('starting an appointment payment', () => {
     vi.mocked(appointmentApi.startPayment).mockReset();
     vi.stubGlobal('location', { ...window.location, assign });
     assign.mockReset();
+    sessionStorage.clear();
+    localStorage.clear();
   });
 
   afterEach(() => {
-    clearPendingPayment();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -135,6 +138,6 @@ describe('starting an appointment payment', () => {
     expect(appointmentApi.startPayment).toHaveBeenCalledWith('appt-1', { hosted: true });
     expect(result).toEqual({ status: 'redirected' });
     expect(assign).toHaveBeenCalledWith('https://pay.example.com/l/abc');
-    expect(hasPendingAppointmentPayment('appt-1')).toBe(true);
+    expectNothingKeptInTheBrowser();
   });
 });

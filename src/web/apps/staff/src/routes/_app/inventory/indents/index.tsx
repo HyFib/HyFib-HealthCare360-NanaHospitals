@@ -23,7 +23,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular, AlertUrgentRegular, DeleteRegular } from '@fluentui/react-icons';
-import { formatRelative, humanize, isApiError, useDebouncedValue } from '@hc360/core';
+import { formatRelative, humanize, isApiError, useSearchText } from '@hc360/core';
 import {
   DataTable,
   EmptyState,
@@ -37,7 +37,7 @@ import {
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
 import {
@@ -85,14 +85,9 @@ function IndentsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canRaise = usePermission(S.indentsRaise);
   const working = useWorkingStore('inventory');
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
 
   const indents = useQuery(
     inventoryQueries.indents({

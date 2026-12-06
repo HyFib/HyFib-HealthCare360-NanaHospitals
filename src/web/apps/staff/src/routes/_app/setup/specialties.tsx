@@ -1,10 +1,9 @@
 import { Button, Caption1, Field, makeStyles, SearchBox, Switch, Text, tokens } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
-import { useDebouncedValue } from '@hc360/core';
+import { useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
 import { searchFlag, searchId, searchText } from '@/modules/lab/common/search';
 import { MASTERS_MANAGE, mastersQueries } from '@/modules/masters/api';
@@ -41,16 +40,11 @@ function SpecialtiesPage() {
   const styles = useStyles();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text }), replace: true }),
+  );
   const specialties = useQuery(mastersQueries.specialties());
   const set = (patch: Partial<SpecialtiesSearch>) => void navigate({ search: (prev) => ({ ...prev, ...patch }) });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
 
   const rows = specialties.data?.filter(
     (s) => (search.inactive === true || s.isActive) && matchesSearch([s.name, s.code, s.description], term),

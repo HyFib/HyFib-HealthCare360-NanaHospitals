@@ -31,7 +31,7 @@ import {
   DismissRegular,
   PrintRegular,
 } from '@fluentui/react-icons';
-import { formatDateTime, formatInr, isApiError, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, formatInr, isApiError, useSearchText } from '@hc360/core';
 import {
   DataTable,
   EmptyState,
@@ -47,7 +47,7 @@ import {
 } from '@hc360/ui';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
 import {
@@ -105,14 +105,9 @@ function TransfersPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const canTransfer = usePermission(S.transfers);
   const working = useWorkingStore('inventory');
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
 
   const transfers = useQuery(
     inventoryQueries.transfers({ status: search.status, storeId: search.storeId, search: search.q, page: search.page }),

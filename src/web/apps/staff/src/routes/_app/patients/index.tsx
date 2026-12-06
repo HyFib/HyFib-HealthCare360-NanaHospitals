@@ -1,10 +1,9 @@
 import { Badge, Button, Field, makeStyles, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
 import { PersonAddRegular, ShieldKeyholeRegular } from '@fluentui/react-icons';
-import { formatDate, formatRelative, humanize, useDebouncedValue, type Gender } from '@hc360/core';
+import { formatDate, formatRelative, humanize, useSearchText, type Gender } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { Can, usePermission } from '@/lib/permissions';
 import { PATIENT_CATEGORIES, patientQueries, type PatientCategory } from '@/modules/patients/api';
 
@@ -42,14 +41,9 @@ function PatientsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const canRegister = usePermission('patients.register');
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined, page: undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
+  const [term, setTerm] = useSearchText(search.q, (text) =>
+    navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),
+  );
 
   const page = search.page ?? 1;
   const patients = useQuery(

@@ -18,11 +18,10 @@ import {
   LockClosedRegular,
   MailClockRegular,
 } from '@fluentui/react-icons';
-import { useDebouncedValue } from '@hc360/core';
+import { useSearchText } from '@hc360/core';
 import { EmptyState, ErrorState, LoadingState, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { analyticsQueries, type ReportCatalogueItem, type ReportCategory } from '@/modules/analytics/api';
 import { CATEGORY_ICONS } from '@/modules/analytics/icons';
 import { CATEGORY_ORDER } from '@/modules/analytics/labels';
@@ -82,14 +81,11 @@ function ReportCataloguePage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const catalogue = useQuery(analyticsQueries.catalogue());
-  const [term, setTerm] = useState(search.q ?? '');
-  const debounced = useDebouncedValue(term.trim(), 250);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.q) {
-      void navigate({ search: (prev) => ({ ...prev, q: debounced || undefined }), replace: true });
-    }
-  }, [debounced, search.q, navigate]);
+  const [term, setTerm] = useSearchText(
+    search.q,
+    (text) => navigate({ search: (prev) => ({ ...prev, q: text }), replace: true }),
+    250,
+  );
 
   if (catalogue.isLoading) {
     return <LoadingState label="Loading reports…" />;

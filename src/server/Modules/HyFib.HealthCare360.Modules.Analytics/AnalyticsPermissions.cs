@@ -25,8 +25,14 @@ public static class AnalyticsPermissions
     public const string SchedulesManage = "analytics.schedules.manage";
     public const string KpiTargetsManage = "analytics.kpi_targets.manage";
 
-    /// <summary>Any analytics reader (the catalogue, KPIs and dashboards are filtered per report afterwards).</summary>
+    /// <summary>Any analytics reader (the catalogue and dashboards are filtered per report afterwards).</summary>
     public static readonly string[] AnyRead = [MisRead, FinanceRead, ClinicalRead, PharmacyRead, PharmacyPatientsRead];
+
+    /// <summary>
+    /// Those the hospital's headline figures (KPIs) are given to: a reader of MIS, clinical or finance reports. Which
+    /// figures each sees is <c>KpiService</c>'s; a reader of the pharmacy's reports alone is given none.
+    /// </summary>
+    public static readonly string[] KpiRead = [MisRead, ClinicalRead, FinanceRead];
 
     internal static IEnumerable<PermissionDefinition> All { get; } =
     [

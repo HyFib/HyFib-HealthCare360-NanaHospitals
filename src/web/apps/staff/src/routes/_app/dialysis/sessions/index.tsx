@@ -1,9 +1,8 @@
 import { Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
-import { formatDateOnly, formatTime, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, formatTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import {
   dialysisKeys,
@@ -36,18 +35,10 @@ function DialysisSessionsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const facilityId = useFacilityId();
   const canRead = usePermission('dialysis.read');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const sessions = useQuery({ ...dialysisQueries.sessions(filters), enabled: canRead });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   useLiveInvalidation(facilityId ? `facility:${facilityId}` : null, 'dialysis.board.changed', [
     dialysisKeys.sessionLists,

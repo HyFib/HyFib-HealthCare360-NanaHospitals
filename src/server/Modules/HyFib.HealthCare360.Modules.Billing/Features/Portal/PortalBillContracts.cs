@@ -46,3 +46,16 @@ public sealed record PortalBillDetail(
 public sealed record PortalPaymentOrder(Guid Id, string Provider, string OrderId, decimal Amount, string Currency, string? CheckoutKey, string? PaymentLinkUrl);
 
 public sealed record PortalPaymentStatus(GatewayOrderStatus Status, Guid? ReceiptId, decimal DueAmount);
+
+/// <summary>What a payment started in the portal pays for (<see cref="PortalStartedPayment"/>).</summary>
+public enum PortalPaymentKind
+{
+    Bill = 0,
+    Appointment,
+}
+
+/// <summary>
+/// The online payment started last in the portal (PortalPaymentEndpoints): the bill and its gateway order
+/// (<see cref="PortalPaymentOrder.Id"/>), or the appointment, which has one gateway order at a time.
+/// </summary>
+public sealed record PortalStartedPayment(PortalPaymentKind Kind, Guid? BillId, Guid? OrderRowId, Guid? AppointmentId, DateTimeOffset StartedAt);

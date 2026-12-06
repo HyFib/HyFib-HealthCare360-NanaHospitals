@@ -1,10 +1,10 @@
 import { Badge, Button, Caption1, Field, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
-import { formatDateOnly, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDateOnly, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
 import { assetApi, assetQueries, type AssetFilters, type AssetListItem } from '@/modules/assets/api';
@@ -66,19 +66,11 @@ function AssetRegisterPage() {
   const notify = useNotify();
   const canManage = usePermission(S.assetsManage);
   const departments = useDepartments();
-  const [term, setTerm] = useState(search.search ?? '');
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const [adding, setAdding] = useState(false);
-  const debounced = useDebouncedValue(term.trim(), 300);
   const today = todayIso();
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
 
   const assets = useQuery(assetQueries.list(search));
   const set = (patch: Partial<AssetFilters>) =>

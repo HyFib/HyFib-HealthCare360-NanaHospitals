@@ -11,11 +11,10 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { DropRegular } from '@fluentui/react-icons';
-import { formatDateTime, formatRelative, useDebouncedValue } from '@hc360/core';
+import { formatDateTime, formatRelative, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import {
   bloodKeys,
@@ -48,18 +47,10 @@ function BloodRequestsPage() {
   const now = useNow(60_000);
   const canRead = usePermission('bloodbank.read');
   const canRequest = usePermission('bloodbank.requests.create');
-  const [term, setTerm] = useState(filters.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
+  const [term, setTerm] = useSearchText(filters.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
   const requests = useQuery({ ...bloodQueries.requests(filters), enabled: canRead });
-
-  useEffect(() => {
-    if ((debounced || undefined) !== filters.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, filters.search, navigate]);
 
   useLiveInvalidation(facilityId ? `facility:${facilityId}` : null, 'bloodbank.changed', [bloodKeys.requestLists]);
 

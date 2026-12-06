@@ -1,9 +1,8 @@
 import { Caption1, Field, makeStyles, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
-import { formatDate, formatDateTime, todayIso, useDebouncedValue } from '@hc360/core';
+import { formatDate, formatDateTime, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { labQueries, REPORT_STATUSES, type LabReportListItem, type LabReportStatus } from '@/modules/lab/api';
 import { ReportStatusBadge } from '@/modules/lab/badges';
 import { DateRangeFields } from '@/modules/lab/common/DateRangeFields';
@@ -42,17 +41,9 @@ function LabReportsPage() {
   const styles = useStyles();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [term, setTerm] = useState(search.search ?? '');
-  const debounced = useDebouncedValue(term.trim(), 300);
-
-  useEffect(() => {
-    if ((debounced || undefined) !== search.search) {
-      void navigate({
-        search: (prev) => ({ ...prev, search: debounced || undefined, page: undefined }),
-        replace: true,
-      });
-    }
-  }, [debounced, search.search, navigate]);
+  const [term, setTerm] = useSearchText(search.search, (text) =>
+    navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
+  );
 
   useLabLive();
   const reports = useQuery(
