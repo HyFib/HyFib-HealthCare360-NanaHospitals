@@ -776,7 +776,13 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
             midMonth.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         }
 
-        // From the first of a month not yet paid they are added, as a version of their own.
+        // From the first of a month not yet paid they are added, as a version of their own, by one who approves payroll only.
+        var nurse = await ot.NewStaffAsync(SystemRoles.Nurse);
+        using (var notAnApprover = await nurse.SendRawAsync(HttpMethod.Post, Policies, terms with { EffectiveFrom = new DateOnly(2027, 1, 1) }))
+        {
+            notAnApprover.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
         await ot.Checker.PostAsync(Policies, terms with { EffectiveFrom = new DateOnly(2027, 1, 1) });
         var versions = (await admin.GetAsync<OvertimePoliciesDto>(Policies)).Versions;
         versions.ShouldContain(v => v.EffectiveFrom == new DateOnly(2027, 1, 1) && v.RateMultiplier == 1.5m && v.BlockMinutes == 15 && v.StandardMonthlyHours == 200m);
