@@ -19,6 +19,12 @@ public sealed partial class PatientAccessGuardTests
         ["GET /api/v1/radiology/reports/{reportId:guid}"] = ResolvesReport,
         ["GET /api/v1/cardiology/reports/{reportId:guid}"] = ResolvesReport,
 
+        // ABDM
+        ["POST /api/v1/abdm/shares/{id:guid}/dismiss"] =
+            "Takes a waiting ABHA share off the desk's queue (AbdmProfileShareService.DismissAsync): it changes only the share and unlinks the patient it matched. The answer names that patient by the initials for a restricted one the user may not open (AbdmProfileShareService.PatientsAsync, PatientAccessGuard.HiddenNamesAsync).",
+        ["POST /api/v1/abdm/shares/{id:guid}/registered"] =
+            "Marks a waiting ABHA share done as the patient the desk chose or registered (AbdmProfileShareService.RegisteredAsync): it checks only that the patient is active and puts their id on the share. The answer names the patient by the initials for a restricted one the user may not open (PatientsAsync, HiddenNamesAsync). The front office, which holds patients.register and may not break the glass, does it from the queue, which shows a restricted patient by the initials." + Undecided,
+
         // Ambulance
         ["POST /api/v1/ambulance/vehicles"] =
             "Adds or changes a vehicle and answers with the fleet (AmbulanceService.VehiclesAsync): each vehicle's papers, and the id of the trip it is on. The trip's patient is never shown.",
@@ -317,10 +323,6 @@ public sealed partial class PatientAccessGuardTests
     /// </summary>
     private static readonly string[] Unchecked =
     [
-        "GET /api/v1/abdm/shares/{id:guid}",
-        "POST /api/v1/abdm/shares/{id:guid}/dismiss",
-        "POST /api/v1/abdm/shares/{id:guid}/registered",
-
         "GET /api/v1/blood-bank/requests/{id:guid}/compatible-units",
         "POST /api/v1/blood-bank/donors/{id:guid}/donations",
         "POST /api/v1/blood-bank/issues/{id:guid}/reactions",
