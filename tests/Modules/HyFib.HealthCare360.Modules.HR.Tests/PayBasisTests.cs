@@ -106,4 +106,21 @@ public sealed class PayBasisTests
 
         static int? Short(int day) => day switch { 4 => 480, 10 => 45, 11 => null, _ => 0 };
     }
+
+    [Fact]
+    public void The_approver_of_a_structure_sees_its_pay_basis_when_it_is_by_the_hour_or_changes()
+    {
+        PayApprovals.PayBasisDetail(PayBasis.Monthly, null).ShouldBeNull("A first structure paid by the month reads as it always did.");
+        PayApprovals.PayBasisDetail(PayBasis.Monthly, PayBasis.Monthly).ShouldBeNull();
+
+        PayApprovals.PayBasisDetail(PayBasis.Hourly, null)!.Value.ShouldStartWith("By the hour:");
+        PayApprovals.PayBasisDetail(PayBasis.Hourly, PayBasis.Hourly)!.Value.ShouldStartWith("By the hour:");
+        PayApprovals.PayBasisDetail(PayBasis.Hourly, PayBasis.Monthly)!.Value.ShouldStartWith("Changes to by the hour:");
+
+        // Back to the month: hours short are no longer deducted, a change in pay the approver must see.
+        var back = PayApprovals.PayBasisDetail(PayBasis.Monthly, PayBasis.Hourly).ShouldNotBeNull();
+        back.ShouldSatisfyAllConditions(
+            d => d.Label.ShouldBe("Pay basis"),
+            d => d.Value.ShouldStartWith("Changes back to by the month:"));
+    }
 }

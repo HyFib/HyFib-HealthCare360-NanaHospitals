@@ -663,7 +663,7 @@ Calculators (pure, unit-tested):
   month with two structures charges each its own days on its own basis. Minutes short worked out again send a processed
   payroll back to draft only for an employee paid by the hour that month; for everyone else they are a figure on the
   sheet. The basis is part of the structure, so changing it is a revision approved by a second person
-  (`hr.salary_structure`).
+  (`hr.salary_structure`), who is shown the basis whenever it is by the hour or differs from the structure in force.
 * **Overtime** (`OvertimePay`, HR-12). The employee's approved requests are paid with the salary as one earning,
   "Overtime (6.5 h)", under the `OT` pay head's name and wage treatment (seeded `Excluded`: PF counts it only in the half
   rule, and the minimum wage, compared with the structure's regular wages, does not count it; with no `OT` head, as
