@@ -219,9 +219,11 @@ zero, the booking stays and becomes `PayAtHospital`. Confirmation verifies `Veri
 signature)` (Razorpay convention) and, when the gateway can report it, rejects orders that are not captured (failed,
 expired, cancelled or refunded). The payment's `PaidAt` is when the gateway took the money (never later than now), so
 the advance Billing receipts is dated that day. Nothing is posted to billing; `AppointmentPaymentCaptured` is raised
-instead. When the patient closes the page after paying, Billing's gateway webhook or its re-check job calls
-`VerifyWithGatewayAsync` for the booking (found by its gateway order, indexed), so the booking is still confirmed; see
-[billing.md](billing.md#gateway-reconciliation-int-pg).
+instead. Each time the portal attaches an order (at booking, or with Pay), the booking keeps when (`PaymentStartedAt`),
+so the page the gateway sends the patient back to can ask which payment was started last
+(`GET /api/v1/portal/payments/latest`, [billing.md](billing.md)). When the patient closes the page after paying,
+Billing's gateway webhook or its re-check job calls `VerifyWithGatewayAsync` for the booking (found by its gateway
+order, indexed), so the booking is still confirmed; see [billing.md](billing.md#gateway-reconciliation-int-pg).
 
 **A payment started again.** Before a new order replaces the booking's order, the gateway is asked what became of it:
 one paid after all is recorded (the portal says "already paid"), and while one is still being paid, or the gateway
