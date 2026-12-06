@@ -8,6 +8,7 @@ using HyFib.HealthCare360.Platform.Localization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
@@ -39,7 +40,8 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 /// several implementations is not followed, nor are the records HC360's platform code names (the audit trail,
 /// notifications, files), which name a patient without being their record. A check in an endpoint filter of HC360's code
 /// around the handler, as the privacy requests' actions have (authz-privacy-03), is a check of the endpoint
-/// (<see cref="Filters"/>); a filter neither reads nor withholds for it.
+/// (<see cref="Filters"/>): a filter given as a method or an object, or a filter class made anew for each request by
+/// <c>AddEndpointFilter&lt;T&gt;()</c> or a filter factory. A filter neither reads nor withholds for it.
 /// </para>
 /// <para>
 /// Out of its reach, and held by tests of their own: a list that names restricted patients without withholding them
@@ -105,6 +107,68 @@ public sealed partial class PatientAccessGuardTests
         }
     }
 
+    [Fact]
+    public void The_check_finds_a_guard_in_a_filter_class_made_for_each_request()
+    {
+        // No endpoint checks in a filter class today, so the test makes its own: one handler, which does not check, behind a
+        // filter class that checks and behind one that does not, each made anew for each request, by AddEndpointFilter<T>()
+        // or by a filter factory's delegate (which calls it through IEndpointFilter). Were the walk to miss the class, an
+        // endpoint checked this way would be taken for one that does not check; were it to take any filter for a check, one
+        // that does not check would pass.
+        using var app = WebApplication.CreateSlimBuilder().Build();
+        app.MapPost("/class/checks/{id:guid}", Open).AddEndpointFilter<CheckingFilter>();
+        app.MapPost("/class/passes/{id:guid}", Open).AddEndpointFilter<PassingFilter>();
+        app.MapPost("/factory/checks/{id:guid}", Open).AddEndpointFilterFactory((_, next) => invocation =>
+            ((IEndpointFilter)ActivatorUtilities.CreateInstance<CheckingFilter>(invocation.HttpContext.RequestServices)).InvokeAsync(invocation, next));
+        app.MapPost("/factory/passes/{id:guid}", Open).AddEndpointFilterFactory((_, next) => invocation =>
+            ((IEndpointFilter)ActivatorUtilities.CreateInstance<PassingFilter>(invocation.HttpContext.RequestServices)).InvokeAsync(invocation, next));
+
+        // The checking filter is made with the guard, as HC360's services give it to a request.
+        var code = new Code([], OursOrThisTests);
+        using var scope = EndpointAuthorizationTests.App.Value.Services.CreateScope();
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToList();
+        endpoints.Count.ShouldBe(4);
+        foreach (var endpoint in endpoints)
+        {
+            var route = endpoint.RoutePattern.RawText!;
+            var handler = endpoint.Metadata.GetMetadata<MethodInfo>()!;
+            code.Reach(handler).Checks.ShouldBeFalse(route);
+            Filters(endpoint.RequestDelegate, handler, scope.ServiceProvider, OursOrThisTests).Any(filter => code.Reach(filter).Checks)
+                .ShouldBe(route.Contains("/checks/", StringComparison.Ordinal), route);
+        }
+    }
+
+    private static IResult Open(Guid id) => Results.NoContent();
+
+    /// <summary>HC360's code, and this test's own handler and filters, which stand for it in the self-test.</summary>
+    private static bool OursOrThisTests(Type? type)
+    {
+        for (var outer = type; outer is not null; outer = outer.DeclaringType)
+        {
+            if (outer == typeof(PatientAccessGuardTests))
+            {
+                return true;
+            }
+        }
+
+        return Code.IsOurs(type);
+    }
+
+    /// <summary>A filter class that checks, as one around a patient's endpoint would: the record it names opened with the guard.</summary>
+    private sealed class CheckingFilter(PatientAccessGuard guard) : IEndpointFilter
+    {
+        async ValueTask<object?> IEndpointFilter.InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
+            (await guard.EnsureCanOpenAsync(context.GetArgument<Guid>(0), context.HttpContext.RequestAborted)).IsSuccess
+                ? await next(context)
+                : Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+
+    /// <summary>A filter class that checks nothing.</summary>
+    private sealed class PassingFilter : IEndpointFilter
+    {
+        ValueTask<object?> IEndpointFilter.InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) => next(context);
+    }
+
     /// <summary>An endpoint (one HTTP method of it), whether it addresses a patient's record, checks, or withholds.</summary>
     private sealed record Addressing(string Key, bool AddressesARecord, bool Checks, bool Withholds);
 
@@ -122,9 +186,10 @@ public sealed partial class PatientAccessGuardTests
             ];
         }
 
-        var code = new Code(records);
+        var code = new Code(records, Code.IsOurs);
         var portalPolicy = PermissionPolicyProvider.Prefix + PatientsPermissions.Portal;
         var found = new List<Addressing>();
+        using var filters = app.Services.CreateScope();
         foreach (var endpoint in ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
         {
             var route = "/" + (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
@@ -137,7 +202,7 @@ public sealed partial class PatientAccessGuardTests
             }
 
             var reach = code.Reach(handler);
-            var checks = reach.Checks || Filters(endpoint.RequestDelegate, handler).Any(filter => code.Reach(filter).Checks);
+            var checks = reach.Checks || Filters(endpoint.RequestDelegate, handler, filters.ServiceProvider, Code.IsOurs).Any(filter => code.Reach(filter).Checks);
             var guids = handler.GetParameters().Where(p => (Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType) == typeof(Guid))
                 .Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var namesPatient = endpoint.RoutePattern.Parameters.Any(p => p.Name.Equals("patientId", StringComparison.OrdinalIgnoreCase));
@@ -162,10 +227,13 @@ public sealed partial class PatientAccessGuardTests
     /// The endpoint filters of HC360's code around <paramref name="handler"/>, as methods: a filter given as a method or a
     /// lambda (<c>AddEndpointFilter(ForThoseWhoMayOpen)</c>), and the <c>InvokeAsync</c> of one given as an object. ASP.NET Core
     /// composes an endpoint's filters into its request delegate, so they are found in what that delegate holds: the delegates
-    /// and closures it captures, and theirs. A filter class made anew for each request (<c>AddEndpointFilter&lt;T&gt;()</c>) is
-    /// not held, and not found.
+    /// and closures it captures, and theirs. A filter class made anew for each request is found too. By
+    /// <c>AddEndpointFilter&lt;T&gt;()</c>, the delegate holds only the factory that makes it, which is asked here to make
+    /// one, with <paramref name="services"/>, to learn its class. By a filter factory's own delegate, the class is named in
+    /// that delegate's code, where <see cref="Code"/> follows it.
     /// </summary>
-    private static List<MethodBase> Filters(RequestDelegate? requestDelegate, MethodInfo handler)
+    /// <param name="ours">Whether a type is HC360's code: <see cref="Code.IsOurs"/>, but for the self-test's own filters.</param>
+    private static List<MethodBase> Filters(RequestDelegate? requestDelegate, MethodInfo handler, IServiceProvider services, Func<Type?, bool> ours)
     {
         var found = new List<MethodBase>();
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -179,8 +247,14 @@ public sealed partial class PatientAccessGuardTests
 
             switch (value)
             {
+                case Delegate factory when factory is ObjectFactory
+                    || (factory.GetType() is { IsGenericType: true } made && made.GetGenericTypeDefinition() == typeof(ObjectFactory<>)):
+                    // The factory AddEndpointFilter<T>() made: its code is generated at run time and cannot be read, so it
+                    // makes a filter here, as it would for a request, and the filter is read as one held.
+                    held.Push((Make(factory, handler, services), next.Depth + 1));
+                    break;
                 case Delegate call:
-                    if (call.Method != handler && Code.IsOurs(call.Method.DeclaringType))
+                    if (call.Method != handler && ours(call.Method.DeclaringType))
                     {
                         found.Add(call.Method);
                     }
@@ -192,7 +266,7 @@ public sealed partial class PatientAccessGuardTests
                     }
 
                     break;
-                case IEndpointFilter filter when Code.IsOurs(filter.GetType()):
+                case IEndpointFilter filter when ours(filter.GetType()):
                     var map = filter.GetType().GetInterfaceMap(typeof(IEndpointFilter));
                     found.AddRange(map.TargetMethods);
                     break;
@@ -228,6 +302,26 @@ public sealed partial class PatientAccessGuardTests
         return found;
     }
 
+    /// <summary>
+    /// The filter a factory of <c>AddEndpointFilter&lt;T&gt;()</c> makes for a request, made with the services a request would
+    /// have and the endpoint's context (which a filter may take in its constructor). A filter that cannot be made here fails
+    /// the test rather than being passed over, as it might be the endpoint's check.
+    /// </summary>
+    private static object? Make(Delegate factory, MethodInfo handler, IServiceProvider services)
+    {
+        var context = new EndpointFilterFactoryContext { MethodInfo = handler, ApplicationServices = services };
+        try
+        {
+            return factory.DynamicInvoke(services, new object?[] { context });
+        }
+        catch (TargetInvocationException e)
+        {
+            throw new InvalidOperationException(
+                $"The filter made for each request around {handler.DeclaringType}.{handler.Name} could not be made, so whether it checks is unknown.",
+                e.InnerException ?? e);
+        }
+    }
+
     /// <summary>Whether a request names records by id: a <see cref="Guid"/> "…Id", a list of "…Ids", or items that do.</summary>
     private static bool NamesRecords(Type type, int depth)
     {
@@ -261,9 +355,13 @@ public sealed partial class PatientAccessGuardTests
 
     /// <summary>
     /// HC360's compiled code, each method read once: the methods it calls, and whether it names a patient's record, checks
-    /// that the user may open one, or withholds restricted patients from a list.
+    /// that the user may open one, or withholds restricted patients from a list. A method that names a filter class
+    /// (<see cref="IEndpointFilter"/>) of HC360's code, by making one or by its type, is taken to call its <c>InvokeAsync</c>:
+    /// that is how a filter factory's delegate makes a filter for each request, and it may call it through the interface.
     /// </summary>
-    private sealed class Code(HashSet<Type> records)
+    /// <param name="records">The types of a patient's record.</param>
+    /// <param name="ours">Whether a type is HC360's code, whose calls are followed: <see cref="IsOurs"/>, but for the self-test's own filters.</param>
+    private sealed class Code(HashSet<Type> records, Func<Type?, bool> ours)
     {
         private const int Depth = 12;
         private static readonly OpCode[] OneByte = new OpCode[0x100];
@@ -373,11 +471,13 @@ public sealed partial class PatientAccessGuardTests
                         }
 
                         reads |= notes && Names(member);
-                        if (member is MethodBase callee && IsOurs(callee.DeclaringType))
+                        if (member is MethodBase callee && ours(callee.DeclaringType))
                         {
                             calls.Add(callee);
                             calls.AddRange(ImplementationOf(callee));
                         }
+
+                        calls.AddRange(FiltersNamed(member));
 
                         at += 4;
                         break;
@@ -417,6 +517,49 @@ public sealed partial class PatientAccessGuardTests
             records.Contains(type)
             || (type.IsGenericType && type.GetGenericArguments().Any(NamesType))
             || (type.HasElementType && NamesType(type.GetElementType()!));
+
+        /// <summary>
+        /// The <c>InvokeAsync</c> of each filter class of HC360's code a member names: a constructor's class (<c>new</c>), a
+        /// generic method's type arguments (<c>ActivatorUtilities.CreateInstance&lt;T&gt;</c>), or a type (<c>typeof</c>).
+        /// </summary>
+        private IEnumerable<MethodBase> FiltersNamed(MemberInfo? member)
+        {
+            var named = new List<Type>();
+            if (member is Type type)
+            {
+                named.Add(type);
+            }
+            else if (member is MethodBase method)
+            {
+                if (method.DeclaringType is { } declaring)
+                {
+                    named.Add(declaring);
+                }
+
+                if (method.IsGenericMethod)
+                {
+                    named.AddRange(method.GetGenericArguments());
+                }
+            }
+
+            foreach (var filter in named.Where(t => t is { IsInterface: false, IsAbstract: false } && typeof(IEndpointFilter).IsAssignableFrom(t) && ours(t)))
+            {
+                InterfaceMapping map;
+                try
+                {
+                    map = filter.GetInterfaceMap(typeof(IEndpointFilter));
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException)
+                {
+                    continue;
+                }
+
+                foreach (var invoke in map.TargetMethods)
+                {
+                    yield return invoke;
+                }
+            }
+        }
 
         /// <summary>For a call of an interface method: the method of its one implementation in HC360 (the guard's own, always).</summary>
         private IEnumerable<MethodBase> ImplementationOf(MethodBase callee)
