@@ -16,6 +16,14 @@ public sealed partial class PatientAccessGuardTests
         ["GET /api/v1/radiology/reports/{reportId:guid}"] = ResolvesReport,
         ["GET /api/v1/cardiology/reports/{reportId:guid}"] = ResolvesReport,
 
+        // Canteen
+        ["POST /api/v1/canteen/sales"] =
+            "Rings up a canteen bill (CanteenService.CreateSaleAsync). A patient it names is only checked to exist and kept as an id. The bill carries the name the counter typed (CustomerName), never the registration's.",
+        ["GET /api/v1/canteen/sales/{id:guid}"] =
+            "Shows a canteen bill (CanteenEndpoints.GetSale): its items, totals, payment and the name the counter typed (CanteenSaleDto). The patient id it may carry is neither followed nor shown.",
+        ["POST /api/v1/canteen/sales/{id:guid}/cancel"] =
+            "Asks a second person to cancel a canteen bill (CanteenService.AskCancelAsync). The bill's patient id goes with the request only as its subject (ApprovalSubject). Nothing of the patient is read or shown.",
+
         // Doctor fees
         ["POST /api/v1/doctor-fees/rules/"] =
             "Saves a doctor's share rule (DoctorFeeService.SaveRuleAsync). It meets bills only in ShareRuleApprovals.ImpactAsync, which totals recent bill lines by doctor, service and payer for the approver, never by patient.",
@@ -95,10 +103,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/blood-bank/units/{id:guid}/discard",
         "POST /api/v1/blood-bank/units/{id:guid}/release-hold",
         "PUT /api/v1/blood-bank/reactions/{id:guid}/classification",
-
-        "GET /api/v1/canteen/sales/{id:guid}",
-        "POST /api/v1/canteen/sales",
-        "POST /api/v1/canteen/sales/{id:guid}/cancel",
 
         "GET /api/v1/crm/campaigns/{id:guid}/delivery",
         "GET /api/v1/crm/referring-doctors/{id:guid}/stats",
