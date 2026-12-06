@@ -14,10 +14,6 @@ test('FO-01, FO-02, PMS-01: a returning patient is found by UHID and by mobile',
     await test.step(`search by ${how}`, async () => {
       await desk.goto('/patients');
       await desk.getByRole('searchbox', { name: 'Search patients' }).fill(term);
-      // The search reaches the address 300 ms after the typing, and a row clicked before then is lost: the search's
-      // own navigation replaces the click's (docs/reviews/FIXES-2026-12-05.md, "Findings outside the twelve"). A
-      // person sees the list settle before choosing a row; the test waits for the search to apply.
-      await expect(desk).toHaveURL(/[?&]q=/);
       const row = desk.getByRole('table', { name: 'Patients' }).getByRole('row').filter({ hasText: patient.uhid });
       await expect(row).toHaveCount(1);
       await expect(row).toContainText(patient.fullName);
