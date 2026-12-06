@@ -59,9 +59,9 @@ public sealed class AttendanceBoardService(HospitalDbContext db, TimeProvider ti
         var punchTo = HrClock.StartOfDayUtc(planTo.AddDays(1));
         var punches = (await db.Set<AttendancePunch>().AsNoTracking()
                 .Where(p => p.EmployeeId != null && p.PunchedAt >= punchFrom && p.PunchedAt < punchTo)
-                .Select(p => new { EmployeeId = p.EmployeeId!.Value, p.PunchedAt, p.BiometricDeviceId })
+                .Select(p => new { EmployeeId = p.EmployeeId!.Value, p.PunchedAt, p.BiometricDeviceId, p.StatusCode })
                 .ToListAsync(ct))
-            .ToLookup(p => p.EmployeeId, p => (At: HrClock.ToLocal(p.PunchedAt), DeviceId: p.BiometricDeviceId));
+            .ToLookup(p => p.EmployeeId, p => (At: HrClock.ToLocal(p.PunchedAt), DeviceId: p.BiometricDeviceId, Kind: OvertimeWindows.KindOf(p.StatusCode)));
         var departments = await db.Set<Department>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         var designations = await db.Set<Designation>().AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         var deviceNames = devices.ToDictionary(d => d.Id, d => d.Name);
@@ -79,8 +79,9 @@ public sealed class AttendanceBoardService(HospitalDbContext db, TimeProvider ti
 
             var approved = regularisations[employee.Id].ToList();
             var own = punches[employee.Id].ToList();
+            // Read as the computation reads them: the shift from the regular punches, the overtime keys as overtime.
             var (plans, dayPunches) = AttendanceService.PlanDays(
-                calendar, AttendanceService.AutoShifts(employee.DefaultShiftId, employee.AutoShiftIds, times), [.. own.Select(p => p.At)], approved);
+                calendar, AttendanceService.AutoShifts(employee.DefaultShiftId, employee.AutoShiftIds, times), [.. own.Select(p => new DayPunch(p.At, p.Kind))], approved);
             var onDuty = approved.Where(r => r.Kind == RegularisationKind.OnDuty).Select(r => r.Date).ToHashSet();
             var live = AttendanceNow.At(now, plans, dayPunches, leaveDays, onDuty);
 
