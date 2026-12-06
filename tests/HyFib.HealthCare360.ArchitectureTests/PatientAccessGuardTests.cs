@@ -52,7 +52,7 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 /// </summary>
 public sealed partial class PatientAccessGuardTests
 {
-    private static readonly Lazy<IReadOnlyList<Addressing>> Endpoints = new(Read);
+    private static readonly Lazy<IReadOnlyList<Addressing>> Endpoints = new(() => Read(backwards: false));
 
     [Fact]
     public void Every_staff_endpoint_that_addresses_a_patients_record_checks_that_the_user_may_open_it()
@@ -138,6 +138,19 @@ public sealed partial class PatientAccessGuardTests
         }
     }
 
+    [Fact]
+    public void The_check_reads_each_endpoint_alike_whichever_it_reads_first()
+    {
+        // What the walk learns of a method serves every endpoint that calls it. A generic method made with another type is not
+        // the same method (the list a collection expression makes of ids, and the one it makes of a patient's vitals), or the
+        // endpoint read first would decide what the others are found to read: the beds' actions and the report schedules were
+        // taken to read a patient's vitals or visits, because a list of those made elsewhere in their module was read before.
+        var differ = Read(backwards: true).ToHashSet();
+        differ.SymmetricExceptWith(Endpoints.Value);
+        differ.Select(e => e.Key).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ShouldBeEmpty(
+            "read differently when the endpoints are read the other way round");
+    }
+
     private static IResult Open(Guid id) => Results.NoContent();
 
     /// <summary>HC360's code, and this test's own handler and filters, which stand for it in the self-test.</summary>
@@ -172,7 +185,8 @@ public sealed partial class PatientAccessGuardTests
     /// <summary>An endpoint (one HTTP method of it), whether it addresses a patient's record, checks, or withholds.</summary>
     private sealed record Addressing(string Key, bool AddressesARecord, bool Checks, bool Withholds);
 
-    private static IReadOnlyList<Addressing> Read()
+    /// <param name="backwards">Read the endpoints in the reverse order: what is found must not depend on it.</param>
+    private static IReadOnlyList<Addressing> Read(bool backwards)
     {
         var app = EndpointAuthorizationTests.App.Value;
         HashSet<Type> records;
@@ -190,7 +204,13 @@ public sealed partial class PatientAccessGuardTests
         var portalPolicy = PermissionPolicyProvider.Prefix + PatientsPermissions.Portal;
         var found = new List<Addressing>();
         using var filters = app.Services.CreateScope();
-        foreach (var endpoint in ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToList();
+        if (backwards)
+        {
+            endpoints.Reverse();
+        }
+
+        foreach (var endpoint in endpoints)
         {
             var route = "/" + (endpoint.RoutePattern.RawText ?? string.Empty).TrimStart('/');
             if (endpoint.Metadata.GetMetadata<MethodInfo>() is not { } handler
@@ -367,7 +387,7 @@ public sealed partial class PatientAccessGuardTests
         private static readonly OpCode[] OneByte = new OpCode[0x100];
         private static readonly OpCode[] TwoByte = new OpCode[0x100];
         private static readonly string[] Withholding = ["WithheldChartsAsync", "RestrictedPatientsAsync", "HiddenNamesAsync", "OpenableAsync"];
-        private readonly Dictionary<(Module, int), Facts> _facts = [];
+        private readonly Dictionary<Made, Facts> _facts = [];
         private readonly Lazy<ILookup<Type, Type>> _implementations = new(Implementations);
 
         static Code()
@@ -395,11 +415,11 @@ public sealed partial class PatientAccessGuardTests
         public (bool Reads, bool Checks, bool Withholds) Reach(MethodBase handler)
         {
             var (reads, checks, withholds) = (false, false, false);
-            var seen = new HashSet<(Module, int)>();
+            var seen = new HashSet<Made>();
             var queue = new Queue<(MethodBase Method, int Depth)>([(handler, 0)]);
             while (queue.TryDequeue(out var next))
             {
-                if (next.Depth > Depth || !seen.Add((next.Method.Module, next.Method.MetadataToken)))
+                if (next.Depth > Depth || !seen.Add(Made.Of(next.Method)))
                 {
                     continue;
                 }
@@ -417,7 +437,7 @@ public sealed partial class PatientAccessGuardTests
 
         private Facts FactsOf(MethodBase method)
         {
-            if (_facts.TryGetValue((method.Module, method.MetadataToken), out var known))
+            if (_facts.TryGetValue(Made.Of(method), out var known))
             {
                 return known;
             }
@@ -425,7 +445,7 @@ public sealed partial class PatientAccessGuardTests
             var facts = method.DeclaringType == typeof(PatientAccessGuard) && method.Name.Contains("EnsureCanOpen", StringComparison.Ordinal) ? new Facts([], false, true, false)
                 : method.DeclaringType == typeof(PatientAccessGuard) && Withholding.Contains(method.Name) ? new Facts([], false, false, true)
                 : Read(method);
-            _facts[(method.Module, method.MetadataToken)] = facts;
+            _facts[Made.Of(method)] = facts;
             return facts;
         }
 
@@ -632,5 +652,18 @@ public sealed partial class PatientAccessGuardTests
         }
 
         private sealed record Facts(List<MethodBase> Calls, bool Reads, bool Checks, bool Withholds);
+
+        /// <summary>
+        /// A method as the walk tells methods apart: its definition and the generic arguments it is made with. What a generic
+        /// method's code names depends on them (a list made of a patient's records, or of ids), so one made with another type
+        /// is read anew rather than taken for the one met first.
+        /// </summary>
+        private readonly record struct Made(Module Module, int Token, string Arguments)
+        {
+            public static Made Of(MethodBase method) => new(method.Module, method.MetadataToken, string.Join(',',
+                (method.DeclaringType is { IsGenericType: true } type ? type.GetGenericArguments() : Type.EmptyTypes)
+                .Concat(method.IsGenericMethod ? method.GetGenericArguments() : Type.EmptyTypes)
+                .Select(argument => argument.AssemblyQualifiedName ?? argument.ToString())));
+        }
     }
 }

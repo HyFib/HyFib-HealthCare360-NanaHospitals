@@ -36,18 +36,7 @@ public sealed partial class PatientAccessGuardTests
 
         "POST /api/v1/ambulance/vehicles",
 
-        "DELETE /api/v1/analytics/schedules/{id:guid}",
-        "POST /api/v1/analytics/schedules/{id:guid}/send-now",
-        "PUT /api/v1/analytics/schedules/{id:guid}",
-
-        "POST /api/v1/beds/housekeeping/{taskId:guid}/complete",
-        "POST /api/v1/beds/{id:guid}/block",
-        "POST /api/v1/beds/{id:guid}/cancel-reservation",
-        "POST /api/v1/beds/{id:guid}/cleaning",
-        "POST /api/v1/beds/{id:guid}/maintenance",
-        "POST /api/v1/beds/{id:guid}/maintenance/complete",
         "POST /api/v1/beds/{id:guid}/reserve",
-        "POST /api/v1/beds/{id:guid}/unblock",
 
         "GET /api/v1/billing/disputes/{id:guid}",
         "GET /api/v1/billing/gateway/exceptions/{id:guid}",
@@ -97,7 +86,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/canteen/sales",
         "POST /api/v1/canteen/sales/{id:guid}/cancel",
 
-        "GET /api/v1/crm/campaigns/{id:guid}",
         "GET /api/v1/crm/campaigns/{id:guid}/delivery",
         "GET /api/v1/crm/referring-doctors/{id:guid}/stats",
         "POST /api/v1/crm/campaigns/audience-preview",
