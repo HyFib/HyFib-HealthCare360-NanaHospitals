@@ -16,6 +16,20 @@ public sealed partial class PatientAccessGuardTests
         ["GET /api/v1/radiology/reports/{reportId:guid}"] = ResolvesReport,
         ["GET /api/v1/cardiology/reports/{reportId:guid}"] = ResolvesReport,
 
+        // Doctor fees
+        ["POST /api/v1/doctor-fees/rules/"] =
+            "Saves a doctor's share rule (DoctorFeeService.SaveRuleAsync). It meets bills only in ShareRuleApprovals.ImpactAsync, which totals recent bill lines by doctor, service and payer for the approver, never by patient.",
+        ["PUT /api/v1/doctor-fees/rules/{id:guid}"] =
+            "Changes a doctor's share rule (DoctorFeeService.SaveRuleAsync). It meets bills only in ShareRuleApprovals.ImpactAsync, which totals recent bill lines by doctor, service and payer for the approver, never by patient.",
+        ["GET /api/v1/doctor-fees/payouts/{id:guid}"] =
+            "Shows a doctor's payout (DoctorFeeEndpoints.GetPayout): the doctor, the period, the amounts and how many fee accruals it pays, counted by PayoutId. It never shows whose bills they were.",
+        ["POST /api/v1/doctor-fees/payouts"] =
+            "Makes a doctor's payout for a period from their fee accruals, chosen by practitioner and date (DoctorFeeService.CreatePayoutAsync), and answers with its id. Each accrual carries its bill's patient id, which is neither shown nor changed.",
+        ["POST /api/v1/doctor-fees/payouts/{id:guid}/pay"] =
+            "Marks a doctor's payout paid, with the accruals it pays, found by PayoutId (DoctorFeeService.PayPayoutAsync). The accruals' patient ids are neither shown nor changed.",
+        ["DELETE /api/v1/doctor-fees/payouts/{id:guid}"] =
+            "Discards a doctor's payout and frees its accruals, found by PayoutId (DoctorFeeService.DiscardPayoutAsync). The accruals' patient ids are neither shown nor changed.",
+
         // Pharmacy
         ["POST /api/v1/pharmacy/ndps/counts"] =
             "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
@@ -127,13 +141,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/dietary/orders",
         "POST /api/v1/dietary/orders/{id:guid}/review",
         "POST /api/v1/dietary/orders/{id:guid}/stop",
-
-        "DELETE /api/v1/doctor-fees/payouts/{id:guid}",
-        "GET /api/v1/doctor-fees/payouts/{id:guid}",
-        "POST /api/v1/doctor-fees/payouts",
-        "POST /api/v1/doctor-fees/payouts/{id:guid}/pay",
-        "POST /api/v1/doctor-fees/rules/",
-        "PUT /api/v1/doctor-fees/rules/{id:guid}",
 
         "GET /api/v1/downtime/number-blocks/{id:guid}",
         "POST /api/v1/downtime/number-blocks/{id:guid}/return",
