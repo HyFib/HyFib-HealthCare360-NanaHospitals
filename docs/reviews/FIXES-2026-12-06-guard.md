@@ -102,7 +102,7 @@ show initials and so left the list; the last two columns count the entries added
 | `bcd5c1cc` | OT | 22 | | | 5 | `OtActionsOnRestrictedRecordTests` (22) |
 | `c4a50cad` | Patients: registering, the downtime UHID register | | 1 | 2 | | `DowntimeRegisterPrivacyTests` (1) |
 | `c2e44b6e` | Downtime: the visit number register | | 1 | 2 | | `DowntimeRegisterPrivacyTests` (1) |
-| `5492c1d7` | Visits | | | | 3 | `VisitCancelApprovalTests` (1 changed) |
+| `5492c1d7` | Visits | | | | 3 | `VisitCancelApprovalTests` (1 added: a cancel request names a restricted patient by the initials) |
 | `be635dd7` | Wards (inpatient) | 9 | | | 4 | `InpatientActionsOnRestrictedRecordTests` (9) |
 | `4cc6c6f9` | Nursing | 1 | | | | `NursingActionsOnRestrictedRecordTests` (1) |
 | `4b13fd03` | Billing | 3 | | 17 | 3 | `BillingActionsOnRestrictedRecordTests` (3) |
@@ -112,7 +112,7 @@ show initials and so left the list; the last two columns count the entries added
 | `51333d72` | Medical records | 2 | | | 3 | `MrdActionsOnRestrictedRecordTests` (2) |
 | `8135367b` | CRM | 4 | | 5 | 3 | `CrmActionsOnRestrictedRecordTests` (5) |
 | `094f001e` | Feedback | 1 | | 2 | 3 | `FeedbackActionsOnRestrictedRecordTests` (1) |
-| `31f96aef` | Blood bank | 7 | | 5 | 7 | `BloodBankActionsOnRestrictedRecordTests` (7) |
+| `31f96aef` | Blood bank | 7 | | 5 | 7 | `BloodBankActionsOnRestrictedRecordTests` (7); in `BloodCrossMatchWindowAndReactionHoldTests` the nurse now breaks the glass before trying to start the held unit for a restricted patient |
 | `94e6be9f` | Dialysis | 9 | | 3 | 1 | `DialysisActionsOnRestrictedRecordTests` (9) |
 | `e73bbbb9` | Insurance | 1 | | 2 | 4 | `InsuranceActionsOnRestrictedRecordTests` (1) |
 | `58d5692a` | Remote monitoring | 5 | | 2 | 4 | `RpmActionsOnRestrictedRecordTests` (5) |
