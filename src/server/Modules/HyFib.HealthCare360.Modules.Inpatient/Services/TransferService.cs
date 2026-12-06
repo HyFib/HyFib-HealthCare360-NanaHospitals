@@ -37,7 +37,18 @@ public sealed class TransferService(
     /// <summary>A direct transfer: a bed in the same ward only; a move to another ward is asked for.</summary>
     public async Task<Result> DirectAsync(Guid admissionId, TransferPatientRequest request, CancellationToken ct)
     {
-        var fromWard = await db.Set<Admission>().AsNoTracking().Where(a => a.Id == admissionId).Select(a => (Guid?)a.WardId).FirstOrDefaultAsync(ct);
+        var stay = await db.Set<Admission>().AsNoTracking().Where(a => a.Id == admissionId).Select(a => new { a.PatientId, a.WardId }).FirstOrDefaultAsync(ct);
+        if (stay is not null)
+        {
+            // Moving the patient changes their record: only by someone who may open it, as the admission's page is (EHR-07).
+            var access = await guard.EnsureCanOpenAsync(stay.PatientId, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!;
+            }
+        }
+
+        var fromWard = stay?.WardId;
         var toWard = await db.Set<Bed>().AsNoTracking().Where(b => b.Id == request.ToBedId).Select(b => (Guid?)b.WardId).FirstOrDefaultAsync(ct);
         if (fromWard is not null && toWard is not null && fromWard != toWard)
         {
@@ -54,6 +65,13 @@ public sealed class TransferService(
         if (admission is null)
         {
             return Error.NotFound(nameof(Admission), admissionId);
+        }
+
+        // Asking for a transfer changes the patient's record: only by someone who may open it, as the admission's page is (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (admission.Status != AdmissionStatus.Admitted)

@@ -54,6 +54,7 @@ public sealed class DischargeService(
     IAuditLogger audit,
     ICurrentUser currentUser,
     IPermissionService permissions,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     public const string AbscondedKind = "inpatient.absconded";
@@ -82,6 +83,13 @@ public sealed class DischargeService(
         if (admission is null)
         {
             return Error.NotFound(nameof(Admission), admissionId);
+        }
+
+        // Starting the discharge changes the patient's record: only by someone who may open it, as the admission's page is (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         var now = time.GetUtcNow();
@@ -113,6 +121,13 @@ public sealed class DischargeService(
         if (admission is null)
         {
             return Error.NotFound(nameof(Admission), admissionId);
+        }
+
+        // Revoking the discharge changes the patient's record: only by someone who may open it, as the admission's page is (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         var revoked = admission.RevokeDischarge(time.GetUtcNow());
@@ -197,6 +212,13 @@ public sealed class DischargeService(
         if (admission is null)
         {
             return Error.NotFound(nameof(Admission), admissionId);
+        }
+
+        // Completing the discharge changes the patient's record: only by someone who may open it, as the admission's page is (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (!admission.IsActive)

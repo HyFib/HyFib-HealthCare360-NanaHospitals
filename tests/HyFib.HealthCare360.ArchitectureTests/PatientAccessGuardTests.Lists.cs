@@ -85,6 +85,16 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/idsp/cases/{id:guid}/nikshay"] =
             "Records the Ni-kshay ID a tuberculosis case was notified under (IdspService.RecordNikshayAsync): notifying tuberculosis is the law for every patient. The answer withholds a restricted patient's name, UHID, contact details and test result (IdspService.RowsAsync, OpenableAsync).",
 
+        // Inpatient
+        ["POST /api/v1/inpatient/admissions/"] =
+            "Admits a patient the admission desk picks in the patient search, which shows a restricted patient by initials and UHID (the admit page's PatientPicker; AdmissionService.AdmitAsync), and answers with the new stay. The front office admits and cannot break the glass, so a check would stop it admitting a restricted patient." + Undecided,
+        ["POST /api/v1/inpatient/transfer-requests/{id:guid}/accept"] =
+            "The receiving ward accepts a transfer from the transfer list, which masks a restricted patient's name and leaves out the reason and the summary (TransferService.ListAsync, WardPrivacy.Name); it moves the patient to the held bed and answers with the same masked row (TransferService.AcceptAsync). Only a decider may accept (CheckDeciderAsync: nursing.in_charge, or the transfer permission with a linked practitioner), and each default decider has a way in, so a check would make the ward break the glass to accept a restricted patient from a list built to mask them." + Undecided,
+        ["POST /api/v1/inpatient/transfer-requests/{id:guid}/decline"] =
+            "The receiving ward declines a transfer from the transfer list, which masks a restricted patient's name and leaves out the reason and the summary (TransferService.ListAsync, WardPrivacy.Name); it releases the held bed and answers with the same masked row (TransferService.CloseAsync). Only a decider may decline (CheckDeciderAsync), and each default decider has a way in, so a check would make the ward break the glass to turn the patient away." + Undecided,
+        ["POST /api/v1/inpatient/transfer-requests/{id:guid}/cancel"] =
+            "The sending ward cancels its transfer request from the transfer list, which masks a restricted patient's name and leaves out the reason and the summary (TransferService.ListAsync, WardPrivacy.Name); it releases the held bed and answers with the same masked row (TransferService.CloseAsync, no decider check). Any holder of the transfer permission may cancel, the front office among them, which cannot break the glass." + Undecided,
+
         // Lab
         ["POST /api/v1/lab/orders/"] =
             "Registers a walk-in or outside-referral order at the lab counter, for a patient found by the patient search, which shows a restricted patient by initials and UHID (PatientEndpoints.Search), and answers with the order's ids, tube barcodes and tests only (LabOrderService.CreateManualAsync). Front office and the lab technician, who register every walk-in, cannot break the glass; the tubes are then drawn and received from masked lists (SampleEndpoints.PendingCollection)." + Undecided,
@@ -361,20 +371,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/feedback/invitations",
         "POST /api/v1/feedback/responses",
         "PUT /api/v1/feedback/complaints/{id:guid}",
-
-        "POST /api/v1/inpatient/admissions/",
-        "POST /api/v1/inpatient/admissions/consultant-visits/{visitId:guid}/cancel",
-        "POST /api/v1/inpatient/admissions/{id:guid}/cancel",
-        "POST /api/v1/inpatient/admissions/{id:guid}/consultant-visits",
-        "POST /api/v1/inpatient/admissions/{id:guid}/discharge/complete",
-        "POST /api/v1/inpatient/admissions/{id:guid}/discharge/initiate",
-        "POST /api/v1/inpatient/admissions/{id:guid}/discharge/revoke",
-        "POST /api/v1/inpatient/admissions/{id:guid}/transfer",
-        "POST /api/v1/inpatient/admissions/{id:guid}/transfer-requests",
-        "POST /api/v1/inpatient/transfer-requests/{id:guid}/accept",
-        "POST /api/v1/inpatient/transfer-requests/{id:guid}/cancel",
-        "POST /api/v1/inpatient/transfer-requests/{id:guid}/decline",
-        "PUT /api/v1/inpatient/admissions/{id:guid}",
 
         "GET /api/v1/insurance/policies/{id:guid}",
         "GET /api/v1/insurance/policies/{id:guid}/policy-number",
