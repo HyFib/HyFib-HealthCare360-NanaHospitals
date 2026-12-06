@@ -109,6 +109,12 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/ot/bookings/{id:guid}/receive"] =
             "Marks the patient's arrival in pre-op (SurgeryService.ReceiveInPreOpAsync), answering 204: the OT coordinator's logistics at the pre-op desk, a role that may not break the glass; the UI offers it only on the booking's page, whose GET already refuses the coordinator a restricted patient's booking (SurgeryEndpoints.Get)" + Undecided,
 
+        // Patients
+        ["POST /api/v1/patients/"] =
+            "Registers a new patient and answers with its id and UHID only (PatientRegistrationService.RegisterAsync, PatientCreated). The records it names are the possible duplicates the desk confirmed against (NotDuplicateOf), which the duplicate check shows with a restricted patient's name as initials (FindDuplicatesAsync, OpenableAsync); an ABHA or Aadhaar number already linked is refused with the holder's UHID only (CheckIdentifierConflictsAsync).",
+        ["POST /api/v1/patients/downtime-blocks/{id:guid}/void"] =
+            "Voids an unused UHID of a downtime kit and answers 204 (DowntimeUhidService.VoidAsync). It changes the kit, not a patient's record: a UHID already entered for a patient is refused, naming only the UHID.",
+
         // Pharmacy
         ["POST /api/v1/pharmacy/ndps/counts"] =
             "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
@@ -375,10 +381,6 @@ public sealed partial class PatientAccessGuardTests
         "POST /api/v1/mrd/record-requests/{id:guid}/return",
 
         "POST /api/v1/nursing/escalations/{id:guid}/respond",
-
-        "GET /api/v1/patients/downtime-blocks/{id:guid}",
-        "POST /api/v1/patients/",
-        "POST /api/v1/patients/downtime-blocks/{id:guid}/void",
 
         "DELETE /api/v1/rpm/enrollments/{id:guid}",
         "POST /api/v1/rpm/alerts/{id:guid}/acknowledge",

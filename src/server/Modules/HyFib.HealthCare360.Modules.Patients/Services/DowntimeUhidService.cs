@@ -15,7 +15,8 @@ public sealed class DowntimeUhidService(
     ICurrentUser currentUser,
     IAuditLogger audit,
     TimeProvider time,
-    BackEntryService backEntry)
+    BackEntryService backEntry,
+    PatientAccessGuard guard)
 {
     private static readonly Error FacilityRequired = Error.Rule("facility.required", "Select a facility first.");
 
@@ -61,6 +62,13 @@ public sealed class DowntimeUhidService(
         var names = await db.Set<Patient>().AsNoTracking()
             .Where(p => patientIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.FullName, ct);
+
+        // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3); the UHID stays.
+        foreach (var hidden in await guard.HiddenNamesAsync([.. names.Keys], ct))
+        {
+            names[hidden] = PatientNames.Restricted(names[hidden]);
+        }
+
         var facilityName = await db.Set<Facility>().AsNoTracking().Where(f => f.Id == block.FacilityId).Select(f => f.Name).FirstOrDefaultAsync(ct);
 
         var entered = rows.Count(u => u.Status == DowntimeUhidStatus.Entered);
