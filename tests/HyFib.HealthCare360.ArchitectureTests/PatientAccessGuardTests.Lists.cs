@@ -6,6 +6,9 @@ public sealed partial class PatientAccessGuardTests
         "Resolves a report's id to its study's id and the report's status (ReportStudyLookup), for a link to the report: nothing of "
         + "the patient or of the report. The study then opens with the check.";
 
+    private const string Undecided =
+        " Serving a restricted patient here may be by design: whether it should check is left to the hospital (SECURITY.md, restricted records).";
+
     /// <summary>Endpoints that address a patient's record and need not check that the user may open it, each with why.</summary>
     private static readonly Dictionary<string, string> NeedsNoCheck = new(StringComparer.Ordinal)
     {
@@ -19,6 +22,10 @@ public sealed partial class PatientAccessGuardTests
         // Ambulance
         ["POST /api/v1/ambulance/vehicles"] =
             "Adds or changes a vehicle and answers with the fleet (AmbulanceService.VehiclesAsync): each vehicle's papers, and the id of the trip it is on. The trip's patient is never shown.",
+
+        // Beds
+        ["POST /api/v1/beds/{id:guid}/reserve"] =
+            "Reserves a bed for a patient (BedService.ReserveAsync): it checks only that the patient is active and puts their id on the bed (BedDto.ReservedForPatientId). Nothing of the record is shown or changed. The admission desk reserves beds for every patient and cannot break the glass." + Undecided,
 
         // Canteen
         ["POST /api/v1/canteen/sales"] =
@@ -75,8 +82,6 @@ public sealed partial class PatientAccessGuardTests
         "GET /api/v1/abdm/shares/{id:guid}",
         "POST /api/v1/abdm/shares/{id:guid}/dismiss",
         "POST /api/v1/abdm/shares/{id:guid}/registered",
-
-        "POST /api/v1/beds/{id:guid}/reserve",
 
         "GET /api/v1/billing/disputes/{id:guid}",
         "GET /api/v1/billing/gateway/exceptions/{id:guid}",
