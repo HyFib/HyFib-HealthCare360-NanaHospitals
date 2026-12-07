@@ -153,8 +153,10 @@ of the contribution period (April–September, October–March) once covered in 
   blocks, at the multiple of the hourly wage of the structure and terms in force on the day. The statement lists each
   request (`overtime`: approved, proved, paid, hourly wage, multiple, amount) and `warnings`: a request read on a day whose
   attendance has not been worked out (in a month whose payroll is not closed: it proves nothing yet), more approved than
-  proved, an OT-In never closed, overtime read on a day after the last working day (not paid). A day of a closed month
-  never worked out is final, and left out as payroll leaves it.
+  proved, an OT-In never closed, overtime read on a day after the last working day (not paid), and overtime read on a day
+  whose attendance is never worked out (the employee is exempt from attendance, or was not on the rolls that day): it
+  proves nothing, is not paid, and the settlement does not wait for it. A day of a closed month never worked out is final,
+  and left out as payroll leaves it.
 * **Settling it:** `…/full-and-final/settle` works the same statement out and debits the leave days it pays out from
   the employee's encashable balances of the last working day's year, type by type in code order
   (`LeaveBalance.Encashed`), recording each as a separation encashment (`hr.leave_encashments`), so the balance no longer

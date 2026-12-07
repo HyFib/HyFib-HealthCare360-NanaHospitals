@@ -1087,6 +1087,53 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
         (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(null, 2026, 12));
     }
 
+    // ---- 20 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_full_and_final_settlement_does_not_wait_for_attendance_that_is_never_worked_out_and_pays_its_overtime_nothing()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Exempted", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+
+        // Overtime on Tuesday 1 December, marked on the terminal and approved twice, the day not worked out. The employee is then
+        // exempted from attendance (an exemption a second person approves, set here directly) and leaves on the 2nd.
+        var tuesday = new DateOnly(2026, 12, 1);
+        var lastDay = new DateOnly(2026, 12, 2);
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(new TimeOnly(9, 0)));
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(new TimeOnly(17, 30)));
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(SixPm), statusCode: 4);
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(EightPm), statusCode: 5);
+        var id = await RaiseAsync(manager, employee, tuesday, SixPm, EightPm);
+        await ApproveBothAsync(admin, id);
+        await using (var scope = Server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Employee>().IgnoreQueryFilters()
+                .Where(e => e.Id == employee.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsAttendanceExempt, true), Ct);
+        }
+
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
+        await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(lastDay, SeparationReason.Resignation, "Moving cities", version));
+
+        // Working the day out does nothing for an employee exempt from attendance, so the settlement does not wait for it: the day
+        // proves nothing, the overtime is not paid, and the statement says why.
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(tuesday, tuesday, employee.Id));
+        var settlement = $"/api/v1/hr/statutory/employees/{employee.Id}/full-and-final";
+        var terms = new FullAndFinalRequest(lastDay, 0, 0, false, false, 0, 0, 30, 8.33m, 0, null);
+        var statement = await admin.PostAsync<FullAndFinalDto>(settlement, terms);
+        statement.Overtime.ShouldBeEmpty();
+        statement.Warnings.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            w => w.ShouldContain("01 Dec 2026"),
+            w => w.ShouldContain("exempt from attendance"));
+        (await admin.PostAsync<FullAndFinalDto>($"{settlement}/settle", terms)).Statement.Earnings.ShouldNotContain(e => e.Code == "OVERTIME");
+        (await SettlementsAsync(id)).ShouldBe(0);
+    }
+
     private const string Policies = "/api/v1/hr/payroll/overtime-policies";
 
     private static RaiseOvertimeRequest Own(DateOnly day, TimeOnly from, TimeOnly to) =>

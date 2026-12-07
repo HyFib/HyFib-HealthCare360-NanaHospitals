@@ -582,7 +582,9 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// statement settles it (<see cref="SettleFullAndFinalAsync"/>). A request is paid when the attendance day it is read on is on
     /// or before the last working day, up to what that day proves; one read on a later day is named and not paid. A day whose
     /// attendance can still be worked out and is not proves nothing yet: it is named, and the statement is not settled until it is
-    /// worked out. A day of a closed month never worked out is final, as payroll leaves it.
+    /// worked out. A day whose attendance is never worked out (the employee is exempt from attendance, or was not on the rolls that
+    /// day) proves nothing: it is named and not paid, and does not hold the statement. A day of a closed month never worked out is
+    /// final, as payroll leaves it.
     /// </summary>
     private async Task<LeavingOvertime> OvertimeOnLeavingAsync(Employee employee, EmployeeSalaryStructure fallback, DateOnly lastDay, CancellationToken ct)
     {
@@ -598,16 +600,26 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         var overtime = await PayableOvertime.LoadAsync(db, employee.FacilityId, requests, payrollRunId: null, lastDay, ct);
         var approved = overtime.Requests[employee.Id].ToList();
         var worked = approved.Where(o => o.Day <= lastDay).ToList();
-        var waiting = worked.Where(o => overtime.NotWorkedOut(employee.Id, o.Day)).ToList();
+
+        // Attendance is worked out only for an employee not exempt from it, and only for the days they were on the rolls
+        // (AttendanceService): a day it is never worked out for proves nothing, as no payroll would pay it either, and waiting for it
+        // would hold the settlement for good.
+        var unproved = worked.Where(o => overtime.NotWorkedOut(employee.Id, o.Day)).ToList();
+        var waiting = unproved.Where(o => !employee.IsAttendanceExempt && employee.IsEmployedOn(o.Day)).ToList();
         var components = await db.Set<SalaryComponent>().AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
         var pay = PayableOvertime.Pay(
             worked.Where(o => !overtime.NotWorkedOut(employee.Id, o.Day)), employee.Id, lastDay.Year, overtime, fallback, s => PayrollService.LinesOf(s, components));
 
         var warnings = new List<string>();
-        foreach (var day in waiting.GroupBy(o => o.Day).OrderBy(g => g.Key))
+        foreach (var day in unproved.GroupBy(o => o.Day).OrderBy(g => g.Key))
         {
-            warnings.Add(string.Create(CultureInfo.InvariantCulture,
-                $"Overtime approved {OvertimePay.Hours(day.Sum(o => o.Minutes))} h is read on {day.Key:dd MMM yyyy}, whose attendance has not been worked out: work it out before settling, as overtime is paid up to what the attendance proves."));
+            var hours = OvertimePay.Hours(day.Sum(o => o.Minutes));
+            var never = employee.IsAttendanceExempt ? "the employee is exempt from attendance" : "the employee was not on the rolls that day";
+            warnings.Add(waiting.Any(o => o.Day == day.Key)
+                ? string.Create(CultureInfo.InvariantCulture,
+                    $"Overtime approved {hours} h is read on {day.Key:dd MMM yyyy}, whose attendance has not been worked out: work it out before settling, as overtime is paid up to what the attendance proves.")
+                : string.Create(CultureInfo.InvariantCulture,
+                    $"Overtime approved {hours} h is read on {day.Key:dd MMM yyyy}, whose attendance is never worked out ({never}): it proves nothing, and the overtime is not paid."));
         }
 
         warnings.AddRange(pay.Warnings);
