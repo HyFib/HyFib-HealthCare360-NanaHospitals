@@ -30,6 +30,15 @@ public sealed class OvertimeService(
     /// <summary>Refused: overtime of an employee exempt from attendance, whose overtime no reader can prove.</summary>
     public const string AttendanceExemptCode = "overtime.attendance_exempt";
 
+    /// <summary>
+    /// Refused: overtime asked for, or finally approved, for an employee whose full and final settlement has been settled. Nothing
+    /// would pay it: no payroll pays an employee once they have left, and the settlement is not settled again.
+    /// </summary>
+    public const string SettledOnLeavingCode = "overtime.settled_on_leaving";
+
+    private const string SettledOnLeaving =
+        "The employee's full and final settlement has been settled, so nothing would pay this overtime: no payroll pays an employee who has left, and the settlement is not settled again.";
+
     private const string ApproverLink = "/hr/overtime";
     private const string EmployeeLink = "/hr/me/overtime";
 
@@ -69,6 +78,13 @@ public sealed class OvertimeService(
         if (!employee.IsEmployedOn(application.WorkDate))
         {
             return Error.Rule("overtime.not_employed", "The employee was not on the rolls on that date.");
+        }
+
+        // The settlement paid what was approved before it; overtime approved after it would be paid by nothing. Refused here, where it
+        // can be explained.
+        if (await StatutoryService.FullAndFinalSettledAsync(db, employeeId, ct))
+        {
+            return Error.Rule(SettledOnLeavingCode, SettledOnLeaving);
         }
 
         // Overtime is paid up to what the reader proves, and staff exempt from attendance do not punch: a request of theirs could
@@ -164,6 +180,13 @@ public sealed class OvertimeService(
 
         if (stage == OvertimeStage.Hr && approve)
         {
+            // Asked for before the employee's full and final settlement and approved after it, it would be paid by nothing (the settlement
+            // waits for the requests waiting when it is settled, so only one asked for at that very moment comes here).
+            if (await StatutoryService.FullAndFinalSettledAsync(db, request.EmployeeId, ct))
+            {
+                return Error.Rule(SettledOnLeavingCode, SettledOnLeaving);
+            }
+
             await PayrollRunLocks.LockMonthsAsync(db, request.FacilityId, request.WorkDate, request.WorkDate, ct);
         }
 

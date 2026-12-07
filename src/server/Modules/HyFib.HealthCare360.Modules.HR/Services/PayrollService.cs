@@ -824,13 +824,16 @@ public sealed class PayrollService(
     }
 
     /// <summary>A salary structure's pay heads as the calculator reads them (heads since deleted are left out).</summary>
-    private static List<SalaryLineInput> LinesOf(EmployeeSalaryStructure structure, PayrollContext context) =>
+    private static List<SalaryLineInput> LinesOf(EmployeeSalaryStructure structure, PayrollContext context) => LinesOf(structure, context.Components);
+
+    /// <summary>A salary structure's pay heads as the calculator reads them, from the pay heads there are (those since deleted are left out).</summary>
+    internal static List<SalaryLineInput> LinesOf(EmployeeSalaryStructure structure, IReadOnlyDictionary<Guid, SalaryComponent> components) =>
     [
         .. structure.Lines
-            .Where(l => context.Components.ContainsKey(l.SalaryComponentId))
+            .Where(l => components.ContainsKey(l.SalaryComponentId))
             .Select(l =>
             {
-                var component = context.Components[l.SalaryComponentId];
+                var component = components[l.SalaryComponentId];
                 return new SalaryLineInput(component.Code, component.Name, component.Kind, component.CalculationType, l.Value, component.SortOrder, component.WageTreatment);
             }),
     ];

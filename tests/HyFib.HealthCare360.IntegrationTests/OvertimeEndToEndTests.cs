@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Modules.HR.Features.Overtime;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Modules.HR.Features.Rostering;
+using HyFib.HealthCare360.Modules.HR.Features.Statutory;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
@@ -113,7 +114,7 @@ public sealed class OvertimeServer : IAsyncLifetime
 /// <summary>
 /// Overtime from the attendance reader to the payslip (the slice E proof): the reader's OT-In and OT-Out keys, the application,
 /// its two approvals by different people, the payroll that pays the smaller of what was approved and what the reader proves, and
-/// each request paid once; and staff paid by the hour. Each test makes the employees it needs and takes its payrolls away
+/// each request paid once, by a payroll or by the full and final settlement of an employee who left; and staff paid by the hour. Each test makes the employees it needs and takes its payrolls away
 /// when it is over.
 /// </summary>
 [Collection(OvertimeCollection.Name)]
@@ -960,6 +961,126 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
     }
 
     // ---- Steps -------------------------------------------------------------------------------------------------------------------
+
+    // ---- 18 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Overtime_approved_after_a_leavers_last_payroll_is_paid_once_by_their_full_and_final_settlement_and_none_is_asked_for_after_it()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Leaver", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+        await WorkAndOvertimeAsync(admin, employee, pin, Friday, SixPm, EightPm);
+
+        // Operations approved it; HR had not when November's payroll was approved, so November does not pay it.
+        var id = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        await admin.PostAsync($"/api/v1/hr/overtime/{id}/operations/approve", new OvertimeApproveRequest("Needed"));
+        var november = await RunAsync(admin, 2026, 11);
+        tidy.Runs.Add(november);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{november}/process");
+        (await PayslipAsync(admin, november, employee)).OvertimeAmount.ShouldBe(0m);
+        await ApprovePayrollAsync(november);
+
+        // The employee leaves on the last day of November: no later payroll has them on its rolls.
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
+        await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(Monday, SeparationReason.Resignation, "Moving cities", version));
+
+        // The settlement waits for the request: approved after it, nothing would pay it.
+        var settlement = $"/api/v1/hr/statutory/employees/{employee.Id}/full-and-final";
+        var terms = new FullAndFinalRequest(Monday, 0, 0, false, false, 0, 0, 30, 8.33m, 0, null);
+        (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, $"{settlement}/settle", terms)).Code.ShouldBe(StatutoryService.OvertimeWaitingCode);
+
+        // HR approves it now. The statement pays it as a payroll would: 2 h at twice the hourly wage of the structure in force on
+        // the day, read on the day's attendance; working the statement out settles nothing.
+        await ot.HrTwo.PostAsync($"/api/v1/hr/overtime/{id}/hr/approve", new OvertimeApproveRequest(null));
+        var statement = await admin.PostAsync<FullAndFinalDto>(settlement, terms);
+        statement.Statement.Earnings.ShouldContain(e => e.Code == "OVERTIME" && e.Amount == 400m);
+        statement.Overtime.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            i => i.RequestId.ShouldBe(id),
+            i => i.WorkDate.ShouldBe(Friday),
+            i => i.EvidencedMinutes.ShouldBe(120),
+            i => i.PaidMinutes.ShouldBe(120),
+            i => i.HourlyWage.ShouldBe(HourlyWage),
+            i => i.Amount.ShouldBe(400m));
+        statement.Warnings.ShouldBeEmpty();
+        (await SettlementsAsync(id)).ShouldBe(0);
+
+        // Settled, it pays the overtime once: the request reads as paid in the settlement, and a statement worked out again has none.
+        var settled = await admin.PostAsync<FullAndFinalDto>($"{settlement}/settle", terms);
+        settled.Statement.Earnings.ShouldContain(e => e.Code == "OVERTIME" && e.Amount == 400m);
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(null, 2026, 11));
+        (await SettlementsAsync(id)).ShouldBe(1);
+        (await admin.PostAsync<FullAndFinalDto>(settlement, terms)).ShouldSatisfyAllConditions(
+            s => s.Overtime.ShouldBeEmpty(),
+            s => s.Statement.Earnings.ShouldNotContain(e => e.Code == "OVERTIME"));
+        (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, $"{settlement}/settle", terms)).ShouldBe((HttpStatusCode.Conflict, "settlement.already_settled"));
+
+        // Nor is more asked for: overtime of a day the employee worked would now be paid by nothing.
+        (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, "/api/v1/hr/overtime", OnBehalf(employee.Id, Monday, SixPm, EightPm)))
+            .Code.ShouldBe(OvertimeService.SettledOnLeavingCode);
+    }
+
+    // ---- 19 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_full_and_final_settlement_waits_for_its_overtimes_day_to_be_worked_out_and_the_leaving_months_payroll_then_pays_it_no_more()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Settles", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+
+        // Overtime on Tuesday 1 December: three hours marked on the terminal, two of them asked for and approved twice. The employee
+        // leaves on the 2nd. The day's attendance is not worked out yet.
+        var tuesday = new DateOnly(2026, 12, 1);
+        var lastDay = new DateOnly(2026, 12, 2);
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(new TimeOnly(9, 0)));
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(new TimeOnly(17, 30)));
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(SixPm), statusCode: 4);
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(new TimeOnly(21, 0)), statusCode: 5);
+        var id = await RaiseAsync(manager, employee, tuesday, SixPm, EightPm);
+        await ApproveBothAsync(admin, id);
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
+        await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(lastDay, SeparationReason.Resignation, "Moving cities", version));
+
+        // Until the day is worked out it proves nothing, and the settlement is not settled: nothing would pay the overtime after it.
+        var settlement = $"/api/v1/hr/statutory/employees/{employee.Id}/full-and-final";
+        var terms = new FullAndFinalRequest(lastDay, 0, 0, false, false, 0, 0, 30, 8.33m, 0, null);
+        var waiting = await admin.PostAsync<FullAndFinalDto>(settlement, terms);
+        waiting.Overtime.ShouldBeEmpty();
+        waiting.Warnings.ShouldHaveSingleItem().ShouldContain("01 Dec 2026");
+        (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, $"{settlement}/settle", terms)).Code.ShouldBe(StatutoryService.OvertimeNotWorkedOutCode);
+
+        // Worked out, the day proves the three hours, and December's payroll, which has the employee on its rolls to the 2nd, pays the
+        // two approved.
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(tuesday, tuesday, employee.Id));
+        var december = await RunAsync(admin, 2026, 12);
+        tidy.Runs.Add(december);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        (await PayslipAsync(admin, december, employee)).OvertimeAmount.ShouldBe(400m);
+
+        // The settlement is settled first and pays them: the processed payroll goes back to draft and, processed again, pays them no
+        // more, though the day proves an hour beyond what the settlement paid, nor lists the request; its approval settles nothing
+        // for them.
+        var settled = await admin.PostAsync<FullAndFinalDto>($"{settlement}/settle", terms);
+        settled.Statement.Earnings.ShouldContain(e => e.Code == "OVERTIME" && e.Amount == 400m);
+        (await StatusAsync(admin, december)).ShouldBe(PayrollRunStatus.Draft);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        (await PayslipAsync(admin, december, employee)).ShouldSatisfyAllConditions(
+            p => p.OvertimeAmount.ShouldBe(0m),
+            p => p.OvertimeMinutes.ShouldBe(0),
+            p => (p.OvertimeItems ?? []).ShouldBeEmpty());
+        await ApprovePayrollAsync(december);
+        (await SettlementsAsync(id)).ShouldBe(1);
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(null, 2026, 12));
+    }
 
     private const string Policies = "/api/v1/hr/payroll/overtime-policies";
 

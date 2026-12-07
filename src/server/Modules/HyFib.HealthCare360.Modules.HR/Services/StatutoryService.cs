@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Features.Statutory;
+using HyFib.HealthCare360.Modules.HR.Persistence;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Organization;
 
@@ -16,6 +18,15 @@ namespace HyFib.HealthCare360.Modules.HR.Services;
 public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentUser, IFieldProtector protector, IAuditLogger audit, PayApprovals pay, TimeProvider time)
 {
     public const string SalarySection = "92B";
+
+    /// <summary>Refused: overtime of the employee waits for an approval, and nothing would pay it once the settlement is settled.</summary>
+    public const string OvertimeWaitingCode = "settlement.overtime_waiting";
+
+    /// <summary>Refused: approved overtime is read on a day whose attendance is still to be worked out, so it proves nothing yet.</summary>
+    public const string OvertimeNotWorkedOutCode = "settlement.overtime_not_worked_out";
+
+    /// <summary>Refused: a payroll approved at the same moment paid overtime the settlement pays.</summary>
+    public const string OvertimeSettledCode = "settlement.overtime_settled";
 
     // ---- Employer profile -------------------------------------------------------------------------------------------
 
@@ -503,6 +514,16 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
 
     public async Task<Result<FullAndFinalDto>> FullAndFinalAsync(Guid employeeId, FullAndFinalRequest r, CancellationToken ct)
     {
+        var worked = await WorkOutFullAndFinalAsync(employeeId, r, ct);
+        return worked.IsFailure ? worked.Error! : worked.Value.Statement;
+    }
+
+    /// <summary>
+    /// The full and final statement (<see cref="FullAndFinalAsync"/>), and the days the employee's approved overtime is read on whose
+    /// attendance is still to be worked out: settling waits for them.
+    /// </summary>
+    private async Task<Result<WorkedOutSettlement>> WorkOutFullAndFinalAsync(Guid employeeId, FullAndFinalRequest r, CancellationToken ct)
+    {
         var employee = await db.Set<Employee>().AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId, ct);
         if (employee is null)
         {
@@ -533,19 +554,88 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         var minimumWage = r.MinimumWage ?? (await DefaultMinimumWagesAsync([employeeId], lastDay.Year, lastDay.Month, ct)).GetValueOrDefault(employeeId);
         var bonus = StatutoryBonus.Compute(bonusMonths, r.BonusRatePercent, minimumWage, r.BonusDisqualified);
 
+        var overtime = await OvertimeOnLeavingAsync(employee, structure, lastDay, ct);
         var statement = FullAndFinalSettlement.Compute(new FullAndFinalInput(
             lastDay, r.NoticeDaysRequired, r.NoticeDaysServed, r.NoticeWaived, r.EmployerEndedWithoutNotice, month.Gross, r.UnpaidSalary, encashment, gratuity,
-            bonus.Amount, (r.Recoveries ?? []).Select(x => new SettlementRecovery(x.Code.ToUpperInvariant(), x.Description.Trim(), x.Amount)).ToList()));
-        return new FullAndFinalDto(employee.Id, employee.EmployeeCode, employee.FullName, employee.JoiningDate, lastDay, month.Gross, wages, gratuity, encashment, bonus,
-            statement);
+            bonus.Amount, (r.Recoveries ?? []).Select(x => new SettlementRecovery(x.Code.ToUpperInvariant(), x.Description.Trim(), x.Amount)).ToList(),
+            overtime.Pay.PaidMinutes, overtime.Pay.Amount));
+        return new WorkedOutSettlement(
+            new FullAndFinalDto(employee.Id, employee.EmployeeCode, employee.FullName, employee.JoiningDate, lastDay, month.Gross, wages, gratuity, encashment, bonus,
+                statement, overtime.Pay.Items, overtime.Warnings),
+            overtime.NotWorkedOut);
     }
+
+    private sealed record WorkedOutSettlement(FullAndFinalDto Statement, IReadOnlyList<DateOnly> OvertimeNotWorkedOut);
+
+    /// <summary>What the settlement pays of the employee's approved overtime, what to tell HR about it, and the days that wait to be worked out.</summary>
+    private sealed record LeavingOvertime(OvertimePayslip Pay, IReadOnlyList<string> Warnings, IReadOnlyList<DateOnly> NotWorkedOut)
+    {
+        public static readonly LeavingOvertime None = new(new OvertimePayslip([], []), [], []);
+    }
+
+    /// <summary>
+    /// The employee's approved overtime that nothing has paid, paid as a payroll pays it (<see cref="PayableOvertime"/>): no payroll
+    /// pays an employee after the month they leave, so overtime approved after their last payroll is paid here, and settling the
+    /// statement settles it (<see cref="SettleFullAndFinalAsync"/>). A request is paid when the attendance day it is read on is on
+    /// or before the last working day, up to what that day proves; one read on a later day is named and not paid. A day whose
+    /// attendance can still be worked out and is not proves nothing yet: it is named, and the statement is not settled until it is
+    /// worked out. A day of a closed month never worked out is final, as payroll leaves it.
+    /// </summary>
+    private async Task<LeavingOvertime> OvertimeOnLeavingAsync(Employee employee, EmployeeSalaryStructure fallback, DateOnly lastDay, CancellationToken ct)
+    {
+        var requests = await OvertimeSelection.ForFullAndFinal(db.Set<OvertimeRequest>(), db.Set<OvertimeSettlement>(), employee.Id, employee.JoiningDate)
+            .AsNoTracking()
+            .Select(o => new SelectedOvertime(o.Id, o.EmployeeId, o.WorkDate, o.StartTime, o.Minutes))
+            .ToListAsync(ct);
+        if (requests.Count == 0)
+        {
+            return LeavingOvertime.None;
+        }
+
+        var overtime = await PayableOvertime.LoadAsync(db, employee.FacilityId, requests, payrollRunId: null, lastDay, ct);
+        var approved = overtime.Requests[employee.Id].ToList();
+        var worked = approved.Where(o => o.Day <= lastDay).ToList();
+        var waiting = worked.Where(o => overtime.NotWorkedOut(employee.Id, o.Day)).ToList();
+        var components = await db.Set<SalaryComponent>().AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
+        var pay = PayableOvertime.Pay(
+            worked.Where(o => !overtime.NotWorkedOut(employee.Id, o.Day)), employee.Id, lastDay.Year, overtime, fallback, s => PayrollService.LinesOf(s, components));
+
+        var warnings = new List<string>();
+        foreach (var day in waiting.GroupBy(o => o.Day).OrderBy(g => g.Key))
+        {
+            warnings.Add(string.Create(CultureInfo.InvariantCulture,
+                $"Overtime approved {OvertimePay.Hours(day.Sum(o => o.Minutes))} h is read on {day.Key:dd MMM yyyy}, whose attendance has not been worked out: work it out before settling, as overtime is paid up to what the attendance proves."));
+        }
+
+        warnings.AddRange(pay.Warnings);
+        foreach (var day in approved.Where(o => o.Day > lastDay).GroupBy(o => o.Day).OrderBy(g => g.Key))
+        {
+            warnings.Add(string.Create(CultureInfo.InvariantCulture,
+                $"Overtime approved {OvertimePay.Hours(day.Sum(o => o.Minutes))} h on {day.Key:dd MMM yyyy} is after the last working day and is not paid. Correct the last working day if it was worked."));
+        }
+
+        return new LeavingOvertime(pay, warnings, [.. waiting.Select(o => o.Day).Distinct().Order()]);
+    }
+
+    /// <summary>
+    /// Whether the employee's full and final settlement has been settled, so it is not settled again: it paid out leave
+    /// (<see cref="LeaveEncashmentKind.Separation"/>) or overtime (an <see cref="OvertimeSettlement"/> with no payroll). One that paid
+    /// out neither leaves no mark, and settling it again pays what was approved since. Read from any facility.
+    /// </summary>
+    internal static async Task<bool> FullAndFinalSettledAsync(HospitalDbContext db, Guid employeeId, CancellationToken ct) =>
+        await db.Set<LeaveEncashmentRecord>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .AnyAsync(e => e.EmployeeId == employeeId && e.Kind == LeaveEncashmentKind.Separation, ct)
+        || await db.Set<OvertimeSettlement>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .AnyAsync(o => o.EmployeeId == employeeId && o.PayrollRunId == null, ct);
 
     /// <summary>
     /// Settles the full and final statement worked out as <see cref="FullAndFinalAsync"/> does: the leave days it pays out
     /// are debited from the employee's encashable balances of the last working day's year (<see cref="LeaveBalance.Encashed"/>,
-    /// type by type) and recorded as a separation encashment, so the balance no longer shows days already paid. Only for an
-    /// employee who is leaving, once (<c>settlement.already_settled</c>), with no in-service encashment waiting, and never by
-    /// the employee themself.
+    /// type by type) and recorded as a separation encashment, so the balance no longer shows days already paid; the overtime it
+    /// pays is settled (<see cref="OvertimeSettlement"/>, with no payroll), so no payroll pays it again, and a processed payroll
+    /// that holds the employee is sent back to be processed without it. Only for an employee who is leaving, once
+    /// (<c>settlement.already_settled</c>), with no in-service encashment and no overtime waiting for an approval, no approved
+    /// overtime read on a day still to be worked out, and never by the employee themself.
     /// </summary>
     public async Task<Result<FullAndFinalDto>> SettleFullAndFinalAsync(Guid employeeId, FullAndFinalRequest r, CancellationToken ct)
     {
@@ -565,9 +655,9 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             return Error.Rule("settlement.not_leaving", $"{employee.FullName} has no leaving date, so there is no full and final settlement to settle.");
         }
 
-        if (await db.Set<LeaveEncashmentRecord>().AnyAsync(e => e.EmployeeId == employeeId && e.Kind == LeaveEncashmentKind.Separation, ct))
+        if (await FullAndFinalSettledAsync(db, employeeId, ct))
         {
-            return Error.Conflict("settlement.already_settled", $"The full and final settlement of {employee.FullName} has already been settled and its leave paid out.");
+            return Error.Conflict("settlement.already_settled", $"The full and final settlement of {employee.FullName} has already been settled and what it paid out recorded.");
         }
 
         if ((await LeaveEncashmentService.WaitingAsync(db, employeeId, time.GetUtcNow(), ct)).Count > 0)
@@ -575,13 +665,29 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             return Error.Rule("settlement.encashment_waiting", "An in-service leave encashment for this employee is waiting for approval. Decide or withdraw it first.");
         }
 
-        var worked = await FullAndFinalAsync(employeeId, r, ct);
-        if (worked.IsFailure)
+        // Overtime approved after the settlement would be paid by nothing: no payroll pays the employee once they have left.
+        var overtimeWaiting = await db.Set<OvertimeRequest>()
+            .CountAsync(o => o.EmployeeId == employeeId && (o.Status == OvertimeStatus.PendingOperations || o.Status == OvertimeStatus.PendingHr), ct);
+        if (overtimeWaiting > 0)
         {
-            return worked;
+            return Error.Rule(OvertimeWaitingCode,
+                $"{overtimeWaiting} overtime request(s) of this employee are waiting for approval. Decide or withdraw them first: nothing pays overtime approved after the settlement.");
         }
 
-        var statement = worked.Value;
+        var worked = await WorkOutFullAndFinalAsync(employeeId, r, ct);
+        if (worked.IsFailure)
+        {
+            return worked.Error!;
+        }
+
+        var (statement, notWorkedOut) = worked.Value;
+        if (notWorkedOut.Count > 0)
+        {
+            var days = string.Join(", ", notWorkedOut.Select(d => d.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)));
+            return Error.Rule(OvertimeNotWorkedOutCode,
+                $"Approved overtime is read on {days}, whose attendance has not been worked out. Work it out first: the settlement pays overtime up to what the attendance proves, and nothing pays it after the settlement.");
+        }
+
         var remaining = statement.LeaveEncashment.Days;
         var year = statement.LastWorkingDay.Year;
         var encashable = await db.Set<LeaveType>().AsNoTracking().Where(t => t.IsEncashable).OrderBy(t => t.Code).ToListAsync(ct);
@@ -624,16 +730,65 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             paid.Add($"{days:0.#} {type.Code}");
         }
 
+        // The overtime it pays is settled with it, so no payroll pays it again; a processed payroll holding the employee is sent back
+        // to be processed without it.
+        var overtime = statement.Overtime.Where(i => i.PaidMinutes > 0).ToList();
+        var settledAt = time.GetUtcNow();
+        foreach (var item in overtime)
+        {
+            db.Add(new OvertimeSettlement
+            {
+                FacilityId = employee.FacilityId,
+                OvertimeRequestId = item.RequestId,
+                EmployeeId = employeeId,
+                Year = statement.LastWorkingDay.Year,
+                Month = statement.LastWorkingDay.Month,
+                PaidMinutes = item.PaidMinutes,
+                Amount = item.Amount,
+                SettledAt = settledAt,
+            });
+        }
+
+        if (overtime.Count > 0)
+        {
+            await PayrollReprocessing.SendBackRunsOfAsync(db, [employeeId], ct);
+        }
+
+        var (overtimeMinutes, overtimeAmount) = (overtime.Sum(i => i.PaidMinutes), overtime.Sum(i => i.Amount));
         audit.Add(new AuditEntry(AuditCategories.Data, "settlement.settled",
             $"Full and final settlement of {employee.EmployeeCode} settled to {statement.LastWorkingDay:dd MMM yyyy}: net ₹{Money.FormatInr(statement.Statement.NetPayable)}"
-            + (paid.Count > 0 ? $", leave paid out and debited ({string.Join(", ", paid)}, ₹{Money.FormatInr(statement.LeaveEncashment.Amount)})" : ", no leave paid out"))
+            + (paid.Count > 0 ? $", leave paid out and debited ({string.Join(", ", paid)}, ₹{Money.FormatInr(statement.LeaveEncashment.Amount)})" : ", no leave paid out")
+            + (overtime.Count > 0 ? $", overtime paid and settled ({OvertimePay.Hours(overtimeMinutes)} h, ₹{Money.FormatInr(overtimeAmount)})" : string.Empty))
         {
             EntityType = nameof(Employee),
             EntityId = employeeId.ToString(),
             Severity = AuditSeverity.Warning,
-            Details = new { statement.LastWorkingDay, leaveDays = statement.LeaveEncashment.Days, statement.LeaveEncashment.Amount, net = statement.Statement.NetPayable, settledBy = currentUser.UserId },
+            Details = new
+            {
+                statement.LastWorkingDay,
+                leaveDays = statement.LeaveEncashment.Days,
+                statement.LeaveEncashment.Amount,
+                overtimeMinutes,
+                overtimeAmount,
+                overtimeRequests = overtime.Select(i => i.RequestId).ToList(),
+                net = statement.Statement.NetPayable,
+                settledBy = currentUser.UserId,
+            },
         });
-        await db.SaveChangesAsync(ct);
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (OvertimeSettlementConfiguration.AlreadySettled(ex))
+        {
+            // A payroll approved at the same moment paid some of the overtime: nothing of the settlement is saved, and nothing saved
+            // later in the request saves it.
+            db.ChangeTracker.Clear();
+            return Error.Conflict(OvertimeSettledCode,
+                "Overtime this settlement pays was paid by a payroll approved at the same moment. Work the settlement out again: it pays only the overtime still unpaid.");
+        }
+
         return statement;
     }
 
