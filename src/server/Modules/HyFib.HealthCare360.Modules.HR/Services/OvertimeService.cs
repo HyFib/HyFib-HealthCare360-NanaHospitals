@@ -75,9 +75,16 @@ public sealed class OvertimeService(
             return Error.Forbidden("hr.not_approver", "Only HR of the employee's facility asks for overtime on their behalf.");
         }
 
-        if (!employee.IsEmployedOn(application.WorkDate))
+        // Overtime the morning after a night shift is read on the night's attendance (OvertimeDays), so it is the employee's to ask for
+        // when they were on the rolls that night, as on the night of their last working day.
+        if (!employee.IsEmployedOn(application.WorkDate)
+            && !employee.IsEmployedOn((await OvertimeAttendanceDays.ResolveAsync(
+                db, [new OvertimeStart(employeeId, application.WorkDate, application.StartTime)], ct)).Single().Value))
         {
-            return Error.Rule("overtime.not_employed", "The employee was not on the rolls on that date.");
+            var night = employee.LeavingDate is { } left && application.WorkDate == left.AddDays(1)
+                ? " Overtime the morning after a night shift on their last working day is read on that night: work the night's attendance out first."
+                : string.Empty;
+            return Error.Rule("overtime.not_employed", "The employee was not on the rolls on that date." + night);
         }
 
         // The settlement paid what was approved before it; overtime approved after it would be paid by nothing. Refused here, where it

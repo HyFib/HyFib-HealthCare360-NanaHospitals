@@ -488,7 +488,8 @@ The request is refused in these cases:
 - 422 `overtime.too_late`: more than the terms' days after the day worked (7 by default);
 - 422 `overtime.too_early`: more than 31 days ahead;
 - 422 `overtime.place_required`: away from the hospital without saying where;
-- 422 `overtime.not_employed`: for a day the employee was not on the rolls;
+- 422 `overtime.not_employed`: for a day the employee was not on the rolls, unless the overtime is read on a night they
+  were (the morning after a night shift on their last working day, read on that night once it is worked out);
 - 422 `overtime.attendance_exempt`: for an employee exempt from attendance, whose overtime no reader can prove;
 - 422 `overtime.settled_on_leaving`: for an employee whose full and final settlement has been settled (it paid out leave
   or overtime): nothing would pay it, as no payroll pays an employee who has left and the settlement is not settled again;

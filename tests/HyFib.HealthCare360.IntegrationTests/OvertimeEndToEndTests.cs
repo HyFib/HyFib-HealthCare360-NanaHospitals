@@ -1134,6 +1134,53 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
         (await SettlementsAsync(id)).ShouldBe(0);
     }
 
+    // ---- 21 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Overtime_the_morning_after_the_night_of_the_last_working_day_is_asked_for_once_the_employee_has_left_and_paid_by_their_settlement()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Lastnight", await NightShiftAsync(admin));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+
+        // The last working day is Tuesday 1 December: its night of 22:00 to 6:00, then OT-In at 6:30 and OT-Out at 8:30 on Wednesday
+        // morning, which the reader gives to Tuesday's attendance. The separation is recorded before the overtime is asked for.
+        var tuesday = new DateOnly(2026, 12, 1);
+        var wednesday = tuesday.AddDays(1);
+        var halfPastSix = new TimeOnly(6, 30);
+        var halfPastEight = new TimeOnly(8, 30);
+        await PunchAsync(Server, employee.Id, pin, tuesday.ToDateTime(new TimeOnly(22, 0)));
+        await PunchAsync(Server, employee.Id, pin, wednesday.ToDateTime(new TimeOnly(6, 0)));
+        await PunchAsync(Server, employee.Id, pin, wednesday.ToDateTime(halfPastSix), statusCode: 4);
+        await PunchAsync(Server, employee.Id, pin, wednesday.ToDateTime(halfPastEight), statusCode: 5);
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
+        await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(tuesday, SeparationReason.Resignation, "Moving cities", version));
+        await admin.PostAsync<ComputeAttendanceResult>($"{Attendance}/compute", new ComputeAttendanceRequest(tuesday, tuesday, employee.Id));
+        (await DayAsync(admin, employee.Id, tuesday)).OvertimeWindowMinutes.ShouldBe(120);
+
+        // Wednesday is after the last working day, but the overtime is read on Tuesday's night, so it is asked for as the form asks, on
+        // the morning it starts. Approved twice, the settlement pays it.
+        var id = await RaiseAsync(manager, employee, wednesday, halfPastSix, halfPastEight);
+        await ApproveBothAsync(admin, id);
+        var settlement = $"/api/v1/hr/statutory/employees/{employee.Id}/full-and-final";
+        var terms = new FullAndFinalRequest(tuesday, 0, 0, false, false, 0, 0, 30, 8.33m, 0, null);
+        (await admin.PostAsync<FullAndFinalDto>($"{settlement}/settle", terms)).Overtime.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            i => i.RequestId.ShouldBe(id),
+            i => i.WorkDate.ShouldBe(wednesday),
+            i => i.EvidencedMinutes.ShouldBe(120),
+            i => i.PaidMinutes.ShouldBe(120),
+            i => i.Amount.ShouldBe(400m));
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(null, 2026, 12));
+
+        // Overtime later on Wednesday, which no night of theirs holds, is still not theirs to ask for.
+        (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, "/api/v1/hr/overtime", OnBehalf(employee.Id, wednesday, SixPm, EightPm)))
+            .Code.ShouldBe("overtime.not_employed");
+    }
+
     private const string Policies = "/api/v1/hr/payroll/overtime-policies";
 
     private static RaiseOvertimeRequest Own(DateOnly day, TimeOnly from, TimeOnly to) =>
