@@ -88,6 +88,8 @@ describe('attendance totals', () => {
       lateMinutes: 0,
       earlyExitMinutes: 0,
       overtimeMinutes: 0,
+      overtimeWindowMinutes: 0,
+      shortfallMinutes: 0,
       presentDays: 0,
       paidLeaveDays: 0,
       unpaidLeaveDays: 0,
@@ -146,6 +148,9 @@ describe('month summary shifts', () => {
     lateDays: 1,
     lateMinutes: 12,
     overtimeMinutes: 0,
+    overtimeWindowMinutes: 0,
+    shortfallMinutes: 0,
+    shortfallUnknownDays: 0,
     missingPunchDays: 0,
     nightShifts: 8,
     shifts: [

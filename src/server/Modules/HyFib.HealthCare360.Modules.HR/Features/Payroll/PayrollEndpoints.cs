@@ -109,7 +109,8 @@ internal static class PayrollEndpoints
 
         return TypedResults.Ok(await payslips.OrderBy(p => p.EmployeeCode)
             .Select(p => new PayslipListItem(p.Id, p.EmployeeId, p.EmployeeCode, p.EmployeeName, p.DepartmentName, p.PayableDays, p.LopDays,
-                p.GrossEarnings, p.TotalDeductions, p.NetPay, p.HasErrors, p.MinimumWageHeld, p.MinimumWageShortfall, p.MinimumWageUnchecked))
+                p.GrossEarnings, p.TotalDeductions, p.NetPay, p.HasErrors, p.MinimumWageHeld, p.MinimumWageShortfall, p.MinimumWageUnchecked,
+                p.OvertimeMinutes, p.OvertimeAmount))
             .ToPagedResultAsync(page, ct));
     }
 
@@ -174,7 +175,8 @@ internal static class PayrollEndpoints
             lines.Where(l => l.Kind == SalaryComponentKind.Earning).Select(ToLine).ToList(),
             lines.Where(l => l.Kind == SalaryComponentKind.Deduction).Select(ToLine).ToList(),
             slip.GrossEarnings, slip.TotalDeductions, slip.NetPay, slip.PfWage, slip.EmployerPf, slip.EsiWage, slip.EmployerEsi, slip.PaymentMode,
-            slip.BankAccountMasked, slip.Warnings, slip.HasErrors, slip.MinimumWageShortfall, slip.MinimumWageHeld, slip.MinimumWageUnchecked);
+            slip.BankAccountMasked, slip.Warnings, slip.HasErrors, slip.MinimumWageShortfall, slip.MinimumWageHeld, slip.MinimumWageUnchecked,
+            slip.PayBasis, slip.ShortfallMinutes, slip.OvertimeMinutes, slip.OvertimeAmount, slip.OvertimeItems);
     }
 
     private static PayrollRunDto ToDto(PayrollRun r, int errors) => new(

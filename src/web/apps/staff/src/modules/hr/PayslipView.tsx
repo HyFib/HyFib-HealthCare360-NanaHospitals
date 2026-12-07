@@ -22,13 +22,21 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { PrintRegular } from '@fluentui/react-icons';
-import { formatInr, humanize } from '@hc360/core';
+import { formatDateOnly, formatInr, humanize } from '@hc360/core';
 import { ErrorState, LoadingState, StatusBadge, useNotify } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { hrQueries, type PayslipDto, type PayslipLineDto } from './api';
+import {
+  formatLopDays,
+  lopDaysText,
+  overtimeRateText,
+  overtimeShortNote,
+  payBasisLabel,
+  shortHoursText,
+} from './payroll';
 import { amountInWords, printPayslip } from './print';
 import { Detail, DetailGrid } from './shared/DetailGrid';
-import { monthLabel } from './shared/dates';
+import { formatMinutes, monthLabel } from './shared/dates';
 
 const useStyles = makeStyles({
   root: { display: 'flex', flexDirection: 'column', gap: '14px' },
@@ -96,6 +104,58 @@ function LinesTable({ title, lines, total }: { title: string; lines: PayslipLine
   );
 }
 
+/** The approved overtime a payslip pays, request by request; its total is the "Overtime" earning line. */
+function OvertimeTable({ payslip: p }: { payslip: PayslipDto }) {
+  const styles = useStyles();
+  return (
+    <Table size="small" aria-label="Overtime">
+      <TableHeader>
+        <TableRow>
+          <TableHeaderCell>Overtime</TableHeaderCell>
+          <TableHeaderCell className={styles.right}>Approved</TableHeaderCell>
+          <TableHeaderCell className={styles.right}>Reader shows</TableHeaderCell>
+          <TableHeaderCell className={styles.right}>Paid</TableHeaderCell>
+          <TableHeaderCell className={styles.right}>Hourly wage</TableHeaderCell>
+          <TableHeaderCell className={styles.right}>Rate</TableHeaderCell>
+          <TableHeaderCell className={styles.right}>Amount</TableHeaderCell>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {p.overtimeItems.map((item) => {
+          const note = overtimeShortNote(item);
+          return (
+            <TableRow key={item.requestId}>
+              <TableCell>
+                {formatDateOnly(item.workDate)}
+                {note && (
+                  <Caption1 block className={styles.muted}>
+                    {note}
+                  </Caption1>
+                )}
+              </TableCell>
+              <TableCell className={styles.right}>{formatMinutes(item.approvedMinutes)}</TableCell>
+              <TableCell className={styles.right}>{formatMinutes(item.evidencedMinutes)}</TableCell>
+              <TableCell className={styles.right}>{formatMinutes(item.paidMinutes)}</TableCell>
+              <TableCell className={styles.right}>{formatInr(item.hourlyWage)}</TableCell>
+              <TableCell className={styles.right}>{overtimeRateText(item.multiplier)}</TableCell>
+              <TableCell className={styles.right}>{formatInr(item.amount)}</TableCell>
+            </TableRow>
+          );
+        })}
+        <TableRow>
+          <TableCell className={styles.total} colSpan={2}>
+            Total overtime
+          </TableCell>
+          <TableCell />
+          <TableCell className={mergeClasses(styles.right, styles.total)}>{formatMinutes(p.overtimeMinutes)}</TableCell>
+          <TableCell colSpan={2} />
+          <TableCell className={mergeClasses(styles.right, styles.total)}>{formatInr(p.overtimeAmount)}</TableCell>
+        </TableRow>
+      </TableBody>
+    </Table>
+  );
+}
+
 /** On-screen payslip: the same figures as the printed slip, identifiers masked. */
 export function PayslipView({ payslip: p }: { payslip: PayslipDto }) {
   const styles = useStyles();
@@ -150,17 +210,20 @@ export function PayslipView({ payslip: p }: { payslip: PayslipDto }) {
           {humanize(p.paymentMode)}
           {p.bankAccountMasked ? ` · ${p.bankAccountMasked}` : ''}
         </Detail>
+        {p.payBasis === 'Hourly' && <Detail label="Pay basis">{payBasisLabel[p.payBasis]}</Detail>}
         <Detail label="Days in month">{p.daysInMonth}</Detail>
-        <Detail label="Paid days">{p.payableDays}</Detail>
+        <Detail label="Paid days">{formatLopDays(p.payableDays)}</Detail>
         <Detail label="Loss of pay">
-          {p.lopDays} day{p.lopDays === 1 ? '' : 's'}
+          {lopDaysText(p.lopDays)}
           {p.missingAttendanceDays > 0 ? ` (${p.missingAttendanceDays} without attendance)` : ''}
         </Detail>
+        {p.payBasis === 'Hourly' && <Detail label="Short hours">{shortHoursText(p.shortfallMinutes)}</Detail>}
       </DetailGrid>
       <div className={styles.cols}>
         <LinesTable title="Earnings" lines={p.earnings} total={p.grossEarnings} />
         <LinesTable title="Deductions" lines={p.deductions} total={p.totalDeductions} />
       </div>
+      {p.overtimeItems.length > 0 && <OvertimeTable payslip={p} />}
       <div className={styles.net}>
         <div>
           <Text weight="semibold">Net pay</Text>

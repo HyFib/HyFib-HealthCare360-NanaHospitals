@@ -63,6 +63,41 @@ public sealed class PunchAllocatorTests
     }
 
     [Fact]
+    public void Punches_with_their_keys_go_to_the_same_days_as_the_times_alone()
+    {
+        List<AttendanceDayPlan> plans = [new(Day, Night), new(Day.AddDays(1), General), new(Day.AddDays(2), null)];
+        DayPunch[] punches =
+        [
+            new(At(0, 20, 55), PunchKind.Regular), new(At(1, 7, 10), PunchKind.Regular), new(At(1, 8, 52), PunchKind.Regular),
+            new(At(1, 17, 40), PunchKind.OvertimeStart), new(At(1, 20, 5), PunchKind.OvertimeEnd), new(At(2, 10, 0), PunchKind.OvertimeStart),
+        ];
+
+        var byKind = PunchAllocator.Allocate(plans, Enumerable.Reverse(punches), p => p.At);
+        var byTime = PunchAllocator.Allocate(plans, punches.Select(p => p.At));
+
+        byKind.Days.Keys.ShouldBe(byTime.Keys, ignoreOrder: true);
+        foreach (var (date, times) in byTime)
+        {
+            byKind.Days[date].Select(p => p.At).ShouldBe(times);
+        }
+
+        byKind.Days[Day.AddDays(1)].ShouldBe([punches[2], punches[3], punches[4]]);
+        byKind.Unallocated.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Punches_no_window_holds_are_named_rather_than_lost()
+    {
+        var allocation = PunchAllocator.Allocate(
+            [new(Day, General)],
+            [new DayPunch(At(-3, 9, 0), PunchKind.Regular), new DayPunch(At(0, 9, 0), PunchKind.Regular), new DayPunch(At(1, 1, 30), PunchKind.OvertimeEnd)],
+            p => p.At);
+
+        allocation.Days[Day].ShouldBe([new DayPunch(At(0, 9, 0), PunchKind.Regular)]);
+        allocation.Unallocated.ShouldBe([new DayPunch(At(-3, 9, 0), PunchKind.Regular), new DayPunch(At(1, 1, 30), PunchKind.OvertimeEnd)]);
+    }
+
+    [Fact]
     public void Windows_never_overlap_so_a_punch_is_counted_once()
     {
         var windows = PunchAllocator.BuildWindows(

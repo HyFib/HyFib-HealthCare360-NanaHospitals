@@ -53,6 +53,10 @@ public sealed record SaveProfessionalTaxRequest(
 
 public sealed record SalaryStructureLineInput(Guid SalaryComponentId, decimal Value);
 
+/// <param name="PayBasis">
+/// How the month is paid against the attendance (<see cref="Domain.PayBasis"/>). Last and Monthly when left out: the request is
+/// also kept as JSON in a structure change waiting for approval, and one saved before the basis existed still means Monthly.
+/// </param>
 public sealed record SaveSalaryStructureRequest(
     DateOnly EffectiveFrom,
     decimal? AnnualCtc,
@@ -62,7 +66,8 @@ public sealed record SaveSalaryStructureRequest(
     bool EsiApplicable,
     string? ProfessionalTaxState,
     string? Notes,
-    IReadOnlyList<SalaryStructureLineInput> Lines);
+    IReadOnlyList<SalaryStructureLineInput> Lines,
+    PayBasis PayBasis = PayBasis.Monthly);
 
 public sealed record SalaryStructureLineDto(
     Guid SalaryComponentId,
@@ -86,7 +91,8 @@ public sealed record SalaryStructureDto(
     string? ProfessionalTaxState,
     string? Notes,
     decimal MonthlyGross,
-    IReadOnlyList<SalaryStructureLineDto> Lines);
+    IReadOnlyList<SalaryStructureLineDto> Lines,
+    PayBasis PayBasis = PayBasis.Monthly);
 
 public sealed record PayrollRunDto(
     Guid Id,
@@ -155,11 +161,18 @@ public sealed record PayslipListItem(
     bool HasErrors,
     bool MinimumWageHeld = false,
     decimal MinimumWageShortfall = 0m,
-    bool MinimumWageUnchecked = false);
+    bool MinimumWageUnchecked = false,
+    int OvertimeMinutes = 0,
+    decimal OvertimeAmount = 0m);
 
 public sealed record PayslipLineDto(string Code, string Name, decimal FullAmount, decimal Amount, bool IsStatutory);
 
 /// <summary>Everything needed to render or print a payslip.</summary>
+/// <param name="PayBasis">How the month was paid against the attendance; on the hourly basis the loss of pay is <paramref name="ShortfallMinutes"/> at the hourly rate.</param>
+/// <param name="ShortfallMinutes">The minutes short of the schedule charged at the hourly rate; 0 on the monthly basis.</param>
+/// <param name="OvertimeMinutes">The overtime minutes paid.</param>
+/// <param name="OvertimeAmount">What the overtime pays: the "Overtime" earning line.</param>
+/// <param name="OvertimeItems">Each approved overtime request the payslip pays: minutes approved, proved by the reader and paid, the rate, the amount.</param>
 public sealed record PayslipDto(
     Guid Id,
     Guid PayrollRunId,
@@ -193,7 +206,12 @@ public sealed record PayslipDto(
     bool HasErrors,
     decimal MinimumWageShortfall = 0m,
     bool MinimumWageHeld = false,
-    bool MinimumWageUnchecked = false);
+    bool MinimumWageUnchecked = false,
+    PayBasis PayBasis = PayBasis.Monthly,
+    int ShortfallMinutes = 0,
+    int OvertimeMinutes = 0,
+    decimal OvertimeAmount = 0m,
+    IReadOnlyList<OvertimePayItem>? OvertimeItems = null);
 
 public sealed class SaveSalaryComponentRequestValidator : AbstractValidator<SaveSalaryComponentRequest>
 {
@@ -251,6 +269,7 @@ public sealed class SaveSalaryStructureRequestValidator : AbstractValidator<Save
         RuleFor(x => x.ProfessionalTaxState).Matches("^[A-Z]{2,4}$").When(x => !string.IsNullOrEmpty(x.ProfessionalTaxState))
             .WithMessage("Use the state code, for example TN or KA.");
         RuleFor(x => x.Notes).SafeText(500);
+        RuleFor(x => x.PayBasis).IsInEnum();
     }
 }
 

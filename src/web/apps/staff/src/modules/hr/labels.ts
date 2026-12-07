@@ -9,6 +9,8 @@ export const HR_PERMISSIONS = {
   payrollProcess: 'hr.payroll.process',
   payrollApprove: 'hr.payroll.approve',
   credentialsManage: 'hr.credentials.manage',
+  overtimeOperations: 'hr.overtime.operations',
+  overtimeApprove: 'hr.overtime.approve',
   self: 'hr.self',
 } as const;
 
@@ -101,6 +103,9 @@ export const ATTENDANCE_FLAGS = [
   'Unrostered',
   'Regularised',
   'AutoShift',
+  'OvertimeWindow',
+  'OvertimeUnclosed',
+  'OvertimeStartInferred',
 ] as const;
 export type AttendanceFlag = (typeof ATTENDANCE_FLAGS)[number];
 export const attendanceFlagLabel: Record<AttendanceFlag, string> = {
@@ -112,6 +117,9 @@ export const attendanceFlagLabel: Record<AttendanceFlag, string> = {
   Unrostered: 'No shift planned',
   Regularised: 'Corrected',
   AutoShift: 'Shift from punches',
+  OvertimeWindow: 'OT-In/OT-Out recorded',
+  OvertimeUnclosed: 'OT-In with no OT-Out: not counted until the return time is corrected',
+  OvertimeStartInferred: 'OT start not marked (taken from the punch before the OT-Out)',
 };
 
 export const APPROVAL_STATUSES = ['Pending', 'Approved', 'Rejected', 'Cancelled'] as const;
@@ -297,3 +305,69 @@ export function credentialExpiry(
   }
   return { label: 'Valid', tone: 'success' };
 }
+
+// ------------------------------------------------------------------ overtime
+
+/** Who can decide an overtime request: Operations first, then HR (the full list and raising on behalf is attendance management). */
+export const OVERTIME_VIEWERS = [P.overtimeOperations, P.overtimeApprove, P.attendanceManage] as const;
+
+export const OVERTIME_CATEGORIES = [
+  'Procedure',
+  'Emergency',
+  'Camp',
+  'PatientTransfer',
+  'StaffCover',
+  'ShiftHandover',
+  'FestivalDuty',
+  'Other',
+] as const;
+export type OvertimeCategory = (typeof OVERTIME_CATEGORIES)[number];
+export const overtimeCategoryLabel: Record<OvertimeCategory, string> = {
+  Procedure: 'Procedure',
+  Emergency: 'Emergency',
+  Camp: 'Camp',
+  PatientTransfer: 'Patient transfer',
+  StaffCover: 'Staff cover',
+  ShiftHandover: 'Shift handover',
+  FestivalDuty: 'Festival duty',
+  Other: 'Other',
+};
+
+export const OVERTIME_LOCATIONS = ['OnPremises', 'OffPremises'] as const;
+export type OvertimeLocation = (typeof OVERTIME_LOCATIONS)[number];
+export const overtimeLocationLabel: Record<OvertimeLocation, string> = {
+  OnPremises: 'On the premises',
+  OffPremises: 'Away from the hospital',
+};
+
+export const OVERTIME_STATUSES = ['PendingOperations', 'PendingHr', 'Approved', 'Rejected', 'Cancelled'] as const;
+export type OvertimeStatus = (typeof OVERTIME_STATUSES)[number];
+export const overtimeStatusLabel: Record<OvertimeStatus, string> = {
+  PendingOperations: 'Waiting for Operations',
+  PendingHr: 'Waiting for HR',
+  Approved: 'Approved',
+  Rejected: 'Rejected',
+  Cancelled: 'Cancelled',
+};
+
+export type OvertimeStage = 'Operations' | 'Hr';
+export const overtimeStageLabel: Record<OvertimeStage, string> = { Operations: 'Operations', Hr: 'HR' };
+
+export const OVERTIME_EXCEPTIONS = ['Unapproved', 'NoEvidence', 'ShortOfApproved', 'Pending', 'Unclosed'] as const;
+export type OvertimeExceptionKind = (typeof OVERTIME_EXCEPTIONS)[number];
+export const overtimeExceptionLabel: Record<OvertimeExceptionKind, string> = {
+  Unapproved: 'Unapproved',
+  NoEvidence: 'No evidence',
+  ShortOfApproved: 'Short of approved',
+  Pending: 'Pending',
+  Unclosed: 'OT-In not closed',
+};
+export const overtimeExceptionHint: Record<OvertimeExceptionKind, string> = {
+  Unapproved: 'The reader shows overtime that nobody applied for: it will not be paid.',
+  NoEvidence:
+    "Overtime was approved but the reader shows none: nothing is paid unless the day's attendance is corrected.",
+  ShortOfApproved: 'More was approved than the reader shows: only what the reader shows is paid.',
+  Pending: 'A request for the day is still waiting for an approval.',
+  Unclosed:
+    'An OT-In nothing closed: its minutes are not counted until the return time is corrected by a missed-punch correction.',
+};

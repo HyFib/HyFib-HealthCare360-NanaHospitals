@@ -140,6 +140,8 @@ public sealed record SettlementLine(string Code, string Description, decimal Amo
 
 public sealed record SettlementRecovery(string Code, string Description, decimal Amount);
 
+/// <param name="OvertimeMinutes">The approved overtime no payroll paid that the settlement pays, in minutes (<see cref="OvertimePay"/>).</param>
+/// <param name="Overtime">What that overtime pays, as a payroll would have paid it.</param>
 public sealed record FullAndFinalInput(
     DateOnly LastWorkingDay,
     int NoticeDaysRequired,
@@ -151,14 +153,16 @@ public sealed record FullAndFinalInput(
     LeaveEncashmentResult LeaveEncashment,
     GratuityResult Gratuity,
     decimal BonusDue,
-    IReadOnlyList<SettlementRecovery> Recoveries);
+    IReadOnlyList<SettlementRecovery> Recoveries,
+    int OvertimeMinutes = 0,
+    decimal Overtime = 0);
 
 public sealed record FullAndFinalStatement(IReadOnlyList<SettlementLine> Earnings, IReadOnlyList<SettlementLine> Recoveries, decimal TotalEarnings, decimal TotalRecoveries,
     decimal NetPayable, int NoticeShortfallDays);
 
 /// <summary>
-/// Full and final settlement: salary not yet paid, leave encashment, gratuity and bonus due, less recoveries (advances,
-/// loans, canteen, assets not returned). Notice not served is recovered at a month's gross ÷ 30 a day unless waived; when
+/// Full and final settlement: salary not yet paid, approved overtime no payroll paid, leave encashment, gratuity and bonus due,
+/// less recoveries (advances, loans, canteen, assets not returned). Notice not served is recovered at a month's gross ÷ 30 a day unless waived; when
 /// the employer ends the employment without notice, the notice period is paid instead. Wages due on leaving are paid
 /// within two working days (Code on Wages 2019, s.17(2)).
 /// </summary>
@@ -174,6 +178,11 @@ public static class FullAndFinalSettlement
         if (input.UnpaidSalary > 0)
         {
             earnings.Add(new("SALARY", "Salary for days worked and not yet paid", Money.Round(input.UnpaidSalary)));
+        }
+
+        if (input.Overtime > 0)
+        {
+            earnings.Add(new("OVERTIME", $"Overtime approved and proved by the reader, not paid by payroll: {OvertimePay.Hours(input.OvertimeMinutes)} h", Money.Round(input.Overtime)));
         }
 
         if (input.LeaveEncashment.Amount > 0)

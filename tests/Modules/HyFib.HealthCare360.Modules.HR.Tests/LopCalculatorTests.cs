@@ -114,4 +114,15 @@ public sealed class LopCalculatorTests
     {
         LopCalculator.Compute(2028, 2, LongAgo, null, true, []).ShouldBe(new LopResult(29, 29, 29, 0, 0));
     }
+
+    [Fact]
+    public void A_month_split_between_structures_is_what_its_parts_worked_out_added_up()
+    {
+        // A day paid by the hour two hours short of an eight-hour day (0.25 of it at 208 h a month, 0.2885 of a day in a month of
+        // 30), then 28 days by the day with one absent and one without attendance: each part on its own basis.
+        var hourly = new LopResult(30, 1, 0.7115m, 0.2885m, 0, ShortfallMinutes: 120);
+        var daily = new LopResult(30, 28, 26m, 2m, 1);
+
+        LopResult.Sum([hourly, daily]).ShouldBe(new LopResult(30, 29, 26.7115m, 2.2885m, 1, 120, 0));
+    }
 }

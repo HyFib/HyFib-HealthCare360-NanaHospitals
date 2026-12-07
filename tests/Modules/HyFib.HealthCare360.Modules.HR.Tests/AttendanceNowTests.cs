@@ -20,8 +20,93 @@ public sealed class AttendanceNowTests
     /// <summary>Yesterday, today and tomorrow on the same shift.</summary>
     private static List<PlannedDay> Days(ShiftChoice? shift) => [Day(-1, shift), Day(0, shift), Day(1, shift)];
 
+    /// <summary>The board from punches pressed on keys with no meaning of their own (every key but the two overtime keys).</summary>
     private static LiveAttendance Now(DateTime now, IReadOnlyList<PlannedDay> plans, params DateTime[] punches) =>
+        AttendanceNow.At(now, plans, punches.Select(Punch), NoLeave, NoOnDuty);
+
+    /// <summary>The board from punches whose keys are known (the overtime keys among them).</summary>
+    private static LiveAttendance Keyed(DateTime now, IReadOnlyList<PlannedDay> plans, params DayPunch[] punches) =>
         AttendanceNow.At(now, plans, punches, NoLeave, NoOnDuty);
+
+    private static DayPunch Punch(DateTime at) => new(at, PunchKind.Regular);
+
+    private static DayPunch OtIn(DateTime at) => new(at, PunchKind.OvertimeStart);
+
+    private static DayPunch OtOut(DateTime at) => new(at, PunchKind.OvertimeEnd);
+
+    [Fact]
+    public void Overtime_on_the_premises_is_in_until_the_ot_out_and_then_left()
+    {
+        // Stayed on after the morning shift: in at 06:55, OT-In at 14:05, OT-Out at 18:00 going home.
+        Keyed(At(0, 16, 0), Days(Morning), Punch(At(0, 6, 55)), OtIn(At(0, 14, 5))).Status.ShouldBe(LiveStatus.In);
+
+        var left = Keyed(At(0, 18, 30), Days(Morning), Punch(At(0, 6, 55)), OtIn(At(0, 14, 5)), OtOut(At(0, 18, 0)));
+        left.Status.ShouldBe(LiveStatus.Left);
+        (left.LastPunch, left.PunchCount, left.EarlyExitMinutes).ShouldBe((At(0, 18, 0), 3, 0));
+
+        // Read without their keys, the same punches say the opposite: the reason the board reads the keys.
+        Now(At(0, 18, 30), Days(Morning), At(0, 6, 55), At(0, 14, 5), At(0, 18, 0)).Status.ShouldBe(LiveStatus.In);
+    }
+
+    [Fact]
+    public void A_call_in_after_the_days_duty_is_in_and_stays_on_its_day_past_midnight()
+    {
+        DayPunch[] calledIn = [Punch(At(0, 6, 55)), Punch(At(0, 14, 5)), OtIn(At(0, 21, 0))];
+
+        Keyed(At(0, 22, 0), Days(Morning), calledIn).ShouldSatisfyAllConditions(
+            live => live.Status.ShouldBe(LiveStatus.In),
+            live => live.Date.ShouldBe(Today));
+        Keyed(At(1, 1, 0), Days(Morning), calledIn).ShouldSatisfyAllConditions(
+            live => live.Status.ShouldBe(LiveStatus.In),
+            live => live.Date.ShouldBe(Today));
+
+        // Back at 01:30: the call-in is over, and tomorrow's morning shift is expected.
+        var after = Keyed(At(1, 2, 0), Days(Morning), [.. calledIn, OtOut(At(1, 1, 30))]);
+        (after.Date, after.Status).ShouldBe((Today.AddDays(1), LiveStatus.Expected));
+    }
+
+    [Fact]
+    public void An_ot_out_with_no_ot_in_after_the_out_punch_has_left()
+    {
+        var live = Keyed(At(0, 18, 30), Days(Morning), Punch(At(0, 6, 55)), Punch(At(0, 14, 5)), OtOut(At(0, 18, 0)));
+
+        live.Status.ShouldBe(LiveStatus.Left);
+    }
+
+    [Fact]
+    public void Back_from_an_overtime_job_on_another_key_then_out_at_the_shifts_end_has_left()
+    {
+        // Out on an overtime job at 10:00 (OT-In), back at 12:00 on a regular key by habit, out at 14:05.
+        DayPunch[] punches = [Punch(At(0, 6, 55)), OtIn(At(0, 10, 0)), Punch(At(0, 12, 0)), Punch(At(0, 14, 5))];
+
+        Keyed(At(0, 11, 0), Days(Morning), punches).Status.ShouldBe(LiveStatus.In);
+
+        var left = Keyed(At(0, 15, 0), Days(Morning), punches);
+        (left.Status, left.LastPunch, left.EarlyExitMinutes).ShouldBe((LiveStatus.Left, At(0, 14, 5), 0));
+    }
+
+    [Fact]
+    public void An_ot_in_never_closed_gives_way_to_the_next_days_arrival()
+    {
+        // Called in at 21:00 and the OT-Out forgotten: the next morning's in-punch moves the board on to that day.
+        DayPunch[] punches = [Punch(At(0, 6, 55)), Punch(At(0, 14, 5)), OtIn(At(0, 21, 0)), Punch(At(1, 6, 50))];
+
+        Keyed(At(1, 6, 0), Days(Morning), punches).ShouldSatisfyAllConditions(
+            live => live.Date.ShouldBe(Today),
+            live => live.Status.ShouldBe(LiveStatus.In));
+
+        var arrived = Keyed(At(1, 8, 0), Days(Morning), punches);
+        (arrived.Date, arrived.Status, arrived.FirstIn).ShouldBe((Today.AddDays(1), LiveStatus.In, At(1, 6, 50)));
+    }
+
+    [Fact]
+    public void A_call_in_on_a_week_off_is_in_while_it_runs()
+    {
+        List<PlannedDay> weekOff = [Day(-1, Morning), Day(0, null, DayKind.WeekOff), Day(1, Morning)];
+
+        Keyed(At(0, 10, 30), weekOff, OtIn(At(0, 10, 0))).Status.ShouldBe(LiveStatus.In);
+        Keyed(At(0, 11, 30), weekOff, OtIn(At(0, 10, 0)), OtOut(At(0, 11, 0))).Status.ShouldBe(LiveStatus.Left);
+    }
 
     [Fact]
     public void A_morning_shift_is_expected_until_its_grace_then_late_then_absent()
@@ -96,7 +181,7 @@ public sealed class AttendanceNowTests
     public void After_a_night_the_day_off_shows_once_the_nights_window_closes()
     {
         List<PlannedDay> plans = [Day(-1, Night), Day(0, null, DayKind.WeekOff), Day(1, Night)];
-        var punches = new[] { At(-1, 20, 55), At(0, 7, 5) };
+        DayPunch[] punches = [Punch(At(-1, 20, 55)), Punch(At(0, 7, 5))];
 
         var relieved = AttendanceNow.At(At(0, 8, 0), plans, punches, NoLeave, NoOnDuty);
         relieved.Date.ShouldBe(Today.AddDays(-1));
@@ -125,7 +210,7 @@ public sealed class AttendanceNowTests
         var onDuty = new HashSet<DateOnly> { Today };
 
         AttendanceNow.At(At(0, 10, 0), Days(Morning), [], leave, NoOnDuty).Status.ShouldBe(LiveStatus.OnLeave);
-        AttendanceNow.At(At(0, 10, 0), Days(Morning), [At(0, 7, 0)], leave, NoOnDuty).Status.ShouldBe(LiveStatus.In);
+        AttendanceNow.At(At(0, 10, 0), Days(Morning), [Punch(At(0, 7, 0))], leave, NoOnDuty).Status.ShouldBe(LiveStatus.In);
         AttendanceNow.At(At(0, 10, 0), Days(Morning), [], NoLeave, onDuty).Status.ShouldBe(LiveStatus.OnDuty);
     }
 

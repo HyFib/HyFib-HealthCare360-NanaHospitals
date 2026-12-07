@@ -292,12 +292,16 @@ import { Route as AppHrMeIndexRouteImport } from './routes/_app/hr/me/index'
 import { Route as AppHrMeApplyLeaveRouteImport } from './routes/_app/hr/me/apply-leave'
 import { Route as AppHrMeAttendanceRouteImport } from './routes/_app/hr/me/attendance'
 import { Route as AppHrMeLeaveRouteImport } from './routes/_app/hr/me/leave'
+import { Route as AppHrMeOvertimeRouteImport } from './routes/_app/hr/me/overtime'
 import { Route as AppHrMePayslipsRouteImport } from './routes/_app/hr/me/payslips'
 import { Route as AppHrMeRosterRouteImport } from './routes/_app/hr/me/roster'
 import { Route as AppHrMeTeamRouteImport } from './routes/_app/hr/me/team'
+import { Route as AppHrOvertimeIndexRouteImport } from './routes/_app/hr/overtime/index'
+import { Route as AppHrOvertimeReconciliationRouteImport } from './routes/_app/hr/overtime/reconciliation'
 import { Route as AppHrPayrollIndexRouteImport } from './routes/_app/hr/payroll/index'
 import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app/hr/payroll/components'
 import { Route as AppHrPayrollMinimumWagesRouteImport } from './routes/_app/hr/payroll/minimum-wages'
+import { Route as AppHrPayrollOvertimePolicyRouteImport } from './routes/_app/hr/payroll/overtime-policy'
 import { Route as AppHrPayrollProfessionalTaxRouteImport } from './routes/_app/hr/payroll/professional-tax'
 import { Route as AppHrPayrollStatutoryRatesRouteImport } from './routes/_app/hr/payroll/statutory-rates'
 import { Route as AppInpatientAdmissionsIndexRouteImport } from './routes/_app/inpatient/admissions/index'
@@ -1823,6 +1827,11 @@ const AppHrMeLeaveRoute = AppHrMeLeaveRouteImport.update({
   path: '/hr/me/leave',
   getParentRoute: () => AppRoute,
 } as any)
+const AppHrMeOvertimeRoute = AppHrMeOvertimeRouteImport.update({
+  id: '/hr/me/overtime',
+  path: '/hr/me/overtime',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppHrMePayslipsRoute = AppHrMePayslipsRouteImport.update({
   id: '/hr/me/payslips',
   path: '/hr/me/payslips',
@@ -1838,6 +1847,17 @@ const AppHrMeTeamRoute = AppHrMeTeamRouteImport.update({
   path: '/hr/me/team',
   getParentRoute: () => AppRoute,
 } as any)
+const AppHrOvertimeIndexRoute = AppHrOvertimeIndexRouteImport.update({
+  id: '/hr/overtime/',
+  path: '/hr/overtime/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrOvertimeReconciliationRoute =
+  AppHrOvertimeReconciliationRouteImport.update({
+    id: '/hr/overtime/reconciliation',
+    path: '/hr/overtime/reconciliation',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppHrPayrollIndexRoute = AppHrPayrollIndexRouteImport.update({
   id: '/hr/payroll/',
   path: '/hr/payroll/',
@@ -1852,6 +1872,12 @@ const AppHrPayrollMinimumWagesRoute =
   AppHrPayrollMinimumWagesRouteImport.update({
     id: '/hr/payroll/minimum-wages',
     path: '/hr/payroll/minimum-wages',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppHrPayrollOvertimePolicyRoute =
+  AppHrPayrollOvertimePolicyRouteImport.update({
+    id: '/hr/payroll/overtime-policy',
+    path: '/hr/payroll/overtime-policy',
     getParentRoute: () => AppRoute,
   } as any)
 const AppHrPayrollProfessionalTaxRoute =
@@ -2489,11 +2515,14 @@ export interface FileRoutesByFullPath {
   '/hr/me/apply-leave': typeof AppHrMeApplyLeaveRoute
   '/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/hr/me/leave': typeof AppHrMeLeaveRoute
+  '/hr/me/overtime': typeof AppHrMeOvertimeRoute
   '/hr/me/payslips': typeof AppHrMePayslipsRoute
   '/hr/me/roster': typeof AppHrMeRosterRoute
   '/hr/me/team': typeof AppHrMeTeamRoute
+  '/hr/overtime/reconciliation': typeof AppHrOvertimeReconciliationRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
+  '/hr/payroll/overtime-policy': typeof AppHrPayrollOvertimePolicyRoute
   '/hr/payroll/professional-tax': typeof AppHrPayrollProfessionalTaxRoute
   '/hr/payroll/statutory-rates': typeof AppHrPayrollStatutoryRatesRoute
   '/inpatient/admissions/$admissionId': typeof AppInpatientAdmissionsAdmissionIdRoute
@@ -2555,6 +2584,7 @@ export interface FileRoutesByFullPath {
   '/hr/employees/': typeof AppHrEmployeesIndexRoute
   '/hr/leave/': typeof AppHrLeaveIndexRoute
   '/hr/me/': typeof AppHrMeIndexRoute
+  '/hr/overtime/': typeof AppHrOvertimeIndexRoute
   '/hr/payroll/': typeof AppHrPayrollIndexRoute
   '/inpatient/admissions/': typeof AppInpatientAdmissionsIndexRoute
   '/insurance/claims/': typeof AppInsuranceClaimsIndexRoute
@@ -2848,11 +2878,14 @@ export interface FileRoutesByTo {
   '/hr/me/apply-leave': typeof AppHrMeApplyLeaveRoute
   '/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/hr/me/leave': typeof AppHrMeLeaveRoute
+  '/hr/me/overtime': typeof AppHrMeOvertimeRoute
   '/hr/me/payslips': typeof AppHrMePayslipsRoute
   '/hr/me/roster': typeof AppHrMeRosterRoute
   '/hr/me/team': typeof AppHrMeTeamRoute
+  '/hr/overtime/reconciliation': typeof AppHrOvertimeReconciliationRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
+  '/hr/payroll/overtime-policy': typeof AppHrPayrollOvertimePolicyRoute
   '/hr/payroll/professional-tax': typeof AppHrPayrollProfessionalTaxRoute
   '/hr/payroll/statutory-rates': typeof AppHrPayrollStatutoryRatesRoute
   '/inpatient/admissions/$admissionId': typeof AppInpatientAdmissionsAdmissionIdRoute
@@ -2914,6 +2947,7 @@ export interface FileRoutesByTo {
   '/hr/employees': typeof AppHrEmployeesIndexRoute
   '/hr/leave': typeof AppHrLeaveIndexRoute
   '/hr/me': typeof AppHrMeIndexRoute
+  '/hr/overtime': typeof AppHrOvertimeIndexRoute
   '/hr/payroll': typeof AppHrPayrollIndexRoute
   '/inpatient/admissions': typeof AppInpatientAdmissionsIndexRoute
   '/insurance/claims': typeof AppInsuranceClaimsIndexRoute
@@ -3209,11 +3243,14 @@ export interface FileRoutesById {
   '/_app/hr/me/apply-leave': typeof AppHrMeApplyLeaveRoute
   '/_app/hr/me/attendance': typeof AppHrMeAttendanceRoute
   '/_app/hr/me/leave': typeof AppHrMeLeaveRoute
+  '/_app/hr/me/overtime': typeof AppHrMeOvertimeRoute
   '/_app/hr/me/payslips': typeof AppHrMePayslipsRoute
   '/_app/hr/me/roster': typeof AppHrMeRosterRoute
   '/_app/hr/me/team': typeof AppHrMeTeamRoute
+  '/_app/hr/overtime/reconciliation': typeof AppHrOvertimeReconciliationRoute
   '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/_app/hr/payroll/minimum-wages': typeof AppHrPayrollMinimumWagesRoute
+  '/_app/hr/payroll/overtime-policy': typeof AppHrPayrollOvertimePolicyRoute
   '/_app/hr/payroll/professional-tax': typeof AppHrPayrollProfessionalTaxRoute
   '/_app/hr/payroll/statutory-rates': typeof AppHrPayrollStatutoryRatesRoute
   '/_app/inpatient/admissions/$admissionId': typeof AppInpatientAdmissionsAdmissionIdRoute
@@ -3275,6 +3312,7 @@ export interface FileRoutesById {
   '/_app/hr/employees/': typeof AppHrEmployeesIndexRoute
   '/_app/hr/leave/': typeof AppHrLeaveIndexRoute
   '/_app/hr/me/': typeof AppHrMeIndexRoute
+  '/_app/hr/overtime/': typeof AppHrOvertimeIndexRoute
   '/_app/hr/payroll/': typeof AppHrPayrollIndexRoute
   '/_app/inpatient/admissions/': typeof AppInpatientAdmissionsIndexRoute
   '/_app/insurance/claims/': typeof AppInsuranceClaimsIndexRoute
@@ -3570,11 +3608,14 @@ export interface FileRouteTypes {
     | '/hr/me/apply-leave'
     | '/hr/me/attendance'
     | '/hr/me/leave'
+    | '/hr/me/overtime'
     | '/hr/me/payslips'
     | '/hr/me/roster'
     | '/hr/me/team'
+    | '/hr/overtime/reconciliation'
     | '/hr/payroll/components'
     | '/hr/payroll/minimum-wages'
+    | '/hr/payroll/overtime-policy'
     | '/hr/payroll/professional-tax'
     | '/hr/payroll/statutory-rates'
     | '/inpatient/admissions/$admissionId'
@@ -3636,6 +3677,7 @@ export interface FileRouteTypes {
     | '/hr/employees/'
     | '/hr/leave/'
     | '/hr/me/'
+    | '/hr/overtime/'
     | '/hr/payroll/'
     | '/inpatient/admissions/'
     | '/insurance/claims/'
@@ -3929,11 +3971,14 @@ export interface FileRouteTypes {
     | '/hr/me/apply-leave'
     | '/hr/me/attendance'
     | '/hr/me/leave'
+    | '/hr/me/overtime'
     | '/hr/me/payslips'
     | '/hr/me/roster'
     | '/hr/me/team'
+    | '/hr/overtime/reconciliation'
     | '/hr/payroll/components'
     | '/hr/payroll/minimum-wages'
+    | '/hr/payroll/overtime-policy'
     | '/hr/payroll/professional-tax'
     | '/hr/payroll/statutory-rates'
     | '/inpatient/admissions/$admissionId'
@@ -3995,6 +4040,7 @@ export interface FileRouteTypes {
     | '/hr/employees'
     | '/hr/leave'
     | '/hr/me'
+    | '/hr/overtime'
     | '/hr/payroll'
     | '/inpatient/admissions'
     | '/insurance/claims'
@@ -4289,11 +4335,14 @@ export interface FileRouteTypes {
     | '/_app/hr/me/apply-leave'
     | '/_app/hr/me/attendance'
     | '/_app/hr/me/leave'
+    | '/_app/hr/me/overtime'
     | '/_app/hr/me/payslips'
     | '/_app/hr/me/roster'
     | '/_app/hr/me/team'
+    | '/_app/hr/overtime/reconciliation'
     | '/_app/hr/payroll/components'
     | '/_app/hr/payroll/minimum-wages'
+    | '/_app/hr/payroll/overtime-policy'
     | '/_app/hr/payroll/professional-tax'
     | '/_app/hr/payroll/statutory-rates'
     | '/_app/inpatient/admissions/$admissionId'
@@ -4355,6 +4404,7 @@ export interface FileRouteTypes {
     | '/_app/hr/employees/'
     | '/_app/hr/leave/'
     | '/_app/hr/me/'
+    | '/_app/hr/overtime/'
     | '/_app/hr/payroll/'
     | '/_app/inpatient/admissions/'
     | '/_app/insurance/claims/'
@@ -6382,6 +6432,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrMeLeaveRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/hr/me/overtime': {
+      id: '/_app/hr/me/overtime'
+      path: '/hr/me/overtime'
+      fullPath: '/hr/me/overtime'
+      preLoaderRoute: typeof AppHrMeOvertimeRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/hr/me/payslips': {
       id: '/_app/hr/me/payslips'
       path: '/hr/me/payslips'
@@ -6403,6 +6460,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrMeTeamRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/hr/overtime/': {
+      id: '/_app/hr/overtime/'
+      path: '/hr/overtime'
+      fullPath: '/hr/overtime/'
+      preLoaderRoute: typeof AppHrOvertimeIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/overtime/reconciliation': {
+      id: '/_app/hr/overtime/reconciliation'
+      path: '/hr/overtime/reconciliation'
+      fullPath: '/hr/overtime/reconciliation'
+      preLoaderRoute: typeof AppHrOvertimeReconciliationRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/hr/payroll/': {
       id: '/_app/hr/payroll/'
       path: '/hr/payroll'
@@ -6422,6 +6493,13 @@ declare module '@tanstack/react-router' {
       path: '/hr/payroll/minimum-wages'
       fullPath: '/hr/payroll/minimum-wages'
       preLoaderRoute: typeof AppHrPayrollMinimumWagesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr/payroll/overtime-policy': {
+      id: '/_app/hr/payroll/overtime-policy'
+      path: '/hr/payroll/overtime-policy'
+      fullPath: '/hr/payroll/overtime-policy'
+      preLoaderRoute: typeof AppHrPayrollOvertimePolicyRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/hr/payroll/professional-tax': {
@@ -7164,11 +7242,14 @@ interface AppRouteChildren {
   AppHrMeApplyLeaveRoute: typeof AppHrMeApplyLeaveRoute
   AppHrMeAttendanceRoute: typeof AppHrMeAttendanceRoute
   AppHrMeLeaveRoute: typeof AppHrMeLeaveRoute
+  AppHrMeOvertimeRoute: typeof AppHrMeOvertimeRoute
   AppHrMePayslipsRoute: typeof AppHrMePayslipsRoute
   AppHrMeRosterRoute: typeof AppHrMeRosterRoute
   AppHrMeTeamRoute: typeof AppHrMeTeamRoute
+  AppHrOvertimeReconciliationRoute: typeof AppHrOvertimeReconciliationRoute
   AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
   AppHrPayrollMinimumWagesRoute: typeof AppHrPayrollMinimumWagesRoute
+  AppHrPayrollOvertimePolicyRoute: typeof AppHrPayrollOvertimePolicyRoute
   AppHrPayrollProfessionalTaxRoute: typeof AppHrPayrollProfessionalTaxRoute
   AppHrPayrollStatutoryRatesRoute: typeof AppHrPayrollStatutoryRatesRoute
   AppInpatientAdmissionsAdmissionIdRoute: typeof AppInpatientAdmissionsAdmissionIdRoute
@@ -7230,6 +7311,7 @@ interface AppRouteChildren {
   AppHrEmployeesIndexRoute: typeof AppHrEmployeesIndexRoute
   AppHrLeaveIndexRoute: typeof AppHrLeaveIndexRoute
   AppHrMeIndexRoute: typeof AppHrMeIndexRoute
+  AppHrOvertimeIndexRoute: typeof AppHrOvertimeIndexRoute
   AppHrPayrollIndexRoute: typeof AppHrPayrollIndexRoute
   AppInpatientAdmissionsIndexRoute: typeof AppInpatientAdmissionsIndexRoute
   AppInsuranceClaimsIndexRoute: typeof AppInsuranceClaimsIndexRoute
@@ -7528,11 +7610,14 @@ const AppRouteChildren: AppRouteChildren = {
   AppHrMeApplyLeaveRoute: AppHrMeApplyLeaveRoute,
   AppHrMeAttendanceRoute: AppHrMeAttendanceRoute,
   AppHrMeLeaveRoute: AppHrMeLeaveRoute,
+  AppHrMeOvertimeRoute: AppHrMeOvertimeRoute,
   AppHrMePayslipsRoute: AppHrMePayslipsRoute,
   AppHrMeRosterRoute: AppHrMeRosterRoute,
   AppHrMeTeamRoute: AppHrMeTeamRoute,
+  AppHrOvertimeReconciliationRoute: AppHrOvertimeReconciliationRoute,
   AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
   AppHrPayrollMinimumWagesRoute: AppHrPayrollMinimumWagesRoute,
+  AppHrPayrollOvertimePolicyRoute: AppHrPayrollOvertimePolicyRoute,
   AppHrPayrollProfessionalTaxRoute: AppHrPayrollProfessionalTaxRoute,
   AppHrPayrollStatutoryRatesRoute: AppHrPayrollStatutoryRatesRoute,
   AppInpatientAdmissionsAdmissionIdRoute:
@@ -7596,6 +7681,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHrEmployeesIndexRoute: AppHrEmployeesIndexRoute,
   AppHrLeaveIndexRoute: AppHrLeaveIndexRoute,
   AppHrMeIndexRoute: AppHrMeIndexRoute,
+  AppHrOvertimeIndexRoute: AppHrOvertimeIndexRoute,
   AppHrPayrollIndexRoute: AppHrPayrollIndexRoute,
   AppInpatientAdmissionsIndexRoute: AppInpatientAdmissionsIndexRoute,
   AppInsuranceClaimsIndexRoute: AppInsuranceClaimsIndexRoute,

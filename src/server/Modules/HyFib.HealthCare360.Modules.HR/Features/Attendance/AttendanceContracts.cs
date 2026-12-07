@@ -118,6 +118,12 @@ public sealed record PunchDto(
 
 public sealed record UnmatchedPinDto(string Pin, int PunchCount, DateTimeOffset FirstPunchAt, DateTimeOffset LastPunchAt);
 
+/// <param name="OvertimeMinutes">Worked beyond the schedule (<see cref="AttendanceDay.OvertimeMinutes"/>).</param>
+/// <param name="OvertimeWindowMinutes">Minutes inside the closed windows marked with the terminal's OT-In and OT-Out keys
+/// (<see cref="AttendanceDay.OvertimeWindowMinutes"/>). Not added to <paramref name="OvertimeMinutes"/>: a window inside the duty
+/// is not overtime.</param>
+/// <param name="ShortfallMinutes">How far the day fell short of its schedule (<see cref="AttendanceDay.ShortfallMinutes"/>):
+/// null for a day worked out before short hours were recorded, which is not known rather than none.</param>
 public sealed record AttendanceDayDto(
     Guid Id,
     Guid EmployeeId,
@@ -132,6 +138,8 @@ public sealed record AttendanceDayDto(
     int LateMinutes,
     int EarlyExitMinutes,
     int OvertimeMinutes,
+    int OvertimeWindowMinutes,
+    int? ShortfallMinutes,
     decimal PresentDays,
     decimal PaidLeaveDays,
     decimal UnpaidLeaveDays,
@@ -143,6 +151,11 @@ public sealed record AttendanceDayDto(
 
 /// <param name="NightShifts">Days worked on a night shift: the night-duty allowance.</param>
 /// <param name="Shifts">Days worked on each shift, most first (<see cref="ShiftTally"/>).</param>
+/// <param name="OvertimeWindowMinutes">The month's minutes inside closed OT-In/OT-Out windows.</param>
+/// <param name="ShortfallMinutes">The month's minutes short of the schedule on the days where they are known: what staff paid by
+/// the hour lose.</param>
+/// <param name="ShortfallUnknownDays">The days worked out before short hours were recorded, whose shortfall is not known: worked
+/// out again, they count.</param>
 public sealed record AttendanceSummaryRow(
     Guid EmployeeId,
     string EmployeeCode,
@@ -157,6 +170,9 @@ public sealed record AttendanceSummaryRow(
     int LateDays,
     int LateMinutes,
     int OvertimeMinutes,
+    int OvertimeWindowMinutes,
+    int ShortfallMinutes,
+    int ShortfallUnknownDays,
     int MissingPunchDays,
     int NightShifts,
     IReadOnlyList<ShiftDays> Shifts);

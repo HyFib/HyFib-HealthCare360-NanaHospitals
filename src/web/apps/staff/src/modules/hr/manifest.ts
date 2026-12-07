@@ -1,4 +1,4 @@
-import { CalendarPersonRegular, PeopleTeamRegular } from '@fluentui/react-icons';
+import { CalendarPersonRegular, ClockAlarmRegular, PeopleTeamRegular } from '@fluentui/react-icons';
 import type { ModuleManifest } from '@/lib/modules';
 import {
   BALANCE_VIEWERS,
@@ -6,6 +6,7 @@ import {
   HOLIDAY_VIEWERS,
   HR_PERMISSIONS as P,
   HR_STAFF,
+  OVERTIME_VIEWERS,
   PAYROLL_VIEWERS,
   ROSTER_VIEWERS,
 } from './labels';
@@ -63,6 +64,18 @@ const manifest: ModuleManifest = {
       keywords: ['biometric', 'punch', 'present', 'absent', 'regularisation'],
     },
     {
+      label: 'Overtime',
+      to: '/hr/overtime',
+      permission: OVERTIME_VIEWERS,
+      keywords: ['overtime', 'ot', 'extra hours', 'camp', 'call-in'],
+    },
+    {
+      label: 'My overtime',
+      to: '/hr/me/overtime',
+      permission: P.self,
+      keywords: ['apply overtime', 'ot-in', 'ot-out', 'extra hours', 'camp', 'call-in'],
+    },
+    {
       label: 'Leave',
       to: '/hr/leave',
       permission: [P.leaveApprove, ...BALANCE_VIEWERS, ...HOLIDAY_VIEWERS.filter((p) => p !== P.self)],
@@ -101,11 +114,18 @@ const manifest: ModuleManifest = {
       icon: CalendarPersonRegular,
       description: 'See your balance and send a request',
     },
+    {
+      label: 'Apply for overtime',
+      to: '/hr/me/overtime',
+      permission: P.self,
+      icon: ClockAlarmRegular,
+      description: 'Send the day and hours for approval',
+    },
   ],
   widgets: [
     {
       id: 'hr-pending-approvals',
-      permission: [P.leaveApprove, P.attendanceManage, P.self],
+      permission: [P.leaveApprove, P.attendanceManage, P.overtimeOperations, P.overtimeApprove, P.self],
       span: 2,
       order: 70,
       component: PendingApprovalsWidget,
