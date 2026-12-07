@@ -153,7 +153,7 @@ of the contribution period (April–September, October–March) once covered in 
   blocks, at the multiple of the hourly wage of the structure and terms in force on the day. The statement lists each
   request (`overtime`: approved, proved, paid, hourly wage, multiple, amount) and `warnings`: a request read on a day whose
   attendance has not been worked out (in a month whose payroll is not closed: it proves nothing yet), more approved than
-  proved, an OT-In never closed, overtime read on a day after the last working day (not paid), and overtime read on a day
+  proved, an OT-In never closed, overtime read on a day after the last working day (not paid by the settlement), and overtime read on a day
   whose attendance is never worked out (the employee is exempt from attendance, or was not on the rolls that day): it
   proves nothing, is not paid, and the settlement does not wait for it. A day of a closed month never worked out is final,
   and left out as payroll leaves it.
@@ -169,8 +169,9 @@ of the contribution period (April–September, October–March) once covered in 
   no approved overtime read on a day whose attendance can still be worked out and is not
   (`settlement.overtime_not_worked_out`), and by someone who approves payroll, is not the employee (`hr.pay_own`) and did
   not ask for overtime it pays (403 `settlement.maker_checker`, as `payroll.maker_checker` for a payroll paying it).
-  Days given above the encashable balance are refused (`settlement.leave_over_balance`). Overtime a payroll approved at
-  the same moment settled refuses it, saving nothing (409 `settlement.overtime_settled`: work it out again). Once it is
+  Days given above the encashable balance are refused (`settlement.leave_over_balance`). Overtime settled at the same
+  moment, by a payroll's approval or by the settlement settled twice, refuses it, saving nothing (409
+  `settlement.overtime_settled`: work it out again). Once it is
   settled, overtime is neither asked for the employee nor finally approved (`overtime.settled_on_leaving`). Audited
   `settlement.settled` at Warning, with the overtime paid.
 

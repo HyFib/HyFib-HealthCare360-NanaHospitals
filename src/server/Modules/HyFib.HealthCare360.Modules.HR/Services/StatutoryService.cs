@@ -25,7 +25,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// <summary>Refused: approved overtime is read on a day whose attendance is still to be worked out, so it proves nothing yet.</summary>
     public const string OvertimeNotWorkedOutCode = "settlement.overtime_not_worked_out";
 
-    /// <summary>Refused: a payroll approved at the same moment paid overtime the settlement pays.</summary>
+    /// <summary>Refused: overtime the settlement pays was settled at the same moment, by a payroll's approval or by the settlement settled twice.</summary>
     public const string OvertimeSettledCode = "settlement.overtime_settled";
 
     /// <summary>Refused: the user asked for overtime the settlement pays, so someone else settles it (as <c>payroll.maker_checker</c>).</summary>
@@ -626,7 +626,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         foreach (var day in approved.Where(o => o.Day > lastDay).GroupBy(o => o.Day).OrderBy(g => g.Key))
         {
             warnings.Add(string.Create(CultureInfo.InvariantCulture,
-                $"Overtime approved {OvertimePay.Hours(day.Sum(o => o.Minutes))} h on {day.Key:dd MMM yyyy} is after the last working day and is not paid. Correct the last working day if it was worked."));
+                $"Overtime approved {OvertimePay.Hours(day.Sum(o => o.Minutes))} h on {day.Key:dd MMM yyyy} is after the last working day, so the settlement does not pay it. Correct the last working day if it was worked."));
         }
 
         return new LeavingOvertime(pay, warnings, [.. waiting.Select(o => o.Day).Distinct().Order()]);
@@ -812,7 +812,7 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             // later in the request saves it.
             db.ChangeTracker.Clear();
             return Error.Conflict(OvertimeSettledCode,
-                "Overtime this settlement pays was paid by a payroll approved at the same moment. Work the settlement out again: it pays only the overtime still unpaid.");
+                "Overtime this settlement pays was settled at the same moment, by a payroll's approval or by this settlement settled twice. Work the settlement out again: it pays only the overtime still unpaid.");
         }
 
         return statement;
