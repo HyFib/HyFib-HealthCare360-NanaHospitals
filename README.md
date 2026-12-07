@@ -107,7 +107,15 @@ The end-to-end journeys (`tests/HyFib.HealthCare360.IntegrationTests`) run the w
 need a database. Either:
 - keep Docker running: each run starts and removes its own `hc360-it-…` container; or
 - set `HC360_TEST_DATABASE` to a connection string for a PostgreSQL server the tests may create databases on. Each run
-  creates a new database there and drops it afterwards. CI does this with the runner's own PostgreSQL.
+  creates a new database there and drops it afterwards.
+
+They run one at a time and take the longest. CI runs them in three parts at once, each a process with a PostgreSQL server
+of its own, beside the other test assemblies, and lists the slowest tests in the run's summary. To run the tests the same
+way (PowerShell 7, after a build; each part starts its own Docker container, or set `HC360_TEST_DATABASE_1` to `_3`):
+
+```powershell
+./tests/Invoke-DotNetTests.ps1 -Results TestResults -Configuration Debug
+```
 
 ```bash
 cd src/web && pnpm -r typecheck && pnpm -r test
