@@ -74,10 +74,23 @@ public sealed record FullAndFinalRequest(
 /// out (the statement is not settled until it is), more approved than the reader proves, an OT-In never closed, overtime after
 /// the last working day.
 /// </param>
+/// <param name="Settled">
+/// That the statement has been settled, when and by whom; none while it has not. A settled statement is the one settled, as it was
+/// then, whatever is asked: the terms sent are not used.
+/// </param>
 public sealed record FullAndFinalDto(
     Guid EmployeeId, string EmployeeCode, string EmployeeName, DateOnly JoiningDate, DateOnly LastWorkingDay, decimal MonthlyGross, decimal MonthlyWages,
     GratuityResult Gratuity, LeaveEncashmentResult LeaveEncashment, BonusResult Bonus, FullAndFinalStatement Statement,
-    IReadOnlyList<OvertimePayItem> Overtime, IReadOnlyList<string> Warnings);
+    IReadOnlyList<OvertimePayItem> Overtime, IReadOnlyList<string> Warnings, FullAndFinalSettledDto? Settled = null);
+
+/// <summary>That an employee's full and final settlement has been settled (<see cref="Domain.Statutory.FullAndFinalSettlementRecord"/>).</summary>
+/// <param name="SettledBy">Who settled it; none when that is not known.</param>
+/// <param name="NetPayable">The net it paid; none when that is not known (a settlement found from the leave or overtime it paid out).</param>
+/// <param name="AsSettled">
+/// The statement is the one settled, as it was saved then; false for a settlement made before statements were kept, whose
+/// statement is worked out again and may differ from what was paid.
+/// </param>
+public sealed record FullAndFinalSettledDto(DateTimeOffset SettledAt, Guid? SettledBy, DateOnly LastWorkingDay, decimal? NetPayable, bool AsSettled);
 
 public sealed class SaveStatutoryProfileRequestValidator : AbstractValidator<SaveStatutoryProfileRequest>
 {
