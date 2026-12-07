@@ -165,7 +165,8 @@ of the contribution period (April–September, October–March) once covered in 
   pays what was approved since), with no in-service encashment waiting (`settlement.encashment_waiting`), no overtime
   request waiting for an approval (`settlement.overtime_waiting`: approved after the settlement, nothing would pay it),
   no approved overtime read on a day whose attendance can still be worked out and is not
-  (`settlement.overtime_not_worked_out`), and by someone who approves payroll and is not the employee (`hr.pay_own`).
+  (`settlement.overtime_not_worked_out`), and by someone who approves payroll, is not the employee (`hr.pay_own`) and did
+  not ask for overtime it pays (403 `settlement.maker_checker`, as `payroll.maker_checker` for a payroll paying it).
   Days given above the encashable balance are refused (`settlement.leave_over_balance`). Overtime a payroll approved at
   the same moment settled refuses it, saving nothing (409 `settlement.overtime_settled`: work it out again). Once it is
   settled, overtime is neither asked for the employee nor finally approved (`overtime.settled_on_leaving`). Audited

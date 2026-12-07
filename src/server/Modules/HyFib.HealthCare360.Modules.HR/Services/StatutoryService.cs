@@ -28,6 +28,9 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// <summary>Refused: a payroll approved at the same moment paid overtime the settlement pays.</summary>
     public const string OvertimeSettledCode = "settlement.overtime_settled";
 
+    /// <summary>Refused: the user asked for overtime the settlement pays, so someone else settles it (as <c>payroll.maker_checker</c>).</summary>
+    public const string MakerCheckerCode = "settlement.maker_checker";
+
     // ---- Employer profile -------------------------------------------------------------------------------------------
 
     /// <summary>The facility's details; an empty profile (no version) until the first save.</summary>
@@ -635,7 +638,8 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// pays is settled (<see cref="OvertimeSettlement"/>, with no payroll), so no payroll pays it again, and a processed payroll
     /// that holds the employee is sent back to be processed without it. Only for an employee who is leaving, once
     /// (<c>settlement.already_settled</c>), with no in-service encashment and no overtime waiting for an approval, no approved
-    /// overtime read on a day still to be worked out, and never by the employee themself.
+    /// overtime read on a day still to be worked out, never by the employee themself, and never by whoever asked for overtime it
+    /// pays.
     /// </summary>
     public async Task<Result<FullAndFinalDto>> SettleFullAndFinalAsync(Guid employeeId, FullAndFinalRequest r, CancellationToken ct)
     {
@@ -686,6 +690,16 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             var days = string.Join(", ", notWorkedOut.Select(d => d.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)));
             return Error.Rule(OvertimeNotWorkedOutCode,
                 $"Approved overtime is read on {days}, whose attendance has not been worked out. Work it out first: the settlement pays overtime up to what the attendance proves, and nothing pays it after the settlement.");
+        }
+
+        // Overtime the settlement pays was made by whoever asked for it, the employee or HR on their behalf, as overtime a payroll pays
+        // is: they do not settle it, as they would not approve that payroll (payroll.maker_checker). The two who approved it checked it.
+        var paying = statement.Overtime.Where(i => i.PaidMinutes > 0).Select(i => i.RequestId).ToList();
+        if (paying.Count > 0 && currentUser.UserId is { } settler
+            && await db.Set<OvertimeRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                .AnyAsync(o => paying.Contains(o.Id) && o.RequestedByUserId == settler, ct))
+        {
+            return Error.Forbidden(MakerCheckerCode, "You asked for overtime this settlement pays, so someone else settles it.");
         }
 
         var remaining = statement.LeaveEncashment.Days;

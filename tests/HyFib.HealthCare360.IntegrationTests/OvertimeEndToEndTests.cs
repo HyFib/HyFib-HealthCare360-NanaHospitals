@@ -976,8 +976,9 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
         await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
         await WorkAndOvertimeAsync(admin, employee, pin, Friday, SixPm, EightPm);
 
-        // Operations approved it; HR had not when November's payroll was approved, so November does not pay it.
-        var id = await RaiseAsync(manager, employee, Friday, SixPm, EightPm);
+        // Asked for on the employee's behalf by a hospital administrator. Operations approved it; HR had not when November's payroll
+        // was approved, so November does not pay it.
+        var id = await RaiseAsync(ot.Checker, employee, Friday, SixPm, EightPm);
         await admin.PostAsync($"/api/v1/hr/overtime/{id}/operations/approve", new OvertimeApproveRequest("Needed"));
         var november = await RunAsync(admin, 2026, 11);
         tidy.Runs.Add(november);
@@ -1008,6 +1009,10 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
             i => i.Amount.ShouldBe(400m));
         statement.Warnings.ShouldBeEmpty();
         (await SettlementsAsync(id)).ShouldBe(0);
+
+        // Whoever asked for the overtime does not settle the settlement that pays it, as they would not approve a payroll paying it.
+        (await TheatreCases.RefusalAsync(ot.Checker, HttpMethod.Post, $"{settlement}/settle", terms))
+            .ShouldBe((HttpStatusCode.Forbidden, StatutoryService.MakerCheckerCode));
 
         // Settled, it pays the overtime once: the request reads as paid in the settlement, and a statement worked out again has none.
         var settled = await admin.PostAsync<FullAndFinalDto>($"{settlement}/settle", terms);

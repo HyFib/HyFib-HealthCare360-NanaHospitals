@@ -733,7 +733,8 @@ Calculators (pure, unit-tested):
   settlement) and, done again, works its pay out again without it. Reopening a payroll removes its settlements, so the
   requests are paid by it when it is approved again, or by another payroll; a settlement's stay.
   Whoever asked for overtime a payroll pays (the employee, or HR on the employee's behalf) does not approve that payroll
-  (403 `payroll.maker_checker`); the two who approved the request may.
+  (403 `payroll.maker_checker`), nor settle the full and final settlement that pays it (403 `settlement.maker_checker`);
+  the two who approved the request may.
 * **Rates and ceilings are configuration, effective-dated** (`StatutoryRateSet`, table `statutory_rate_settings`). Today's
   values are the defaults, in force from July 2019: PF 12 % + 12 % on a ₹15,000 ceiling; ESI 0.75 % + 3.25 % on a ₹21,000
   ceiling, ₹25,000 for an employee recorded as a person with a disability (ESIC notification); the ECR's EPS rate 8.33 % and
