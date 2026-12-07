@@ -27,11 +27,11 @@ public sealed partial class EdgePdfRendererTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        // The renderer has ended every process of the browser. On a busy Windows runner one of them can take longer than the
-        // 30 seconds the renderer waits to finish exiting and let go of its files (Edge's LOCK, load_statistics.db): the
-        // renderer then logs so and leaves the profile for its next start, and until that process has exited the folder
-        // cannot be deleted. It is a temporary folder: one still held after another minute is left behind rather than
-        // failing a test whose checks have passed.
+        // The renderer has ended every process of the browser and waited for them to finish exiting. On a busy Windows
+        // runner one can take longer than that to let go of its files (Edge's LOCK, load_statistics.db): the renderer then
+        // goes on without it and removes the profile once it is free, and until then this folder cannot be deleted either.
+        // It is a temporary folder: one still held after another minute is left behind rather than failing a test whose
+        // checks have passed.
         for (var attempt = 1; Directory.Exists(_dataDirectory); attempt++)
         {
             try
@@ -120,12 +120,22 @@ public sealed partial class EdgePdfRendererTests : IAsyncDisposable
     {
         var renderer = Renderer();
         await renderer.RenderAsync(new PdfSource("<!doctype html><p>x</p>"), Ct);
-        var profile = Path.GetFileName(Directory.EnumerateDirectories(Path.Combine(_dataDirectory, "temp", "pdf")).ShouldHaveSingleItem());
+        var folder = Directory.EnumerateDirectories(Path.Combine(_dataDirectory, "temp", "pdf")).ShouldHaveSingleItem();
+        var profile = Path.GetFileName(folder);
+        using var browser = ExitingProcesses.Open(ProcessIdsNaming(profile));
+        if (OperatingSystem.IsWindows())
+        {
+            browser.Count.ShouldBeGreaterThan(0, "Edge names its profile folder on its processes' command lines");
+        }
 
         await renderer.DisposeAsync();
 
         RunningProcessesNaming(profile).ShouldBeEmpty();
-        Directory.EnumerateDirectories(Path.Combine(_dataDirectory, "temp", "pdf")).ShouldBeEmpty();
+
+        // An ended process closes its files only once it has finished exiting, which on a busy machine can take minutes.
+        // The renderer removes the folder then, trying every 15 seconds at most.
+        (await browser.FinishedExitingAsync(TimeSpan.FromMinutes(5), Ct)).ShouldBeTrue("the browser was still exiting 5 minutes after it was ended");
+        (await GoneAsync(folder, TimeSpan.FromMinutes(1))).ShouldBeTrue("the profile folder was still there a minute after the browser had exited");
         await Should.ThrowAsync<ObjectDisposedException>(() => renderer.RenderAsync(new PdfSource("<p>x</p>"), Ct));
     }
 
@@ -172,6 +182,25 @@ public sealed partial class EdgePdfRendererTests : IAsyncDisposable
         Directory.Exists(live).ShouldBeTrue();
     }
 
+    // What a browser process does that takes minutes to finish exiting: holds a file in the folder of a browser that has
+    // closed. The folder goes once the file is closed, or, if that takes too long, at the next start.
+    [Fact]
+    public async Task A_closed_browsers_folder_still_in_use_is_removed_once_it_is_free()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows keeps a file that is open from being deleted.");
+        var folder = Directory.CreateDirectory(Path.Combine(_dataDirectory, "temp", "pdf", $"{Environment.ProcessId}-closed")).FullName;
+        await using var held = new FileStream(Path.Combine(folder, "campaign_history"), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+
+        (await HeadlessBrowser.RemoveWhenFreeAsync(folder, NullLogger.Instance, giveUpAfter: TimeSpan.FromSeconds(2))).ShouldBeFalse();
+        Directory.Exists(folder).ShouldBeTrue();
+
+        var removal = HeadlessBrowser.RemoveWhenFreeAsync(folder, NullLogger.Instance);
+        await held.DisposeAsync();
+
+        (await removal.WaitAsync(TimeSpan.FromMinutes(1), Ct)).ShouldBeTrue();
+        Directory.Exists(folder).ShouldBeFalse();
+    }
+
     private EdgePdfRenderer Renderer()
     {
         Assert.SkipWhen(BrowserLocator.Find(null) is null, "Neither Microsoft Edge nor Google Chrome is installed here.");
@@ -197,20 +226,31 @@ public sealed partial class EdgePdfRendererTests : IAsyncDisposable
     private static int Pages(byte[] pdf) => PageObject().Matches(Encoding.Latin1.GetString(pdf)).Count;
 
     // Edge names the profile folder on the command line of every process it starts. The folder's name is digits, letters
-    // and a dash, safe in the query as it is. A process that has exited but is still listed doesn't count.
-    private static List<int> RunningProcessesNaming(string folder)
+    // and a dash, safe in the query as it is.
+    private static List<int> ProcessIdsNaming(string folder)
     {
         if (!OperatingSystem.IsWindows())
         {
             return [];
         }
 
-        var running = new List<int>();
+        var ids = new List<int>();
         using var searcher = new ManagementObjectSearcher($"SELECT ProcessId FROM Win32_Process WHERE CommandLine LIKE '%{folder}%'");
         foreach (var item in searcher.Get())
         {
             using var entry = (ManagementObject)item;
-            var id = Convert.ToInt32(entry["ProcessId"], CultureInfo.InvariantCulture);
+            ids.Add(Convert.ToInt32(entry["ProcessId"], CultureInfo.InvariantCulture));
+        }
+
+        return ids;
+    }
+
+    // A process that has been ended but is still listed (it is still exiting) doesn't count.
+    private static List<int> RunningProcessesNaming(string folder)
+    {
+        var running = new List<int>();
+        foreach (var id in ProcessIdsNaming(folder))
+        {
             try
             {
                 using var process = Process.GetProcessById(id);
@@ -221,11 +261,27 @@ public sealed partial class EdgePdfRendererTests : IAsyncDisposable
             }
             catch (ArgumentException)
             {
-                // It has gone.
+                // It has gone, or has been ended.
             }
         }
 
         return running;
+    }
+
+    private static async Task<bool> GoneAsync(string folder, TimeSpan within)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (Directory.Exists(folder))
+        {
+            if (Stopwatch.GetElapsedTime(started) >= within)
+            {
+                return false;
+            }
+
+            await Task.Delay(250, Ct);
+        }
+
+        return true;
     }
 
     [GeneratedRegex(@"/Type\s*/Page(?![s\w])")]

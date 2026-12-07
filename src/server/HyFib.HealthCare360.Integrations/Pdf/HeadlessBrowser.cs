@@ -361,8 +361,8 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
         }
 
         // The browser itself may still be exiting: it may have ended on its own just before the job's processes were
-        // listed, or have been killed just now. Until it has exited, it holds its files.
-        for (var waited = 0; !HasExited() && waited < 10_000; waited += 50)
+        // listed, or have been killed just now. Until it has finished exiting, it holds its files.
+        for (var waited = 0; !FinishedExiting() && waited < 10_000; waited += 50)
         {
             await Task.Delay(50);
         }
@@ -388,8 +388,35 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
 
         if (Directory.Exists(_profile.Directory))
         {
-            _logger.LogWarning("The PDF browser's folder {Folder} could not be deleted; the next start removes it", _profile.Directory);
+            // A process still exiting after the waits above (a busy machine can take minutes) holds the folder until it has
+            // finished. Closing goes on without it; the folder is removed once it is free.
+            _logger.LogDebug("The PDF browser's folder {Folder} is still in use; it is removed once it is free", _profile.Directory);
+            _ = RemoveWhenFreeAsync(_profile.Directory, _logger);
         }
+    }
+
+    /// <summary>
+    /// Deletes a closed browser's folder once nothing holds it, trying again with longer pauses (up to 15 seconds) for up to
+    /// <paramref name="giveUpAfter"/> (ten minutes by default). True when the folder has gone; when it is still there, a
+    /// warning says so and the next start removes it.
+    /// </summary>
+    internal static async Task<bool> RemoveWhenFreeAsync(string folder, ILogger logger, TimeSpan? giveUpAfter = null)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var pause = TimeSpan.FromSeconds(1);
+        while (Stopwatch.GetElapsedTime(started) < (giveUpAfter ?? TimeSpan.FromMinutes(10)))
+        {
+            await Task.Delay(pause);
+            if (TryDeleteDirectory(folder))
+            {
+                return true;
+            }
+
+            pause = TimeSpan.FromSeconds(Math.Min(pause.TotalSeconds * 2, 15));
+        }
+
+        logger.LogWarning("The PDF browser's folder {Folder} could not be deleted; the next start removes it", folder);
+        return false;
     }
 
     /// <summary>
@@ -449,13 +476,16 @@ internal sealed class HeadlessBrowser : IAsyncDisposable
         }
     }
 
-    private bool HasExited()
+    // Not Process.HasExited, nor WaitForExitAsync, which goes by it: on Windows they take a process as exited once it has an
+    // exit code, which it can have while it is still closing its files. WaitForExit waits on the process itself, which
+    // Windows signals only once it has finished exiting.
+    private bool FinishedExiting()
     {
         try
         {
-            return _process.HasExited;
+            return _process.WaitForExit(0);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
         {
             return true;
         }
