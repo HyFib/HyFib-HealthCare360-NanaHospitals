@@ -121,15 +121,33 @@ internal static class LabReportEndpoints
         return (view, releasedOnly, null);
     }
 
-    private static async Task<IResult> Release(Guid id, LabReportService reports, CancellationToken ct) =>
-        (await reports.ReleaseAsync(id, ct)).ToOk();
+    // Releasing or amending a report works on the patient's record and sends it to them: a user who may not open the record
+    // (restricted) is refused as opening the report refuses them (EHR-07).
+    private static async Task<IResult> Release(Guid id, LabReportService reports, PatientAccessGuard guard, CancellationToken ct) =>
+        await RefusedAsync(reports, guard, id, ct) is { } refused
+            ? refused
+            : (await reports.ReleaseAsync(id, ct)).ToOk();
 
     /// <summary>
     /// 204 when the correction is made; 202 with the request when it waits for another pathologist's approval (the lab
     /// requires a separate verifier).
     /// </summary>
-    private static async Task<IResult> Amend(Guid id, AmendReportRequest request, LabReportService reports, CancellationToken ct) =>
-        (await reports.AmendAsync(id, request, ct)).ToHttpResult(outcome => outcome.Approval is { } approval
-            ? TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval)
-            : TypedResults.NoContent());
+    private static async Task<IResult> Amend(Guid id, AmendReportRequest request, LabReportService reports, PatientAccessGuard guard, CancellationToken ct) =>
+        await RefusedAsync(reports, guard, id, ct) is { } refused
+            ? refused
+            : (await reports.AmendAsync(id, request, ct)).ToHttpResult(outcome => outcome.Approval is { } approval
+                ? TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval)
+                : TypedResults.NoContent());
+
+    /// <summary>The refusal for a report of a patient whose record the user may not open; null when they may, or there is no such report.</summary>
+    private static async Task<IResult?> RefusedAsync(LabReportService reports, PatientAccessGuard guard, Guid reportId, CancellationToken ct)
+    {
+        if (await reports.PatientOfAsync(reportId, ct) is not { } patientId)
+        {
+            return null;
+        }
+
+        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : null;
+    }
 }

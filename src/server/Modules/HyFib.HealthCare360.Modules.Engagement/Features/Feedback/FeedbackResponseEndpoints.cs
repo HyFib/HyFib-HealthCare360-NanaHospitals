@@ -178,12 +178,20 @@ internal static class FeedbackResponseEndpoints
         SendFeedbackLinkRequest request,
         HospitalDbContext db,
         FeedbackInvitationService invitations,
+        PatientAccessGuard guard,
         ICurrentUser user,
         CancellationToken ct)
     {
         if (user.FacilityId is not { } facilityId)
         {
             return Error.Rule("facility.required", "Select a facility first.").ToProblem();
+        }
+
+        // Sending the patient a link for a visit opens the patient's record, as the visit list does (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(request.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
         }
 
         var visit = await db.Set<Visit>().AsNoTracking().Where(v => v.Id == request.VisitId && v.PatientId == request.PatientId)

@@ -43,6 +43,10 @@ internal sealed class LabReportService(
     TimeProvider time,
     ILogger<LabReportService> logger)
 {
+    /// <summary>The patient whose report this is: whose record a user releasing or amending it must be able to open; null when there is no such report.</summary>
+    public Task<Guid?> PatientOfAsync(Guid reportId, CancellationToken ct) =>
+        db.Set<LabReport>().AsNoTracking().Where(r => r.Id == reportId).Select(r => (Guid?)r.PatientId).FirstOrDefaultAsync(ct);
+
     public async Task<Result<ReleaseOutcome>> ReleaseAsync(Guid reportId, CancellationToken ct)
     {
         var report = await db.Set<LabReport>().FirstOrDefaultAsync(r => r.Id == reportId, ct);

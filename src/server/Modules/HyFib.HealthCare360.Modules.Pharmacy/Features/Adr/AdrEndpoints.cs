@@ -83,8 +83,17 @@ internal static class AdrEndpoints
         return opened.IsFailure ? opened.Error!.ToProblem() : (await adr.SaveAsync(id, request, ct)).ToOk();
     }
 
-    private static async Task<IResult> Submit(Guid id, SubmitAdrReportRequest request, AdrService adr, CancellationToken ct) =>
-        (await adr.SubmitAsync(id, request, ct)).ToOk();
+    /// <summary>Sends the report, which answers with all of it: only to someone who may open it, as <see cref="Correct"/> is.</summary>
+    private static async Task<IResult> Submit(Guid id, SubmitAdrReportRequest request, AdrService adr, AdrAccess access, CancellationToken ct)
+    {
+        if (await adr.FindAsync(id, ct) is not { } report)
+        {
+            return Error.NotFound("ADR report", id).ToProblem();
+        }
+
+        var opened = await access.OpenAsync(report, null, ct);
+        return opened.IsFailure ? opened.Error!.ToProblem() : (await adr.SubmitAsync(id, request, ct)).ToOk();
+    }
 }
 
 /// <summary>

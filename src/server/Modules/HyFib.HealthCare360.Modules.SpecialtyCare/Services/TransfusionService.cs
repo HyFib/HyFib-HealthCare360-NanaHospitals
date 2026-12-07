@@ -1,5 +1,6 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Common;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.BloodBank;
@@ -51,6 +52,7 @@ public sealed class TransfusionService(
     IRealtimePublisher realtime,
     ICurrentUser currentUser,
     ISettingsService settings,
+    PatientAccessGuard guard,
     TimeProvider time,
     IIncidentRegister incidents)
 {
@@ -138,6 +140,13 @@ public sealed class TransfusionService(
         if (patientId is not { } patient)
         {
             return Error.NotFound(nameof(BloodRequest), requestId);
+        }
+
+        // Grouping records the patient's blood group: only someone who may open the request's chart (EHR-07), as the request's Get.
+        var access = await guard.EnsureCanOpenChartAsync(patient, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (request.SampleDrawnAt is not { } drawnAt)
@@ -444,6 +453,13 @@ public sealed class TransfusionService(
             return Error.NotFound(nameof(BloodRequest), requestId);
         }
 
+        // Changes the request on the patient's grouping: only someone who may open the request's chart (EHR-07), as the request's Get.
+        var access = await guard.EnsureCanOpenChartAsync(patient, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await BloodGroupingLocks.LockAsync(db, patient, ct);
         var bloodRequest = await db.Set<BloodRequest>().FirstAsync(r => r.Id == requestId, ct);
@@ -472,6 +488,13 @@ public sealed class TransfusionService(
     public Task<Result> CancelRequestAsync(Guid requestId, string reason, CancellationToken ct) =>
         ChangeRequestAsync(requestId, async r =>
         {
+            // Cancelling changes the patient's transfusion order: only someone who may open the request's chart (EHR-07), as the request's Get.
+            var access = await guard.EnsureCanOpenChartAsync(r.PatientId, ct);
+            if (access.IsFailure)
+            {
+                return access;
+            }
+
             var result = r.Cancel(reason, time.GetUtcNow());
             if (result.IsSuccess)
             {
@@ -487,6 +510,13 @@ public sealed class TransfusionService(
         if (bloodRequest is null)
         {
             return Error.NotFound(nameof(BloodRequest), requestId);
+        }
+
+        // A cross-match is recorded on the patient's request: only someone who may open its chart (EHR-07), as the request's Get.
+        var access = await guard.EnsureCanOpenChartAsync(bloodRequest.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         // Under the patient's grouping lock, held to the commit (BloodGroupingLocks), with the request read again under it, as

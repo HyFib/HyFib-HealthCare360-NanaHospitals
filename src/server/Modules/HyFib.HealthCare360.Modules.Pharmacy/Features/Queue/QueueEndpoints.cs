@@ -242,12 +242,19 @@ internal static class QueueEndpoints
     /// and the close that leaves none of the visit's prescriptions waiting resolves the visit's pharmacy step.
     /// </summary>
     private static async Task<IResult> Close(Guid id, CloseQueueEntryRequest request, HospitalDbContext db, ISettingsService settings, ICurrentUser user,
-        PharmacyRealtime realtime, TimeProvider time, CancellationToken ct)
+        PatientAccessGuard guard, PharmacyRealtime realtime, TimeProvider time, CancellationToken ct)
     {
         var entry = await db.Set<PharmacyQueueEntry>().Include(e => e.Lines).FirstOrDefaultAsync(e => e.Id == id, ct);
         if (entry is null)
         {
             return Error.NotFound(nameof(PharmacyQueueEntry), id).ToProblem();
+        }
+
+        // Closing a prescription changes the patient's record, as opening it opens it (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(entry.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
         }
 
         if (request.Remainder is null && entry is { IsVisitPrescription: true, IsOpen: true }

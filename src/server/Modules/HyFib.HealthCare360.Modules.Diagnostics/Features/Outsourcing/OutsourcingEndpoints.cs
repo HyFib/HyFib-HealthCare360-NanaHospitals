@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Services;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Files;
 
 namespace HyFib.HealthCare360.Modules.Diagnostics.Features.Outsourcing;
@@ -113,7 +114,8 @@ internal static class OutsourcingEndpoints
     }
 
     private static async Task<IResult> ReceiveReport(
-        Guid itemId, ReceiveExternalReportRequest request, HospitalDbContext db, DiagnosticsRealtime realtime, TimeProvider time, CancellationToken ct)
+        Guid itemId, ReceiveExternalReportRequest request, HospitalDbContext db, PatientAccessGuard guard, DiagnosticsRealtime realtime, TimeProvider time,
+        CancellationToken ct)
     {
         var item = await db.Set<LabOrderItem>().FirstOrDefaultAsync(i => i.Id == itemId, ct);
         if (item is null)
@@ -121,9 +123,17 @@ internal static class OutsourcingEndpoints
             return Error.NotFound(nameof(LabOrderItem), itemId).ToProblem();
         }
 
+        // The reference laboratory's report goes into the patient's record: only by a user who may open it, as entering a
+        // result is (EHR-07).
+        var patientId = await db.Set<LabOrder>().Where(o => o.Id == item.LabOrderId).Select(o => o.PatientId).FirstAsync(ct);
+        var access = await guard.EnsureCanOpenAsync(patientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
+        }
+
         if (request.ReportFileId is { } fileId)
         {
-            var patientId = await db.Set<LabOrder>().Where(o => o.Id == item.LabOrderId).Select(o => o.PatientId).FirstAsync(ct);
             var file = await db.Set<StoredFile>().FirstOrDefaultAsync(f => f.Id == fileId, ct);
             if (file is null)
             {

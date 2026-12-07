@@ -24,7 +24,7 @@ public sealed record InfectionStatusOutcome(bool Made, ApprovalRequestDto? Asked
 /// </summary>
 public sealed class InfectionStatusService(
     HospitalDbContext db, IApprovals approvals, ISettingsService settings, IAuditLogger audit, ICurrentUser currentUser, MergedRecords merged,
-    TimeProvider time)
+    PatientAccessGuard guard, TimeProvider time)
 {
     public const string ChangeKind = "dialysis.infection_status";
 
@@ -33,6 +33,13 @@ public sealed class InfectionStatusService(
 
     public async Task<Result<InfectionStatusOutcome>> ChangeAsync(Guid patientId, ChangeInfectionStatusRequest request, CancellationToken ct)
     {
+        // Records or asks for the patient's HIV, HBV or HCV status: only someone who may open the chart (EHR-07), as GetProfile and InfectionResults.
+        var access = await guard.EnsureCanOpenChartAsync(patientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         var profile = await db.Set<DialysisPatientProfile>().FirstOrDefaultAsync(p => p.PatientId == patientId, ct);
         if (profile is null)
         {

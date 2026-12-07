@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Common;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.BloodBank;
@@ -16,6 +17,7 @@ public sealed class BedsideTransfusionService(
     IWitnessConfirmations witnesses,
     IAuditLogger audit,
     ICurrentUser currentUser,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     /// <summary>
@@ -124,6 +126,13 @@ public sealed class BedsideTransfusionService(
         if (issue is null)
         {
             return Error.NotFound(nameof(BloodIssue), issueId);
+        }
+
+        // Starting a transfusion changes the patient's record: only someone who may open the chart (EHR-07), as the ward's list of the patient's units is.
+        var access = await guard.EnsureCanOpenChartAsync(issue.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         // The patient's grouping lock first (BloodGroupingLocks), held to the commit, and the request read under it: a
@@ -279,6 +288,13 @@ public sealed class BedsideTransfusionService(
             return Error.NotFound(nameof(Transfusion), transfusionId);
         }
 
+        // Observations are part of the patient's record: only someone who may open the chart (EHR-07).
+        var access = await guard.EnsureCanOpenChartAsync(transfusion.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         db.SetExpectedVersion(transfusion, request.Version);
         var observation = Observation(transfusion.Id, request.Kind, request.RecordedAt ?? time.GetUtcNow(), request.Values,
             currentUser.DisplayName ?? currentUser.UserName ?? string.Empty);
@@ -301,6 +317,13 @@ public sealed class BedsideTransfusionService(
         if (transfusion is null)
         {
             return Error.NotFound(nameof(Transfusion), transfusionId);
+        }
+
+        // Ending it records the vitals and the volume given, and answers with them: only someone who may open the chart (EHR-07).
+        var access = await guard.EnsureCanOpenChartAsync(transfusion.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         db.SetExpectedVersion(transfusion, request.Version);

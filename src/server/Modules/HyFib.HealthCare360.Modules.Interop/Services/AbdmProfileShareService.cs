@@ -79,6 +79,7 @@ internal sealed class AbdmProfileShareService(
     IFieldProtector protector,
     IAuditLogger audit,
     TimeProvider time,
+    PatientAccessGuard guard,
     ILogger<AbdmProfileShareService> log)
 {
     public const string Shared = "abdm.profile_shared";
@@ -321,14 +322,21 @@ internal sealed class AbdmProfileShareService(
         return byMobile.Count == 1 ? (byMobile[0], "MOBILE") : (null, null);
     }
 
+    /// <summary>
+    /// The patients on record the shares matched or were registered as. A restricted (VIP) patient the user may not open
+    /// shows as initials, as the lists do (R-3); the UHID stays.
+    /// </summary>
     private async Task<Dictionary<Guid, AbdmSharePatient>> PatientsAsync(IEnumerable<Guid?> ids, CancellationToken ct)
     {
         var wanted = ids.OfType<Guid>().Distinct().ToList();
-        return wanted.Count == 0
-            ? []
-            : await db.Set<Patient>().AsNoTracking()
-                .Where(p => wanted.Contains(p.Id))
-                .ToDictionaryAsync(p => p.Id, p => new AbdmSharePatient(p.Id, p.Uhid, p.FullName), ct);
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        var hidden = await guard.HiddenNamesAsync(wanted, ct);
+        return (await db.Set<Patient>().AsNoTracking().Where(p => wanted.Contains(p.Id)).Select(p => new { p.Id, p.Uhid, p.FullName }).ToListAsync(ct))
+            .ToDictionary(p => p.Id, p => new AbdmSharePatient(p.Id, p.Uhid, hidden.Contains(p.Id) ? PatientNames.Restricted(p.FullName) : p.FullName));
     }
 
     private static string? Clip(string? text, int length)

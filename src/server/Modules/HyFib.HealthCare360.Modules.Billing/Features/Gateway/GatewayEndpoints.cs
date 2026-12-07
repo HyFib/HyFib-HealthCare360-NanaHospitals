@@ -46,7 +46,27 @@ internal static class GatewayEndpoints
             .RequireRateLimiting(RateLimitPolicies.Partner);
     }
 
-    private static async Task<IResult> StartSale(StartPosSaleRequest request, PosService pos, CancellationToken ct) => (await pos.StartAsync(request, ct)).ToOk();
+    private static async Task<IResult> StartSale(
+        StartPosSaleRequest request, PosService pos, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        // The sale's receipt goes on the patient's bill or stay: a restricted (VIP) patient's only by those who may open the
+        // record, as at the counter (EHR-07). A bill or stay not found is left to the service to say.
+        var patientId = request.BillId is { } billId
+            ? await db.Set<Bill>().Where(b => b.Id == billId).Select(b => (Guid?)b.PatientId).FirstOrDefaultAsync(ct)
+            : request.IpAccountId is { } accountId
+                ? await db.Set<IpAccount>().Where(a => a.Id == accountId).Select(a => (Guid?)a.PatientId).FirstOrDefaultAsync(ct)
+                : null;
+        if (patientId is { } known)
+        {
+            var access = await guard.EnsureCanOpenAsync(known, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+        }
+
+        return (await pos.StartAsync(request, ct)).ToOk();
+    }
 
     private static async Task<IResult> PollSale(Guid id, PosService pos, CancellationToken ct) => (await pos.RefreshAsync(id, ct)).ToOk();
 

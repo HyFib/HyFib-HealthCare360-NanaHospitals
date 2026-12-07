@@ -468,8 +468,113 @@ and grants nothing.
     may open it (`PatientAccessGuard`), in its handler or in an endpoint filter around it, before it answers or changes
     anything: a lab result is entered, verified, reopened or called about only by a user its result sheet opens for, and a
     data-principal request is started, verified, assigned, noted, corrected or closed only by one who may open its patient's
-    record. `PatientAccessGuardTests` fails a new endpoint that does not, and lists today's endpoints that do not as a
-    baseline to work down, not reviewed one by one.
+    record. `PatientAccessGuardTests` reads each staff endpoint's compiled code, with the endpoint filters around it (a
+    filter class made for each request, or a filter factory, included), and fails one that addresses a patient's record
+    without the check, unless `PatientAccessGuardTests.Lists.cs` lists it with why it need not and the code that makes it
+    safe: it answers with ids or counts only, shows only the caller's own data, shows a restricted patient by the initials
+    by its own check, or meets the record only on the way to what it changes. The 280 endpoints that did neither when the
+    test reached main (5 December 2026) were each reviewed on 6 December
+    ([FIXES-2026-12-06-guard.md](../reviews/FIXES-2026-12-06-guard.md)): 82 now check, 6 show a restricted patient by the
+    initials, 11 were found not to address a record, 113 need no check, and 68 are left to the hospital (below). The
+    test does not see a patient named in the query string, and does not follow a call through an interface with several
+    implementations, such as the approvals inbox's. Known to go without the check for that reason (that report, "Still
+    open"): the list of a patient's insurance policies (`GET /api/v1/insurance/policies?patientId=`), which shows a
+    restricted patient's policies to billing and the insurance desk, and the approval of a lab report's correction or of
+    a discharge, which makes the change without the check that asking for it has.
+  - **Left to the hospital.** Each endpoint below acts for a restricted patient, or names them, without the check, for
+    staff who work on every patient from a list or a search, which mostly shows such a patient by the initials (the
+    token, bed, UHID and safety flags stay, so the patient is still seen to). Serving such a patient there may be by
+    design, so whether each should check is the hospital's decision (section 3, item 16); until then each works as
+    before. Where the roles named may neither open a restricted record nor break the glass, a check would stop them from
+    doing it for a restricted patient at all. `PatientAccessGuardTests.Lists.cs` marks each `Undecided`, with the code
+    that makes it so.
+    - Front office: checking a patient in (`POST /api/v1/visits/`); cancelling and completing a visit from the visit list
+      (`POST /api/v1/visits/{id:guid}/cancel`, `POST /api/v1/visits/{id:guid}/complete`); admitting a patient picked in the
+      patient search (`POST /api/v1/inpatient/admissions/`); reserving a bed (`POST /api/v1/beds/{id:guid}/reserve`);
+      issuing a visitor's or attendant's pass (`POST /api/v1/front-office/visitor-passes`).
+    - The OPD queue, which the front office and the doctors work from the queue that shows initials: calling the next
+      token or one token, skipping, requeuing, starting and completing it (`POST /api/v1/queue/call-next`,
+      `POST /api/v1/queue/{id:guid}/call`, `POST /api/v1/queue/{id:guid}/skip`, `POST /api/v1/queue/{id:guid}/requeue`,
+      `POST /api/v1/queue/{id:guid}/start`, `POST /api/v1/queue/{id:guid}/complete`).
+    - Wards: accepting, declining and cancelling a transfer from the transfer list, which masks the name and leaves out
+      the reason and the summary (`POST /api/v1/inpatient/transfer-requests/{id:guid}/accept`,
+      `POST /api/v1/inpatient/transfer-requests/{id:guid}/decline`, `POST /api/v1/inpatient/transfer-requests/{id:guid}/cancel`).
+      Accepting and declining are for a decider (`nursing.in_charge`, or the transfer permission with a linked
+      practitioner), each of whom has a way in by default; cancelling is for any holder of the transfer permission, the
+      front office among them.
+    - The laboratory, worked by the front office, the lab technicians and the pathologists: registering an order at the
+      counter for a patient picked in the patient search (`POST /api/v1/lab/orders/`); drawing tubes from the masked
+      collection list, and printing or reprinting their labels, which name the patient
+      (`POST /api/v1/lab/orders/{id:guid}/collect`, `GET /api/v1/lab/orders/{id:guid}/labels`); rejecting a tube on receipt
+      or ordering a new one (`POST /api/v1/lab/samples/{id:guid}/reject`, `POST /api/v1/lab/samples/{id:guid}/recollect`).
+    - The operation theatre, worked by the OT coordinator from the masked OT schedule: booking, scheduling, postponing,
+      cancelling and receiving a patient (`POST /api/v1/ot/bookings/`, `POST /api/v1/ot/bookings/{id:guid}/schedule`,
+      `POST /api/v1/ot/bookings/{id:guid}/postpone`, `POST /api/v1/ot/bookings/{id:guid}/cancel`,
+      `POST /api/v1/ot/bookings/{id:guid}/receive`).
+    - Physiotherapy, worked by the physiotherapists, who alone hold `physio.treatment.manage`: referring a patient picked
+      in the patient search (`POST /api/v1/physio/referrals`); moving, recording and closing a session from the masked
+      worklist (`PUT /api/v1/physio/sessions/{id:guid}`, `POST /api/v1/physio/sessions/{id:guid}/attend`,
+      `POST /api/v1/physio/sessions/{id:guid}/close`).
+    - The mortuary: saving the cold-storage slots, whose answer names the body in each (`PUT /api/v1/mortuary/slots`). Only
+      the hospital administrator, who may open restricted records, holds `mortuary.configure` by default.
+    - Billing, worked by the cashiers, billing and the front office, who pick a bill or stay from lists that show
+      initials, and by the accountant, who works chargebacks and exceptions from lists that name no patient: sending the
+      patient a payment link, which gives the gateway their name, phone and e-mail (`POST /api/v1/billing/payment-links/`);
+      accepting the loss of a chargeback, which reverses the receipt so the patient's bill owes it again
+      (`POST /api/v1/billing/disputes/{id:guid}/accept-loss`); recording money the gateway took on the patient's bill, stay
+      or advance (`POST /api/v1/billing/gateway/exceptions/{id:guid}/record-receipt`).
+    - ABHA scan and share, worked by the front office from the share queue, which shows initials: marking a share done as
+      the patient chosen or just registered (`POST /api/v1/abdm/shares/{id:guid}/registered`).
+    - CSSD, worked by the OT coordinator and the CSSD technician: recording the patient a pack was used on, picked in the
+      patient search, for recall tracing (`POST /api/v1/cssd/issues/{id:guid}/use`).
+    - Dietary, worked by the dietitian and the canteen manager from the orders worklist, the admission picker and the
+      ward's meal plan, which show initials with the bed, diet and allergies: ordering, reviewing and stopping a diet
+      (`POST /api/v1/dietary/orders`, `POST /api/v1/dietary/orders/{id:guid}/review`,
+      `POST /api/v1/dietary/orders/{id:guid}/stop`); recording a meal delivered, not taken or returned
+      (`POST /api/v1/dietary/meals/{id:guid}/delivery`).
+    - Medical records, worked by the medical records officer from the patient search and the request list, which show
+      initials and leave out the details: asking for, cancelling and returning a patient's paper chart
+      (`POST /api/v1/mrd/record-requests`, `POST /api/v1/mrd/record-requests/{id:guid}/cancel`,
+      `POST /api/v1/mrd/record-requests/{id:guid}/return`).
+    - CRM, worked by the CRM executive and the front office from the patient search: adding a follow-up call
+      (`POST /api/v1/crm/follow-ups/`); linking a lead to a patient, or registering one
+      (`POST /api/v1/crm/leads/{id:guid}/convert`); recording that a patient withdrew their marketing consent, which any
+      staff who work with patients may do so that it never waits
+      (`POST /api/v1/crm/patients/{patientId:guid}/marketing-opt-out`).
+    - Complaints and feedback, worked by the quality manager and the CRM executive, who work every complaint: opening a
+      complaint, with its text and the contact name and number left with it (`GET /api/v1/feedback/complaints/{id:guid}`);
+      registering a complaint, or the feedback a patient gave by phone, for a patient picked in the patient search
+      (`POST /api/v1/feedback/complaints/`, `POST /api/v1/feedback/responses`).
+    - The blood bank, worked by the blood bank officer, who may not break the glass, and by the doctors and nurses: asking
+      for blood for a patient picked in the patient search (`POST /api/v1/blood-bank/requests`); releasing uncross-matched
+      blood, issuing a unit, reporting a reaction to it and taking it back, which the tests have the doctor and the officer
+      do for a restricted patient without opening the record
+      (`POST /api/v1/blood-bank/requests/{id:guid}/emergency-release`, `POST /api/v1/blood-bank/requests/{id:guid}/issues`,
+      `POST /api/v1/blood-bank/issues/{id:guid}/reactions`, `POST /api/v1/blood-bank/issues/{id:guid}/return`); classifying
+      and closing a reaction from the reactions list, which shows "Restricted patient"
+      (`PUT /api/v1/blood-bank/reactions/{id:guid}/classification`, `POST /api/v1/blood-bank/reactions/{id:guid}/close`).
+      Grouping and cross-matching a sample, authorising a single sample and cancelling a request now check, as opening the
+      request does; if the blood bank is to serve a restricted patient end to end, those and the request's page must give
+      way too.
+    - Dialysis: booking a session from the board's list of patients due, which shows "Restricted patient", or from the
+      patient search (`POST /api/v1/dialysis/sessions`). The dialysis technician may not break the glass.
+    - Insurance, worked by billing and the insurance desk from the policies page, which lists the policies of a patient
+      picked in the patient search without a check: revealing a policy's full number
+      (`GET /api/v1/insurance/policies/{id:guid}/policy-number`); recording, changing and verifying a policy
+      (`POST /api/v1/insurance/policies/`, `PUT /api/v1/insurance/policies/{id:guid}`,
+      `POST /api/v1/insurance/policies/{id:guid}/verify`). Only the hospital administrator, of the roles that hold
+      `insurance.policies.manage`, may open a restricted record.
+    - Video consultations, worked by the front desk from the patient search and the consultation list, which shows
+      "Restricted patient": booking, calling off and sending the link again (`POST /api/v1/telehealth/sessions`,
+      `POST /api/v1/telehealth/sessions/{id:guid}/cancel`, `POST /api/v1/telehealth/sessions/{id:guid}/resend-link`); and
+      ending a call in progress, which a doctor whose break-the-glass ran out during the call may do
+      (`POST /api/v1/telehealth/sessions/{id:guid}/end`).
+    - Remote monitoring, worked by the doctors and nurses, who may break the glass: enrolling a patient picked in the
+      patient search (`POST /api/v1/rpm/enrollments`); entering a reading on a follow-up call
+      (`POST /api/v1/rpm/enrollments/{id:guid}/readings`); acknowledging and resolving an alert from the alert queue, which
+      shows "Restricted patient" with the UHID, severity and status, so that the work is still done
+      (`POST /api/v1/rpm/alerts/{id:guid}/acknowledge`, `POST /api/v1/rpm/alerts/{id:guid}/resolve`). A check here would
+      ask them to break the glass first, not stop them.
 - **Sensitive categories** (HIV, mental health, termination of pregnancy, sexual violence; HIV/AIDS Act 2017, Mental
   Healthcare Act 2017, MTP Act s.5A, Bharatiya Nyaya Sanhita 2023 s.72 and POCSO Act 2012 s.23):
   - An HIV (B20–B24, Z21), mental-illness (F20–F69), medical-abortion (O04) or sexual-abuse (T74.2, T76.2, Y05, Z04.4)
@@ -2261,6 +2366,41 @@ CI runs these checks on every pull request and on main. A pull request cannot me
 15. Once notified as a Significant Data Fiduciary, record it in Privacy › Significant data fiduciary, name the Data
     Protection Officer (based in India), keep an impact assessment for each processing activity, and engage the
     independent data auditor every twelve months. Register the `privacy.guardian.code` SMS template with DLT.
+16. Decide each restricted-record case left to the hospital (section 2, Restricted records, "Left to the hospital"):
+    whether the front office, the queue, the wards, the laboratory, the OT coordinator, the physiotherapists, the
+    mortuary, billing and the other desks listed there should go on serving a restricted (VIP) patient from a list that
+    masks them, or be refused until someone who may open the record does it. Tell HyFib which should check. Then give
+    `patients.restricted.read`, or `patients.break_glass`, to the roles that must serve such patients where a check now
+    stops them: by default only doctors and nurses may break the glass, and only the hospital administrator holds
+    restricted-read. Since 6 December 2026, for a restricted patient:
+    - the front office and lab technicians can no longer retry a lab order's charges or cancel one of its tests, and lab
+      technicians and pathologists can no longer receive an outside report, assign an analyser's result, or release or
+      amend a report, as they already could not open the order or enter or verify results;
+    - the pharmacist can no longer close a restricted patient's entry in the dispensing queue, authorise or turn down a
+      refill, cancel a ward indent, or submit an adverse drug reaction report about them, as they already could not open
+      the entry, the refill, the indent or the report;
+    - the front office can no longer change or cancel a restricted patient's admission, move them within the ward or
+      ask for their transfer, or post in their video consultation's chat or record their answer to being recorded, as
+      they already could not open the admission or the call;
+    - the OT coordinator can no longer change a booking's plan, retry its charges, record a checklist, a count or the
+      recovery record, or list, add, remove or correct its materials (15 actions);
+    - no default role can record a physiotherapy assessment, save the plan, book the sessions or close a referral, since
+      `physio.treatment.manage` belongs to the physiotherapists alone (and the super administrator);
+    - the cashier, billing and the front office can no longer take a card or UPI sale on the counter's terminal, change
+      who pays for a visit or see how a refund may be paid out, as they already could not collect at the counter;
+    - the medical records officer can no longer report a restricted patient's birth or death to the Registrar, as they
+      already could not open the entry: someone who may open the record (by default the hospital administrator) reports
+      it, within the time the Registration of Births and Deaths Act sets;
+    - the CRM executive can no longer reschedule, record, cancel or send the reminder of a restricted patient's follow-up
+      call, or send them a feedback link, as they already could not open the follow-up;
+    - the blood bank officer can no longer group or cross-match a restricted patient's sample, authorise a single sample
+      or cancel their request, as they already could not open the request;
+    - the dialysis technician can no longer record a session's pre-assessment, start, readings or completion, cancel it,
+      or change the patient's dialysis profile, infection status or dialyzers, as they already could not open the session
+      or the profile;
+    - billing and the insurance desk can no longer open a restricted patient's policy by its id, as they already could
+      not open the stay it is shown on.
+    The app already refused each of them the page these actions are on, so no screen they use changes.
 
 ## 4. Reporting a vulnerability
 

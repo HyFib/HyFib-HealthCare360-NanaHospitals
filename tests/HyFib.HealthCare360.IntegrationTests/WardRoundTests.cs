@@ -5,6 +5,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Features.Beds;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Masters;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Rounds;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -12,8 +13,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// The doctor's ward round (EMR-01 "IP rounds") over the real API, for what the in-patient journey does not cover: a
 /// restricted (VIP) patient keeps their name and diagnosis off the round, as off the bed board, while the bed, the UHID
-/// and the round's reminders stay. The test admits to the female general ward, which the journeys don't use, and
-/// cancels the admission at the end.
+/// and the round's reminders stay. The test admits to the female general ward, which the journeys don't use, under a
+/// consultant of its own, and cancels the admission at the end.
 /// </summary>
 public sealed class WardRoundTests(HospitalServer server)
 {
@@ -23,7 +24,12 @@ public sealed class WardRoundTests(HospitalServer server)
         // The hospital administrator may open restricted records, so registers and admits the patient.
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
-        var consultantId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
+
+        // The patient is admitted under a consultant of the test's own, and the doctor opens that consultant's round, as a
+        // doctor covering for a colleague does. A round lists at most 200 of a doctor's patients, those admitted first
+        // (WardRoundQueries), and other tests leave patients in the seeded doctor's care: past 200, this admission, the
+        // newest, would not be listed.
+        var consultantId = await ConsultantAsync(admin);
         var patient = await admin.PostAsync<PatientCreated>("/api/v1/patients", new RegisterPatientRequest(
             Title: "Mrs.", FirstName: TestPatients.FirstName("Kavitha"), MiddleName: null, LastName: "Round" + Letters(8), Gender: Gender.Female,
             DateOfBirth: null, AgeYears: 47, AgeMonths: null, Phone: "9" + Digits(9), AlternatePhone: null, Email: null, Address: null,
@@ -42,7 +48,8 @@ public sealed class WardRoundTests(HospitalServer server)
 
         try
         {
-            var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == admission.Id);
+            var round = await doctor.GetAsync<WardRound>($"/api/v1/inpatient/rounds?practitionerId={consultantId}");
+            var onRound = round.Patients.Single(p => p.AdmissionId == admission.Id);
             onRound.IsRestricted.ShouldBeTrue();
             onRound.PatientName.ShouldBe("Restricted patient");
             onRound.ProvisionalDiagnosis.ShouldBeNull();
@@ -57,6 +64,18 @@ public sealed class WardRoundTests(HospitalServer server)
         {
             await admin.PostAsync($"/api/v1/inpatient/admissions/{admission.Id}/cancel", new CancelAdmissionRequest("Admitted for a test of the ward round"));
         }
+    }
+
+    /// <summary>The admin: adds a consultant to the practitioner master, with a code no other test uses. Their id.</summary>
+    private static async Task<Guid> ConsultantAsync(ApiClient admin)
+    {
+        var created = await admin.PostAsync<JsonElement>("/api/v1/masters/practitioners", new SavePractitionerRequest(
+            Code: $"WR{Letters(8)}", Title: "Dr.", FirstName: "Meena", LastName: "Round" + Letters(8), Gender: Gender.Female,
+            Qualification: "MD (General Medicine)", RegistrationCouncil: "Tamil Nadu Medical Council", RegistrationNumber: Digits(6), HprId: null,
+            SpecialtyId: null, DepartmentId: null, Kind: PractitionerKind.Consultant, Phone: null, Email: null, ConsultationFeeNew: 0m,
+            ConsultationFeeFollowUp: 0m, FollowUpValidityDays: 0, Languages: null, Bio: null, PhotoFileId: null, SignatureFileId: null,
+            AvailableForOnlineBooking: false, AvailableForTelehealth: false, FacilityIds: null, IsActive: true, Version: null));
+        return created.GetProperty("id").GetGuid();
     }
 
     private static string Digits(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('0' + Random.Shared.Next(10))));

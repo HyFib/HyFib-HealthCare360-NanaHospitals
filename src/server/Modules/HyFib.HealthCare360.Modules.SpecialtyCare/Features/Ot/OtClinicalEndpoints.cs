@@ -14,48 +14,59 @@ internal static class OtClinicalEndpoints
     {
         var group = app.MapGroup("/api/v1/ot/bookings/{id:guid}").WithTags("Operation Theatre");
 
+        // Each action here shows or changes the patient's surgical record: only for those who may open it, as the reads of the
+        // anaesthesia record and the operation note are (EHR-07).
         group.MapPut("/pre-op-checklist", async (Guid id, RecordChecklistRequest r, OtClinicalService s, CancellationToken ct) =>
                 (await s.RecordPreOpAsync(id, r, ct)).ToNoContent())
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<RecordChecklistRequest>().RequireVersion();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<RecordChecklistRequest>().RequireVersion();
         group.MapPost("/safety-checklist/{phase}", ConfirmSafety)
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<RecordChecklistRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<RecordChecklistRequest>();
 
         // Swab, needle and instrument counts, each witnessed by a second member of the team; a count that does not tally is
         // settled before the Sign-out (maker-checker slice 10).
         group.MapPost("/counts", async (Guid id, RecordSurgicalCountRequest r, OtClinicalService s, CancellationToken ct) =>
                 (await s.RecordCountAsync(id, r, ct)).ToNoContent())
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<RecordSurgicalCountRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<RecordSurgicalCountRequest>();
         group.MapPost("/counts/discrepancies/{discrepancyId:guid}/resolve",
                 async (Guid id, Guid discrepancyId, ResolveCountDiscrepancyRequest r, OtClinicalService s, CancellationToken ct) =>
                     (await s.ResolveDiscrepancyAsync(id, discrepancyId, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<ResolveCountDiscrepancyRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<ResolveCountDiscrepancyRequest>();
 
         group.MapGet("/anaesthesia", GetAnaesthesia).RequirePermission(SpecialtyCarePermissions.OtRead);
         group.MapPut("/anaesthesia", async (Guid id, SaveAnaesthesiaRecordRequest r, OtClinicalService s, CancellationToken ct) =>
                 (await s.SaveAnaesthesiaAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtAnaesthesia).WithValidation<SaveAnaesthesiaRecordRequest>().FirstSaveCreates();
+            .RequirePermission(SpecialtyCarePermissions.OtAnaesthesia).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<SaveAnaesthesiaRecordRequest>().FirstSaveCreates();
         group.MapPost("/anaesthesia/vitals", async (Guid id, AddAnaesthesiaVitalsRequest r, OtClinicalService s, CancellationToken ct) =>
                 (await s.AddVitalsAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtAnaesthesia).WithValidation<AddAnaesthesiaVitalsRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtAnaesthesia).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<AddAnaesthesiaVitalsRequest>();
 
         group.MapGet("/operation-note", GetOperationNote).RequirePermission(SpecialtyCarePermissions.OtRead);
         group.MapPut("/operation-note", async (Guid id, SaveOperationNoteRequest r, OtClinicalService s, CancellationToken ct) =>
                 (await s.SaveOperationNoteAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtSurgery).WithValidation<SaveOperationNoteRequest>().FirstSaveCreates();
+            .RequirePermission(SpecialtyCarePermissions.OtSurgery).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<SaveOperationNoteRequest>().FirstSaveCreates();
 
-        group.MapGet("/materials", ListMaterials).RequirePermission(SpecialtyCarePermissions.OtRead);
+        group.MapGet("/materials", ListMaterials).RequirePermission(SpecialtyCarePermissions.OtRead).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen);
         group.MapPost("/materials", async (Guid id, AddSurgeryMaterialRequest r, OtClinicalService s, CancellationToken ct) =>
                 (await s.AddMaterialAsync(id, r, ct)).ToCreated(m => $"/api/v1/ot/bookings/{id}/materials/{m.Id}"))
-            .RequirePermission(SpecialtyCarePermissions.OtMaterials).WithValidation<AddSurgeryMaterialRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtMaterials).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<AddSurgeryMaterialRequest>();
         group.MapDelete("/materials/{materialId:guid}", async (Guid id, Guid materialId, OtClinicalService s, CancellationToken ct) =>
                 (await s.RemoveMaterialAsync(id, materialId, ct)).ToNoContent())
-            .RequirePermission(SpecialtyCarePermissions.OtMaterials);
+            .RequirePermission(SpecialtyCarePermissions.OtMaterials).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen);
 
         // Once the operation has started a line is corrected, not removed: 202 with the request the OT in-charge decides.
         group.MapPost("/materials/{materialId:guid}/corrections",
                 async (Guid id, Guid materialId, CorrectSurgeryMaterialRequest r, OtClinicalService s, CancellationToken ct) =>
                     (await s.RequestCorrectionAsync(id, materialId, r, ct)).ToHttpResult(asked => TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked)))
-            .RequirePermission(SpecialtyCarePermissions.OtMaterials).WithValidation<CorrectSurgeryMaterialRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtMaterials).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<CorrectSurgeryMaterialRequest>();
     }
 
     /// <summary>Phase in the route: sign-in, time-out or sign-out (enum names are accepted too).</summary>

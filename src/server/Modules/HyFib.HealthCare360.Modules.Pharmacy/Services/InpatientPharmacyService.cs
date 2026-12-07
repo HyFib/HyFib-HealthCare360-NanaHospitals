@@ -255,6 +255,13 @@ public sealed class InpatientPharmacyService(
             return Error.NotFound(nameof(WardIndent), indentId);
         }
 
+        // Cancelling an indent changes the patient's record, as raising one does (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(indent.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
+        }
+
         var cancelled = indent.Cancel(reason.Trim());
         if (cancelled.IsFailure)
         {

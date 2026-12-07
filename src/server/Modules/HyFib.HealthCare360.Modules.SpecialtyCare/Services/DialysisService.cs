@@ -27,6 +27,7 @@ public sealed class DialysisService(
     IRealtimePublisher realtime,
     ICurrentUser currentUser,
     IAuditLogger audit,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     private static readonly DialysisSessionStatus[] ActiveStatuses =
@@ -34,6 +35,13 @@ public sealed class DialysisService(
 
     public async Task<Result<Guid>> SaveProfileAsync(Guid patientId, SaveDialysisProfileRequest request, CancellationToken ct)
     {
+        // Enrolling or changing the dialysis profile writes the patient's record: only someone who may open the chart (EHR-07), as GetProfile.
+        var access = await guard.EnsureCanOpenChartAsync(patientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         var patient = await SpecialtyLookups.EnsurePatientAsync(db, patientId, ct);
         if (patient.IsFailure)
         {
@@ -93,6 +101,13 @@ public sealed class DialysisService(
 
     public async Task<Result<Dialyzer>> RegisterDialyzerAsync(Guid patientId, RegisterDialyzerRequest request, CancellationToken ct)
     {
+        // A dialyzer is the patient's own, on their dialysis profile: only someone who may open the chart (EHR-07), as GetProfile.
+        var access = await guard.EnsureCanOpenChartAsync(patientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         var profile = await ActiveProfileAsync(patientId, ct);
         if (profile.IsFailure)
         {
@@ -240,6 +255,13 @@ public sealed class DialysisService(
             return Error.NotFound(nameof(DialysisSession), sessionId);
         }
 
+        // Records the patient's vitals: only someone who may open the session's chart (EHR-07), as the session's Get.
+        var access = await guard.EnsureCanOpenChartAsync(session.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         var result = session.RecordPreAssessment(
             new PreDialysisAssessment(request.WeightKg, request.Systolic, request.Diastolic, request.Pulse, request.TemperatureC, request.TargetUfMl),
             time.GetUtcNow());
@@ -253,6 +275,13 @@ public sealed class DialysisService(
         if (session is null)
         {
             return Error.NotFound(nameof(DialysisSession), sessionId);
+        }
+
+        // Connects the patient and records their dialysis: only someone who may open the session's chart (EHR-07), as the session's Get.
+        var access = await guard.EnsureCanOpenChartAsync(session.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         var profile = await ActiveProfileAsync(session.PatientId, ct);
@@ -308,6 +337,13 @@ public sealed class DialysisService(
             return Error.NotFound(nameof(DialysisSession), sessionId);
         }
 
+        // Records the patient's readings: only someone who may open the session's chart (EHR-07), as the session's Get.
+        var access = await guard.EnsureCanOpenChartAsync(session.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         var result = session.AddReadings(request.Readings);
         return result.IsFailure ? result : await SaveAsync(session, ct);
     }
@@ -319,6 +355,13 @@ public sealed class DialysisService(
         if (session is null)
         {
             return Error.NotFound(nameof(DialysisSession), sessionId);
+        }
+
+        // Records the patient's results and charges the session: only someone who may open the session's chart (EHR-07), as the session's Get.
+        var access = await guard.EnsureCanOpenChartAsync(session.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         var machine = session.MachineId is { } machineId ? await db.Set<DialysisMachine>().FirstOrDefaultAsync(m => m.Id == machineId, ct) : null;
@@ -346,6 +389,13 @@ public sealed class DialysisService(
         if (session is null)
         {
             return Error.NotFound(nameof(DialysisSession), sessionId);
+        }
+
+        // Cancelling or marking the session missed changes the patient's record: only someone who may open the session's chart (EHR-07), as the session's Get.
+        var access = await guard.EnsureCanOpenChartAsync(session.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         var result = session.Cancel(request.Reason, request.PatientDidNotCome);
