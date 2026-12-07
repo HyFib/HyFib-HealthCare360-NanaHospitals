@@ -281,9 +281,9 @@ public sealed class PayrollService(
     }
 
     /// <summary>
-    /// The approval refused because another payroll settled some of the overtime this one pays, while it was being approved: the
-    /// approval is rolled back, and the requests are named. Approving again works the payslips out again, without them, and sends
-    /// the payroll back to draft to be processed so.
+    /// The approval refused because another payroll, or an employee's full and final settlement, settled some of the overtime this
+    /// one pays while it was being approved: the approval is rolled back, and the requests are named. Approving again works the
+    /// payslips out again, without them, and sends the payroll back to draft to be processed so.
     /// </summary>
     private async Task<Result> SettledElsewhereAsync(
         IDbContextTransaction? transaction, PayrollRun run, IReadOnlyList<(Payslip Payslip, OvertimePayItem Item)> settled, CancellationToken ct)
@@ -292,26 +292,29 @@ public sealed class PayrollService(
         if (transaction is null)
         {
             // The caller's transaction failed with the save; it cannot be read in any more, so the requests are not named.
-            return Error.Conflict("payroll.overtime_settled", $"Overtime this payroll pays was paid by another payroll approved at the same moment. {again}");
+            return Error.Conflict("payroll.overtime_settled", $"Overtime this payroll pays was paid at the same moment by another payroll or a full and final settlement. {again}");
         }
 
         await transaction.RollbackAsync(ct);
         var ids = settled.Select(s => s.Item.RequestId).ToList();
         var elsewhere = await db.Set<OvertimeSettlement>().AsNoTracking()
-            .Where(s => ids.Contains(s.OvertimeRequestId) && s.PayrollRunId != run.Id)
-            .Select(s => new { s.OvertimeRequestId, s.Year, s.Month })
+            .Where(s => ids.Contains(s.OvertimeRequestId) && (s.PayrollRunId == null || s.PayrollRunId != run.Id))
+            .Select(s => new { s.OvertimeRequestId, s.PayrollRunId, s.Year, s.Month })
             .ToDictionaryAsync(s => s.OvertimeRequestId, ct);
         var named = settled.Where(s => elsewhere.ContainsKey(s.Item.RequestId))
             .OrderBy(s => s.Payslip.EmployeeCode).ThenBy(s => s.Item.WorkDate)
             .Select(s =>
             {
                 var paidBy = elsewhere[s.Item.RequestId];
+                var payer = paidBy.PayrollRunId is null
+                    ? "their full and final settlement"
+                    : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the {new DateOnly(paidBy.Year, paidBy.Month, 1):MMM yyyy} payroll");
                 return string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                    $"{s.Payslip.EmployeeCode} {s.Payslip.EmployeeName}'s overtime on {s.Item.WorkDate:dd MMM yyyy} by the {new DateOnly(paidBy.Year, paidBy.Month, 1):MMM yyyy} payroll");
+                    $"{s.Payslip.EmployeeCode} {s.Payslip.EmployeeName}'s overtime on {s.Item.WorkDate:dd MMM yyyy} by {payer}");
             })
             .ToList();
         var list = named.Count == 0 ? "overtime this payroll pays was paid by another payroll" : string.Join("; ", named.Take(5)) + (named.Count > 5 ? $"; and {named.Count - 5} more" : string.Empty);
-        return Error.Conflict("payroll.overtime_settled", $"Paid by another payroll approved at the same moment: {list}. {again}");
+        return Error.Conflict("payroll.overtime_settled", $"Paid at the same moment by another payroll or a full and final settlement: {list}. {again}");
     }
 
     /// <summary>

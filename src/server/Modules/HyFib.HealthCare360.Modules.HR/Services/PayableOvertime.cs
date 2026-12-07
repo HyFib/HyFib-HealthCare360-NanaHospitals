@@ -82,7 +82,7 @@ internal static class PayableOvertime
         var others = db.Set<OvertimeSettlement>().AsQueryable();
         if (payrollRunId is { } own)
         {
-            others = others.Where(s => s.PayrollRunId != own);
+            others = others.Where(s => s.PayrollRunId == null || s.PayrollRunId != own);
         }
 
         var settled = await (

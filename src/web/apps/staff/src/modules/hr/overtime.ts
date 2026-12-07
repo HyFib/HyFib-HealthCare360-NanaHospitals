@@ -267,11 +267,15 @@ export function overtimeTimes(request: Pick<OvertimeRequestDto, 'startTime' | 'e
 }
 
 /**
- * Where an approved request was paid: "Paid in November 2026", or "Not paid yet" while no approved payroll has paid it (a
- * request whose day proves nothing is not paid). Null for a request that is not approved: nothing is to be paid.
+ * Where an approved request was paid: "Paid in November 2026", "Paid in the full and final settlement" for an employee who left
+ * before a payroll paid it, or "Not paid yet" while neither has (a request whose day proves nothing is not paid). Null for a
+ * request that is not approved: nothing is to be paid.
  */
 export function paymentText(request: Pick<OvertimeRequestDto, 'status' | 'paidIn'>): string | null {
   const paid = request.paidIn;
+  if (paid && paid.payrollRunId === null) {
+    return 'Paid in the full and final settlement';
+  }
   if (paid) {
     const month = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
       Date.UTC(paid.year, paid.month - 1, 1),

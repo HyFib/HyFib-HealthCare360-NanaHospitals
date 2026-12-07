@@ -522,6 +522,9 @@ describe('where overtime was paid', SCREEN_TESTS, () => {
     expect(paymentText(overtimeRequest({ paidIn: { payrollRunId: id('11'), year: 2026, month: 11 } }))).toBe(
       'Paid in November 2026',
     );
+    expect(paymentText(overtimeRequest({ paidIn: { payrollRunId: null, year: 2026, month: 11 } }))).toBe(
+      'Paid in the full and final settlement',
+    );
     expect(paymentText(overtimeRequest({}))).toBe('Not paid yet');
     expect(paymentText(overtimeRequest({ status: 'PendingHr' }))).toBeNull();
     expect(paymentText(overtimeRequest({ status: 'Rejected' }))).toBeNull();

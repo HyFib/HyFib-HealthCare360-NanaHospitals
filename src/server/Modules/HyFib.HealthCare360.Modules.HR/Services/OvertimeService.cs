@@ -324,8 +324,8 @@ public sealed class OvertimeService(
     }
 
     /// <summary>
-    /// The payroll that paid each approved request, from the settlements its approval wrote (one in force per request; a reopened
-    /// payroll's are removed). Read from any facility, as the requests are.
+    /// What paid each approved request, from the settlements a payroll's approval, or the employee's full and final settlement, wrote
+    /// (one in force per request; a reopened payroll's are removed). Read from any facility, as the requests are.
     /// </summary>
     private async Task<Dictionary<Guid, OvertimePaidInDto>> PaidInAsync(IReadOnlyList<OvertimeRequest> requests, CancellationToken ct)
     {

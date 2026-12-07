@@ -999,8 +999,11 @@ export interface OvertimeRequestDto {
   rejectionReason: string | null;
   cancelledAt: string | null;
   evidence: OvertimeEvidenceDto;
-  /** The payroll that paid it (sent once payroll pays overtime; absent before). */
-  paidIn?: { payrollRunId: string; year: number; month: number } | null;
+  /**
+   * What paid it (sent once payroll pays overtime; absent before): the payroll, or, with no payroll, the employee's full and final
+   * settlement, whose month is that of the last working day.
+   */
+  paidIn?: { payrollRunId: string | null; year: number; month: number } | null;
   version: number;
 }
 

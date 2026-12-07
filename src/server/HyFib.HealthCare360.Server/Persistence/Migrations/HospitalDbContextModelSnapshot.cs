@@ -23001,11 +23001,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("paid_minutes");
 
-                    b.Property<Guid>("PayrollRunId")
+                    b.Property<Guid?>("PayrollRunId")
                         .HasColumnType("uuid")
                         .HasColumnName("payroll_run_id");
 
-                    b.Property<Guid>("PayslipId")
+                    b.Property<Guid?>("PayslipId")
                         .HasColumnType("uuid")
                         .HasColumnName("payslip_id");
 
@@ -57861,14 +57861,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("PayrollRunId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_overtime_settlements_payroll_run_payroll_run_id");
 
                     b.HasOne("HyFib.HealthCare360.Modules.HR.Domain.Payslip", null)
                         .WithMany()
                         .HasForeignKey("PayslipId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_overtime_settlements_payslip_payslip_id");
                 });
 

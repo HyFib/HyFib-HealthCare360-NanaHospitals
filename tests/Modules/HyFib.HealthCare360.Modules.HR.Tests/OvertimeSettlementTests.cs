@@ -9,11 +9,12 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace HyFib.HealthCare360.Modules.HR.Tests;
 
 /// <summary>
-/// Each approved overtime request is paid once, by the first payroll approved after it was approved: a request settled by
-/// another payroll is not selected again, the payroll's own settlements are (it is worked out again when it is approved), and a
-/// reopened payroll's settlements, removed, free their requests. The rule is one query, read here in memory and translated to
-/// PostgreSQL as payroll runs it (with the Npgsql provider, without a connection); the one settlement per request is a unique
-/// index, which refuses a second payroll approved at the same moment.
+/// Each approved overtime request is paid once, by the first payroll approved after it was approved, or, for an employee who left
+/// before one did, by their full and final settlement: a request settled by another payroll or by the settlement is not selected
+/// again, the payroll's own settlements are (it is worked out again when it is approved), and a reopened payroll's settlements,
+/// removed, free their requests. Each rule is one query, read here in memory and translated to PostgreSQL as it runs (with the
+/// Npgsql provider, without a connection); the one settlement per request is a unique index, which refuses a second payer
+/// settling it at the same moment.
 /// </summary>
 public sealed class OvertimeSettlementTests : IDisposable
 {
@@ -43,6 +44,21 @@ public sealed class OvertimeSettlementTests : IDisposable
 
     private List<OvertimeRequest> Selected((Guid Run, DateOnly End) payroll, params OvertimeRequest[] requests) =>
         [.. OvertimeSelection.ForPayroll(requests.AsQueryable(), _settlements.AsQueryable(), new[] { _employee }.AsQueryable(), payroll.Run, payroll.End)];
+
+    private List<OvertimeRequest> ForSettlement(params OvertimeRequest[] requests) =>
+        [.. OvertimeSelection.ForFullAndFinal(requests.AsQueryable(), _settlements.AsQueryable(), _employee.Id, _employee.JoiningDate)];
+
+    /// <summary>The employee's full and final settlement pays <paramref name="request"/>: no payroll, no payslip.</summary>
+    private void SettleOnLeaving(OvertimeRequest request) => _settlements.Add(new OvertimeSettlement
+    {
+        FacilityId = Facility,
+        OvertimeRequestId = request.Id,
+        EmployeeId = request.EmployeeId,
+        Year = 2026,
+        Month = 12,
+        PaidMinutes = request.Minutes,
+        Amount = 400m,
+    });
 
     private OvertimeSettlement Settle(OvertimeRequest request, (Guid Run, DateOnly End) payroll)
     {
@@ -108,6 +124,40 @@ public sealed class OvertimeSettlementTests : IDisposable
     }
 
     [Fact]
+    public void Overtime_the_full_and_final_settlement_paid_is_paid_by_no_payroll()
+    {
+        // Worked on 28 November, approved on 3 December, after the employee left and November's payroll was approved without it.
+        var late = Overtime(new DateOnly(2026, 11, 28));
+        ForSettlement(late).ShouldBe([late]);
+
+        SettleOnLeaving(late);
+
+        Selected(November, late).ShouldBeEmpty();
+        Selected(December, late).ShouldBeEmpty();
+        ForSettlement(late).ShouldBeEmpty("A settlement settled again does not pay it twice.");
+    }
+
+    [Fact]
+    public void The_settlement_pays_the_approved_overtime_since_joining_that_nothing_paid()
+    {
+        var unpaid = Overtime(new DateOnly(2026, 11, 20));
+        var paidByPayroll = Overtime(new DateOnly(2026, 11, 21));
+        var freedByReopening = Overtime(new DateOnly(2026, 11, 22));
+        var waiting = Overtime(new DateOnly(2026, 11, 23), OvertimeStatus.PendingHr);
+        var rejected = Overtime(new DateOnly(2026, 11, 24), OvertimeStatus.Rejected);
+        var beforeJoining = Overtime(new DateOnly(2026, 11, 9));
+        var someoneElses = Overtime(new DateOnly(2026, 11, 25), employeeId: Guid.CreateVersion7());
+        var afterLeaving = Overtime(new DateOnly(2027, 1, 5));
+        Settle(paidByPayroll, November);
+        Settle(freedByReopening, November).IsDeleted = true;
+
+        // A day after the last working day is not bounded here: whether a request is read on a day up to it is decided on its
+        // attendance day, which the settlement works out (the morning after a night shift on the last day is the night's).
+        ForSettlement(unpaid, paidByPayroll, freedByReopening, waiting, rejected, beforeJoining, someoneElses, afterLeaving)
+            .ShouldBe([unpaid, freedByReopening, afterLeaving]);
+    }
+
+    [Fact]
     public void The_selection_is_one_postgresql_query()
     {
         var sql = OvertimeSelection.ForPayroll(_db.Set<OvertimeRequest>(), _db.Set<OvertimeSettlement>(), _db.Set<Employee>(), Guid.CreateVersion7(), November.End)
@@ -121,6 +171,22 @@ public sealed class OvertimeSettlementTests : IDisposable
         sql.ShouldContain("work_date >= e.joining_date", Case.Sensitive, "Not overtime from before the employee joined.");
         sql.ShouldContain("NOT EXISTS (", Case.Sensitive, "Settled requests are left out in the database, not after reading them.");
         sql.ShouldContain("payroll_run_id <> @payrollRunId", Case.Sensitive, "Only another payroll's settlement keeps a request out.");
+        sql.ShouldContain("payroll_run_id IS NULL", Case.Sensitive, "And the full and final settlement's, which has no payroll.");
+    }
+
+    [Fact]
+    public void The_settlements_selection_is_one_postgresql_query()
+    {
+        var sql = OvertimeSelection.ForFullAndFinal(_db.Set<OvertimeRequest>(), _db.Set<OvertimeSettlement>(), _employee.Id, _employee.JoiningDate)
+            .ToQueryString();
+
+        sql.ShouldContain("FROM hr.overtime_requests");
+        sql.ShouldContain("FROM hr.overtime_settlements");
+        sql.ShouldContain("employee_id = @employeeId", Case.Sensitive);
+        sql.ShouldContain("'Approved'", Case.Sensitive);
+        sql.ShouldContain("work_date >= @joiningDate", Case.Sensitive);
+        sql.ShouldContain("NOT EXISTS (", Case.Sensitive, "Whatever settled a request keeps it out, in the database.");
+        sql.ShouldNotContain("payroll_run_id", Case.Sensitive, "A payroll's settlement keeps it out as the settlement's does.");
     }
 
     [Fact]
@@ -138,6 +204,10 @@ public sealed class OvertimeSettlementTests : IDisposable
         settlement.GetForeignKeys().Select(f => f.PrincipalEntityType.ClrType).ShouldBe(
             [typeof(Employee), typeof(OvertimeRequest), typeof(PayrollRun), typeof(Payslip)], ignoreOrder: true);
         settlement.GetForeignKeys().ShouldAllBe(f => f.DeleteBehavior == DeleteBehavior.Restrict);
+        settlement.GetForeignKeys().Where(f => f.PrincipalEntityType.ClrType == typeof(PayrollRun) || f.PrincipalEntityType.ClrType == typeof(Payslip))
+            .ShouldAllBe(f => !f.IsRequired, "The full and final settlement pays overtime with no payroll or payslip.");
+        settlement.GetForeignKeys().Where(f => f.PrincipalEntityType.ClrType == typeof(OvertimeRequest) || f.PrincipalEntityType.ClrType == typeof(Employee))
+            .ShouldAllBe(f => f.IsRequired);
         settlement.FindProperty(nameof(OvertimeSettlement.Amount))!.GetScale().ShouldBe(2);
 
         // The payslip keeps the requests it pays with it, and the basis and hours it paid on.
