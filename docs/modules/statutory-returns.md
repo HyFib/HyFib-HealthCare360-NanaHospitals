@@ -23,8 +23,8 @@ accounts are made when asked for, never stored, and each export is written to th
 | Tax declaration (Form 12BB) | `GET/PUT …/employees/{id}/tax-declarations/{fy}` (PUT: payroll.process); `GET/PUT /api/v1/hr/me/tax-declarations/{fy}` (hr.self) | entered |
 | Gratuity | `GET …/employees/{id}/gratuity?asOf` (process or approve) | service and the current structure |
 | Bonus register | `GET …/bonus/{fy}?ratePercent&minimumWage` (process or approve) | the year's payslips |
-| Full and final statement | `POST …/employees/{id}/full-and-final` (payroll.process) | structure, leave balance, payslips, the recoveries given |
-| Full and final settled | `POST …/employees/{id}/full-and-final/settle` (payroll.approve, not one's own) | as the statement; debits the leave it pays out, once |
+| Full and final statement | `POST …/employees/{id}/full-and-final` (payroll.process) | structure, leave balance, payslips, approved overtime no payroll paid, the recoveries given |
+| Full and final settled | `POST …/employees/{id}/full-and-final/settle` (payroll.approve, not one's own) | as the statement; debits the leave it pays out and settles the overtime it pays, once |
 | Employer and deductor details | `GET/PUT …/profile` (PUT: payroll.approve) | entered once per facility |
 | TDS challans (ITNS 281) | `GET/POST …/challans`, `DELETE …/challans/{id}` (POST/DELETE: payroll.approve) | entered after each deposit |
 | Form 26Q (FVU input) | `GET /api/v1/doctor-fees/tds/26q/{fy}/{quarter}/file`, check without `/file` (doctorfees.payouts.manage) | approved doctor payouts and the 26Q challans |
@@ -142,17 +142,34 @@ of the contribution period (April–September, October–March) once covered in 
   * Wages are Code wages from the payslip's pay heads.
 * **Leave encashment:** days × wages ÷ 30 (or 26). On leaving, it is exempt up to the least of ₹25 lakh, ten months'
   average salary and the amount (s.10(10AA)).
-* **Full and final:** unpaid salary, leave encashment (the encashable balance unless given), gratuity, bonus due, and
-  pay in lieu of notice when the employer withholds notice. Less notice not served (gross ÷ 30 a day, unless waived)
-  and the recoveries given. It is a statement. Payment goes through the final payroll month (pay heads with
-  `PaidOnLeaving` treatment) and its maker-checker approval.
+* **Full and final:** unpaid salary, approved overtime no payroll paid, leave encashment (the encashable balance unless
+  given), gratuity, bonus due, and pay in lieu of notice when the employer withholds notice. Less notice not served
+  (gross ÷ 30 a day, unless waived) and the recoveries given. It is a statement. Payment goes through the final payroll
+  month (pay heads with `PaidOnLeaving` treatment) and its maker-checker approval.
+* **Overtime on leaving** (HR-12): no payroll pays an employee after the month they leave, so overtime approved after their
+  last payroll would otherwise never be paid. The statement's `OVERTIME` earning pays the employee's approved requests that
+  nothing settled, worked out as a payroll works them out (`PayableOvertime`): each read on its attendance day (the night's,
+  for overtime the morning after a night shift), up to what that day proves less what was paid for it before, in whole
+  blocks, at the multiple of the hourly wage of the structure and terms in force on the day. The statement lists each
+  request (`overtime`: approved, proved, paid, hourly wage, multiple, amount) and `warnings`: a request read on a day whose
+  attendance has not been worked out (in a month whose payroll is not closed: it proves nothing yet), more approved than
+  proved, an OT-In never closed, overtime read on a day after the last working day (not paid). A day of a closed month
+  never worked out is final, and left out as payroll leaves it.
 * **Settling it:** `…/full-and-final/settle` works the same statement out and debits the leave days it pays out from
   the employee's encashable balances of the last working day's year, type by type in code order
   (`LeaveBalance.Encashed`), recording each as a separation encashment (`hr.leave_encashments`), so the balance no longer
-  shows days already paid. Only for an employee with a leaving date (`settlement.not_leaving`), once
-  (`settlement.already_settled`, 409), with no in-service encashment waiting (`settlement.encashment_waiting`), and by
-  someone who approves payroll and is not the employee (`hr.pay_own`). Days given above the encashable balance are
-  refused (`settlement.leave_over_balance`). Audited `settlement.settled` at Warning.
+  shows days already paid. It settles each overtime request it pays (`hr.overtime_settlements` with no payroll, the month
+  that of the last working day), so no payroll pays it again, and sends a processed payroll with the employee's payslip
+  back to draft to be processed without it. Only for an employee with a leaving date (`settlement.not_leaving`), once
+  (`settlement.already_settled`, 409: it paid out leave or overtime; one that paid out neither may be settled again, and
+  pays what was approved since), with no in-service encashment waiting (`settlement.encashment_waiting`), no overtime
+  request waiting for an approval (`settlement.overtime_waiting`: approved after the settlement, nothing would pay it),
+  no approved overtime read on a day whose attendance can still be worked out and is not
+  (`settlement.overtime_not_worked_out`), and by someone who approves payroll and is not the employee (`hr.pay_own`).
+  Days given above the encashable balance are refused (`settlement.leave_over_balance`). Overtime a payroll approved at
+  the same moment settled refuses it, saving nothing (409 `settlement.overtime_settled`: work it out again). Once it is
+  settled, overtime is neither asked for the employee nor finally approved (`overtime.settled_on_leaving`). Audited
+  `settlement.settled` at Warning, with the overtime paid.
 
 ## Bank files
 

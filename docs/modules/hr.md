@@ -490,6 +490,8 @@ The request is refused in these cases:
 - 422 `overtime.place_required`: away from the hospital without saying where;
 - 422 `overtime.not_employed`: for a day the employee was not on the rolls;
 - 422 `overtime.attendance_exempt`: for an employee exempt from attendance, whose overtime no reader can prove;
+- 422 `overtime.settled_on_leaving`: for an employee whose full and final settlement has been settled (it paid out leave
+  or overtime): nothing would pay it, as no payroll pays an employee who has left and the settlement is not settled again;
 - 409 `overtime.overlap`: overlapping another waiting or approved request of the employee, compared as actual times
   across midnight.
 
@@ -500,6 +502,9 @@ request still needs both approvals, and HR, having asked, approves neither. The 
 **Deciding.** Operations decides first, HR second:
 - a rejection needs a reason, which the employee is told;
 - a request is decided once at each stage (422 `overtime.not_pending`);
+- HR does not approve a request of an employee whose full and final settlement has been settled (422
+  `overtime.settled_on_leaving`, as above; the settlement waits for the requests waiting when it is settled, so only one
+  asked for at that very moment comes here);
 - approvers see and decide the requests of the facility they are signed in at;
 - a waiting request is withdrawn only by whoever asked for it or by the employee (403 `overtime.cancel_forbidden`). A
   manager who finds it wrong rejects it, so the refusal is on the record.
@@ -534,10 +539,13 @@ A version for a month whose payroll, or a later month's, is approved, paid or lo
 sends the processed payrolls from its month back to draft, and is audited as `payroll.overtime_policy_added`.
 
 **Paying** (HR-12). Approved overtime is paid with the salary, by the first payroll approved after HR's approval, up to
-what the reader proves and never twice (*Overtime* under the payroll calculators, below). In the staff app the payslip,
+what the reader proves and never twice (*Overtime* under the payroll calculators, below). An employee who has left is on
+no later payroll's rolls, so their approved overtime that no payroll paid is paid by their full and final settlement,
+worked out the same way, and settling it settles the requests ([statutory-returns.md](statutory-returns.md)). In the staff app the payslip,
 on screen and printed, lists each request it pays (the day, approved, what the reader shows, paid, hourly wage, rate and
 amount, and why a request was paid less than approved); the run's payslips have an *Overtime* column and the run links
-to its month's reconciliation; an approved request shows *Paid in {month}* or *Not paid yet*.
+to its month's reconciliation; an approved request shows *Paid in {month}*, *Paid in the full and final settlement* or
+*Not paid yet*.
 
 **Going live.** Before the first month paid this way:
 1. Grant `hr.overtime.operations` to the Operations department managers' role: by default only the hospital
@@ -706,7 +714,9 @@ Calculators (pure, unit-tested):
   so November's overtime paid with December's salary is paid as November would have paid it.
 
   A payroll pays the requests, approved and not settled by another payroll, asked for days from the employee's joining to
-  its month's end, so overtime approved after its month's payroll is paid by the next one. A day whose attendance is not
+  its month's end, so overtime approved after its month's payroll is paid by the next one; an employee who left is on no
+  later payroll's rolls, and their full and final settlement pays it (`PayableOvertime`, the same code, less
+  everything already paid for the day). A day whose attendance is not
   worked out yet is not paid and is warned about (the first payroll after it is worked out pays it); so are more approved
   than proved, an OT-In never closed and an overtime start not marked. A request whose month's payroll is closed and
   that the reader proves nothing for is left out silently: the warning would come back every month to no purpose, and
@@ -716,9 +726,12 @@ Calculators (pure, unit-tested):
 
   **Paid once.** Approving the payroll settles every request its payslips pay something for (`hr.overtime_settlements`:
   the request, the payroll, the payslip, the minutes and the amount; one in force per request, a unique index), so no
-  other payroll selects it again. Two payrolls approved at the same moment cannot both settle a request: the second is
-  refused (409 `payroll.overtime_settled`) and, approved again, works its payslips out again without it. Reopening a
-  payroll removes its settlements, so the requests are paid by it when it is approved again, or by another payroll.
+  other payroll selects it again. Settling an employee's full and final settlement settles the requests it pays the same
+  way, with no payroll or payslip (the month is that of the last working day), so no payroll selects them either. Two
+  payers settling a request at the same moment cannot both settle it: the second is refused (409
+  `payroll.overtime_settled`, which names the settlement when it was the other; 409 `settlement.overtime_settled` for the
+  settlement) and, done again, works its pay out again without it. Reopening a payroll removes its settlements, so the
+  requests are paid by it when it is approved again, or by another payroll; a settlement's stay.
   Whoever asked for overtime a payroll pays (the employee, or HR on the employee's behalf) does not approve that payroll
   (403 `payroll.maker_checker`); the two who approved the request may.
 * **Rates and ceilings are configuration, effective-dated** (`StatutoryRateSet`, table `statutory_rate_settings`). Today's
