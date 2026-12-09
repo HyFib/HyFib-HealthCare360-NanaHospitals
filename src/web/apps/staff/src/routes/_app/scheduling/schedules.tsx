@@ -75,10 +75,11 @@ const useStyles = makeStyles({
     fontWeight: tokens.fontWeightSemibold,
   },
   session: {
+    position: 'relative',
     display: 'flex',
     alignItems: 'flex-start',
     gap: '2px',
-    padding: '6px 4px 6px 8px',
+    padding: '6px 8px',
     borderRadius: tokens.borderRadiusMedium,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     borderLeft: `3px solid ${tokens.colorBrandStroke1}`,
@@ -108,7 +109,11 @@ const useStyles = makeStyles({
     cursor: 'pointer',
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: '2px' },
   },
-  sessionAction: { flexShrink: 0 },
+  // The bookings button sits over the card's corner, not in the text's column: beside the text it took 28 px of a card
+  // that is 99 px wide, and the time and the room wrapped.
+  sessionAction: { position: 'absolute', insetInlineEnd: '4px', insetBlockEnd: '4px' },
+  // The badge line stops short of that corner, so it never runs under the button.
+  sessionBadges: { paddingInlineEnd: '24px' },
   inactive: { opacity: 0.55, borderLeft: `3px solid ${tokens.colorNeutralStroke1}` },
   empty: { color: tokens.colorNeutralForeground4, fontSize: tokens.fontSizeBase200 },
   muted: { color: tokens.colorNeutralForeground3 },
@@ -365,7 +370,7 @@ function SchedulesPage() {
                                   {s.capacityPerSlot > 1 ? ` · ${s.capacityPerSlot}/slot` : ''}
                                   {s.room ? ` · ${s.room}` : ''}
                                 </span>
-                                <span>
+                                <span className={styles.sessionBadges}>
                                   {s.mode !== 'InPerson' && (
                                     <Badge size="small" appearance="tint" color="brand" icon={<VideoRegular />}>
                                       {s.mode === 'Both' ? 'Video too' : 'Video only'}
