@@ -53,6 +53,7 @@ each commit. No person has reviewed the changes yet.
   test now reads them in reverse and requires the same findings.
 - **Still open:** two blind spots of the test, each with endpoints that do not check today (a patient named in the
   query string; a change applied when its approval is given), and what the review found in passing ("Still open").
+  The approvals were closed on 9 December 2026 ("Still open").
 
 ## How each endpoint was decided
 
@@ -270,6 +271,16 @@ Two need a word more:
   for a restricted record is not known. Two do not: approving a lab report's correction (`LabAmendmentApproval`,
   `LabReportService.AmendApprovedAsync`) and approving a discharge (`DischargeService.ApplyApprovedAsync`) change a
   restricted patient's record without the check that asking for them has.
+
+  *Closed on 9 December 2026.* The test now reads each approval's action as it reads an endpoint's handler, and fails
+  one that reads or changes a patient's record without the check, unless `ApprovalsNeedNoCheck` lists it with why it
+  need not. It found 36 kinds that did so. In 28 of them an approver the record refuses changed a restricted patient's
+  record, these two among them (the discharges are two kinds, absconded and expired pending post-mortem). Each now
+  checks where the change is made, as asking checks, with an integration test: such an approver gets 403
+  `patient.restricted`, the request stays waiting and nothing changes; once they break the glass the change is made.
+  The 29th, lifting the restriction itself, checks too, though only those who may open a restricted record approve it.
+  Seven are listed with why they need not; two of them are asked from endpoints left to the hospital (lowering a
+  transfusion reaction, cancelling a visit the doctor has started). SECURITY.md (Restricted records) names the 28.
 - **A check on one path counts as a check.** Issuing a paper chart (`POST /api/v1/mrd/record-requests/{id}/issue`)
   checks only when the copy holds documents (`RecordCopyService.IssueAsync`). Issuing the paper chart itself is the case
   of asking for it and returning it, which are left to the hospital.

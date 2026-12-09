@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HyFib.HealthCare360.Modules.Billing;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
@@ -218,6 +219,51 @@ public sealed class InsuranceMakerCheckerTests(HospitalServer server)
         await MakerChecker.ApproveAsync(secondDesk, more);
         (await desk.GetAsync<PreAuthDetail>($"{PreAuths}/{preAuthId}")).EffectiveApprovedAmount.ShouldBe(900m);
         (await AuditAsync("insurance.preauth.enhancement", preAuthId)).Summary.ShouldNotBeNull().ShouldContain("checked by Vikram Joshi");
+    }
+
+    /// <summary>
+    /// EHR-07: an insurer's deduction written off, asked for before the patient's record was restricted (VIP), is approved
+    /// only by someone who may open the record. One who may not is refused, and the claim keeps the deduction outstanding;
+    /// once they break the glass, their approval writes it off.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_claims_deduction_is_written_off_only_by_an_approver_who_may_open_it()
+    {
+        var desk = await server.SignInAsync(Users.InsuranceDesk);
+        var bill = await CompanyBillAsync();
+        var claim = await ApprovedClaimAsync(desk, bill.Id, bill.PayerAmount);
+        var asked = await AskedAsync(desk, $"{Claims}/{claim.Id}/settle", Settlement(claim, bill.PayerAmount - 200m, 200m));
+        await RestrictedRecords.MakeVipAsync(server, bill.PatientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "insurance write-offs", BillingPermissions.ClaimWriteOffApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, bill.PatientId);
+        await RestrictedRecords.MakeVipAsync(server, bill.PatientId, vip: false);
+        (await desk.GetAsync<ClaimDetail>($"{Claims}/{claim.Id}")).DeductionAmount.ShouldBe(200m);
+    }
+
+    /// <summary>
+    /// EHR-07: an insurer's pre-authorised amount, asked for before the patient's record was restricted (VIP), is checked
+    /// only by a second insurance desk user who may open the record. One who may not is refused, and nothing is recorded;
+    /// once they break the glass, their approval records it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_pre_authorised_amount_is_checked_only_by_one_who_may_open_it()
+    {
+        var desk = await server.SignInAsync(Users.InsuranceDesk);
+        var billing = await server.SignInAsync(Users.Billing);
+        var insurer = (await billing.GetAsync<List<PayerListItem>>("/api/v1/insurance/payers")).Single(p => p.Code == "STAR");
+        var (patientId, visitId, policyId) = await VisitOnAsync(insurer.Id, PayerType.Insurance, 1000m);
+        var preAuthId = (await desk.PostAsync<JsonElement>(PreAuths, new SavePreAuthRequest(
+            policyId, null, visitId, 1000m, "L03.116", null, "Cellulitis of the left leg; day-care IV antibiotics.", null, null, null))).GetProperty("id").GetGuid();
+        await desk.PostAsync($"{PreAuths}/{preAuthId}/submit");
+        var submitted = await desk.GetAsync<PreAuthDetail>($"{PreAuths}/{preAuthId}");
+        var asked = await AskedAsync(desk, $"{PreAuths}/{preAuthId}/approve", new ApprovePreAuthRequest(600m, "SH-PA-" + Digits(4), submitted.Version));
+        await RestrictedRecords.MakeVipAsync(server, patientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "pre-authorisations", BillingPermissions.PreAuthManage);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patientId);
+        await RestrictedRecords.MakeVipAsync(server, patientId, vip: false);
+        (await desk.GetAsync<PreAuthDetail>($"{PreAuths}/{preAuthId}")).ApprovedAmount.ShouldBe(600m);
     }
 
     /// <summary>A company's new patient with a ₹1,000 charge (and whatever a first visit adds), billed and finalized: the company pays it all.</summary>

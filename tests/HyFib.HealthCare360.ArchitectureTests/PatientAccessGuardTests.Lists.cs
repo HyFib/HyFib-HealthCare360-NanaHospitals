@@ -449,4 +449,23 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/visits/{id:guid}/complete"] =
             "Completes a visit (VisitService.CompleteAsync), answering 204, or refusing with each step of its journey still outstanding, such as the lab or the pharmacy, and what it waits for (OutpatientJourneyService.Refusal). The front office, which cannot break the glass, completes visits from the visit list, which shows a restricted patient by initials (VisitEndpoints.List, OpenableAsync)." + Undecided,
     };
+
+    /// <summary>Approvals whose change addresses a patient's record and need not check that the approver may open it, each with why.</summary>
+    private static readonly Dictionary<string, string> ApprovalsNeedNoCheck = new(StringComparer.Ordinal)
+    {
+        ["bloodbank.reaction_lower"] =
+            "Lowers a transfusion reaction's severity or imputability (ReactionClassificationService.LowerApprovedAsync), as classifying it does without the check (PUT /api/v1/blood-bank/reactions/{id:guid}/classification, left to the hospital). The request shows the unit, who reported the reaction, its severity and type and the officer's reason, never the patient, and the blood bank medical officer approves from it." + Undecided,
+        ["canteen.sale_cancel"] =
+            "Cancels a canteen bill, puts its stock back and pays the money back (CanteenService.CancelApprovedAsync), as asking does (POST /api/v1/canteen/sales/{id:guid}/cancel): the bill carries the name the counter typed and the patient's id only as an id. Nothing of the patient's record is read or shown.",
+        ["engagement.campaign_schedule"] =
+            "Schedules a campaign (CampaignService.ScheduleApprovedAsync) and reads its audience only to count it (ReadyAsync), as asking does (POST /api/v1/crm/campaigns/{id:guid}/schedule). No patient is named or changed.",
+        ["patients.visit_cancel"] =
+            "Cancels a visit the doctor has started (VisitService.CancelApprovedAsync), asked from POST /api/v1/visits/{id:guid}/cancel, which is left to the hospital: the front office, which cannot break the glass, cancels from the visit list, which shows a restricted patient by initials, and the request names them by initials too (AskCancelAsync, RestrictedPatientsAsync). A front-office supervisor or the treating doctor approves." + Undecided,
+        ["privacy.breach_affected_remove"] =
+            "Takes patients off a breach's notification list (BreachService.RemoveAffectedApprovedAsync), as asking does (POST /api/v1/privacy/breaches/{id:guid}/affected/remove): the Data Protection Officer decides for every patient the breach reached, the request names a restricted one by initials, and nothing of a record is read but the UHID, for the audit.",
+        ["quality.sentinel_close"] =
+            "Closes a sentinel event's incident (IncidentService.CloseApprovedAsync), as moving it through its review does (POST /api/v1/quality/incidents/{id:guid}/transition): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+        ["quality.sentinel_downgrade"] =
+            "Lowers a sentinel event's incident (IncidentService.DowngradeApprovedAsync), as re-grading it does (PUT /api/v1/quality/incidents/{id:guid}): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+    };
 }

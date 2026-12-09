@@ -416,6 +416,14 @@ public sealed class DischargeService(
             return Error.Rule("admission.gone", "The admission no longer exists, so nothing was changed.");
         }
 
+        // Closing the stay changes the patient's record: only by an approver who may open it, as completing the discharge
+        // is (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         if (!admission.IsActive)
         {
             return Error.Rule("admission.closed", $"{admission.AdmissionNumber} is already closed, so nothing was changed.");

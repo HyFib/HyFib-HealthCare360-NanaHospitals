@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
+using HyFib.HealthCare360.Modules.Clinical;
 using HyFib.HealthCare360.Modules.Clinical.Domain.Emergency;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
@@ -79,6 +80,29 @@ public sealed class MedicoLegalFlagApprovalTests(HospitalServer server)
         {
             await CancelAdmissionAsync(frontOffice, await server.SignInAsync(Users.Nurse), stay.Id);
         }
+    }
+
+    /// <summary>
+    /// EHR-07: clearing a stay's medico-legal flag, asked for before the patient's record was restricted (VIP), is approved
+    /// only by someone who keeps the MLC register and may open the record. One who may not is refused, and the stay stays
+    /// medico-legal; once they break the glass, their approval clears it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_the_flag_is_cleared_only_by_one_who_may_open_the_record()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var (patient, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor, mlc: true);
+        var admitted = await frontOffice.GetAsync<AdmissionDetail>($"{Admissions}/{stay.Id}");
+        var asked = await AcceptedAsync(frontOffice, HttpMethod.Put, $"{Admissions}/{stay.Id}",
+            Edit(admitted) with { IsMlc = false, MlcNumber = null, ChangeReason = "Entered against the wrong stay" });
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var register = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "MLC register", ClinicalPermissions.MlcRegister);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, register, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await frontOffice.GetAsync<AdmissionDetail>($"{Admissions}/{stay.Id}")).IsMlc.ShouldBeFalse();
+        await CancelAdmissionAsync(frontOffice, await server.SignInAsync(Users.Nurse), stay.Id);
     }
 
     private static UpdateAdmissionRequest Edit(AdmissionDetail a) => new(

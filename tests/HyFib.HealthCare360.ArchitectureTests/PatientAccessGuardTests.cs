@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Localization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
@@ -51,14 +52,41 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 /// (authz-privacy-01, the pharmacy's recall trace: StoreControlsTests), and texts sent outside an endpoint's answer
 /// (diagnostics-01 and diagnostics-02, the critical-value alerts: CriticalValueNotifierTests). See
 /// docs/reviews/FIXES-2026-12-05.md. Out of its reach and held by no test yet: a patient named in the query string (the
-/// list of a patient's insurance policies, <c>GET /api/v1/insurance/policies?patientId=</c>), and a change applied through
-/// an interface with several implementations (a lab report's correction, applied when its approval is given). See
+/// list of a patient's insurance policies, <c>GET /api/v1/insurance/policies?patientId=</c>). See
 /// docs/reviews/FIXES-2026-12-06-guard.md, Still open.
+/// </para>
+/// <para>
+/// A change asked for at an endpoint and made when a second person approves it in the approvals inbox is made by the
+/// approval's action (<see cref="IApprovalAction.ApplyAsync"/>), where the approver, not the one who asked, meets the record.
+/// Each action is read as an endpoint's handler is. One that reads or changes a patient's record checks that the approver
+/// may open it, as asking checked the one who asked, or is listed with why it need not (<see cref="ApprovalsNeedNoCheck"/>).
+/// Until 9 December 2026, 28 kinds of approval did not check, approving a lab report's correction and a discharge among them,
+/// and changed a restricted patient's record for an approver the record refuses (FIXES-2026-12-06-guard.md, Still open). A
+/// refusal leaves the request waiting for one who may (ApprovalService.ApproveAsync).
 /// </para>
 /// </summary>
 public sealed partial class PatientAccessGuardTests
 {
     private static readonly Lazy<IReadOnlyList<Addressing>> Endpoints = new(() => Read(backwards: false));
+
+    private static readonly Lazy<IReadOnlyList<Applying>> Approvals = new(ReadApprovals);
+
+    [Fact]
+    public void Every_approval_that_changes_a_patients_record_checks_that_the_approver_may_open_it()
+    {
+        // The approvals inbox makes a change asked for elsewhere when a second person approves it (IApprovalAction.ApplyAsync).
+        // Asking checked that the maker may open the record; the action checks again that the approver may, and a refusal
+        // leaves the request waiting for one who may (ApprovalService.ApproveAsync).
+        var unchecked_ = Approvals.Value.Where(a => a.AddressesARecord && !a.Checks).Select(a => a.Kind).ToHashSet(StringComparer.Ordinal);
+        var listed = ApprovalsNeedNoCheck.Keys.ToList();
+
+        var notListed = unchecked_.Where(kind => !listed.Contains(kind, StringComparer.Ordinal)).Order(StringComparer.Ordinal).ToList();
+        notListed.ShouldBeEmpty(
+            "Approving these changes a patient's record, and does not check that the approver may open it. Check it with PatientAccessGuard "
+            + "where the change is made (as approving a merge does), or add the kind to ApprovalsNeedNoCheck with why it need not:\n" + string.Join('\n', notListed));
+        var stale = listed.Where(kind => !unchecked_.Contains(kind)).Order(StringComparer.Ordinal).ToList();
+        stale.ShouldBeEmpty("Listed, but approving them now checks, no longer changes a record, or is gone; take them off the list:\n" + string.Join('\n', stale));
+    }
 
     [Fact]
     public void Every_staff_endpoint_that_addresses_a_patients_record_checks_that_the_user_may_open_it()
@@ -116,6 +144,22 @@ public sealed partial class PatientAccessGuardTests
         // The worklist withholds restricted patients: the lists' rule.
         Endpoints.Value.Single(e => e.Key == "GET /api/v1/lab/worklist").Withholds.ShouldBeTrue();
         Endpoints.Value.Count(e => e.AddressesARecord && e.Checks).ShouldBeGreaterThan(300, "the guard was not found where it is");
+    }
+
+    [Fact]
+    public void The_check_finds_the_guard_where_approving_a_merge_or_a_death_certificate_checks()
+    {
+        // Approving a merge and a death certificate checked before this test was written; a lab report's correction checks
+        // since. Were the walk to miss the actions' records or their checks, the approvals' test above would check nothing.
+        foreach (var kind in (string[])["patients.merge", "mrd.death_certificate", "clinical.er_absconded", "diagnostics.lab_amendment"])
+        {
+            var approval = Approvals.Value.First(a => a.Kind == kind);
+            (approval.AddressesARecord, approval.Checks).ShouldBe((true, true), kind);
+        }
+
+        // A setting changed with a second administrator's approval is nobody's record.
+        Approvals.Value.First(a => a.Kind == "settings.change").AddressesARecord.ShouldBeFalse();
+        Approvals.Value.Count(a => a.AddressesARecord && a.Checks).ShouldBeGreaterThan(30, "the guard was not found where it is");
     }
 
     [Fact]
@@ -226,22 +270,47 @@ public sealed partial class PatientAccessGuardTests
     /// <summary>An endpoint (one HTTP method of it), whether it addresses a patient's record, checks, or withholds.</summary>
     private sealed record Addressing(string Key, bool AddressesARecord, bool Checks, bool Withholds);
 
+    /// <summary>An approval's kind of change, whether making it addresses a patient's record, and whether it checks.</summary>
+    private sealed record Applying(string Kind, bool AddressesARecord, bool Checks);
+
+    /// <summary>The types of a patient's record: the registration (<see cref="Patient"/>) and a module's record that carries a <c>PatientId</c>.</summary>
+    private static HashSet<Type> Records(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        return
+        [
+            .. scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Model.GetEntityTypes()
+                .Where(e => e.ClrType == typeof(Patient) || (e.FindProperty("PatientId") is not null && Code.IsModule(e.ClrType)))
+                .Select(e => e.ClrType),
+        ];
+    }
+
+    /// <summary>
+    /// Each approval action's change, read from its <see cref="IApprovalAction.ApplyAsync"/> as an endpoint's handler is read. A
+    /// request names its record by id (in its payload and its subject), so a change that reads a patient's record addresses it.
+    /// </summary>
+    private static IReadOnlyList<Applying> ReadApprovals()
+    {
+        var app = EndpointAuthorizationTests.App.Value;
+        var code = new Code(Records(app.Services), Code.IsOurs);
+        var apply = typeof(IApprovalAction).GetMethod(nameof(IApprovalAction.ApplyAsync))!;
+        var found = new List<Applying>();
+        using var scope = app.Services.CreateScope();
+        foreach (var action in scope.ServiceProvider.GetServices<IApprovalAction>())
+        {
+            var map = action.GetType().GetInterfaceMap(typeof(IApprovalAction));
+            var reach = code.Reach(map.TargetMethods[Array.IndexOf(map.InterfaceMethods, apply)]);
+            found.Add(new Applying(action.Kind, reach.Reads, reach.Checks));
+        }
+
+        return found;
+    }
+
     /// <param name="backwards">Read the endpoints in the reverse order: what is found must not depend on it.</param>
     private static IReadOnlyList<Addressing> Read(bool backwards)
     {
         var app = EndpointAuthorizationTests.App.Value;
-        HashSet<Type> records;
-        using (var scope = app.Services.CreateScope())
-        {
-            records =
-            [
-                .. scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Model.GetEntityTypes()
-                    .Where(e => e.ClrType == typeof(Patient) || (e.FindProperty("PatientId") is not null && Code.IsModule(e.ClrType)))
-                    .Select(e => e.ClrType),
-            ];
-        }
-
-        var code = new Code(records, Code.IsOurs);
+        var code = new Code(Records(app.Services), Code.IsOurs);
         var portalPolicy = PermissionPolicyProvider.Prefix + PatientsPermissions.Portal;
         var found = new List<Addressing>();
         using var filters = app.Services.CreateScope();

@@ -476,11 +476,23 @@ and grants nothing.
     test reached main (5 December 2026) were each reviewed on 6 December
     ([FIXES-2026-12-06-guard.md](../reviews/FIXES-2026-12-06-guard.md)): 82 now check, 6 show a restricted patient by the
     initials, 11 were found not to address a record, 113 need no check, and 68 are left to the hospital (below). The
-    test does not see a patient named in the query string, and does not follow a call through an interface with several
-    implementations, such as the approvals inbox's. Known to go without the check for that reason (that report, "Still
-    open"): the list of a patient's insurance policies (`GET /api/v1/insurance/policies?patientId=`), which shows a
-    restricted patient's policies to billing and the insurance desk, and the approval of a lab report's correction or of
-    a discharge, which makes the change without the check that asking for it has.
+    test does not see a patient named in the query string. Known to go without the check for that reason (that report,
+    "Still open"): the list of a patient's insurance policies (`GET /api/v1/insurance/policies?patientId=`), which shows
+    a restricted patient's policies to billing and the insurance desk.
+  - A change asked for at an endpoint and made when a second person approves it in the approvals inbox checks, when it is
+    made, that the approver may open the record, as asking checked the one who asked: a lab report's correction, a
+    discharge as absconded or as expired pending post-mortem, a medico-legal flag cleared, a charge cancelled, a credit
+    note, write-off or debit note, a bill's or stay's package, a visit's or stay's payer changed, a receipt or refund
+    reversed, a return's credit, an insurance write-off or pre-authorised amount, an ambulance charge waived, DNR lifted,
+    an allergy taken out of the prescribing checks, another doctor's amendment, a positive dialysis infection status
+    taken off, an implant record corrected, a patient's identity changed, death marked at the desk or sensitive category
+    taken off, a pharmacy invoice cancelled or taken back. An approver the record refuses gets 403 `patient.restricted`,
+    nothing changes, and the request waits for one who may (or for the approver to break the glass, where they may).
+    `PatientAccessGuardTests` reads each approval's action as it reads an endpoint, and fails one that reads or changes
+    a patient's record without the check, unless `ApprovalsNeedNoCheck` lists it with why it need not. Until 9 December
+    2026 these 28 kinds made the change without the check (FIXES-2026-12-06-guard.md, "Still open"). Two of the seven
+    listed, lowering a transfusion reaction and cancelling a visit the doctor has started, are asked from endpoints left
+    to the hospital (below), and wait on the same decision.
   - **Left to the hospital.** Each endpoint below acts for a restricted patient, or names them, without the check, for
     staff who work on every patient from a list or a search, which mostly shows such a patient by the initials (the
     token, bed, UHID and safety flags stay, so the patient is still seen to). Serving such a patient there may be by

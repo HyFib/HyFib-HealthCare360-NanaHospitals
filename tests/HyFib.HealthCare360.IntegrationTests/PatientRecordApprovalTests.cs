@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
@@ -260,6 +261,74 @@ public sealed class PatientRecordApprovalTests(HospitalServer server)
         after.Categories.ShouldBe([SensitiveCategory.MentalHealth]);
         after.WaitingRemoval.ShouldBeNull();
         (await AuditAsync(patient.Id, "patient.sensitive_changed")).ShouldContain("approved by");
+    }
+
+    // ------------------------------------------------------------------ restricted records (EHR-07)
+
+    /// <summary>
+    /// EHR-07: an identity change asked for before the patient's record was restricted (VIP) is approved only by one who may
+    /// open the record. One who may not is refused, and the old identity stays; once they break the glass, their approval
+    /// makes the change.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_an_identity_change_is_approved_only_by_one_who_may_open_it()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var patient = await RegisterAsync(frontOffice);
+        await RegisteredLongAgoAsync(patient.Id);
+        var before = await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}");
+        var asked = await AcceptedAsync(frontOffice, HttpMethod.Put, $"{Patients}/{patient.Id}",
+            Edit(before) with { FirstName = before.FirstName + "x", ChangeReason = "Name as on the Aadhaar card" });
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "identity changes", PatientsPermissions.IdentityApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}")).FirstName.ShouldBe(before.FirstName + "x");
+    }
+
+    /// <summary>
+    /// EHR-07: a death marked at the desk before the patient's record was restricted (VIP) is approved only by one who may open
+    /// the record. One who may not is refused, and the patient stays alive on the record; once they break the glass, their
+    /// approval marks the death.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_death_marked_at_the_desk_is_approved_only_by_one_who_may_open_it()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var patient = await RegisterAsync(frontOffice);
+        var alive = await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}");
+        var asked = await AcceptedAsync(frontOffice, HttpMethod.Put, $"{Patients}/{patient.Id}",
+            Edit(alive) with { IsDeceased = true, DeceasedAt = DateTimeOffset.UtcNow.AddHours(-3), ChangeReason = "Relative reported the death at home" });
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "deceased status", PatientsPermissions.IdentityApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await frontOffice.GetAsync<PatientDetail>($"{Patients}/{patient.Id}")).IsDeceased.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// EHR-07: taking a record out of a sensitive category, asked for before it was restricted (VIP), is agreed only by one who
+    /// may open the record. One who may not is refused, and the record stays in the category; once they break the glass,
+    /// their agreement takes it out.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_sensitive_category_is_left_only_with_the_agreement_of_one_who_may_open_it()
+    {
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var patient = await RegisterAsync(frontOffice);
+        var path = $"{Patients}/{patient.Id}/sensitive-categories";
+        var none = await doctor.GetAsync<SensitiveCategoriesDto>(path);
+        var added = await doctor.PutAsync<SensitiveCategoriesDto>(path, new SetSensitiveCategoriesRequest([SensitiveCategory.Hiv, SensitiveCategory.MentalHealth], "Diagnosed today", none.Version));
+        var asked = await AcceptedAsync(doctor, HttpMethod.Put, path, new SetSensitiveCategoriesRequest([SensitiveCategory.MentalHealth], "HIV test was a false positive", added.Version));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "sensitive categories", PatientsPermissions.SensitiveManage);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await doctor.GetAsync<SensitiveCategoriesDto>(path)).Categories.ShouldBe([SensitiveCategory.MentalHealth]);
     }
 
     // ------------------------------------------------------------------ helpers

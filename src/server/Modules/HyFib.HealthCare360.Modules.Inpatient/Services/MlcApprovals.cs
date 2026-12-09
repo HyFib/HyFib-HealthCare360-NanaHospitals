@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Clinical;
 using HyFib.HealthCare360.Modules.Clinical.Services;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 
 namespace HyFib.HealthCare360.Modules.Inpatient.Services;
@@ -46,7 +47,7 @@ public static class MlcChangeRule
 /// and a victim's free treatment stays. Made only over the flag as it was asked (<c>approval.stale</c>), on a stay still
 /// open, and audited with both names.
 /// </summary>
-public sealed class MlcApprovals(HospitalDbContext db, ICurrentUser current, IAuditLogger audit, IApprovals approvals, TimeProvider time)
+public sealed class MlcApprovals(HospitalDbContext db, ICurrentUser current, IAuditLogger audit, IApprovals approvals, PatientAccessGuard guard, TimeProvider time)
 {
     public const string Kind = "inpatient.mlc_clear";
 
@@ -101,6 +102,14 @@ public sealed class MlcApprovals(HospitalDbContext db, ICurrentUser current, IAu
         if (admission is null)
         {
             return Error.Rule("admission.gone", "The admission no longer exists, so nothing was changed.");
+        }
+
+        // The flag is the patient's record: changed only by an approver who may open it, as editing the stay is (EHR-07). A
+        // refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (!admission.IsActive)
