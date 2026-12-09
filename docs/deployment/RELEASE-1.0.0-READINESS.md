@@ -4,6 +4,12 @@
 `main` after #456. Its CI run on `main` (#1656) passed all six jobs. The update of 25 November was for `71468cc5`,
 `main` after #401. The assessment below was made on 18 November, for `31eb025f`, `main` after #377.
 
+**The branch of 9 December.** The branch `hyfib/optimistic-fermi-g3akja` adds 43 commits to `86afd995`. It fixes
+the findings in the code that *What the fixes left open* lists, builds the department switches' first phase, and
+does the housekeeping that *Where the blockers stand* asks for. Neither a person nor a CI run has checked it yet.
+*What the branch of 9 December changes* lists each change with its commits, how it was checked, and what it leaves
+open.
+
 **The update of 9 December.** It records the reviews of 4 December, the fixes of what they found, and the other pull
 requests merged from 4 to 7 December (#446 to #456). They are in *What changed since 25 November*, *Where the blockers stand*, and
 sections 1, 1.2, 7 and 8. It does not assess the gap review of 28 November
@@ -39,7 +45,8 @@ On 9 December, these things stand between this candidate and patients:
    restricted-record cases, records received through ABDM for a merged duplicate, and how the portal returns from two
    payments started close together (section 1.2).
 4. **The department switches (D)**, before wave 3. At `86afd995` the feature catalogue still holds only the portal,
-   telehealth and ABDM.
+   telehealth and ABDM. The branch of 9 December builds the first phase: a switch for each department, with only
+   dialysis and the blood bank enforced so far.
 5. **The hospital's own evidence** (section 7): the machine's preflight, the UPS and backup copies, the load test on
    its hardware, a restore drill, the ASVS sign-off, and the staff's acceptance of each wave's journeys. None of these
    is evidenced in the repository yet.
@@ -92,6 +99,137 @@ The appendix lists every source. What could not be checked is marked **to confir
 This report covers the first release to Nana Hospitals, Theni: the version, the evidence that it works, what stops it,
 and how it is built, installed and undone. [MODULE-ROLLOUT-PLAN.md](MODULE-ROLLOUT-PLAN.md) covers what goes live
 after it, one department at a time.
+
+## What the branch of 9 December changes
+
+Written on 9 December 2026. The branch `hyfib/optimistic-fermi-g3akja` adds 43 commits to `86afd995`. Claude agents made
+them, with no person. It is not merged, and no CI run has checked it yet. The tests named under *How it was checked* ran
+on the branch in a container. Each fix's commit message and report name the test that fails without the fix.
+
+### Fixed in the code
+
+These are the findings that *What the fixes left open* lists below, with the visual regression test's 4, and one that
+the demo's re-recording found.
+
+| Finding | What the branch does | Commits |
+|---|---|---|
+| A frequency written in words never reaches the ward round | "Twice a day", "three times daily" and the other words get their round times, so the order's doses show due and missed | `aff1b749`, `dcba55c2` |
+| Approving a discharge, or a lab report's correction, changes a restricted record without the check | The check is made when an approval makes its change. It covers those two and 26 more kinds of approval: billing, insurance, clinical flags, patients' records, the pharmacy, the OT, dialysis and the ambulance. An approver who may not open the record gets 403 `patient.restricted`, and the request waits for one who may. The guard's test now reads what each approval changes | `2369755c` |
+| 28 GETs read a record named in the query string with no check | The guard's test now sees ids in the query string. The day's narcotic account (Form 3H) names a restricted patient by the initials on screen. 23 need no check, each with its reason. 4 are left to the hospital (below) | `cc844404` |
+| The ward round lists at most 200 patients, and says nothing of the rest | The round comes a page at a time, in the order of admission. It says "Showing n of N in-patients", and a button loads the next page | `b2b2d934`, `3cd6efa9` |
+| A transfer request's message gives every ward in-charge the UHID and the reason | The reason is left out when the record is restricted, merged into a restricted record, or in a sensitive category | `4512d078` |
+| medication-safety-3's residual: an extra dose of a round-scheduled or "as directed" order has no limit | An extra dose of a round order is kept to the order's doses a day and the spacing of its round times. A new in-patient order "as directed" must carry its least time between doses or its most doses in 24 hours (SRS revision 2.7) | `c8f51799`, `86ba8e51` |
+| medication-safety-4's residual: an issue with no order has no maximum-dose check | A medicine typed onto the chart with no order adds the same medicine given in the 24 hours before to its maximum daily dose | `5fac52cc` |
+| diagnostics-03's residual: a duplicate's results merged into a VIP record stay open | The guard treats a duplicate merged into a restricted record as restricted, in every check and list it makes | `93e6d0e9` |
+| N4: a user whose only lab permission is `lab.qc.manage` has the lab overview's live updates refused | The lab's live updates admit `lab.qc.manage` | `be36221f` |
+| Stock transaction, Stock update history and the Schedule H register show "This page could not be shown" whenever they have rows (on `main` since 5 December) | Their totals row's "Total" sits in a date-and-time column, and formatting it threw. Text that is not a date is now shown as written, in any column | `7e19d3d7` |
+| The visual regression test's 4 regressions | The result flag stays on one line, in the sheet and the Lipid profile's report (1 and 2). Doctor schedules' session cards keep their lines, and the bookings button covers no text (3). Backups' buttons stay beside its title (4). A browser check now counts the lines of each | `5e8b1434`, `38916e3e`, `888f89bc`, `cd70af2a`, `354b9075` |
+
+### Built: the department switches, phase 1
+
+D, and MODULE-ROLLOUT-PLAN.md items 1 and 2 (`515b370a`, `b3f793ce`, `1171f46f`):
+
+- **41 switches**, one for each department, with what each needs. Turning one on while something it needs is off is
+  refused. So is turning one off while something that needs it is on. Both hold hospital-wide and at each branch. All
+  are on by default except ABDM, so an upgrade turns nothing off.
+- **Rollout profiles** for Theni's waves 0 to 7 (`deploy/rollout/nana-theni/`), the server's `features show`, `check`
+  and `apply`, and the installer's `-RolloutProfile`.
+- **An architecture test names every route group**: 32 are under a switch, 78 stay on, and 239 wait for their
+  department's switch. The test lets that last number only go down.
+- **Only dialysis and the blood bank are enforced.** Switched off, they answer 503 `feature.disabled`, and an EMR blood
+  order makes no blood bank request. The other 36 switches change, and the change is audited, but their departments keep
+  working. The Features screen says "Not enforced yet" beside them.
+- **Not built:** items 3 to 6 of the plan. These are the screens, the background jobs, the other seams between
+  departments, and a CI run for each profile.
+
+### Reviewed: rosters, attendance and overtime
+
+[CODE-REVIEW-2026-12-09-hr-time.md](../reviews/CODE-REVIEW-2026-12-09-hr-time.md) (`a135e4f9`) reviewed #451, #453 and
+#455. It found nothing of medium or higher severity, and 4 low findings. 3 are fixed, each with a test:
+
+- a separation dated ahead of the last working day took a doctor off duty at once (`c632cd25`);
+- the full and final settlement took the last working day from the request (`b1357e22`);
+- the leaving month's payroll and the settlement disagreed on overtime after the last working day (`a7fea415`).
+
+rostering-2 is open: OPD duty is not kept per facility.
+
+### Housekeeping
+
+- **R6** (`d3994f11`, `299f41b9`): SECURITY.md names GHSA-c6wh-w8c3-cv3g with the other four. It says why they wait:
+  the SBOM tool pins glob at exactly 13.0.6.
+- **picomatch** (`ce1abc51`, `19b9457c`): GitHub withdrew GHSA-fc5q-39xc-vjpf on 18 November, so the exception is
+  removed. `pnpm audit --audit-level low` found no known vulnerability on 9 December.
+- **The outbox** (`2d36b122`): OUTBOX-IDEMPOTENCY-2026-11-25.md marks its three open rows fixed by #450, with the
+  tests. Two things remain:
+  - a handler that ignores cancellation for more than 2 minutes can run twice;
+  - `outbox_sends` is never cleared.
+- **The merge decisions sheet** (`9f20d9fa`): [MERGE-DECISIONS-2026-12-09.md](../reviews/MERGE-DECISIONS-2026-12-09.md)
+  is generated from the source, for each module owner to tick and sign. It counts 170 columns (132 moved, 38 kept), not
+  the 166 the fix reports gave.
+- **The demo** (`bbf07043`, `6c339d27`, `11dc305c`, `f3f077d0`, `72aa9bd6`): recorded again on 9 December, from the
+  branch. The story now registers a walk-in as one, closes a consultation without medicines with an outcome, and has
+  the patient confirm their record in the portal. The walk opens a menu item with a count badge, and each role has 75
+  minutes. 12 roles, 1,711 screens walked, no unrecorded calls, no browser errors and 30 of 30 guided places. A second
+  build from the same recordings is the same 16 files, byte for byte.
+  - **The screens the visual test could not compare on 4 December** were compared (`e5b37f17`). Every data artifact is
+    gone, and nothing regressed. This morning's data shows their new parts only empty.
+  - **It found three pharmacy reports that fail** whenever they have rows: Stock transaction, Stock update history and
+    the Schedule H register (`7e19d3d7`, in the table above).
+
+### How it was checked
+
+On 9 December, on the branch, in a cloud container with PostgreSQL 16. CI has not run on it.
+
+- **Build.** The solution builds in Release with no warning, and the staff app and the portal build. The analytics
+  module was built again after its last change (`7e19d3d7`, a comment), with no warning.
+- **Unit tests.** Every unit-test project ran: 11,847 tests passed and 9 were skipped, in 24 projects. The 19 modules'
+  projects passed in full (10,231 tests). 25 tests need Windows and failed here for that reason alone. 23 of them, in
+  the setup tests, start `cmd.exe`, and 2, in the lab agent's, use DPAPI. The branch changes neither project. The
+  desktop tests run only on Windows.
+- **Architecture tests:** 226 of 226. They include the guard's test, which now reads the ids in a query string and
+  what each approval changes, and the test that names every route group's switch.
+- **Platform tests:** 2,407 passed, 3 skipped.
+- **Integration tests:** 665 of 665, in one run on the branch's last build. They are the 136 classes the branch's
+  changes touch: each class whose code a change reaches, and each test file the branch changes. The whole suite was not
+  run. CI's Windows job runs it.
+- **Web.** Format and types are clean, and lint has no error (7 warnings, as at `86afd995`). Every test passed: core
+  185, ui 67, portal 373, staff 4,083. `pnpm audit --audit-level low` found nothing.
+- **Formatting.** `dotnet format` finds nothing to change in the C# files the branch changes.
+- **The demo.** `verify.mjs` walked the new recording on the built site: every role's screens, with no unrecorded call
+  and no browser error, and every guided place. The visual test compared the screens of 4 December on it.
+- **Not run here:** the whole integration suite, the installer's job in PowerShell 5.1 and 7 (it now applies each
+  rollout profile), the accessibility job, the SBOMs and CodeQL. CI runs them on the pull request.
+
+### What it leaves open
+
+- **For the hospital to decide, added:** 4 restricted-record cases, so 72 in all (SECURITY.md, Restricted records):
+  - a patient's insurance policies list;
+  - the exports of the pharmacy's three statutory registers, which name every patient in full for the drug inspector.
+- **For the module owners to decide:**
+  - **A round dose charted soon after an extra dose of the same order is not judged against it.** For example, a BD
+    extra dose at 19:30 is followed by the 20:00 round dose. Either the round dose is judged against the extra doses, or
+    an extra dose is judged against the next due round time.
+  - **The "As directed" line the IP pharmacy charts** for a medicine it issues with no prescription has no limits, and
+    is not judged.
+  - **The department switches' choices**, each listed in the phase's commits and in `docs/modules/features.md`. For
+    example, a unit being transfused still holds the discharge while the blood bank is off. Also, a blood order placed
+    while it is off is never sent to the blood bank later.
+- **Findings left, not fixed:**
+  - rostering-2;
+  - the approvals inbox shows each request's summary as written when it was asked for, even to an approver who may not
+    open the record;
+  - sensitive categories are not followed through a merge;
+  - about 38 lists read the restriction directly and do not follow merges, the downtime sheet and the HAI device
+    register among them;
+  - break-the-glass on a record kept also opens a restricted duplicate merged into it;
+  - a search by an insurance policy's number is out of the guard test's reach;
+  - 36 departments' switches are not enforced, as above;
+  - on the dispensing screen at 1366×768, the medicine's lines run under the column beside them, and its stock count is
+    drawn over the strength and dose. It is in the published demo too (VISUAL-REGRESSION-2026-12-04.md, addendum).
+- **Not done:**
+  - R10: the code-scanning alerts could not be read, because the API refused this session.
+  - Dependabot's #457 (the CodeQL action, 4.39.4 to 4.39.5) and #458 (Scalar, the Anthropic SDK and Firely). Both pass
+    their checks and change no file the branch changes. They wait for a person to merge them.
 
 ## What changed since 25 November
 
@@ -206,6 +344,8 @@ The fixes of 5 and 6 December touched #451 where they met it. Otherwise these fe
 
 From [FIXES-2026-12-05.md](../reviews/FIXES-2026-12-05.md), [FIXES-2026-12-06.md](../reviews/FIXES-2026-12-06.md) and
 [FIXES-2026-12-06-guard.md](../reviews/FIXES-2026-12-06-guard.md), "Still open". Section 1.2 gives the wave each stops.
+The branch of 9 December fixes the findings in the code and the residuals, except the merge decisions, which wait
+for the module owners (*What the branch of 9 December changes*).
 
 - **For the hospital to decide:**
   - the 68 restricted-record cases (SECURITY.md, Restricted records, "Left to the hospital");
@@ -336,17 +476,18 @@ Merged since, in pull requests #363 to #379:
 ## Where the blockers stand
 
 As of 9 December, at `86afd995`. The update of 25 November, at `71468cc5`, is kept in the rows it does not change.
+A row that names the branch of 9 December says what that branch changes, once it is merged.
 
 | # | State | Shown by | Still needed |
 |---|---|---|---|
 | C | **Closed.** The 3 blockers and 12 high-severity defects of 18 November are fixed, each with a test, and so are the mediums and lows | Section 1.1's *Fixed in* column; #381, #385, #387, #388, #389, #390 and #401 | — |
-| G | **Open, on the hospital's decisions.** The gap review of 21 November: 56 fixed, 2 no defect, 1 fixed in part (outbox redelivery, whose rest #450 says it fixes: section 8), 3 waiting on the hospital | GAP-REVIEW-2026-11-21.md; *What changed since 21 November*; #383 to #401 | The hospital decides the WHO checklist's roles, MFA for clinical roles, and Theni's Professional Tax slabs (section 1.2) |
+| G | **Open, on the hospital's decisions.** The gap review of 21 November: 56 fixed, 2 no defect, 1 fixed in part (outbox redelivery, whose rest #450 fixes, as the branch of 9 December confirmed in the outbox report: section 8), 3 waiting on the hospital | GAP-REVIEW-2026-11-21.md; *What changed since 21 November*; #383 to #401 | The hospital decides the WHO checklist's roles, MFA for clinical roles, and Theni's Professional Tax slabs (section 1.2) |
 | N (new) | **Fixed in the code, not reviewed by a person.** The reviews of 4 December: the code review's 3 high, 11 medium and 7 low, and the functional test's 5 new defects | *What changed since 25 November*; #449, #450, #452, #454, #456 | A person reviews the fixes of 4 to 6 December, and the engineering lead signs each wave's findings (section 7) |
 | H (new) | **Open, on the hospital's decisions.** 68 restricted-record cases; records received through ABDM for a merged duplicate; the portal's return from two payments started close together | FIXES-2026-12-06-guard.md, "Left to the hospital"; FIXES-2026-12-06.md, "Still open" | The hospital decides each, before the wave it touches (section 1.2) |
-| F (new) | **Open.** Findings the fixes left: frequencies written in words never reach the ward round; two approvals change a restricted record without the check; 28 GETs read a record named in the query string with no check; the ward round's silent limit of 200; a transfer request's notification names a restricted patient with the reason | *What changed since 25 November*, "What the fixes left open" | Fixed, or a written procedure signed by the department in-charge, before the wave each touches (section 1.2) |
-| D | **Open.** The department switches are not built. At `86afd995` the feature catalogue (`FeatureCatalog.cs`) still holds only the portal, telehealth and ABDM | MODULE-ROLLOUT-PLAN.md, items 1 to 6; GAP-REVIEW-2026-11-28.md, P0 #15 | Built before wave 3, a separate project. Until then, roles keep the other departments closed (section 5) |
+| F (new) | **Fixed on the branch of 9 December, not yet merged or reviewed.** Findings the fixes left: frequencies written in words never reach the ward round; two approvals change a restricted record without the check; 28 GETs read a record named in the query string with no check; the ward round's silent limit of 200; a transfer request's notification names a restricted patient with the reason. One of the 28, the insurance policy list, is left to the hospital instead, with the pharmacy's three register exports | *What changed since 25 November*, "What the fixes left open"; *What the branch of 9 December changes* | The branch merged, after CI and a person's review. The findings it leaves are listed there |
+| D | **Open; the first phase is on the branch of 9 December.** At `86afd995` the feature catalogue (`FeatureCatalog.cs`) still holds only the portal, telehealth and ABDM. The branch adds a switch for each department, 41 in all, and enforces dialysis's and the blood bank's. 239 route groups still wait for their department's switch | MODULE-ROLLOUT-PLAN.md, items 1 to 6; GAP-REVIEW-2026-11-28.md, P0 #15; *What the branch of 9 December changes* | The other departments' switches enforced, with the screens, the background jobs and the seams (items 2 to 6), before wave 3. Until then, roles keep the other departments closed (section 5) |
 | R2 | **Open.** `ReleaseKeys.Trusted` is still empty at `86afd995`, and the `release-signing` environment is not known to exist. A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release | A repository administrator sets up the `release-signing` environment (DEPLOYMENT.md, section 1, "The release signing environment"). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
-| R6 | **Almost closed.** Dependabot's alerts were read on 9 December: 5 open, all medium, all through `glob` and `minimatch` in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). That section names four of them; the fifth, GHSA-c6wh-w8c3-cv3g (glob, 5 December), is not named | Dependabot alerts #35 to #37, #48 and #49; SECURITY.md, "Tools that do not ship" | Name GHSA-c6wh-w8c3-cv3g in SECURITY.md with the other four |
+| R6 | **Closed on the branch of 9 December.** Dependabot's alerts were read on 9 December: 5 open, all medium, all through `glob` and `minimatch` in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). That section names four of them; the fifth, GHSA-c6wh-w8c3-cv3g (glob, 5 December), is not named. **The branch of 9 December names it** (`d3994f11`, `299f41b9`) | Dependabot alerts #35 to #37, #48 and #49; SECURITY.md, "Tools that do not ship" | — |
 | R10 | **To confirm.** CodeQL run #1583 on `86afd995` passed. Its alerts could not be read from here, so whether alerts 23 and 24 are dismissed is not known | CodeQL run #1583 | Someone allowed to manage security alerts reads the open alerts, and dismisses 23 and 24 or moves code scanning to advanced setup only |
 | S1 | Unchanged. The programs are not signed (Authenticode) | — | Send the checksums by a second channel with each release; a code-signing certificate later |
 
@@ -554,6 +695,18 @@ The gap review's own findings are named here as it named them. Their pull reques
 | 5 In-patient | medication-safety-3 (interval orders kept exactly), -5 (recalled and held batches refused on the MAR), -6 (no dose before the grace period, none before its order); platform-integrity-2 (the dialysis clash); the wards' 9, nursing's 1 and the OT's 22 actions check | **A frequency written in words never reaches the ward round.** Approving a discharge changes a restricted record with no check. The ward round's silent limit of 200. medication-safety-3's residual (extra doses of round-scheduled and "as directed" orders). **The hospital decides** the wards' 3, the OT's 5, physiotherapy's 4, the blood bank's 7, dialysis's 1, dietary's 4 and insurance's 4 cases. The insurance policy list shows a restricted patient's policies (a query-string GET) |
 | 6 Back office | finance-01 and -02 (the payroll month lock, bank file exports recorded) | **The hospital decides** medical records' 3, the mortuary's 1 and CSSD's 1 cases. Rosters, attendance and overtime (#451, #453, #455) reviewed by no one but CI |
 | 7 Outside and insights | N5 (the portal shows the booking it paid for); the portal no longer keeps a payment in the browser; authz-privacy-02 and -03 (consent and privacy requests guarded); platform-integrity-3 (one ABHA number per record); outbox messages sent at most once (#450, to confirm: section 8) | **The hospital decides** ABDM records for a merged duplicate, the return from two payments started close together, and the cases of video consultations (4), remote monitoring (4), CRM (3), complaints and feedback (3) and the ABHA share (1) |
+
+**The branch of 9 December** fixes these, before the waves they stop:
+
+- **Wave 1:** medication-safety-4's residual.
+- **Wave 4:** the lab report correction's check, diagnostics-03's residual, and N4's live updates.
+- **Wave 5:** frequencies written in words, the discharge approval's check, the ward round's limit,
+  medication-safety-3's residual, and the transfer request's message.
+- **Wave 6:** rosters, attendance and overtime are reviewed (rostering-2 stays open).
+
+The insurance policy list joins the hospital's decisions (wave 5), with the pharmacy's three register exports
+(wave 1). The module owners decide one new item for wave 5: whether a round dose charted soon after an extra dose of
+the same order is judged against it.
 
 **Fixing L1.** A check digit inside the 10 digits (9 digits and a Damm or Verhoeff digit, checked before the tube is
 looked up) catches every single wrong digit and every swap of two neighbouring digits. While tube numbers are typed by
@@ -874,11 +1027,10 @@ After go-live, the pharmacist-in-charge signs the parallel run (NANA-THENI-READI
 | Every workstation upgraded by hand | Only if R2 is put off | R2 is closed |
 | Programs not signed | The second channel for the checksums (S1) | A code-signing certificate |
 | Features with no screen (section 2) | Each belongs to a later wave, except supplier returns (section 5) | Their screens are built, wave by wave |
-| The same SMS, WhatsApp message, e-mail or in-app alert sent twice when an outbox message is delivered again | Low harm, and documented handler by handler in OUTBOX-IDEMPOTENCY-2026-11-25.md, with the fix for each. The review found no other handler that repeats its work; the ABDM transfer, which sent the patient's records again, is fixed (#401). _9 December:_ #450 says it sends each of these at most once (`8b8f2d1f`, `1a464d47`, `00cd01dc`, `33b88624`). Not checked in this update, and the outbox report is not updated | HyFib confirms #450's fix against the outbox report and updates it; then this row goes |
+| The same message sent twice by an outbox handler that ignores cancellation for more than 2 minutes; `outbox_sends` never cleared | The repeat-work gaps are fixed by #450. The branch of 9 December confirmed each against OUTBOX-IDEMPOTENCY-2026-11-25.md, with its test, and recorded it there (`2d36b122`). What remains needs a handler that runs past its claim's idle time, and the table only grows | Each is fixed |
 | A wave's open decision not yet made (MFA for clinical roles, the WHO checklist's roles, Theni's Professional Tax slabs) | Only until the wave it touches; section 7 gates each. Blocker, high and P0 findings are never accepted: each is fixed first | The hospital decides |
 | PEWS off: children under 16 get no early warning score | Its respiration and heart-rate bands are provisional, checked against no published chart; while it is off the screens say why a child has no score | The paediatricians sign the bands |
 | The fixes' recorded follow-ups: the admission sent is not checked on coding, medical-record and birth and death register entries (M9); FHIR reads and delta checks do not read across a merge (P6) | Recorded as follow-ups when M9 and P6 were fixed (#390, #389) | Each is fixed |
-| picomatch GHSA-fc5q-39xc-vjpf (ReDoS) | Only build and test tools use it, on the repository's own patterns; nothing that ships contains it; no fixed version exists. _9 December:_ the look due on 2 December is not recorded; `pnpm-workspace.yaml` still ignores it at `86afd995` | **Overdue.** Look for a fixed picomatch, and set a new date or remove the entry |
 | The ASVS L2 checklist's Partial and Gap rows | The security officer's sign-off decides each | SEC-06 is signed |
 | Translations not reviewed | Patients first see them in wave 7 | The reviewers |
 
