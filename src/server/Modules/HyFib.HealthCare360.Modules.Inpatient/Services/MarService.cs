@@ -886,21 +886,32 @@ public sealed class MarService(
     }
 
     /// <summary>
-    /// The doses charted as given to the patient in the 24 hours up to <paramref name="at"/> that no order the safety check counts
-    /// already carries: those typed in with no order, and those of an order no longer active (an active order is counted at its
-    /// day's total, so its doses are not added again). Each as the one dose (STAT) it was, to be added to the day's total of a
-    /// medicine typed in (<see cref="DoseCheck"/>).
+    /// The doses charted as given to the patient in the 24 hours up to <paramref name="at"/>, each as the one dose (STAT) it was,
+    /// with the order and the prescription line it was given under. The safety check adds to the day's total of a medicine typed
+    /// in those that no current medicine it counts already carries (<see cref="IMedicationSafetyCheck"/>): it, not the order's
+    /// status here, knows what it counts, so a dose is neither counted twice nor left out.
     /// </summary>
-    private async Task<IReadOnlyList<WardMedicine>> GivenInDayBeforeAsync(Guid patientId, DateTimeOffset at, CancellationToken ct)
+    private async Task<IReadOnlyList<GivenDose>> GivenInDayBeforeAsync(Guid patientId, DateTimeOffset at, CancellationToken ct)
     {
         var rows = await (from m in db.Set<MedicationAdministration>().AsNoTracking()
                           join o in db.Set<MedicationOrder>().AsNoTracking() on m.MedicationOrderId equals o.Id into orders
                           from o in orders.DefaultIfEmpty()
                           where m.PatientId == patientId && m.Status == MarStatus.Given && m.AdministeredAt > at - TimeSpan.FromHours(24) && m.AdministeredAt <= at
-                                && (o == null || o.Status != MedicationOrderStatus.Active)
-                          select new { m.Id, m.DrugName, m.Dose, m.Route, ItemId = o != null ? o.DrugItemId : null, Generic = o != null ? o.GenericName : null, Strength = o != null ? o.Strength : null })
+                          select new
+                          {
+                              m.Id,
+                              m.DrugName,
+                              m.Dose,
+                              m.Route,
+                              m.MedicationOrderId,
+                              LineId = o != null ? o.PrescriptionLineId : null,
+                              ItemId = o != null ? o.DrugItemId : null,
+                              Generic = o != null ? o.GenericName : null,
+                              Strength = o != null ? o.Strength : null,
+                          })
             .ToListAsync(ct);
-        return [.. rows.Select(r => new WardMedicine(r.Id, r.ItemId, r.DrugName, r.Generic, r.Strength, r.Route, r.Dose, "STAT"))];
+        return [.. rows.Select(r => new GivenDose(
+            new WardMedicine(r.Id, r.ItemId, r.DrugName, r.Generic, r.Strength, r.Route, r.Dose, "STAT"), r.MedicationOrderId, r.LineId))];
     }
 
     /// <summary>
