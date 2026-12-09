@@ -14,13 +14,22 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 /// </summary>
 internal sealed class WardMedicationSafety(HospitalDbContext db, PrescriptionSafetyService safety) : IMedicationSafetyCheck
 {
-    public async Task<MedicationSafetyResult> CheckAsync(Guid patientId, WardMedicine medicine, Guid? prescriberId, CancellationToken cancellationToken)
+    public async Task<MedicationSafetyResult> CheckAsync(
+        Guid patientId, WardMedicine medicine, Guid? prescriberId, CancellationToken cancellationToken, IReadOnlyList<WardMedicine>? alreadyGiven = null)
     {
         var master = medicine.DrugItemId is { } itemId
             ? await db.Set<Item>().AsNoTracking().Where(i => i.Id == itemId).Select(i => new { i.GenericName, i.DosageForm }).FirstOrDefaultAsync(cancellationToken)
             : null;
         var drug = PrescriptionSafetyService.ToSafetyDrug(medicine, genericName: master?.GenericName, dosageForm: master?.DosageForm);
         var input = await safety.BuildInputAsync(patientId, [drug], [], cancellationToken);
+        if (alreadyGiven is { Count: > 0 })
+        {
+            input = input with
+            {
+                GivenDoses = [.. alreadyGiven.Select(m => PrescriptionSafetyService.ToSafetyDrug(m, isCurrent: true) with { IsGiven = true })],
+            };
+        }
+
         var prescriber = prescriberId is { } doctorId ? await safety.PrescriberAlertAsync(doctorId, [], cancellationToken) : null;
         return ForWard(PrescriberRegistrationCheck.With(PrescriptionSafetyChecker.Check(input), prescriber));
     }

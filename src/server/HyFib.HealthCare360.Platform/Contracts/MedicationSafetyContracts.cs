@@ -51,7 +51,13 @@ public interface IMedicationSafetyCheck
     /// The doctor the order is written in the name of: the doctor's own, or the ordering doctor of a verbal or telephone
     /// order someone else writes. Null when no doctor is named yet.
     /// </param>
-    Task<MedicationSafetyResult> CheckAsync(Guid patientId, WardMedicine medicine, Guid? prescriberId, CancellationToken cancellationToken);
+    /// <param name="alreadyGiven">
+    /// Doses of medicines the ward has given the patient lately, each as the one dose (STAT) it was, which the maximum daily dose
+    /// check adds to the day's total of the same medicine: for a medicine typed in on the chart with no order, whose earlier
+    /// doses are on no order the check counts (SRS revision 2.7). None for a ward order, whose own frequency says its daily total.
+    /// </param>
+    Task<MedicationSafetyResult> CheckAsync(
+        Guid patientId, WardMedicine medicine, Guid? prescriberId, CancellationToken cancellationToken, IReadOnlyList<WardMedicine>? alreadyGiven = null);
 }
 
 /// <summary>

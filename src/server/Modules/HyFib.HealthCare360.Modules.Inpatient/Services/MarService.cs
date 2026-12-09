@@ -812,8 +812,16 @@ public sealed class MarService(
         var entryId = Guid.CreateVersion7();
         if (order is null)
         {
+            // Its day's total is the doses of the same medicine already charted as given in the 24 hours before it, and this one: the
+            // maximum daily dose cannot be passed a typed-in dose at a time. Two nurses at once are judged one after the other.
+            var at = request.ScheduledAt ?? now;
+            if (given is not null)
+            {
+                await PrnDoseLocks.LockAsync(db, admission.PatientId, ct);
+            }
+
             var safety = AdHocSafety(await safetyCheck.CheckAsync(admission.PatientId, new WardMedicine(entryId, null, request.DrugName!.Trim(), null, null,
-                Clean(request.Route), request.Dose.Trim(), "STAT"), null, ct));
+                Clean(request.Route), request.Dose.Trim(), "STAT"), null, ct, await GivenInDayBeforeAsync(admission.PatientId, at, ct)));
             if (safety.IsBlocked)
             {
                 return UnorderedMedicine.Refusal(safety);
@@ -869,6 +877,24 @@ public sealed class MarService(
         }
 
         return ToDto(entry, now, await GraceAsync(admission.FacilityId, ct), order);
+    }
+
+    /// <summary>
+    /// The doses charted as given to the patient in the 24 hours up to <paramref name="at"/> that no order the safety check counts
+    /// already carries: those typed in with no order, and those of an order no longer active (an active order is counted at its
+    /// day's total, so its doses are not added again). Each as the one dose (STAT) it was, to be added to the day's total of a
+    /// medicine typed in (<see cref="DoseCheck"/>).
+    /// </summary>
+    private async Task<IReadOnlyList<WardMedicine>> GivenInDayBeforeAsync(Guid patientId, DateTimeOffset at, CancellationToken ct)
+    {
+        var rows = await (from m in db.Set<MedicationAdministration>().AsNoTracking()
+                          join o in db.Set<MedicationOrder>().AsNoTracking() on m.MedicationOrderId equals o.Id into orders
+                          from o in orders.DefaultIfEmpty()
+                          where m.PatientId == patientId && m.Status == MarStatus.Given && m.AdministeredAt > at - TimeSpan.FromHours(24) && m.AdministeredAt <= at
+                                && (o == null || o.Status != MedicationOrderStatus.Active)
+                          select new { m.Id, m.DrugName, m.Dose, m.Route, ItemId = o != null ? o.DrugItemId : null, Generic = o != null ? o.GenericName : null, Strength = o != null ? o.Strength : null })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => new WardMedicine(r.Id, r.ItemId, r.DrugName, r.Generic, r.Strength, r.Route, r.Dose, "STAT"))];
     }
 
     /// <summary>
