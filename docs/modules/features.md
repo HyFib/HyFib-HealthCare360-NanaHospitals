@@ -14,7 +14,7 @@ a whole role off, or deactivate an account ([ROLES.md](../security/ROLES.md)).
 | Rollout profiles | `deploy/rollout/<site>/wave-<N>.json`, published in the deploy folder's `rollout`; `-RolloutProfile` of `deploy/windows/Install-HC360Server.ps1` and `Invoke-HC360Deployment.ps1` |
 | Staff app | `src/web/apps/staff/src/lib/featureSwitches.ts`, `lib/features.ts`, `lib/FeatureOffState.tsx`, `modules/features`, route `/setup/features` |
 | Portal | `src/web/apps/portal/src/lib/featureSwitches.ts`, `lib/features.ts`, `components/FeatureOff.tsx` |
-| Tests | `FeatureFlagsTests`, `FeatureGateTests`, `FeatureRulesTests`, `RolloutProfileTests` (Platform.Tests); `FeatureSwitchTests` (ArchitectureTests: every portal, video and ABDM endpoint has its switch, and what must keep working has none); `AbdmEndpointTests` (ArchitectureTests: every ABDM endpoint has its switch and permission); `PortalMessageTests` (ArchitectureTests: every refusal in the patient languages); `FeatureSwitchTests`, `FeatureNeedsTests`, `FeaturesCommandTests`, `ConcurrentEditTests`, `AbdmExportTests` (IntegrationTests); `PublicDirectoryTests` (Scheduling.Tests); `tests/deploy/Test-InstallerRolloutProfile.ps1`, `Test-GuidedDeployment.ps1`; staff `lib/modules.test.ts`, `modules/features/*.test.*`, `modules/emr/AbdmRecordButton.test.tsx`, `modules/emr/abdmRecords.test.tsx`; portal `app.test.tsx` |
+| Tests | `FeatureFlagsTests`, `FeatureGateTests`, `FeatureRulesTests`, `RolloutProfileTests` (Platform.Tests); `FeatureSwitchTests` (ArchitectureTests: every portal, video and ABDM endpoint has its switch, and what must keep working has none); `DepartmentSwitchTests` (ArchitectureTests: every route group is under a switch, always on with a reason, or waiting for its switch on the baseline); `AbdmEndpointTests` (ArchitectureTests: every ABDM endpoint has its switch and permission); `PortalMessageTests` (ArchitectureTests: every refusal in the patient languages); `FeatureSwitchTests`, `FeatureNeedsTests`, `FeaturesCommandTests`, `ConcurrentEditTests`, `AbdmExportTests` (IntegrationTests); `PublicDirectoryTests` (Scheduling.Tests); `tests/deploy/Test-InstallerRolloutProfile.ps1`, `Test-GuidedDeployment.ps1`; staff `lib/modules.test.ts`, `modules/features/*.test.*`, `modules/emr/AbdmRecordButton.test.tsx`, `modules/emr/abdmRecords.test.tsx`; portal `app.test.tsx` |
 
 ## The switches
 
@@ -69,7 +69,8 @@ privacy (MODULE-ROLLOUT-PLAN.md, section 3.2).
 says. The department switches are recorded, keep what they need and are audited from the start, but their endpoints
 are put under them module by module (MODULE-ROLLOUT-PLAN.md, section 9, item 2): until a switch's endpoints carry it,
 its screens and API keep working while it is off, and the Features screen says so under it ("Not enforced yet", from
-`endpoints` of the admin list). Turning a department off never touches its tables, its reference data, its permissions
+`endpoints` of the admin list). `DepartmentSwitchTests` lists the route groups that wait for their switch
+([Putting a department under its switch](#putting-a-department-under-its-switch)). Turning a department off never touches its tables, its reference data, its permissions
 or what was recorded: it stops new work, and what was recorded shows again when it is turned back on.
 
 | Key | Name | While it is off | Keeps working |
@@ -211,6 +212,29 @@ its install step stops and says what to pass.
   for the sign-in page and the portal. `GET /api/v1/settings/public` (any signed-in user) gives every switch as the
   server enforces it for the user's facility (`"features.telehealth": false`).
 
+### Putting a department under its switch
+
+A department is put under its switch where its routes are mapped: `.RequireFeature(FeatureKeys.Dialysis)` on each of
+its `MapGroup`s. Every endpoint in the group, and in the groups inside it, then answers 503 `feature.disabled` before
+its handler while the switch is off; a caller who may not use it still gets 401 or 403 first. An endpoint that must
+stay open while its department is off (ending a video consultation already open) stays in the outer group, and the
+rest go in a group inside it that carries the switch (`TelehealthEndpoints`).
+
+`DepartmentSwitchTests` (architecture tests) reads every route group the server maps, a group inside another as one of
+its own and an endpoint mapped outside any group as a group of its own, and fails for one that is neither under a
+switch nor listed:
+
+* `AlwaysOn`: the groups that stay on whatever is switched off, each with why (78): what section 3.2 of the rollout
+  plan keeps on, what every department uses (settings, documents, notifications, tasks, the downtime kit), and what is
+  reached from outside by something sent or printed before (QR checks, providers' callbacks).
+* `NotYetSwitched`: the baseline, the groups of a department that are not under its switch yet, each with the switch it
+  is to be put under (245). It only gets shorter: a group put under its switch comes off it, and `StillToSwitch` goes
+  down with it. A new group gets its switch, or a reason in `AlwaysOn`.
+
+A group is named by the module and class that map it and its prefix (`SpecialtyCare.DonorEndpoints /api/v1/blood-bank`),
+an endpoint outside a group by its method and route as well. A switch on a group stops its API only. Its screens, its
+background jobs and the work other modules hand it are items 3 to 5 of section 9 of the rollout plan.
+
 ### Admin endpoints — `/api/v1/admin/features`
 
 Permission `admin.settings.manage`.
@@ -247,9 +271,9 @@ Permission `admin.settings.manage`.
    and its refusal's title, in English, Hindi and Tamil, to `patient-texts-*.json` (`message.feature.<name>_off_title`,
    checked by `PortalMessageTests`) and to the review lists in `docs/requirements`.
 2. Give it a wave: list it in `deploy/rollout/<site>/wave-<N>.json` from its wave on, and in the last wave.
-3. Put `.RequireFeature(FeatureKeys.X)` on its endpoint groups and hubs. Check options inside shared requests with
-   `IFeatureFlags` and refuse them with `FeatureProblems.DisabledError`. Add its endpoints to `FeatureSwitchTests` in
-   the architecture tests.
+3. Put `.RequireFeature(FeatureKeys.X)` on its endpoint groups and hubs, and take the groups off `NotYetSwitched` in
+   `DepartmentSwitchTests` (above). Check options inside shared requests with `IFeatureFlags` and refuse them with
+   `FeatureProblems.DisabledError`. Add its endpoints to `FeatureSwitchTests` in the architecture tests.
 4. Staff app: add the code to `FEATURE_KEYS`, `FEATURE_DEFAULTS` and `FEATURE_OFF_TEXT` (`lib/featureSwitches.ts`)
    and its icon to `FeatureOffState`, set `feature` on its links, quick actions and widgets, and show
    `FeatureOffState` on its screens. Portal: add it to `PortalFeature`, `SystemFeatures` on the server and the

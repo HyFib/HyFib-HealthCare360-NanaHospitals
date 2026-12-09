@@ -2,7 +2,8 @@
 
 **Status: proposed, not decided.** Of the work in section 9, items 7 and 8 are built: the start-up guard against a
 newer database, and the way back from an upgrade. Item 1 is built too: the switch catalogue, the rollout profiles and
-the commands that apply them ([features.md](../modules/features.md)). Items 2 to 6 are not. This plan is
+the commands that apply them ([features.md](../modules/features.md)). Item 2 is begun: the test that names every
+route group without a switch, and its baseline. Items 3 to 6 are not. This plan is
 written from the code as it stands on 10 November 2026 (commit `ad5acb37`). Every figure in section 2 was
 counted from the source, and the appendix gives the command for each. What could not be checked is marked
 **to confirm**.
@@ -335,7 +336,7 @@ that the hospital owns and reviews at each go or no-go. England's NHS asks this 
 | # | Work | Size, counted from the code | Done when |
 |---|---|---|---|
 | 1 | The switch catalogue: needs, sections, defaults; the Features screen in sections; `features apply` and `features show`; `-RolloutProfile` | About 38 new switches beside the three | Turning one on without what it needs is refused; a new database has only its profile. **Built**: 38 department switches beside the three (`FeatureCatalog`, `FeatureRules`, `FeatureSwitches`, `RolloutProfile`), `features show`, `check` and `apply`, `-RolloutProfile`, profiles in `deploy/rollout`; proved by `FeatureRulesTests`, `RolloutProfileTests`, `FeatureNeedsTests` and `Test-InstallerRolloutProfile.ps1` |
-| 2 | Every route group under its switch | 225 groups, 1,661 endpoints | The architecture test names no endpoint without a switch or a reviewed reason |
+| 2 | Every route group under its switch | 225 groups, 1,661 endpoints | The architecture test names no endpoint without a switch or a reviewed reason. **Begun**: `.RequireFeature(FeatureKeys.X)` on a `MapGroup` puts the group under its switch; `DepartmentSwitchTests` reads 349 groups (280 groups, a group inside another counted as one of its own, and 69 endpoints mapped outside any group) and fails for one neither under a switch nor listed. At the start 26 were under a switch, 78 are listed as always on with why, and 245 wait for their switch, each with the switch named (the baseline, which only gets shorter) |
 | 3 | Staff app and portal | 43 manifests | A user with every permission sees only what is on |
 | 4 | Background services | 29 | None runs for a department that is off |
 | 5 | Seams: events and direct calls | 41 kinds of event; 28 contracts, 18 with no stand-in | Each handler is declared work or book-keeping; each caller is tested against a receiver that is off |
