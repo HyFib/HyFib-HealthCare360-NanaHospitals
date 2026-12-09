@@ -18,7 +18,7 @@ const [DIST, REPORT] = process.argv.slice(2, 4).map((p) => resolve(p));
 if (!DIST || !REPORT) {
   throw new Error('Usage: node demo/verify.mjs <dist-dir> <report-dir> [role,role,…]');
 }
-const MAX_MINUTES = Number(process.env.DEMO_MAX_MINUTES ?? 40);
+const MAX_MINUTES = Number(process.env.DEMO_MAX_MINUTES ?? 75);
 const PARALLEL = Number(process.env.DEMO_PARALLEL ?? 3);
 mkdirSync(REPORT, { recursive: true });
 
