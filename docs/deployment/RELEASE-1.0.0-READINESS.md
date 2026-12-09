@@ -4,7 +4,7 @@
 `main` after #456. Its CI run on `main` (#1656) passed all six jobs. The update of 25 November was for `71468cc5`,
 `main` after #401. The assessment below was made on 18 November, for `31eb025f`, `main` after #377.
 
-**The branch of 9 December.** The branch `hyfib/optimistic-fermi-g3akja` adds 43 commits to `86afd995`. It fixes
+**The branch of 9 December.** The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. It fixes
 the findings in the code that *What the fixes left open* lists, builds the department switches' first phase, and
 does the housekeeping that *Where the blockers stand* asks for. Neither a person nor a CI run has checked it yet.
 *What the branch of 9 December changes* lists each change with its commits, how it was checked, and what it leaves
@@ -102,7 +102,7 @@ after it, one department at a time.
 
 ## What the branch of 9 December changes
 
-Written on 9 December 2026. The branch `hyfib/optimistic-fermi-g3akja` adds 43 commits to `86afd995`. Claude agents made
+Written on 9 December 2026. The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. Claude agents made
 them, with no person. It is not merged, and no CI run has checked it yet. The tests named under *How it was checked* ran
 on the branch in a container. Each fix's commit message and report name the test that fails without the fix.
 
