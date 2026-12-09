@@ -431,6 +431,9 @@ internal static class PeakMix
         departmentId = c.Fixtures.DepartmentId,
         practitionerId = (Guid?)null,
         appointmentId = (Guid?)null,
+        // Every out-patient visit says how the patient came (SRS OPW-01): with no appointment, the desk registers a walk-in.
+        // Without it the server refuses the visit (400) wherever the out-patient journey is mandatory, its default.
+        origin = "WalkIn",
         payerType = "Self",
         payerId = (Guid?)null,
         referralSource = "Self",

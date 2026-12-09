@@ -80,6 +80,48 @@ public sealed class LoadTestTests(HospitalServer server)
         }
     }
 
+    /// <summary>
+    /// The peak mix's OPD visit, as a load test account takes it: a patient registered by the load test, then a visit in the
+    /// first department the desk can read, with a queue token. The weekly load test of 7 December 2026 had every such
+    /// visit refused (400) once out-patient visits had to say how the patient came, a rule on as HC360 ships and off in
+    /// this run's other tests; this holds the step to the server's contract on every pull request, with the rule on.
+    /// </summary>
+    [Fact]
+    public async Task The_peak_mix_OPD_visit_is_accepted_with_a_queue_token()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await EnsureAccountsAsync(1);
+        var desk = await server.SignInAsync("loadtest01");
+        var departments = await desk.GetAsync<JsonElement>("/api/v1/masters/lookups/departments");
+        var fixtures = new Fixtures
+        {
+            DepartmentId = Answer.Rows(departments).Select(r => Answer.Id(r)).FirstOrDefault(id => id is not null),
+        };
+        fixtures.DepartmentId.ShouldNotBeNull("the registration desk reads the department list");
+        var context = new OperationContext([], new Random(7), () => Random.Shared.NextInt64(1, 999_999_999), fixtures);
+
+        // The out-patient steps mandatory, as HC360 ships and as the weekly load test runs it: this run turns them off.
+        await using var mandatory = await OutpatientJourneyGateTests.StepsMandatoryAsync(server, desk);
+        var register = Operations.All.Single(o => o.Name == "Register a patient");
+        await SendAsync(desk, register, context, ct);
+        fixtures.NewPatients.Count.ShouldBe(1, "the registered patient waits for an OPD visit");
+
+        var visit = await SendAsync(desk, PeakMix.Extra().Single(o => o.Name == PeakMix.OpdVisit), context, ct);
+        visit.GetProperty("origin").GetString().ShouldBe("WalkIn");
+        visit.GetProperty("token").ValueKind.ShouldBe(JsonValueKind.Object, visit.ToString());
+    }
+
+    private static async Task<JsonElement> SendAsync(ApiClient client, Operation operation, OperationContext context, CancellationToken ct)
+    {
+        using var request = operation.Request(context);
+        using var response = await client.Http.SendAsync(request, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        response.IsSuccessStatusCode.ShouldBeTrue($"{operation.Name}: {(int)response.StatusCode} {body}");
+        var answer = JsonDocument.Parse(body).RootElement.Clone();
+        operation.OnSuccess?.Invoke(context, answer);
+        return answer;
+    }
+
     [Fact]
     public async Task A_short_load_test_runs_without_a_failed_request()
     {

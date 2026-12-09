@@ -130,6 +130,8 @@ public sealed class PeakMixTests
         body.GetProperty("departmentId").GetGuid().ShouldBe(fixtures.DepartmentId!.Value);
         body.GetProperty("type").GetString().ShouldBe("OutPatient");
         body.GetProperty("issueToken").GetBoolean().ShouldBeTrue();
+        body.GetProperty("origin").GetString().ShouldBe("WalkIn");
+        body.GetProperty("appointmentId").ValueKind.ShouldBe(JsonValueKind.Null);
     }
 
     [Fact]
