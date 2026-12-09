@@ -303,6 +303,14 @@ Two need a word more:
   answer is out of the test's reach. *Closed on 9 December 2026:* for a restricted record, one merged into a restricted
   record, or one in a sensitive category, the message leaves the reason out, as the list does for a nurse in charge who
   may not open it; the UHID, the wards and the bed stay (`WardListPrivacyTests`).
+- **A duplicate merged into a restricted record was not restricted.** Diagnostics keeps a duplicate's tubes, results
+  and reports under its own id after a merge, and the guard judged them by the duplicate alone
+  (`PatientAccessGuard.EnsureCanOpenAsync`), so the bench entered and verified a result held there for a user who may not
+  open the record kept. Patient names followed the merge (`HiddenNamesAsync`); the checks did not. *Closed on
+  9 December 2026:* whether a patient is restricted is decided in one place in the guard (`RestrictedAsync`), which
+  follows the merge links to the record kept for its checks, its work lists and its names alike; break-the-glass on the
+  record kept, or on the duplicate, opens it. A merge into an unrestricted record changes nothing
+  (`RestrictedMergeTests`).
 - **`TelehealthGuestRejoinTests` fails in the Linux container this round ran in**: 12 of its 13 tests, on `e73bbbb9`
   before this round's video-consultation change, and the same with it. Each stops where the guest joins the call:
   "Failed to invoke 'JoinAsGuest' because user is unauthorized". On `689f3ff1`, main's merge of PR #453, which the

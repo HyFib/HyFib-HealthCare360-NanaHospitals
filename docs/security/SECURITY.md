@@ -465,7 +465,10 @@ and grants nothing.
     audited as `patient.restriction_carried`: a merge needs only `patients.merge`, and lifting a restriction waits for
     someone who may open restricted records. A merge with a restricted record is asked for, and approved, only by
     someone who may open it (403 `patient.restricted`); an approver who may not leaves the request waiting for one who
-    may.
+    may. A duplicate merged into a restricted record is restricted too, wherever the guard decides
+    (`PatientAccessGuard`), judged by the record kept at the end of the merge links: Diagnostics keeps a duplicate's
+    tubes, results and reports under its own id, so a result held there is entered or verified only by one who may open
+    the record kept, or who breaks the glass on it or on the duplicate.
   - A staff endpoint that opens or changes a patient's record, by the patient's id or the record's, checks that the user
     may open it (`PatientAccessGuard`), in its handler or in an endpoint filter around it, before it answers or changes
     anything: a lab result is entered, verified, reopened or called about only by a user its result sheet opens for, and a
