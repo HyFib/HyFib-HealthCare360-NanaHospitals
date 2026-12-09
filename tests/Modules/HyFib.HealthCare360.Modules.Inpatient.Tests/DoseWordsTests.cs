@@ -70,6 +70,8 @@ public sealed class DoseWordsTests
     [InlineData("Three times a day", "TDS")]
     [InlineData("thrice daily", "TDS")]
     [InlineData("four times a day", "QID")]
+    [InlineData("three times daily", "TDS")]
+    [InlineData("Four times daily", "QID")]
     public void A_frequency_in_words_is_scheduled_at_the_times_of_its_code(string words, string code) =>
         DoseSchedule.TimesOfDay(words).ShouldBe(DoseSchedule.TimesOfDay(code));
 }

@@ -228,8 +228,10 @@ export function parseCustomFrequency(text: string | null | undefined): number | 
       return 2;
     case 'thrice daily':
     case 'three times a day':
+    case 'three times daily':
       return 3;
     case 'four times a day':
+    case 'four times daily':
       return 4;
     default:
       return null;

@@ -299,7 +299,9 @@ public static partial class DoseCalculator
         ["twice a day"] = 2m,
         ["thrice daily"] = 3m,
         ["three times a day"] = 3m,
+        ["three times daily"] = 3m,
         ["four times a day"] = 4m,
+        ["four times daily"] = 4m,
     };
 
     /// <summary>
