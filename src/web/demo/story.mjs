@@ -19,6 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { addDays, Api, ApiError, askServerTime, firstSignIn, istAt, istDate, serverNow } from './lib/api.mjs';
 import { sentCodes } from './lib/db.mjs';
+import { portalSignIn } from './lib/portal.mjs';
 
 const outcome = { recordedAt: null, today: null, demoClock: null, accounts: [], staff: [], scenes: [] };
 let phoneSequence = 1000;
@@ -369,7 +370,7 @@ async function register(p) {
     confirmedNotDuplicate: true,
     privacyNoticeGiven: true,
   });
-  return { ...created, phone, fullName: `${p.first} ${p.last}` };
+  return { ...created, phone, dob: p.dob, fullName: `${p.first} ${p.last}` };
 }
 
 /**
@@ -1720,6 +1721,17 @@ async function main() {
     }));
     visits.farah = await walkIn(patient.id, 'Itchy rash on both arms for three days');
     return { patient: patient.fullName, uhid: patient.uhid, token: visits.farah.tokenLabel };
+  });
+
+  await at('11:08');
+  await scene('Portal: Rajendran Pillai signs in and confirms his record by his date of birth', async () => {
+    // The portal shows a number's records once their owner confirms them (ASVS V6.6.1): the desk may have typed a
+    // digit wrong, or the number may have been someone else's. He is the demo's patient (PORTAL_PATIENT).
+    const patient = patients.rajendran;
+    const portal = await portalSignIn(`+91${patient.phone}`);
+    const done = await portal.post('/api/v1/portal/records-to-confirm', { dateOfBirth: patient.dob, uhid: null });
+    if (done.confirmed !== 1) throw new Error(`The portal confirmed ${done.confirmed} records, not his one`);
+    return { patient: patient.fullName, uhid: patient.uhid, confirmed: done.confirmed };
   });
 
   // The demo shows this moment: the clock stops, so every screen recorded from now on is of 11:10 am.
