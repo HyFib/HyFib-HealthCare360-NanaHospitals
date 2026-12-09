@@ -46,7 +46,8 @@ param(
     [Parameter(ParameterSetName = 'Sign')] [string] $SummaryPath = $env:GITHUB_STEP_SUMMARY,
     [Parameter(ParameterSetName = 'Sign')] [string] $OutputPath = $env:GITHUB_OUTPUT,
     # The oldest server the package works with. By default the release's major and minor version, patch 0: a patch
-    # release of HC360 Desktop works with every server of its minor version.
+    # release of HC360 Desktop works with every server of its minor version. A release candidate of a minor version's
+    # first release (1.3.0-rc.1) needs its own version or later (Get-MinimumServerVersion).
     [Parameter(ParameterSetName = 'Sign')] [string] $MinimumServerVersion,
     [Parameter(ParameterSetName = 'NewKey', Mandatory)] [switch] $NewKey,
     # The repository whose release workflow signs with the key, the environment its signing job runs in, and the
@@ -138,6 +139,18 @@ function Get-PackagedVersion([string] $Package) {
         $zip.Dispose()
         Remove-Item -LiteralPath $temp -ErrorAction SilentlyContinue
     }
+}
+
+# The oldest server a package of this version works with, unless -MinimumServerVersion says otherwise: the first
+# release of its minor version (1.2.0 for 1.2.3, or for 1.2.3-rc.1), as a patch release of HC360 Desktop works with
+# every server of its minor version. HC360 puts a pre-release before its release (1.3.0-rc.1 before 1.3.0), so a
+# pre-release of a minor version's first release needs its own version or later: with 1.3.0, the Server Node of
+# 1.3.0-rc.1 itself would not offer the package to workstations.
+function Get-MinimumServerVersion([string] $Version) {
+    $numbers = @(($Version -split '-')[0] -split '\.')
+    $firstOfMinor = @($numbers | Select-Object -Skip 2 | Where-Object { $_ -notmatch '^0+$' }).Count -eq 0
+    if ($Version.Contains('-') -and $firstOfMinor) { return $Version }
+    return "$($numbers[0]).$($numbers[1]).0"
 }
 
 # ---------------------------------------------------------------- a new key pair (once)
@@ -361,8 +374,7 @@ $pem = $null
 try {
     $spki = Get-SubjectPublicKeyInfo $key
     $keyId = Get-KeyId $spki
-    $numbers = ($version -split '-')[0] -split '\.'
-    if (-not $MinimumServerVersion) { $MinimumServerVersion = "$($numbers[0]).$($numbers[1]).0" }
+    if (-not $MinimumServerVersion) { $MinimumServerVersion = Get-MinimumServerVersion $version }
 
     $stream = [System.IO.File]::OpenRead($package.FullName)
     try {

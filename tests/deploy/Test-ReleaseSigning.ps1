@@ -10,7 +10,8 @@
     start where PowerShell transcription or module logging is on by policy. Then signs a package like the release's
     (its HC360Desktop.exe is a copy of a Windows program, so it has a product version) with that key given as the
     workflow gives its secret: in the environment. Checks the manifest and the signature, that a changed manifest no longer verifies, that the key
-    appears in no output, and that without the key the release is built unsigned and says so. Each run of the script is
+    appears in no output, and that without the key the release is built unsigned and says so. Checks the oldest server
+    each kind of release names, so that a release candidate's own Server Node offers its package. Each run of the script is
     a process of its own, as in the workflow. SigningScriptTests (Desktop.Tests) checks that HC360's own code verifies
     what it signs. Exit code 1 when a check fails.
 #>
@@ -308,6 +309,27 @@ if ($environmentCheck.Count -eq 1) {
     Assert ($null -ne (Get-EnvironmentProblem 'release-signing' ($kept -replace '"custom_branch_policies":true', '"custom_branch_policies":false') $tagOnly)) 'nor one open to every branch'
     $signerText = $signerAst.Extent.Text
     Assert ($signerText.IndexOf('Get-EnvironmentProblem $Environment') -lt $signerText.IndexOf("'secret', 'set'")) 'it checks before anything is stored'
+}
+
+# Review (1.0.0 readiness): a release candidate's package needed a server of the release itself (1.0.0 for 1.0.0-rc.1),
+# which HC360 puts after the candidate, so the candidate's own Server Node would not offer it to workstations.
+# SigningScriptTests (Desktop.Tests) checks this rule with the server's own check.
+Write-Host 'The oldest server a package works with'
+$minimumRule = @($signerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-MinimumServerVersion' }, $true))
+Assert ($minimumRule.Count -eq 1) 'Sign-HC360Release.ps1 works it out in one place (Get-MinimumServerVersion)'
+if ($minimumRule.Count -eq 1) {
+    . ([scriptblock]::Create($minimumRule[0].Extent.Text))
+    foreach ($case in @(
+            @('1.2.0', '1.2.0', 'a release: every server of its minor version'),
+            @('1.2.3', '1.2.0', 'a patch release too'),
+            @('1.2.3.4', '1.2.0', 'with a fourth number too'),
+            @('1.2.3-rc.1', '1.2.0', 'and a patch release''s candidate'),
+            @('1.3.0-rc.1', '1.3.0-rc.1', 'a candidate for the first release of a minor version: its own version, which comes before that release'),
+            @('1.3.0-beta-2', '1.3.0-beta-2', 'whatever its label'),
+            @('1.3.0.0-rc.1', '1.3.0.0-rc.1', 'with a fourth number too'))) {
+        $found = Get-MinimumServerVersion $case[0]
+        Assert ($found -eq $case[1]) "$($case[0]) needs server $($case[1]) or later, $($case[2]) (found: $found)"
+    }
 }
 
 # Review DK-5: the key was a repository secret, which a workflow run on any branch of the repository could read, and the
