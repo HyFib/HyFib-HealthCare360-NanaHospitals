@@ -62,7 +62,8 @@ public sealed record MedicationOrderDto(
 /// prescribing safety check; <paramref name="OverrideReason"/> (at least 10 characters) is the clinical reason for writing
 /// it over a blocking alert, audited at Critical. A medicine given only when required (SOS, PRN) names the least time
 /// between doses (<paramref name="MinIntervalHours"/>) and may name the most doses in 24 hours
-/// (<paramref name="MaxDosesPer24Hours"/>): no dose is charted as given beyond them (MAR-1).
+/// (<paramref name="MaxDosesPer24Hours"/>): no dose is charted as given beyond them (MAR-1). One "as directed" names at
+/// least one of the two, and is kept to them in the same way (SRS revision 2.7).
 /// </summary>
 public sealed record AddMedicationOrderRequest(
     Guid? DrugItemId,
@@ -218,13 +219,16 @@ public sealed class AddMedicationOrderRequestValidator : AbstractValidator<AddMe
             .WithMessage("Give the clinical reason for ordering it anyway (at least 10 characters).");
         RuleFor(x => x.MinIntervalHours).NotNull().When(x => DoseSchedule.IsWhenRequired(x.Frequency))
             .WithMessage("Enter the least time between doses: a medicine given only when required says how soon the next dose may go.");
+        RuleFor(x => x).Must(x => x.MinIntervalHours is not null || x.MaxDosesPer24Hours is not null).When(x => DoseSchedule.IsAsDirected(x.Frequency))
+            .OverridePropertyName(nameof(AddMedicationOrderRequest.MinIntervalHours))
+            .WithMessage("Enter the least time between doses or the most doses in 24 hours: an order \"as directed\" says how soon, or how many, the ward may give.");
         RuleFor(x => x.MinIntervalHours).InclusiveBetween(0.5m, 72m).When(x => x.MinIntervalHours is not null)
             .WithMessage("The least time between doses is from 30 minutes to 72 hours.");
         RuleFor(x => x.MaxDosesPer24Hours).InclusiveBetween(1, 48).When(x => x.MaxDosesPer24Hours is not null);
-        RuleFor(x => x.MinIntervalHours).Null().When(x => !DoseSchedule.IsWhenRequired(x.Frequency))
-            .WithMessage("Only a medicine given when required (SOS, PRN) has a least time between doses.");
-        RuleFor(x => x.MaxDosesPer24Hours).Null().When(x => !DoseSchedule.IsWhenRequired(x.Frequency))
-            .WithMessage("Only a medicine given when required (SOS, PRN) has a most doses in 24 hours.");
+        RuleFor(x => x.MinIntervalHours).Null().When(x => !DoseSchedule.IsAsNeeded(x.Frequency))
+            .WithMessage("Only a medicine given when required (SOS, PRN) or as directed has a least time between doses.");
+        RuleFor(x => x.MaxDosesPer24Hours).Null().When(x => !DoseSchedule.IsAsNeeded(x.Frequency))
+            .WithMessage("Only a medicine given when required (SOS, PRN) or as directed has a most doses in 24 hours.");
     }
 }
 

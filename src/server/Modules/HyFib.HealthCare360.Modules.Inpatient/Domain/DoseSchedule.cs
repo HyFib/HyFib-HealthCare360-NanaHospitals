@@ -53,6 +53,9 @@ public static partial class DoseSchedule
     /// </summary>
     public static bool IsWhenRequired(string? frequency) => Normalize(frequency) is { } f && WhenRequired.Contains(f);
 
+    /// <summary>"As directed": no interval of its own; the order names its limits, as one given when required does (<see cref="PrnLimits"/>).</summary>
+    public static bool IsAsDirected(string? frequency) => Normalize(frequency) is "ASDIRECTED";
+
     /// <summary>A single dose now (STAT).</summary>
     public static bool IsImmediate(string? frequency) => Normalize(frequency) is { } f && Immediate.Contains(f);
 
