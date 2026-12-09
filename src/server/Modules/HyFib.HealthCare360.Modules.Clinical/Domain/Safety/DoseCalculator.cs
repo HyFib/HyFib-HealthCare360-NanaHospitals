@@ -148,7 +148,7 @@ public static partial class DoseCalculator
     /// </summary>
     public static decimal? DosesPerDay(DoseFrequency frequency, string? customFrequency, decimal? explicitPerDay, decimal? minIntervalHours = null)
     {
-        if (IsWhenRequired(frequency, customFrequency))
+        if (IsWhenRequired(frequency, customFrequency) || IsAsDirected(frequency, customFrequency))
         {
             var most = explicitPerDay is > 0 ? explicitPerDay : null;
             decimal? byInterval = minIntervalHours is > 0 ? MostDosesIn24Hours(minIntervalHours.Value) : null;
@@ -179,6 +179,15 @@ public static partial class DoseCalculator
     public static bool IsWhenRequired(DoseFrequency frequency, string? customFrequency) =>
         frequency == DoseFrequency.SOS
         || (frequency == DoseFrequency.Custom && WardFrequency.Parse(customFrequency).Frequency == DoseFrequency.SOS);
+
+    /// <summary>
+    /// A medicine the doctor directs dose by dose ("as directed"): a custom frequency of those words. It names no interval, so
+    /// the ward asks its order for the limits an order given when required has (the least time between doses, the most doses in
+    /// 24 hours), and keeps to them as it does for that order (SRS revision 2.7).
+    /// </summary>
+    public static bool IsAsDirected(DoseFrequency frequency, string? customFrequency) =>
+        frequency == DoseFrequency.Custom && customFrequency is not null
+        && new string([.. customFrequency.Where(c => !char.IsWhiteSpace(c) && c is not '.' and not '-' and not '_')]).Equals("ASDIRECTED", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The words of a medicine given only when required, as <see cref="Compact"/> leaves them: in English ("as reqd"; "as

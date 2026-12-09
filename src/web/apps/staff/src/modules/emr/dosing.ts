@@ -250,6 +250,20 @@ export function isWhenRequired(frequency: DoseFrequency, customFrequency?: strin
 }
 
 /**
+ * A medicine "as directed": a custom frequency of those words, as the server reads it. It names no interval, so an in-patient
+ * line gives the least hours between doses or the most doses in 24 hours, as one given when required does, and the ward
+ * keeps to them (SRS revision 2.7).
+ */
+export function isAsDirected(frequency: DoseFrequency, customFrequency?: string | null): boolean {
+  return frequency === 'Custom' && (customFrequency ?? '').replace(/[\s._-]/g, '').toUpperCase() === 'ASDIRECTED';
+}
+
+/** A medicine given when required or as directed is kept to its limits: the least hours between doses, the most in 24 hours. */
+export function hasDoseLimits(frequency: DoseFrequency, customFrequency?: string | null): boolean {
+  return isWhenRequired(frequency, customFrequency) || isAsDirected(frequency, customFrequency);
+}
+
+/**
  * The text's letters and digits, upper-case, with no spaces, punctuation, accents or (in Hindi and Tamil) vowel signs, as
  * the server compacts it. Decomposed first, so a Hindi letter with a dot below compacts alike however it was typed.
  */
@@ -311,7 +325,7 @@ export function dosesPerDay(
   explicitPerDay?: number | null,
   minIntervalHours?: number | null,
 ): number | null {
-  if (isWhenRequired(frequency, customFrequency)) {
+  if (hasDoseLimits(frequency, customFrequency)) {
     const most = explicitPerDay !== null && explicitPerDay !== undefined && explicitPerDay > 0 ? explicitPerDay : null;
     const byInterval =
       minIntervalHours !== null && minIntervalHours !== undefined && minIntervalHours > 0
@@ -475,7 +489,7 @@ export function directionsText(line: DirectionsInput): string {
       ? line.customFrequency?.trim() || 'as directed'
       : `${frequencyMeaning[line.frequency].toLowerCase()} (${line.frequency})`;
   const parts = [line.dose.trim(), frequency];
-  if (isWhenRequired(line.frequency, line.customFrequency)) {
+  if (hasDoseLimits(line.frequency, line.customFrequency)) {
     if (line.minIntervalHours) {
       parts.push(`at least ${hoursText(line.minIntervalHours)} apart`);
     }
