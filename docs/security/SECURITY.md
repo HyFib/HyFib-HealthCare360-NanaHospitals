@@ -2191,11 +2191,13 @@ pass through any log, transcript or shared machine.
 
 **Rotating it** (every few years, at once if it may be exposed, or when someone who held it leaves): make a new pair as
 above with `-SecretName HC360_RELEASE_SIGNING_KEY_NEXT`, so that the current key still signs; add the new public key
-beside the old one and release that version signed with the old key; then replace the `HC360_RELEASE_SIGNING_KEY`
-secret with the new key, typed in from its copy (Settings › Secrets and variables › Actions), delete
-`HC360_RELEASE_SIGNING_KEY_NEXT`, and remove the old public key a release or two later, once every workstation runs a version
-that trusts the new one. A key that was exposed is removed from `ReleaseKeys.Trusted` in the next release; until a
-workstation has that release it still trusts the old key, so tell hospitals to upgrade.
+beside the old one and release that version signed with the old key; then replace the `release-signing` environment's
+`HC360_RELEASE_SIGNING_KEY` secret with the new key, typed in from its copy (Settings › Environments ›
+`release-signing` › Environment secrets, never the repository's Settings › Secrets and variables › Actions, which a
+branch's workflow run could read), delete the environment's `HC360_RELEASE_SIGNING_KEY_NEXT`, and remove the old public
+key a release or two later, once every workstation runs a version that trusts the new one. A key that was exposed is
+removed from `ReleaseKeys.Trusted` in the next release; until a workstation has that release it still trusts the old
+key, so tell hospitals to upgrade.
 
 ### Dependencies, secrets and code scanning
 CI runs these checks on every pull request and on main. A pull request cannot merge while one fails.
