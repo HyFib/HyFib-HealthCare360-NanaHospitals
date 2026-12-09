@@ -480,10 +480,13 @@ and grants nothing.
     by its own check, or meets the record only on the way to what it changes. The 280 endpoints that did neither when the
     test reached main (5 December 2026) were each reviewed on 6 December
     ([FIXES-2026-12-06-guard.md](../reviews/FIXES-2026-12-06-guard.md)): 82 now check, 6 show a restricted patient by the
-    initials, 11 were found not to address a record, 113 need no check, and 68 are left to the hospital (below). The
-    test does not see a patient named in the query string. Known to go without the check for that reason (that report,
-    "Still open"): the list of a patient's insurance policies (`GET /api/v1/insurance/policies?patientId=`), which shows
-    a restricted patient's policies to billing and the insurance desk.
+    initials, 11 were found not to address a record, 113 need no check, and 68 are left to the hospital (below). Since
+    9 December 2026 the test also sees a patient or a record named by id in the query string (`?patientId=`), which it
+    did not before (that report, "Still open"). Of the 28 pages it then found, the day's narcotic account (Form 3H) now
+    shows a restricted patient by the initials on screen, as the registers beside it do; 23 need no check; and four are
+    left to the hospital (below): the list of a patient's insurance policies, and the exports of the pharmacy's three
+    statutory registers. A search by a number that is not an id, as by an insurance policy's number, is still out of its
+    reach.
   - A change asked for at an endpoint and made when a second person approves it in the approvals inbox checks, when it is
     made, that the approver may open the record, as asking checked the one who asked: a lab report's correction, a
     discharge as absconded or as expired pending post-mortem, a medico-legal flag cleared, a charge cancelled, a credit
@@ -575,12 +578,21 @@ and grants nothing.
       way too.
     - Dialysis: booking a session from the board's list of patients due, which shows "Restricted patient", or from the
       patient search (`POST /api/v1/dialysis/sessions`). The dialysis technician may not break the glass.
-    - Insurance, worked by billing and the insurance desk from the policies page, which lists the policies of a patient
-      picked in the patient search without a check: revealing a policy's full number
-      (`GET /api/v1/insurance/policies/{id:guid}/policy-number`); recording, changing and verifying a policy
-      (`POST /api/v1/insurance/policies/`, `PUT /api/v1/insurance/policies/{id:guid}`,
-      `POST /api/v1/insurance/policies/{id:guid}/verify`). Only the hospital administrator, of the roles that hold
-      `insurance.policies.manage`, may open a restricted record.
+    - Insurance, worked by billing and the insurance desk from the policies page, which opens a patient picked in the
+      patient search, or found by the number on their card: listing the patient's policies, with the payer, member id,
+      holder's name, validity, sum insured and verification notes, the number masked
+      (`GET /api/v1/insurance/policies/`), which the front office, the cashiers and the accountant may read too; revealing
+      a policy's full number (`GET /api/v1/insurance/policies/{id:guid}/policy-number`); recording, changing and verifying
+      a policy (`POST /api/v1/insurance/policies/`, `PUT /api/v1/insurance/policies/{id:guid}`,
+      `POST /api/v1/insurance/policies/{id:guid}/verify`). Only the hospital administrator, of the roles that read or
+      manage policies, may open a restricted record, so a check on the list would stop the others from seeing such a
+      patient's policies at all. The search by the number on the card finds the same policies, and goes with the list.
+    - The pharmacy, worked by the pharmacists, who may neither open a restricted record nor break the glass: exporting
+      the statutory registers as the drug inspector is given them, which name every patient in full (the controlled-drug
+      and Schedule H registers with the address the law asks for), though on screen the registers and the day's narcotic
+      account show a restricted patient by the initials (`GET /api/v1/pharmacy/registers/controlled/export`,
+      `GET /api/v1/pharmacy/registers/schedule-h/export`, `GET /api/v1/pharmacy/ndps/daily/export`). A check would stop
+      them from exporting a register at all.
     - Video consultations, worked by the front desk from the patient search and the consultation list, which shows
       "Restricted patient": booking, calling off and sending the link again (`POST /api/v1/telehealth/sessions`,
       `POST /api/v1/telehealth/sessions/{id:guid}/cancel`, `POST /api/v1/telehealth/sessions/{id:guid}/resend-link`); and

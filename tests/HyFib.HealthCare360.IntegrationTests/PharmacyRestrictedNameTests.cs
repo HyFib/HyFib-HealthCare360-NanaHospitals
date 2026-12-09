@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Ndps;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Refills;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Registers;
@@ -214,6 +215,73 @@ public sealed class PharmacyRestrictedNameTests(HospitalServer server)
             viewed.ShouldContain(v => v!.StartsWith("Controlled-drug register viewed", StringComparison.Ordinal));
             viewed.ShouldContain(v => v!.StartsWith("Schedule H register viewed", StringComparison.Ordinal));
         }
+    }
+
+    [Fact]
+    public async Task The_days_narcotic_account_names_a_restricted_patient_by_the_initials_on_screen_and_the_export_as_before()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var lastName = "Veiled" + Letters(8);
+        var vip = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", lastName, isVip: true);
+        var initials = $"R. {char.ToUpperInvariant(lastName[0])}. (restricted)";
+        var day = new DateOnly(2019, 4, 2);
+        var at = HospitalClock.StartOfDayUtc(day);
+
+        // A store of its own, so no other test's morphine moves its account: five ampoules received the day before, one given
+        // to him on the day.
+        Guid store;
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+            var facilityId = (await pharmacist.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("facilityId").GetGuid();
+            var morphine = await db.Set<Item>().IgnoreQueryFilters().Where(i => i.Code == "DRG-MORPH10").Select(i => i.Id).SingleAsync(Ct);
+            var code = "NDPSV" + Digits(5);
+            var night = new Store { FacilityId = facilityId, Code = code, Name = $"Night pharmacy {code}", Type = StoreType.Pharmacy };
+            store = night.Id;
+            ControlledDrugRegisterEntry Line(DateTimeOffset when, StockMovementType type, decimal quantityIn, decimal quantityOut, decimal balance) => new()
+            {
+                FacilityId = facilityId,
+                OccurredAt = when,
+                StoreId = night.Id,
+                ItemId = morphine,
+                ItemName = "Morphine 10 mg/ml Injection",
+                Schedule = DrugSchedule.X,
+                IsControlled = true,
+                BatchNumber = "MOR2402",
+                MovementType = type,
+                QuantityIn = quantityIn,
+                QuantityOut = quantityOut,
+                BalanceAfter = balance,
+                ReferenceModule = "test",
+                LedgerEntryId = Guid.CreateVersion7(),
+            };
+            var given = Line(at.AddHours(10), StockMovementType.Dispense, 0m, 1m, 4m);
+            given.PatientId = vip.Id;
+            given.PatientName = vip.FullName;
+            given.PatientUhid = vip.Uhid;
+            given.PrescriberName = "Dr. Anil Rao";
+            db.AddRange(night, Line(at.AddHours(-10), StockMovementType.Grn, 5m, 0m, 5m), given);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var account = $"/api/v1/pharmacy/ndps/daily?storeId={store}&date={day:yyyy-MM-dd}";
+
+        // The pharmacist may not open his record: the initials, with the UHID, so the line can still be told apart.
+        var asPharmacist = (await pharmacist.GetAsync<NdpsDailyAccount>(account)).Drugs.ShouldHaveSingleItem().Movements
+            .Single(m => m.Type == StockMovementType.Dispense);
+        (asPharmacist.PatientName, asPharmacist.PatientUhid).ShouldBe((initials, vip.Uhid));
+
+        // The hospital administrator may: the name in full.
+        (await admin.GetAsync<NdpsDailyAccount>(account)).Drugs.ShouldHaveSingleItem().Movements.Single(m => m.Type == StockMovementType.Dispense)
+            .PatientName.ShouldBe(vip.FullName);
+
+        // The export, Form 3H as the inspector is given it, is left to the hospital (SECURITY.md, Restricted records): it names
+        // him in full, as the registers' exports do.
+        using var export = await pharmacist.SendRawAsync(HttpMethod.Get, $"/api/v1/pharmacy/ndps/daily/export?storeId={store}&date={day:yyyy-MM-dd}");
+        export.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await export.Content.ReadAsStringAsync(Ct)).ShouldContain(vip.FullName);
     }
 
     private static string Name(JsonElement item, string property) => item.GetProperty(property).GetString()!;

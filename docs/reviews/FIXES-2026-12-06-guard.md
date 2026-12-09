@@ -53,7 +53,7 @@ each commit. No person has reviewed the changes yet.
   test now reads them in reverse and requires the same findings.
 - **Still open:** two blind spots of the test, each with endpoints that do not check today (a patient named in the
   query string; a change applied when its approval is given), and what the review found in passing ("Still open").
-  The approvals were closed on 9 December 2026 ("Still open").
+  The approvals and the query string were closed on 9 December 2026 ("Still open").
 
 ## How each endpoint was decided
 
@@ -214,7 +214,9 @@ does: after the same 200, it passes. The round's limit, seen from the ward, is i
 ## Left to the hospital
 
 SECURITY.md (Restricted records, "Left to the hospital") names the 68 by desk, with what a check would stop, and the
-last commit's message lists them. By desk:
+last commit's message lists them. Since 9 December 2026 it names four more, found in the query string: the list of a
+patient's insurance policies and the exports of the pharmacy's three statutory registers ("Still open"). By desk, as
+reviewed on 6 December:
 
 | Desk | Endpoints |
 |---|---|
@@ -264,6 +266,29 @@ Two need a word more:
   or a user. Besides the policies, the two that name the patient say little: the beds the patient may be given say only
   which wards may take them, and the feedback list gives ratings without the comment or the name. No change that reads a
   patient's record takes an id from the query string without the check.
+
+  *Closed on 9 December 2026.* The test now sees the ids the query string gives: each `Guid`, or array of them, that a
+  handler takes and that neither the route nor a body, form, header or the services give, as minimal APIs bind such a
+  parameter from the query string, and those of an `[AsParameters]` object (`PatientAccessGuardTests.QueryIds`, with a
+  self-test). It found the same 28 GETs, each decided as above ("How each endpoint was decided"):
+  - **One now shows a restricted patient by the initials.** The day's narcotic account on screen (Form 3H,
+    `GET /api/v1/pharmacy/ndps/daily`) named every patient in full to the pharmacist, though the registers on screen
+    beside it show a restricted patient by the initials. It now does the same, the UHID kept
+    (`PharmacyRestrictedNameTests`).
+  - **23 need no check**, each listed with why: they answer with counts, ids, numbers or the price of a service, or mask
+    a restricted patient by their own check (the downtime sheet, the HAI device register, the MvPI reports by the
+    initials the form carries). The beds a patient may be given and the feedback list are among them.
+  - **Four are left to the hospital**, and SECURITY.md names them. The list of a patient's policies is read from the
+    policies page by billing and the insurance desk (and may be by the front office, the cashiers and the accountant)
+    for a patient picked in the patient search, as the four insurance actions already left to the hospital are; of the
+    roles that read policies only the administrator may open a restricted record, so a check would stop the others
+    from seeing such a patient's policies at all. The exports of the pharmacy's three statutory registers (the
+    controlled-drug register, the Schedule H register and Form 3H) name every patient in full for the drug inspector, by
+    design (`RegisterEndpoints`, `PharmacyRestrictedNameTests`), though the registers on screen show a restricted
+    patient by the initials; a check would stop the pharmacists from exporting a register at all.
+
+  The search by policy number takes a number, not an id, so the test still does not see it. It finds the same policies
+  for the insurance desk, billing and the accountant from the same page, and goes with the list.
 - **A change applied when its approval is given.** The approvals inbox applies a change asked for elsewhere through
   `IApprovalAction`, which the modules implement in 59 files, so the test does not follow it. Deciding checks only the
   approver's permission (`ApprovalService`). The interface asks each action to check again what asking checked, and
