@@ -32,12 +32,25 @@ server — the load test registers patients.
    commands below require. Do it before anyone registers a patient there: the database is then marked as made for
    testing, and stays so. HC360 does not start with demonstration data on a database that holds patients and is not
    (a hospital's records). Turn two-step verification off for the test (`HealthCare360:Security:EnforceMfa` false).
-2. From an elevated prompt on the server, add synthetic patients and the load test's accounts:
+2. From an elevated prompt on the server, add synthetic patients and the load test's accounts. Where the server signs in
+   to PostgreSQL with its Windows account (DEPLOYMENT.md, *How the server signs in to the database*: the installer's way
+   when PostgreSQL is on the same machine, and `pg_ident.conf` then holds the installer's block), keep the first four
+   lines and the last three: they let your account in for the run, then put `pg_ident.conf` back as it was. Where the
+   server signs in with a password, leave them out.
    ```powershell
+   $pg = 'C:\Program Files\PostgreSQL\17'
+   Copy-Item "$pg\data\pg_ident.conf" "$pg\data\pg_ident.conf.before-loadtest"
+   Add-Content "$pg\data\pg_ident.conf" '', "hc360   `"$env:USERNAME@$env:USERDOMAIN`"   hc360_app"
+   & "$pg\bin\pg_ctl.exe" reload -D "$pg\data"
+
    $server = 'C:\Program Files\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe'
    & $server loadtest patients --count 1000000
    $env:HC360_LOADTEST_PASSWORD = Read-Host 'A password for the load test accounts (12 characters or more)'
    & $server loadtest accounts --count 8
+
+   [IO.File]::WriteAllBytes("$pg\data\pg_ident.conf", [IO.File]::ReadAllBytes("$pg\data\pg_ident.conf.before-loadtest"))
+   Remove-Item "$pg\data\pg_ident.conf.before-loadtest"
+   & "$pg\bin\pg_ctl.exe" reload -D "$pg\data"
    ```
    - `loadtest patients` adds patients after any added before, so it can run in parts. Their UHIDs start with `LT`,
      their mobile numbers run from +91 90000 00001, and registering them sends nothing to anyone. About 700 are added a
@@ -47,6 +60,13 @@ server — the load test registers patients.
      names. Run again, it gives the same accounts the new password. Each account may make 200 requests in 10 seconds,
      so make one for every ten users or so.
    - Both refuse on a server without demonstration data.
+   - Both sign in to PostgreSQL as the server does, but as the Windows account that runs them. The Windows sign-in lets
+     `hc360_app` in with the service's account alone (`HC360Server@NT SERVICE` in `pg_ident.conf`), so without the
+     first four lines they stop at `The HC360 database could not be reached: 28000: SSPI authentication failed for user
+     "hc360_app"` (exit code 3). The added line maps your account, named as PostgreSQL's SSPI sign-in names it
+     (`name@DOMAIN`), to `hc360_app` under the installer's map. It is outside the installer's block, so no run of the
+     installer takes it out: the last three lines do, so run them even when a command fails. 17 is the version
+     `Install-PostgreSQL.ps1` installs unless told otherwise.
 3. From a workstation on the hospital network, with the .NET SDK:
    ```powershell
    $env:HC360_LOADTEST_PASSWORD = Read-Host 'The load test accounts password'
