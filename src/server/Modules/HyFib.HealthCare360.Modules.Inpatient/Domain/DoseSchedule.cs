@@ -6,7 +6,9 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Domain;
 /// <summary>
 /// Turns prescription frequencies used in Indian hospitals (OD, BD, TDS, QID, HS, 1-0-1, Q6H, STAT, SOS…) into
 /// administration times on the ward's standard medication rounds, so every nurse sees the same due times. Unknown or
-/// "as needed" frequencies produce no schedule: the dose is charted only when given (never guessed).
+/// "as needed" frequencies produce no schedule: the dose is charted only when given (never guessed). A frequency in words
+/// ("twice a day") is scheduled as its code (BD): every word the prescription side reads as a round frequency or as so
+/// many doses a day is here, and a test keeps the two together.
 /// </summary>
 public static partial class DoseSchedule
 {
@@ -16,13 +18,19 @@ public static partial class DoseSchedule
         ["QD"] = [T(9)],
         ["DAILY"] = [T(9)],
         ["ONCEDAILY"] = [T(9)],
+        ["ONCEADAY"] = [T(9)],
         ["QAM"] = [T(8)],
         ["BD"] = [T(9), T(21)],
         ["BID"] = [T(9), T(21)],
+        ["TWICEDAILY"] = [T(9), T(21)],
+        ["TWICEADAY"] = [T(9), T(21)],
         ["TDS"] = [T(8), T(14), T(20)],
         ["TID"] = [T(8), T(14), T(20)],
+        ["THRICEDAILY"] = [T(8), T(14), T(20)],
+        ["THREETIMESADAY"] = [T(8), T(14), T(20)],
         ["QID"] = [T(6), T(12), T(18), T(22)],
         ["QDS"] = [T(6), T(12), T(18), T(22)],
+        ["FOURTIMESADAY"] = [T(6), T(12), T(18), T(22)],
         ["HS"] = [T(22)],
         ["NOCTE"] = [T(22)],
         ["QHS"] = [T(22)],

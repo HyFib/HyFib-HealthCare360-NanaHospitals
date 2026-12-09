@@ -272,13 +272,26 @@ public static partial class DoseCalculator
             _ when value.Contains("thrice weekly", StringComparison.Ordinal) || value.Contains("three times a week", StringComparison.Ordinal) => 3m / 7m,
             _ when value.Contains("twice weekly", StringComparison.Ordinal) || value.Contains("twice a week", StringComparison.Ordinal) => 2m / 7m,
             _ when value.Contains("week", StringComparison.Ordinal) => 1m / 7m,
-            "once daily" or "once a day" or "daily" => 1m,
-            "twice daily" or "twice a day" => 2m,
-            "thrice daily" or "three times a day" => 3m,
-            "four times a day" => 4m,
-            _ => null,
+            _ => FixedDosesPerDay.TryGetValue(value, out var perDay) ? perDay : null,
         };
     }
+
+    /// <summary>
+    /// The custom frequencies, in words, that are read as a fixed number of doses a day (lower case, as
+    /// <see cref="ParseCustomFrequency"/> reads them). The ward round schedules each of them as the round frequency of
+    /// that many doses a day (<c>DoseSchedule</c>), and a test keeps the two lists together.
+    /// </summary>
+    public static IReadOnlyDictionary<string, decimal> FixedDosesPerDay { get; } = new Dictionary<string, decimal>(StringComparer.Ordinal)
+    {
+        ["once daily"] = 1m,
+        ["once a day"] = 1m,
+        ["daily"] = 1m,
+        ["twice daily"] = 2m,
+        ["twice a day"] = 2m,
+        ["thrice daily"] = 3m,
+        ["three times a day"] = 3m,
+        ["four times a day"] = 4m,
+    };
 
     /// <summary>
     /// Per-unit strengths in mg, in label order ("400 mg + 325 mg" → 400, 325). Empty for liquids, IU or percentages, for a
