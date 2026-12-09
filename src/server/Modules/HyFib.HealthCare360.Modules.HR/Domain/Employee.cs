@@ -190,9 +190,10 @@ public sealed class Employee : AuditableEntity, IFacilityScoped
     /// Separates the employee from <paramref name="lastWorkingDay"/>. The practitioner link is let go: a practitioner is linked by
     /// one employee record at most, so a clinician who rejoins is linked by their new record, whose council registrations are
     /// the ones read for their prescribing (<see cref="PractitionerId"/>). The sign-in link stays: it keeps the separated
-    /// employee from settling their own dues.
+    /// employee from settling their own dues. A separation records an exit that has happened: a last working day after
+    /// <paramref name="today"/> (the hospital's day) is refused, and the employee stays on notice until that day.
     /// </summary>
-    public Result Separate(DateOnly lastWorkingDay, SeparationReason reason, string? note)
+    public Result Separate(DateOnly lastWorkingDay, SeparationReason reason, string? note, DateOnly today)
     {
         if (IsSeparated)
         {
@@ -202,6 +203,12 @@ public sealed class Employee : AuditableEntity, IFacilityScoped
         if (lastWorkingDay < JoiningDate)
         {
             return Error.Field("lastWorkingDay", "The last working day cannot be before the joining date.");
+        }
+
+        if (lastWorkingDay > today)
+        {
+            return Error.Field("lastWorkingDay",
+                $"The last working day {lastWorkingDay:dd MMM yyyy} is still to come. Put the employee on notice, and record the separation on or after that day.");
         }
 
         Status = EmployeeStatus.Separated;
