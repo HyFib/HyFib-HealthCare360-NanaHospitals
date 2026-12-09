@@ -67,6 +67,40 @@ test.describe('text stays on the lines it was laid out for', () => {
     expect(withButton, 'lines of text in the cards, with the bookings button').toBe(withoutButton);
   });
 
+  test("a session card's bookings button covers none of its text on Doctor schedules", async ({ page }) => {
+    const server = await open(page, '/scheduling/schedules', SCHEDULES_ANSWERS);
+    await expect(page.locator('#main button[aria-label$="Edit."]')).toHaveCount(5);
+    await settled(page, server);
+
+    // The button sits over the card's bottom corner. On a card without badges the room ran 6 px under it at 1366 and
+    // 1536 px, and a long time 3 px, until the card's last line kept the corner clear.
+    for (const width of [1280, 1366, 1536, 1920]) {
+      await page.setViewportSize({ width, height: 864 });
+      const covered = await page.evaluate(() => {
+        const found: string[] = [];
+        for (const action of document.querySelectorAll('#main button[aria-label^="Bookings the session"]')) {
+          const button = action.getBoundingClientRect();
+          const body = action.parentElement?.querySelector('button[aria-label$="Edit."]');
+          if (!body) continue;
+          const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const line of range.getClientRects()) {
+              const across = Math.min(line.right, button.right) - Math.max(line.left, button.left);
+              const down = Math.min(line.bottom, button.bottom) - Math.max(line.top, button.top);
+              if (across > 0.5 && down > 0.5)
+                found.push(`"${node.textContent.trim()}" (${body.getAttribute('aria-label')})`);
+            }
+          }
+        }
+        return found;
+      });
+      expect(covered, `text under a bookings button at ${width} px`).toEqual([]);
+    }
+  });
+
   test('Backups keeps its buttons beside the title', async ({ page }) => {
     // The SRS minimum screen, where the subtitle ran into the buttons.
     await page.setViewportSize({ width: 1366, height: 768 });
