@@ -285,7 +285,8 @@ public static class FeatureCatalog
         "Every blood bank screen and API answers that the blood bank is turned off: no donor, unit, request, issue or "
         + "transfusion is recorded in HC360. A doctor's blood order in the EMR is saved and printed, but makes no request on "
         + "the blood bank's list. Admissions are still followed, so the blood bank knows who is in a bed when it is turned "
-        + "on. " + RecordsStay,
+        + "on. A unit being transfused still holds its patient's discharge, and the ward can end it only while the blood "
+        + "bank is on: end the units running before turning it off. " + RecordsStay,
         "The blood bank is turned off");
 
     // ---------------------------------------------------------------- in-patient

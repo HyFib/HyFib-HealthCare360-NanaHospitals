@@ -5,7 +5,7 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 public sealed partial class DepartmentSwitchTests
 {
     /// <summary>How many groups wait for their switch: only ever fewer (<see cref="NotYetSwitched"/>).</summary>
-    private const int StillToSwitch = 245;
+    private const int StillToSwitch = 239;
 
     // ---------------------------------------------------------------- why a group stays on
 
@@ -353,11 +353,6 @@ public sealed partial class DepartmentSwitchTests
         ["Diagnostics.CardiologyEndpoints GET /api/v1/cardiology/reporting-worklist"] = FeatureKeys.Cardiology,
         ["Diagnostics.CardiologyEndpoints GET /api/v1/cardiology/reports/{reportId:guid}"] = FeatureKeys.Cardiology,
 
-        ["SpecialtyCare.BedsideEndpoints /api/v1/blood-bank"] = FeatureKeys.BloodBank,
-        ["SpecialtyCare.DonorEndpoints /api/v1/blood-bank"] = FeatureKeys.BloodBank,
-        ["SpecialtyCare.InventoryEndpoints /api/v1/blood-bank"] = FeatureKeys.BloodBank,
-        ["SpecialtyCare.TransfusionEndpoints /api/v1/blood-bank"] = FeatureKeys.BloodBank,
-
         ["Inpatient.AdmissionEndpoints /api/v1/inpatient/admissions"] = FeatureKeys.Wards,
         ["Inpatient.AdmissionEndpoints GET /api/v1/patients/{patientId:guid}/admissions"] = FeatureKeys.Wards,
         ["Inpatient.BedEndpoints /api/v1/beds"] = FeatureKeys.Wards,
@@ -381,9 +376,6 @@ public sealed partial class DepartmentSwitchTests
         ["SpecialtyCare.SurgeryEndpoints /api/v1/ot/bookings"] = FeatureKeys.OperationTheatre,
         ["SpecialtyCare.SurgeryEndpoints GET /api/v1/patients/{patientId:guid}/surgeries"] = FeatureKeys.OperationTheatre,
         ["SpecialtyCare.TheatreEndpoints /api/v1/ot"] = FeatureKeys.OperationTheatre,
-
-        ["SpecialtyCare.DialysisSessionEndpoints /api/v1/dialysis"] = FeatureKeys.Dialysis,
-        ["SpecialtyCare.DialysisSetupEndpoints /api/v1/dialysis"] = FeatureKeys.Dialysis,
 
         ["SpecialtyCare.PhysioEndpoints /api/v1/physio"] = FeatureKeys.Physiotherapy,
 
