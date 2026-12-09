@@ -200,7 +200,10 @@ public sealed class ReportData
 
     public bool? DefaultSortDescending { get; init; }
 
-    /// <summary>A totals row aligned with the columns (null cells are left blank); null when totals make no sense.</summary>
+    /// <summary>
+    /// A totals row aligned with the columns (null cells are left blank). Its first cell is the row's label, such as
+    /// "Total" or "Net", whatever that column's type. Null when totals make no sense.
+    /// </summary>
     public object?[]? Totals { get; init; }
 
     public IReadOnlyList<ReportFigure> Summary { get; init; } = [];
