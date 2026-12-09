@@ -1181,6 +1181,49 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
             .Code.ShouldBe("overtime.not_employed");
     }
 
+    // ---- 22 ----------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_leaving_months_payroll_does_not_pay_overtime_read_on_a_day_after_the_last_working_day_and_nor_does_the_settlement()
+    {
+        await ot.EnsureAccountsAsync();
+        var admin = await Server.SignInAsync(Users.HospitalAdmin);
+        var manager = await Server.SignInAsync(Users.HrManager);
+        await using var tidy = new Tidy(this);
+        var (employee, pin) = await StaffAsync(admin, "Afterwards", await ShiftAsync("GEN"));
+        tidy.Employees.Add(employee.Id);
+        await StructureAsync(Server, admin, employee, Basic, new DateOnly(2025, 12, 1));
+
+        // Overtime on Wednesday 2 December, asked for, approved twice and its day worked out; the separation is recorded afterwards,
+        // with the last working day on Tuesday 1 December. The attendance is still there for a day after it.
+        var tuesday = new DateOnly(2026, 12, 1);
+        var wednesday = new DateOnly(2026, 12, 2);
+        await WorkAndOvertimeAsync(admin, employee, pin, wednesday, SixPm, EightPm);
+        var id = await RaiseAsync(manager, employee, wednesday, SixPm, EightPm);
+        await ApproveBothAsync(admin, id);
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
+        await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(tuesday, SeparationReason.Resignation, "Moving cities", version));
+
+        // The settlement does not pay it: it is after the last working day.
+        var settlement = $"/api/v1/hr/statutory/employees/{employee.Id}/full-and-final";
+        var terms = new FullAndFinalRequest(tuesday, 0, 0, false, false, 0, 0, 30, 8.33m, 0, null);
+        var statement = await admin.PostAsync<FullAndFinalDto>(settlement, terms);
+        statement.Overtime.ShouldBeEmpty();
+        statement.Warnings.ShouldHaveSingleItem().ShouldContain("is after the last working day");
+
+        // Nor does December's payroll, which has the employee on its rolls to the 1st: the two agree.
+        var december = await RunAsync(admin, 2026, 12);
+        tidy.Runs.Add(december);
+        await admin.PostAsync<PayrollProcessResult>($"{Payroll}/runs/{december}/process");
+        (await PayslipAsync(admin, december, employee)).ShouldSatisfyAllConditions(
+            p => p.OvertimeAmount.ShouldBe(0m),
+            p => p.OvertimeMinutes.ShouldBe(0),
+            p => (p.OvertimeItems ?? []).ShouldBeEmpty());
+        await ApprovePayrollAsync(december);
+        (await SettlementsAsync(id)).ShouldBe(0);
+        (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBeNull();
+    }
+
     private const string Policies = "/api/v1/hr/payroll/overtime-policies";
 
     private static RaiseOvertimeRequest Own(DateOnly day, TimeOnly from, TimeOnly to) =>

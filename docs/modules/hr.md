@@ -542,7 +542,7 @@ sends the processed payrolls from its month back to draft, and is audited as `pa
 **Paying** (HR-12). Approved overtime is paid with the salary, by the first payroll approved after HR's approval, up to
 what the reader proves and never twice (*Overtime* under the payroll calculators, below). An employee who has left is on
 no later payroll's rolls, so their approved overtime that no payroll paid is paid by their full and final settlement,
-worked out the same way, and settling it settles the requests ([statutory-returns.md](statutory-returns.md)). In the staff app the payslip,
+worked out the same way, and settling it settles the requests ([statutory-returns.md](statutory-returns.md)). The two agree on where an employee's overtime ends: a request read on an attendance day after the last working day is paid by neither (the leaving month's payroll leaves it out, as the settlement warns it is not paid), while the morning after the last night is read on the night's day and is paid. In the staff app the payslip,
 on screen and printed, lists each request it pays (the day, approved, what the reader shows, paid, hourly wage, rate and
 amount, and why a request was paid less than approved); the run's payslips have an *Overtime* column and the run links
 to its month's reconciliation; an approved request shows *Paid in {month}*, *Paid in the full and final settlement* or
