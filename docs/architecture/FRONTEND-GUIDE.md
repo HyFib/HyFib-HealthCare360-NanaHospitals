@@ -315,7 +315,7 @@ Playwright checks those in Chromium (`src/web/playwright.config.ts`, CI job "Acc
 |---|---|
 | The checks themselves: contrast (and on a gradient), target size, the focus walk (no indicator, covered, the skip link), text that wraps inside a badge | `packages/ui/a11y/checks.spec.ts` |
 | Staff app, light, dark and high contrast at 1280 px: sign-in, a front desk's home page, patient search, registration, the patient chart, queue, appointments, the appointment calendar, the doctor's worklist, a consultation with the patient banner, OP billing (a draft bill), bills, system health; the frame (top bar and navigation), the command palette, notifications, the account menu. At 768 px: registration, queue, worklist, OP billing, the navigation opened over the screen | `apps/staff/a11y/screens.spec.ts` |
-| Text that stays on the lines it was laid out for (`wrappedText`, `wrappedBadges`): the flag chips on the lab result sheet, the session cards on Doctor schedules (the bookings button adds no line), Backups' two buttons beside its title | `apps/staff/a11y/layout.spec.ts` |
+| Text that stays on the lines it was laid out for (`wrappedText`, `wrappedBadges`): the flag chips on the lab result sheet, the session cards on Doctor schedules (the bookings button adds no line and covers no text, at 1280 to 1920 px), Backups' two buttons beside its title | `apps/staff/a11y/layout.spec.ts` |
 | Portal on a phone, light, dark and forced colours: sign-in and the code step, home and its More menu, appointments, find a doctor, a doctor's page with a time chosen, booking, bills, reports, profile, messages from the hospital (preferences). On a computer: sign-in, home, appointments, a doctor's page, bills, reports | `apps/portal/a11y/pages.spec.ts` |
 
 Run it with `cd src/web && pnpm test:a11y` (a minute to build, three or four to check). The report opens by itself
@@ -333,8 +333,9 @@ workspace root pins.
 about as wide as Segoe UI on Windows. A Mac, or a Linux desktop whose fonts stand in for those names (Inter, Noto
 Sans…), paints narrower text, and a column that fits there can overflow in CI: axe then cannot tell the colours behind
 text that spills over its neighbours, and fails the check. On Linux, check with the runner's fonts:
-`FONTCONFIG_FILE="$PWD/a11y/fonts.conf" pnpm test:a11y` (`src/web/a11y/fonts.conf`; DejaVu Sans must be installed). It also maps `system-ui`, which comes first in the theme's
-stack and which a desktop often points at its own font. The layout checks (`layout.spec.ts`) are written for it.
+`FONTCONFIG_FILE="$PWD/a11y/fonts.conf" pnpm test:a11y` (`src/web/a11y/fonts.conf`; DejaVu Sans must be installed).
+It also maps `system-ui`, which comes first in the theme's stack and which a desktop often points at its own font. The
+layout checks (`layout.spec.ts`) are written for it.
 It is not set in `playwright.config.ts`: Chromium on Windows and macOS does not use fontconfig, and a Linux machine
 that sets a `FONTCONFIG_FILE` of its own needs to keep it.
 
