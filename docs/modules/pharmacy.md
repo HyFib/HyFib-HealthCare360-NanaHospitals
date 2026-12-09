@@ -395,6 +395,12 @@ and the medicine is issued against it. A warning does not stop the issue and is 
 chart was checked when it went on it. The check runs when the medicine is issued, not when the indent is raised; the
 issue screen shows the alerts, says to ask the doctor for the order, and offers no way over them.
 
+**What the ward charts after the issue** (SRS revision 2.7). The ward keeps the chart's own limits whatever the pharmacy issued:
+an extra dose of an order the round schedules is kept to its doses a day and the spacing of its round times, a new order "as
+directed" carries its least time between doses or its most doses in 24 hours, and a medicine typed in with no order adds the
+same medicine given in the 24 hours before to its maximum daily dose (inpatient.md). The "As directed" chart line the IP pharmacy
+makes for a medicine it issues with no prescription has no limits and is not judged.
+
 **A batch that lasts** (review finding PH-3). FEFO, or a batch named, with a minimum shelf life sized to what the issue
 supplies: an issue against an indent, daily or STAT, and a direct issue supply the doses due now and last to the end of
 tomorrow; an issue against the in-patient prescription lasts the days its quantity covers of the line's course (the
