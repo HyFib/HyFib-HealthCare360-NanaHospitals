@@ -436,6 +436,8 @@ async function walkIn(patientId, complaint) {
     departmentId: (await department(frontOffice, 'GM')).id,
     practitionerId: doctor.id,
     appointmentId: null,
+    // The front desk says how the patient came: the server never assumes a walk-in.
+    origin: 'WalkIn',
     payerType: 'Self',
     payerId: null,
     referralSource: 'Self',
@@ -556,6 +558,9 @@ async function consult(patient, visit, note, { done = null } = {}) {
   await at(done);
   if (note.medicines?.length) {
     result.prescription = await prescribe(doctor, patient.id, encounter.id, note.medicines, note.advice);
+  } else if (visit.tokenId) {
+    // The token closes only on an outcome: without a prescription, the doctor records that none was needed.
+    await doctor.post(`/api/v1/emr/visits/${visit.visitId}/no-medicines`, { note: note.noMedicines ?? null });
   }
   const latest = await doctor.get(`/api/v1/emr/encounters/${encounter.id}`);
   await doctor.post(`/api/v1/emr/encounters/${encounter.id}/sign`, { version: latest.version });
@@ -1253,6 +1258,7 @@ async function main() {
         examination: 'Well, growing along the 50th centile. Injection sites healthy.',
         assessment: 'Type 1 diabetes, well controlled.',
         plan: 'Continue insulin as now; carry glucose tablets for games; HbA1c at the next visit in three months.',
+        noMedicines: 'Continues his own insulin; nothing new prescribed.',
         followUpDays: 90,
         diagnoses: [['E10.9', true, 'Final']],
       },
@@ -1332,6 +1338,7 @@ async function main() {
         examination: 'Afebrile, no renal angle tenderness.',
         assessment: 'Urinary tract infection, resolved.',
         plan: 'No further treatment. Two to three litres of water a day.',
+        noMedicines: 'Infection resolved; no further treatment.',
         diagnoses: [['N39.0', true, 'Final']],
       },
       { done: '09:55' },
