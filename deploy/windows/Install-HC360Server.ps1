@@ -1966,8 +1966,9 @@ if (Test-Path $initialPassword) {
     Write-Host "    Sign in once, set a new password, then delete: $initialPassword" -ForegroundColor Yellow
 }
 
-if ($secondary.GoingWithout) { Write-NoSecondaryBackupWarning }
+# The warnings once more, where the operator reads the result: the missing second copy's last, just above it.
 if ($rolloutWarning) { Write-Warning $rolloutWarning }
+if ($secondary.GoingWithout) { Write-NoSecondaryBackupWarning }
 Write-Host ''
 if ($Standby) {
     Write-Host "HyFib HealthCare360 is installed as a warm standby: its service is disabled, and starts only after a failover." -ForegroundColor Green
