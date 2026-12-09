@@ -11,7 +11,7 @@ internal static class DiagnosticsRealtimeTopics
             RealtimeTopicScope.Facility,
             [
                 DiagnosticsPermissions.LabOrdersRead, DiagnosticsPermissions.LabSamplesCollect, DiagnosticsPermissions.LabSamplesReceive,
-                DiagnosticsPermissions.LabResultsEnter, DiagnosticsPermissions.LabResultsVerify, DiagnosticsPermissions.RadiologyRead,
+                DiagnosticsPermissions.LabResultsEnter, DiagnosticsPermissions.LabResultsVerify, DiagnosticsPermissions.LabQcManage, DiagnosticsPermissions.RadiologyRead,
                 DiagnosticsPermissions.RadiologyWorklist, DiagnosticsPermissions.CardiologyRead,
             ]));
 }
