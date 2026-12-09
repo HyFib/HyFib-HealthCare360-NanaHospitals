@@ -6,7 +6,9 @@
 
 **The branch of 9 December.** The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. It fixes
 the findings in the code that *What the fixes left open* lists, builds the department switches' first phase, and
-does the housekeeping that *Where the blockers stand* asks for. Neither a person nor a CI run has checked it yet.
+does the housekeeping that *Where the blockers stand* asks for. CI passed on it at `2b5455f0`, in pull request #460;
+no person has reviewed it yet. It was then built as the release candidate, `1.0.0-rc.1`, and tested: that found a
+defect that would have kept the candidate's HC360 Desktop package off its own server, fixed in `40e0da24`.
 *What the branch of 9 December changes* lists each change with its commits, how it was checked, and what it leaves
 open.
 
@@ -103,8 +105,9 @@ after it, one department at a time.
 ## What the branch of 9 December changes
 
 Written on 9 December 2026. The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. Claude agents made
-them, with no person. It is not merged, and no CI run has checked it yet. The tests named under *How it was checked* ran
-on the branch in a container. Each fix's commit message and report name the test that fails without the fix.
+them, with no person. It is not merged. CI passed on it at `2b5455f0`, in pull request #460. The commits after it come
+from the signed release's rehearsal, and CI has not run on them yet. The tests named under *How it was checked* ran on
+the branch in a container. Each fix's commit message and report name the test that fails without the fix.
 
 ### Fixed in the code
 
@@ -124,6 +127,26 @@ the demo's re-recording found.
 | N4: a user whose only lab permission is `lab.qc.manage` has the lab overview's live updates refused | The lab's live updates admit `lab.qc.manage` | `be36221f` |
 | Stock transaction, Stock update history and the Schedule H register show "This page could not be shown" whenever they have rows (on `main` since 5 December) | Their totals row's "Total" sits in a date-and-time column, and formatting it threw. Text that is not a date is now shown as written, in any column | `7e19d3d7` |
 | The visual regression test's 4 regressions | The result flag stays on one line, in the sheet and the Lipid profile's report (1 and 2). Doctor schedules' session cards keep their lines, and the bookings button covers no text (3). Backups' buttons stay beside its title (4). A browser check now counts the lines of each | `5e8b1434`, `38916e3e`, `888f89bc`, `cd70af2a`, `354b9075` |
+
+### Found on the pull request, and fixed
+
+| Finding | What the branch does | Commits |
+|---|---|---|
+| The pull request's review: a typed-in dose's maximum counted a dose given in the day twice, or not at all. The ward chart chose which doses to add by the order's status, not as the safety check chooses the current medicines. A dose given on an order charted from a signed e-prescription, then stopped, was counted twice: 4500 mg of paracetamol instead of 3500 mg, which refused a dose the patient could have. The doses of an order left active past its end were counted nowhere | The ward chart sends every dose given in the 24 hours with the order and prescription line it was given under, and the check adds only those that no current medicine it counts already carries | `3922ee75` |
+| CI on the pull request: a lab report kept under a VIP patient's merged duplicate, refused for ABDM export, was audited on the duplicate only, not on the restricted record kept, where its reviewers look | The refusal is audited under every patient of the merge chain it refuses | `2b5455f0` |
+
+### Found by the signed release's rehearsal, and fixed
+
+The branch was built as the release candidate, `1.0.0-rc.1`, and tested (*How it was checked*). The signing itself
+needs Windows: CI rehearses it with a throwaway key (`Test-ReleaseSigning.ps1`), and the script, the workflow and the
+server's checks of what it signs were read against each other. That found:
+
+| Defect | What the branch does | Commits |
+|---|---|---|
+| A release candidate's own server refuses its HC360 Desktop package. The signing script named its minor version's first release as the oldest server a package works with, so `1.0.0-rc.1` needed server `1.0.0`, and HC360 puts a pre-release before its release. The release would have been signed and published, but its installer would have warned "The server does not offer this HC360 Desktop package to workstations", and no workstation would have been offered it | A pre-release of a minor version's first release needs its own version or later; every other release keeps X.Y.0. `Test-ReleaseSigning.ps1` checks the rule in PowerShell 5.1 and 7, and `SigningScriptTests` with the server's own check | `40e0da24` |
+| The desktop update tests made their packages for server `1.0.0`, so they fail on a release candidate's build | They make them for the server's own version | `0b4ee623` |
+| SECURITY.md told whoever replaces the key to type it into the repository's Actions secrets, which a workflow run on any branch can read | It names the `release-signing` environment's secrets, as DEPLOYMENT.md does | `09277311` |
+| The narcotic account's restricted-name test (`cc844404`) wrote morphine for 2019 in a store of its own, but the year's NDPS return counts every store's, and NdpsTests checks 2019's exactly. Whenever the new test ran first, NdpsTests found 5 more received and 1 more consumed; CI passed only by the order the tests ran | The new test uses 2018, and NdpsTests says that 2019 is its own. Both pass together | `45b521a3` |
 
 ### Built: the department switches, phase 1
 
@@ -178,7 +201,7 @@ rostering-2 is open: OPD duty is not kept per facility.
 
 ### How it was checked
 
-On 9 December, on the branch, in a cloud container with PostgreSQL 16. CI has not run on it.
+On 9 December, on the branch, in a cloud container with PostgreSQL 16, and by CI on pull request #460.
 
 - **Build.** The solution builds in Release with no warning, and the staff app and the portal build. The analytics
   module was built again after its last change (`7e19d3d7`, a comment), with no warning.
@@ -197,8 +220,24 @@ On 9 December, on the branch, in a cloud container with PostgreSQL 16. CI has no
 - **Formatting.** `dotnet format` finds nothing to change in the C# files the branch changes.
 - **The demo.** `verify.mjs` walked the new recording on the built site: every role's screens, with no unrecorded call
   and no browser error, and every guided place. The visual test compared the screens of 4 December on it.
-- **Not run here:** the whole integration suite, the installer's job in PowerShell 5.1 and 7 (it now applies each
-  rollout profile), the accessibility job, the SBOMs and CodeQL. CI runs them on the pull request.
+- **CI on the pull request**, at `2b5455f0`. CI run 48332319717 passed every job: the required *Server and desktop
+  (.NET)* and *Web apps (TypeScript)*, the installer's job in PowerShell 5.1 and 7 (it applies each rollout profile, and
+  rehearses the signing with a throwaway key), the accessibility job, the SBOMs and the patch windows. The install test
+  (48332319638) and CodeQL (48332319539) passed. The release workflow's run for the pull request (48332319654), which
+  builds, tests and packages as a tag's would but signs nothing, passed.
+- **The release candidate.** A copy of the branch at `40e0da24`, with `<Version>` and `<InformationalVersion>` set to
+  `1.0.0-rc.1`, built in Release with no warning, the Windows projects included. The server, the platform and HC360
+  Desktop carry 1.0.0.0 as their assembly and file versions and `1.0.0-rc.1+40e0da24…` as their product version, so the
+  server reports `1.0.0-rc.1`. Every test project that runs on Linux ran on it, 26 in all: 16,774 tests passed, 13 were
+  skipped and 31 failed. 25 of the 31 need Windows, as above. The 19 modules' projects passed in full (10,233 tests).
+  The integration suite ran in full: 2,291 tests passed, 1 was skipped and 6 failed:
+  - 4 desktop update tests, which made their packages for server `1.0.0` (fixed in `0b4ee623`: all 5 then pass, at
+    `1.0.0-rc.1` and at `1.0.0`);
+  - the NDPS return's test, because a test this branch added wrote morphine in the same year (fixed in `45b521a3`);
+  - the peak mix's test, which depends on the order the tests run in: it passes alone, and CI passed it at `2b5455f0`.
+    It is not fixed on the branch.
+- **Not run anywhere yet:** the checks `40e0da24` adds to `Test-ReleaseSigning.ps1` and `SigningScriptTests`. Both
+  need Windows; CI runs them once the commit is pushed.
 
 ### What it leaves open
 
@@ -486,7 +525,7 @@ A row that names the branch of 9 December says what that branch changes, once it
 | H (new) | **Open, on the hospital's decisions.** 68 restricted-record cases; records received through ABDM for a merged duplicate; the portal's return from two payments started close together | FIXES-2026-12-06-guard.md, "Left to the hospital"; FIXES-2026-12-06.md, "Still open" | The hospital decides each, before the wave it touches (section 1.2) |
 | F (new) | **Fixed on the branch of 9 December, not yet merged or reviewed.** Findings the fixes left: frequencies written in words never reach the ward round; two approvals change a restricted record without the check; 28 GETs read a record named in the query string with no check; the ward round's silent limit of 200; a transfer request's notification names a restricted patient with the reason. One of the 28, the insurance policy list, is left to the hospital instead, with the pharmacy's three register exports | *What changed since 25 November*, "What the fixes left open"; *What the branch of 9 December changes* | The branch merged, after CI and a person's review. The findings it leaves are listed there |
 | D | **Open; the first phase is on the branch of 9 December.** At `86afd995` the feature catalogue (`FeatureCatalog.cs`) still holds only the portal, telehealth and ABDM. The branch adds a switch for each department, 41 in all, and enforces dialysis's and the blood bank's. 239 route groups still wait for their department's switch | MODULE-ROLLOUT-PLAN.md, items 1 to 6; GAP-REVIEW-2026-11-28.md, P0 #15; *What the branch of 9 December changes* | The other departments' switches enforced, with the screens, the background jobs and the seams (items 2 to 6), before wave 3. Until then, roles keep the other departments closed (section 5) |
-| R2 | **Open.** `ReleaseKeys.Trusted` is still empty at `86afd995`, and the `release-signing` environment is not known to exist. A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release | A repository administrator sets up the `release-signing` environment (DEPLOYMENT.md, section 1, "The release signing environment"). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
+| R2 | **Open.** `ReleaseKeys.Trusted` is still empty. Read on 9 December: there is no tag and no release; the repository's one ruleset (24160288) guards `main`, so nothing yet keeps the `v*.*.*` tags to the release managers (DEPLOYMENT.md, step 6); whether the `release-signing` environment exists could not be read (HTTP 403). A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December. The branch of 9 December fixes a defect that would have kept a release candidate's HC360 Desktop package off its own server (`40e0da24`) | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release; Settings › Rules › Rulesets | A repository administrator sets up the `release-signing` environment and the tag ruleset (DEPLOYMENT.md, section 1, "The release signing environment", steps 1 to 4, 6 and 7). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
 | R6 | **Closed on the branch of 9 December.** Dependabot's alerts were read on 9 December: 5 open, all medium, all through `glob` and `minimatch` in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). That section names four of them; the fifth, GHSA-c6wh-w8c3-cv3g (glob, 5 December), is not named. **The branch of 9 December names it** (`d3994f11`, `299f41b9`) | Dependabot alerts #35 to #37, #48 and #49; SECURITY.md, "Tools that do not ship" | — |
 | R10 | **To confirm.** CodeQL run #1583 on `86afd995` passed. Its alerts could not be read from here, so whether alerts 23 and 24 are dismissed is not known | CodeQL run #1583 | Someone allowed to manage security alerts reads the open alerts, and dismisses 23 and 24 or moves code scanning to advanced setup only |
 | S1 | Unchanged. The programs are not signed (Authenticode) | — | Send the checksums by a second channel with each release; a code-signing certificate later |
@@ -559,11 +598,12 @@ The 15 defects of section 1.1 no longer stop it: each is fixed with a test.
 
 1. **HyFib's own steps:** make the signing key (R2), read Dependabot's alerts (R6), and have the two CodeQL alerts
    dismissed (R10).
-2. **Make a release candidate.** Tag `1.0.0-rc.1` on a commit of `main` at or after `86afd995` whose own CI run on
-   `main` passed, once a person has reviewed the fixes of 4 to 6 December. Until the key exists, the unsigned bundle of
-   `86afd995` (run 47964451319, kept until 22 December) serves the test server of the go-live checklist's phases D
-   and E. Install it on the Theni machine for wave 0, with no patient data: the preflight, the second backup
-   copy, the load test and the restore drill.
+2. **Make a release candidate.** Tag `v1.0.0-rc.1` on a commit of `main` whose own CI run on `main` passed, that holds
+   the branch of 9 December (`40e0da24` at least), the release key and the version `1.0.0-rc.1`, once a person has
+   reviewed the fixes of 4 to 6 December and that branch. Until the key exists, the unsigned bundle of `86afd995` (run
+   47964451319, kept until 22 December) serves the test server of the go-live checklist's phases D and E. Install it on
+   the Theni machine for wave 0, with no patient data: the preflight, the second backup copy, the load test and the
+   restore drill.
 3. **Go live with wave 1** once the hospital's gates in section 7 are signed. Wave 1 needs no open finding closed.
 4. **Before each later wave:** settle what section 1.2's last column names for it, add the tests section 3.5 names for
    the rules that wave uses, and have its staff accept its journeys.
@@ -910,7 +950,7 @@ in rarer paths.
 
 | Claim | Not shown by CI because | Shown by | Who |
 |---|---|---|---|
-| The release workflow works when tagged | It has run only on pull requests, which neither sign nor publish | A run on `v1.0.0-rc.1`, with every file attached | HyFib |
+| The release workflow works when tagged | It has run only on pull requests and by hand, which neither sign nor publish | A run on `v1.0.0-rc.1`, with every file attached, whose server offers its own HC360 Desktop package | HyFib |
 | The installers work on the hospital's PC | CI uses its own Windows image, with no files downloaded | The preflight report, then System health after the install | Hospital IT, with HyFib |
 | The server is fast enough there | GitHub's runners are not the hospital's machine | The load test at 75 users (PERF-01), with the peak mix of billing, pharmacy, lab, ward and portal steps (LOAD-TESTS.md), run on the real 6-core desk PC as a site task, and `pg_test_fsync` | Hospital IT, with HyFib |
 | The data survives a lost disk | — | A backup restored on another PC. The weekly test restore also checks each backup, from the first week | Hospital IT |
@@ -1002,7 +1042,7 @@ wave 3 the seams are many.
 | PEWS (before a child is scored, wave 5) | `clinical.pews.enabled` stays off until the bands are transcribed from the NHS England 2023 charts and signed | The hospital's paediatricians |
 | Professional Tax slabs (before wave 6) | Theni municipality's slabs confirmed against its notification, and the seed corrected if they differ | The accountant, with HR |
 | The blockers closed | The `release-signing` environment set up; R2's key in `ReleaseKeys.cs`; CI green on the tagged commit; GHSA-c6wh-w8c3-cv3g named in SECURITY.md with the SBOM tool's other moderate advisories (R6); the open CodeQL alerts read, and 23 and 24 dismissed (R10) | HyFib engineering lead |
-| The release workflow works | A green run on `v1.0.0-rc.1`, with every file attached | HyFib engineering lead |
+| The release workflow works | A green run on `v1.0.0-rc.1`, with every file attached and `SHA256SUMS.txt` matching them. Its server, installed on a test PC, says it offers HC360 Desktop `1.0.0-rc.1` to the enrolled workstations, and its `desktop verify` refuses a copy of the package, or of its manifest, with one byte changed (exit code 2) | HyFib engineering lead |
 | The checksums reached IT by a second channel | IT's note of the values compared | Hospital IT officer |
 | The machine is fit | The preflight with no Fail, and a decision against each Warn | Hospital IT officer |
 | UPS and backup disks | The preflight: *UPS on USB* passes; the USB disk is listed for backup copies; the second backup copy is set (`-SecondaryBackupDir`) and System health shows no critical warning for it | Hospital IT officer |
@@ -1054,6 +1094,10 @@ For the update of 9 December 2026:
   - Dependabot's open alerts: #35, #36, #37, #48 and #49, all medium, all in `.github/sbom/package-lock.json`.
   - Releases and tags: none. Open pull requests: Dependabot's #457 and #458. Environments: refused to this reader, so
     whether `release-signing` exists is not known.
+- GitHub, read on 9 December for the branch: pull request #460 at `2b5455f0`, where CI run 48332319717, the install test
+  48332319638 and CodeQL 48332319539 passed, and so did the release workflow's run for the pull request (48332319654),
+  which builds, tests and packages as a tag's would but signs nothing. Rulesets: one, 24160288 (*main: CI must pass*),
+  on `main`. Tags and releases: none.
 - At `86afd995`: `ReleaseKeys.Trusted` holds only a commented example; `.github/security-advisories.json` records no
   advisories; `FeatureCatalog.cs` holds three switches (the portal, telehealth, ABDM); `src/web/pnpm-workspace.yaml`
   still ignores GHSA-fc5q-39xc-vjpf.
