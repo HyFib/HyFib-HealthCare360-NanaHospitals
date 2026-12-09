@@ -112,7 +112,8 @@ public sealed class TransferService(
         }
 
         var now = time.GetUtcNow();
-        var patient = await db.Set<Patient>().AsNoTracking().Where(p => p.Id == admission.PatientId).Select(p => new { p.Gender, p.DateOfBirth }).FirstAsync(ct);
+        var patient = await db.Set<Patient>().AsNoTracking().Where(p => p.Id == admission.PatientId)
+            .Select(p => new { p.Gender, p.DateOfBirth, p.SensitiveCategories }).FirstAsync(ct);
         if (!target.IsAvailableFor(admission.PatientId, now))
         {
             return BedOperations.Unavailable(target);
@@ -179,9 +180,14 @@ public sealed class TransferService(
             title = $"Transfer requested to {toWard.Name}";
         }
 
+        // Every nurse in charge in the facility is told, whoever they are. For a record some of them may not open (restricted,
+        // or merged into a restricted record, or in a sensitive category), the message leaves out the reason, as the transfer
+        // list leaves it out for them (ListAsync, WardPrivacy); the UHID, the wards and the bed stay.
         var uhid = await UhidAsync(admission.PatientId, ct);
+        var closedToSome = patient.SensitiveCategories != SensitiveCategory.None
+                           || (await guard.RestrictedPatientsAsync([admission.PatientId], ct)).Contains(admission.PatientId);
         await notifications.NotifyPermissionHoldersAsync(InpatientPermissions.NursingInCharge, admission.FacilityId, title,
-            $"{uhid} from {fromWard?.Name ?? "-"} to {toWard.Name} bed {target.Label}: {transfer.Reason}", Link, Category,
+            $"{uhid} from {fromWard?.Name ?? "-"} to {toWard.Name} bed {target.Label}" + (closedToSome ? "." : $": {transfer.Reason}"), Link, Category,
             request.IsUrgent ? "warning" : "info", ct);
         await AuditAsync(transfer, request.IsUrgent ? "inpatient.transfer_urgent" : "inpatient.transfer_requested",
             $"{(request.IsUrgent ? "Moved on an urgent transfer" : "Asked for a transfer")} from {fromWard?.Name ?? "-"} to {toWard.Name} bed {target.Label}: {transfer.Reason}",

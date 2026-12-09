@@ -433,7 +433,9 @@ and grants nothing.
     The bed board, the doctor's worklist and the ward round show "Restricted patient". The worklist and the OPD queue
     also leave out the complaint (the worklist the booking reason, note title, result name and deficiency too), and the
     round leaves out the diagnosis and vital-sign details. The token, bed, UHID and safety flags stay, so the patient is
-    still seen to.
+    still seen to. The message that tells every nurse in charge of a transfer asked for leaves out the reason for a
+    restricted record, and for one in a sensitive category, as the transfer list leaves it out for those who may not open
+    it; the UHID, the wards and the bed stay.
   - Their stored files (documents, photos, reports) follow the same rules: opening a file, or its details, by its id
     is refused (403 `patient.restricted`) until the user may open the record, so knowing a file's id is not a way in.
     So do a visit opened by its id, and the patient's visit history and payer: each opening is also recorded as access

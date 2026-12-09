@@ -300,7 +300,9 @@ Two need a word more:
   facility (by default the hospital administrator; in practice the ward in-charges the hospital names) with the UHID,
   the wards and the reason (`TransferService.RequestAsync`). The transfer list leaves the reason out for a restricted
   patient; the notification does not. Like the critical-value alerts of 5 December, a text sent outside an endpoint's
-  answer is out of the test's reach.
+  answer is out of the test's reach. *Closed on 9 December 2026:* for a restricted record, one merged into a restricted
+  record, or one in a sensitive category, the message leaves the reason out, as the list does for a nurse in charge who
+  may not open it; the UHID, the wards and the bed stay (`WardListPrivacyTests`).
 - **`TelehealthGuestRejoinTests` fails in the Linux container this round ran in**: 12 of its 13 tests, on `e73bbbb9`
   before this round's video-consultation change, and the same with it. Each stops where the guest joins the call:
   "Failed to invoke 'JoinAsGuest' because user is unauthorized". On `689f3ff1`, main's merge of PR #453, which the
