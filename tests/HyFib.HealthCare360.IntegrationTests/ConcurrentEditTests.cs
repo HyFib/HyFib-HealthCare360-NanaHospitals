@@ -83,7 +83,12 @@ public sealed class ConcurrentEditTests(HospitalServer server)
     public async Task A_feature_switch_changed_over_a_newer_change_is_refused()
     {
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
-        var feature = (await admin.GetAsync<List<FeatureDto>>("/api/v1/admin/features")).First();
+
+        // A switch that can be turned over on its own (nothing it needs and nothing that needs it, so the change is not
+        // refused with 422) and that no endpoint answers to, since this class runs beside the other tests. Not simply the
+        // first: front office is needed by appointments, health check-ups and emergency.
+        var feature = (await admin.GetAsync<List<FeatureDto>>("/api/v1/admin/features"))
+            .First(f => f.Needs.Count == 0 && f.NeededBy.Count == 0 && f.Endpoints == 0);
         var path = $"/api/v1/admin/features/{feature.Code}";
 
         try

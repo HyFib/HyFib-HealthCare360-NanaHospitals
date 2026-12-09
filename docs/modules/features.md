@@ -1,30 +1,175 @@
 # Feature switches
 
-Parts of HealthCare360 an administrator can turn off for the whole hospital, under **Hospital setup > Features** in the
-staff app. A switch that is off is enforced by the server: the endpoints of the feature refuse to work, and the staff
-app and the patient portal hide the feature and explain why instead of showing errors. To keep something from some
-people rather than from the whole hospital, change their roles' permissions, turn a whole role off, or deactivate an
-account ([ROLES.md](../security/ROLES.md)).
+Parts of HealthCare360 an administrator can turn on or off for the whole hospital, under **Hospital setup > Features**
+in the staff app: one switch for each department, so that the hospital can go live one department at a time
+([MODULE-ROLLOUT-PLAN.md](../deployment/MODULE-ROLLOUT-PLAN.md)), and the patient portal, video consultations and the
+other services outside the hospital. A switch that is off is enforced by the server wherever its endpoints carry it:
+they refuse to work, and the staff app and the patient portal hide the feature and explain why instead of showing
+errors. To keep something from some people rather than from the whole hospital, change their roles' permissions, turn
+a whole role off, or deactivate an account ([ROLES.md](../security/ROLES.md)).
 
 | | |
 |---|---|
-| Code | `src/server/HyFib.HealthCare360.Platform/Features` (catalogue, reader, gate, admin endpoints) |
+| Code | `src/server/HyFib.HealthCare360.Platform/Features` (catalogue, what each switch needs, changes and rollout profiles, reader, gate, admin endpoints); `src/server/HyFib.HealthCare360.Server/FeaturesCli.cs` (`features show`, `check`, `apply`) |
+| Rollout profiles | `deploy/rollout/<site>/wave-<N>.json`, published in the deploy folder's `rollout`; `-RolloutProfile` of `deploy/windows/Install-HC360Server.ps1` and `Invoke-HC360Deployment.ps1` |
 | Staff app | `src/web/apps/staff/src/lib/featureSwitches.ts`, `lib/features.ts`, `lib/FeatureOffState.tsx`, `modules/features`, route `/setup/features` |
 | Portal | `src/web/apps/portal/src/lib/featureSwitches.ts`, `lib/features.ts`, `components/FeatureOff.tsx` |
-| Tests | `FeatureFlagsTests`, `FeatureGateTests` (Platform.Tests); `FeatureSwitchTests` (ArchitectureTests: every portal, video and ABDM endpoint has its switch, and what must keep working has none); `AbdmEndpointTests` (ArchitectureTests: every ABDM endpoint has its switch and permission); `FeatureSwitchTests`, `AbdmExportTests` (IntegrationTests); `PublicDirectoryTests` (Scheduling.Tests); staff `lib/modules.test.ts`, `modules/features/*.test.*`, `modules/emr/AbdmRecordButton.test.tsx`, `modules/emr/abdmRecords.test.tsx`; portal `app.test.tsx` |
+| Tests | `FeatureFlagsTests`, `FeatureGateTests`, `FeatureRulesTests`, `RolloutProfileTests` (Platform.Tests); `FeatureSwitchTests` (ArchitectureTests: every portal, video and ABDM endpoint has its switch, and what must keep working has none); `AbdmEndpointTests` (ArchitectureTests: every ABDM endpoint has its switch and permission); `PortalMessageTests` (ArchitectureTests: every refusal in the patient languages); `FeatureSwitchTests`, `FeatureNeedsTests`, `FeaturesCommandTests`, `ConcurrentEditTests`, `AbdmExportTests` (IntegrationTests); `PublicDirectoryTests` (Scheduling.Tests); `tests/deploy/Test-InstallerRolloutProfile.ps1`, `Test-GuidedDeployment.ps1`; staff `lib/modules.test.ts`, `modules/features/*.test.*`, `modules/emr/AbdmRecordButton.test.tsx`, `modules/emr/abdmRecords.test.tsx`; portal `app.test.tsx` |
 
 ## The switches
 
-The patient portal and video consultations worked before they had a switch, so they are **on** until an administrator
-turns them off and an upgrade changes nothing. ABDM health records are new, the hospital decides whether to use them,
+Every department, the patient portal and video consultations worked before they had a switch, so each is **on** until
+an administrator turns it off, and an upgrade changes nothing: the installed hospital, the training database and the
+test server keep every department they had. ABDM health records are new, the hospital decides whether to use them,
 and once the ABDM gateway is live they send records outside the hospital, so they are **off** until an administrator
-turns them on.
+turns them on. A new hospital database is given its first wave's switches by a rollout profile instead (below).
+
+The Features screen lists the switches in the sections of the staff app's menu, in this order. "Needs" is what must be
+on first (below).
+
+| Section | Switch | Key (`features.<code>`) | Needs |
+|---|---|---|---|
+| Patient services | Front office: visits, check-in, the queue and its tokens, enquiries, visitors. The patient register has no switch | `frontOffice` | |
+| | Appointments | `appointments` | Front office |
+| | Health check-ups | `healthCheckups` | Front office, Billing |
+| Pharmacy and stores | Stores and purchase | `stores` | |
+| | Pharmacy | `pharmacy` | Stores and purchase |
+| | Equipment and assets | `assets` | |
+| Billing and finance | Billing | `billing` | |
+| | Insurance and TPA | `insurance` | Billing |
+| | Doctor fees | `doctorFees` | Billing |
+| Clinical | EMR and e-prescribing | `emr` | |
+| | Emergency | `emergency` | Front office, EMR and e-prescribing |
+| | Medical records (MRD) | `mrd` | |
+| | Antimicrobial stewardship | `ams` | EMR and e-prescribing |
+| Diagnostics | Laboratory | `laboratory` | |
+| | Radiology | `radiology` | |
+| | Cardiology | `cardiology` | |
+| | Blood bank | `bloodBank` | |
+| In-patient | Wards, beds and nursing | `wards` | Billing |
+| Theatre and therapies | Operation theatre | `operationTheatre` | |
+| | Dialysis | `dialysis` | |
+| | Physiotherapy | `physiotherapy` | |
+| | MTP register | `mtp` | |
+| Support services | CSSD · Dietary · Canteen · Linen · Housekeeping · Bio-medical waste · Mortuary · Ambulance | `cssd`, `dietary`, `canteen`, `linen`, `housekeeping`, `biomedicalWaste`, `mortuary`, `ambulance` | Dietary: Wards, beds and nursing |
+| Engagement and quality | CRM · Feedback · Quality (IRMS) | `crm`, `feedback`, `quality` | |
+| People | HR, attendance and payroll | `hr` | |
+| Insights | MIS and BI · AI assistant | `mis`, `aiAssistant` | |
+| Outside the hospital | Patient portal | `patientPortal` | |
+| | Video consultations | `telehealth` | Appointments |
+| | ABDM health records (off by default) | `abdm` | |
+| | Remote monitoring | `remoteMonitoring` | |
+| | FHIR API for other providers | `fhirApi` | |
+
+**Always on, with no switch:** sign-in, users and roles, masters, number formats, print templates, printers,
+approvals, the audit trail, backups, System health, the patient register (UHID, search, merge, downtime UHIDs) and
+privacy (MODULE-ROLLOUT-PLAN.md, section 3.2).
+
+**Enforced so far.** The patient portal, video consultations and ABDM health records are enforced as the next table
+says. The department switches are recorded, keep what they need and are audited from the start, but their endpoints
+are put under them module by module (MODULE-ROLLOUT-PLAN.md, section 9, item 2): until a switch's endpoints carry it,
+its screens and API keep working while it is off, and the Features screen says so under it ("Not enforced yet", from
+`endpoints` of the admin list). Turning a department off never touches its tables, its reference data, its permissions
+or what was recorded: it stops new work, and what was recorded shows again when it is turned back on.
 
 | Key | Name | While it is off | Keeps working |
 |---|---|---|---|
 | `features.patientPortal` | Patient portal | Patients cannot sign in or register (`/api/v1/auth/otp/*`), a portal session cannot be refreshed, every `/api/v1/portal/*` API and the public doctor directory (`/api/v1/public/doctors/*`, online booking) answer 503, and a patient's sign-in opens no endpoint that needs one. A signed-in patient cannot join a video consultation from the portal. The portal shows "The patient portal is not available right now. Please contact the hospital." instead of sign-in and every signed-in page | Report and prescription checks from printed QR codes, feedback and unsubscribe links from SMS, the privacy notice, video consultation links sent by SMS (while video consultations are on), payment-gateway webhooks, and everything the staff app uses |
 | `features.telehealth` | Video consultations | Every `/api/v1/telehealth/*` and `/api/v1/portal/telehealth/*` endpoint answers 503, except ending and cancelling a consultation. Nobody joins a consultation on the hub `/hubs/telehealth`: every way to join checks the switch for the consultation's facility (the hub has no switch of its own, as guests and patients connect without a facility). Nothing new is booked, rescheduled or waitlisted as a video consultation (422 `feature.disabled`), and the public directory offers no video (`offersTelehealth: false`, in-person times only). The staff app hides video links, quick actions and the widget, the worklist's Video action and the video option when booking; the portal hides video consultations | Remote patient monitoring. Video appointments already booked stay in the diary: staff move them to an in-person visit (reschedule) or cancel them. A call already running is not cut off |
 | `features.abdm` | ABDM health records (EHR-08, off by default) | Every `/api/v1/abdm/*` endpoint answers 503: no discharge summary, lab report, consultation note or prescription is exported as an ABDM document, and the ABDM gateway's set-up cannot be read; the gateway's callbacks answer 503 too (no linking, consent, transfer of records or scan and share); the staff app offers neither **Download ABDM record** nor **Link to patient's ABHA** on any record, nor the ABHA scan-and-share queue, nor ABHA checks on the patient's Identity tab, nor the ABDM records tab where doctors ask for a patient's records at other providers and read those received; providers' pushes of records answer 503 ([interop.md](interop.md#abdm-health-records-ehr-08)) | ABHA numbers and addresses: captured at registration, edited on the patient record, searched and shown masked. Discharge summaries, lab reports, consultations and prescriptions, their printouts and PDFs, and the FHIR API (`/fhir/r4`) |
+
+## What a switch needs
+
+A switch can need others (`FeatureDefinition.Needs`, from what the department's code calls on: a check-in opens the
+front office's visit, a ward stay and a check-up package are charged through Billing, a sale takes the stores' stock, a
+diet order is for an admitted patient). `FeatureRules` keeps every set of switches whole:
+
+* A switch is **not turned on** while something it needs is off: 422 `feature.needs`, "Wards, beds and nursing needs
+  Billing: turn it on first.", `data: { feature: "wards", needs: ["billing"] }`.
+* A switch is **not turned off** while something that needs it is on: 422 `feature.needed`, "Billing cannot be turned off
+  while Insurance and TPA; and Wards, beds and nursing need it: turn them off first.", `data: { feature, neededBy }`.
+* Nothing is turned on or off on the administrator's behalf: the refusal names what to change first, and changes
+  nothing.
+* The same rule holds **at each branch**. A branch's own `false`, saved under Administration > Settings for its
+  facility, is refused while something that needs that switch is on there ("Stores and purchase cannot be turned off at
+  Theni while Pharmacy needs it"), and a hospital-wide change is refused when it would leave a branch with a switch on
+  without what it needs ("Pharmacy needs Stores and purchase at Theni: turn it on first."). Saving a switch in the
+  settings store hospital-wide is checked the same way as on the Features screen.
+* Every change, from the Features screen, the settings store or a rollout profile, is checked by `FeatureSwitches` in
+  the transaction that saves it, under one lock on every server node
+  (`pg_advisory_xact_lock(hashtextextended('features', 0))`), so two administrators cannot each turn off what the
+  other's change needs. The Features screen and a rollout profile audit each switch they change as `feature.changed`,
+  in that transaction; the settings store audits its save as it does any setting's.
+
+The Features screen shows "Needs …" and "Needed by …" under each switch, and holds a switch that would be refused with
+the reason beside it ("Turn on Billing first."); if the switches changed elsewhere meanwhile, a refusal makes it read
+them again.
+
+## Rollout profiles
+
+The state of a rollout is a small file in the repository, changed by pull request (MODULE-ROLLOUT-PLAN.md, section
+3.5). It lists the switches that are on hospital-wide; whatever it does not list is off. It names switches only: no
+secret and no personal data.
+
+```json
+{
+  "site": "nana-theni",
+  "wave": 1,
+  "needsVersion": "1.0.0",
+  "on": ["stores", "pharmacy"]
+}
+```
+
+* **Checked before anything changes** (`RolloutProfile.Read`): `site` in lower case with dashes, `wave` from 0,
+  `needsVersion` as MAJOR.MINOR.PATCH and not newer than the running version (a release candidate of 1.1.0 counts as
+  1.1.0), each code a switch of this version named by its code (not `features.…`) and once, and each switch on with
+  everything it needs on. Every problem is given, not only the first. Comments and a trailing comma are allowed.
+* **Checksum.** The first 16 hexadecimal digits of the SHA-256 of the codes that are on, sorted, one to a line: the
+  same set gives the same checksum whatever the order of the file. `features show` prints the checksum of what is on,
+  to compare with the profile's.
+* **The release's profiles** are in `deploy/rollout/<site>/wave-<N>.json`: for Nana Hospitals, Theni, wave 0 (nothing
+  on) to wave 7 (every switch on), each wave keeping what the one before turned on (MODULE-ROLLOUT-PLAN.md, section 5).
+  `RolloutProfileTests` reads each one and checks that the last wave lists every switch, so a switch a release adds is
+  given a wave.
+
+### On the Server Node
+
+```powershell
+HyFib.HealthCare360.Server.exe features show [--profile <file>]
+HyFib.HealthCare360.Server.exe features check --profile <file>
+HyFib.HealthCare360.Server.exe features apply --profile <file> [--dry-run]
+```
+
+* `features show` lists the switches by section, each on or off hospital-wide with what it needs, then each branch
+  that has turned a switch off for itself, and the checksum. With `--profile` it also says what applying the profile
+  would turn on and off. Exit code 0; with `--profile`, 0 when the hospital matches it and 1 when it does not, 2 when
+  it cannot be used. 3 when the database cannot be reached or is not up to date.
+* `features check` reads a profile against this version without the database. Exit code 0, or 2 when it cannot be used.
+* `features apply` sets every switch hospital-wide to match the profile, as one change: it is refused as a whole, with
+  nothing changed, when a branch's own switch would leave something there without what it needs. Each switch changed
+  is audited as on the Features screen, under "Server console (DOMAIN\user)", with the profile's site, wave and
+  checksum in the details; every HC360 server on the database is told at once (`pg_notify`). `--dry-run` says what
+  would change and changes nothing. Exit code 0 done, 1 refused, 2 the profile cannot be used, 3 the database cannot be
+  reached or is not up to date (pending changes: start the service once).
+* **Windows sign-in.** Once the service signs in to PostgreSQL with its Windows account (DEPLOYMENT.md, "How the server
+  signs in to the database"), the database takes `hc360_app` from that account only, so these commands, like
+  `catalogue import`, cannot sign in from an administrator's prompt. The installer applies a new database's profile
+  before it changes the sign-in; afterwards, change switches on the Features screen.
+
+### When installing
+
+`Install-HC360Server.ps1 -CreateDatabase -RolloutProfile .\rollout\nana-theni\wave-0.json` creates a new hospital with
+only the switches the profile lists on. The installer checks the profile with `features check` before it changes
+anything, and applies it once the service has started for the first time (the database's tables are made then) and
+before it changes the database sign-in. A database that was there already keeps its switches, with a warning: only a
+database made in this run takes the profile. `-RolloutProfile` needs `-CreateDatabase`, and is refused with `-Standby`
+(the standby follows the primary) and `-NoStart`. A profile that cannot be applied leaves every switch at its default,
+with a warning repeated at the end; set them on the Features screen.
+
+The guided deployment (`Invoke-HC360Deployment.ps1`) passes the release's first wave
+(`rollout\nana-theni\wave-0.json`) in Live mode unless `-RolloutProfile <file>` names another, and none with
+`-RolloutProfile ''` or in TestServer mode (the load test needs every department). Without the file in the release,
+its install step stops and says what to pass.
 
 ## How a switch is read
 
@@ -38,7 +183,7 @@ turns them on.
   becomes known, its own switch is checked as well: the public directory uses the branch the patient asks for
   (`facilityId`), a booking the facility of the slot, a waitlist request the facility it waits at, and the telehealth hub
   the consultation's facility. The Features screen sets the hospital-wide value; `false` saved for one facility under
-  Administration > Settings (same key) turns the feature off for that branch alone.
+  Administration > Settings (same key) turns the feature off for that branch alone, if nothing that needs it is on there.
 * **When a change applies.** Settings are cached for a minute, but saving a key expires every cached value of that key
   on this server at once (hospital-wide and every facility), and on every other server on the database through its
   notifications (SCAL-01), once the change is committed. The staff app asks for the switches again when they are five minutes old and the window is next used, and at
@@ -46,8 +191,8 @@ turns them on.
 
 ## Server
 
-* `FeatureCatalog` lists each feature with its plain name, description, what happens while it is off, its default, and
-  the words of the refusal for staff and for patients.
+* `FeatureCatalog` lists each feature with its section, plain name, description, what happens while it is off, what it
+  needs, its default, and the words of the refusal for staff and for patients.
 * `.RequireFeature(FeatureKeys.Telehealth)` on an endpoint, group or hub adds `RequiresFeatureMetadata`.
   `FeatureGateMiddleware` (after authorization, before the idempotency store) answers 503 for an endpoint whose feature
   is off, before its handler runs:
@@ -72,8 +217,11 @@ Permission `admin.settings.manage`.
 
 | Method | Path | Request → Response |
 |---|---|---|
-| GET | `/` | → `FeatureDto[] { key, code, name, description, whenOff, defaultEnabled, enabled }` (`enabled` is the hospital-wide value) |
-| PUT | `/{key}` | `SetFeatureRequest { enabled }` (required) → `FeatureDto`. `key` is `features.telehealth` or `telehealth`. Saves the hospital-wide setting and the audit entry `feature.changed` (category admin, details `{ feature, enabled, wasEnabled }`, warning when turned off) in one transaction |
+| GET | `/` | → `FeatureDto[] { key, code, name, description, whenOff, defaultEnabled, enabled, section, sectionName, needs, neededBy, endpoints, version }`, in the catalogue's order. `enabled` is the hospital-wide value; `needs` and `neededBy` are codes; `endpoints` is how many of the server's endpoints answer 503 while it is off (0: not enforced yet) |
+| PUT | `/{key}` | `SetFeatureRequest { enabled, version }` (`enabled` required) → `FeatureDto`. `key` is `features.telehealth` or `telehealth`. Saves the hospital-wide setting and the audit entry `feature.changed` (category admin, details `{ feature, enabled, wasEnabled }`, warning when turned off) in one transaction. 422 `feature.needs` or `feature.needed` when it would break what a switch needs, here or at a branch; 409 when the switch changed since `version` (REL-04) |
+
+`PUT /api/v1/admin/settings/{key}` with a `features.<code>` key, hospital-wide or for a facility, keeps the same rule
+(422, same codes) in the transaction that saves it.
 
 ## Apps
 
@@ -83,8 +231,9 @@ Permission `admin.settings.manage`.
   `useFeatureOn('telehealth')` hides options inside screens. Until the switches are known, a feature is at the
   server's default (`isFeatureOn`): on, except ABDM health records. A screen opened while its feature is off shows
   `FeatureOffState`, a plain explanation with the way to the Features screen for administrators, and `ErrorState` shows
-  any `feature.disabled` answer as information without a retry. The Features screen asks before turning anything off
-  and says what will stop.
+  any `feature.disabled` answer as information without a retry. The Features screen lists the switches by section,
+  asks before turning anything off and says what will stop. The department switches name no links yet: their screens
+  are hidden when their endpoints are put under them (MODULE-ROLLOUT-PLAN.md, section 9, item 3).
 * **Portal.** It reads the switches from `GET /api/v1/system/info`, and records any `feature.disabled` answer
   (`onFeatureDisabled` of the API client). While the portal is off, sign-in, the signed-in pages and the doctor
   directory show the not-available page, with "Try again"; while video consultations are off, video pages, links,
@@ -92,13 +241,17 @@ Permission `admin.settings.manage`.
 
 ## Adding a feature
 
-1. Add a `FeatureDefinition` to `FeatureCatalog` (and its key to `FeatureKeys`): name, description, what happens while
-   it is off, default (on, unless the feature is new and must start off), and the refusal for staff and patients.
-2. Put `.RequireFeature(FeatureKeys.X)` on its endpoint groups and hubs. Check options inside shared requests with
+1. Add a `FeatureDefinition` to `FeatureCatalog` (and its key to `FeatureKeys`), in its section: name, description,
+   what happens while it is off, what it needs, default (on, unless the feature is new and must start off), and the
+   refusal for staff and patients. Add its code to `A_switch_code_is_never_renamed_or_removed` (`FeatureRulesTests`),
+   and its refusal's title, in English, Hindi and Tamil, to `patient-texts-*.json` (`message.feature.<name>_off_title`,
+   checked by `PortalMessageTests`) and to the review lists in `docs/requirements`.
+2. Give it a wave: list it in `deploy/rollout/<site>/wave-<N>.json` from its wave on, and in the last wave.
+3. Put `.RequireFeature(FeatureKeys.X)` on its endpoint groups and hubs. Check options inside shared requests with
    `IFeatureFlags` and refuse them with `FeatureProblems.DisabledError`. Add its endpoints to `FeatureSwitchTests` in
    the architecture tests.
-3. Staff app: add the code to `FEATURE_KEYS`, `FEATURE_DEFAULTS` and `FEATURE_OFF_TEXT` (`lib/featureSwitches.ts`)
+4. Staff app: add the code to `FEATURE_KEYS`, `FEATURE_DEFAULTS` and `FEATURE_OFF_TEXT` (`lib/featureSwitches.ts`)
    and its icon to `FeatureOffState`, set `feature` on its links, quick actions and widgets, and show
    `FeatureOffState` on its screens. Portal: add it to `PortalFeature`, `SystemFeatures` on the server and the
    portal's `SystemInfo` if patients see it.
-4. Document it in the table above. The Features screen lists it without a change.
+5. Document it in the tables above. The Features screen lists it without a change.
