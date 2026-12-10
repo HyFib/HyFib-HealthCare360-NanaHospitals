@@ -120,7 +120,7 @@ public sealed class PreAuthProcedureCodingTests(HospitalServer server)
     }
 
     private static SavePreAuthRequest Request(Guid policyId, uint? version, IReadOnlyList<PreAuthProcedureLine>? procedures) => new(
-        policyId, null, null, 60_000m, "K80.20 Calculus of gallbladder", procedures, "Symptomatic cholelithiasis; planned laparoscopic cholecystectomy.", 2, null, version);
+        policyId, null, null, 60_000m, "K80.2 Calculus of gallbladder without cholecystitis", procedures, "Symptomatic cholelithiasis; planned laparoscopic cholecystectomy.", 2, null, version);
 
     private static PreAuthProcedureLine Line(PreAuthProcedureSystem system, string code, int quantity, decimal amount) => new(system, code, quantity, amount);
 

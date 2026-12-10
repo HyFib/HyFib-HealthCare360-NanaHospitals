@@ -13,7 +13,8 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// the next time the final bill is prepared. An amount the insurer approved (the approval, an enhancement, the final
 /// approval) moves part of the bill from the patient to the insurer, so it is recorded only once a second insurance desk
 /// user has checked it against the insurer's letter (MAKER-CHECKER.md, slice 12); until then that part stays the patient's.
-/// A rejection, which keeps the bill with the patient, is recorded at once.
+/// A rejection, which keeps the bill with the patient, is recorded at once. The diagnosis codes the desk adds are checked
+/// against the hospital's ICD catalogue as Medical records' coding checks its own (<see cref="InsuranceCodeCheck"/>).
 /// </summary>
 public sealed class PreAuthService(
     HospitalDbContext db,
@@ -22,6 +23,7 @@ public sealed class PreAuthService(
     IAuditLogger audit,
     ICurrentUser currentUser,
     IProcedureCatalogue procedureCatalogue,
+    InsuranceCodeCheck codes,
     TimeProvider time,
     PatientAccessGuard guard)
 {
@@ -49,6 +51,12 @@ public sealed class PreAuthService(
         if (links.IsFailure)
         {
             return links.Error!;
+        }
+
+        var diagnoses = await codes.DiagnosesAsync(request.DiagnosisCodes, null, ct);
+        if (diagnoses.IsFailure)
+        {
+            return diagnoses.Error!;
         }
 
         var procedures = await CodedProceduresAsync(request.Procedures, ct);
@@ -103,6 +111,12 @@ public sealed class PreAuthService(
         if (links.IsFailure)
         {
             return links;
+        }
+
+        var diagnoses = await codes.DiagnosesAsync(request.DiagnosisCodes, preAuth.DiagnosisCodes, ct);
+        if (diagnoses.IsFailure)
+        {
+            return diagnoses;
         }
 
         var procedures = await CodedProceduresAsync(request.Procedures, ct);

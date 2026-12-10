@@ -165,7 +165,7 @@ public sealed class InsuranceMakerCheckerTests(HospitalServer server)
         var insurer = (await billing.GetAsync<List<PayerListItem>>("/api/v1/insurance/payers")).Single(p => p.Code == "STAR");
         var (_, visitId, policyId) = await VisitOnAsync(insurer.Id, PayerType.Insurance, 1000m);
         var preAuthId = (await desk.PostAsync<JsonElement>(PreAuths, new SavePreAuthRequest(
-            policyId, null, visitId, 1000m, "L03.116", null, "Cellulitis of the left leg; day-care IV antibiotics.", null, null, null))).GetProperty("id").GetGuid();
+            policyId, null, visitId, 1000m, "L03.1 Cellulitis of other parts of limb (left leg)", null, "Cellulitis of the left leg; day-care IV antibiotics.", null, null, null))).GetProperty("id").GetGuid();
         await desk.PostAsync($"{PreAuths}/{preAuthId}/submit");
         var submitted = await desk.GetAsync<PreAuthDetail>($"{PreAuths}/{preAuthId}");
 
@@ -254,7 +254,7 @@ public sealed class InsuranceMakerCheckerTests(HospitalServer server)
         var insurer = (await billing.GetAsync<List<PayerListItem>>("/api/v1/insurance/payers")).Single(p => p.Code == "STAR");
         var (patientId, visitId, policyId) = await VisitOnAsync(insurer.Id, PayerType.Insurance, 1000m);
         var preAuthId = (await desk.PostAsync<JsonElement>(PreAuths, new SavePreAuthRequest(
-            policyId, null, visitId, 1000m, "L03.116", null, "Cellulitis of the left leg; day-care IV antibiotics.", null, null, null))).GetProperty("id").GetGuid();
+            policyId, null, visitId, 1000m, "L03.1 Cellulitis of other parts of limb (left leg)", null, "Cellulitis of the left leg; day-care IV antibiotics.", null, null, null))).GetProperty("id").GetGuid();
         await desk.PostAsync($"{PreAuths}/{preAuthId}/submit");
         var submitted = await desk.GetAsync<PreAuthDetail>($"{PreAuths}/{preAuthId}");
         var asked = await AskedAsync(desk, $"{PreAuths}/{preAuthId}/approve", new ApprovePreAuthRequest(600m, "SH-PA-" + Digits(4), submitted.Version));

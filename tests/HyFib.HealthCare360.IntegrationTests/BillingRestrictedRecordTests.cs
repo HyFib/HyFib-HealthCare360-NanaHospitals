@@ -250,7 +250,7 @@ public sealed class BillingRestrictedRecordTests(HospitalServer server)
         var insurer = await BillingStay.InsurerAsync(server, "Veiled Health");
         PolicyDto? policy = null;
         await using var stay = await BillingStay.AdmitAsync(server, PayerType.Insurance, insurer.Id, async patient => policy = await server.VerifiedPolicyAsync(patient, insurer.Id), vip: true);
-        var request = new SavePreAuthRequest(policy!.Id, stay.AdmissionId, null, 40_000m, "L03.115", null, "Cellulitis of the right leg; debridement.", 4, null, null);
+        var request = new SavePreAuthRequest(policy!.Id, stay.AdmissionId, null, 40_000m, "L03.1 Cellulitis of other parts of limb (right leg)", null, "Cellulitis of the right leg; debridement.", 4, null, null);
         await RefusedAsync(desk, HttpMethod.Post, "/api/v1/insurance/preauths", request);
         var id = (await admin.PostAsync<System.Text.Json.JsonElement>("/api/v1/insurance/preauths", request)).GetProperty("id").GetGuid();
 
