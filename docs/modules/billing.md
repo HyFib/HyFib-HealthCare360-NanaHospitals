@@ -578,12 +578,12 @@ A self-paying patient's long stay can be billed in parts, so the family pays as 
 | POST · PUT | `/policies` · `/policies/{id}` | `insurance.policies.manage` | `SavePolicyRequest` → 201 / 204. Changing what a verification vouches for (payer, TPA, number, member, holder, relation, validity, sum insured, co-pay, in use) withdraws it; the card's scan and the notes do not. `PolicyDto.recordedByYou`: the signed-in user recorded those terms (or last changed them) |
 | POST | `/policies/{id}/verify` | `insurance.policies.manage` | `VerifyPolicyRequest` → 204; 403 `insurance.policy_self_verify` to whoever recorded the terms or last changed them: [someone else verifies](#a-third-party-pays-only-on-a-second-persons-word) |
 | GET | `/preauths?status&patientId&admissionId` (paged) · `/preauths/{id}` | pre-auth/claims manage, `ip.manage` | → `PreAuthListItem` / `PreAuthDetail`. The list names a restricted (VIP) patient the user may not open by initials; the detail, and every pre-authorisation action below (create, update, submit, query, answer, approve, reject, enhancements, final approval), follow the restricted-record rule (403 `patient.restricted`, checked before anything is read or changed) and each look or action done is recorded as access to the record ("Viewed pre-authorisation …", "Submitted pre-authorisation …") |
-| POST · PUT | `/preauths` · `/preauths/{id}` | `insurance.preauth.manage` | `SavePreAuthRequest` → 201 / 204 (`{FAC}PA{YY}{SEQ:6}` on submit) |
+| POST · PUT | `/preauths` · `/preauths/{id}` | `insurance.preauth.manage` | `SavePreAuthRequest` → 201 / 204 (`{FAC}PA{YY}{SEQ:6}` on submit); 400 `diagnosisCodes` on a code medical records cannot code (below) |
 | POST | `/preauths/{id}/submit` · `/query` · `/answer` · `/reject` · `/enhancements` | `insurance.preauth.manage` | `PreAuthTextRequest`, `RejectPreAuthRequest`, `RequestEnhancementRequest` → 204 |
 | POST | `/preauths/{id}/approve` · `/enhancements/{enhancementId}/respond` · `/final-approval` | `insurance.preauth.manage` | `ApprovePreAuthRequest`, `RespondEnhancementRequest`, `FinalApprovalRequest`, each with the pre-authorisation's `version` (409 when it changed) → **202** `ApprovalRequestDto` (`insurance.preauth_amount`): [another insurance desk user checks the amount](#insurance-money-waits-for-a-second-person); a refused enhancement → 204 at once. `PreAuthDetail.amountAskedAt` says when one waits |
 | GET | `/claims?status&payerId&patientId` (paged) · `/claims/{id}` | `insurance.claims.manage` | → `ClaimListItem` / `ClaimDetail` (`verifiedCoding`: the coding medical records verified for the bill's admission, or for its visit on any other bill, as claim text; null until verified); a restricted patient the user may not open is named by initials with the UHID, as in the bills list |
-| POST | `/claims` | `insurance.claims.manage` | `CreateClaimRequest(billId, …)` → 201 (`{FAC}CL{YY}{SEQ:6}`); codes left empty are the verified coding, procedures included, or else the pre-authorisation's. A bill has one live claim: two desks raising one at once are taken one after the other (a per-bill advisory lock), and the second gets 409 `insurance.claim_exists`. The claim takes the bill's policy only when it is the bill's payer's, and the bill's pre-authorisation (with its TPA, codes and documents) only when it is that payer's and under the bill's policy: a stay's bill finalized before its pre-auth was matched to its payer may name the former insurer's, which the claim does not take |
-| PUT | `/claims/{id}/coding` | `insurance.claims.manage` | `UpdateClaimCodingRequest` (ICD / procedure codes as text) → 204 |
+| POST | `/claims` | `insurance.claims.manage` | `CreateClaimRequest(billId, …)` → 201 (`{FAC}CL{YY}{SEQ:6}`); codes left empty are the verified coding, procedures included, or else the pre-authorisation's. A bill has one live claim: two desks raising one at once are taken one after the other (a per-bill advisory lock), and the second gets 409 `insurance.claim_exists`. The claim takes the bill's policy only when it is the bill's payer's, and the bill's pre-authorisation (with its TPA, codes and documents) only when it is that payer's and under the bill's policy: a stay's bill finalized before its pre-auth was matched to its payer may name the former insurer's, which the claim does not take; 400 `diagnosisCodes` or `procedureCodes` on a code medical records cannot code (below) |
+| PUT | `/claims/{id}/coding` | `insurance.claims.manage` | `UpdateClaimCodingRequest` (ICD / procedure codes as text) → 204; 400 `diagnosisCodes` or `procedureCodes` on a code medical records cannot code (below) |
 | POST | `/claims/{id}/query` · `/answer` · `/approve` | `insurance.claims.manage` | `ClaimTextRequest`, `ApproveClaimRequest` → 204 |
 | POST | `/claims/{id}/settle` · `/reject` | `insurance.claims.manage` | `SettleClaimRequest` (tranche, deductions with reasons, UTR, the claim's `version`), `RejectClaimRequest(reason, version)` → 204 when the write-off is within `billing.claimWriteOff.approvalAbove`; otherwise **202** `ApprovalRequestDto` (`insurance.claim_writeoff`): the money received is posted at once, the deductions (or the rejection, a full disallowance) wait for [someone who approves insurance write-offs](#insurance-money-waits-for-a-second-person). 409 on a claim changed since it was read. `ClaimDetail` carries `writeOffAskedAt` and `writeOffApprovalAbove` |
 | GET | `/receivables/ageing?asOf` | `insurance.claims.manage` | → `ReceivablesAgeingReport` (0-30 / 31-60 / 61-90 / 90+ by payer) |
@@ -592,6 +592,25 @@ A self-paying patient's long stay can be billed in parts, so the family pays as 
 patient), PUT `/claims/{id}/coding`, POST `/query`, `/answer`, `/approve`, `/settle` and `/reject` answer 403
 `patient.restricted` for a restricted record the user may not open, and each change made is recorded in the PHI
 access audit (`patient.accessed`, "Raised insurance claim …", "Recorded the payer's query on insurance claim …").
+
+**A pre-authorisation's and a claim's codes are codes medical records can code** (MB-03; gap G15 of
+`docs/design/insurance-claim-documents.md`), so a claim's primary diagnosis can be the discharge summary's. Saving a
+pre-authorisation, raising a claim or changing its coding answers 400 under `diagnosisCodes` or `procedureCodes`,
+naming the first code medical records' coding would refuse:
+
+- a diagnosis the hospital's ICD catalogue does not have, with the nearest WHO ICD-10 code it has ("L03.115 is not in
+  the hospital's ICD catalogue. Did you mean L03.1 Cellulitis of other parts of limb?");
+- a diagnosis no longer in use, a category with subdivisions, or an asterisk code as the first (primary) diagnosis;
+- a claim's procedure in use in neither the procedure catalogue (in any system medical records keep) nor the PM-JAY
+  HBP master.
+
+The text is read as HC360 writes it. An entry ends at ";" or a line break, or at a comma followed by another code, and
+starts with its code; a list's bullet or number is not part of it. An entry that starts with no code is refused,
+quoted. A code the record already carries is kept, as is, on a claim, a code of its episode's verified coding (what
+"Use these codes" puts there), so a record saved before the check saves again as it is; a text left unchanged is not
+read again. Billing reads the catalogues through `IDiagnosisCatalogue` and `IProcedureCatalogue`, Platform contracts
+the Clinical module implements. `docs/design/insurance-claim-documents/codes-outside-the-catalogues.sql` (read-only)
+lists the open pre-authorisations and claims still carrying a code the desk could not type today.
 
 **A payer's terms change only when two people agree.** A payer's category (whose default plan prices its patients
 while it has no plan of its own), its tariff plan, its default co-pay (the patient's share where the policy states
