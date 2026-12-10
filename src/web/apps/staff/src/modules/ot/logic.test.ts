@@ -14,6 +14,7 @@ import {
   batchLabel,
   careChangeAfterSignIn,
   completeGate,
+  completionNotice,
   consentGate,
   consentProblem,
   consentRecordedBy,
@@ -33,6 +34,7 @@ import {
   overlaps,
   packPrice,
   phaseGate,
+  phasesResetByMove,
   placeBlocks,
   preOpGate,
   priceForBatch,
@@ -815,5 +817,72 @@ describe('the Sign-out counts marked not applicable', () => {
     expect(notApplicableReasonLength('counts_correct', {})).toBe(10);
     expect(notApplicableReasonLength('counts_correct', { countsNotApplicableAllowed: true })).toBe(1);
     expect(notApplicableReasonLength('specimens_labelled', { countsNotApplicableAllowed: false })).toBe(1);
+  });
+});
+
+describe('what a move and a completion tell the theatre (server SurgeryBooking.Schedule, SurgeryService.CompleteAsync)', () => {
+  const ticked = (phase: SafetyPhaseDto['phase']): SafetyPhaseDto => ({
+    phase,
+    isComplete: false,
+    completedAt: null,
+    items: [
+      {
+        key: 'identity',
+        text: 'Identity confirmed',
+        allowsNotApplicable: false,
+        state: 'Done',
+        remarks: null,
+        recordedBy: 'Sr. Anita Joseph',
+        recordedAt: T,
+      },
+      {
+        key: 'site',
+        text: 'Site marked',
+        allowsNotApplicable: false,
+        state: 'Pending',
+        remarks: null,
+        recordedBy: null,
+        recordedAt: null,
+      },
+    ],
+  });
+
+  it('resets the WHO phases with checks recorded when a scheduled case moves, and nothing else', () => {
+    expect(phasesResetByMove({ status: 'Scheduled', safetyChecklist: phases() })).toEqual([]);
+    expect(phasesResetByMove({ status: 'Scheduled', safetyChecklist: phases(true, true) })).toEqual([
+      'SignIn',
+      'TimeOut',
+    ]);
+    // A phase begun counts: its ticks are made again too.
+    expect(
+      phasesResetByMove({ status: 'Scheduled', safetyChecklist: [ticked('SignIn'), ...phases().slice(1)] }),
+    ).toEqual(['SignIn']);
+    // Only a scheduled case is moved; a requested or postponed one is given its first slot (its checklist is empty).
+    expect(phasesResetByMove({ status: 'Postponed', safetyChecklist: phases(true) })).toEqual([]);
+  });
+
+  it('says the OT charges were posted only when the booking says so', () => {
+    expect(completionNotice({ chargeStatus: 'Posted', chargeError: null }, true)).toEqual({
+      intent: 'success',
+      title: 'Surgery completed',
+      body: 'OT charges were posted to the bill.',
+    });
+    expect(completionNotice({ chargeStatus: 'NotDue', chargeError: null }, true).body).toBe(
+      'No OT charges were due for this booking.',
+    );
+    expect(completionNotice(null, true)).toMatchObject({ intent: 'info', title: 'Surgery completed' });
+    expect(completionNotice(null, true).body).not.toMatch(/posted to the bill/);
+  });
+
+  it('says a failed charge waits on the record, retried by whoever may retry it', () => {
+    const failed = completionNotice({ chargeStatus: 'Failed', chargeError: 'Billing is not available' }, true);
+    expect(failed.intent).toBe('warning');
+    expect(failed.title).toBe('Surgery completed, but the OT charges were not posted');
+    expect(failed.body).toBe(
+      'Billing is not available. The surgery is recorded. Use Retry billing on this record when billing is available again; nothing is billed twice.',
+    );
+    expect(completionNotice({ chargeStatus: 'Failed', chargeError: 'Stay closed.' }, false).body).toBe(
+      'Stay closed. The surgery is recorded. The OT desk retries billing from this record when billing is available again; nothing is billed twice.',
+    );
   });
 });
