@@ -92,6 +92,11 @@ try {
     $run = Invoke-Checker $unsigned
     Assert ($run.ExitCode -eq 0) "unsigned, as a pull request's run makes it (exit code $($run.ExitCode)) $($run.Output)"
 
+    # The workflow runs it in its own PowerShell and reads $LASTEXITCODE: a pass must set it to 0, not leave it unset.
+    $LASTEXITCODE = $null
+    $null = & $checker -ArtifactsDir $unsigned 6>&1
+    Assert ($LASTEXITCODE -eq 0) "run in the same PowerShell, a pass sets `$LASTEXITCODE to 0 (found: $(if ($null -eq $LASTEXITCODE) { 'unset' } else { $LASTEXITCODE }))"
+
     Write-Host 'SHA256SUMS.txt must cover every file the release attaches'
     $folder = New-Release 'unlisted' $key
     Write-Sums $folder -Except "HC360-Setup-$version-win-x64.exe"

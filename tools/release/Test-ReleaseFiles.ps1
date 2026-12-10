@@ -156,3 +156,5 @@ if ($problems.Count -gt 0) {
     exit 1
 }
 foreach ($line in $checked) { Write-Host "ok    $line" }
+# Said outright: a caller in the same PowerShell reads $LASTEXITCODE, which a script that only falls through leaves unset.
+exit 0
