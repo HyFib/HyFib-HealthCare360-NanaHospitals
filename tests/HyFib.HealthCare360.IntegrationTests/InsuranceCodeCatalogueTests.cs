@@ -5,6 +5,8 @@ using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
 using HyFib.HealthCare360.Modules.Billing.Features.Insurance;
+using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Features.MedicalRecords;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
@@ -22,12 +24,13 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// hospital's catalogues, as the codes Medical records' coding saves are (gap G15 of
 /// <c>docs/design/insurance-claim-documents.md</c>), so that a claim's primary code can be the discharge summary's (check C7).
 /// A code that is not is refused, naming it, and nothing is saved. Codes of the catalogues save as before, and a record saved
-/// before the check keeps the codes it has.
+/// before the check keeps the codes it has. The judge is Medical records' own coding: what it takes, the desk takes.
 /// </summary>
 public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
 {
     private const string PreAuths = "/api/v1/insurance/preauths";
     private const string Claims = "/api/v1/insurance/claims";
+    private const string Codings = "/api/v1/mrd/codings";
     private const string Cellulitis = "L03.1 Cellulitis of other parts of limb (right leg)";
 
     /// <summary>The US edition's code for cellulitis of the right leg, which the WHO's ICD-10 codes as L03.1.</summary>
@@ -160,6 +163,68 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
         (claim.DiagnosisCodes, claim.ProcedureCodes).ShouldBe(((string?)withLipids, (string?)procedures));
     }
 
+    /// <summary>
+    /// Each probe is coded by Medical records and saved by the insurance desk: its diagnoses on a pre-authorisation, its
+    /// procedures on a claim. Both take it, or both refuse it naming the code: a code of the catalogue in any case, of ICD-10
+    /// or ICD-11, or of another procedure system Medical records added; not a code the catalogue lacks (another edition's,
+    /// or one typed without its dot), one no longer in use, a category with subdivisions, or an asterisk code as the primary
+    /// diagnosis. (A claim also takes the PM-JAY HBP master's procedures, from its pre-authorisation, which Medical records
+    /// do not code.)
+    /// </summary>
+    [Fact]
+    public async Task The_desk_takes_the_codes_medical_records_coding_takes_and_refuses_the_others()
+    {
+        await using var restore = await CatalogueState.TakeAsync(server);
+        var mrd = await server.SignInAsync(Users.MrdOfficer);
+        var desk = await server.SignInAsync(Users.InsuranceDesk);
+        var probe = await ProbeCodesAsync(mrd);
+        try
+        {
+            var (patientId, policyId) = await PolicyAsync();
+            (string[] Codes, string Named, bool Taken)[] diagnoses =
+            [
+                (["L03.1"], "L03.1", true),
+                (["l03.1"], "L03.1", true),
+                ([probe.Icd11], probe.Icd11, true),
+                (["L03.1", probe.Asterisk], probe.Asterisk, true),
+                (["L03.115"], "L03.115", false),
+                (["K358"], "K358", false),
+                (["E11"], "E11", false),
+                ([probe.SwitchedOffDiagnosis], probe.SwitchedOffDiagnosis, false),
+                ([probe.Asterisk, "L03.1"], probe.Asterisk, false),
+            ];
+            foreach (var (codes, named, taken) in diagnoses)
+            {
+                CodingLineRequest[] lines = [.. codes.Select((c, i) => new CodingLineRequest(CodingEntryKind.Diagnosis, c, IsPrimary: i == 0))];
+                var text = string.Join("; ", codes.Select(c => $"{c} Test diagnosis"));
+                (await CodedAsync(mrd, patientId, lines, named), await TakenAsync(desk, HttpMethod.Post, PreAuths, PreAuth(policyId, text, null), named))
+                    .ShouldBe((taken, taken), text);
+            }
+
+            var billId = await CompanyBillAsync();
+            var claimId = (await desk.PostAsync<JsonElement>(Claims, NewClaim(billId, CheckUp, null))).GetProperty("id").GetGuid();
+            (string Code, bool Taken)[] procedures =
+            [
+                ("0ZZZZZZ", false),
+                (probe.SwitchedOffProcedure, false),
+                (probe.OtherSystem, true),
+                ("4A02X4Z", true),
+            ];
+            foreach (var (code, taken) in procedures)
+            {
+                CodingLineRequest[] lines = [new(CodingEntryKind.Diagnosis, "Z00.0", IsPrimary: true), new(CodingEntryKind.Procedure, code, IsPrimary: false)];
+                var claim = await desk.GetAsync<ClaimDetail>($"{Claims}/{claimId}");
+                var recoding = Coding(claim, CheckUp, $"{code} Test procedure");
+                (await CodedAsync(mrd, patientId, lines, code), await TakenAsync(desk, HttpMethod.Put, $"{Claims}/{claimId}/coding", recoding, code))
+                    .ShouldBe((taken, taken), code);
+            }
+        }
+        finally
+        {
+            await RemoveProbeCodesAsync(probe);
+        }
+    }
+
     /// <summary>Refused as a field of the form (400), with <paramref name="message"/> under <paramref name="field"/>.</summary>
     private static async Task RefusedAsync(ApiClient client, HttpMethod method, string path, object body, string field, string message)
     {
@@ -167,6 +232,91 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, problem.ToString());
         problem.GetProperty("errors").GetProperty(field).EnumerateArray().Select(e => e.GetString()).ShouldBe([message]);
+    }
+
+    /// <summary>Whether Medical records' coding takes the lines, on a new coding of the patient's.</summary>
+    private static async Task<bool> CodedAsync(ApiClient mrd, Guid patientId, CodingLineRequest[] lines, string named)
+    {
+        var coding = await mrd.PostAsync<CodingDto>(Codings, new CreateCodingRequest(patientId, null, Guid.CreateVersion7(), null, null, null));
+        return await TakenAsync(mrd, HttpMethod.Put, $"{Codings}/{coding.Id}", new SaveCodingRequest(lines, null, coding.Version), named);
+    }
+
+    /// <summary>Whether the request was taken; if not, it was refused as a field of the form (400), naming <paramref name="named"/>.</summary>
+    private static async Task<bool> TakenAsync(ApiClient client, HttpMethod method, string path, object body, string named)
+    {
+        using var response = await client.SendRawAsync(method, path, body);
+        if (response.IsSuccessStatusCode)
+        {
+            return true;
+        }
+
+        var problem = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, problem);
+        problem.ShouldContain(named);
+        return false;
+    }
+
+    /// <summary>Codes this test adds to the catalogues, as Medical records would, and removes after it.</summary>
+    private sealed record ProbeCodes(string SwitchedOffDiagnosis, string Asterisk, string Icd11, string SwitchedOffProcedure, string OtherSystem);
+
+    private async Task<ProbeCodes> ProbeCodesAsync(ApiClient mrd)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var taken = (await db.Set<IcdCode>().IgnoreQueryFilters().Select(c => c.Code).ToListAsync(Ct))
+            .Concat(await db.Set<ProcedureCode>().IgnoreQueryFilters().Select(c => c.Code).ToListAsync(Ct))
+            .ToHashSet(StringComparer.Ordinal);
+        string Unused(Func<string> next)
+        {
+            var code = next();
+            while (!taken.Add(code))
+            {
+                code = next();
+            }
+
+            return code;
+        }
+
+        char Digit() => (char)('0' + Random.Shared.Next(10));
+        var probe = new ProbeCodes(
+            SwitchedOffDiagnosis: Unused(() => $"U8{Digit()}.{Digit()}"),
+            Asterisk: Unused(() => $"U8{Digit()}.{Digit()}"),
+            Icd11: Unused(() => $"1Z{Digit()}{Digit()}"),
+            SwitchedOffProcedure: Unused(() => $"0ZZ{Digit()}{Digit()}{Digit()}Z"),
+            OtherSystem: Unused(() => $"8{Digit()}.{Digit()}{Digit()}"));
+
+        // Medical records adds a code and switches it off, caches an ICD-11 code, and adds procedures of ICD-10-PCS (switched
+        // off) and of ICD-9-CM. An asterisk code comes only from an imported WHO file: it is written to the catalogue.
+        await mrd.PostAsync<IcdCodeDto>("/api/v1/mrd/icd-codes", new SaveIcdCodeRequest(
+            probe.SwitchedOffDiagnosis, "Test condition (switched off)", CodeReleases.Icd10, IsBillable: true, null, FromOnlineLookup: false, IsActive: false));
+        await mrd.PostAsync<IcdCodeDto>("/api/v1/mrd/icd-codes", new SaveIcdCodeRequest(
+            probe.Icd11, "Test condition (ICD-11)", CodeReleases.Icd11, IsBillable: true, null, FromOnlineLookup: false, IsActive: true));
+        await mrd.PostAsync<ProcedureCodeDto>("/api/v1/mrd/procedure-codes", new SaveProcedureCodeRequest(
+            probe.SwitchedOffProcedure, "Test procedure (switched off)", CodeReleases.Icd10Pcs, null, null, IsActive: false));
+        await mrd.PostAsync<ProcedureCodeDto>("/api/v1/mrd/procedure-codes", new SaveProcedureCodeRequest(
+            probe.OtherSystem, "Test procedure (ICD-9-CM)", "ICD-9-CM", null, null, IsActive: true));
+        var asterisk = new IcdCode
+        {
+            Code = probe.Asterisk,
+            Title = "Test manifestation in diseases classified elsewhere",
+            Release = CodeReleases.Icd10,
+            Usage = IcdUsage.Asterisk,
+            Source = CodeSource.Import,
+        };
+        asterisk.RefreshSearchText();
+        db.Add(asterisk);
+        await db.SaveChangesAsync(Ct);
+        return probe;
+    }
+
+    /// <summary>Removes the probe codes the catalogue snapshot does not put back: the ICD-11 code and the procedures.</summary>
+    private async Task RemoveProbeCodesAsync(ProbeCodes probe)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        await db.Set<IcdCode>().IgnoreQueryFilters().Where(c => c.Code == probe.Icd11 && c.Release == CodeReleases.Icd11).ExecuteDeleteAsync(Ct);
+        await db.Set<ProcedureCode>().IgnoreQueryFilters()
+            .Where(c => c.Code == probe.SwitchedOffProcedure || c.Code == probe.OtherSystem).ExecuteDeleteAsync(Ct);
     }
 
     private static SavePreAuthRequest PreAuth(Guid policyId, string diagnosisCodes, uint? version) => new(
