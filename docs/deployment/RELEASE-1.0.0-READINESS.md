@@ -147,6 +147,7 @@ server's checks of what it signs were read against each other. That found:
 | The desktop update tests made their packages for server `1.0.0`, so they fail on a release candidate's build | They make them for the server's own version | `0b4ee623` |
 | SECURITY.md told whoever replaces the key to type it into the repository's Actions secrets, which a workflow run on any branch can read | It names the `release-signing` environment's secrets, as DEPLOYMENT.md does | `09277311` |
 | The narcotic account's restricted-name test (`cc844404`) wrote morphine for 2019 in a store of its own, but the year's NDPS return counts every store's, and NdpsTests checks 2019's exactly. Whenever the new test ran first, NdpsTests found 5 more received and 1 more consumed; CI passed only by the order the tests ran | The new test uses 2018, and NdpsTests says that 2019 is its own. Both pass together | `45b521a3` |
+| The peak mix's test ordered a walk-in lab test for any of the first 50 patients of the shared test database, dropping only VIPs. Recording a death keeps a record active, so the list shows deceased patients, and other tests mark some deceased; when the pick landed on one, the lab refused the order (422 `patient.inactive`), and the test failed a full run while passing alone. The load test picked its patients the same way, so a run on data with deaths in it counted those orders as failed requests | The test orders for a patient of its own, and the load test leaves deceased patients out. A new test marks a patient deceased and shows the order refused and the patient left out; it fails without the change | `037af0bd`, `e9748dd8` |
 
 ### Built: the department switches, phase 1
 
@@ -234,8 +235,11 @@ On 9 December, on the branch, in a cloud container with PostgreSQL 16, and by CI
   - 4 desktop update tests, which made their packages for server `1.0.0` (fixed in `0b4ee623`: all 5 then pass, at
     `1.0.0-rc.1` and at `1.0.0`);
   - the NDPS return's test, because a test this branch added wrote morphine in the same year (fixed in `45b521a3`);
-  - the peak mix's test, which depends on the order the tests run in: it passes alone, and CI passed it at `2b5455f0`.
-    It is not fixed on the branch.
+  - the peak mix's test, which ordered for any of the first 50 patients and picked one another test had marked deceased
+    (fixed in `037af0bd` and `e9748dd8`).
+
+  After those fixes the integration suite ran in full again, on the branch at `e9748dd8`: 2,298 tests passed, 1 was
+  skipped and none failed.
 - **Not run anywhere yet:** the checks `40e0da24` adds to `Test-ReleaseSigning.ps1` and `SigningScriptTests`. Both
   need Windows; CI runs them once the commit is pushed.
 
