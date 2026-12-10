@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 301,
-    "guardedEndpoints": 1882,
+    "guardedEndpoints": 1883,
     "approvalKinds": 95
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1882,
+      "endpoints": 1883,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -249,7 +249,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1370,
+      "endpoints": 1371,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -348,7 +348,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 550,
+      "endpoints": 551,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -444,7 +444,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 584,
+      "endpoints": 585,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -959,7 +959,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 128,
+      "endpoints": 129,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -2569,7 +2569,7 @@
         "Nurse"
       ],
       "administrative": false,
-      "endpoints": 8
+      "endpoints": 9
     },
     {
       "name": "dialysis.sessions.manage",

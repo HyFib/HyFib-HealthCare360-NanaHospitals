@@ -45,6 +45,20 @@ public sealed record ServiceOrderPlaced(
 
 public sealed record ServiceOrderCancelled(Guid OrderItemId, Guid PatientId, string Reason) : DomainEvent;
 
+/// <summary>
+/// A department began the work of an order line it gives over time: the first dialysis session of a dialysis order, say.
+/// Raised by the department's module; Clinical moves the line from Ordered to In progress.
+/// </summary>
+public sealed record ServiceOrderStarted(Guid OrderItemId, Guid PatientId, DateTimeOffset StartedAt) : DomainEvent;
+
+/// <summary>
+/// A department gave all the work an order line asked for: the last of the dialysis sessions ordered, say. Raised by the
+/// department's module; Clinical completes the line, with <paramref name="Reference"/> (what the department knows the last of
+/// the work by, at most 64 characters) as its result reference. A line a released report completes is completed by
+/// <see cref="DiagnosticReportReleased"/> instead.
+/// </summary>
+public sealed record ServiceOrderCompleted(Guid OrderItemId, Guid PatientId, DateTimeOffset CompletedAt, string? Reference) : DomainEvent;
+
 public sealed record PrescriptionLine(
     Guid LineId,
     Guid? DrugItemId,

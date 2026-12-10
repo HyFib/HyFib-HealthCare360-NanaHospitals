@@ -1335,6 +1335,7 @@
     "/api/v1/devices/desktop-update/package -",
     "/api/v1/dialysis/board dialysis.read",
     "/api/v1/dialysis/machines dialysis.read",
+    "/api/v1/dialysis/orders dialysis.read",
     "/api/v1/dialysis/patients dialysis.read",
     "/api/v1/dialysis/patients/{patientId:guid} dialysis.read",
     "/api/v1/dialysis/patients/{patientId:guid}/dialyzers dialysis.read",

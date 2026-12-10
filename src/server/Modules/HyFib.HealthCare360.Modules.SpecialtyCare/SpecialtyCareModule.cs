@@ -41,6 +41,7 @@ public sealed class SpecialtyCareModule : IModule
         services.AddWitnessPurpose(RecoveryService.HandoverWitness);
         services.AddScoped<OtReportingService>();
         services.AddScoped<DialysisService>();
+        services.AddSingleton<IChargeOnlyServices, DialysisChargeOnlyServices>();
         services.AddScoped<PhysioService>();
         services.AddScoped<DonorService>();
         services.AddScoped<TransfusionService>();

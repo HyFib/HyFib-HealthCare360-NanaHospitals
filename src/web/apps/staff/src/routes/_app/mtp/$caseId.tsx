@@ -144,7 +144,7 @@ function CaseView({ mtp }: { mtp: MtpCaseDto }) {
         <MessageBar intent="warning">
           <MessageBarBody>
             <MessageBarTitle>Waiting for the second doctor&apos;s opinion</MessageBarTitle>
-            From 20 weeks two registered medical practitioners form the opinion. The second records it from their own
+            Over 20 weeks two registered medical practitioners form the opinion. The second records it from their own
             sign-in, or confirms it at this screen with their own user name and password; it is never typed by the first
             doctor. The termination is recorded after it.
           </MessageBarBody>

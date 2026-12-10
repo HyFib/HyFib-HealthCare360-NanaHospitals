@@ -66,14 +66,14 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-301 permissions are declared. 1882 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+301 permissions are declared. 1883 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1882 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 216 | 1370 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 550 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 87 | 584 | If the user sets it up | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1883 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 216 | 1371 | Required (role) | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 551 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 87 | 585 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 45 | 354 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 28 | 257 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 21 | 203 | If the user sets it up | Yes |
@@ -89,7 +89,7 @@ all-access); the table shows the defaults.
 | `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 175 | If the user sets it up | Yes |
 | `MrdOfficer` | Medical records, coding and record requests | 39 | 310 | If the user sets it up | Yes |
 | `OtCoordinator` | Operation theatre scheduling and records | 23 | 161 | If the user sets it up | Yes |
-| `DialysisTechnician` | Dialysis sessions and machines | 16 | 128 | If the user sets it up | Yes |
+| `DialysisTechnician` | Dialysis sessions and machines | 16 | 129 | If the user sets it up | Yes |
 | `Physiotherapist` | Physiotherapy assessment and sessions | 15 | 118 | If the user sets it up | Yes |
 | `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 140 | If the user sets it up | Yes |
 | `Dietitian` | Diet orders and meal planning | 17 | 140 | If the user sets it up | Yes |

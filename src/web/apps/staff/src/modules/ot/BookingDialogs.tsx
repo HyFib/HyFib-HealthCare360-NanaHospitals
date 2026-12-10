@@ -26,6 +26,7 @@ import {
   keepsAnaesthesiaConsent,
   moveEndsWaiver,
   onCaseTeam,
+  phasesResetByMove,
   planGate,
   procedureWithSide,
   siteChangeVoidsChecklist,
@@ -93,6 +94,7 @@ export function ScheduleDialog({
 
   const conflicts = slotConflicts(schedule.error);
   const moving = booking.status === 'Scheduled';
+  const resetPhases = phasesResetByMove(booking).map((phase) => phaseLabel[phase]);
   const teamMissing = !booking.surgeonId
     ? 'No operating surgeon is chosen.'
     : !givenBySurgeon(booking.anaesthesiaType) && !booking.anaesthetistId
@@ -123,6 +125,17 @@ export function ScheduleDialog({
                 </MessageBar>
               )}
               <SlotFields form={form} bookingId={booking.id} />
+              {resetPhases.length > 0 && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>The WHO checklist will be done again</MessageBarTitle>
+                    Checks of the {resetPhases.join(' and ')} are recorded for this slot. Moving the operation to
+                    another theatre or start resets the WHO checklist
+                    {booking.inRoomAt ? ' and the time into theatre' : ''}, because its checks are valid only for the
+                    slot they are done for. The pre-operative checklist is kept.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
               {moveEndsWaiver(booking) && (
                 <MessageBar intent="warning" layout="multiline">
                   <MessageBarBody>
