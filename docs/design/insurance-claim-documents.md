@@ -1,9 +1,10 @@
 # Insurance claim documents for in-patients: the discharge summary and the provisional bill
 
-Status: **G10 (the discharge summary's stay blocks) and G11 (the provisional bill) are built; section 11 says what was
-built, what was left out and how both were checked end to end. Section 12 lists what the TPA desk and MRD check by hand
-on the first real stays.** The other gaps are not built. The formats are still for review by the TPA desk, MRD and
-billing. Specimens with dummy data and the baseline queries are in `docs/design/insurance-claim-documents/`.
+Status: **G10 (the discharge summary's stay blocks), G11 (the provisional bill) and G15 (the desk's codes checked
+against the hospital's catalogues) are built; section 11 says what was built, what was left out and how each was
+checked. Section 12 lists what the TPA desk and MRD check by hand on the first real stays.** The other gaps are not
+built. The formats are still for review by the TPA desk, MRD and billing. Specimens with dummy data and the baseline
+queries are in `docs/design/insurance-claim-documents/`.
 
 Problem: for a cashless in-patient claim, the insurer or TPA decides on two documents the hospital sends. The first is
 the **discharge summary**. The second is the **bill**: the provisional bill while the patient is still admitted (for an
@@ -205,7 +206,7 @@ Each check passes or fails. A failure stops the send unless a named person overr
 | | Gap | Why it matters | Smallest change |
 |---|---|---|---|
 | G1 | The facility's ROHINI ID | Part B, and every insurer's portal | A field on Facility, printed in both headers |
-| G15 | A check of the pre-auth's diagnosis codes, and of the claim's codes, against the hospital's catalogues | The pre-auth's procedure codes are checked against the ICD-10-PCS catalogue, and the MRD codes from the WHO ICD-10 catalogue. The pre-auth's diagnosis codes and the claim's codes are free text: a pre-auth can carry a code the MRD cannot code (the ICD-10-CM `L03.115` for the WHO `L03.1`), and C7 then fails. The claim screen offers the verified codes ("Use these codes") but does not require them | Check each code against its catalogue, as the pre-auth's procedure codes are |
+| G15 | A check of the pre-auth's diagnosis codes, and of the claim's codes, against the hospital's catalogues | The pre-auth's procedure codes are checked against the ICD-10-PCS catalogue, and the MRD codes from the WHO ICD-10 catalogue. The pre-auth's diagnosis codes and the claim's codes are free text: a pre-auth can carry a code the MRD cannot code (the ICD-10-CM `L03.115` for the WHO `L03.1`), and C7 then fails. The claim screen offers the verified codes ("Use these codes") but does not require them | **Built** (section 11): each code is checked as the MRD's coding checks it. A record saved before keeps its codes; `insurance-claim-documents/codes-outside-the-catalogues.sql` lists the open ones |
 | G10 | The summary print lacks data HC360 already has: IP number, admission and discharge types, ICU, the payer block, codes, OT, implants, outcome blocks, acknowledgement | Most "please send" queries from TPAs ask for these | **Built** (section 11), except blocks G, H, K, O and Q |
 | G9 | The FIR number (and a copy) on the MLC record | Part B (MLC/FIR) | A field and a file on `MlcRecord` |
 | G12 | When the final authorisation was requested | Without it, the 3-hour clock cannot be measured | **Resolved by G11**: the provisional bill recorded as sent for the final authorisation keeps the time it was recorded (`billing.provisional_bills.as_at`), so the clock runs from the first such record to the pre-auth's `FinalApprovedAt`. No field on the pre-auth is needed |
@@ -333,6 +334,34 @@ Still different from the specimens, by design: the bed class prints the name of 
 (per day)"); the band at the top of the summary prints the admission and discharge times the doctor signed, which should
 equal the Stay block's, the ward's (C1); and a bedside procedure falls under "Other hospital expenses" (section 5).
 
+**G15, the codes against the catalogues.** The insurance desk is refused a code the MRD's coding would refuse
+(`InsuranceCodeCheck`), as a field error naming it, and nothing is saved. This applies to saving a pre-auth
+(`diagnosisCodes`) and to raising a claim or changing its coding (`diagnosisCodes`, `procedureCodes`):
+
+- a diagnosis must be in the hospital's ICD catalogue, in use and specific, and the first one not an asterisk code. A
+  code the catalogue lacks is refused with the nearest WHO ICD-10 code it has: "L03.115 is not in the hospital's ICD
+  catalogue. Did you mean L03.1 Cellulitis of other parts of limb?";
+- a claim's procedure must be in use in the procedure catalogue, in any system the MRD keeps (ICD-10-PCS, or ICD-9-CM
+  where added), or in the PM-JAY HBP master, from which a scheme's pre-auth is coded;
+- each entry must start with its code. An entry ends at ";" or a line break, or at a comma followed by another code, as
+  "Use these codes" writes them; a bullet or list number before it is not part of it.
+
+Billing reads the catalogues through `IDiagnosisCatalogue` and `IProcedureCatalogue`, Platform contracts the Clinical
+module implements. A code the record already carries is kept, so a pre-auth or claim saved before the check saves again
+as it is; only a code it did not have is checked. On a claim, a code of its episode's verified coding is kept too, even
+when the catalogue has withdrawn it since, so "Use these codes" always saves. By design the desk differs from the MRD's
+coding in three ways: a kept code is not checked again (coding still refuses a kept category), a code twice in a text is
+not refused, and the HBP master's procedures are taken.
+
+Unit tests prove the reading and the rule, and integration tests refuse and accept each request. One test codes each
+probe through the MRD's coding and saves it at the desk, and both must take it or both refuse it naming the code. The
+diagnoses are a code in lower case, an ICD-11 code, an asterisk code second and first, a code switched off, a category,
+the US `L03.115` and `K358` without its dot. The procedures are one of ICD-10-PCS, one of ICD-9-CM, one switched off and
+one the catalogue lacks. `insurance-claim-documents/codes-outside-the-catalogues.sql` is read-only. It lists the open
+pre-auths and claims still carrying a code the desk could not type today, with the reason and the nearest WHO code, and
+a test runs it against the database. Check C7 itself is not built: G15 makes the claim's codes ones the MRD can code,
+not the verified coding's (section 12).
+
 ## 12. On the first real stays: what the TPA desk and MRD check by hand
 
 **The TPA desk, before recording a provisional bill as sent:**
@@ -342,8 +371,10 @@ equal the Stay block's, the ward's (C1); and a bedside procedure falls under "Ot
    census point passes.
 2. The procedure (C4). With an OT line on the bill, block 2's "Procedure" shows the coded procedure. "not recorded" means
    the MRD has not coded it: have it coded and verified first.
-3. The diagnosis (C7). Block 2 prints the MRD's verified coding, else the pre-auth's diagnosis as typed. The pre-auth's
-   codes are free text (G15): type the WHO ICD-10 code the MRD will code (`L03.1`, not the ICD-10-CM `L03.115`).
+3. The diagnosis (C7). Block 2 prints the MRD's verified coding, else the pre-auth's diagnosis as typed. The desk can
+   type only codes the MRD can code (G15), but nothing makes the claim's codes the verified coding's: use "Use these
+   codes" once the MRD has verified it. A pre-auth or claim saved before G15 keeps its codes: before go-live, have
+   `insurance-claim-documents/codes-outside-the-catalogues.sql` run (read-only) and correct what it lists.
 4. Non-payables (C8). Block 7 lists what the insurer's rules exclude. A pharmacy or OT consumable on list I cannot be
    excluded on its own (G13): check those lines in block 6 by hand.
 5. Discounts. A bill-level discount still awaiting approval is already in A (open question 8). Send after it is approved
