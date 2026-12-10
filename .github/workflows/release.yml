@@ -254,6 +254,13 @@ jobs:
             '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
           } | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
 
+      # What the release job attaches, checked before it is: every file listed in SHA256SUMS.txt and matching it, and, for
+      # a tag, HC360 Desktop's manifest describing its package (tools/release/Test-ReleaseFiles.ps1). The signature itself
+      # was checked by HC360's own code in the signing job.
+      - name: Check the files the release attaches
+        shell: pwsh
+        run: ./tools/release/Test-ReleaseFiles.ps1 -ArtifactsDir artifacts -RequireSigned:$${{ needs.sign.result == 'success' }}
+
       - name: Keep SHA256SUMS.txt for the release
         if: needs.sign.result == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
