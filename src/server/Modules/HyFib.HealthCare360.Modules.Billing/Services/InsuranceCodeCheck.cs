@@ -14,8 +14,9 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// <item>A claim's procedure must be in use in the hospital's ICD-10-PCS catalogue or in the PM-JAY HBP master, the two
 /// masters a pre-authorisation's procedures are coded from, whose codes a claim takes.</item>
 /// <item>A code the record already carries is kept as it is, so a record saved before this check, or before an import
-/// withdrew one of its codes, can be saved again; such a code cannot be newly added. A text that has not changed is not
-/// read again.</item>
+/// withdrew one of its codes, can be saved again; such a code cannot be newly added. So is a code of Medical records'
+/// verified coding of a claim's episode, which the claim screen offers as "Use these codes": the claim is to carry their
+/// codes. A text that has not changed is not read again.</item>
 /// </list>
 /// </summary>
 public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue diagnoses, IProcedureCatalogue procedures)
@@ -23,8 +24,11 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
     public const string DiagnosisField = "diagnosisCodes";
     public const string ProcedureField = "procedureCodes";
 
-    /// <summary>The diagnosis codes text <paramref name="text"/>, which replaces <paramref name="saved"/> (null for a new record).</summary>
-    public async Task<Result> DiagnosesAsync(string? text, string? saved, CancellationToken ct)
+    /// <summary>
+    /// The diagnosis codes text <paramref name="text"/>, which replaces <paramref name="saved"/> (null for a new record);
+    /// <paramref name="verified"/> is Medical records' verified coding of a claim's episode, if any.
+    /// </summary>
+    public async Task<Result> DiagnosesAsync(string? text, string? saved, string? verified, CancellationToken ct)
     {
         if (Unchanged(text, saved))
         {
@@ -37,18 +41,20 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
             return read.Error!;
         }
 
-        var kept = InsuranceCodeText.Entries(saved, InsuranceCodeKind.Diagnosis);
-        var keptCodes = kept.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
+        var kept = KeptCodes.Of(InsuranceCodeKind.Diagnosis, saved, verified);
         var wanted = read.Value.Select(e => e.Code)
-            .Concat(read.Value.Where(e => !keptCodes.Contains(e.Code)).SelectMany(e => WhoParents(e.Code)))
+            .Concat(read.Value.Where(e => !kept.Codes.Contains(e.Code)).SelectMany(e => WhoParents(e.Code)))
             .Distinct(StringComparer.Ordinal)
             .ToList();
         var catalogue = wanted.Count == 0 ? new Dictionary<string, CataloguedDiagnosis>() : await diagnoses.FindAsync(wanted, ct);
         return CheckDiagnoses(read.Value, kept, catalogue);
     }
 
-    /// <summary>A claim's procedure codes text <paramref name="text"/>, which replaces <paramref name="saved"/> (null for a new claim).</summary>
-    public async Task<Result> ProceduresAsync(string? text, string? saved, CancellationToken ct)
+    /// <summary>
+    /// A claim's procedure codes text <paramref name="text"/>, which replaces <paramref name="saved"/> (null for a new claim);
+    /// <paramref name="verified"/> is Medical records' verified coding of the claim's episode, if any.
+    /// </summary>
+    public async Task<Result> ProceduresAsync(string? text, string? saved, string? verified, CancellationToken ct)
     {
         if (Unchanged(text, saved))
         {
@@ -61,9 +67,8 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
             return read.Error!;
         }
 
-        var kept = InsuranceCodeText.Entries(saved, InsuranceCodeKind.Procedure);
-        var keptCodes = kept.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
-        var wanted = read.Value.Select(e => e.Code).Where(c => !keptCodes.Contains(c)).Distinct(StringComparer.Ordinal).ToList();
+        var kept = KeptCodes.Of(InsuranceCodeKind.Procedure, saved, verified);
+        var wanted = read.Value.Select(e => e.Code).Where(c => !kept.Codes.Contains(c)).Distinct(StringComparer.Ordinal).ToList();
         if (wanted.Count == 0)
         {
             return Result.Success();
@@ -82,15 +87,14 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
     /// </summary>
     internal static Result CheckDiagnoses(
         IReadOnlyList<InsuranceCodeEntry> entries,
-        IReadOnlyList<InsuranceCodeEntry> saved,
+        KeptCodes kept,
         IReadOnlyDictionary<string, CataloguedDiagnosis> catalogue)
     {
-        var kept = saved.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
         for (var i = 0; i < entries.Count; i++)
         {
             var code = entries[i].Code;
             var found = catalogue.GetValueOrDefault(code);
-            if (!kept.Contains(code))
+            if (!kept.Codes.Contains(code))
             {
                 if (found is null)
                 {
@@ -112,7 +116,7 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
             }
 
             // A primary diagnosis the record already had stays, as any code it carries does.
-            if (i == 0 && found is { IsAsterisk: true } && code != saved.FirstOrDefault()?.Code)
+            if (i == 0 && found is { IsAsterisk: true } && !kept.Primaries.Contains(code))
             {
                 return Error.Field(DiagnosisField,
                     $"{code}* is an asterisk code: it records how a disease shows in an organ. Put the underlying disease (its dagger code) first, as the primary diagnosis, and {code} after it.");
@@ -125,12 +129,11 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
     /// <summary>The rule of <see cref="ProceduresAsync"/>, given the entries of the codes in the ICD-10-PCS catalogue and the HBP master.</summary>
     internal static Result CheckProcedures(
         IReadOnlyList<InsuranceCodeEntry> entries,
-        IReadOnlyList<InsuranceCodeEntry> saved,
+        KeptCodes kept,
         IReadOnlyDictionary<string, CataloguedProcedure> pcs,
         IReadOnlyDictionary<string, CataloguedProcedure> hbp)
     {
-        var kept = saved.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
-        foreach (var code in entries.Select(e => e.Code).Where(c => !kept.Contains(c)))
+        foreach (var code in entries.Select(e => e.Code).Where(c => !kept.Codes.Contains(c)))
         {
             if (pcs.TryGetValue(code, out var procedure) || hbp.TryGetValue(code, out procedure))
             {
@@ -166,6 +169,21 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
         for (var length = dotted ? rest.Length - 1 : rest.Length; length >= 0; length--)
         {
             yield return length == 0 ? code[..3] : $"{code[..3]}.{rest[..length]}";
+        }
+    }
+
+    /// <summary>
+    /// The codes a record keeps as they are, wherever the catalogue stands now: those of the texts it is checked against (its
+    /// saved codes; Medical records' verified coding), and the code each of them lists first, its primary diagnosis.
+    /// </summary>
+    internal sealed record KeptCodes(IReadOnlySet<string> Codes, IReadOnlySet<string> Primaries)
+    {
+        public static KeptCodes Of(InsuranceCodeKind kind, params string?[] texts)
+        {
+            var lists = texts.Select(t => InsuranceCodeText.Entries(t, kind)).ToList();
+            return new(
+                lists.SelectMany(l => l).Select(e => e.Code).ToHashSet(StringComparer.Ordinal),
+                lists.Where(l => l.Count > 0).Select(l => l[0].Code).ToHashSet(StringComparer.Ordinal));
         }
     }
 

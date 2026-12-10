@@ -53,7 +53,7 @@ public sealed class PreAuthService(
             return links.Error!;
         }
 
-        var diagnoses = await codes.DiagnosesAsync(request.DiagnosisCodes, null, ct);
+        var diagnoses = await codes.DiagnosesAsync(request.DiagnosisCodes, null, null, ct);
         if (diagnoses.IsFailure)
         {
             return diagnoses.Error!;
@@ -113,7 +113,7 @@ public sealed class PreAuthService(
             return links;
         }
 
-        var diagnoses = await codes.DiagnosesAsync(request.DiagnosisCodes, preAuth.DiagnosisCodes, ct);
+        var diagnoses = await codes.DiagnosesAsync(request.DiagnosisCodes, preAuth.DiagnosisCodes, null, ct);
         if (diagnoses.IsFailure)
         {
             return diagnoses;

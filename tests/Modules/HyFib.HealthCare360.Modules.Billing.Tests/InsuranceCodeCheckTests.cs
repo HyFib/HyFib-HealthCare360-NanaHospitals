@@ -38,14 +38,14 @@ public sealed class InsuranceCodeCheckTests
         new CataloguedProcedure("SG001A", "Old appendicectomy package", IsActive: false),
     }.ToDictionary(c => c.Code, StringComparer.Ordinal);
 
-    private static Result Diagnoses(string text, string? saved = null) => InsuranceCodeCheck.CheckDiagnoses(
+    private static Result Diagnoses(string text, string? saved = null, string? verified = null) => InsuranceCodeCheck.CheckDiagnoses(
         InsuranceCodeText.Read(text, InsuranceCodeKind.Diagnosis, InsuranceCodeCheck.DiagnosisField).Value,
-        InsuranceCodeText.Entries(saved, InsuranceCodeKind.Diagnosis),
+        InsuranceCodeCheck.KeptCodes.Of(InsuranceCodeKind.Diagnosis, saved, verified),
         Icd);
 
-    private static Result Procedures(string text, string? saved = null) => InsuranceCodeCheck.CheckProcedures(
+    private static Result Procedures(string text, string? saved = null, string? verified = null) => InsuranceCodeCheck.CheckProcedures(
         InsuranceCodeText.Read(text, InsuranceCodeKind.Procedure, InsuranceCodeCheck.ProcedureField).Value,
-        InsuranceCodeText.Entries(saved, InsuranceCodeKind.Procedure),
+        InsuranceCodeCheck.KeptCodes.Of(InsuranceCodeKind.Procedure, saved, verified),
         Pcs,
         Hbp);
 
@@ -134,6 +134,20 @@ public sealed class InsuranceCodeCheckTests
         Diagnoses("L03.115 Cellulitis of right lower limb; I10 Hypertension", saved).IsSuccess.ShouldBeTrue();
         Refusal(Diagnoses("L03.115 Cellulitis of right lower limb; L03.116 Cellulitis of left lower limb", saved), "diagnosisCodes")
             .ShouldStartWith("L03.116 is not in the hospital's ICD catalogue. Did you mean L03.1");
+    }
+
+    [Fact]
+    public void Codes_of_medical_records_verified_coding_pass_as_they_are_though_an_import_withdrew_one_since()
+    {
+        // As the claim screen's "Use these codes" copies them over the codes the claim took from its pre-authorisation.
+        const string verified = "A15.0 Tuberculosis of lung, confirmed by sputum microscopy; I10 Essential (primary) hypertension";
+
+        Diagnoses(verified, saved: "L03.1 Cellulitis of other parts of limb", verified).IsSuccess.ShouldBeTrue();
+        Procedures("0HBU0ZZ Excision of Left Breast, Open Approach", saved: "SG039A Cholecystectomy", verified: "0HBU0ZZ Excision of Left Breast, Open Approach")
+            .IsSuccess.ShouldBeTrue();
+
+        // Typed without that coding, they are refused.
+        Refusal(Diagnoses(verified, saved: "L03.1 Cellulitis of other parts of limb"), "diagnosisCodes").ShouldStartWith("A15.0 is no longer in use");
     }
 
     [Theory]
