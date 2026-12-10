@@ -1,7 +1,8 @@
 # Insurance claim documents for in-patients: the discharge summary and the provisional bill
 
-Status: **Step 0 (formats), for review by the TPA desk, MRD and billing before anything is built.** Nothing here is built
-yet. Specimens with dummy data and the baseline queries are in `docs/design/insurance-claim-documents/`.
+Status: **G10 (the discharge summary's stay blocks) and G11 (the provisional bill) are built; section 11 says what was
+built and what was left out.** The other gaps are not built. The formats are still for review by the TPA desk, MRD and
+billing. Specimens with dummy data and the baseline queries are in `docs/design/insurance-claim-documents/`.
 
 Problem: for a cashless in-patient claim, the insurer or TPA decides on two documents the hospital sends. The first is
 the **discharge summary**. The second is the **bill**: the provisional bill while the patient is still admitted (for an
@@ -37,7 +38,7 @@ allowed. They are marked **corroborated** in section 2 and must be checked again
 | There is no Pharmacy or Implant category. IP pharmacy lines are `PHARM-MED`, `PHARM-CONS` and `PHARM-IMPL` (at batch MRP, with the batch in the description). OT materials are `OT-IMPLANT` and `OT-CONSUMABLE`. All of them are in category Consumable. | `Platform/Organization/OrganizationEntities.cs:137`, `Pharmacy/Services/InpatientPharmacyService.cs:54-56, 110-114`, `OtTariff.cs:12-15` | Grouping by category would put medicines, consumables and implants on one line, and insurers treat these three differently. The claim heads must therefore be mapped by **service code** (section 5). |
 | A tariff plan can price Procedure, Surgery, Nursing and DoctorVisit lines by the bed's class, using one multiplier per bed service. | `Billing/Domain/PriceResolver.cs:25-48` | These lines and the room charge are what changes with the room category. They are the "associated medical expenses" that a proportionate deduction can reduce. If a plan has **no** multiplier, the hospital does not bill differently by room, and (per IRDAI, corroborated) the deduction cannot apply to them. The provisional bill states which case applies. |
 | Room rent above ₹5,000 a day (other than ICU, CCU, ICCU or NICU) carries 5% GST on the whole charge. | `Billing/Domain/RoomRentGst.cs:3-19` | Room GST prints per day, and the estimate counts it as part of the room (section 4). |
-| Interim bills are refused for insured, credit and package stays, so the running bill is the statement during the stay. Its contract already has every line (date, code, description, quantity, price, net, doctor, device), the payer estimate and the package status. Its print shows categories and days only. | `Billing/Services/IpBillingService.cs:686, 699`; `Billing/Features/Inpatient/IpContracts.cs:101, 133, 136`; `web/apps/staff/src/modules/billing/print.ts:434-472` | The provisional bill is **not** a bill: it has no GST invoice number, does not go in the issued-document register, and never blocks the final bill. It is a new print of the running bill's data (G11). |
+| Interim bills are refused for insured, credit and package stays, so the running bill is the statement during the stay. Its contract already has every line (date, code, description, quantity, price, net, doctor, device), the payer estimate and the package status. Its print shows categories and days only. | `Billing/Services/IpBillingService.cs:686, 699`; `Billing/Features/Inpatient/IpContracts.cs:101, 133, 136`; `web/apps/staff/src/modules/billing/print.ts:434-472` | The provisional bill is **not** a bill: it has no GST invoice number, does not go in the issued-document register, and never blocks the final bill. It prints the final bill as it would be at that time, staged and thrown away (G11). |
 | A draft bill prints as "Estimate" with a DRAFT watermark, titled by GST supply. | `Billing/Documents/BillDocument.cs:92, 202-204` | A draft "Estimate" sent to a TPA shows neither the approvals nor the claim heads, so it cannot serve as the provisional bill. |
 | Non-payable rules apply to one payer or to all payers, by service or by category, and need approval. The bill uses the same matcher to mark each line payer-payable or not. A rule cannot name a store item. Every IP issue that is not a drug or an implant posts under the one consumables service, and OT materials under `OT-CONSUMABLE` or `OT-IMPLANT`. The charge keeps its source line but not the item. | `Billing/Domain/Payers.cs:54-64`, `Billing/Services/PayerCoverageService.cs:33-42`, `NonPayableApprovals.cs`; `Pharmacy/Services/InpatientPharmacyService.cs:110-115, 619, 1059`; `SpecialtyCare/Services/OtClinicalService.cs:826-837`; `Billing/Domain/Charges.cs:17-51` | The provisional bill's non-payables are the same as the final bill's, line for line. A rule's notes can name the IRDAI list (I to IV) or the payer's clause, and the bill prints that as the reason. List I consumables cannot be excluded one by one (G13). |
 | The pre-auth holds **one** requested amount, a diagnosis codes text, procedures (HBP or ICD-10-PCS), a clinical summary, the expected stay and documents. It also holds the approvals, the enhancements (amount, reason, requested and responded times) and the final approval (amount, time). It does not record when the final approval was **requested**. | `Billing/Domain/PreAuthorizations.cs:37-74` | There is no estimate by head to compare actuals with (G2), and the 3-hour final-authorisation clock cannot be measured (G12). |
@@ -130,7 +131,7 @@ Query reply). Example: `HSPIP26000123/PB/2`.
 | 3 | Payer and approvals | Insurer, TPA, policy number (masked), member ID, sum insured, co-pay. **Room and ICU eligibility per day** (G3). Pre-auth number and approval reference. Initial approval (amount, time); each enhancement (requested, approved, times); approved so far. Earlier provisional bills sent (number, time, purpose). |
 | 4 | Summary by head | One row per head of the cashless request form (section 5), with columns: pre-auth estimate (G2), charges, discount, net, non-payable, presented to insurer, and whether the head is priced by room category. |
 | 5 | Room and ICU by day | Each bed day: date, ward and room category, tariff, eligibility, excess over eligibility, GST. Days are counted by the facility's bed-day policy, which the bill states. |
-| 6 | Break-up | Every line, by head and date: code, description, doctor, quantity, rate, amount, discount, GST, net. Medicines with batch, expiry and MRP. Implants with brand, manufacturer, lot or serial, MRP and NPPA ceiling. Returns as negative lines. For package stays: package lines at the package rate, the package's inclusions, items outside it, and the package compared with actual charges. |
+| 6 | Break-up | Every line, by head and date: code, description, doctor, quantity, rate, amount, discount, GST, net. Medicines with batch, expiry and MRP (expiry and MRP: G14). Implants with brand, manufacturer, lot or serial, MRP and NPPA ceiling. Returns as negative lines. For package stays: package lines at the package rate, the package's inclusions, items outside it, and the package compared with actual charges. |
 | 7 | Non-payable items | Each line the payer's non-payable rules exclude, with its reason (from the rule's note: IRDAI list I to IV, or the payer's clause). |
 | 8 | Totals | **A** net charges; **B** non-payable; **C = A − B**, presented to the insurer; **D**, approved so far; **E = C − D**, further approval requested. For an enhancement only: the further charges expected until the expected discharge, listed separately and never added into A. |
 | 9 | Patient-share estimate | Non-payable (B); co-pay (its percentage of C); and the room-rent proportionate-deduction estimate, `(1 − eligible room rent ÷ actual room rent) × room-priced charges while in that room`. Room GST counts as part of the room; ICU days are compared with the ICU limit instead. Then the deposit received and the estimated balance. It is labelled as an estimate, because the insurer decides, and it is shown to the family. If the tariff plan has no bed-class multiplier, the bill says so and the estimate covers only the room-rent excess. |
@@ -139,13 +140,20 @@ Query reply). Example: `HSPIP26000123/PB/2`.
 
 Computation rules:
 
-- The lines are the running bill's lines (`RunningBill.Lines`) at the as-at time. The same lines on the final bill must
-  give the same A. A provisional bill that does not reconcile with the final bill is a defect, not a difference of opinion
-  (check C6).
+- The lines and totals are the final bill's. At the as-at time the final bill is staged with the final bill's own code
+  (`IpBillingService.StageFinalBillAsync`: the payer's terms and non-payable rules, the package, the returns, GST and
+  rounding), read, and thrown away before anything is saved; a draft final bill stays as it was saved. So A is the final
+  bill's net less its round-off, and B its non-payable amount. A provisional bill that does not reconcile with the final
+  bill is a defect, not a difference of opinion (check C6); the integration test `ProvisionalBillTests` compares them line
+  by line.
 - Money is rounded per line, the same way the final bill rounds it; a round-off appears only on the total.
 - Expected charges (enhancement only) are the room days until the expected discharge at the current room's tariff, plus
-  planned procedures at tariff. They are shown under their own heading.
-- Discounts are shown as given on the lines. A bill-level discount that has not been approved yet is not included.
+  planned procedures at tariff. They are shown under their own heading. **Not built yet:** the print shows no expected
+  charges.
+- Discounts are those of the draft final bill as it stands: the discounts on the lines, and a bill-level discount set on
+  the draft, whether or not it has been approved yet (approval only gates finalizing the final bill). This keeps the
+  provisional bill equal to the draft final bill; whether a discount waiting for approval should be left out is open
+  question 8.
 
 ## 5. Claim heads by service code
 
@@ -196,18 +204,19 @@ Each check passes or fails. A failure stops the send unless a named person overr
 | | Gap | Why it matters | Smallest change |
 |---|---|---|---|
 | G1 | The facility's ROHINI ID | Part B, and every insurer's portal | A field on Facility, printed in both headers |
-| G10 | The summary print lacks data HC360 already has: IP number, admission and discharge types, ICU, the payer block, codes, OT, implants, outcome blocks, acknowledgement | Most "please send" queries from TPAs ask for these | A print change in `DischargeSummaryDocument`, with no new data |
+| G10 | The summary print lacks data HC360 already has: IP number, admission and discharge types, ICU, the payer block, codes, OT, implants, outcome blocks, acknowledgement | Most "please send" queries from TPAs ask for these | **Built** (section 11), except blocks G, H, K, O and Q |
 | G9 | The FIR number (and a copy) on the MLC record | Part B (MLC/FIR) | A field and a file on `MlcRecord` |
-| G12 | When the final authorisation was requested | Without it, the 3-hour clock cannot be measured | `FinalRequestedAt` on the pre-auth, set when the provisional bill for final authorisation is sent |
+| G12 | When the final authorisation was requested | Without it, the 3-hour clock cannot be measured | **Resolved by G11**: the provisional bill recorded as sent for the final authorisation keeps the time it was recorded (`billing.provisional_bills.as_at`), so the clock runs from the first such record to the pre-auth's `FinalApprovedAt`. No field on the pre-auth is needed |
 | G3 | Room and ICU eligibility on the policy | Needed for the patient-share estimate and for counselling the family at admission | Two amounts (or percentages of the sum insured) on `PatientPolicy`, copied from the approval letter |
 | G8 | Each implant's supplier invoice | Insurers ask for the invoice and the sticker | Link `SurgeryMaterial` to its purchase receipt line, and store the sticker image on the material |
 | G6 | The duration of each presenting complaint | Part B; pre-existing disease checks | A duration value and unit on each complaint |
 | G4 | Personal history: alcohol, tobacco, substance | Part B (injury and substance questions); underwriting queries | Structured fields in the admission assessment |
 | G5 | The chronic-illness checklist with since-when, confirmed by the doctor for this stay | The cashless form's mandatory history; non-disclosure queries | A checklist in the admission assessment, prefilled from the problem list, with each item either yes (with since-when) or an explicit no |
 | G13 | A non-payable rule that names a store item | Consumables post under one service from the pharmacy and another from the OT, so list I items (gloves, ECG electrodes, walking aids, knee immobilisers, crepe bandages) cannot be excluded one by one. They are presented to the insurer and come back as deductions, which the hospital or the family pays | An optional SupplyChain item on `NonPayableItem` and on `Charge`, set when the IP pharmacy issues or takes back a line and when the OT posts a material. The matcher checks the item before the service |
+| G14 | A medicine's expiry and MRP on its bill line | Block 6 of the provisional bill, and insurers checking medicines against MRP. An IP issue's charge names its batch in its description, but not the batch's expiry or MRP; a device's charge carries its MRP and NPPA ceiling, a medicine's does not | Copy the issued batch's expiry and MRP onto the `Charge` when the IP pharmacy issues or takes back a line, as `DeviceDetails` does for devices, and print them on the bill line |
 | G2 | The pre-auth estimate by head | To compare actuals with what was requested, and to justify enhancements | Head amounts on the pre-auth, adding up to the requested amount |
 | G7 | A master that maps service codes to claim heads | Lets section 5 change without code changes | A small master table, seeded from section 5 |
-| G11 | The provisional bill itself | This document | A new print from the running bill (not a document type in the issued register), saved to the pre-auth's documents when sent |
+| G11 | The provisional bill itself | This document | **Built** (section 11): the staged final bill, printed, and saved to the pre-auth's documents when recorded as sent. Not a document type in the issued register |
 
 ## 8. How we will know the formats are right
 
@@ -217,7 +226,8 @@ Our own reading of the formats is not evidence. These four checks are:
    read-only. For a chosen 12 months, by insurer and TPA, it reports how many claims were queried and how often, and
    every query's text (from the audit trail, not just the latest one). It also gives deductions by reason as a Pareto,
    the deduction ratio, the pre-auth first-response time against one hour, and the enhancement turnaround. Last, it
-   gives the time from discharge initiated, to final approval, to discharge (a proxy until G12). Run it before anything
+   gives the time from discharge initiated, to final approval, to discharge (a proxy for G12; for stays after go-live,
+   measure from the first provisional bill recorded for the final authorisation instead). Run it before anything
    is built: the queries that ask for a document or field these formats print are the formats' target. Run it again
    three and six months after go-live. Those queries and deductions should fall, while the others serve as a control and
    should not move. Deductions whose reason names non-payables or consumables (query 4) are items the hospital's own
@@ -243,6 +253,9 @@ Our own reading of the formats is not evidence. These four checks are:
 6. Who signs the provisional bill, and does the family sign to acknowledge the patient-share estimate?
 7. Some policies carry a consumables rider that pays for list I items, but HC360's rules work by payer, not by policy.
    Which of our payers sell such a rider, and where does the desk see it: on the e-card or on the approval letter?
+8. A bill-level discount set on the draft final bill but still waiting for approval is in the provisional bill, as it is
+   on the draft. Should the provisional bill leave it out until it is approved, at the cost of no longer equalling the
+   draft final bill?
 
 ## 10. Specimens
 
@@ -255,3 +268,43 @@ and reconcile under checks C1–C9. The hospital, insurer, TPA and every identif
 The bill shows the target state for G13. The five list I consumables marked G13 are excluded by rules that name an
 item, which HC360 cannot hold yet. Today they would be presented to the insurer, with B at ₹1,350.00 instead of
 ₹5,250.00, and the ₹3,900.00 would come back as a deduction.
+
+## 11. What is built
+
+**G10, the discharge summary.** The summary print (`DischargeSummaryDocument`, with `DischargeSummaryStayBlocks`) prints
+these blocks of section 3 from the stay's records, in English, Hindi and Tamil:
+
+- B: the IP number, admission type and source, discharge type, length of stay and critical-care days by the bed-day
+  policy, and each ward and bed with its times;
+- C: the payer, TPA, masked policy number, member ID, pre-auth number and approval reference, and the MLC record;
+- D: the provisional diagnosis, and the MRD's verified coding (diagnoses and procedures with their codes) or that it is
+  pending;
+- I: why the patient was in critical care, from the transfer reason;
+- J: each operation as the theatre recorded it (times, procedure and service code, side, surgeon, assistants,
+  anaesthetist and anaesthesia, findings, blood loss, drains, specimens, complications) and each implant (brand,
+  manufacturer, specification, lot and serial number);
+- N: the outcome blocks for a death, a discharge against advice, a transfer out and an absconding;
+- M: the hospital's phone as the number for urgent care;
+- P: the patient's or attendant's acknowledgement.
+
+A value its record lacks prints as "not recorded", never as a guess. Not built: G (examination at admission), H (flagged
+results), K (vitals at discharge), O (maternity), Q (reports attached), the alcohol test result in C, a dedicated 24-hour
+number in M, and the FIR (G9).
+
+**G11, the provisional bill.** `ProvisionalBillService` computes it as section 4 says; `ProvisionalBillDocument` prints
+blocks 1 to 11, marking G1, G2, G3, G8, G13 and G14 where they fall; `ClaimHeads` maps each line to a head of section 5.
+On the IP account, the **Payer and insurance** tab of an insured, corporate or scheme stay shows A to E and the heads.
+It prints or downloads the preview, stamped "PREVIEW — NOT RECORDED", for the purpose chosen. It records the bill as
+sent, and lists the ones sent with their PDFs. The billing desk (`billing.ip.manage`) and the insurance desk
+(`insurance.preauth.manage`) may record one; whoever may read the stay's charges may look at it. The API:
+
+| | Route | What it does |
+|---|---|---|
+| GET | `/api/v1/billing/ip-accounts/{id}/provisional-bill[/document\|/pdf]?purpose=` | The provisional bill as it would be now, as data, as a page to print, or as a PDF. Nothing is saved |
+| POST | `/api/v1/billing/ip-accounts/{id}/provisional-bills` | Records it as sent: numbered `{IP number}/PB/{n}`, its PDF kept and added to the pre-auth's documents, in one transaction with the audit entry. When the PDF cannot be made, nothing is recorded (503); two desks recording at once get 409, never one number twice |
+| GET | `/api/v1/billing/ip-accounts/{id}/provisional-bills` | The ones sent, in order |
+| GET | `/api/v1/billing/ip-accounts/{id}/provisional-bills/{billId}/pdf` | One as it was sent |
+
+It is refused (422) for a stay with no payer, a stay whose final bill is finalized, a closed or cancelled account, and a
+stay with nothing to bill. Not built: the expected further charges of an enhancement (section 4), and the room-rent
+proportionate deduction, which needs the policy's room eligibility (G3).
