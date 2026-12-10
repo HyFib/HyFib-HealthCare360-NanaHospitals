@@ -86,3 +86,31 @@ internal sealed class NullProcedureCatalogue : IProcedureCatalogue
     public Task<IReadOnlyDictionary<string, CataloguedProcedure>> FindAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<string, CataloguedProcedure>>(new Dictionary<string, CataloguedProcedure>());
 }
+
+/// <summary>
+/// A diagnosis code of the hospital's ICD catalogue, as Medical records keeps it: whether it is in use, whether it is a
+/// specific code (not a category with subdivisions) and whether it is an asterisk code (a manifestation, never the primary
+/// diagnosis).
+/// </summary>
+public sealed record CataloguedDiagnosis(string Code, string Title, bool IsActive, bool IsBillable, bool IsAsterisk);
+
+/// <summary>
+/// Implemented by the Clinical module, for pre-authorisations and claims in the Billing module: the hospital's ICD catalogue
+/// (WHO ICD-10 seeded or imported, and codes Medical records added), looked up when the insurance desk saves diagnosis codes,
+/// so a pre-authorisation or claim carries only codes Medical records can code (MRD-02).
+/// </summary>
+public interface IDiagnosisCatalogue
+{
+    /// <summary>
+    /// The catalogue's entries for these codes (active or not), by code; a code it does not list is absent. Where a code is
+    /// in more than one release, the entry is the one Medical records' coding takes: the one in use, then ICD-10's.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, CataloguedDiagnosis>> FindAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
+}
+
+/// <summary>Fallback used until the Clinical module registers its implementation: an empty catalogue.</summary>
+internal sealed class NullDiagnosisCatalogue : IDiagnosisCatalogue
+{
+    public Task<IReadOnlyDictionary<string, CataloguedDiagnosis>> FindAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<string, CataloguedDiagnosis>>(new Dictionary<string, CataloguedDiagnosis>());
+}
