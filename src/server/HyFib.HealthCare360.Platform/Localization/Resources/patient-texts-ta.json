@@ -265,6 +265,7 @@
   "doc.discharge.serial": "வரிசை எண்",
   "doc.discharge.quantity": "எண்ணிக்கை",
   "doc.discharge.procedure_codes": "சிகிச்சை முறைக் குறியீடுகள் (ICD-10-PCS)",
+  "doc.discharge.hospital_code": "மருத்துவமனைக் குறியீடு {code}",
   "doc.discharge.outcome": "முடிவு",
   "doc.discharge.died_at": "இறந்த தேதியும் நேரமும்",
   "doc.discharge.cause_of_death": "இறப்புக்கான காரணம்",

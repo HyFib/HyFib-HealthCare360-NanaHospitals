@@ -266,7 +266,7 @@ public sealed class DischargeSummaryStayBlocksTests
         var body = Body(Print() with { Operations = [Knee()], Coding = coding });
 
         body.ShouldContain("<h3>Operations</h3>");
-        body.ShouldContain("<div class=\"head\">21 Sep 2026 9:10 am–11:25 am · Total knee replacement (ORTH-TKR)</div>");
+        body.ShouldContain("<div class=\"head\">21 Sep 2026 9:10 am–11:25 am · Total knee replacement (hospital code ORTH-TKR)</div>");
         body.ShouldContain(Fact("Side", "Left"));
         body.ShouldContain(Fact("Surgeon", "Dr Rahul Desai"));
         body.ShouldContain(Fact("Assistants", "Dr Meera Iyer, Dr Nikhil Shah"));

@@ -371,7 +371,8 @@ internal static class DischargeSummaryStayBlocks
                   {Html.Join(op.Implants.Select(m => Html.Of($"<tr><td>{m.Name}</td><td>{Value(labels, m.Brand)}</td><td>{Value(labels, m.Manufacturer)}</td><td>{Value(labels, m.Specification)}</td><td>{Value(labels, m.LotNumber)}</td><td>{Value(labels, m.SerialNumber)}</td><td>{m.Quantity.ToString("0.##", CultureInfo.InvariantCulture)}</td></tr>")))}
                 </table>
                 """);
-        var code = op.ServiceCode is { Length: > 0 } service ? $" ({service})" : string.Empty;
+        // The hospital's own code for the procedure, said to be so: the coded procedures (ICD-10-PCS) print apart.
+        var code = op.ServiceCode is { Length: > 0 } service ? $" ({labels.Plain("doc.discharge.hospital_code", ("code", service))})" : string.Empty;
         return Html.Of($"""
             <div class="op">
               <div class="head">{when} · {op.Procedure}{code}</div>

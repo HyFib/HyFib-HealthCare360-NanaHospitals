@@ -265,6 +265,7 @@
   "doc.discharge.serial": "Serial",
   "doc.discharge.quantity": "Qty",
   "doc.discharge.procedure_codes": "Procedure codes (ICD-10-PCS)",
+  "doc.discharge.hospital_code": "hospital code {code}",
   "doc.discharge.outcome": "Outcome",
   "doc.discharge.died_at": "Date and time of death",
   "doc.discharge.cause_of_death": "Cause of death",

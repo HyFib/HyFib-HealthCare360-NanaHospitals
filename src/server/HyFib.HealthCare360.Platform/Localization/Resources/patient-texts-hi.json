@@ -265,6 +265,7 @@
   "doc.discharge.serial": "सीरियल",
   "doc.discharge.quantity": "मात्रा",
   "doc.discharge.procedure_codes": "प्रक्रिया कोड (ICD-10-PCS)",
+  "doc.discharge.hospital_code": "अस्पताल कोड {code}",
   "doc.discharge.outcome": "परिणाम",
   "doc.discharge.died_at": "मृत्यु की तारीख़ और समय",
   "doc.discharge.cause_of_death": "मृत्यु का कारण",
