@@ -15,7 +15,8 @@ using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
+using Npgsql;
+using Users =HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -225,6 +226,86 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
         }
     }
 
+    /// <summary>
+    /// The read-only query the TPA desk runs for records saved before the check
+    /// (<c>docs/design/insurance-claim-documents/codes-outside-the-catalogues.sql</c>) lists each code of an open record that
+    /// the desk could not type today, as the server reads and judges it, with the nearest WHO code for one the catalogue
+    /// lacks. It leaves out what the server keeps (a claim's codes of its episode's verified coding), closed records, and
+    /// records whose codes are all in the catalogues.
+    /// </summary>
+    [Fact]
+    public async Task The_query_for_records_saved_before_the_check_lists_the_codes_the_desk_could_not_type_today()
+    {
+        await using var restore = await CatalogueState.TakeAsync(server);
+        var mrd = await server.SignInAsync(Users.MrdOfficer);
+        var desk = await server.SignInAsync(Users.InsuranceDesk);
+        var probe = await ProbeCodesAsync(mrd);
+        try
+        {
+            // Pre-authorisations saved with the catalogue's code, then given texts they could have had before the check.
+            var (_, policyId) = await PolicyAsync();
+            async Task<string> PreAuthSavedAsync(string diagnoses, PreAuthStatus status)
+            {
+                var id = (await desk.PostAsync<JsonElement>(PreAuths, PreAuth(policyId, Cellulitis, null))).GetProperty("id").GetGuid();
+                await using var scope = server.Services.CreateAsyncScope();
+                (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<PreAuthorization>().Where(p => p.Id == id)
+                    .ExecuteUpdateAsync(p => p.SetProperty(x => x.DiagnosisCodes, diagnoses).SetProperty(x => x.Status, status), Ct)).ShouldBe(1);
+                return (await desk.GetAsync<PreAuthDetail>($"{PreAuths}/{id}")).Number;
+            }
+
+            var mixed = await PreAuthSavedAsync(
+                $"• {UsCellulitis}, K358 Acute appendicitis; Hypertension\n2. E11 Type 2 diabetes mellitus; {probe.SwitchedOffDiagnosis} Test condition",
+                PreAuthStatus.Submitted);
+            var asteriskFirst = await PreAuthSavedAsync($"{probe.Asterisk} Test manifestation; {Cellulitis}", PreAuthStatus.Draft);
+            var inCatalogue = await PreAuthSavedAsync($"{Cellulitis}, I10 Essential (primary) hypertension", PreAuthStatus.Approved);
+            var rejected = await PreAuthSavedAsync(UsCellulitis, PreAuthStatus.Rejected);
+
+            // A claim on a check-up Medical records coded and verified, two of whose codes were switched off since: it keeps
+            // those. Beside them, a code of another edition, a CPT code and a procedure switched off before it was coded.
+            var (claim, patientId, visitId) = await ClaimSavedAsync(
+                $"{CheckUp}; {probe.Icd11} Test condition (ICD-11); E78.00 Pure hypercholesterolemia",
+                $"4A02X4Z Electrocardiogram; {probe.OtherSystem} Test procedure; {await HbpProcedureAsync()} Health check-up package; "
+                + $"71046 Chest X-ray, 2 views; {probe.SwitchedOffProcedure} Test procedure",
+                ClaimStatus.Submitted);
+            var coding = await mrd.PostAsync<CodingDto>(Codings, new CreateCodingRequest(patientId, Guid.CreateVersion7(), null, visitId, null, null));
+            coding = await mrd.PutAsync<CodingDto>($"{Codings}/{coding.Id}", new SaveCodingRequest(
+                [
+                    new(CodingEntryKind.Diagnosis, "Z00.0", IsPrimary: true),
+                    new(CodingEntryKind.Diagnosis, probe.Icd11, IsPrimary: false),
+                    new(CodingEntryKind.Procedure, probe.OtherSystem, IsPrimary: false),
+                ],
+                null, coding.Version));
+            var verifier = await server.SignInAsync(Users.MrdVerifier);
+            (await verifier.PostAsync<CodingDto>($"{Codings}/{coding.Id}/verify", new VerifyCodingRequest(coding.Version))).Status.ShouldBe(CodingStatus.Verified);
+            await using (var scope = server.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+                (await db.Set<IcdCode>().Where(c => c.Code == probe.Icd11).ExecuteUpdateAsync(c => c.SetProperty(x => x.IsActive, false), Ct)).ShouldBe(1);
+                (await db.Set<ProcedureCode>().Where(c => c.Code == probe.OtherSystem).ExecuteUpdateAsync(c => c.SetProperty(x => x.IsActive, false), Ct)).ShouldBe(1);
+            }
+
+            var (settled, _, _) = await ClaimSavedAsync(UsCellulitis, "71046 Chest X-ray, 2 views", ClaimStatus.Settled);
+
+            var ours = new[] { mixed, asteriskFirst, inCatalogue, rejected, claim, settled };
+            (await CodesOutsideTheCataloguesAsync()).Where(r => ours.Contains(r.Number)).ShouldBe(
+            [
+                (mixed, "diagnoses", "L03.115", "not in the hospital's ICD catalogue", "L03.1 Cellulitis of other parts of limb"),
+                (mixed, "diagnoses", "K358", "not in the hospital's ICD catalogue", "K35.8 Acute appendicitis, other and unspecified"),
+                (mixed, "diagnoses", null, "does not start with a code", null),
+                (mixed, "diagnoses", "E11", "a category with subdivisions", null),
+                (mixed, "diagnoses", probe.SwitchedOffDiagnosis, "no longer in use in the ICD catalogue", null),
+                (asteriskFirst, "diagnoses", probe.Asterisk, "an asterisk code as the primary diagnosis", null),
+                (claim, "diagnoses", "E78.00", "not in the hospital's ICD catalogue", "E78.0 Pure hypercholesterolaemia"),
+                (claim, "procedures", "71046", "not in the hospital's procedure catalogue or the PM-JAY HBP master", null),
+                (claim, "procedures", probe.SwitchedOffProcedure, "no longer in use in the procedure catalogue or the HBP master", null),
+            ]);
+        }
+        finally
+        {
+            await RemoveProbeCodesAsync(probe);
+        }
+    }
+
     /// <summary>Refused as a field of the form (400), with <paramref name="message"/> under <paramref name="field"/>.</summary>
     private static async Task RefusedAsync(ApiClient client, HttpMethod method, string path, object body, string field, string message)
     {
@@ -346,6 +427,68 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
         });
         await db.SaveChangesAsync(Ct);
         return code;
+    }
+
+    /// <summary>
+    /// A claim raised with the catalogue's codes on a new check-up bill, then given texts and a status it could have had
+    /// before the check; its number, and the patient and visit its bill is for.
+    /// </summary>
+    private async Task<(string Number, Guid PatientId, Guid VisitId)> ClaimSavedAsync(string diagnoses, string procedures, ClaimStatus status)
+    {
+        var billId = await CompanyBillAsync();
+        var desk = await server.SignInAsync(Users.InsuranceDesk);
+        var id = (await desk.PostAsync<JsonElement>(Claims, NewClaim(billId, CheckUp, CheckUpProcedures))).GetProperty("id").GetGuid();
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        (await db.Set<InsuranceClaim>().IgnoreQueryFilters().Where(c => c.Id == id).ExecuteUpdateAsync(c => c
+            .SetProperty(x => x.DiagnosisCodes, diagnoses).SetProperty(x => x.ProcedureCodes, procedures).SetProperty(x => x.Status, status), Ct)).ShouldBe(1);
+        var bill = await db.Set<Bill>().IgnoreQueryFilters().Where(b => b.Id == billId).Select(b => new { b.PatientId, b.VisitId }).SingleAsync(Ct);
+        return ((await desk.GetAsync<ClaimDetail>($"{Claims}/{id}")).ClaimNumber, bill.PatientId, bill.VisitId!.Value);
+    }
+
+    /// <summary>
+    /// The rows of the TPA desk's query for codes outside the catalogues, run as a person would run the file: whole, in its
+    /// own read-only transaction.
+    /// </summary>
+    private async Task<List<(string Number, string Codes, string? Code, string Problem, string? Suggestion)>> CodesOutsideTheCataloguesAsync()
+    {
+        var sql = await File.ReadAllTextAsync(
+            Path.Combine(RepositoryRoot(), "docs", "design", "insurance-claim-documents", "codes-outside-the-catalogues.sql"), Ct);
+        await using var connection = new NpgsqlConnection(server.DatabaseConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        var rows = new List<(string, string, string?, string, string?)>();
+        do
+        {
+            // The transaction's begin, its settings and its rollback return no rows.
+            if (reader.FieldCount == 0)
+            {
+                continue;
+            }
+
+            while (await reader.ReadAsync(Ct))
+            {
+                string? Text(string column) => reader.IsDBNull(reader.GetOrdinal(column)) ? null : reader.GetString(reader.GetOrdinal(column));
+                rows.Add((Text("number")!, Text("codes")!, Text("code"), Text("problem")!, Text("suggestion")));
+            }
+        }
+        while (await reader.NextResultAsync(Ct));
+
+        return rows;
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "HyFib.HealthCare360.slnx")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("The repository root (HyFib.HealthCare360.slnx) was not found above the test's folder.");
     }
 
     /// <summary>An executive health check-up a company pays for in full, its bill finalized: the bill a claim is raised on.</summary>
