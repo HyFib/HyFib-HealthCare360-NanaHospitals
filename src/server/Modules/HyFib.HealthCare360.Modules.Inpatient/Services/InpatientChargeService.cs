@@ -442,7 +442,10 @@ public sealed class InpatientChargeService(
     internal static ConsultantVisitDto ToDto(ConsultantVisit v, string? practitionerName) => new(
         v.Id, v.PractitionerId, practitionerName, v.VisitedAt, v.IsCriticalCare, v.ServiceCode, v.Notes, v.ChargeId is not null, v.ChargeError);
 
-    private async Task<BedDayPolicy> PolicyAsync(Guid facilityId, CancellationToken ct)
+    private Task<BedDayPolicy> PolicyAsync(Guid facilityId, CancellationToken ct) => PolicyAsync(settings, facilityId, ct);
+
+    /// <summary>The facility's bed-day policy (<see cref="BedDayPolicySetting"/>), midnight census unless it says otherwise.</summary>
+    internal static async Task<BedDayPolicy> PolicyAsync(ISettingsService settings, Guid facilityId, CancellationToken ct)
     {
         var configured = await settings.GetAsync<string>(BedDayPolicySetting, facilityId, ct);
         return Enum.TryParse<BedDayPolicy>(configured, ignoreCase: true, out var policy) && Enum.IsDefined(policy)
