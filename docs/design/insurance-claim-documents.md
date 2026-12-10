@@ -39,7 +39,7 @@ allowed. They are marked **corroborated** in section 2 and must be checked again
 | Room rent above ₹5,000 a day (other than ICU, CCU, ICCU or NICU) carries 5% GST on the whole charge. | `Billing/Domain/RoomRentGst.cs:3-19` | Room GST prints per day, and the estimate counts it as part of the room (section 4). |
 | Interim bills are refused for insured, credit and package stays, so the running bill is the statement during the stay. Its contract already has every line (date, code, description, quantity, price, net, doctor, device), the payer estimate and the package status. Its print shows categories and days only. | `Billing/Services/IpBillingService.cs:686, 699`; `Billing/Features/Inpatient/IpContracts.cs:101, 133, 136`; `web/apps/staff/src/modules/billing/print.ts:434-472` | The provisional bill is **not** a bill: it has no GST invoice number, does not go in the issued-document register, and never blocks the final bill. It is a new print of the running bill's data (G11). |
 | A draft bill prints as "Estimate" with a DRAFT watermark, titled by GST supply. | `Billing/Documents/BillDocument.cs:92, 202-204` | A draft "Estimate" sent to a TPA shows neither the approvals nor the claim heads, so it cannot serve as the provisional bill. |
-| Non-payable rules apply to one payer or to all payers, by service or by category, and need approval. The bill uses the same matcher to mark each line payer-payable or not. | `Billing/Services/PayerCoverageService.cs:33-42`, `NonPayableApprovals.cs` | The provisional bill's non-payables are the same as the final bill's, line for line. A rule's notes can name the IRDAI list (I to IV) or the payer's clause, and the bill prints that as the reason. |
+| Non-payable rules apply to one payer or to all payers, by service or by category, and need approval. The bill uses the same matcher to mark each line payer-payable or not. A rule cannot name a store item. Every IP issue that is not a drug or an implant posts under the one consumables service, and OT materials under `OT-CONSUMABLE` or `OT-IMPLANT`. The charge keeps its source line but not the item. | `Billing/Domain/Payers.cs:54-64`, `Billing/Services/PayerCoverageService.cs:33-42`, `NonPayableApprovals.cs`; `Pharmacy/Services/InpatientPharmacyService.cs:110-115, 619, 1059`; `SpecialtyCare/Services/OtClinicalService.cs:826-837`; `Billing/Domain/Charges.cs:17-51` | The provisional bill's non-payables are the same as the final bill's, line for line. A rule's notes can name the IRDAI list (I to IV) or the payer's clause, and the bill prints that as the reason. List I consumables cannot be excluded one by one (G13). |
 | The pre-auth holds **one** requested amount, a diagnosis codes text, procedures (HBP or ICD-10-PCS), a clinical summary, the expected stay and documents. It also holds the approvals, the enhancements (amount, reason, requested and responded times) and the final approval (amount, time). It does not record when the final approval was **requested**. | `Billing/Domain/PreAuthorizations.cs:37-74` | There is no estimate by head to compare actuals with (G2), and the 3-hour final-authorisation clock cannot be measured (G12). |
 | The policy holds payer, TPA, number (encrypted, masked), member ID, validity, sum insured and co-pay. It does **not** hold the room or ICU eligibility. | `Billing/Domain/Payers.cs:70-89` | The proportionate-deduction estimate needs the eligibility (G3). Until G3 is built, the desk enters it for each estimate from the policy or the approval letter. |
 | The facility holds GSTIN, PAN, registration number, NABH number and HFR ID, but **not** the ROHINI ID. | `Platform/Organization/OrganizationEntities.cs:6-22` | Gap G1. |
@@ -204,6 +204,7 @@ Each check passes or fails. A failure stops the send unless a named person overr
 | G6 | The duration of each presenting complaint | Part B; pre-existing disease checks | A duration value and unit on each complaint |
 | G4 | Personal history: alcohol, tobacco, substance | Part B (injury and substance questions); underwriting queries | Structured fields in the admission assessment |
 | G5 | The chronic-illness checklist with since-when, confirmed by the doctor for this stay | The cashless form's mandatory history; non-disclosure queries | A checklist in the admission assessment, prefilled from the problem list, with each item either yes (with since-when) or an explicit no |
+| G13 | A non-payable rule that names a store item | Consumables post under one service from the pharmacy and another from the OT, so list I items (gloves, ECG electrodes, walking aids, knee immobilisers, crepe bandages) cannot be excluded one by one. They are presented to the insurer and come back as deductions, which the hospital or the family pays | An optional SupplyChain item on `NonPayableItem` and on `Charge`, set when the IP pharmacy issues or takes back a line and when the OT posts a material. The matcher checks the item before the service |
 | G2 | The pre-auth estimate by head | To compare actuals with what was requested, and to justify enhancements | Head amounts on the pre-auth, adding up to the requested amount |
 | G7 | A master that maps service codes to claim heads | Lets section 5 change without code changes | A small master table, seeded from section 5 |
 | G11 | The provisional bill itself | This document | A new print from the running bill (not a document type in the issued register), saved to the pre-auth's documents when sent |
@@ -219,7 +220,8 @@ Our own reading of the formats is not evidence. These four checks are:
    gives the time from discharge initiated, to final approval, to discharge (a proxy until G12). Run it before anything
    is built: the queries that ask for a document or field these formats print are the formats' target. Run it again
    three and six months after go-live. Those queries and deductions should fall, while the others serve as a control and
-   should not move.
+   should not move. Deductions whose reason names non-payables or consumables (query 4) are items the hospital's own
+   rules did not exclude. Set beside the non-payables the bills did mark (query 8), they show what G13 costs.
 2. **Re-issue test.** Re-issue the summary and provisional bill of the last 20 queried claims in the new formats, from the
    same records. Then the TPA desk lead marks, query by query, whether the new documents would have answered it without
    a reply.
@@ -239,6 +241,8 @@ Our own reading of the formats is not evidence. These four checks are:
    = `BED-PVT`)?
 5. The enhancement trigger: send when the net reaches a set share of the approved amount, or at a fixed margin before it?
 6. Who signs the provisional bill, and does the family sign to acknowledge the patient-share estimate?
+7. Some policies carry a consumables rider that pays for list I items, but HC360's rules work by payer, not by policy.
+   Which of our payers sell such a rider, and where does the desk see it: on the e-card or on the approval letter?
 
 ## 10. Specimens
 
@@ -247,3 +251,7 @@ show both formats for one dummy stay: an elective right total knee replacement, 
 eligibility, with one ICU day, an enhancement and a final-authorisation request. Fields HC360 cannot fill yet are marked
 with their gap number. The figures use HC360's seeded tariff, with an illustrative 1.25 multiplier for the deluxe room,
 and reconcile under checks C1–C9. The hospital, insurer, TPA and every identifier are placeholders.
+
+The bill shows the target state for G13. The five list I consumables marked G13 are excluded by rules that name an
+item, which HC360 cannot hold yet. Today they would be presented to the insurer, with B at ₹1,350.00 instead of
+₹5,250.00, and the ₹3,900.00 would come back as a deduction.
