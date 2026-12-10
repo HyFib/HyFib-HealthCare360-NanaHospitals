@@ -60,21 +60,27 @@ internal sealed class NullVerifiedCodingSource : IVerifiedCodingSource
         Task.FromResult<VerifiedEpisodeCoding?>(null);
 }
 
-/// <summary>An ICD-10-PCS procedure of the hospital's catalogue, as Medical records keeps it.</summary>
+/// <summary>A procedure of the hospital's catalogue, as Medical records keeps it.</summary>
 public sealed record CataloguedProcedure(string Code, string Title, bool IsActive);
 
 /// <summary>
-/// Implemented by the Clinical module, for pre-authorisations in the Billing module: the hospital's ICD-10-PCS catalogue
-/// (seeded, imported from the CMS order file, or added by Medical records), looked up when the insurance desk codes a
-/// planned procedure.
+/// Implemented by the Clinical module, for pre-authorisations and claims in the Billing module: the hospital's procedure
+/// catalogue (ICD-10-PCS seeded, imported from the CMS order file, or added by Medical records, who may add codes of another
+/// system too), looked up when the insurance desk codes a planned procedure (ICD-10-PCS only) or a claim's procedures.
 /// </summary>
 public interface IProcedureCatalogue
 {
     /// <summary>Active codes whose code starts with, or whose title or keywords contain, the text; at most <paramref name="take"/>.</summary>
     Task<IReadOnlyList<CataloguedProcedure>> SearchAsync(string? search, int take, CancellationToken cancellationToken);
 
-    /// <summary>The catalogue's entries for these codes (active or not), by code; a code it does not list is absent.</summary>
+    /// <summary>The catalogue's ICD-10-PCS entries for these codes (active or not), by code; a code it does not list is absent.</summary>
     Task<IReadOnlyDictionary<string, CataloguedProcedure>> FindAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The catalogue's entries for these codes in any of its systems, as Medical records' coding takes them (MRD-02), active
+    /// or not, by code; a code it does not list is absent. Where a code is in more than one system, the entry is one in use.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, CataloguedProcedure>> FindInAnySystemAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken);
 }
 
 /// <summary>Fallback used until the Clinical module registers its implementation: an empty catalogue.</summary>
@@ -84,6 +90,9 @@ internal sealed class NullProcedureCatalogue : IProcedureCatalogue
         Task.FromResult<IReadOnlyList<CataloguedProcedure>>([]);
 
     public Task<IReadOnlyDictionary<string, CataloguedProcedure>> FindAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<string, CataloguedProcedure>>(new Dictionary<string, CataloguedProcedure>());
+
+    public Task<IReadOnlyDictionary<string, CataloguedProcedure>> FindInAnySystemAsync(IReadOnlyCollection<string> codes, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<string, CataloguedProcedure>>(new Dictionary<string, CataloguedProcedure>());
 }
 

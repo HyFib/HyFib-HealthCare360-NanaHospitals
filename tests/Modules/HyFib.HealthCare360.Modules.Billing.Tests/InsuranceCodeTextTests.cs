@@ -60,6 +60,26 @@ public sealed class InsuranceCodeTextTests
     public void A_code_of_another_edition_still_reads_as_a_code_for_the_catalogue_to_refuse() =>
         Diagnoses("L03.115 Cellulitis of right upper limb; K358; S82.201A; 1A00 Cholera").ShouldBe(["L03.115", "K358", "S82.201A", "1A00"]);
 
+    /// <summary>Medical records' catalogue screens take codes of letters, digits and dots, and "&amp;" or "/" in an ICD-11 cluster.</summary>
+    [Fact]
+    public void Every_form_of_code_the_catalogues_hold_reads_as_a_code()
+    {
+        Diagnoses("2C25.0&XH4846 Adenocarcinoma of bronchus or lung; BA00.Z Essential hypertension, unspecified").ShouldBe(["2C25.0&XH4846", "BA00.Z"]);
+        Procedures("51.23 Laparoscopic cholecystectomy; KDE.JA.AA Excision of lesion of skin; GZFZZZZ Electroconvulsive therapy")
+            .ShouldBe(["51.23", "KDE.JA.AA", "GZFZZZZ"]);
+        Procedures("1. 51.23 Laparoscopic cholecystectomy\n2. 0FT44ZZ Resection of gallbladder").ShouldBe(["51.23", "0FT44ZZ"]);
+    }
+
+    [Theory]
+    [InlineData("Hypertension")]
+    [InlineData("e.g. diabetes")]
+    [InlineData("Closed reduction")]
+    public void A_word_is_not_a_code(string text)
+    {
+        Diagnoses(text).ShouldBeEmpty();
+        Procedures(text).ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("0QSG04Z Fixation of the right tibia, plaster cast", new[] { "0QSG04Z" })]
     [InlineData("0SG00A0 Lumbar fusion, L4L5", new[] { "0SG00A0" })]

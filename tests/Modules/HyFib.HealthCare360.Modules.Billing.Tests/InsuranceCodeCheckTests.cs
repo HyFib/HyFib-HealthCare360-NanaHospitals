@@ -25,17 +25,21 @@ public sealed class InsuranceCodeCheckTests
         new CataloguedDiagnosis("K80", "Cholelithiasis", IsActive: true, IsBillable: false, IsAsterisk: false),
     }.ToDictionary(c => c.Code, StringComparer.Ordinal);
 
-    private static readonly IReadOnlyDictionary<string, CataloguedProcedure> Pcs = new[]
+    /// <summary>The hospital's procedure catalogue: ICD-10-PCS, and a code of another system Medical records added.</summary>
+    private static readonly IReadOnlyDictionary<string, CataloguedProcedure> ProcedureCatalogue = new[]
     {
         new CataloguedProcedure("0FT44ZZ", "Resection of Gallbladder, Percutaneous Endoscopic Approach", IsActive: true),
         new CataloguedProcedure("0DTJ4ZZ", "Resection of Appendix, Percutaneous Endoscopic Approach", IsActive: true),
         new CataloguedProcedure("0HBU0ZZ", "Excision of Left Breast, Open Approach", IsActive: false),
+        new CataloguedProcedure("51.23", "Laparoscopic cholecystectomy (ICD-9-CM)", IsActive: true),
+        new CataloguedProcedure("SG040A", "Appendicectomy (switched off)", IsActive: false),
     }.ToDictionary(c => c.Code, StringComparer.Ordinal);
 
     private static readonly IReadOnlyDictionary<string, CataloguedProcedure> Hbp = new[]
     {
         new CataloguedProcedure("SG039A", "Cholecystectomy", IsActive: true),
         new CataloguedProcedure("SG001A", "Old appendicectomy package", IsActive: false),
+        new CataloguedProcedure("SG040A", "Appendicectomy", IsActive: true),
     }.ToDictionary(c => c.Code, StringComparer.Ordinal);
 
     private static Result Diagnoses(string text, string? saved = null, string? verified = null) => InsuranceCodeCheck.CheckDiagnoses(
@@ -46,7 +50,7 @@ public sealed class InsuranceCodeCheckTests
     private static Result Procedures(string text, string? saved = null, string? verified = null) => InsuranceCodeCheck.CheckProcedures(
         InsuranceCodeText.Read(text, InsuranceCodeKind.Procedure, InsuranceCodeCheck.ProcedureField).Value,
         InsuranceCodeCheck.KeptCodes.Of(InsuranceCodeKind.Procedure, saved, verified),
-        Pcs,
+        ProcedureCatalogue,
         Hbp);
 
     private static string Refusal(Result result, string field)
@@ -165,21 +169,23 @@ public sealed class InsuranceCodeCheckTests
     [InlineData("0FT44ZZ Laparoscopic cholecystectomy")]
     [InlineData("SG039A Cholecystectomy; 0FT44ZZ Laparoscopic cholecystectomy")]
     [InlineData("0dtj4zz, sg039a")]
-    public void Procedures_of_the_ICD_10_PCS_catalogue_or_the_HBP_master_are_accepted(string text) =>
+    [InlineData("51.23 Laparoscopic cholecystectomy")]
+    [InlineData("SG040A Appendicectomy")]
+    public void Procedures_of_the_hospital_catalogue_or_the_HBP_master_are_accepted(string text) =>
         Procedures(text).IsSuccess.ShouldBeTrue();
 
     [Fact]
-    public void A_procedure_in_neither_master_is_refused_naming_the_code()
+    public void A_procedure_in_neither_is_refused_naming_the_code()
     {
         Refusal(Procedures("0FT44ZZ Laparoscopic cholecystectomy; 47562 Laparoscopic cholecystectomy"), "procedureCodes")
-            .ShouldBe("47562 is not an ICD-10-PCS code of the hospital's procedure catalogue or a procedure of the PM-JAY HBP master.");
+            .ShouldBe("47562 is not in the hospital's procedure catalogue or the PM-JAY HBP master.");
     }
 
     [Fact]
-    public void A_procedure_switched_off_in_the_catalogue_or_retired_from_the_HBP_master_is_refused()
+    public void A_procedure_no_longer_in_use_in_the_catalogue_or_retired_from_the_HBP_master_is_refused()
     {
         Refusal(Procedures("0HBU0ZZ Excision of left breast"), "procedureCodes")
-            .ShouldBe("0HBU0ZZ is switched off in the procedure catalogue.");
+            .ShouldBe("0HBU0ZZ is no longer in use in the procedure catalogue. Choose a current code.");
         Refusal(Procedures("SG001A Appendicectomy"), "procedureCodes")
             .ShouldBe("SG001A was retired from the HBP master; choose the procedure that replaced it.");
     }
@@ -191,6 +197,6 @@ public sealed class InsuranceCodeCheckTests
 
         Procedures("0HBU0ZZ Excision of left breast; 47562 Laparoscopic cholecystectomy; SG039A Cholecystectomy", saved).IsSuccess.ShouldBeTrue();
         Refusal(Procedures("0HBU0ZZ Excision of left breast; 0FT4ZZZ Resection of gallbladder", saved), "procedureCodes")
-            .ShouldStartWith("0FT4ZZZ is not an ICD-10-PCS code");
+            .ShouldStartWith("0FT4ZZZ is not in the hospital's procedure catalogue");
     }
 }

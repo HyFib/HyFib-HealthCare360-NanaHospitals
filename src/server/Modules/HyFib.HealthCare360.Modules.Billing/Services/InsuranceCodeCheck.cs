@@ -11,8 +11,9 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// The first diagnosis is the primary one, as Medical records' verified coding lists it, and cannot be an asterisk code.
 /// A code that is not in the catalogue is refused with the nearest WHO ICD-10 code the catalogue has, when there is one:
 /// most such codes are the US ICD-10-CM's (L03.115 for the WHO's L03.1).</item>
-/// <item>A claim's procedure must be in use in the hospital's ICD-10-PCS catalogue or in the PM-JAY HBP master, the two
-/// masters a pre-authorisation's procedures are coded from, whose codes a claim takes.</item>
+/// <item>A claim's procedure must be in use in the hospital's procedure catalogue, as Medical records' coding takes it
+/// (ICD-10-PCS, or a code of another system Medical records added), or in the PM-JAY HBP master, from which a
+/// pre-authorisation's procedures for a scheme are coded and which a claim takes.</item>
 /// <item>A code the record already carries is kept as it is, so a record saved before this check, or before an import
 /// withdrew one of its codes, can be saved again; such a code cannot be newly added. So is a code of Medical records'
 /// verified coding of a claim's episode, which the claim screen offers as "Use these codes": the claim is to carry their
@@ -74,11 +75,11 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
             return Result.Success();
         }
 
-        var pcs = await procedures.FindAsync(wanted, ct);
+        var catalogue = await procedures.FindInAnySystemAsync(wanted, ct);
         var hbp = await db.Set<HbpProcedure>().AsNoTracking().Where(p => wanted.Contains(p.Code))
             .Select(p => new CataloguedProcedure(p.Code, p.ProcedureName, p.IsActive))
             .ToDictionaryAsync(p => p.Code, StringComparer.Ordinal, ct);
-        return CheckProcedures(read.Value, kept, pcs, hbp);
+        return CheckProcedures(read.Value, kept, catalogue, hbp);
     }
 
     /// <summary>
@@ -126,28 +127,29 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
         return Result.Success();
     }
 
-    /// <summary>The rule of <see cref="ProceduresAsync"/>, given the entries of the codes in the ICD-10-PCS catalogue and the HBP master.</summary>
+    /// <summary>The rule of <see cref="ProceduresAsync"/>, given the entries of the codes in the procedure catalogue and the HBP master.</summary>
     internal static Result CheckProcedures(
         IReadOnlyList<InsuranceCodeEntry> entries,
         KeptCodes kept,
-        IReadOnlyDictionary<string, CataloguedProcedure> pcs,
+        IReadOnlyDictionary<string, CataloguedProcedure> catalogue,
         IReadOnlyDictionary<string, CataloguedProcedure> hbp)
     {
         foreach (var code in entries.Select(e => e.Code).Where(c => !kept.Codes.Contains(c)))
         {
-            if (pcs.TryGetValue(code, out var procedure) || hbp.TryGetValue(code, out procedure))
+            // A code in both is a procedure while either has it in use.
+            var coded = catalogue.GetValueOrDefault(code);
+            var package = hbp.GetValueOrDefault(code);
+            if (coded is null && package is null)
             {
-                if (!procedure.IsActive)
-                {
-                    return Error.Field(ProcedureField, pcs.ContainsKey(code)
-                        ? $"{code} is switched off in the procedure catalogue."
-                        : $"{code} was retired from the HBP master; choose the procedure that replaced it.");
-                }
-
-                continue;
+                return Error.Field(ProcedureField, $"{code} is not in the hospital's procedure catalogue or the PM-JAY HBP master.");
             }
 
-            return Error.Field(ProcedureField, $"{code} is not an ICD-10-PCS code of the hospital's procedure catalogue or a procedure of the PM-JAY HBP master.");
+            if (coded is not { IsActive: true } && package is not { IsActive: true })
+            {
+                return Error.Field(ProcedureField, coded is not null
+                    ? $"{code} is no longer in use in the procedure catalogue. Choose a current code."
+                    : $"{code} was retired from the HBP master; choose the procedure that replaced it.");
+            }
         }
 
         return Result.Success();
@@ -159,7 +161,7 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
     /// </summary>
     internal static IEnumerable<string> WhoParents(string code)
     {
-        if (code.Length <= 3 || !char.IsAsciiLetterUpper(code[0]) || !char.IsAsciiDigit(code[1]) || !char.IsAsciiDigit(code[2]))
+        if (code.Length <= 3 || !InsuranceCodeText.IsIcd10Like(code))
         {
             yield break;
         }

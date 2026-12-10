@@ -27,6 +27,9 @@ public static partial class InsuranceCodeText
 {
     private const int QuotedLength = 40;
 
+    /// <summary>The longest code the hospital's catalogues hold.</summary>
+    private const int MaxCodeLength = 16;
+
     /// <summary>The entries of a codes text that start with a code, in order; an entry that does not is left out.</summary>
     public static IReadOnlyList<InsuranceCodeEntry> Entries(string? text, InsuranceCodeKind kind) =>
         [.. Segments(text, kind).Where(s => s.Code is not null).Select(s => new InsuranceCodeEntry(s.Code!, s.Text))];
@@ -55,22 +58,27 @@ public static partial class InsuranceCodeText
     }
 
     /// <summary>
-    /// Whether <paramref name="code"/> (upper case) has the form of a code of <paramref name="kind"/>. A diagnosis is an
-    /// ICD-10 code (a letter and two digits, then the rest with or without its dot: <c>L03.1</c>, <c>L03.115</c>,
-    /// <c>K358</c>) or an ICD-11 stem code (<c>1A00</c>, <c>BA00.Z</c>). A procedure is an ICD-10-PCS code (seven characters,
-    /// no I or O) or any code of letters and digits with a digit in it (<c>SG039A</c>).
+    /// Whether <paramref name="code"/> (upper case) can be a code of <paramref name="kind"/> in the hospital's catalogues,
+    /// which hold codes of up to 16 letters, digits and dots (and, for ICD-11 clusters, "&amp;" and "/"): a diagnosis code has
+    /// at least three characters and a digit (<c>I10</c>, <c>L03.1</c>, <c>K358</c>, <c>1A00</c>, <c>2C25.0&amp;XH4846</c>); a
+    /// procedure code has at least four, and a digit (<c>0FT44ZZ</c>, <c>SG039A</c>, <c>51.23</c>) or a dot
+    /// (<c>KDE.JA.AA</c>), or is seven letters as some ICD-10-PCS codes are (<c>GZFZZZZ</c>).
     /// </summary>
-    public static bool IsCodeLike(string code, InsuranceCodeKind kind) => kind == InsuranceCodeKind.Diagnosis
-        ? Icd10Like().IsMatch(code) || Icd11Like().IsMatch(code)
-        : PcsLike().IsMatch(code) || (ProcedureLike().IsMatch(code) && code.Any(char.IsAsciiDigit));
+    public static bool IsCodeLike(string code, InsuranceCodeKind kind) => code.Length <= MaxCodeLength && (kind == InsuranceCodeKind.Diagnosis
+        ? code.Length >= 3 && DiagnosisCode().IsMatch(code) && code.Any(char.IsAsciiDigit)
+        : code.Length >= 4 && ProcedureCode().IsMatch(code)
+            && (code.Any(char.IsAsciiDigit) || code.Contains('.', StringComparison.Ordinal) || PcsLike().IsMatch(code)));
+
+    /// <summary>Whether <paramref name="code"/> (upper case) has the form of an ICD-10 code: <c>L03.1</c>, <c>L03.115</c>, <c>K358</c>.</summary>
+    internal static bool IsIcd10Like(string code) => Icd10Like().IsMatch(code);
 
     /// <summary>
-    /// Whether text after a comma starts a new entry: it starts with a code whose form leaves no doubt (a diagnosis code as
-    /// in <see cref="IsCodeLike"/>; an ICD-10-PCS code with a digit, or an HBP code), not a word of the description.
+    /// Whether text after a comma starts a new entry: it starts with a code whose form leaves no doubt (an ICD-10 or ICD-11
+    /// stem code; an ICD-10-PCS code with a digit, or an HBP code), not a word of the description.
     /// </summary>
     private static bool StartsNewEntry(string text, InsuranceCodeKind kind) =>
-        LeadingCode(text) is { } code && (kind == InsuranceCodeKind.Diagnosis
-            ? IsCodeLike(code, kind)
+        LeadingCode(text, kind) is { } code && (kind == InsuranceCodeKind.Diagnosis
+            ? Icd10Like().IsMatch(code) || Icd11Like().IsMatch(code)
             : (PcsLike().IsMatch(code) && code.Any(char.IsAsciiDigit)) || HbpLike().IsMatch(code));
 
     /// <summary>Each entry (without its bullet or number) with the code it starts with, or null when it starts with none.</summary>
@@ -117,23 +125,37 @@ public static partial class InsuranceCodeText
             return null;
         }
 
-        return LeadingCode(entry) is { } code && IsCodeLike(code, kind) ? (code, entry) : (null, entry);
+        return LeadingCode(entry, kind) is { } code && IsCodeLike(code, kind) ? (code, entry) : (null, entry);
     }
 
     /// <summary>The first word of an entry as a code: upper case, without a trailing dot or a dagger or asterisk mark.</summary>
-    private static string? LeadingCode(string entry)
+    private static string? LeadingCode(string entry, InsuranceCodeKind kind)
     {
-        var match = Leading().Match(entry);
+        var match = (kind == InsuranceCodeKind.Diagnosis ? LeadingDiagnosis() : LeadingProcedure()).Match(entry);
         return match.Success ? match.Groups["code"].Value.ToUpperInvariant() : null;
     }
 
     private static string WithoutMarker(string entry) => ListMarker().Replace(entry, string.Empty, 1);
 
-    [GeneratedRegex(@"^(?<code>[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)?)", RegexOptions.CultureInvariant)]
-    private static partial Regex Leading();
+    [GeneratedRegex(@"^(?<code>[A-Za-z0-9]+(?:[.&/][A-Za-z0-9]+)*)", RegexOptions.CultureInvariant)]
+    private static partial Regex LeadingDiagnosis();
 
-    /// <summary>A bullet, dash or asterisk, or a number with a dot or bracket ("1.", "2)"), before an entry.</summary>
-    [GeneratedRegex(@"^(?:[-–—•·*]+|\(?[0-9]{1,2}[.)])\s*", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<code>[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)", RegexOptions.CultureInvariant)]
+    private static partial Regex LeadingProcedure();
+
+    /// <summary>The characters of a diagnosis code, as Medical records' catalogue screen allows them.</summary>
+    [GeneratedRegex(@"^[A-Z0-9][A-Z0-9.&/]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex DiagnosisCode();
+
+    /// <summary>The characters of a procedure code, as Medical records' catalogue screen allows them.</summary>
+    [GeneratedRegex(@"^[A-Z0-9][A-Z0-9.]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex ProcedureCode();
+
+    /// <summary>
+    /// A bullet, dash or asterisk, or a number with a dot or bracket and a space ("1. ", "2) "), before an entry; a dotted
+    /// code ("51.23") is not one.
+    /// </summary>
+    [GeneratedRegex(@"^(?:[-–—•·*]+\s*|\(?[0-9]{1,2}[.)]\s+)", RegexOptions.CultureInvariant)]
     private static partial Regex ListMarker();
 
     [GeneratedRegex(@"^[A-Z][0-9]{2}(?:\.?[0-9A-Z]{1,4})?$", RegexOptions.CultureInvariant)]
@@ -147,7 +169,4 @@ public static partial class InsuranceCodeText
 
     [GeneratedRegex(@"^[A-Z]{2}[0-9]{3}[A-Z]?$", RegexOptions.CultureInvariant)]
     private static partial Regex HbpLike();
-
-    [GeneratedRegex(@"^[0-9A-Z]{4,16}$", RegexOptions.CultureInvariant)]
-    private static partial Regex ProcedureLike();
 }

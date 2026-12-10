@@ -103,7 +103,7 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
         await RefusedAsync(desk, HttpMethod.Post, Claims, NewClaim(billId, "Z00.0 General medical examination; E78.00 Pure hypercholesterolemia, unspecified", CheckUpProcedures),
             "diagnosisCodes", "E78.00 is not in the hospital's ICD catalogue. Did you mean E78.0 Pure hypercholesterolaemia?");
         await RefusedAsync(desk, HttpMethod.Post, Claims, NewClaim(billId, CheckUp, "4A02X4Z Electrocardiogram; 71046 Chest X-ray, 2 views"),
-            "procedureCodes", "71046 is not an ICD-10-PCS code of the hospital's procedure catalogue or a procedure of the PM-JAY HBP master.");
+            "procedureCodes", "71046 is not in the hospital's procedure catalogue or the PM-JAY HBP master.");
 
         // Codes of the catalogues raise the claim as before: the refused requests raised none, or the bill would have its claim.
         var id = (await desk.PostAsync<JsonElement>(Claims, NewClaim(billId, CheckUp, CheckUpProcedures))).GetProperty("id").GetGuid();
@@ -114,7 +114,7 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
         await RefusedAsync(desk, HttpMethod.Put, $"{Claims}/{id}/coding", Coding(claim, $"{CheckUp}; E11 Non-insulin-dependent diabetes mellitus", CheckUpProcedures),
             "diagnosisCodes", "E11 is a category with subdivisions; choose the specific code.");
         await RefusedAsync(desk, HttpMethod.Put, $"{Claims}/{id}/coding", Coding(claim, CheckUp, $"{CheckUpProcedures}; 0ZZZZZZ Treadmill test"),
-            "procedureCodes", "0ZZZZZZ is not an ICD-10-PCS code of the hospital's procedure catalogue or a procedure of the PM-JAY HBP master.");
+            "procedureCodes", "0ZZZZZZ is not in the hospital's procedure catalogue or the PM-JAY HBP master.");
         claim = await desk.GetAsync<ClaimDetail>($"{Claims}/{id}");
         (claim.DiagnosisCodes, claim.ProcedureCodes).ShouldBe(((string?)CheckUp, (string?)CheckUpProcedures));
 
