@@ -249,7 +249,7 @@ internal sealed class LoadRunner(LoadTestOptions options, Func<bool, HttpMessage
         }
     }
 
-    /// <summary>Patients for the users to open: of the latest 200 registered (the synthetic ones when there are any), those not VIPs.</summary>
+    /// <summary>Patients for the users to open and order for: those of the latest 200 registered (the synthetic ones when there are any) that a step may pick (<see cref="PatientsToPick"/>).</summary>
     private static async Task<IReadOnlyList<Guid>> PatientsAsync(HttpClient http, string token, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "api/v1/patients?pageSize=200");
@@ -261,14 +261,25 @@ internal sealed class LoadRunner(LoadTestOptions options, Func<bool, HttpMessage
         }
 
         using var page = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-
-        // A VIP's record opens only through break-glass, with a reason: staff do not open those in passing.
-        var ids = page.RootElement.GetProperty("items").EnumerateArray()
-            .Where(p => !p.TryGetProperty("isVip", out var vip) || !vip.GetBoolean())
-            .Select(p => p.GetProperty("id").GetGuid())
-            .ToList();
+        var ids = PatientsToPick(page.RootElement);
         return ids.Count > 0 ? ids : throw new LoadTestException("The server has no patients to open: add some with \"HyFib.HealthCare360.Server.exe loadtest patients --count N\".");
     }
+
+    /// <summary>
+    /// Of a page of the patient list, the patients a step may pick (<see cref="OperationContext.AnyPatient"/>), to open their
+    /// record or to order a walk-in lab test for. The list leaves out inactive records and merged duplicates already. A VIP's
+    /// record opens only through break-glass, with a reason: staff do not open those in passing. A deceased patient is listed,
+    /// but the lab refuses an order for them (patient.inactive), which the run would count as a failed request.
+    /// </summary>
+    internal static IReadOnlyList<Guid> PatientsToPick(JsonElement page) =>
+    [
+        .. page.GetProperty("items").EnumerateArray()
+            .Where(p => !Says(p, "isVip") && !Says(p, "isDeceased"))
+            .Select(p => p.GetProperty("id").GetGuid()),
+    ];
+
+    /// <summary>Whether a patient's row says this of them: a row without the flag, from an older server, does not.</summary>
+    private static bool Says(JsonElement patient, string flag) => patient.TryGetProperty(flag, out var value) && value.GetBoolean();
 
     /// <summary>Each list's largest page as sent, compressed and not yet unpacked (PERF-05).</summary>
     private async Task<IReadOnlyList<ListSize>> ListSizesAsync(string token, CancellationToken cancellationToken)
