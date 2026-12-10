@@ -163,7 +163,7 @@ internal static class ProvisionalBillDocument
         return Block("3", "Payer and approvals", "policy · pre-auth · enhancements", Html.Of($"""
             <div class="kv">
               {Fact("Insurer", Text(cover.Payer))}{Fact("TPA", Text(cover.Tpa ?? "none"))}{Fact("Policy", Text(policy.Length > 0 ? policy : null))}
-              {Fact("Sum insured", Text(cover.SumInsured is { } sum ? DocumentFormat.Money(sum) : null))}{Fact("Co-pay", Text(CoPayLabel(cover.CoPayPercent)))}{Fact("Tariff plan", Text(cover.TariffPlan))}
+              {Fact("Sum insured", cover.SumInsured is { } sum ? Html.Text(DocumentFormat.Money(sum)) : NotRecorded())}{Fact("Co-pay", Text(CoPayLabel(cover.CoPayPercent)))}{Fact("Tariff plan", Text(cover.TariffPlan))}
               {Wide("Eligibility per day", Gap("the policy's room and ICU limits are not recorded", "G3"))}
             </div>
             <table class="t">

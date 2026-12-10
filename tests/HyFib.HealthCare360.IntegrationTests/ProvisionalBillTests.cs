@@ -59,6 +59,7 @@ public sealed class ProvisionalBillTests(HospitalServer server)
         (t.ApprovedSoFar, t.FurtherRequested).ShouldBe((12_000m, t.Presented - 12_000m));
         preview.PatientShare.CoPay.ShouldBe(Money.PercentOf(t.Presented, 10m));
         (preview.Number, preview.Sequence, preview.Purpose).ShouldBe(((string?)null, 1, ProvisionalBillPurpose.Enhancement));
+        preview.Cover.SumInsured.ShouldBeNull("the policy was saved with no sum insured, which the form saves as 0");
 
         // The stay's days as its record counts them, as the discharge summary prints them; a stay still going on is not
         // counted as if it ended at the preview, which would claim a bed day its lines do not have.

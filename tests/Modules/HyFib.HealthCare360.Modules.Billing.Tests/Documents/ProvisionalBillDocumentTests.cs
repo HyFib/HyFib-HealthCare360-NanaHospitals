@@ -89,6 +89,16 @@ public sealed class ProvisionalBillDocumentTests
     }
 
     [Fact]
+    public void A_sum_insured_the_policy_does_not_record_is_not_recorded()
+    {
+        var bill = Bill();
+
+        Render(bill).ShouldContain("<div class=\"k\">Sum insured</div><div>₹5,00,000.00</div>");
+        Render(bill with { Cover = bill.Cover with { SumInsured = null } })
+            .ShouldContain("<div class=\"k\">Sum insured</div><div><span class=\"gap\">not recorded</span></div>");
+    }
+
+    [Fact]
     public void It_prints_A_to_E_and_the_final_bill_they_come_from()
     {
         var html = Render(Bill());

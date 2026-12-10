@@ -378,7 +378,8 @@ public sealed class ProvisionalBillService(
             tpaId is { } tpa ? names.GetValueOrDefault(tpa) : null,
             policy?.PolicyNumberMasked,
             policy?.MemberId,
-            policy?.SumInsured,
+            // The policy form saves 0 when no sum insured is entered; no policy covers nothing, so 0 is not recorded.
+            policy is { SumInsured: > 0 } ? policy.SumInsured : null,
             staged.CoPayPercent,
             plan,
             preAuth is null

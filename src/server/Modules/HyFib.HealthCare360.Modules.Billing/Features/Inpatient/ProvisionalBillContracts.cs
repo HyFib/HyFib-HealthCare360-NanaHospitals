@@ -62,6 +62,7 @@ public sealed record ProvisionalStay(
     string? PreAuthDiagnosis);
 
 /// <summary>The payer, the policy (its number masked) and the pre-auth the stay is billed under.</summary>
+/// <param name="SumInsured">The policy's sum insured; null when it records none (the policy form saves 0 then).</param>
 public sealed record ProvisionalCover(
     Guid PayerId,
     PayerType PayerType,
