@@ -58,7 +58,7 @@ public sealed class PeakMixTests(HospitalServer server)
         var sample = await ReceivedLabSampleAsync(frontOffice, doctor, billing, lab);
         var (wardId, admissionId, dose) = await DueDoseAsync(frontOffice, doctor, admin);
         var portalPhone = "9" + string.Concat(Enumerable.Range(0, 9).Select(_ => (char)('0' + Random.Shared.Next(10))));
-        await RegisterAsync(frontOffice, portalPhone);
+        var (portalPatient, _) = await RegisterAsync(frontOffice, portalPhone);
         var portal = await server.SignInToPortalAsync(portalPhone);
 
         var clients = new Dictionary<Role, ApiClient>
@@ -92,8 +92,10 @@ public sealed class PeakMixTests(HospitalServer server)
         // The counter sells the test's own medicine: other tests sell from the same shelf at the same time (OwnMedicine).
         fixtures.PharmacyItems = [.. fixtures.PharmacyItems.Where(i => i.ItemId == medicine.ItemId)];
 
-        var patients = (await frontOffice.GetAsync<JsonElement>("/api/v1/patients?pageSize=50"))
-            .GetProperty("items").EnumerateArray().Where(p => !p.GetProperty("isVip").GetBoolean()).Select(p => p.GetProperty("id").GetGuid()).ToList();
+        // The steps that pick any patient (opening one, a walk-in lab order) pick this test's own. The other tests share the
+        // database and run beside it: they mark patients deceased, for whom the lab refuses an order (patient.inactive), and may
+        // do so after a list is read. Which patients the load test picks is LoadTestTests' to check.
+        List<Guid> patients = [portalPatient];
         OperationContext Context(int seed) => new(patients, new Random(seed), () => Random.Shared.NextInt64(1, 999_999_999), fixtures);
         Operation Step(string name) => mix.Single(o => o.Name == name);
 
