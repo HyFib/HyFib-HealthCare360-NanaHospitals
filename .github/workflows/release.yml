@@ -26,10 +26,12 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The release signing key is never in a job that runs a branch's or a pull request's build. Four jobs:
+# The release signing key is never in a job that runs a branch's or a pull request's build. Five jobs:
 # - package builds, tests and packages, with no secret: any run.
 # - sign signs HC360 Desktop's package in the release-signing environment, whose secret HC360_RELEASE_SIGNING_KEY is the
 #   key: a tag's push only, and the environment admits only tags v*.*.* and waits for a reviewer's approval.
+# - rehearse signs the same package with a throwaway key made in the job, and checks what a release would attach: any
+#   run but a tag's push, with no secret and no environment. Nothing it signs is trusted by HC360 or published.
 # - bundle makes the hospital bundle: signed for a tag, an unsigned build for any other run.
 # - release attaches the packages to the GitHub release: a tag's push only, the one job that may write.
 jobs:
@@ -215,6 +217,81 @@ jobs:
             artifacts/*.manifest.sig
           if-no-files-found: error
           retention-days: 7
+
+  # The signing path, rehearsed on the real packages before a tag ever reaches it: Sign-HC360Release.ps1 checks the
+  # HC360Desktop.exe inside the package against the package's version and signs its manifest, here with a P-256 key made
+  # in this job and thrown away with it; Test-ReleaseFiles.ps1 then checks the signature with that key, the manifest
+  # against its package, and that SHA256SUMS.txt covers every file the release would attach. No HC360 trusts the key
+  # (ReleaseKeys.cs), so what it signs can update no workstation; it is kept with the run only as the evidence.
+  rehearse:
+    name: Rehearse signing with a throwaway key
+    needs: package
+    if: github.event_name != 'push'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the packages the package job made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packages
+          path: artifacts
+
+      # The throwaway key reaches the signing script as the release's key does, in its environment, and is never written
+      # to disk, the log or the job's outputs: only its public key is kept, to check the signature with.
+      - name: Sign the HC360 Desktop package with a throwaway key
+        shell: pwsh
+        run: |
+          $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
+          try {
+            New-Item -ItemType Directory -Force -Path rehearsal | Out-Null
+            Set-Content -LiteralPath rehearsal/throwaway-public-key.pem -Value $key.ExportSubjectPublicKeyInfoPem() -Encoding ascii
+            $env:HC360_RELEASE_SIGNING_KEY = $key.ExportPkcs8PrivateKeyPem()
+            ./tools/release/Sign-HC360Release.ps1 -ArtifactsDir artifacts -SummaryPath rehearsal/sign-summary.md -OutputPath rehearsal/sign-outputs.txt
+          }
+          finally {
+            Remove-Item Env:\HC360_RELEASE_SIGNING_KEY -ErrorAction SilentlyContinue
+            $key.Dispose()
+          }
+          if (-not (Select-String -LiteralPath rehearsal/sign-outputs.txt -Pattern '^signed=true$' -Quiet)) { throw 'The rehearsal did not sign the HC360 Desktop package.' }
+
+      # As the bundle job does for a tag, then the check the bundle job makes before the release attaches anything.
+      - name: Check what a release would attach
+        shell: pwsh
+        run: |
+          Get-ChildItem artifacts -File | Where-Object { $_.Name -like '*.manifest.json' -or $_.Name -like '*.manifest.sig' } | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+          } | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
+          ./tools/release/Test-ReleaseFiles.ps1 -ArtifactsDir artifacts -RequireSigned -PublicKeyPem rehearsal/throwaway-public-key.pem | Tee-Object -FilePath rehearsal/release-files.txt
+          if ($LASTEXITCODE -ne 0) { throw 'What a release would attach does not check out (above).' }
+          Copy-Item artifacts/*.manifest.json, artifacts/*.manifest.sig, artifacts/SHA256SUMS.txt rehearsal/
+          $manifest = Get-Content -Raw (Get-ChildItem artifacts/*.manifest.json | Select-Object -First 1).FullName | ConvertFrom-Json
+          $signature = Get-Content -Raw (Get-ChildItem artifacts/*.manifest.sig | Select-Object -First 1).FullName | ConvertFrom-Json
+          @(
+            '### Signing rehearsed with a throwaway key: nothing published',
+            '',
+            "``$($manifest.file)`` (HC360 Desktop $($manifest.version), for servers $($manifest.minimumServerVersion) and later) was signed with the",
+            "throwaway key ``$($signature.keyId)``, made in this job and trusted by no HC360. The signature, the manifest and",
+            'SHA256SUMS.txt check out against every file a release would attach:',
+            '',
+            '```',
+            (Get-Content rehearsal/release-files.txt),
+            '```',
+            '',
+            'A tag signs with HyFib''s key instead, in the release-signing environment, and checks it with the keys built into HC360.'
+          ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+      - name: Keep the rehearsal's signature, for the record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-throwaway-signature-not-for-release
+          path: rehearsal/
+          if-no-files-found: error
+          retention-days: 14
 
   bundle:
     name: Hospital bundle
