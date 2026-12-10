@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Billing.Features.Insurance;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
@@ -58,6 +59,14 @@ public sealed class ProvisionalBillTests(HospitalServer server)
         (t.ApprovedSoFar, t.FurtherRequested).ShouldBe((12_000m, t.Presented - 12_000m));
         preview.PatientShare.CoPay.ShouldBe(Money.PercentOf(t.Presented, 10m));
         (preview.Number, preview.Sequence, preview.Purpose).ShouldBe(((string?)null, 1, ProvisionalBillPurpose.Enhancement));
+
+        // The stay's days as its record counts them, as the discharge summary prints them; a stay still going on is not
+        // counted as if it ended at the preview, which would claim a bed day its lines do not have.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            var recorded = await scope.ServiceProvider.GetRequiredService<IStayDetailsSource>().FindAsync(stay.AdmissionId, null, Ct);
+            preview.Stay.Days.ShouldBe(recorded!.Days);
+        }
 
         // Looked at again with the draft final bill made, the draft is as it was saved.
         await billing.GetAsync<ProvisionalBillDto>($"{Accounts}/{account.Id}/provisional-bill");

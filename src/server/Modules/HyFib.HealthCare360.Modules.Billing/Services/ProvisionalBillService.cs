@@ -229,7 +229,10 @@ public sealed class ProvisionalBillService(
         var earlier = await EarlierAsync(account.Id, ct);
         var patient = (await PatientQueries.SummariesAsync(db, [account.PatientId], BillingTime.Today(time), fullContacts: false, ct))
             .GetValueOrDefault(account.PatientId);
-        var stay = await stays.FindAsync(account.AdmissionId, asAt, ct);
+        // The stay's days as its record counts them, as the final bill charges them: to its discharge, or to now once the
+        // discharge has begun, else the census points passed. Not as if the stay ended at the as-at time, which counted a bed
+        // day the bill's lines do not have.
+        var stay = await stays.FindAsync(account.AdmissionId, null, ct);
         var coded = await coding.FindAsync(account.PatientId, account.AdmissionId, null, ct);
 
         return new ProvisionalBillDto(
