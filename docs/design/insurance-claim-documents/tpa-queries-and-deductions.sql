@@ -208,36 +208,59 @@ GROUP BY reason
 ORDER BY amount DESC, reason;
 
 -- 5. Pre-auth first response (approval, partial approval, query or rejection) against the one-hour standard.
+--    Answering a query sets submitted_at again (PreAuthorization.AnswerQuery), so the original submission is the
+--    earliest submittedAt the audit trail holds for the pre-auth: a create's value, or an update's from or to. The
+--    cohort and the clock both use it. "unclear" counts pre-auths whose first response is recorded before that time,
+--    as for data from before the audit trail; they are left out of the times.
 WITH period AS (
     SELECT current_setting('hc360.from_date')::date AS from_date, current_setting('hc360.to_date')::date AS to_date
 ),
-first_response AS (
-    SELECT e.entity_id, min(e.occurred_at) AS at
+events AS (
+    SELECT e.entity_id, e.occurred_at, e.details
     FROM audit.audit_events e
     CROSS JOIN period p
     WHERE e.category = 'data' AND e.occurred_at >= p.from_date::timestamp AT TIME ZONE 'Asia/Kolkata'
-      AND e.entity_type = 'PreAuthorization' AND e.action = 'PreAuthorization.update'
-      AND (e.details -> 'queryRaisedAt' ->> 'to' IS NOT NULL
-           OR e.details -> 'approvedAt' ->> 'to' IS NOT NULL
-           OR e.details -> 'rejectedAt' ->> 'to' IS NOT NULL)
-    GROUP BY e.entity_id
+      AND e.entity_type = 'PreAuthorization' AND e.action IN ('PreAuthorization.create', 'PreAuthorization.update')
+),
+first_submitted AS (
+    SELECT ev.entity_id, min(s.at::timestamptz) AS at
+    FROM events ev
+    CROSS JOIN LATERAL (VALUES
+        (CASE jsonb_typeof(ev.details -> 'submittedAt') WHEN 'string' THEN ev.details ->> 'submittedAt' END),
+        (ev.details -> 'submittedAt' ->> 'from'),
+        (ev.details -> 'submittedAt' ->> 'to')) AS s(at)
+    WHERE s.at IS NOT NULL
+    GROUP BY ev.entity_id
+),
+first_response AS (
+    SELECT entity_id, min(occurred_at) AS at
+    FROM events
+    WHERE details -> 'queryRaisedAt' ->> 'to' IS NOT NULL
+       OR details -> 'approvedAt' ->> 'to' IS NOT NULL
+       OR details -> 'rejectedAt' ->> 'to' IS NOT NULL
+    GROUP BY entity_id
 ),
 responses AS (
     SELECT ins.name AS insurer, coalesce(tpa.name, '(no TPA)') AS tpa,
-           extract(epoch FROM least(fr.at, pa.approved_at, pa.rejected_at) - pa.submitted_at) / 60 AS minutes
+           CASE WHEN r.minutes >= 0 THEN r.minutes END AS minutes,
+           coalesce(r.minutes < 0, false) AS unclear
     FROM billing.pre_authorizations pa
     CROSS JOIN period p
     JOIN billing.payers ins ON ins.id = pa.payer_id
     LEFT JOIN billing.payers tpa ON tpa.id = pa.tpa_id
+    LEFT JOIN first_submitted fs ON fs.entity_id = pa.id::text
     LEFT JOIN first_response fr ON fr.entity_id = pa.id::text
-    WHERE NOT pa.is_deleted AND pa.submitted_at IS NOT NULL
+    CROSS JOIN LATERAL (SELECT least(fs.at, pa.submitted_at) AS submitted_at) s
+    CROSS JOIN LATERAL (SELECT extract(epoch FROM least(fr.at, pa.approved_at, pa.rejected_at) - s.submitted_at) / 60 AS minutes) r
+    WHERE NOT pa.is_deleted AND s.submitted_at IS NOT NULL
       AND ins.category <> 'GovernmentScheme' -- delete this line to include government schemes
-      AND (pa.submitted_at AT TIME ZONE 'Asia/Kolkata')::date >= p.from_date
-      AND (pa.submitted_at AT TIME ZONE 'Asia/Kolkata')::date < p.to_date
+      AND (s.submitted_at AT TIME ZONE 'Asia/Kolkata')::date >= p.from_date
+      AND (s.submitted_at AT TIME ZONE 'Asia/Kolkata')::date < p.to_date
 )
 SELECT insurer, tpa,
        count(*) AS preauths,
        count(minutes) AS answered,
+       count(*) FILTER (WHERE unclear) AS unclear,
        round(percentile_cont(0.5) WITHIN GROUP (ORDER BY minutes)::numeric, 0) AS median_minutes,
        round(percentile_cont(0.9) WITHIN GROUP (ORDER BY minutes)::numeric, 0) AS p90_minutes,
        round(100.0 * count(*) FILTER (WHERE minutes <= 60) / nullif(count(minutes), 0), 1) AS within_1h_pct
