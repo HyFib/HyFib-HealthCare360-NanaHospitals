@@ -266,7 +266,7 @@ jobs:
           Get-ChildItem artifacts -File | Where-Object { $_.Name -like '*.manifest.json' -or $_.Name -like '*.manifest.sig' } | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
           } | Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
-          ./tools/release/Test-ReleaseFiles.ps1 -ArtifactsDir artifacts -RequireSigned -PublicKeyPem rehearsal/throwaway-public-key.pem | Tee-Object -FilePath rehearsal/release-files.txt
+          ./tools/release/Test-ReleaseFiles.ps1 -ArtifactsDir artifacts -RequireSigned -PublicKeyPem rehearsal/throwaway-public-key.pem 6>&1 | Tee-Object -FilePath rehearsal/release-files.txt
           if ($LASTEXITCODE -ne 0) { throw 'What a release would attach does not check out (above).' }
           Copy-Item artifacts/*.manifest.json, artifacts/*.manifest.sig, artifacts/SHA256SUMS.txt rehearsal/
           $manifest = Get-Content -Raw (Get-ChildItem artifacts/*.manifest.json | Select-Object -First 1).FullName | ConvertFrom-Json
