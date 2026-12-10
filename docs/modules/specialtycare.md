@@ -343,18 +343,32 @@ Clinical records it as a procedure on the patient's record (EHR-01). `ServiceOrd
 session's number as its reference): Clinical moves the order line to *In progress* and *Completed* (`ServiceOrderProgressHandler`).
 A cancelled order tells the EMR nothing more. Otherwise the module consumes clinical orders and ADT.
 
-**Not ordered** (`DialysisChargeOnlyServices`, the Platform contract `IChargeOnlyServices`): the unit charges a new
-dialyzer (`DIA-DIALYZER`) by itself at its first use, so Clinical refuses an order for it (400 on `items`) and the EMR's
-search (`/masters/lookups/services?orderable=true`) leaves it out. Billing is unchanged: each completed session is
-charged `DIA-SESSION`, and a new dialyzer `DIA-DIALYZER` at its first use, whether or not the session was booked for an
-order.
+**Not ordered** (the Platform contract `IChargeOnlyServices`): what a unit charges by itself as it gives it. Clinical
+refuses an order for one (400 on `items`: `<service> cannot be ordered from the EMR: <why>.`), and the EMR's search
+(`/masters/lookups/services?orderable=true`) leaves it out. The handlers below make no work item of one that reaches them
+all the same. Billing is unchanged: each unit charges these as before.
+* **Dialysis** (`DialysisChargeOnlyServices`): a new dialyzer (`DIA-DIALYZER`), charged at its first use. Each completed
+  session is charged `DIA-SESSION`, and a new dialyzer `DIA-DIALYZER` at its first use, whether or not the session was
+  booked for an order.
+* **Operation theatre** (`OtChargeOnlyServices`): its whole tariff, charged with each operation (*Charges* below). Its
+  time (`OT-MAJOR-HR`, `OT-MINOR-HR`), from the time in theatre at the rate of the theatre's type, and the fees of the
+  surgeon (`OT-SURGEON-FEE`) and the anaesthetist (`OT-ANAES-FEE`) on it are charged when the operation is completed;
+  implants (`OT-IMPLANT`) and consumables (`OT-CONSUMABLE`) as they are recorded on it. A doctor orders the operation (a
+  Surgery service such as `PROC-HERNIA`), which `SurgeryOrderHandler` books. An order for a tariff code was booked as an
+  operation named after the charge, whose completion would have charged that code again; a booking made so before this
+  change stays on the OT list, *Requested*, until the OT desk cancels it or the doctor cancels its line in the EMR.
+  Implants and consumables are seeded as consumables, which the EMR does not order anyway: Clinical asks this list
+  before the category, so the refusal says why.
+* **Blood bank** (`BloodBankChargeOnlyServices`): the cross-match (`BB-CROSSMATCH`), charged for each unit it
+  cross-matches for a request. A doctor orders the blood component and the number of units, and the blood bank
+  cross-matches the red cells it gives for them; an order for a cross-match reached no department.
 
 **Handled** (in the publisher's transaction):
 | Event | Handler | Effect |
 |---|---|---|
 | `ServiceOrderPlaced` (Category **Physiotherapy**) | `PhysioOrderHandler` | Creates a `PhysioReferral` (idempotent on `OrderItemId`); order `Quantity` = sessions prescribed (`sessionsOrdered`), the default for the treatment plan |
-| `ServiceOrderPlaced` (Category **BloodBank**, codes BB-WB/PRBC/FFP/PLT/CRYO) | `BloodOrderHandler` | Creates a `BloodRequest` for order `Quantity` units (at least 1; Stat → Emergency) |
-| `ServiceOrderPlaced` (Category **Surgery**) | `SurgeryOrderHandler` | Creates a *Requested* `SurgeryBooking` with the ordering doctor as surgeon; ordered for a patient in a bed, from whatever visit, it is the stay's (as `POST /bookings`) |
+| `ServiceOrderPlaced` (Category **BloodBank**, codes BB-WB/PRBC/FFP/PLT/CRYO; not `BB-CROSSMATCH`) | `BloodOrderHandler` | Creates a `BloodRequest` for order `Quantity` units (at least 1; Stat → Emergency) |
+| `ServiceOrderPlaced` (Category **Surgery**, not the theatre's tariff in `OtChargeOnlyServices`) | `SurgeryOrderHandler` | Creates a *Requested* `SurgeryBooking` with the ordering doctor as surgeon; ordered for a patient in a bed, from whatever visit, it is the stay's (as `POST /bookings`) |
 | `ServiceOrderPlaced` (Category **Dialysis**, not `DIA-DIALYZER`) | `DialysisOrderHandler` | Creates an open `DialysisOrder` (idempotent on `OrderItemId`) for order `Quantity` sessions (at least 1), with the order's priority, doctor and notes: *Ordered, not booked* on the board until its sessions are booked for it (`POST /sessions` with `orderId`). It is not tied to the order's visit or stay: each session is billed to the patient's encounter when it is booked, as any session, and an order from a stay stays open after the discharge until its sessions are given or it is cancelled |
 | `ServiceOrderCancelled` | the four handlers above | Cancels the work item if no treatment, issue or surgery has happened yet, and frees reserved blood. A dialysis order is closed at any point: its sessions still booked (*Scheduled*) are cancelled with the order's reason; those given or running stand, with their charges. The order's row is locked first, as a booking for it locks it, and the EMR saves the cancellation in a transaction: a session booked at that moment is cancelled with the order, or waits for the cancellation and is refused |
 | `PatientAdmitted` / `PatientDischarged` / `AdmissionCancelled` | `AdmissionEventHandlers` | Maintains `specialtycare.admissions`, so charges go to the running IP bill. On admission, the patient's work at the admission's facility booked with no admission joins the stay, keeping its visit: surgeries that wait (Requested, Scheduled, Postponed); blood requests still being worked on, or fully issued with a unit still on the ward (not returned, not finished), so what they are charged from then goes to the IP bill and a unit being transfused holds the discharge; and dialysis sessions booked for the days of the stay (Scheduled from the admission's day) or running. On discharge or cancellation: cancels the waiting surgeries booked during the stay and gives back those booked before it (created before the admission time: no admission again, slot kept); cancels the unissued blood requests made during the stay (frees reserved units) and gives back every one asked for before it, issued units included (reservations kept; a unit still on the ward can then be started, charged to the visit); and detaches future dialysis sessions from the closed admission so they bill as out-patient sessions (one booked before the stay keeps its visit) |

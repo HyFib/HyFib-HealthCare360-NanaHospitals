@@ -30,6 +30,7 @@ public sealed class SpecialtyCareModule : IModule
         services.AddScoped<SpecialtyChargeService>();
         services.AddScoped<SurgeryMaterialReturns>();
         services.AddScoped<SurgeryService>();
+        services.AddSingleton<IChargeOnlyServices, OtChargeOnlyServices>();
         services.AddWitnessPurpose(SurgeryService.ConsentWaiverWitness);
         services.AddScoped<HyFib.HealthCare360.Modules.Patients.Domain.IDowntimePackSource, Features.DowntimePack.DowntimePackOtList>();
         services.AddScoped<IPractitionerWorkSource, SurgeryPractitionerWork>();
@@ -45,6 +46,7 @@ public sealed class SpecialtyCareModule : IModule
         services.AddScoped<PhysioService>();
         services.AddScoped<DonorService>();
         services.AddScoped<TransfusionService>();
+        services.AddSingleton<IChargeOnlyServices, BloodBankChargeOnlyServices>();
         services.AddScoped<ReactionClassificationService>();
         services.AddScoped<InfectionStatusService>();
         services.AddScoped<IApprovalAction, InfectionStatusApproval>();

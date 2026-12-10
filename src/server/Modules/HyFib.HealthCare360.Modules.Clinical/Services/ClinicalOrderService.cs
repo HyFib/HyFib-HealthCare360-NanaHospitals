@@ -330,15 +330,17 @@ public sealed class ClinicalOrderService(
             return Error.Field("items", "One or more services are unknown or no longer offered.");
         }
 
-        if (services.Values.FirstOrDefault(s => !OrderableCategories.Contains(s.Category)) is { } notOrderable)
-        {
-            return Error.Field("items", $"{notOrderable.Name} ({notOrderable.Category}) cannot be ordered from the EMR.");
-        }
-
-        // A service its department charges by itself as it gives it (a new dialyzer, at its first use) has no work to order.
+        // A service its department charges by itself as it gives it (a new dialyzer at its first use, the theatre's time and fees
+        // with each operation, a cross-match for each unit) has no work to order. Asked before the category, so the clinician is
+        // told why even of one filed under a category the EMR does not order (the theatre's implants and consumables).
         if (services.Values.Select(s => (s.Name, Why: chargeOnly.WhyNotOrdered(s.Code))).FirstOrDefault(s => s.Why is not null) is { Why: not null } chargedByItself)
         {
             return Error.Field("items", $"{chargedByItself.Name} cannot be ordered from the EMR: {chargedByItself.Why}.");
+        }
+
+        if (services.Values.FirstOrDefault(s => !OrderableCategories.Contains(s.Category)) is { } notOrderable)
+        {
+            return Error.Field("items", $"{notOrderable.Name} ({notOrderable.Category}) cannot be ordered from the EMR.");
         }
 
         // Keeping only one of two picked lines would silently drop the other's notes or units; ask for a single line.

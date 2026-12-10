@@ -11,6 +11,32 @@ using HyFib.HealthCare360.Platform.Realtime;
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 
 /// <summary>
+/// The operation theatre charges its own tariff (<see cref="OtServiceCodes"/>) with each operation: its time, from the time in
+/// theatre at the rate of the theatre's type, and the fees of the surgeon and the anaesthetist on it, when the operation is
+/// completed (<see cref="SurgeryService"/>); the implants and consumables as they are recorded on it (<see cref="OtClinicalService"/>).
+/// A doctor orders the operation, never these: the EMR refuses them and <see cref="SurgeryOrderHandler"/> books none. Implants
+/// and consumables are seeded as consumables, which the EMR does not order anyway; they are listed for a hospital that files
+/// them under another category.
+/// </summary>
+internal sealed class OtChargeOnlyServices : IChargeOnlyServices
+{
+    private const string TheatreTime = "the operation theatre charges its time with each operation, from the time the patient spends in theatre";
+
+    /// <summary>The theatre's tariff codes, each with why it is not ordered, in words for the doctor.</summary>
+    public static IReadOnlyDictionary<string, string> Reasons { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [OtServiceCodes.MajorTheatreHour] = TheatreTime,
+        [OtServiceCodes.MinorTheatreHour] = TheatreTime,
+        [OtServiceCodes.SurgeonFee] = "the operation theatre charges it with each operation, for the surgeon who operates",
+        [OtServiceCodes.AnaesthetistFee] = "the operation theatre charges it with each operation, for the anaesthetist who gives the anaesthesia",
+        [OtServiceCodes.Implant] = "the operation theatre charges each implant it records on an operation, at its invoice price",
+        [OtServiceCodes.Consumable] = "the operation theatre charges the consumables it records on an operation, at their cost",
+    };
+
+    public IReadOnlyDictionary<string, string> Codes => Reasons;
+}
+
+/// <summary>
 /// Surgery booking lifecycle (OT-01..03, OT-06): booking numbers, double-booking prevention under advisory locks,
 /// state transitions (the WHO gates live in <see cref="SurgeryBooking"/>) and OT charges on completion.
 /// </summary>

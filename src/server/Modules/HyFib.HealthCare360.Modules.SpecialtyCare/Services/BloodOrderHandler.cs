@@ -6,7 +6,8 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 
 /// <summary>
 /// Turns EMR blood orders (BB-WB, BB-PRBC, BB-FFP, BB-PLT, BB-CRYO) into blood bank requests in the ordering
-/// transaction; the order quantity is the number of units requested.
+/// transaction; the order quantity is the number of units requested. A cross-match (BB-CROSSMATCH) asks for nothing: the
+/// blood bank charges it for each unit it cross-matches for a request.
 /// Cancelling the order cancels the request and frees its reserved units, unless blood was already issued.
 /// </summary>
 internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numbers, TimeProvider time) :
@@ -15,8 +16,7 @@ internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numb
 {
     public async Task HandleAsync(ServiceOrderPlaced domainEvent, CancellationToken cancellationToken)
     {
-        if (domainEvent.Category != ServiceCategory.BloodBank
-            || BloodBankServiceCodes.ComponentFor(domainEvent.ServiceCode) is not { } component
+        if (ComponentRequested(domainEvent) is not { } component
             || await db.Set<BloodRequest>().IgnoreQueryFilters().AnyAsync(r => r.OrderItemId == domainEvent.OrderItemId, cancellationToken))
         {
             return;
@@ -26,6 +26,15 @@ internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numb
         request.RequestNumber = await numbers.NextAsync(SpecialtyCareNumberSeries.BloodRequest, domainEvent.FacilityId, cancellationToken);
         db.Add(request);
     }
+
+    /// <summary>
+    /// The blood component an order asks the blood bank for, or null. A cross-match is charged by the blood bank for each unit
+    /// it cross-matches, not ordered (the EMR refuses it, <see cref="BloodBankChargeOnlyServices"/>): it asks for no blood.
+    /// </summary>
+    internal static BloodComponentType? ComponentRequested(ServiceOrderPlaced order) =>
+        order.Category == ServiceCategory.BloodBank && !BloodBankChargeOnlyServices.Reasons.ContainsKey(order.ServiceCode)
+            ? BloodBankServiceCodes.ComponentFor(order.ServiceCode)
+            : null;
 
     /// <summary>Stat orders become emergency requests (they alert issuers and allow authorised emergency release).</summary>
     internal static BloodRequest NewRequest(ServiceOrderPlaced domainEvent, BloodComponentType component) => new()
