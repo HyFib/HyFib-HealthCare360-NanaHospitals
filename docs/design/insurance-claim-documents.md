@@ -1,7 +1,8 @@
 # Insurance claim documents for in-patients: the discharge summary and the provisional bill
 
 Status: **G10 (the discharge summary's stay blocks) and G11 (the provisional bill) are built; section 11 says what was
-built and what was left out.** The other gaps are not built. The formats are still for review by the TPA desk, MRD and
+built, what was left out and how both were checked end to end. Section 12 lists what the TPA desk and MRD check by hand
+on the first real stays.** The other gaps are not built. The formats are still for review by the TPA desk, MRD and
 billing. Specimens with dummy data and the baseline queries are in `docs/design/insurance-claim-documents/`.
 
 Problem: for a cashless in-patient claim, the insurer or TPA decides on two documents the hospital sends. The first is
@@ -204,6 +205,7 @@ Each check passes or fails. A failure stops the send unless a named person overr
 | | Gap | Why it matters | Smallest change |
 |---|---|---|---|
 | G1 | The facility's ROHINI ID | Part B, and every insurer's portal | A field on Facility, printed in both headers |
+| G15 | A check of the pre-auth's diagnosis codes, and of the claim's codes, against the hospital's catalogues | The pre-auth's procedure codes are checked against the ICD-10-PCS catalogue, and the MRD codes from the WHO ICD-10 catalogue. The pre-auth's diagnosis codes and the claim's codes are free text: a pre-auth can carry a code the MRD cannot code (the ICD-10-CM `L03.115` for the WHO `L03.1`), and C7 then fails. The claim screen offers the verified codes ("Use these codes") but does not require them | Check each code against its catalogue, as the pre-auth's procedure codes are |
 | G10 | The summary print lacks data HC360 already has: IP number, admission and discharge types, ICU, the payer block, codes, OT, implants, outcome blocks, acknowledgement | Most "please send" queries from TPAs ask for these | **Built** (section 11), except blocks G, H, K, O and Q |
 | G9 | The FIR number (and a copy) on the MLC record | Part B (MLC/FIR) | A field and a file on `MlcRecord` |
 | G12 | When the final authorisation was requested | Without it, the 3-hour clock cannot be measured | **Resolved by G11**: the provisional bill recorded as sent for the final authorisation keeps the time it was recorded (`billing.provisional_bills.as_at`), so the clock runs from the first such record to the pre-auth's `FinalApprovedAt`. No field on the pre-auth is needed |
@@ -280,7 +282,8 @@ these blocks of section 3 from the stay's records, in English, Hindi and Tamil:
 - D: the provisional diagnosis, and the MRD's verified coding (diagnoses and procedures with their codes) or that it is
   pending;
 - I: why the patient was in critical care, from the transfer reason;
-- J: each operation as the theatre recorded it (times, procedure and service code, side, surgeon, assistants,
+- J: each operation as the theatre recorded it (times, procedure and the hospital's code for it, printed as "hospital
+  code", side, surgeon, assistants,
   anaesthetist and anaesthesia, findings, blood loss, drains, specimens, complications) and each implant (brand,
   manufacturer, specification, lot and serial number);
 - N: the outcome blocks for a death, a discharge against advice, a transfer out and an absconding;
@@ -308,3 +311,56 @@ sent, and lists the ones sent with their PDFs. The billing desk (`billing.ip.man
 It is refused (422) for a stay with no payer, a stay whose final bill is finalized, a closed or cancelled account, and a
 stay with nothing to bill. Not built: the expected further charges of an enhancement (section 4), and the room-rent
 proportionate deduction, which needs the policy's room eligibility (G3).
+
+Its days are the stay's record's, counted as the final bill charges them: to the discharge, to now once the discharge
+has begun, else the midnight census points passed. So they agree with the summary's (C2, C3) and with the bed days on
+its own lines. A sum insured of 0, which the policy form saves when none is entered, prints as "not recorded". The checks
+of section 6 are not built; until they are, the desks make them by hand (section 12).
+
+**Checked end to end.** One insured stay was made through the API on PostgreSQL: a verified policy with a 10% co-pay, a
+pre-auth approved in part, a bedside procedure and two admission kits on the insurer's non-payable list, an operation
+under GA with its anaesthesia record and operation note signed, a transfer to the ICU, MRD coding verified by a second
+officer, and a summary signed by the consultant. Both prints were rendered, the bill for both purposes, and compared with
+the specimens (section 10). The blocks and their order match the specimens. The bill's lines and A to E equal the draft
+final bill's to the rupee. Three differences were fixed:
+
+- the bill counted a stay still going on as if it ended at the preview: 1 day and 1 ICU day over a room block with no
+  bed day, where the summary said 0 and 0;
+- a sum insured of 0 printed as "₹0.00";
+- the operation's tariff code printed bare, where the specimen prints an ICD-10-PCS code.
+
+Still different from the specimens, by design: the bed class prints the name of the bed's charge ("Bed charges — ICU
+(per day)"); the band at the top of the summary prints the admission and discharge times the doctor signed, which should
+equal the Stay block's, the ward's (C1); and a bedside procedure falls under "Other hospital expenses" (section 5).
+
+## 12. On the first real stays: what the TPA desk and MRD check by hand
+
+**The TPA desk, before recording a provisional bill as sent:**
+
+1. Room and ICU days (C2, C3). A bed day is on the bill only once the midnight census has posted it. Compare block 5
+   with the ward's bed history and the summary's length of stay. A same-day move to the ICU shows no ICU day until the
+   census point passes.
+2. The procedure (C4). With an OT line on the bill, block 2's "Procedure" shows the coded procedure. "not recorded" means
+   the MRD has not coded it: have it coded and verified first.
+3. The diagnosis (C7). Block 2 prints the MRD's verified coding, else the pre-auth's diagnosis as typed. The pre-auth's
+   codes are free text (G15): type the WHO ICD-10 code the MRD will code (`L03.1`, not the ICD-10-CM `L03.115`).
+4. Non-payables (C8). Block 7 lists what the insurer's rules exclude. A pharmacy or OT consumable on list I cannot be
+   excluded on its own (G13): check those lines in block 6 by hand.
+5. Discounts. A bill-level discount still awaiting approval is already in A (open question 8). Send after it is approved
+   or refused, or say so in the covering note.
+6. Heads. Bedside procedures print under "Other hospital expenses". If an insurer wants them elsewhere, section 5 is the
+   one place to change.
+7. The sum insured and the room eligibility. Enter the sum insured on the policy, else it prints "not recorded". The
+   room-rent deduction is not estimated (G3): counsel the family from the approval letter.
+8. Record only what was sent. Each record takes the next number and adds its PDF to the pre-auth's documents.
+
+**The MRD, before the summary goes with a request for final authorisation:**
+
+1. Code the stay and have a second officer verify it. The diagnosis and procedure codes on both prints are the verified
+   coding; until then the summary says "pending with medical records" and the bill falls back to the pre-auth's.
+2. The summary's admission and discharge times, as the doctor signed them in the band at the top, equal the Stay
+   block's and the IP account's (C1).
+3. Every operation in block J has its operation note signed, else its findings read "operation note not signed yet",
+   and every implant its lot and serial number (C4, C5).
+4. Blocks G, H, K, O and Q are not printed: send the examination at admission, the flagged results, the vitals at
+   discharge, the maternity records and the reports from the file.
