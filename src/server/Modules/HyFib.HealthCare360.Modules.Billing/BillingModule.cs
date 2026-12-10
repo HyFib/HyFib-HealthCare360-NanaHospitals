@@ -74,6 +74,7 @@ public sealed class BillingModule : IModule
         services.AddScoped<IpBillingService>();
         services.AddScoped<ProvisionalBillService>();
         services.AddScoped<PolicyService>();
+        services.AddScoped<InsuranceCodeCheck>();
         services.AddScoped<PreAuthService>();
         services.AddScoped<ClaimService>();
         services.AddScoped<DoctorFeeService>();

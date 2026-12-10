@@ -1,0 +1,153 @@
+using System.Text.RegularExpressions;
+
+namespace HyFib.HealthCare360.Modules.Billing.Domain;
+
+/// <summary>What a pre-authorisation's or claim's codes text codes.</summary>
+public enum InsuranceCodeKind
+{
+    /// <summary>Diagnoses, from the hospital's ICD catalogue: WHO ICD-10 (<c>K35.8</c>), or ICD-11 (<c>1A00</c>) where Medical records added it.</summary>
+    Diagnosis = 0,
+
+    /// <summary>Procedures: ICD-10-PCS (<c>0FT44ZZ</c>), or a PM-JAY HBP procedure (<c>SG039A</c>) for a scheme.</summary>
+    Procedure,
+}
+
+/// <summary>One entry of a codes text: the code it starts with (upper case, without a dagger or asterisk mark), and the entry as typed.</summary>
+public sealed record InsuranceCodeEntry(string Code, string Text);
+
+/// <summary>
+/// The codes in a pre-authorisation's or claim's codes text (MB-03), read as HC360 writes them
+/// (<see cref="VerifiedEpisodeCoding.AsText"/>, <see cref="PreAuthorization.ProcedureText"/>): entries of a code and its
+/// description, as in "L03.1 Cellulitis of other parts of limb; I10 Essential (primary) hypertension". An entry ends at a
+/// semicolon or a line break, or at a comma followed by another code ("K35.8, I10"); a comma followed by words is part of
+/// the description ("J18.9 Pneumonia, unspecified"), and so is a code-like word inside it ("D51.0 Vitamin B12 deficiency
+/// anaemia"). A list's bullet or number before an entry is not part of it.
+/// </summary>
+public static partial class InsuranceCodeText
+{
+    private const int QuotedLength = 40;
+
+    /// <summary>The entries of a codes text that start with a code, in order; an entry that does not is left out.</summary>
+    public static IReadOnlyList<InsuranceCodeEntry> Entries(string? text, InsuranceCodeKind kind) =>
+        [.. Segments(text, kind).Where(s => s.Code is not null).Select(s => new InsuranceCodeEntry(s.Code!, s.Text))];
+
+    /// <summary>
+    /// The entries of a codes text, in order, each of which must start with a code: one that does not is refused against
+    /// <paramref name="field"/>, quoted, with the form expected.
+    /// </summary>
+    public static Result<IReadOnlyList<InsuranceCodeEntry>> Read(string? text, InsuranceCodeKind kind, string field)
+    {
+        var entries = new List<InsuranceCodeEntry>();
+        foreach (var (code, entry) in Segments(text, kind))
+        {
+            if (code is null)
+            {
+                var quoted = entry.Length > QuotedLength ? entry[..(QuotedLength - 1)].TrimEnd() + "…" : entry;
+                return Error.Field(field, kind == InsuranceCodeKind.Diagnosis
+                    ? $"\"{quoted}\" does not start with an ICD-10 code. Write each diagnosis as its code and description, as in \"K35.8 Acute appendicitis\", and separate them with \";\"."
+                    : $"\"{quoted}\" does not start with a procedure code. Write each procedure as its ICD-10-PCS (or HBP) code and description, as in \"0FT44ZZ Laparoscopic cholecystectomy\", and separate them with \";\".");
+            }
+
+            entries.Add(new InsuranceCodeEntry(code, entry));
+        }
+
+        return Result<IReadOnlyList<InsuranceCodeEntry>>.Ok(entries);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="code"/> (upper case) has the form of a code of <paramref name="kind"/>. A diagnosis is an
+    /// ICD-10 code (a letter and two digits, then the rest with or without its dot: <c>L03.1</c>, <c>L03.115</c>,
+    /// <c>K358</c>) or an ICD-11 stem code (<c>1A00</c>, <c>BA00.Z</c>). A procedure is an ICD-10-PCS code (seven characters,
+    /// no I or O) or any code of letters and digits with a digit in it (<c>SG039A</c>).
+    /// </summary>
+    public static bool IsCodeLike(string code, InsuranceCodeKind kind) => kind == InsuranceCodeKind.Diagnosis
+        ? Icd10Like().IsMatch(code) || Icd11Like().IsMatch(code)
+        : PcsLike().IsMatch(code) || (ProcedureLike().IsMatch(code) && code.Any(char.IsAsciiDigit));
+
+    /// <summary>
+    /// Whether text after a comma starts a new entry: it starts with a code whose form leaves no doubt (a diagnosis code as
+    /// in <see cref="IsCodeLike"/>; an ICD-10-PCS code with a digit, or an HBP code), not a word of the description.
+    /// </summary>
+    private static bool StartsNewEntry(string text, InsuranceCodeKind kind) =>
+        LeadingCode(text) is { } code && (kind == InsuranceCodeKind.Diagnosis
+            ? IsCodeLike(code, kind)
+            : (PcsLike().IsMatch(code) && code.Any(char.IsAsciiDigit)) || HbpLike().IsMatch(code));
+
+    /// <summary>Each entry (without its bullet or number) with the code it starts with, or null when it starts with none.</summary>
+    private static IEnumerable<(string? Code, string Text)> Segments(string? text, InsuranceCodeKind kind)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            yield break;
+        }
+
+        foreach (var line in text.Split([';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = line.Split(',');
+            var entry = parts[0];
+            foreach (var part in parts.Skip(1))
+            {
+                if (StartsNewEntry(WithoutMarker(part.Trim()), kind))
+                {
+                    if (Entry(entry, kind) is { } ended)
+                    {
+                        yield return ended;
+                    }
+
+                    entry = part;
+                }
+                else
+                {
+                    entry += "," + part;
+                }
+            }
+
+            if (Entry(entry, kind) is { } last)
+            {
+                yield return last;
+            }
+        }
+    }
+
+    private static (string? Code, string Text)? Entry(string text, InsuranceCodeKind kind)
+    {
+        var entry = WithoutMarker(text.Trim());
+        if (entry.Length == 0)
+        {
+            return null;
+        }
+
+        return LeadingCode(entry) is { } code && IsCodeLike(code, kind) ? (code, entry) : (null, entry);
+    }
+
+    /// <summary>The first word of an entry as a code: upper case, without a trailing dot or a dagger or asterisk mark.</summary>
+    private static string? LeadingCode(string entry)
+    {
+        var match = Leading().Match(entry);
+        return match.Success ? match.Groups["code"].Value.ToUpperInvariant() : null;
+    }
+
+    private static string WithoutMarker(string entry) => ListMarker().Replace(entry, string.Empty, 1);
+
+    [GeneratedRegex(@"^(?<code>[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)?)", RegexOptions.CultureInvariant)]
+    private static partial Regex Leading();
+
+    /// <summary>A bullet, dash or asterisk, or a number with a dot or bracket ("1.", "2)"), before an entry.</summary>
+    [GeneratedRegex(@"^(?:[-–—•·*]+|\(?[0-9]{1,2}[.)])\s*", RegexOptions.CultureInvariant)]
+    private static partial Regex ListMarker();
+
+    [GeneratedRegex(@"^[A-Z][0-9]{2}(?:\.?[0-9A-Z]{1,4})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex Icd10Like();
+
+    [GeneratedRegex(@"^[0-9A-HJ-NP-Z][A-HJ-NP-Z][0-9][0-9A-HJ-NP-Z](?:\.[0-9A-HJ-NP-Z]{1,4})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex Icd11Like();
+
+    [GeneratedRegex(@"^[0-9A-HJ-NP-Z]{7}$", RegexOptions.CultureInvariant)]
+    private static partial Regex PcsLike();
+
+    [GeneratedRegex(@"^[A-Z]{2}[0-9]{3}[A-Z]?$", RegexOptions.CultureInvariant)]
+    private static partial Regex HbpLike();
+
+    [GeneratedRegex(@"^[0-9A-Z]{4,16}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ProcedureLike();
+}

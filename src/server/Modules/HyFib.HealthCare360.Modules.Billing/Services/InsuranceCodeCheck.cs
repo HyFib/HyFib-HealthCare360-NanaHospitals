@@ -1,0 +1,175 @@
+using HyFib.HealthCare360.Modules.Billing.Domain;
+
+namespace HyFib.HealthCare360.Modules.Billing.Services;
+
+/// <summary>
+/// The codes the insurance desk types on a pre-authorisation or a claim (MB-03), checked as Medical records' coding checks
+/// its own (MRD-02), so that a claim carries codes Medical records can code and its primary code can match theirs (check C7
+/// of <c>docs/design/insurance-claim-documents.md</c>).
+/// <list type="bullet">
+/// <item>A diagnosis must be in the hospital's ICD catalogue, in use, and a specific code, not a category with subdivisions.
+/// The first diagnosis is the primary one, as Medical records' verified coding lists it, and cannot be an asterisk code.
+/// A code that is not in the catalogue is refused with the nearest WHO ICD-10 code the catalogue has, when there is one:
+/// most such codes are the US ICD-10-CM's (L03.115 for the WHO's L03.1).</item>
+/// <item>A claim's procedure must be in use in the hospital's ICD-10-PCS catalogue or in the PM-JAY HBP master, the two
+/// masters a pre-authorisation's procedures are coded from, whose codes a claim takes.</item>
+/// <item>A code the record already carries is kept as it is, so a record saved before this check, or before an import
+/// withdrew one of its codes, can be saved again; such a code cannot be newly added. A text that has not changed is not
+/// read again.</item>
+/// </list>
+/// </summary>
+public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue diagnoses, IProcedureCatalogue procedures)
+{
+    public const string DiagnosisField = "diagnosisCodes";
+    public const string ProcedureField = "procedureCodes";
+
+    /// <summary>The diagnosis codes text <paramref name="text"/>, which replaces <paramref name="saved"/> (null for a new record).</summary>
+    public async Task<Result> DiagnosesAsync(string? text, string? saved, CancellationToken ct)
+    {
+        if (Unchanged(text, saved))
+        {
+            return Result.Success();
+        }
+
+        var read = InsuranceCodeText.Read(text, InsuranceCodeKind.Diagnosis, DiagnosisField);
+        if (read.IsFailure)
+        {
+            return read.Error!;
+        }
+
+        var kept = InsuranceCodeText.Entries(saved, InsuranceCodeKind.Diagnosis);
+        var keptCodes = kept.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
+        var wanted = read.Value.Select(e => e.Code)
+            .Concat(read.Value.Where(e => !keptCodes.Contains(e.Code)).SelectMany(e => WhoParents(e.Code)))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var catalogue = wanted.Count == 0 ? new Dictionary<string, CataloguedDiagnosis>() : await diagnoses.FindAsync(wanted, ct);
+        return CheckDiagnoses(read.Value, kept, catalogue);
+    }
+
+    /// <summary>A claim's procedure codes text <paramref name="text"/>, which replaces <paramref name="saved"/> (null for a new claim).</summary>
+    public async Task<Result> ProceduresAsync(string? text, string? saved, CancellationToken ct)
+    {
+        if (Unchanged(text, saved))
+        {
+            return Result.Success();
+        }
+
+        var read = InsuranceCodeText.Read(text, InsuranceCodeKind.Procedure, ProcedureField);
+        if (read.IsFailure)
+        {
+            return read.Error!;
+        }
+
+        var kept = InsuranceCodeText.Entries(saved, InsuranceCodeKind.Procedure);
+        var keptCodes = kept.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
+        var wanted = read.Value.Select(e => e.Code).Where(c => !keptCodes.Contains(c)).Distinct(StringComparer.Ordinal).ToList();
+        if (wanted.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        var pcs = await procedures.FindAsync(wanted, ct);
+        var hbp = await db.Set<HbpProcedure>().AsNoTracking().Where(p => wanted.Contains(p.Code))
+            .Select(p => new CataloguedProcedure(p.Code, p.ProcedureName, p.IsActive))
+            .ToDictionaryAsync(p => p.Code, StringComparer.Ordinal, ct);
+        return CheckProcedures(read.Value, kept, pcs, hbp);
+    }
+
+    /// <summary>
+    /// The rule of <see cref="DiagnosesAsync"/>, given the catalogue's entries of the codes (and of their WHO parents), in
+    /// the order Medical records' coding checks them: each code in turn, the first as the primary diagnosis.
+    /// </summary>
+    internal static Result CheckDiagnoses(
+        IReadOnlyList<InsuranceCodeEntry> entries,
+        IReadOnlyList<InsuranceCodeEntry> saved,
+        IReadOnlyDictionary<string, CataloguedDiagnosis> catalogue)
+    {
+        var kept = saved.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var code = entries[i].Code;
+            var found = catalogue.GetValueOrDefault(code);
+            if (!kept.Contains(code))
+            {
+                if (found is null)
+                {
+                    var parent = WhoParents(code).Select(catalogue.GetValueOrDefault).FirstOrDefault(c => c is { IsActive: true, IsBillable: true });
+                    return Error.Field(DiagnosisField, parent is null
+                        ? $"{code} is not in the hospital's ICD catalogue. Use the WHO ICD-10 code medical records would use."
+                        : $"{code} is not in the hospital's ICD catalogue. Did you mean {parent.Code} {parent.Title}?");
+                }
+
+                if (!found.IsActive)
+                {
+                    return Error.Field(DiagnosisField, $"{code} is no longer in use in the ICD catalogue. Choose a current code.");
+                }
+
+                if (!found.IsBillable)
+                {
+                    return Error.Field(DiagnosisField, $"{code} is a category with subdivisions; choose the specific code.");
+                }
+            }
+
+            // A primary diagnosis the record already had stays, as any code it carries does.
+            if (i == 0 && found is { IsAsterisk: true } && code != saved.FirstOrDefault()?.Code)
+            {
+                return Error.Field(DiagnosisField,
+                    $"{code}* is an asterisk code: it records how a disease shows in an organ. Put the underlying disease (its dagger code) first, as the primary diagnosis, and {code} after it.");
+            }
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>The rule of <see cref="ProceduresAsync"/>, given the entries of the codes in the ICD-10-PCS catalogue and the HBP master.</summary>
+    internal static Result CheckProcedures(
+        IReadOnlyList<InsuranceCodeEntry> entries,
+        IReadOnlyList<InsuranceCodeEntry> saved,
+        IReadOnlyDictionary<string, CataloguedProcedure> pcs,
+        IReadOnlyDictionary<string, CataloguedProcedure> hbp)
+    {
+        var kept = saved.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
+        foreach (var code in entries.Select(e => e.Code).Where(c => !kept.Contains(c)))
+        {
+            if (pcs.TryGetValue(code, out var procedure) || hbp.TryGetValue(code, out procedure))
+            {
+                if (!procedure.IsActive)
+                {
+                    return Error.Field(ProcedureField, pcs.ContainsKey(code)
+                        ? $"{code} is switched off in the procedure catalogue."
+                        : $"{code} was retired from the HBP master; choose the procedure that replaced it.");
+                }
+
+                continue;
+            }
+
+            return Error.Field(ProcedureField, $"{code} is not an ICD-10-PCS code of the hospital's procedure catalogue or a procedure of the PM-JAY HBP master.");
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// The WHO ICD-10 codes an ICD-10 code could stand for, nearest first: its parents in the classification (L03.115:
+    /// L03.11, L03.1 and L03), or the code with its dot (K358: K35.8, then K35). None for a code of another form.
+    /// </summary>
+    internal static IEnumerable<string> WhoParents(string code)
+    {
+        if (code.Length <= 3 || !char.IsAsciiLetterUpper(code[0]) || !char.IsAsciiDigit(code[1]) || !char.IsAsciiDigit(code[2]))
+        {
+            yield break;
+        }
+
+        var dotted = code[3] == '.';
+        var rest = dotted ? code[4..] : code[3..];
+        for (var length = dotted ? rest.Length - 1 : rest.Length; length >= 0; length--)
+        {
+            yield return length == 0 ? code[..3] : $"{code[..3]}.{rest[..length]}";
+        }
+    }
+
+    private static bool Unchanged(string? text, string? saved) => string.Equals(Clean(text), Clean(saved), StringComparison.Ordinal);
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
