@@ -1,4 +1,15 @@
 {
   "about": "The day each open security advisory was first seen (SRS SEC-11). Written by .github/scripts/patch_windows.py --record; see docs/security/SECURITY.md, 'Patching security advisories'. Do not change a firstSeen date by hand.",
-  "advisories": []
+  "advisories": [
+    {
+      "id": "GHSA-jhxf-6qff-p2jg",
+      "severity": "high",
+      "firstSeen": "2026-12-10",
+      "packages": [
+        "nuget:Microsoft.Bcl.Cryptography@10.0.2",
+        "nuget:System.Formats.Cbor@10.0.15",
+        "nuget:System.Text.Json@11.0.0"
+      ]
+    }
+  ]
 }
