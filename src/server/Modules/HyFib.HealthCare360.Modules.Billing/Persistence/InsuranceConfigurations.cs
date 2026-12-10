@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Platform.Files;
 using HyFib.HealthCare360.Platform.Security;
 
 namespace HyFib.HealthCare360.Modules.Billing.Persistence;
@@ -156,5 +157,25 @@ internal sealed class ClaimDeductionConfiguration : IEntityTypeConfiguration<Cla
         b.HasKey(x => x.Id);
         b.Property(x => x.Reason).HasMaxLength(300);
         b.HasIndex(x => x.ClaimId);
+    }
+}
+
+internal sealed class ProvisionalBillConfiguration : IEntityTypeConfiguration<ProvisionalBill>
+{
+    public void Configure(EntityTypeBuilder<ProvisionalBill> b)
+    {
+        b.ToTable("provisional_bills", BillingSchema.Name);
+        b.Property(x => x.Number).HasMaxLength(48);
+        b.Property(x => x.FileName).HasMaxLength(255);
+        b.Property(x => x.Sha256).HasMaxLength(64);
+        b.HasOne<IpAccount>().WithMany().HasForeignKey(x => x.IpAccountId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Payer>().WithMany().HasForeignKey(x => x.PayerId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<PreAuthorization>().WithMany().HasForeignKey(x => x.PreAuthorizationId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.FileId).OnDelete(DeleteBehavior.Restrict);
+
+        // One number per place in the stay; two desks recording at once cannot both take it.
+        b.HasIndex(x => new { x.IpAccountId, x.Sequence }).IsUnique();
+        b.HasIndex(x => x.Number).IsUnique();
+        b.HasIndex(x => x.PreAuthorizationId);
     }
 }
