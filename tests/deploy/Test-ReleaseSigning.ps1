@@ -310,6 +310,26 @@ if ($environmentCheck.Count -eq 1) {
     Assert ($signerText.IndexOf('Get-EnvironmentProblem $Environment') -lt $signerText.IndexOf("'secret', 'set'")) 'it checks before anything is stored'
 }
 
+# A release candidate's HC360 Desktop package must be one its own server takes. HC360 orders 1.0.0-rc.1 before 1.0.0, so a
+# manifest saying "servers 1.0.0 and later" made the candidate's server refuse it (ReleasePackages.CheckServer).
+Write-Host 'The oldest server a package works with, by default'
+$minimumCheck = @($signerAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-MinimumServerVersion' }, $true))
+Assert ($minimumCheck.Count -eq 1) 'Sign-HC360Release.ps1 works it out in one place (Get-MinimumServerVersion)'
+if ($minimumCheck.Count -eq 1) {
+    . ([scriptblock]::Create($minimumCheck[0].Extent.Text))
+    foreach ($case in @(
+            @('1.0.0', '1.0.0', 'a release works with every server of its minor version'),
+            @('1.0.3', '1.0.0', 'so does a patch release'),
+            @('1.2.0.0', '1.2.0', 'and a version with a fourth number of 0'),
+            @('1.0.0-rc.1', '1.0.0-rc.1', 'a release candidate of 1.0.0 needs its own server, which comes before 1.0.0'),
+            @('1.3.0-beta.2', '1.3.0-beta.2', 'and so does any pre-release of a .0 version'),
+            @('1.0.1-rc.1', '1.0.0', 'a pre-release of a patch works with every server of its minor version'),
+            @('1.2.0.4-rc.1', '1.2.0', 'and so does one with a fourth number'))) {
+        $found = Get-MinimumServerVersion $case[0]
+        Assert ($found -ceq $case[1]) "$($case[0]): $($case[1]), $($case[2]) (found: $found)"
+    }
+}
+
 # Review DK-5: the key was a repository secret, which a workflow run on any branch of the repository could read, and the
 # release workflow runs for pull requests. Now only the signing job reads it, from the release-signing environment, which
 # the repository's settings limit to tags; that job runs only for a tag's push.
@@ -321,7 +341,7 @@ $jobs = [ordered]@{}
 foreach ($match in [regex]::Matches($workflow.Substring($jobsAt), '(?m)^  (?<name>[a-z][a-z0-9-]*):\n(?<body>(?:(?:    .*)?\n)*)')) {
     $jobs[$match.Groups['name'].Value] = $match.Groups['body'].Value
 }
-Assert ((@($jobs.Keys) -join ',') -eq 'package,sign,bundle,release') "the jobs: package, sign, bundle, release (found: $(@($jobs.Keys) -join ','))"
+Assert ((@($jobs.Keys) -join ',') -eq 'package,sign,rehearse,bundle,release') "the jobs: package, sign, rehearse, bundle, release (found: $(@($jobs.Keys) -join ','))"
 $withKey = @($jobs.Keys | Where-Object { $jobs[$_] -match 'secrets\.HC360_RELEASE_SIGNING_KEY' })
 Assert ((@($withKey) -join ',') -eq 'sign') "only the signing job names the key (found in: $(@($withKey) -join ','))"
 Assert ($workflow.Substring(0, $jobsAt) -notmatch 'secrets\.') 'no secret at the workflow''s level'
@@ -329,6 +349,13 @@ if ($jobs.Contains('sign')) {
     Assert ($jobs['sign'] -match '(?m)^    environment: release-signing$') 'the signing job runs in the release-signing environment'
     Assert ($jobs['sign'] -match "(?m)^    if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs/tags/v'\)$") 'and only for a tag''s push'
     Assert ($jobs['sign'] -notmatch 'contents: write') 'and cannot write to the repository'
+}
+# The rehearsal signs with a throwaway key of its own: never the release's, never in its environment, never for a tag.
+if ($jobs.Contains('rehearse')) {
+    Assert ($jobs['rehearse'] -notmatch 'secrets\.' -and $jobs['rehearse'] -notmatch '(?m)^    environment:') 'the rehearsal has no secret and no environment'
+    Assert ($jobs['rehearse'] -match "(?m)^    if: github\.event_name != 'push'$") 'and never runs for a tag''s push'
+    Assert ($jobs['rehearse'] -notmatch 'contents: write' -and $jobs['rehearse'] -notmatch 'GITHUB_ENV') 'and cannot write to the repository, nor pass its key to another step'
+    Assert ($jobs['rehearse'] -match 'Test-ReleaseFiles\.ps1 -ArtifactsDir artifacts -RequireSigned -PublicKeyPem') 'and checks what it signed with the throwaway key''s public key'
 }
 Assert ($workflow.Substring(0, $jobsAt) -match "(?m)^permissions:\n  contents: read\n") 'the workflow may only read the repository, unless a job says otherwise'
 $writers = @($jobs.Keys | Where-Object { $jobs[$_] -match 'contents: write' })
