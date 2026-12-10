@@ -332,6 +332,14 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-ReleaseSigning.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # The release workflow's check of what it attaches: SHA256SUMS.txt and HC360 Desktop's signed manifest. PowerShell 7
+      # only, as the release workflow runs it.
+      - name: Test the release's check of the files it attaches
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tests/deploy/Test-ReleaseFiles.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
       # The release workflow's first step: the version in Directory.Build.props, and the tag that names it.
       - name: Test the release's check of its version and tag
         shell: pwsh
