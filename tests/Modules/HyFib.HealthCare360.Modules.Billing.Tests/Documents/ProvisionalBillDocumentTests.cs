@@ -227,7 +227,7 @@ public sealed class ProvisionalBillDocumentTests
                 AsAt.AddHours(-1),
                 null),
             new ProvisionalCover(
-                PayerType.Insurance, "Star Health", "Medi Assist", "•••• 1234", "M-77", 500_000m, 0m, "Star PPN 2026",
+                Guid.NewGuid(), PayerType.Insurance, "Star Health", "Medi Assist", "•••• 1234", "M-77", 500_000m, 0m, "Star PPN 2026",
                 new ProvisionalPreAuth(
                     Guid.NewGuid(), "HSPPA26000245", PreAuthStatus.Approved, 369_500m, Day1.AddDays(-3), 10_000m, Day1.AddDays(-3).AddHours(1), "AUTH-1",
                     [new ProvisionalEnhancement(8_000m, Day1.AddDays(3), EnhancementStatus.Approved, 5_000m, Day1.AddDays(3).AddHours(6), "AUTH-2")],

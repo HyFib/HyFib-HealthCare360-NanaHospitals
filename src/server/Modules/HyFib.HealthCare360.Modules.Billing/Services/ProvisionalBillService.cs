@@ -1,7 +1,10 @@
+using HyFib.HealthCare360.Modules.Billing.Documents;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Documents;
+using HyFib.HealthCare360.Platform.Files;
 
 namespace HyFib.HealthCare360.Modules.Billing.Services;
 
@@ -11,26 +14,158 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// work as the billing desk would prepare it now (<see cref="IpBillingService.StageFinalBillAsync"/>: the payer's terms and
 /// non-payable rules, the package, the returns, GST and rounding), read, and thrown away before anything is saved, so for
 /// the same stay and time the provisional bill's lines and totals are the final bill's, and neither the running bill nor
-/// the draft final bill changes.
+/// the draft final bill changes. A provisional bill recorded as sent is numbered <c>{IP number}/PB/{n}</c>, its PDF kept
+/// and added to the pre-auth's documents (and so to a claim made from it); it is not a bill, and never enters the
+/// issued-document register or the GST invoice series.
 /// </summary>
 public sealed class ProvisionalBillService(
     HospitalDbContext db,
     IpBillingService ip,
     IStayDetailsSource stays,
     IVerifiedCodingSource coding,
+    DocumentPrinter printer,
+    DocumentAssets assets,
+    IPdfRenderer renderer,
+    IFileStore files,
+    IAuditLogger audit,
     ICurrentUser currentUser,
     TimeProvider time)
 {
-    /// <summary>The provisional bill the stay would get now, unnumbered: what the desk checks before sending it.</summary>
-    public Task<Result<ProvisionalBillDto>> PreviewAsync(Guid accountId, ProvisionalBillPurpose purpose, CancellationToken ct) =>
+    /// <summary>The file store's category of the PDFs sent.</summary>
+    public const string FileCategory = "provisional-bill";
+
+    /// <summary>
+    /// The provisional bill the stay would get now, unnumbered: what the desk checks before sending it. Without a purpose,
+    /// the final authorisation once discharge is under way, else an enhancement.
+    /// </summary>
+    public Task<Result<ProvisionalBillDto>> PreviewAsync(Guid accountId, ProvisionalBillPurpose? purpose, CancellationToken ct) =>
         ComputeAsync(accountId, purpose, ct);
+
+    /// <summary>The preview as it prints, stamped as one: a template may be chosen as for any print.</summary>
+    public async Task<Result<PrintableDocument>> PreviewDocumentAsync(Guid accountId, ProvisionalBillPurpose? purpose, DocumentChoice? choice, CancellationToken ct)
+    {
+        var computed = await ComputeAsync(accountId, purpose, ct);
+        return computed.IsFailure ? computed.Error! : await PrintAsync(computed.Value, choice, ct);
+    }
+
+    /// <summary>
+    /// Records the provisional bill as sent now: numbered next in the stay, made as a PDF, kept in the file store, added to the
+    /// pre-auth's documents and written in the audit trail, in one transaction. When two desks record at once, the second is
+    /// told to look again: one number is never taken twice.
+    /// </summary>
+    /// <exception cref="PdfRenderException">The PDF cannot be made now: nothing is recorded.</exception>
+    public async Task<Result<ProvisionalBillSummary>> RecordAsync(Guid accountId, ProvisionalBillPurpose purpose, CancellationToken ct)
+    {
+        var computed = await ComputeAsync(accountId, purpose, ct);
+        if (computed.IsFailure)
+        {
+            return computed.Error!;
+        }
+
+        var bill = computed.Value with { Number = ProvisionalBill.NumberFor(computed.Value.Stay.AdmissionNumber, computed.Value.Sequence) };
+        var printed = await PrintAsync(bill, null, ct);
+        if (printed.IsFailure)
+        {
+            return printed.Error!;
+        }
+
+        var pdf = await renderer.RenderAsync(printed.Value.ToPdfSource(), ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var kept = new List<StoredFile>();
+        var saved = false;
+        try
+        {
+            using var content = new MemoryStream(pdf, writable: false);
+            var stored = await files.SaveAsync(content, printed.Value.FileName + ".pdf", FileCategory, bill.Patient.Id, "billing", ct);
+            if (stored.IsFailure)
+            {
+                return stored.Error!;
+            }
+
+            kept.Add(stored.Value);
+            var record = Record(bill, stored.Value);
+            db.Add(record);
+
+            // What the insurer was sent goes with the pre-auth's documents, and so into a claim made from it.
+            if (bill.Cover.PreAuth is { } cover
+                && await db.Set<PreAuthorization>().FirstOrDefaultAsync(p => p.Id == cover.Id, ct) is { } preAuth
+                && !preAuth.DocumentFileIds.Contains(stored.Value.Id))
+            {
+                preAuth.DocumentFileIds = [.. preAuth.DocumentFileIds, stored.Value.Id];
+            }
+
+            audit.Add(new AuditEntry(AuditCategories.Data, "billing.provisional_bill.recorded",
+                $"Recorded provisional bill {record.Number} ({ProvisionalBillDocument.PurposeLabel(purpose)}) of admission {bill.Stay.AdmissionNumber}: "
+                + $"₹{Money.FormatInr(record.Presented)} presented, ₹{Money.FormatInr(record.FurtherRequested)} further approval asked")
+            {
+                PatientId = bill.Patient.Id,
+                EntityType = nameof(ProvisionalBill),
+                EntityId = record.Id.ToString(),
+                Details = new
+                {
+                    record.Number,
+                    Purpose = purpose.ToString(),
+                    record.AsAt,
+                    record.NetCharges,
+                    record.NonPayable,
+                    record.Presented,
+                    record.ApprovedSoFar,
+                    record.FurtherRequested,
+                    record.FileId,
+                    record.Sha256,
+                },
+            });
+
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (BillingDb.IsConflict(ex))
+            {
+                return Error.Conflict("billing.provisional_bill_conflict",
+                    $"Provisional bill {record.Number} or the pre-auth was recorded by someone else just now. Look at the stay again, and record it again if it is still to be sent.");
+            }
+
+            await transaction.CommitAsync(ct);
+            saved = true;
+            return Summary(record);
+        }
+        finally
+        {
+            // The PDF is written before its row commits: kept once saved, and removed when nothing was.
+            if (!saved)
+            {
+                files.Discard(kept);
+            }
+        }
+    }
+
+    /// <summary>The provisional bills recorded for the stay, in the order sent.</summary>
+    public async Task<Result<IReadOnlyList<ProvisionalBillSummary>>> ListAsync(Guid accountId, CancellationToken ct) =>
+        await db.Set<IpAccount>().AnyAsync(a => a.Id == accountId, ct)
+            ? Result<IReadOnlyList<ProvisionalBillSummary>>.Ok(await EarlierAsync(accountId, ct))
+            : Error.NotFound(nameof(IpAccount), accountId);
+
+    /// <summary>The PDF of a provisional bill as it was sent, from the file store.</summary>
+    public async Task<Result<(byte[] Content, string FileName)>> FileAsync(Guid accountId, Guid billId, CancellationToken ct)
+    {
+        var fileId = await db.Set<ProvisionalBill>().AsNoTracking().Where(b => b.Id == billId && b.IpAccountId == accountId).Select(b => (Guid?)b.FileId)
+            .FirstOrDefaultAsync(ct);
+        if (fileId is null)
+        {
+            return Error.NotFound(nameof(ProvisionalBill), billId);
+        }
+
+        var read = await files.ReadAsync(fileId.Value, ct);
+        return read.IsFailure ? read.Error! : (read.Value.Content, read.Value.File.FileName);
+    }
 
     /// <summary>
     /// The provisional bill as it would be now. The final bill is staged on a tracked copy of the account and read, then every
     /// change of this unit of work is thrown away (the draft final bill, if there is one, stays as it was saved), and only then
     /// is the rest read. Call it before anything else of the request is tracked: it clears the change tracker.
     /// </summary>
-    internal async Task<Result<ProvisionalBillDto>> ComputeAsync(Guid accountId, ProvisionalBillPurpose purpose, CancellationToken ct)
+    internal async Task<Result<ProvisionalBillDto>> ComputeAsync(Guid accountId, ProvisionalBillPurpose? purpose, CancellationToken ct)
     {
         var account = await db.Set<IpAccount>().AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId, ct);
         if (account is null)
@@ -104,7 +239,7 @@ public sealed class ProvisionalBillService(
             await db.Set<Facility>().AsNoTracking().Where(f => f.Id == account.FacilityId).Select(f => f.HfrId).FirstOrDefaultAsync(ct),
             Number: null,
             Sequence: earlier.Count == 0 ? 1 : earlier.Max(p => p.Sequence) + 1,
-            purpose,
+            purpose ?? (account.Status is IpAccountStatus.Open ? ProvisionalBillPurpose.Enhancement : ProvisionalBillPurpose.FinalAuthorisation),
             asAt,
             new ProvisionalPatient(account.PatientId, patient?.Uhid, patient?.FullName, patient?.Age, patient?.Gender),
             new ProvisionalStay(
@@ -134,6 +269,30 @@ public sealed class ProvisionalBillService(
     internal async Task<IReadOnlyList<ProvisionalBillSummary>> EarlierAsync(Guid accountId, CancellationToken ct) =>
         [.. (await db.Set<ProvisionalBill>().AsNoTracking().Where(b => b.IpAccountId == accountId).OrderBy(b => b.Sequence).ToListAsync(ct))
             .Select(Summary)];
+
+    private Task<Result<PrintableDocument>> PrintAsync(ProvisionalBillDto bill, DocumentChoice? choice, CancellationToken ct) =>
+        printer.PrintAsync(PrintTemplateCatalog.ProvisionalBill, bill.FacilityId, choice, c => ProvisionalBillDocument.BuildAsync(bill, assets, c), ct);
+
+    private static ProvisionalBill Record(ProvisionalBillDto bill, StoredFile file) => new()
+    {
+        FacilityId = bill.FacilityId,
+        IpAccountId = bill.IpAccountId,
+        AdmissionId = bill.AdmissionId,
+        PayerId = bill.Cover.PayerId,
+        PreAuthorizationId = bill.Cover.PreAuth?.Id,
+        Sequence = bill.Sequence,
+        Number = bill.Number!,
+        Purpose = bill.Purpose,
+        AsAt = bill.AsAt,
+        NetCharges = bill.Totals.NetCharges,
+        NonPayable = bill.Totals.NonPayable,
+        Presented = bill.Totals.Presented,
+        ApprovedSoFar = bill.Totals.ApprovedSoFar,
+        FurtherRequested = bill.Totals.FurtherRequested,
+        FileId = file.Id,
+        FileName = file.FileName,
+        Sha256 = file.Sha256,
+    };
 
     internal static ProvisionalBillSummary Summary(ProvisionalBill b) => new(
         b.Id, b.Number, b.Sequence, b.Purpose, b.AsAt, b.NetCharges, b.NonPayable, b.Presented, b.ApprovedSoFar, b.FurtherRequested, b.FileId, b.FileName,
@@ -210,6 +369,7 @@ public sealed class ProvisionalBillService(
             ? await db.Set<TariffPlan>().AsNoTracking().Where(p => p.Id == planId).Select(p => p.Name).FirstOrDefaultAsync(ct)
             : null;
         return new ProvisionalCover(
+            payerId,
             account.PayerType,
             names.GetValueOrDefault(payerId),
             tpaId is { } tpa ? names.GetValueOrDefault(tpa) : null,

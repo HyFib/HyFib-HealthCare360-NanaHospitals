@@ -63,6 +63,7 @@ public sealed record ProvisionalStay(
 
 /// <summary>The payer, the policy (its number masked) and the pre-auth the stay is billed under.</summary>
 public sealed record ProvisionalCover(
+    Guid PayerId,
     PayerType PayerType,
     string? Payer,
     string? Tpa,

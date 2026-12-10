@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 301,
-    "guardedEndpoints": 1876,
+    "guardedEndpoints": 1882,
     "approvalKinds": 95
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1876,
+      "endpoints": 1882,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -249,7 +249,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1364,
+      "endpoints": 1370,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -535,7 +535,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 251,
+      "endpoints": 257,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -565,7 +565,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 198,
+      "endpoints": 203,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -595,7 +595,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 223,
+      "endpoints": 229,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1263,7 +1263,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 271,
+      "endpoints": 276,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1719,7 +1719,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 33
+      "endpoints": 38
     },
     {
       "name": "billing.deposits",
@@ -1789,7 +1789,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 40
+      "endpoints": 46
     },
     {
       "name": "billing.op.create",
@@ -3163,7 +3163,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 21
+      "endpoints": 27
     },
     {
       "name": "integrations.lab.connections",
