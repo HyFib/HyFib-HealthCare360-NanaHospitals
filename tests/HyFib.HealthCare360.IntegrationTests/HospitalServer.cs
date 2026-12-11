@@ -506,13 +506,15 @@ public sealed class HospitalServer : IAsyncLifetime
     /// A new staff account with the role and the run's password, for a test that changes the account itself (its
     /// sessions, its two-step verification), so the seeded accounts other tests use are left alone. It comes signed in
     /// with the session that setting the password opened, from the test's own address: making it takes two of the ten
-    /// sign-in attempts an address has a minute, and using it takes none.
+    /// sign-in attempts an address has a minute, and using it takes none. With <paramref name="practitionerId"/>, the account
+    /// is that practitioner's, as a doctor's is: for a test whose doctor's lists (a ward round, a worklist) are to hold only
+    /// what the test puts there.
     /// </summary>
-    public async Task<ApiClient> CreateStaffAccountAsync(string userName, string role)
+    public async Task<ApiClient> CreateStaffAccountAsync(string userName, string role, Guid? practitionerId = null)
     {
         var http = CreateHttpClient(ownAddress: true);
         _created.TryAdd(userName, 0);
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await CreateAccountAsync(http, userName, role));
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await CreateAccountAsync(http, userName, role, practitionerId));
         return new ApiClient(http);
     }
 
@@ -680,9 +682,10 @@ public sealed class HospitalServer : IAsyncLifetime
     /// <summary>
     /// An account for a role the demonstration seed has none for. The hospital administrator creates it through the admin
     /// API with a temporary password, and the first sign-in, which may do nothing else, sets the run's password — as a new
-    /// member of staff would.
+    /// member of staff would. The account is <paramref name="practitionerId"/>'s, or else the practitioner its name is linked
+    /// to here, if any.
     /// </summary>
-    private async Task<string> CreateAccountAsync(HttpClient http, string userName, string role)
+    private async Task<string> CreateAccountAsync(HttpClient http, string userName, string role, Guid? practitionerId = null)
     {
         // Only someone who holds admin.system.manage gives it: the Super Administrator, for the tests' role that holds it (and
         // for the MTP role, whose permissions the hospital administrator does not give).
@@ -697,7 +700,7 @@ public sealed class HospitalServer : IAsyncLifetime
         var facilityId = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId
                          ?? throw new InvalidOperationException("The hospital administrator has no facility.");
         var temporary = "It-first-" + Guid.NewGuid().ToString("N");
-        var practitionerId = PractitionersCreatedOnFirstUse.TryGetValue(userName, out var code) ? await SeededPractitionerAsync(userName, code) : (Guid?)null;
+        practitionerId ??= PractitionersCreatedOnFirstUse.TryGetValue(userName, out var code) ? await SeededPractitionerAsync(userName, code) : (Guid?)null;
         await CreateUserAsync(admin, new CreateUserRequest(
             userName, NamesCreatedOnFirstUse.GetValueOrDefault(userName, $"Demo {role}"), Email: null, Phone: null, [roleId], [facilityId], facilityId,
             practitionerId, temporary));
