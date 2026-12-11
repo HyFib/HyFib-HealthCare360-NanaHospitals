@@ -18,11 +18,13 @@ namespace HyFib.HealthCare360.IntegrationTests;
 internal sealed class LiveOrders(HospitalServer server, LongPollingHub hub, Guid facilityId) : IAsyncDisposable
 {
     /// <summary>
-    /// Plenty for the test's own push on the facility's topic, which other screens' events share. A poll comes back with the
+    /// Plenty for the outbox to send each of the test's own pushes. They go on the facility's topic, behind every push of
+    /// their type still queued (by the tests before, too) and among other screens' events, so how many polls they take
+    /// depends on how busy the topic is (eight were too few in CI); the time they take does not. A poll comes back with the
     /// next messages, or empty after the server's long-polling timeout (90 seconds: the hub sends no pings over long polling),
-    /// so only an outbox that sends nothing at all waits these out.
+    /// so an outbox that sends nothing at all fails the test in this time, not in several of those.
     /// </summary>
-    private const int Polls = 8;
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -69,7 +71,7 @@ internal sealed class LiveOrders(HospitalServer server, LongPollingHub hub, Guid
 
         while (Heard(lastChanged).Count == 0 || Heard(lastPlaced, ClinicalOrderRealtime.PlacedEvent).Count == 0)
         {
-            await hub.ReceiveAsync(message => Change.Of(message)?.OrderId is { } id && (id == lastChanged || id == lastPlaced), Polls);
+            await hub.ReceiveAsync(message => Change.Of(message)?.OrderId is { } id && (id == lastChanged || id == lastPlaced), Wait);
         }
 
         return Heard(orderId, name);

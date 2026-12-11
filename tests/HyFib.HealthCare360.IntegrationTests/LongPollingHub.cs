@@ -114,33 +114,95 @@ internal sealed class LongPollingHub : IAsyncDisposable
     /// <summary>
     /// Polls until a message <paramref name="wanted"/> accepts arrives; pings and other messages are passed over (each is
     /// kept in <see cref="Received"/>, the rest of the poll's messages too). A screen on a busy topic, such as the
-    /// facility's, may need more <paramref name="polls"/> for one event than <see cref="MaxPolls"/>.
+    /// facility's, waits a time instead (<see cref="ReceiveAsync(Func{JsonElement, bool}, TimeSpan)"/>).
     /// </summary>
     public async Task<JsonElement> ReceiveAsync(Func<JsonElement, bool> wanted, int polls = MaxPolls)
     {
+        var from = _received.Count;
         for (var poll = 0; poll < polls; poll++)
         {
-            using var response = await _http.GetAsync(_connection, Ct);
-            response.StatusCode.ShouldBe(HttpStatusCode.OK, "The hub closed the connection.");
-            var text = await response.Content.ReadAsStringAsync(Ct);
-            JsonElement? found = null;
-            foreach (var record in text.Split(RecordSeparator, StringSplitOptions.RemoveEmptyEntries))
-            {
-                using var message = JsonDocument.Parse(record);
-                var received = message.RootElement.Clone();
-                _received.Add(received);
-                if (found is null && wanted(received))
-                {
-                    found = received;
-                }
-            }
-
-            if (found is { } answer)
+            if (await PollAsync(wanted, Ct) is { } answer)
             {
                 return answer;
             }
         }
 
-        throw new InvalidOperationException($"The hub sent no answer in {polls} polls.");
+        throw new InvalidOperationException($"The hub sent no answer in {polls} polls; it sent {Sent(from)}.");
+    }
+
+    /// <summary>
+    /// Polls until a message <paramref name="wanted"/> accepts arrives, however many others come first, for at most
+    /// <paramref name="within"/>: on a busy topic, such as the facility's, how many polls an event takes depends on how
+    /// many other screens' events come before it, and only the time it takes says whether it is late.
+    /// </summary>
+    public async Task<JsonElement> ReceiveAsync(Func<JsonElement, bool> wanted, TimeSpan within)
+    {
+        var from = _received.Count;
+        using var late = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        late.CancelAfter(within);
+        try
+        {
+            while (true)
+            {
+                if (await PollAsync(wanted, late.Token) is { } answer)
+                {
+                    return answer;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!Ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"The hub sent no answer in {within.TotalSeconds:0} seconds; it sent {Sent(from)}.");
+        }
+    }
+
+    /// <summary>
+    /// One poll: what the server has for the connection, or nothing once its long-polling timeout passes. Each message is
+    /// kept in <see cref="Received"/>; returns the first that <paramref name="wanted"/> accepts.
+    /// </summary>
+    private async Task<JsonElement?> PollAsync(Func<JsonElement, bool> wanted, CancellationToken ct)
+    {
+        using var response = await _http.GetAsync(_connection, ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, "The hub closed the connection.");
+        var text = await response.Content.ReadAsStringAsync(ct);
+        JsonElement? found = null;
+        foreach (var record in text.Split(RecordSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            using var message = JsonDocument.Parse(record);
+            var received = message.RootElement.Clone();
+            _received.Add(received);
+            if (found is null && wanted(received))
+            {
+                found = received;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>What the server sent since message <paramref name="from"/>, for a test that fails: each kind, counted.</summary>
+    private string Sent(int from)
+    {
+        var sent = _received.Skip(from).GroupBy(Kind).Select(kind => $"{kind.Key} ({kind.Count()})").ToList();
+        return sent.Count == 0 ? "nothing" : string.Join(", ", sent);
+    }
+
+    /// <summary>A message's kind: an event by its name, another invocation by its target, anything else by its type.</summary>
+    private static string Kind(JsonElement message)
+    {
+        if (!message.TryGetProperty("type", out var type))
+        {
+            return "a message without a type";
+        }
+
+        if (type.GetInt32() != 1)
+        {
+            return $"type {type.GetInt32()}";
+        }
+
+        var target = message.GetProperty("target").GetString();
+        return target == "event" && message.GetProperty("arguments")[0].TryGetProperty("name", out var name)
+            ? name.GetString() ?? target
+            : target ?? "an invocation";
     }
 }
