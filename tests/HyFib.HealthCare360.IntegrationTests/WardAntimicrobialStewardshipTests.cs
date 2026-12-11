@@ -858,7 +858,10 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
             .Where(d => d.MedicationOrderId == orderId).OrderBy(d => d.ScheduledAt).ToListAsync(Ct);
     }
 
-    /// <summary>Puts a slot the chart made at <paramref name="at"/>; the dose as the chart then lists it.</summary>
+    /// <summary>
+    /// Puts a slot the chart made at <paramref name="at"/>; the dose as the chart of that day in India lists it (late in the
+    /// evening, a slot a little ahead of now is on tomorrow's chart, not on today's).
+    /// </summary>
     private async Task<MarEntryDto> MoveDoseAsync(ApiClient nurse, Guid admissionId, Guid doseId, DateTimeOffset at)
     {
         await using (var scope = server.Services.CreateAsyncScope())
@@ -868,7 +871,8 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
             await db.SaveChangesAsync(Ct);
         }
 
-        return (await nurse.GetAsync<List<MarEntryDto>>($"/api/v1/nursing/admissions/{admissionId}/mar")).Single(e => e.Id == doseId);
+        var day = IndiaClock.LocalDate(at);
+        return (await nurse.GetAsync<List<MarEntryDto>>($"/api/v1/nursing/admissions/{admissionId}/mar?date={day:yyyy-MM-dd}")).Single(e => e.Id == doseId);
     }
 
     private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response)
