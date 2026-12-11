@@ -251,9 +251,14 @@ public static class PlatformServiceCollectionExtensions
             .Configure<SigningKeyStore>((jwt, keys) => jwt.TokenValidationParameters.IssuerSigningKeyResolver = (_, _, keyId, _) => keys.ValidationKeys(keyId));
 
         // Deny by default: a request whose endpoint states no authorization of its own requires a signed-in user. Every
-        // endpoint states it (checked by EndpointAuthorizationTests), so this only guards against one that forgets.
+        // endpoint states it (checked by EndpointAuthorizationTests), so this only guards against one that forgets. From
+        // ASP.NET Core 11 SignalR may hold a hub method that names no policy to it as well (AnyCallerAttribute says when),
+        // so a hub method guests call names the any-caller policy, which every caller meets, and checks the caller itself.
         services.AddAuthorization(authorization =>
-            authorization.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        {
+            authorization.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+            authorization.AddPolicy(AnyCallerAttribute.PolicyName, policy => policy.RequireAssertion(static _ => true));
+        });
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddSingleton<PermissionGate>();
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
