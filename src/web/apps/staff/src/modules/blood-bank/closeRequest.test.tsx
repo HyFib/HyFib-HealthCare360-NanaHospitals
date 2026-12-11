@@ -170,6 +170,23 @@ describe('a blood request part of which was issued', SCREEN_TESTS, () => {
     expect(within(dialog).queryByText(/doctor’s order/)).not.toBeInTheDocument();
   });
 
+  it('stays as it is when the dialog is dismissed, which gives the keyboard back to the button', async () => {
+    server = fakeServer(answers(request()));
+    const user = userEvent.setup();
+    openScreen(`/blood-bank/requests/${REQUEST_ID}`, OFFICER);
+
+    const close = await screen.findByRole('button', { name: 'Close request' }, SLOW);
+    close.focus();
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Close this blood request?' });
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(close).toHaveFocus());
+    expect(server.requests.map((r) => r.path)).not.toContain(`${REQUEST}/close`);
+  });
+
   it('is not closed by the doctor who asked for the blood, nor cancelled', async () => {
     server = fakeServer(answers(request()));
     openScreen(`/blood-bank/requests/${REQUEST_ID}`, DOCTOR);

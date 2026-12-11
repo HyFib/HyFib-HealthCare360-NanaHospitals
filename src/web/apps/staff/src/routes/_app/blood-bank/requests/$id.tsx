@@ -7,6 +7,7 @@ import {
   MessageBarTitle,
   ProgressBar,
   Text,
+  useRestoreFocusTarget,
 } from '@fluentui/react-components';
 import { CheckmarkCircleRegular, DismissCircleRegular } from '@fluentui/react-icons';
 import { formatDateTime, useRealtimeEvent, useSession } from '@hc360/core';
@@ -95,6 +96,8 @@ function RequestView({ request: r }: { request: BloodRequestDetail }) {
   const isPractitioner = Boolean(useSession((s) => s.user?.practitionerId));
   const [cancelling, setCancelling] = useState(false);
   const [closing, setClosing] = useState(false);
+  // Dismissing either dialog gives the keyboard back to the button that opened it: the page shows one of the two.
+  const restoreFocusTarget = useRestoreFocusTarget();
   const [reporting, setReporting] = useState<BloodIssueDto | null>(null);
   const open = isRequestOpen(r.status);
 
@@ -138,12 +141,12 @@ function RequestView({ request: r }: { request: BloodRequestDetail }) {
               <RequestStatusBadge status={r.status} />
             </span>
             {canCreate && open && r.unitsIssued === 0 && (
-              <Button icon={<DismissCircleRegular />} onClick={() => setCancelling(true)}>
+              <Button icon={<DismissCircleRegular />} onClick={() => setCancelling(true)} {...restoreFocusTarget}>
                 Cancel request
               </Button>
             )}
             {canIssue && open && r.unitsIssued > 0 && (
-              <Button icon={<CheckmarkCircleRegular />} onClick={() => setClosing(true)}>
+              <Button icon={<CheckmarkCircleRegular />} onClick={() => setClosing(true)} {...restoreFocusTarget}>
                 Close request
               </Button>
             )}
