@@ -1165,7 +1165,7 @@ and grants nothing.
       closed as cancelled only for a scan never done. The clinician withdrawing the order after the scan leaves the study
       and the form as they are and tells the radiologists. Each refusal is audited at Warning (`form_f.cancel_refused`).
       A completed Form F still cannot change, for anyone (`form_f.completed`): no correction path is offered;
-    - from 20 weeks the **second registered medical practitioner's opinion** (MTP Act s.3(2)(b), as amended in 2021) is
+    - over 20 weeks the **second registered medical practitioner's opinion** (MTP Act s.3(2)(b), as amended in 2021) is
       not typed on the case (`mtp.second_opinion_typed`): the second doctor records it
       (`POST /api/v1/mtp/cases/{id}/second-opinion`) signed in as themselves, or confirms it at the first doctor's screen
       with their own user name and password (ADR-014, purpose `mtp.second_opinion`, `mtp.certify`). Their name and
@@ -1302,7 +1302,7 @@ and grants nothing.
     high-alert, so typing a name instead of picking the drug clears nothing.
   - a patient leaving against medical advice (LAMA, DAMA, and LAMA from the emergency department) is witnessed in the
     same way by a different member of staff, never the doctor who explained the risks (see Maker-checker, slice 8);
-  - the second doctor's opinion on a termination from 20 weeks is that doctor's own, never the certifying doctor's, and a
+  - the second doctor's opinion on a termination over 20 weeks is that doctor's own, never the certifying doctor's, and a
     body released from the mortuary on the police's clearance is witnessed by a second member of staff (see
     Maker-checker, slice 9);
   - in the blood bank, grouping, cross-match and issue are not all one person: grouping and cross-match record the

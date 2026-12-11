@@ -153,4 +153,16 @@ describe('the operation note', () => {
       expect.objectContaining({ drains: 'Subhepatic drain, removed on day 2', version: 7 }),
     );
   });
+
+  it('says where the post-op orders are read, as no screen outside the theatre shows them', async () => {
+    renderPanel();
+
+    expect(await screen.findByRole('textbox', { name: /^Orders for recovery and the ward/ })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Signing locks the note. The post-op orders are not sent to the nursing station: recovery and the ward read them on this record or the printed note.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The ward sees the post-op orders/)).not.toBeInTheDocument();
+  });
 });
