@@ -19,6 +19,9 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
 {
     public const string SalarySection = "92B";
 
+    /// <summary>Refused: settling on a last working day other than the employee's recorded leaving date.</summary>
+    public const string LastDayDiffersCode = "settlement.last_day_differs";
+
     /// <summary>Refused: overtime of the employee waits for an approval, and nothing would pay it once the settlement is settled.</summary>
     public const string OvertimeWaitingCode = "settlement.overtime_waiting";
 
@@ -648,7 +651,8 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// are debited from the employee's encashable balances of the last working day's year (<see cref="LeaveBalance.Encashed"/>,
     /// type by type) and recorded as a separation encashment, so the balance no longer shows days already paid; the overtime it
     /// pays is settled (<see cref="OvertimeSettlement"/>, with no payroll), so no payroll pays it again, and a processed payroll
-    /// that holds the employee is sent back to be processed without it. Only for an employee who is leaving, once
+    /// that holds the employee is sent back to be processed without it. Only for an employee who is leaving, on the leaving date
+    /// recorded (a request that names another last working day is refused, <see cref="LastDayDiffersCode"/>), once
     /// (<c>settlement.already_settled</c>), with no in-service encashment and no overtime waiting for an approval, no approved
     /// overtime read on a day still to be worked out, never by the employee themself, and never by whoever asked for overtime it
     /// pays.
@@ -666,9 +670,18 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             return own;
         }
 
-        if (employee.Status != EmployeeStatus.Separated && employee.LeavingDate is null)
+        // What settles is on the day the separation recorded, never on another day the request names: the leave year debited, the
+        // overtime paid and the statement's figures all follow it. (The statement can still be worked out on another day, to preview it.)
+        if (employee.LeavingDate is not { } leavingDate)
         {
             return Error.Rule("settlement.not_leaving", $"{employee.FullName} has no leaving date, so there is no full and final settlement to settle.");
+        }
+
+        if (r.LastWorkingDay is { } asked && asked != leavingDate)
+        {
+            return Error.Rule(LastDayDiffersCode,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"The settlement is made on the recorded leaving date {leavingDate:dd MMM yyyy}, not on {asked:dd MMM yyyy}. Leave the last working day out, or use the recorded one."));
         }
 
         if (await FullAndFinalSettledAsync(db, employeeId, ct))

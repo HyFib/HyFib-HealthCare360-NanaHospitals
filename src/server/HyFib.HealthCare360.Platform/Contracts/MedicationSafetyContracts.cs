@@ -21,6 +21,13 @@ public sealed record WardMedicine(
     int? MaxDosesPer24Hours = null);
 
 /// <summary>
+/// A dose the ward has given a patient, as the one dose (STAT) it was (<paramref name="Medicine"/>), with what it was given
+/// under: its ward order (<paramref name="OrderId"/>) and, for an order charted from a signed e-prescription, that line
+/// (<paramref name="PrescriptionLineId"/>). Neither for a dose typed in on the chart with no order.
+/// </summary>
+public sealed record GivenDose(WardMedicine Medicine, Guid? OrderId = null, Guid? PrescriptionLineId = null);
+
+/// <summary>
 /// One prescribing safety finding (ERX-02), as an e-prescription's check reports it. <paramref name="Kind"/> and
 /// <paramref name="Severity"/> are its names there (Allergy, ClassAllergy, CrossSensitivity, DuplicateTherapy, Interaction,
 /// MaxDose, DoseUnverified, HighAlertMedication, Route, Registration; Info, Minor, Moderate, Major). A blocking one stops the
@@ -51,7 +58,15 @@ public interface IMedicationSafetyCheck
     /// The doctor the order is written in the name of: the doctor's own, or the ordering doctor of a verbal or telephone
     /// order someone else writes. Null when no doctor is named yet.
     /// </param>
-    Task<MedicationSafetyResult> CheckAsync(Guid patientId, WardMedicine medicine, Guid? prescriberId, CancellationToken cancellationToken);
+    /// <param name="alreadyGiven">
+    /// Doses of medicines the ward has given the patient lately, which the maximum daily dose check adds to the day's total of
+    /// the same medicine, each once (SRS revision 2.7): a dose given under an order or prescription line the check counts among
+    /// the patient's current medicines is in that medicine's day total already, so it is not added again; any other, typed in
+    /// with no order or given under an order or line no longer current, is added as the one dose it was. For a medicine typed
+    /// in on the chart with no order. None for a ward order, whose own frequency says its daily total.
+    /// </param>
+    Task<MedicationSafetyResult> CheckAsync(
+        Guid patientId, WardMedicine medicine, Guid? prescriberId, CancellationToken cancellationToken, IReadOnlyList<GivenDose>? alreadyGiven = null);
 }
 
 /// <summary>

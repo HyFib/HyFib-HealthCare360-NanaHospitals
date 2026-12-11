@@ -218,7 +218,7 @@ public sealed class DowntimePrintService(
             var stayDoses = doses[a.Id].ToList();
             var medications = orders[a.Id].Select(o => new DowntimeMedication(o.Id, o.DrugName, o.Dose, o.Route, o.Frequency, o.IsAsNeeded, o.IsHighAlert,
                 o.IsControlledDrug, o.DosesHeld, stayDoses.Where(d => d.MedicationOrderId == o.Id).Select(d => d.ScheduledAt).ToList(),
-                DoseSchedule.IsWhenRequired(o.Frequency) ? PrnLimits.Describe(o.MinIntervalHours, o.MaxDosesPer24Hours) : null)).ToList();
+                DoseSchedule.IsAsNeeded(o.Frequency) ? PrnLimits.Describe(o.MinIntervalHours, o.MaxDosesPer24Hours) : null)).ToList();
             var tasks = new List<string>();
             tasks.AddRange(escalations[a.Id].Select(e => $"{e.Summary}: escalated at {IndiaClock.LocalTime(e.VitalsRecordedAt):HH\\:mm}, waiting for a response"));
             tasks.AddRange(transfers[a.Id].Select(t => t.Status == TransferRequestStatus.Pending

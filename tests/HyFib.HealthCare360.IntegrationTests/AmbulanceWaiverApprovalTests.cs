@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
+using HyFib.HealthCare360.Modules.SupportServices;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Ambulance;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Ambulance;
 using HyFib.HealthCare360.Modules.SupportServices.Services;
@@ -59,6 +60,25 @@ public sealed class AmbulanceWaiverApprovalTests(HospitalServer server)
             t => t.ChargeWaivedByName.ShouldBe(approved.DecidedByName),
             t => t.WaiverRequestedByName.ShouldBe(asked.RequestedByName),
             t => t.WaiverPending.ShouldBeNull());
+    }
+
+    /// <summary>
+    /// EHR-07: a trip's waiver asked for before the patient's record was restricted (VIP) is approved only by someone who may
+    /// open the record. One who may not is refused, and the charge stands; once they break the glass, their approval waives it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_waiver_is_approved_only_by_one_who_may_open_the_record()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        var (trip, patientId) = await CompletedTripAsync(frontOffice, 18);
+        var asked = await DischargeStays.AcceptedAsync(frontOffice, HttpMethod.Post, Waive(trip.Id), new WaiveTripChargeRequest("Free transport under the state scheme", trip.Version));
+        await RestrictedRecords.MakeVipAsync(server, patientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "ambulance waivers", SupportServicesPermissions.AmbulanceWaiverApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patientId);
+        await RestrictedRecords.MakeVipAsync(server, patientId, vip: false);
+        (await ChargesAsync(billing, patientId)).ShouldAllBe(c => c.Status == ChargeStatus.Cancelled);
     }
 
     [Fact]

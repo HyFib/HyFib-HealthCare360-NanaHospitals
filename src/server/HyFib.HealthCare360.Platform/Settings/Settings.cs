@@ -415,11 +415,21 @@ internal static class SettingsEndpoints
 
         admin.MapPut("/{key}", async (
             string key, SaveSettingRequest request, ISettingsService settings, SettingChanges changes, IAuditLogger audit, HospitalDbContext db,
-            IOptions<PlatformOptions> platform, CancellationToken ct) =>
+            FeatureSwitches features, IOptions<PlatformOptions> platform, CancellationToken ct) =>
         {
             if (Refusal(key, request, platform.Value) is { } refused)
             {
                 return refused;
+            }
+
+            // A feature switch, here usually a branch's own, keeps what every switch needs as on the Features screen. The check
+            // and the save are one transaction, under the switches' lock. A switch never waits for a second administrator.
+            await using var switchChange = FeatureCatalog.Find(key) is not null && db.Database.CurrentTransaction is null
+                ? await db.Database.BeginTransactionAsync(ct)
+                : null;
+            if (await features.SettingRefusalAsync(key, request.Value, request.FacilityId, ct) is { } needs)
+            {
+                return needs.ToProblem();
             }
 
             // A change that loosens a guarded setting, or changes where money, patients' data or alerts go, waits for a
@@ -452,6 +462,11 @@ internal static class SettingsEndpoints
                 Details = secret ? new { secret = true } : request.Value,
                 Severity = change.Guarded || key.StartsWith("integrations.", StringComparison.Ordinal) || secret ? AuditSeverity.Warning : AuditSeverity.Info,
             }, ct);
+            if (switchChange is not null)
+            {
+                await switchChange.CommitAsync(ct);
+            }
+
             return TypedResults.NoContent();
         }).WithValidation<SaveSettingRequest>().FirstSaveCreates();
     }

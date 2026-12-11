@@ -3,7 +3,9 @@ import { isWhenRequired as wardWhenRequired } from '../inpatient/nursingApi';
 import {
   directionsText,
   dosesPerDay,
+  hasDoseLimits,
   hoursText,
+  isAsDirected,
   isWhenRequired,
   mentionsWhenRequired,
   mostDosesIn24Hours,
@@ -163,5 +165,53 @@ describe('a medicine given when required', () => {
     expect(
       directionsText({ dose: '1 tab', frequency: 'SOS', durationDays: 3, minIntervalHours: 6, maxPer24Hours: 3 }),
     ).toBe('1 tab · only when required (SOS) · at least 6 hours apart · at most 3 in 24 hours · 3 days');
+  });
+});
+
+// An in-patient prescription "as directed" has no schedule of its own: it carries its limits as one given when required does,
+// and the ward keeps to them (SRS revision 2.7).
+describe('a medicine as directed', () => {
+  const directed = (partial: Partial<RxLineValues> = {}) =>
+    line({ frequency: 'Custom', customFrequency: 'As directed', quantity: 10, ...partial });
+
+  it('is a custom frequency of those words, whatever the spaces, case and punctuation', () => {
+    expect(['As directed', 'as-directed', 'AS DIRECTED', 'as.directed'].every((t) => isAsDirected('Custom', t))).toBe(
+      true,
+    );
+    expect(isAsDirected('SOS', 'As directed')).toBe(false);
+    expect(isAsDirected('Custom', 'PRN')).toBe(false);
+    expect(isAsDirected('Custom', null)).toBe(false);
+    expect(hasDoseLimits('Custom', 'As directed')).toBe(true);
+    expect(hasDoseLimits('SOS')).toBe(true);
+    expect(hasDoseLimits('TDS')).toBe(false);
+  });
+
+  it('is signed in-patient only with a limit, the least hours or the most doses', () => {
+    const unlimited = inpatientRxFormSchema.safeParse(form([directed()]));
+    expect(unlimited.success).toBe(false);
+    expect(unlimited.error?.issues[0]?.path).toEqual(['lines', 0, 'minIntervalHours']);
+    expect(inpatientRxFormSchema.safeParse(form([directed({ minIntervalHours: 6 })])).success).toBe(true);
+    expect(inpatientRxFormSchema.safeParse(form([directed({ maxPer24Hours: 3 })])).success).toBe(true);
+    // An out-patient prescription is unchanged.
+    expect(rxFormSchema.safeParse(form([directed()])).success).toBe(true);
+  });
+
+  it('is counted, sent and said at its limits', () => {
+    expect(whenRequiredPerDay(directed({ minIntervalHours: 6 }))).toBe(4);
+    expect(whenRequiredPerDay(directed({ minIntervalHours: 6, maxPer24Hours: 3 }))).toBe(3);
+    const request = toItemRequest(directed({ minIntervalHours: 6, maxPer24Hours: 3 }));
+    expect([request.minIntervalHours, request.dosesPerDay]).toEqual([6, 3]);
+    expect(
+      directionsText({
+        dose: '1 tab',
+        frequency: 'Custom',
+        customFrequency: 'As directed',
+        durationDays: 3,
+        minIntervalHours: 6,
+        maxPer24Hours: 3,
+      }),
+    ).toBe('1 tab · As directed · at least 6 hours apart · at most 3 in 24 hours · 3 days');
+    const saved = fromSavedItem({ ...request, quantity: 12 } as Parameters<typeof fromSavedItem>[0]);
+    expect([saved.minIntervalHours, saved.maxPer24Hours]).toEqual([6, 3]);
   });
 });

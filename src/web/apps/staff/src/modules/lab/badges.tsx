@@ -22,7 +22,7 @@ const useStyles = makeStyles({
     border: `1px solid ${tokens.colorNeutralStroke1}`,
     flexShrink: 0,
   },
-  flag: { minWidth: '30px', justifyContent: 'center', fontWeight: tokens.fontWeightBold },
+  flag: { minWidth: '30px', justifyContent: 'center', fontWeight: tokens.fontWeightBold, whiteSpace: 'nowrap' },
   srOnly: {
     position: 'absolute',
     width: '1px',

@@ -2,6 +2,7 @@ using System.Globalization;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Payments;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Notifications;
@@ -28,7 +29,8 @@ public sealed class RefundService(
     ICurrentUser currentUser,
     TimeProvider time,
     ILogger<RefundService> logger,
-    DoctorFeeService fees)
+    DoctorFeeService fees,
+    PatientAccessGuard guard)
 {
     public async Task<Result<Guid>> RequestAsync(RequestRefundRequest request, CancellationToken ct)
     {
@@ -366,6 +368,14 @@ public sealed class RefundService(
         if (bill is null)
         {
             return Error.NotFound(nameof(Bill), asked.BillId);
+        }
+
+        // The note changes the patient's account: issued only by an approver who may open the record, as asking was (EHR-07).
+        // A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(bill.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (bill.Version != approval.SubjectVersion)

@@ -33,7 +33,14 @@ import { hrApi, hrKeys, type EmployeeDetail } from './api';
 import { SEPARATION_REASONS } from './labels';
 
 const schema = z.object({
-  lastWorkingDay: z.string({ error: 'Enter the last working day.' }).min(1, 'Enter the last working day.'),
+  lastWorkingDay: z
+    .string({ error: 'Enter the last working day.' })
+    .min(1, 'Enter the last working day.')
+    // A separation records an exit that has happened: until the last working day, the employee is on notice.
+    .refine(
+      (day) => day <= todayIso(),
+      'The last working day is still to come. Record the separation on or after that day.',
+    ),
   reason: z.enum(SEPARATION_REASONS),
   note: z.string().trim().max(500),
 });
@@ -128,6 +135,8 @@ function Body({ onClose, employee }: { onClose: () => void; employee: EmployeeDe
               label="Last working day"
               required
               min={employee.joiningDate}
+              max={todayIso()}
+              hint="Today or an earlier day: until then the employee is on notice."
             />
             <SelectField
               control={form.control}

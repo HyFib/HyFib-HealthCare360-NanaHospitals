@@ -148,7 +148,7 @@ public static partial class DoseCalculator
     /// </summary>
     public static decimal? DosesPerDay(DoseFrequency frequency, string? customFrequency, decimal? explicitPerDay, decimal? minIntervalHours = null)
     {
-        if (IsWhenRequired(frequency, customFrequency))
+        if (IsWhenRequired(frequency, customFrequency) || IsAsDirected(frequency, customFrequency))
         {
             var most = explicitPerDay is > 0 ? explicitPerDay : null;
             decimal? byInterval = minIntervalHours is > 0 ? MostDosesIn24Hours(minIntervalHours.Value) : null;
@@ -179,6 +179,15 @@ public static partial class DoseCalculator
     public static bool IsWhenRequired(DoseFrequency frequency, string? customFrequency) =>
         frequency == DoseFrequency.SOS
         || (frequency == DoseFrequency.Custom && WardFrequency.Parse(customFrequency).Frequency == DoseFrequency.SOS);
+
+    /// <summary>
+    /// A medicine the doctor directs dose by dose ("as directed"): a custom frequency of those words. It names no interval, so
+    /// the ward asks its order for the limits an order given when required has (the least time between doses, the most doses in
+    /// 24 hours), and keeps to them as it does for that order (SRS revision 2.7).
+    /// </summary>
+    public static bool IsAsDirected(DoseFrequency frequency, string? customFrequency) =>
+        frequency == DoseFrequency.Custom && customFrequency is not null
+        && new string([.. customFrequency.Where(c => !char.IsWhiteSpace(c) && c is not '.' and not '-' and not '_')]).Equals("ASDIRECTED", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The words of a medicine given only when required, as <see cref="Compact"/> leaves them: in English ("as reqd"; "as
@@ -272,13 +281,28 @@ public static partial class DoseCalculator
             _ when value.Contains("thrice weekly", StringComparison.Ordinal) || value.Contains("three times a week", StringComparison.Ordinal) => 3m / 7m,
             _ when value.Contains("twice weekly", StringComparison.Ordinal) || value.Contains("twice a week", StringComparison.Ordinal) => 2m / 7m,
             _ when value.Contains("week", StringComparison.Ordinal) => 1m / 7m,
-            "once daily" or "once a day" or "daily" => 1m,
-            "twice daily" or "twice a day" => 2m,
-            "thrice daily" or "three times a day" => 3m,
-            "four times a day" => 4m,
-            _ => null,
+            _ => FixedDosesPerDay.TryGetValue(value, out var perDay) ? perDay : null,
         };
     }
+
+    /// <summary>
+    /// The custom frequencies, in words, that are read as a fixed number of doses a day (lower case, as
+    /// <see cref="ParseCustomFrequency"/> reads them). The ward round schedules each of them as the round frequency of
+    /// that many doses a day (<c>DoseSchedule</c>), and a test keeps the two lists together.
+    /// </summary>
+    public static IReadOnlyDictionary<string, decimal> FixedDosesPerDay { get; } = new Dictionary<string, decimal>(StringComparer.Ordinal)
+    {
+        ["once daily"] = 1m,
+        ["once a day"] = 1m,
+        ["daily"] = 1m,
+        ["twice daily"] = 2m,
+        ["twice a day"] = 2m,
+        ["thrice daily"] = 3m,
+        ["three times a day"] = 3m,
+        ["three times daily"] = 3m,
+        ["four times a day"] = 4m,
+        ["four times daily"] = 4m,
+    };
 
     /// <summary>
     /// Per-unit strengths in mg, in label order ("400 mg + 325 mg" → 400, 325). Empty for liquids, IU or percentages, for a
