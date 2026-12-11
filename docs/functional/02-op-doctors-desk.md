@@ -395,20 +395,22 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
 - Changing an order (`clinical.orders.place`):
   - **Cancel pending** (an active order with pending lines) — "Cancel the pending lines of *number*?" If a line of the order is already in progress, it reads "Cancel the open lines of *number*?" and warns "Lines already in progress are cancelled too. The performing departments and billing are told immediately."
   - **Mark as done** (line menu; procedure, surgery, diet and consultation lines) — "Record where the result or procedure note can be found (optional)": **Result reference** (up to 64) → "Marked as done".
-  - **Cancel this line** (line menu; pending lines, and dialysis lines in progress) — **Reason** (required, up to 300); "The performing department and billing are told immediately."; **Cancel order** → "Cancelled".
+  - **Cancel this line** (line menu; pending lines, and dialysis or blood lines in progress) — **Reason** (required, up to 300); "The performing department and billing are told immediately."; **Cancel order** → "Cancelled".
     - For a dialysis line in progress the dialog says "The sessions already given stay on the record and the bill. The dialysis unit's sessions still booked for it are cancelled."
+    - For a blood line in progress it says "The units already issued stay on the record and the bill. The blood bank issues no more, and the units reserved for it go back to stock."
 - Where each kind of line goes:
   - Lab, imaging and cardiology → the department's worklist. The department charges the test, and the line completes when the report is released (→ see 06-diagnostics.md).
   - Procedure → charged to the visit at once; the doctor marks it done.
   - Surgery → a surgery request on the OT list, with the ordering doctor as surgeon; the OT coordinator confirms the team, anaesthesia and slot. Cancelling the line cancels the booking unless surgery has started (→ see 04-operation-theatre.md).
-  - Physiotherapy → a physiotherapy referral for the sessions ordered (→ see 05-emergency-and-specialty-care.md, Physiotherapy referrals).
-  - Blood (whole blood, packed cells, plasma, platelets, cryoprecipitate) → a blood request for the units; STAT makes it an emergency request (→ see 05-emergency-and-specialty-care.md, Blood requests).
+  - Physiotherapy → a physiotherapy referral for the sessions ordered (→ see 05-emergency-and-specialty-care.md, Physiotherapy referrals). The line goes **In progress** with the first session given, and is **Completed** when the physiotherapist completes the referral.
+  - Blood (whole blood, packed cells, plasma, platelets, cryoprecipitate) → a blood request for the units; STAT makes it an emergency request (→ see 05-emergency-and-specialty-care.md, Blood requests). The line goes **In progress** with the first unit issued, and is **Completed** once the units ordered are issued, or the blood bank closes the request with some of them issued.
   - Diet → the stay's diet order from today, for in-patients only (→ see 03-inpatient.md, Diet orders).
   - Dialysis → a request on the Dialysis board's **Ordered, not booked** list for the sessions ordered (→ see 05-emergency-and-specialty-care.md, Dialysis board).
     - The line goes **In progress** when the first session booked for it starts. It is **Completed** once the sessions ordered are given, with the last session's number as its reference.
     - Ordering charges nothing: the dialysis unit charges each session when it is completed.
     - Cancelling the line, even in progress, cancels the sessions still booked for it.
   - Consultation → no module picks it up, and it is not charged when ordered. The line stays **Pending** until the doctor marks it done or cancels it. The consultation is charged through the visit, or on the ward through the consultant-visit record.
+- When the operation theatre, physiotherapy or the blood bank cancels what a line asked for, or the end of the patient's stay does, the line becomes **Cancelled** with the reason.
 - Nothing can be ordered on a visit or stay that has ended.
 - There is no admission order here: admission is arranged at the admission desk (→ see 03-inpatient.md, Admit patient).
 

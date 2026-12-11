@@ -50,7 +50,7 @@ public sealed class ClinicalOrderService(
     TimeProvider time)
 {
     /// <summary>The longest cancellation reason a line keeps, as a clinician may type it.</summary>
-    private const int MaxCancelReason = 300;
+    internal const int MaxCancelReason = 300;
 
     /// <summary>Services a clinician may order; beds, nursing, registration and packages are billed by other flows.</summary>
     public static readonly IReadOnlySet<ServiceCategory> OrderableCategories = new HashSet<ServiceCategory>
@@ -208,8 +208,8 @@ public sealed class ClinicalOrderService(
     /// laboratory, imaging or cardiology line is completed by its released report (<c>DiagnosticReportReleased</c>); a dialysis,
     /// physiotherapy or blood line by its department as it gives the sessions and units ordered (<c>ServiceOrderStarted</c>,
     /// <c>ServiceOrderCompleted</c>): the dialysis unit when the sessions ordered are given, the physiotherapist when they
-    /// complete the referral, the blood bank when the units requested are issued. An allow-list, so a category added later is
-    /// the departments' until said otherwise.
+    /// complete the referral, the blood bank when the units requested are issued, or when it closes the request with some of
+    /// them issued. An allow-list, so a category added later is the departments' until said otherwise.
     /// </summary>
     public static readonly IReadOnlySet<ServiceCategory> ClinicianClosedCategories = new HashSet<ServiceCategory>
     {

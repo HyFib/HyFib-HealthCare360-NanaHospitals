@@ -16,7 +16,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// A doctor's EMR order for blood over the real API. The order becomes a blood request in the blood bank; its line in the EMR
 /// goes In progress when the first unit is issued, not when a unit is cross-matched, and is completed, with the request as its
 /// reference, when the last of the units ordered is issued. A unit returned unused does not reopen it. Cancelling the line
-/// before any unit is issued cancels the request and puts the units cross-matched for it back in stock.
+/// before any unit is issued cancels the request and puts the units cross-matched for it back in stock; after, it closes the
+/// request, which keeps the units issued. The other way round, a request the blood bank cancels cancels the line, with its
+/// reason, and one it closes with part of its units issued completes it.
 /// </summary>
 public sealed class BloodEmrOrderTests(HospitalServer server)
 {
@@ -84,6 +86,77 @@ public sealed class BloodEmrOrderTests(HospitalServer server)
         (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.Cancelled);
     }
 
+    [Fact]
+    public async Task Cancelling_the_line_after_a_unit_is_issued_closes_the_request_and_keeps_the_unit_issued()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var santosh = await server.SignInAsync(HospitalServer.Users.BloodBankOfficer);
+        var (order, path, units) = await FirstOfTwoIssuedAsync(doctor, santosh, BloodGroup.APositive);
+
+        // The doctor wants no more of it and cancels the line: the request is closed, with the unit issued still on it.
+        await doctor.PostAsync<OrderDto>($"{Orders}/items/{order.Items.Single().Id}/cancel", new CancelOrderRequest("Bleeding stopped"));
+        (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.Cancelled);
+        var closed = await santosh.GetAsync<BloodRequestDetail>(path);
+        (closed.Status, closed.CancelReason, closed.UnitsIssued, closed.UnitsReserved).ShouldBe((BloodRequestStatus.Closed, "Order cancelled: Bleeding stopped", 1, 0));
+        var issue = closed.Issues.ShouldHaveSingleItem();
+        (issue.ComponentId, issue.ReturnedAt).ShouldBe((units[0], null));
+
+        // The other unit is back in stock, and is not issued on the closed request.
+        (await StatusAsync(santosh, closed, units[1])).ShouldBe(BloodUnitStatus.Available);
+        (await RefusalAsync(santosh, $"{path}/issues", new IssueBloodRequest(units[1], "Staff nurse Asha"))).ShouldBe("bloodbank.request_closed");
+        (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.Cancelled);
+    }
+
+    [Fact]
+    public async Task A_request_the_blood_bank_cancels_cancels_the_line_with_its_reason()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var santosh = await server.SignInAsync(HospitalServer.Users.BloodBankOfficer);
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        var order = await doctor.PostAsync<OrderDto>(Orders, OrderOf(patient.Id, await ServiceAsync(doctor, BloodComponentType.FFP), 2, "INR 3.1 before a procedure"));
+        var path = await RequestPathAsync(santosh, patient.Id);
+
+        // Nothing issued yet, there is nothing to close: the blood bank cancels the request, and the doctor finds the line
+        // cancelled, and why.
+        (await RefusalAsync(santosh, $"{path}/close", new BloodReasonRequest("No plasma of this group in stock"))).ShouldBe("bloodbank.request_not_issued");
+        await santosh.PostAsync($"{path}/cancel", new BloodReasonRequest("No plasma of this group in stock"));
+        var line = await LineAsync(doctor, order.Id);
+        (line.Status, line.CancelReason).ShouldBe((OrderItemStatus.Cancelled, "Blood request cancelled: No plasma of this group in stock"));
+        (await doctor.GetAsync<OrderDto>($"{Orders}/{order.Id}")).Status.ShouldBe(ClinicalOrderStatus.Cancelled);
+
+        // In the blood bank the request keeps the officer's own words.
+        var cancelled = await santosh.GetAsync<BloodRequestDetail>(path);
+        (cancelled.Status, cancelled.CancelReason).ShouldBe((BloodRequestStatus.Cancelled, "No plasma of this group in stock"));
+    }
+
+    [Fact]
+    public async Task A_request_closed_with_one_of_two_units_issued_completes_the_line_and_puts_the_other_unit_back_in_stock()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var santosh = await server.SignInAsync(HospitalServer.Users.BloodBankOfficer);
+        var (order, path, units) = await FirstOfTwoIssuedAsync(doctor, santosh, BloodGroup.ABPositive);
+
+        // With a unit issued the request is no longer cancelled in the blood bank, and the line waits for the second unit.
+        (await RefusalAsync(santosh, $"{path}/cancel", new BloodReasonRequest("Hb 8.6 g/dl after the first unit"))).ShouldBe("bloodbank.request_partly_issued");
+        (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.InProgress);
+
+        // No more are to come: the blood bank closes the request, and the line is completed with the request as its reference.
+        await santosh.PostAsync($"{path}/close", new BloodReasonRequest("Hb 8.6 g/dl after the first unit"));
+        var closed = await santosh.GetAsync<BloodRequestDetail>(path);
+        (closed.Status, closed.CancelReason, closed.UnitsIssued, closed.UnitsReserved).ShouldBe((BloodRequestStatus.Closed, "Hb 8.6 g/dl after the first unit", 1, 0));
+        var completed = await LineAsync(doctor, order.Id);
+        (completed.Status, completed.ResultReference).ShouldBe((OrderItemStatus.Completed, closed.Id.ToString()));
+
+        // The second unit is back in stock, and neither it nor another is issued on the closed request.
+        (await StatusAsync(santosh, closed, units[1])).ShouldBe(BloodUnitStatus.Available);
+        (await RefusalAsync(santosh, $"{path}/issues", new IssueBloodRequest(units[1], "Staff nurse Asha"))).ShouldBe("bloodbank.request_closed");
+
+        // The unit issued, sent back unused, does not open the request or the line again.
+        await santosh.PostAsync($"{Bank}/issues/{closed.Issues.Single().Id}/return", new ReturnBloodRequest(TemperatureMaintained: true, "Not transfused"));
+        (await santosh.GetAsync<BloodRequestDetail>(path)).Status.ShouldBe(BloodRequestStatus.Closed);
+        (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.Completed);
+    }
+
     private static PlaceOrderRequest OrderOf(Guid patientId, Guid serviceItemId, int quantity, string? notes) => new(
         patientId, EncounterId: null, VisitId: null, AdmissionId: null, OrderPriority.Urgent, notes,
         [new OrderLineRequest(serviceItemId, Notes: null, quantity)], OrderSetId: null, ConfirmDuplicates: false);
@@ -126,6 +199,33 @@ public sealed class BloodEmrOrderTests(HospitalServer server)
         {
             (await server.CrossMatchAsSecondOfficerAsync(requestId, unit)).Result.ShouldBe(CrossmatchResult.Compatible);
         }
+    }
+
+    /// <summary>
+    /// A new patient of <paramref name="group"/> for whom the doctor ordered two units of packed cells, both cross-matched and
+    /// the first issued: the order, its request's path and the two units, the one issued first.
+    /// </summary>
+    private async Task<(OrderDto Order, string Path, List<Guid> Units)> FirstOfTwoIssuedAsync(ApiClient doctor, ApiClient santosh, BloodGroup group)
+    {
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        var units = await UnitsInStockAsync(santosh, group, count: 2);
+        var order = await doctor.PostAsync<OrderDto>(Orders, OrderOf(patient.Id, await ServiceAsync(doctor, BloodComponentType.PRBC), 2, "Hb 6.4 g/dl, bleeding"));
+        var path = await RequestPathAsync(santosh, patient.Id);
+        await GroupAndCrossMatchAsync(santosh, (await santosh.GetAsync<BloodRequestDetail>(path)).Id, group, units);
+        await santosh.PostAsync<BloodIssueDto>($"{path}/issues", new IssueBloodRequest(units[0], "Staff nurse Asha"));
+        return (order, path, units);
+    }
+
+    /// <summary>Where the unit, cross-matched for the request, stands in the blood bank.</summary>
+    private static async Task<BloodUnitStatus> StatusAsync(ApiClient officer, BloodRequestDetail request, Guid unitId) =>
+        (await officer.GetAsync<BloodUnitDto>($"{Bank}/units/by-number/{request.CrossMatches.Single(c => c.ComponentId == unitId).UnitNumber}")).Status;
+
+    /// <summary>The blood bank's rules refuse it (422): the rule's code.</summary>
+    private static async Task<string?> RefusalAsync(ApiClient officer, string path, object body)
+    {
+        var (status, code, detail) = await ClinicalRecordTestData.RefusalAsync(officer, HttpMethod.Post, path, body);
+        status.ShouldBe(HttpStatusCode.UnprocessableEntity, detail);
+        return code;
     }
 
     private static async Task<OrderItemDto> LineAsync(ApiClient doctor, Guid orderId) =>

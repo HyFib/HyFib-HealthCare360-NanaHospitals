@@ -15,8 +15,9 @@ import { oneSampleNote } from './print';
 // the first sample is told another officer groups the second; another officer groups it, drawn separately (not the
 // first sample's draw time), as a new sample. Group-specific blood on the one sample is the treating doctor's emergency
 // override, with a clinical reason, offered on emergency requests only. A sample that disagrees, a later one of the
-// request's own or one grouped on another request of the patient, holds the request, its draw shown. The requests list
-// shows which requests wait for a second sample.
+// request's own or one grouped on another request of the patient, holds the request, its draw shown. A request that is over
+// still takes the sample its group waits for, while blood issued on it may be at the bedside. The requests list shows which
+// requests wait for a second sample.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -458,5 +459,87 @@ describe('a patient never grouped before waits for a second sample', SCREEN_TEST
     expect(
       within(screen.getByText(/BR26-00413/).closest('tr')!).queryByText('Second sample needed'),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('a request that is over, with blood issued on it', SCREEN_TESTS, () => {
+  /** One unit went out on the first sample, on the doctor's authorisation, and the rest was not needed. */
+  const closed: Partial<BloodRequestDetail> = {
+    urgency: 'Emergency',
+    status: 'Closed',
+    cancelReason: 'Bleeding controlled',
+    unitsIssued: 1,
+    groupingHeld: false,
+    singleSampleOverrideBy: 'Dr. Ramesh Rao',
+    singleSampleOverrideByUserId: STAFF_USER.id,
+    singleSampleOverrideAt: GROUPED,
+    singleSampleOverrideReason: 'Ongoing haemorrhage, O-negative used up.',
+  };
+
+  const groupASample = /^(Group (a|another|the)|Record (a|the)) /;
+
+  it('still takes the second sample its group waits for, as that blood may be at the bedside', async () => {
+    server = fakeServer({ ...answers(request(closed)), [`POST ${REQUEST}/grouping`]: null });
+    const user = userEvent.setup();
+    openScreen(`/blood-bank/requests/${REQUEST_ID}`, PRIYA_USER);
+
+    const group = await screen.findByRole('button', { name: 'Group the second sample' }, SLOW);
+    expect(screen.getByText(/Blood issued on this request may be at the bedside or already given/)).toBeInTheDocument();
+    await expectNoAxeViolations();
+    await user.click(group);
+    const dialog = await screen.findByRole('dialog', { name: /Group the second sample/ });
+    await user.selectOptions(within(dialog).getByLabelText(/group of the second sample/), 'BPositive');
+    await user.type(within(dialog).getByLabelText(/Drawn by/), 'Sr. Leela Thomas');
+    fireEvent.change(within(dialog).getByLabelText(/Drawn at/), { target: { value: toIstInput(minuteAgo(10)) } });
+    await user.click(within(dialog).getByRole('button', { name: 'Save group' }));
+
+    await vi.waitFor(() =>
+      expect(server.requests.find((r) => r.path === `${REQUEST}/grouping`)?.body).toMatchObject({
+        bloodGroup: 'BPositive',
+        newSample: true,
+      }),
+    );
+  });
+
+  it.each([
+    {
+      what: 'a sample that disagrees, from the officer who grouped the first, with every unit issued',
+      detail: { ...closed, status: 'Issued', cancelReason: null, unitsIssued: 2 },
+      by: SANTOSH_USER,
+      button: 'Record a sample that disagrees',
+    },
+    {
+      what: 'a new sample, where the patient’s earlier requests were grouped otherwise',
+      detail: {
+        status: 'Closed',
+        unitsIssued: 1,
+        earlierGroup: 'OPositive',
+        secondSampleRequired: false,
+        awaitingSecondSample: false,
+      },
+      by: PRIYA_USER,
+      button: 'Group a new sample',
+    },
+  ] as const)('still takes $what', async ({ detail, by, button }) => {
+    server = fakeServer(answers(request(detail)));
+    openScreen(`/blood-bank/requests/${REQUEST_ID}`, by);
+
+    expect(await screen.findByRole('button', { name: button }, SLOW)).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      what: 'its group is confirmed',
+      detail: { ...closed, awaitingSecondSample: false, regroupedAt: GROUPED, firstSampleGroup: 'APositive' },
+    },
+    { what: 'the blood came back', detail: { ...closed, unitsIssued: 0 } },
+    { what: 'it was cancelled', detail: { status: 'Cancelled', cancelReason: 'Requested by mistake' } },
+  ] as const)('takes no sample once $what', async ({ detail }) => {
+    server = fakeServer(answers(request(detail)));
+    openScreen(`/blood-bank/requests/${REQUEST_ID}`, PRIYA_USER);
+
+    await screen.findByText('The group recorded at registration is never used for transfusion.', {}, SLOW);
+    expect(screen.queryByRole('button', { name: groupASample })).not.toBeInTheDocument();
+    expect(screen.queryByText(/may be at the bedside or already given/)).not.toBeInTheDocument();
   });
 });
