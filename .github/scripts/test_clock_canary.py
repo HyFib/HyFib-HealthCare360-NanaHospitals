@@ -1,4 +1,5 @@
-"""Tests of clock_canary.py: the instants it checks, its database, how it reads results, and how it judges a failure.
+"""Tests of clock_canary.py: the instants it checks, how it runs the suites there, its database, how it reads results, and how
+it judges a failure.
 
 Run with: python3 -m unittest discover -s .github/scripts -p "test_*.py"
 """
@@ -7,6 +8,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,6 +60,7 @@ class Instants(unittest.TestCase):
             "1-april": "2027-04-01 05:00:00",
             "29-february": "2028-02-29 05:00:00",
             "sunday-evening": "2026-12-06 15:30:00",
+            "late-evening": "2026-12-02 18:15:00",
         })
 
     def test_on_the_day_itself_the_next_one_comes_a_year_or_a_week_later(self):
@@ -68,6 +71,20 @@ class Instants(unittest.TestCase):
         self.assertEqual(sunday, dt.date(2026, 12, 13))
         april = {i.label: i.utc.date() for i in cc.instants(dt.date(2027, 4, 1))}["1-april"]
         self.assertEqual(april, dt.date(2028, 4, 1))
+
+    def test_the_late_evening_is_one_that_a_test_fails_in_again_and_that_the_integration_tests_run_in(self):
+        late = next(i for i in cc.instants(dt.date(2026, 12, 1)) if i.label == "late-evening")
+        hour = late.utc.astimezone(cc.IST).time()
+        self.assertGreaterEqual(hour, dt.time(23, 15), "45 minutes ahead is tomorrow")
+        self.assertLess(hour, dt.time(23, 55), "from then on they wait for midnight to pass")
+        self.assertGreater(late.as_json()["parts"], 1, "they take longer than is left")
+
+    def test_the_workflow_names_them_all_and_a_pull_request_runs_some_of_them(self):
+        workflow = (cc.REPO / ".github" / "workflows" / "clock-canary.yml").read_text(encoding="utf-8")
+        labels = [i.label for i in cc.instants(dt.date(2026, 12, 1))]
+        self.assertEqual(re.search(r"by label \((.+?)\)", workflow).group(1).split(", "), labels)
+        for label in re.search(r"'pull_request' && '(.+?)'", workflow).group(1).split(","):
+            self.assertIn(label, labels)
 
     def test_the_command_lists_them_as_json_and_keeps_only_those_asked_for(self):
         out = io.StringIO()
@@ -82,6 +99,88 @@ class Instants(unittest.TestCase):
 
     def test_today_is_india_s(self):
         self.assertEqual(cc.today_in_india(dt.datetime(2026, 12, 31, 19, 0, tzinfo=dt.timezone.utc)), dt.date(2027, 1, 1))
+
+
+class Running(unittest.TestCase):
+    """Runs at 23:45 in India of fake suites, each of which takes some minutes of a fake clock. The .NET ones have two tests that
+    fail from 23:15."""
+
+    INSTANT = dt.datetime(2026, 12, 12, 18, 15, tzinfo=dt.timezone.utc)
+
+    def canary(self, *options: str, minutes: int) -> tuple[dict, list[tuple[str, list[str], dt.datetime]]]:
+        """The run's report, and what it started: the name of each result file, the arguments, and what the clock read."""
+        started = []
+        real = dt.datetime(2026, 12, 11, 4, 0, tzinfo=dt.timezone.utc)
+
+        def start(out, arguments, clock):
+            nonlocal real
+            started.append((out.stem, arguments, clock.now()))
+            real += dt.timedelta(minutes=minutes)
+
+        def dotnet(project, clock, database, out, arguments, log):
+            self.assertEqual(database.start.call_args, mock.call(clock), "the database is on the tests' clock")
+            late = clock.now().astimezone(cc.IST).time() >= dt.time(23, 15)
+            out.write_text(XUNIT if late else XUNIT.replace('result="Fail"', 'result="Pass"'), encoding="utf-8")
+            start(out, arguments, clock)
+            return True, out
+
+        def vitest(suite, clock, out, arguments, log):
+            passed = vitest_report(suite)["testResults"][1]
+            out.write_text(json.dumps({"testResults": [passed]}), encoding="utf-8")
+            start(out, arguments, clock)
+            return True, out
+
+        def process(command, **_):
+            return mock.Mock(stdout=b'["N.C", "N.A", "N.B"]\n' + (b"" if "-noColor" in command else b"\x1b[0m"))  # the classes, as on Linux
+
+        projects = [Path("tests") / f"{name}.csproj" for name in (cc.INTEGRATION_ASSEMBLY, "Other.Tests")]
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.multiple(cc, utc_now=lambda: real, run_dotnet=dotnet, run_vitest=vitest, test_projects=lambda: projects,
+                                    Postgres=lambda root, port: mock.Mock(root=root, as_user=[]), LIBFAKETIME=Path(__file__),
+                                    assembly_executable=lambda project: Path(__file__)), \
+                mock.patch.object(cc.shutil, "which", return_value="/usr/bin/gcc"), \
+                mock.patch.object(cc.subprocess, "run", side_effect=process):
+            cc.main(["run", "--at", f"{self.INSTANT:%Y-%m-%d %H:%M:%S}", "--label", "late-evening", "--out", folder,
+                     "--pg-dir", str(Path(folder) / "pg"), *options])
+            return json.loads((Path(folder) / "report.json").read_text(encoding="utf-8")), started
+
+    def test_the_long_suites_run_in_parts_and_every_one_starts_at_the_instant(self):
+        report, started = self.canary("--parts", "2", minutes=8)
+        suites = started[:8]
+        left_out = [argument for test in cc.WAIT_FOR_MIDNIGHT for argument in ("-method-", test)]
+        self.assertEqual([(name, arguments) for name, arguments, _ in suites], [
+            ("HyFib.HealthCare360.IntegrationTests-1-of-2", ["-class", "N.A", "-class", "N.C", *left_out]),
+            ("HyFib.HealthCare360.IntegrationTests-2-of-2", ["-class", "N.B", *left_out]),
+            ("Other.Tests", []),
+            ("web-apps-portal", []),
+            ("web-apps-staff-1-of-2", ["--shard=1/2"]),
+            ("web-apps-staff-2-of-2", ["--shard=2/2"]),
+            ("web-packages-core", []),
+            ("web-packages-ui", []),
+        ])
+        self.assertEqual({clock for _, _, clock in suites}, {self.INSTANT})
+        self.assertEqual(report["totals"], {"dotnet:HyFib.HealthCare360.IntegrationTests": 8, "dotnet:Other.Tests": 4, "web:apps/portal": 1,
+                                            "web:apps/staff": 2, "web:packages/core": 1, "web:packages/ui": 1})
+        self.assertEqual((report["not_run"], report["past_midnight"]), ([], []))
+
+    def test_the_tests_that_wait_for_midnight_are_still_called_that(self):
+        for test in cc.WAIT_FOR_MIDNIGHT:
+            class_name, method = test.split(".")[-2:]
+            source = cc.REPO / "tests" / cc.INTEGRATION_ASSEMBLY / f"{class_name}.cs"
+            self.assertIn(f"public async Task {method}()", source.read_text(encoding="utf-8"), "a part that ran it would go on past midnight")
+
+    def test_a_test_that_fails_late_in_the_evening_fails_again_alone_at_the_instant_however_long_the_others_took(self):
+        report, started = self.canary("--suites", "dotnet", minutes=8)
+        alone = [(arguments[1], clock.astimezone(cc.IST).time()) for _, arguments, clock in started if arguments[:1] == ["-method"]]
+        self.assertEqual(alone[:2], [("Ns.DoctorFeeTdsTests.Fees_are_taxed", dt.time(23, 45)), ("Ns.Theory.Case", dt.time(23, 45))])
+        self.assertTrue(all(hour < dt.time(23, 15) for _, hour in alone[2:]), "at the 2-minute offset")
+        self.assertEqual({f["kind"] for f in report["failures"]}, {cc.DATE})
+
+    def test_a_suite_still_running_at_midnight_in_india_is_listed(self):
+        report, _ = self.canary("--suites", "dotnet", "--projects", "Other.Tests", minutes=14)
+        self.assertEqual(report["past_midnight"], [])
+        report, _ = self.canary("--suites", "dotnet", "--projects", "Other.Tests", minutes=15)
+        self.assertEqual(report["past_midnight"], ["dotnet:Other.Tests"])
 
 
 class Results(unittest.TestCase):
@@ -155,7 +254,7 @@ class Database(unittest.TestCase):
 class Reports(unittest.TestCase):
     REPORT = {
         "label": "1-april", "title": "Thu 01 Apr 2027, 10:30 IST", "at": "2027-04-01 05:00:00",
-        "totals": {"dotnet:A": 10, "web:apps/staff": 5}, "not_run": [],
+        "totals": {"dotnet:A": 10, "web:apps/staff": 5}, "not_run": [], "past_midnight": [],
         "failures": [
             {"suite": "dotnet:A", "id": "N.T.M", "name": "N.T.M", "message": "422 not set up", "kind": cc.DATE, "reason": None},
             {"suite": "dotnet:A", "id": "N.K.M", "name": "N.K.M", "message": "", "kind": cc.KNOWN_KIND, "reason": "file times"},
@@ -195,6 +294,15 @@ class Reports(unittest.TestCase):
                 self.assertEqual(cc.main(["summary", directory, missing, "--fail-on-findings"]), 1)
             self.assertIn("No test fails because of the date", out.getvalue())
             self.assertIn("every suite (no report)", out.getvalue())
+
+    def test_a_suite_that_ran_past_midnight_in_india_fails_the_summary(self):
+        late = dict(self.REPORT, failures=[], label="late-evening-dotnet", past_midnight=["dotnet:A-3-of-8"])
+        with tempfile.TemporaryDirectory() as folder:
+            directory = self.write(folder, late)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cc.main(["summary", directory, "--fail-on-findings"]), 1)
+            self.assertIn("- dotnet:A-3-of-8 (late-evening-dotnet)", out.getvalue())
 
     def test_a_run_the_workflow_started_whose_job_left_no_report_fails_the_summary(self):
         expect = json.dumps([{"label": "1-april", "title": "Thu 01 Apr 2027", "at": "2027-04-01 05:00:00"}])
