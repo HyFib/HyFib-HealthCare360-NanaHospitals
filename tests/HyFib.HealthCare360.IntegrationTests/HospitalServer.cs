@@ -528,6 +528,32 @@ public sealed class HospitalServer : IAsyncLifetime
     }
 
     /// <summary>
+    /// A doctor of the test's own, signed in, for a test that reads a doctor's lists. Other tests leave stays and results
+    /// with <see cref="Users.Doctor"/>, and the worklist lists at most 100 results to review, critical first and then the
+    /// oldest, with no page after (WorklistQueries): past 100, a test's own result, the newest, is not listed, and a check
+    /// that a result is not there passes whatever the product did. This doctor's lists hold only what the test puts there.
+    /// The consultant the hospital administrator adds for it is the seeded doctor's twin (department, specialty, fees,
+    /// facilities), so its visits, orders and charges are as the seeded doctor's would be; it is kept off the online
+    /// booking and telehealth lists, which other tests read. The account has the seeded doctor's role.
+    /// </summary>
+    public async Task<ApiClient> CreateOwnDoctorAsync()
+    {
+        var admin = await SignInAsync(Users.HospitalAdmin);
+        var seededId = (await (await SignInAsync(Users.Doctor)).GetAsync<AuthUser>("/api/v1/auth/me")).PractitionerId
+                       ?? throw new InvalidOperationException($"'{Users.Doctor}' is linked to no practitioner.");
+        var seeded = await admin.GetAsync<PractitionerDto>($"/api/v1/masters/practitioners/{seededId}");
+        var suffix = Guid.NewGuid().ToString("N")[..10];
+        var practitionerId = await CreatePractitionerAsync(admin, new SavePractitionerRequest(
+            Code: "OD" + suffix, Title: seeded.Title, FirstName: "Zoya", LastName: "Own" + suffix, Gender: seeded.Gender, Qualification: seeded.Qualification,
+            RegistrationCouncil: seeded.RegistrationCouncil, RegistrationNumber: "TNMC " + suffix, HprId: null, SpecialtyId: seeded.SpecialtyId,
+            DepartmentId: seeded.DepartmentId, Kind: seeded.Kind, Phone: null, Email: null, ConsultationFeeNew: seeded.ConsultationFeeNew,
+            ConsultationFeeFollowUp: seeded.ConsultationFeeFollowUp, FollowUpValidityDays: seeded.FollowUpValidityDays, Languages: seeded.Languages,
+            Bio: null, PhotoFileId: null, SignatureFileId: null, AvailableForOnlineBooking: false, AvailableForTelehealth: false,
+            FacilityIds: seeded.FacilityIds, IsActive: true, Version: null));
+        return await CreateStaffAccountAsync("it-od-" + suffix, SystemRoles.Doctor, practitionerId);
+    }
+
+    /// <summary>
     /// A new sign-in of a staff account with a session of its own: a client for it, and the refresh cookie the server set
     /// (<c>name=value</c>). It does not disturb the account's cached client, and it comes from the test's own address.
     /// </summary>

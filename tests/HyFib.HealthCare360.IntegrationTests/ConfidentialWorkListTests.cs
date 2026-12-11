@@ -4,10 +4,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Rounds;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
-using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
-using HyFib.HealthCare360.Platform.Security;
-using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
@@ -33,7 +30,7 @@ public sealed class ConfidentialWorkListTests(HospitalServer server)
         // follows, but the worklist lists at most 100 results to review, critical first and then the oldest (WorklistQueries),
         // with no page after: past 100, this test's result, the newest, would not be listed. A doctor of the test's own, with
         // the seeded doctor's role, starts with an empty round and worklist.
-        var doctor = await OwnDoctorAsync(admin);
+        var doctor = await server.CreateOwnDoctorAsync();
         var (patient, admission) = await ClinicalSignOffTests.AdmitAsync(admin, await ClinicalSignOffTests.PractitionerAsync(doctor), "Incomplete abortion");
         try
         {
@@ -65,22 +62,6 @@ public sealed class ConfidentialWorkListTests(HospitalServer server)
         {
             await admin.PostAsync($"/api/v1/inpatient/admissions/{admission.Id}/cancel", new CancelAdmissionRequest("Admitted for a test of the ward round"));
         }
-    }
-
-    /// <summary>
-    /// A doctor's account of the test's own (the seeded doctor's role, so the same permissions and no sensitive category),
-    /// linked to a consultant the hospital administrator adds to the practitioner master.
-    /// </summary>
-    private async Task<ApiClient> OwnDoctorAsync(ApiClient admin)
-    {
-        var suffix = Guid.NewGuid().ToString("N")[..10];
-        var consultantId = await server.CreatePractitionerAsync(admin, new SavePractitionerRequest(
-            Code: "WL" + suffix, Title: "Dr.", FirstName: "Kavya", LastName: "Worklist" + suffix, Gender: Gender.Female,
-            Qualification: "MD (General Medicine)", RegistrationCouncil: "Tamil Nadu Medical Council", RegistrationNumber: "TNMC " + suffix,
-            HprId: null, SpecialtyId: null, DepartmentId: null, Kind: PractitionerKind.Consultant, Phone: null, Email: null, ConsultationFeeNew: 0m,
-            ConsultationFeeFollowUp: 0m, FollowUpValidityDays: 0, Languages: null, Bio: null, PhotoFileId: null, SignatureFileId: null,
-            AvailableForOnlineBooking: false, AvailableForTelehealth: false, FacilityIds: null, IsActive: true, Version: null));
-        return await server.CreateStaffAccountAsync("it-cwl-" + suffix, SystemRoles.Doctor, consultantId);
     }
 
     private async Task PutInCategoryAsync(Guid patientId, SensitiveCategory category)
