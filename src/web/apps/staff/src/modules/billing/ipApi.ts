@@ -3,7 +3,7 @@ import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
 import type { BillDetail, DeviceDetails } from './api';
-import type { ChargeStatus, IpAccountStatus, ServiceCategory } from './labels';
+import type { ChargeStatus, IpAccountStatus, ProvisionalBillPurpose, ServiceCategory } from './labels';
 
 /** In-patient accounts: /api/v1/billing/ip-accounts (IPB-01..08). */
 
@@ -236,6 +236,80 @@ export interface ClearanceDto {
   dischargeApprovedDues?: number | null;
 }
 
+/** A provisional bill recorded as sent (G11): its number `{IP number}/PB/{n}`, purpose, time, A to E and its PDF. */
+export interface ProvisionalBillSummary {
+  id: string;
+  number: string;
+  sequence: number;
+  purpose: ProvisionalBillPurpose;
+  asAt: string;
+  netCharges: number;
+  nonPayable: number;
+  presented: number;
+  approvedSoFar: number;
+  furtherRequested: number;
+  fileId: string;
+  fileName: string;
+  recordedBy: string | null;
+}
+
+/** A head of the cashless request form with its lines' amounts: net, of which not payable, and presented. */
+export interface ProvisionalHead {
+  head: string;
+  name: string;
+  roomPricing: string;
+  charges: number;
+  discount: number;
+  tax: number;
+  net: number;
+  nonPayable: number;
+  presented: number;
+}
+
+/**
+ * The stay's provisional bill as it would be now (G11), the parts the screen shows: the final bill's lines and totals as
+ * the final bill would have them at this time, under the cashless form's heads, with A (the charges), B (not payable by
+ * the payer), C = A − B (presented), D (approved so far) and E = C − D (further approval asked). Reading it saves nothing.
+ */
+export interface ProvisionalBillPreview {
+  sequence: number;
+  purpose: ProvisionalBillPurpose;
+  asAt: string;
+  stay: { admissionNumber: string };
+  cover: {
+    payer: string | null;
+    tpa: string | null;
+    coPayPercent: number;
+    preAuth: { id: string; number: string; approvedSoFar: number } | null;
+  };
+  lines: { nonPayableReason: string | null }[];
+  heads: ProvisionalHead[];
+  totals: {
+    netAmount: number;
+    netCharges: number;
+    nonPayable: number;
+    presented: number;
+    approvedSoFar: number;
+    furtherRequested: number;
+  };
+  patientShare: {
+    nonPayable: number;
+    coPayPercent: number;
+    coPay: number;
+    estimated: number;
+    depositHeld: number;
+    balance: number;
+  };
+  earlier: ProvisionalBillSummary[];
+}
+
+/** The provisional bill as it would be now, a server document: `<path>/document` prints it and `<path>/pdf` downloads it. */
+export const provisionalBillPath = (accountId: string) => `/api/v1/billing/ip-accounts/${accountId}/provisional-bill`;
+
+/** A provisional bill as it was sent: `<path>/pdf` is its PDF, kept when it was recorded. */
+export const sentProvisionalBillPath = (accountId: string, billId: string) =>
+  `/api/v1/billing/ip-accounts/${accountId}/provisional-bills/${billId}`;
+
 export interface IpAccountFilters {
   status?: IpAccountStatus;
   search?: string;
@@ -282,6 +356,17 @@ export const ipQueries = {
       queryKey: [...ipKeys.account(id), 'clearance'],
       queryFn: ({ signal }) => api.get<ClearanceDto>(`/api/v1/billing/ip-accounts/${id}/clearance`, { signal }),
     }),
+  provisionalBill: (id: string, purpose: ProvisionalBillPurpose) =>
+    queryOptions({
+      queryKey: [...ipKeys.account(id), 'provisional-bill', purpose],
+      queryFn: ({ signal }) => api.get<ProvisionalBillPreview>(provisionalBillPath(id), { query: { purpose }, signal }),
+    }),
+  provisionalBills: (id: string) =>
+    queryOptions({
+      queryKey: [...ipKeys.account(id), 'provisional-bills'],
+      queryFn: ({ signal }) =>
+        api.get<ProvisionalBillSummary[]>(`/api/v1/billing/ip-accounts/${id}/provisional-bills`, { signal }),
+    }),
 };
 
 export const ipApi = {
@@ -306,4 +391,11 @@ export const ipApi = {
   /** Made on the account as it was read (`version`): refused (409) if the account changed since, e.g. a discharge revoked. */
   approveDischargeWithDues: (id: string, reason: string, version: number) =>
     api.post<void>(`/api/v1/billing/ip-accounts/${id}/discharge-approval`, { reason, version }),
+  /**
+   * Records the provisional bill as sent now: numbered next in the stay, its PDF kept and added to the pre-auth's
+   * documents. Nothing is recorded when the PDF cannot be made (503 `pdf.unavailable`); two desks recording at once get a
+   * conflict (409) instead of one number twice.
+   */
+  recordProvisionalBill: (id: string, purpose: ProvisionalBillPurpose) =>
+    api.post<ProvisionalBillSummary>(`/api/v1/billing/ip-accounts/${id}/provisional-bills`, { purpose }),
 };

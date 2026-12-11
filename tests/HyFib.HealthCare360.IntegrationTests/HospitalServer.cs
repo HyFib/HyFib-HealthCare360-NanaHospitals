@@ -115,7 +115,7 @@ public sealed class HospitalServer : IAsyncLifetime
 
     /// <summary>
     /// A role of the tests' own for the gynaecologists a place's MTP approval names (no seeded role holds the MTP
-    /// permissions): they open MTP cases, certify them and give the second opinion from 20 weeks.
+    /// permissions): they open MTP cases, certify them and give the second opinion over 20 weeks.
     /// </summary>
     private const string MtpRole = "IT MTP gynaecologists";
 
@@ -1793,7 +1793,7 @@ public sealed class HospitalServer : IAsyncLifetime
         public const string Gynaecologist = "gynae";
 
         /// <summary>
-        /// A second gynaecologist (Dr. Meera Pillai, DR006), who gives the second opinion from 20 weeks, from her own sign-in
+        /// A second gynaecologist (Dr. Meera Pillai, DR006), who gives the second opinion over 20 weeks, from her own sign-in
         /// or confirming at the first's screen. Created on first use.
         /// </summary>
         public const string SecondGynaecologist = "gynae2";

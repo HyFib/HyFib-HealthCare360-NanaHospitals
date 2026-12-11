@@ -14,6 +14,8 @@ import {
   MessageBarActions,
   MessageBarBody,
   MessageBarTitle,
+  Radio,
+  RadioGroup,
   Spinner,
   Text,
   Textarea,
@@ -33,8 +35,15 @@ import { ActionError } from '@/modules/ot/shared/feedback';
 import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPicker';
 import { dialysisApi, dialysisKeys, dialysisQueries, DIALYSIS_SHIFTS, type DialysisShift } from './api';
 import { MachinePicker, SeroBadge } from './DialysisBadges';
-import { DISINFECTION_METHODS, seroLabel, shiftLabel } from './labels';
-import { machineChoices, MIN_RESCREENING_REASON, rescreeningBlocksSession, suggestMachine } from './logic';
+import { DISINFECTION_METHODS, orderPriorityLabel, seroLabel, shiftLabel } from './labels';
+import {
+  machineChoices,
+  MIN_RESCREENING_REASON,
+  orderToBook,
+  rescreeningBlocksSession,
+  sessionsToBookLabel,
+  suggestMachine,
+} from './logic';
 
 const useStyles = makeStyles({
   body: { display: 'flex', flexDirection: 'column', gap: '12px' },
@@ -63,16 +72,21 @@ const scheduleSchema = z
 
 type ScheduleValues = z.infer<typeof scheduleSchema>;
 
+/** The order choice for a session of the unit's own schedule, booked for no doctor's order. */
+const NO_ORDER = 'none';
+
 /**
  * Books a dialysis session for an enrolled patient. The machine is optional here; when chosen, only machines of
- * the patient's sero category can be picked — the others are shown disabled with the reason.
+ * the patient's sero category can be picked — the others are shown disabled with the reason. A patient with a doctor's
+ * EMR order for dialysis still to book has the session booked for it (the order it was opened from, else the first),
+ * unless the nurse books it for the unit's own schedule instead.
  */
 export function ScheduleSessionDialog({
   onClose,
   preset,
 }: {
   onClose: () => void;
-  preset?: { patient?: PickedPatient; date?: string; shift?: DialysisShift };
+  preset?: { patient?: PickedPatient; date?: string; shift?: DialysisShift; orderId?: string };
 }) {
   const styles = useStyles();
   const notify = useNotify();
@@ -93,6 +107,16 @@ export function ScheduleSessionDialog({
   });
   const profile = useQuery({ ...dialysisQueries.profile(patient?.id ?? ''), enabled: Boolean(patient) });
   const board = useQuery({ ...dialysisQueries.board(date ?? todayIso()), enabled: Boolean(date) });
+  const orders = useQuery({ ...dialysisQueries.orders(patient?.id), enabled: Boolean(patient) });
+  // The nurse's choice of order holds for the patient it was made for; another patient's starts from their own orders.
+  const [orderPick, setOrderPick] = useState<{ patientId: string; orderId: string | null } | null>(null);
+  const openOrders = patient ? (orders.data ?? []) : [];
+  const orderId = orderToBook(
+    openOrders,
+    orderPick && orderPick.patientId === patient?.id ? orderPick.orderId : undefined,
+    preset?.orderId,
+  );
+  const forOrder = openOrders.find((o) => o.id === orderId);
   // A sero-negative patient whose re-screening will be overdue on the session's day is booked only on a doctor's clinical
   // reason: judged on the date chosen, as the server judges the booking, not on today.
   const [rescreeningReason, setRescreeningReason] = useState('');
@@ -110,7 +134,7 @@ export function ScheduleSessionDialog({
   const chosen = choices.find((c) => c.id === machineId);
 
   const schedule = useMutation({
-    mutationFn: (values: ScheduleValues) =>
+    mutationFn: (values: ScheduleValues & { orderId: string | null }) =>
       dialysisApi.schedule({
         patientId: values.patient?.id ?? '',
         scheduledDate: values.date ?? todayIso(),
@@ -119,9 +143,11 @@ export function ScheduleSessionDialog({
         visitId: null,
         admissionId: null,
         rescreeningReason: overdue ? rescreeningReason.trim() : null,
+        orderId: values.orderId,
       }),
-    onSuccess: (created) => {
-      notify.success('Dialysis session booked');
+    onSuccess: (created, values) => {
+      const order = openOrders.find((o) => o.id === values.orderId);
+      notify.success(order ? `Dialysis session booked for order ${order.orderNumber}` : 'Dialysis session booked');
       void queryClient.invalidateQueries({ queryKey: dialysisKeys.all });
       onClose();
       void navigate({ to: '/dialysis/sessions/$id', params: { id: created.id } });
@@ -133,12 +159,16 @@ export function ScheduleSessionDialog({
 
   const notEnrolled = patient && profile.isSuccess && profile.data === null;
 
-  const guard = useUnsavedChanges({ dirty: form.formState.isDirty, busy: schedule.isPending, onClose });
+  const guard = useUnsavedChanges({
+    dirty: form.formState.isDirty || orderPick !== null,
+    busy: schedule.isPending,
+    onClose,
+  });
 
   return (
     <Dialog open onOpenChange={guard.onOpenChange}>
       <DialogSurface style={{ maxWidth: 760 }}>
-        <form onSubmit={form.handleSubmit((values) => schedule.mutate(values))} noValidate>
+        <form onSubmit={form.handleSubmit((values) => schedule.mutate({ ...values, orderId }))} noValidate>
           <DialogBody>
             <DialogTitle>Book a dialysis session</DialogTitle>
             <DialogContent className={styles.body}>
@@ -157,6 +187,17 @@ export function ScheduleSessionDialog({
               />
               {patient && profile.isLoading && (
                 <Spinner size="tiny" label="Checking enrolment…" labelPosition="after" />
+              )}
+              {patient && orders.isLoading && (
+                <Spinner size="tiny" label="Checking the doctor’s orders…" labelPosition="after" />
+              )}
+              {patient && orders.isError && (
+                <MessageBar intent="warning" layout="multiline">
+                  <MessageBarBody>
+                    <MessageBarTitle>The doctor’s orders could not be loaded</MessageBarTitle>A session booked now
+                    counts towards no order. To book it for one, close and book again.
+                  </MessageBarBody>
+                </MessageBar>
               )}
               {notEnrolled && (
                 <MessageBar intent="warning" layout="multiline">
@@ -190,6 +231,32 @@ export function ScheduleSessionDialog({
                       : ''}
                   </Caption1>
                 </div>
+              )}
+              {profile.data && openOrders.length > 0 && (
+                <Field
+                  label="Doctor’s order"
+                  hint={
+                    forOrder
+                      ? `Booked for ${forOrder.orderNumber}, it counts towards the ${forOrder.sessionsOrdered} ${forOrder.sessionsOrdered === 1 ? 'session' : 'sessions'} ordered. The order’s line in the EMR is completed once they are given.`
+                      : 'Not counted towards any doctor’s order.'
+                  }
+                >
+                  <RadioGroup
+                    value={orderId ?? NO_ORDER}
+                    onChange={(_, d) =>
+                      patient && setOrderPick({ patientId: patient.id, orderId: d.value === NO_ORDER ? null : d.value })
+                    }
+                  >
+                    {openOrders.map((o) => (
+                      <Radio
+                        key={o.id}
+                        value={o.id}
+                        label={`${o.orderNumber} · ${o.serviceName} · ${sessionsToBookLabel(o)}${o.priority === 'Routine' ? '' : ` · ${orderPriorityLabel[o.priority]}`}${o.orderedByName ? ` · ${o.orderedByName}` : ''}`}
+                      />
+                    ))}
+                    <Radio value={NO_ORDER} label="Not for an EMR order (the unit’s own schedule)" />
+                  </RadioGroup>
+                </Field>
               )}
               <FormGrid columns={2}>
                 <DateField control={form.control} name="date" label="Date" required min={todayIso()} />
@@ -278,6 +345,8 @@ export function ScheduleSessionDialog({
                 appearance="primary"
                 disabled={
                   schedule.isPending ||
+                  // Booked before the patient's orders are known, it would count towards none of them.
+                  orders.isLoading ||
                   Boolean(notEnrolled) ||
                   (overdue === true && rescreeningReason.trim().length < MIN_RESCREENING_REASON)
                 }

@@ -3,6 +3,7 @@ import { join, sep } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { billDocument, creditNoteDocument } from '@/modules/billing/api';
+import { provisionalBillPath, sentProvisionalBillPath } from '@/modules/billing/ipApi';
 import { RATE_LIST_PATH } from '@/modules/billing/rateListApi';
 import { cardiologyReportDocument } from '@/modules/cardiology/api';
 import { erApi } from '@/modules/emergency/api';
@@ -35,6 +36,8 @@ const SECOND_ID = '00000000-0000-4000-8000-000000000002';
 const PATHS: Record<string, string> = {
   billDocument: billDocument(ID),
   creditNoteDocument: creditNoteDocument(ID, SECOND_ID),
+  provisionalBillPath: provisionalBillPath(ID),
+  sentProvisionalBillPath: sentProvisionalBillPath(ID, SECOND_ID),
   RATE_LIST_PATH,
   cardiologyReportDocument: cardiologyReportDocument(ID),
   'erApi.mlcDocument': erApi.mlcDocument(ID),

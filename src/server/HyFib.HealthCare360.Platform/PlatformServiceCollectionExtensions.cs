@@ -362,6 +362,9 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<ServicePrices>();
         services.AddScoped<ServiceChargeSources>();
 
+        // Services a department charges by itself (a new dialyzer at its first use) are not ordered in the EMR.
+        services.AddScoped<ChargeOnlyServices>();
+
         // A doctor with work ahead (appointments, admissions, surgeries) is taken out of use only once it is named.
         services.AddScoped<PractitionerWorkSources>();
         services.AddScoped<IApprovalAction, ServicePriceApproval>();
@@ -430,6 +433,9 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<ICounterTerminal, NullCounterTerminal>();
         services.TryAddScoped<IRoomClassDirectory, NullRoomClassDirectory>();
         services.TryAddScoped<IAdmissionDirectory, NullAdmissionDirectory>();
+        services.TryAddScoped<IStayDetailsSource, NullStayDetailsSource>();
+        services.TryAddScoped<IStayOperationsSource, NullStayOperationsSource>();
+        services.TryAddScoped<IStayCoverSource, NullStayCoverSource>();
         services.TryAddScoped<IIncidentRegister, NullIncidentRegister>();
         services.TryAddScoped<ISurgeryAndTransfusionFacts, NullSurgeryAndTransfusionFacts>();
         services.TryAddScoped<IBillingStatusProvider, NullBillingStatusProvider>();

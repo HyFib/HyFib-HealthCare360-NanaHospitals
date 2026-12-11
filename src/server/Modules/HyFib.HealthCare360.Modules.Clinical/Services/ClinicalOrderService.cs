@@ -44,6 +44,7 @@ public sealed class ClinicalOrderService(
     IAdmissionDirectory admissions,
     ICurrentUser currentUser,
     IRealtimePublisher realtime,
+    ChargeOnlyServices chargeOnly,
     TimeProvider time)
 {
     /// <summary>The longest cancellation reason a line keeps, as a clinician may type it.</summary>
@@ -202,9 +203,10 @@ public sealed class ClinicalOrderService(
     /// <summary>
     /// The lines a clinician marks in progress or done themselves (<see cref="UpdateItemStatusAsync"/>): the work no
     /// department closes on the order (a procedure at the bedside or in clinic, an operation, a diet, a consultation). A
-    /// laboratory, imaging or cardiology line is completed by its released report (<c>DiagnosticReportReleased</c>), and
-    /// physiotherapy, dialysis and blood are given as sessions and units their departments keep. An allow-list, so a category
-    /// added later is the departments' until said otherwise.
+    /// laboratory, imaging or cardiology line is completed by its released report (<c>DiagnosticReportReleased</c>), a dialysis
+    /// line by the dialysis unit as it gives the sessions ordered (<c>ServiceOrderStarted</c>, <c>ServiceOrderCompleted</c>), and
+    /// physiotherapy and blood are given as sessions and units their departments keep. An allow-list, so a category added later
+    /// is the departments' until said otherwise.
     /// </summary>
     public static readonly IReadOnlySet<ServiceCategory> ClinicianClosedCategories = new HashSet<ServiceCategory>
     {
@@ -333,6 +335,12 @@ public sealed class ClinicalOrderService(
             return Error.Field("items", $"{notOrderable.Name} ({notOrderable.Category}) cannot be ordered from the EMR.");
         }
 
+        // A service its department charges by itself as it gives it (a new dialyzer, at its first use) has no work to order.
+        if (services.Values.Select(s => (s.Name, Why: chargeOnly.WhyNotOrdered(s.Code))).FirstOrDefault(s => s.Why is not null) is { Why: not null } chargedByItself)
+        {
+            return Error.Field("items", $"{chargedByItself.Name} cannot be ordered from the EMR: {chargedByItself.Why}.");
+        }
+
         // Keeping only one of two picked lines would silently drop the other's notes or units; ask for a single line.
         if (picked.GroupBy(p => p.ServiceItemId).FirstOrDefault(g => g.Count() > 1) is { } repeated)
         {
@@ -399,7 +407,11 @@ public sealed class ClinicalOrderService(
             return result.Error!;
         }
 
+        // The departments' handlers of the change (the work and the charge of a cancelled line) run in this transaction, so
+        // what they lock to keep their work in step with the order stays locked until it commits.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await realtime.ToFacilityAsync(order.FacilityId, "clinical.order.changed", new { order.Id, order.PatientId }, ct);
         return await ToDtoAsync(order, ct);
     }
