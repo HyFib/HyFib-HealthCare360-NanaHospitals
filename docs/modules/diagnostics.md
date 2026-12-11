@@ -24,9 +24,9 @@ that analyser ran today and are held with the reasons when it flags them, report
 results it sends without a sample id, for an unknown sample or with another value for a verified test are acknowledged
 (a serial analyser's frame by frame over its lab agent's relay, the last frame once the results are kept) and kept for
 the lab to assign or discard, and an identical resend changes nothing), and `DiagnosticsEmrOrderTests` (a scan, an ECG or
-a test its department cancels cancels the doctor's order line, with the department's reason; the report of the order's
-other test leaves that line cancelled, a rejected sample leaves its test's line open, and an order the doctor cancels
-keeps the doctor's reason).
+a test its department cancels cancels the doctor's order line, with the department's reason, and the doctor's open EMR is
+told; the report of the order's other test leaves that line cancelled, a rejected sample leaves its test's line open, and
+an order the doctor cancels keeps the doctor's reason).
 
 ## Permissions
 

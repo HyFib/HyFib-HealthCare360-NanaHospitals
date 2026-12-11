@@ -18,8 +18,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// A doctor's EMR orders for Diagnostics over the real API. A scan radiology cancels, an ECG cardiology cancels or a test the
-/// laboratory cancels cancels its line in the EMR, with the department's reason. A rejected sample is no cancellation: the
-/// test is still to be done, so its line stays open. And what the doctor cancels keeps the doctor's reason.
+/// laboratory cancels cancels its line in the EMR, with the department's reason, and an EMR open on the patient is told. A
+/// rejected sample is no cancellation: the test is still to be done, so its line stays open. And what the doctor cancels keeps
+/// the doctor's reason.
 /// </summary>
 public sealed class DiagnosticsEmrOrderTests(HospitalServer server)
 {
@@ -33,7 +34,7 @@ public sealed class DiagnosticsEmrOrderTests(HospitalServer server)
     private const string Ecg = "CARD-ECG";
 
     [Fact]
-    public async Task A_scan_radiology_cancels_cancels_the_line_with_its_reason()
+    public async Task A_scan_radiology_cancels_cancels_the_line_with_its_reason_and_the_doctors_emr_is_told()
     {
         var doctor = await server.SignInAsync(Users.Doctor);
         var radiographer = await server.SignInAsync(Users.Radiographer);
@@ -44,15 +45,18 @@ public sealed class DiagnosticsEmrOrderTests(HospitalServer server)
         order.Items.ShouldHaveSingleItem().Status.ShouldBe(OrderItemStatus.Ordered);
         var study = (await StudiesAsync(radiographer, patient.Id)).ShouldHaveSingleItem();
 
-        // Radiology cancels it and keeps its own words; the doctor finds the line cancelled, and why.
+        // Radiology cancels it and keeps its own words; the doctor, with the patient's orders open in the EMR, is told of the
+        // order, and finds the line cancelled, and why.
         const string reason = "Patient had this X-ray here yesterday";
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         var cancelled = await radiographer.PostAsync<ImagingStudyDetail>($"{Imaging}/{study.Id}/cancel", new CancelStudyRequest(reason));
         (cancelled.Status, cancelled.CancelReason).ShouldBe((ImagingStudyStatus.Cancelled, reason));
+        (await emr.AllHeardAsync(order.Id)).ShouldHaveSingleItem().PatientId.ShouldBe(patient.Id);
         await ShouldBeCancelledAsync(doctor, order.Id, $"Imaging study cancelled: {reason}");
     }
 
     [Fact]
-    public async Task An_ecg_cardiology_cancels_cancels_the_line_with_its_reason()
+    public async Task An_ecg_cardiology_cancels_cancels_the_line_with_its_reason_and_the_doctors_emr_is_told()
     {
         var doctor = await server.SignInAsync(Users.Doctor);
         var technician = await server.SignInAsync(Users.CardiologyTechnician);
@@ -63,10 +67,13 @@ public sealed class DiagnosticsEmrOrderTests(HospitalServer server)
         order.Items.ShouldHaveSingleItem().Status.ShouldBe(OrderItemStatus.Ordered);
         var study = (await RecordingsAsync(technician, patient.Id)).ShouldHaveSingleItem();
 
-        // Cardiology cancels it and keeps its own words; the doctor finds the line cancelled, and why.
+        // Cardiology cancels it and keeps its own words; the doctor, with the patient's orders open in the EMR, is told of the
+        // order, and finds the line cancelled, and why.
         const string reason = "Patient left before the recording";
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         var cancelled = await technician.PostAsync<CardiologyStudyDetail>($"{Cardiology}/{study.Id}/cancel", new CancelCardiologyRequest(reason));
         (cancelled.Status, cancelled.CancelReason).ShouldBe((CardiologyStudyStatus.Cancelled, reason));
+        (await emr.AllHeardAsync(order.Id)).ShouldHaveSingleItem().PatientId.ShouldBe(patient.Id);
         await ShouldBeCancelledAsync(doctor, order.Id, $"Cardiology study cancelled: {reason}");
     }
 
@@ -81,9 +88,12 @@ public sealed class DiagnosticsEmrOrderTests(HospitalServer server)
         var order = await OrderAsync(doctor, patient.Id, Cbc, Crp);
         var accession = await AccessionAsync(lab, patient.Id);
 
-        // The lab cancels the blood count: its line is cancelled with the lab's reason, and the CRP's is still open.
+        // The lab cancels the blood count: the doctor, with the patient's orders open in the EMR, is told of the order, and finds
+        // the blood count's line cancelled with the lab's reason, and the CRP's still open.
         const string reason = "Blood count done this morning";
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         await lab.PostAsync($"{LabOrders}/items/{Test(accession, Cbc).Id}/cancel", new CancelLabItemRequest(reason));
+        (await emr.AllHeardAsync(order.Id)).ShouldHaveSingleItem().PatientId.ShouldBe(patient.Id);
         var test = Test(await AccessionAsync(lab, patient.Id), Cbc);
         (test.Status, test.CancelReason).ShouldBe((LabOrderItemStatus.Cancelled, reason));
         var placed = await doctor.GetAsync<OrderDto>($"{Orders}/{order.Id}");
