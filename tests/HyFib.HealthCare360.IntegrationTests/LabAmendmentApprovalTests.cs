@@ -189,6 +189,28 @@ public sealed class LabAmendmentApprovalTests(HospitalServer server)
     }
 
     /// <summary>
+    /// EHR-07: a correction asked for before the patient's record was restricted (VIP) is made only by a pathologist who may
+    /// open the record. One who may not is refused when they approve it, and it waits, the report as it was; once they break
+    /// the glass, their approval makes it.
+    /// </summary>
+    [Fact]
+    public async Task A_correction_of_a_restricted_patients_report_is_made_only_by_a_pathologist_who_may_open_the_record()
+    {
+        var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
+        var report = await ReleasedAsync();
+
+        await using (await SeparateVerifierAsync())
+        {
+            var asked = await AskAsync(pathologist, report.Id, Correction(report.Line("K"), "5.8"));
+            await RestrictedRecords.MakeVipAsync(server, report.PatientId);
+            var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "lab corrections", DiagnosticsPermissions.LabResultsVerify);
+
+            var approved = await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, report.PatientId);
+            approved.Outcome.ShouldBe($"Revision 1 of report {report.Number}");
+        }
+    }
+
+    /// <summary>
     /// A new patient's electrolytes, a walk-in or an outside referral from <paramref name="referringDoctor"/>, entered by the
     /// technician, verified and released by the pathologist.
     /// </summary>

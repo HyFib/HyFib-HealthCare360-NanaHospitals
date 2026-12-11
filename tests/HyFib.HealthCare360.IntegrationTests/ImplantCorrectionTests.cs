@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
+using HyFib.HealthCare360.Modules.SpecialtyCare;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Ot;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
@@ -136,6 +137,29 @@ public sealed class ImplantCorrectionTests(HospitalServer server)
         }
 
         (await nurse.GetAsync<List<SurgeryMaterialDto>>(Materials(c))).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// EHR-07: a correction asked for before the patient's record was restricted (VIP) is approved only by an OT in-charge who
+    /// may open the record. One who may not is refused, and the line stays as it was; once they break the glass, their
+    /// approval makes the correction.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_correction_is_approved_only_by_an_ot_in_charge_who_may_open_it()
+    {
+        var cases = new TheatreCases(server);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var c = await cases.UnderWayAsync(Laterality.Right, "Inguinal hernia repair with mesh");
+        var mesh = await nurse.PostAsync<SurgeryMaterialDto>(Materials(c), new AddSurgeryMaterialRequest(
+            MaterialKind.Implant, null, "Polypropylene mesh", "Ethicon", "PM2611", null, null, 2m, 4_500m, "Prolene", "Polypropylene, 15 x 15 cm", 5_200m));
+        var asked = await TheatreCases.AcceptedAsync(nurse, HttpMethod.Post, $"{Materials(c)}/{mesh.Id}/corrections",
+            new CorrectSurgeryMaterialRequest("PM2616", null, null, 1m, "One piece used; lot misread from the pack"));
+        await RestrictedRecords.MakeVipAsync(server, c.PatientId);
+        var inCharge = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "implant corrections", SpecialtyCarePermissions.OtMaterialsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, inCharge, asked, c.PatientId);
+        await RestrictedRecords.MakeVipAsync(server, c.PatientId, vip: false);
+        (await nurse.GetAsync<List<SurgeryMaterialDto>>(Materials(c))).Single(m => m.CorrectsMaterialId == mesh.Id).LotNumber.ShouldBe("PM2616");
     }
 
     private static string Materials(TheatreCases.Case c) => $"{c.Path}/materials";

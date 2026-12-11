@@ -13,7 +13,11 @@ internal static class RoundEndpoints
             .RequirePermission(InpatientPermissions.AdmissionsRead)
             .RequirePermission(ClinicalPermissions.EmrRead);
 
-    /// <summary>Defaults to the signed-in doctor; without a doctor, the department's in-patients.</summary>
-    private static async Task<IResult> Rounds(Guid? practitionerId, Guid? departmentId, WardRoundQueries queries, ICurrentUser user, CancellationToken ct) =>
-        TypedResults.Ok(await queries.BuildAsync(practitionerId ?? user.PractitionerId, departmentId, ct));
+    /// <summary>
+    /// Defaults to the signed-in doctor; without a doctor, the department's in-patients. A page at a time: ask for the next
+    /// with the <c>nextCursor</c> of the last; <c>pageSize</c> is at most 200, which is also its default.
+    /// </summary>
+    private static async Task<IResult> Rounds(
+        Guid? practitionerId, Guid? departmentId, string? cursor, int? pageSize, WardRoundQueries queries, ICurrentUser user, CancellationToken ct) =>
+        (await queries.BuildAsync(practitionerId ?? user.PractitionerId, departmentId, cursor, pageSize, ct)).ToOk();
 }

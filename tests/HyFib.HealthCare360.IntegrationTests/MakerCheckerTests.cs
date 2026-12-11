@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Billing;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
@@ -79,6 +80,37 @@ public sealed class MakerCheckerTests(HospitalServer server)
         actions.ShouldContain("approval.requested");
         actions.ShouldContain("approval.approved");
         actions.ShouldContain("billing.credit_note.issued");
+    }
+
+    /// <summary>
+    /// EHR-07: a credit note, a write-off or a debit note asked for on a bill before the patient's record was restricted (VIP)
+    /// is issued only when someone who may open the record approves it. One who may not is refused, and the bill stays as it
+    /// was; once they break the glass, their approval issues it.
+    /// </summary>
+    [Theory]
+    [InlineData("billing.credit_note")]
+    [InlineData("billing.write_off")]
+    [InlineData("billing.debit_note")]
+    public async Task On_a_restricted_record_a_note_on_a_bill_is_issued_only_by_an_approver_who_may_open_it(string kind)
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        var bill = await FinalizedBillAsync(frontOffice, billing);
+        var debit = kind == "billing.debit_note";
+        var asked = await DischargeStays.AcceptedAsync(billing, HttpMethod.Post, debit ? $"/api/v1/billing/bills/{bill.Id}/debit-notes" : CreditNotes(bill), kind switch
+        {
+            "billing.credit_note" => new IssueCreditNoteRequest(CreditNoteKind.CreditNote, 250m, "Rate charged above the tariff"),
+            "billing.write_off" => new IssueCreditNoteRequest(CreditNoteKind.WriteOff, 250m, "The family cannot pay the rest"),
+            _ => new IssueDebitNoteRequest(DebitNoteParty.Patient, "Dressing charged at last year's rate", [new DebitNoteLineRequest(bill.Lines.First().Id, 50m)]),
+        });
+        asked.Kind.ShouldBe(kind);
+        await RestrictedRecords.MakeVipAsync(server, bill.PatientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "notes on bills", BillingPermissions.RefundsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, bill.PatientId);
+        await RestrictedRecords.MakeVipAsync(server, bill.PatientId, vip: false);
+        var issued = await BillAsync(billing, bill);
+        (debit ? issued.DebitNotes?.Count : issued.CreditNotes.Count).ShouldBe(1);
     }
 
     [Fact]

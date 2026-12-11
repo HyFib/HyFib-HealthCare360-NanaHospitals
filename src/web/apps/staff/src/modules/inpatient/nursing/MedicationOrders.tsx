@@ -69,6 +69,7 @@ import { SafetyReview } from '@/modules/emr/SafetyReview';
 import {
   COMMON_FREQUENCIES,
   COMMON_ROUTES,
+  isAsDirected,
   isWhenRequired,
   nursingApi,
   nursingKeys,
@@ -529,9 +530,19 @@ const orderSchema = z
         message: 'Enter the least hours between doses: the next dose goes no sooner.',
       });
     }
+    // An order "as directed" says how soon, or how many, the ward may give: it names one limit at least (SRS revision 2.7).
+    if (isAsDirected(v.frequency) && v.minIntervalHours === null && v.maxDosesPer24Hours === null) {
+      const message =
+        'Enter the least hours between doses or the most doses in 24 hours: the ward keeps to the limits.';
+      ctx.addIssue({ code: 'custom', path: ['minIntervalHours'], message });
+      ctx.addIssue({ code: 'custom', path: ['maxDosesPer24Hours'], message });
+    }
   });
 
 type OrderValues = z.infer<typeof orderSchema>;
+
+/** A medicine given when required or as directed is kept to its limits: the least hours between doses, the most in 24 hours. */
+const hasLimits = (frequency: string) => isWhenRequired(frequency) || isAsDirected(frequency);
 
 /**
  * A ward order. A prescriber writing in their own name signs it at once. Anyone else writes the doctor's verbal or
@@ -573,7 +584,9 @@ function AddOrderDialog({ admissionId, onClose }: { admissionId: string; onClose
     },
   });
   const later = useWatch({ control: form.control, name: 'later' });
-  const whenRequired = isWhenRequired(useWatch({ control: form.control, name: 'frequency' }));
+  const frequency = useWatch({ control: form.control, name: 'frequency' });
+  const whenRequired = isWhenRequired(frequency);
+  const withLimits = hasLimits(frequency);
   const drugItemId = useWatch({ control: form.control, name: 'drugItemId' });
   const orderedBy = useWatch({ control: form.control, name: 'orderedByPractitionerId' });
   const isControlledDrug = useWatch({ control: form.control, name: 'isControlledDrug' });
@@ -622,8 +635,8 @@ function AddOrderDialog({ admissionId, onClose }: { admissionId: string; onClose
     readBack: verbal && v.readBack,
     emergency: verbal && v.emergency,
     overrideReason,
-    minIntervalHours: isWhenRequired(v.frequency) ? v.minIntervalHours : null,
-    maxDosesPer24Hours: isWhenRequired(v.frequency) ? v.maxDosesPer24Hours : null,
+    minIntervalHours: hasLimits(v.frequency) ? v.minIntervalHours : null,
+    maxDosesPer24Hours: hasLimits(v.frequency) ? v.maxDosesPer24Hours : null,
   });
 
   const check = useMutation({
@@ -808,17 +821,17 @@ function AddOrderDialog({ admissionId, onClose }: { admissionId: string; onClose
                   hint={myPractitionerId ? 'Blank: you' : 'The doctor who gave the order'}
                 />
               </FormGrid>
-              {whenRequired && (
+              {withLimits && (
                 <FormGrid columns={2} minColumnWidth={180}>
                   <NumberField
                     control={form.control}
                     name="minIntervalHours"
                     label="Least hours between doses"
-                    required
+                    required={whenRequired}
                     min={0.5}
                     max={72}
                     step={0.5}
-                    hint="The next dose goes no sooner"
+                    hint={whenRequired ? 'The next dose goes no sooner' : 'As directed: this or the most doses'}
                   />
                   <NumberField
                     control={form.control}
@@ -826,7 +839,11 @@ function AddOrderDialog({ admissionId, onClose }: { admissionId: string; onClose
                     label="Most doses in 24 hours"
                     min={1}
                     max={48}
-                    hint="Blank: as many as the hours between doses allow"
+                    hint={
+                      whenRequired
+                        ? 'Blank: as many as the hours between doses allow'
+                        : 'As directed: this or the least hours'
+                    }
                   />
                 </FormGrid>
               )}
