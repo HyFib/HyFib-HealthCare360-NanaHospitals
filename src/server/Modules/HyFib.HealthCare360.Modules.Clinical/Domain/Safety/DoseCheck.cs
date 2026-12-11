@@ -8,14 +8,17 @@ namespace HyFib.HealthCare360.Modules.Clinical.Domain.Safety;
 /// plus a combination brand). When a limit exists but the dose text cannot be converted to mg, the prescriber is told
 /// the dose was not verified instead of the check being silently skipped. Daily methotrexate is always flagged. A dose
 /// per kilogram ("15 mg/kg") is worked out from the patient's last recorded weight, and is not verified when no weight is
-/// recorded (review medication-safety-1).
+/// recorded (review medication-safety-1). Doses of the same medicine already given on the ward in the 24 hours before a
+/// medicine typed in on the chart (<paramref name="given"/>) are added to its day's total, each as the one dose it was
+/// (SRS revision 2.7): several typed-in doses cannot add up past the maximum.
 /// </summary>
 public static class DoseCheck
 {
     private const string Methotrexate = "methotrexate";
 
     public static IEnumerable<SafetyAlert> Run(
-        IReadOnlyList<SafetyDrug> items, IReadOnlyList<SafetyDrug> current, IReadOnlyList<SafetyDoseLimit> limits, PatientWeight? weight = null)
+        IReadOnlyList<SafetyDrug> items, IReadOnlyList<SafetyDrug> current, IReadOnlyList<SafetyDoseLimit> limits, PatientWeight? weight = null,
+        IReadOnlyList<SafetyDrug>? given = null)
     {
         foreach (var item in items.Where(i => i.Components.Any(c => DrugNames.ContainsTerm(c, Methotrexate)) && IsDailySchedule(i)))
         {
@@ -34,7 +37,7 @@ public static class DoseCheck
         }
 
         var totals = new Dictionary<string, (SafetyDoseLimit Limit, decimal Mg, List<(SafetyDrug Drug, decimal Mg)> Parts)>(StringComparer.Ordinal);
-        foreach (var drug in items.Concat(current))
+        foreach (var drug in items.Concat(current).Concat(given ?? []))
         {
             foreach (var (component, dailyMg) in DailyMgByComponent(drug, weight))
             {

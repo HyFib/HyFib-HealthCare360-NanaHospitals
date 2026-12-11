@@ -266,11 +266,15 @@ internal sealed class AbdmBundleService(
 
     /// <summary>
     /// Why the caller may not open the first of <paramref name="patients"/> they may not: a restricted record without
-    /// the permission or a break-the-glass grant, audited as a security event under that patient, or a patient deleted
-    /// since it was read; null when they may open all.
+    /// the permission or a break-the-glass grant, or a patient deleted since it was read; null when they may open all. A
+    /// refusal is audited as a security event under every patient refused, not only the first: a duplicate merged into a
+    /// restricted record is refused as that record is (<see cref="PatientAccessGuard"/>), and the refusal belongs on the
+    /// restricted record's own audit trail, which is where its reviewers look. A patient deleted after one refused does not
+    /// change the answer.
     /// </summary>
     private async Task<Error?> DeniedAsync(AbdmRecordType type, Guid id, IEnumerable<Guid> patients, CancellationToken ct)
     {
+        Error? refused = null;
         foreach (var patientId in patients)
         {
             if ((await guard.EnsureCanOpenChartAsync(patientId, ct)).Error is not { } error)
@@ -278,22 +282,23 @@ internal sealed class AbdmBundleService(
                 continue;
             }
 
-            if (error.Type == ErrorType.Forbidden)
+            if (error.Type != ErrorType.Forbidden)
             {
-                await audit.WriteAsync(new AuditEntry(AuditCategories.Security, Refused, $"ABDM health record export refused: {Describe(type)}")
-                {
-                    PatientId = patientId,
-                    EntityType = $"abdm.{type}",
-                    EntityId = id.ToString("D"),
-                    Severity = AuditSeverity.Warning,
-                    Details = new { api = "abdm", record = type.ToString(), reason = error.Code },
-                }, ct);
+                return refused ?? error;
             }
 
-            return error;
+            await audit.WriteAsync(new AuditEntry(AuditCategories.Security, Refused, $"ABDM health record export refused: {Describe(type)}")
+            {
+                PatientId = patientId,
+                EntityType = $"abdm.{type}",
+                EntityId = id.ToString("D"),
+                Severity = AuditSeverity.Warning,
+                Details = new { api = "abdm", record = type.ToString(), reason = error.Code },
+            }, ct);
+            refused ??= error;
         }
 
-        return null;
+        return refused;
     }
 
     private sealed record MergeChain(List<Guid> Patients, bool Complete);

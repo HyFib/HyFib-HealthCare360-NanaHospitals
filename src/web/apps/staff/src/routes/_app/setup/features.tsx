@@ -21,8 +21,10 @@ export const Route = createFileRoute('/_app/setup/features')({
 });
 
 /**
- * Hospital setup > Features: the parts of HealthCare360 an administrator can switch off for the whole hospital (video
- * consultations, the patient portal). The server refuses a switched-off feature at once; menus follow.
+ * Hospital setup > Features: the parts of HealthCare360 an administrator can switch off for the whole hospital (each
+ * department, the patient portal, video consultations), in the sections of the menu. The server refuses a switched-off
+ * feature at once wherever its endpoints carry the switch, and refuses a switch turned on before what it needs, or off
+ * while something needs it; menus follow.
  */
 function FeaturesPage() {
   const allowed = usePermission('admin.settings.manage');
@@ -47,8 +49,8 @@ function FeaturesPage() {
     onError: (error) => {
       setTurningOff(null);
       notify.error(error, 'Could not change the feature');
-      if (isApiError(error) && error.isConflict) {
-        // Another administrator changed it: show the switch as it is now.
+      if (isApiError(error) && (error.isConflict || error.status === 422)) {
+        // Another administrator changed it, or a switch it needs (or that needs it): show the switches as they are now.
         void queryClient.invalidateQueries({ queryKey: featureKeys.all });
       }
     },
@@ -76,7 +78,7 @@ function FeaturesPage() {
     <Page maxWidth={900}>
       <PageHeader
         title="Features"
-        subtitle="Turn parts of HealthCare360 on or off for the whole hospital. A change applies at once; other computers update their menus within a few minutes."
+        subtitle="Turn parts of HealthCare360 on or off for the whole hospital. Some need others on first. A change applies at once; other computers update their menus within a few minutes."
       />
       {features.isLoading ? (
         <LoadingState label="Loading features…" />

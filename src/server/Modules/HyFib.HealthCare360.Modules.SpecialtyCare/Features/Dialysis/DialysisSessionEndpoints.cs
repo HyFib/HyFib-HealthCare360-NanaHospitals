@@ -14,7 +14,7 @@ internal static class DialysisSessionEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/dialysis").WithTags("Dialysis");
+        var group = app.MapGroup("/api/v1/dialysis").WithTags("Dialysis").RequireFeature(FeatureKeys.Dialysis);
 
         group.MapGet("/board", Board).RequirePermission(SpecialtyCarePermissions.DialysisRead);
         group.MapGet("/orders", Orders).RequirePermission(SpecialtyCarePermissions.DialysisRead);

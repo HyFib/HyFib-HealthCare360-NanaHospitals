@@ -66,8 +66,12 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         var given = await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/mar/{due.Id}/record", Given(inDate, due.Version));
         (given.Status, given.BatchNumber).ShouldBe((MarStatus.Given, inDate));
 
-        // So is an extra dose from the in-date pack, and one with no batch recorded (the patient's own medicine, say).
-        (await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/admissions/{stay.Id}/mar", Extra(order.Id, inDate))).Status.ShouldBe(MarStatus.Given);
+        // So is an extra dose from the in-date pack, and one with no batch recorded (the patient's own medicine, say). An extra dose
+        // keeps off the doses of its order near it (SRS revision 2.7), so each earlier one is charted as given hours before.
+        await GivenAtAsync(given.Id, DateTimeOffset.UtcNow.AddHours(-12));
+        var extra = await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/admissions/{stay.Id}/mar", Extra(order.Id, inDate));
+        extra.Status.ShouldBe(MarStatus.Given);
+        await GivenAtAsync(extra.Id, DateTimeOffset.UtcNow.AddHours(-6));
         (await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/admissions/{stay.Id}/mar", Extra(order.Id, null))).Status.ShouldBe(MarStatus.Given);
     }
 
@@ -296,6 +300,16 @@ public sealed class ExpiredBatchDoseTests(HospitalServer server)
         });
         await db.SaveChangesAsync(Ct);
         return number;
+    }
+
+    /// <summary>The dose charted as given at <paramref name="at"/>, as one written up from paper after a downtime would be.</summary>
+    private async Task GivenAtAsync(Guid entryId, DateTimeOffset at)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var dose = await db.Set<MedicationAdministration>().IgnoreQueryFilters().SingleAsync(d => d.Id == entryId, Ct);
+        (dose.ScheduledAt, dose.AdministeredAt) = (at, at);
+        await db.SaveChangesAsync(Ct);
     }
 
     /// <summary>Every stock row of the item's batch now expires on <paramref name="expiry"/>, as if that much time had passed.</summary>

@@ -4,11 +4,39 @@
 |---|---|
 | Product | HyFib HealthCare360 (HC360) — Hospital Information & Management System |
 | Customer | Nana Hospitals |
-| Document revision | **2.6 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
+| Document revision | **2.7 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
 | Status | Baseline for implementation |
 | Owner | HyFib Product Engineering |
 
 ---
+
+## Revision 2.7 (9 December 2026) — extra doses of round orders, orders as directed, and a typed-in dose's day
+
+HyFib decided on 9 December 2026 how three gaps in the limits on doses beyond the round are closed. Each is a path by
+which a medicine could be given more often, or in a larger total, than its order or its maximum allows. They change PH-03
+and ERX-02 and add no requirement of their own.
+
+* **An extra dose of an order the round schedules keeps to its count and its spacing (PH-03).** An order the round
+  schedules (OD, BD, TDS, QID, HS, QAM, Q<n>H, a pattern such as 1-0-1, and the same frequencies written in words)
+  gives so many doses a day as it has round times. An extra dose of it, given now or charted for later and recorded as
+  given, is refused when, in any 24 hours that hold it, the doses of the order given (the round's and extra ones
+  together) and this one would be more than the doses a day, or when it falls nearer another given dose than the shortest
+  gap between the order's round times (the one across midnight counted) less the ward's grace period. A dose recorded late,
+  or written up from paper after a downtime, is judged at the time it was given. The round's own doses keep the grace
+  period's rule and are not judged by this one, and STAT is left out. The refusal says the rule, when the next dose may go,
+  and that a dose sooner or more is the doctor's change to the order. Until then a nurse could chart any number of extra
+  doses of a twice-a-day order.
+* **A new order "as directed" carries its limits (PH-03, ERX-02).** A ward order, or an in-patient prescription line, of
+  "as directed" names the least time between doses or the most doses in 24 hours (or both), as a medicine given when
+  required (SOS, PRN) does, and the chart keeps to them as it does for that medicine. An order written before this, with
+  no limits, stays as it is and is not judged; so does the line the IP pharmacy makes for a medicine it issues with no
+  order. The dose check counts an order as directed at the most its limits allow.
+* **A typed-in dose adds the same medicine given in the 24 hours before it (ERX-02, PH-03).** The maximum daily dose
+  check of a medicine typed in on the chart with no order adds the same medicine's doses already charted as given in the
+  24 hours before it (typed in, or against an order no longer active), each as the one dose it was. A total over the
+  maximum is a blocking alert, and no reason lets the ward go over it: the doctor writes an order. A dose given more than
+  24 hours before, another medicine, and a dose whose amount cannot be read (which stays "not verified") do not count.
+  Until then two typed-in doses of 2500 mg of paracetamol could each pass the maximum of 4000 mg a day.
 
 ## Revision 2.6 (6 December 2026) — overtime marked on the reader, approved twice and paid once; pay by the hour
 
@@ -515,7 +543,7 @@ Priority uses MoSCoW. "Must" items make up the release-1 scope.
 |---|---|---|
 | PH-01 | The OP pharmacy queue receives e-prescriptions; the pharmacist dispenses with batch/expiry selection (FEFO, which the server checks for every batch the screen names; a later batch needs the pharmacist's reason, audited), substitution (with doctor consent) and counselling notes. | Must |
 | PH-02 | OP counter sales (with or without prescription as the schedule allows), GST invoice, returns; batches in expiry order as in PH-01. | Must |
-| PH-03 | IP pharmacy: ward indents, patient-wise issue to the IP account (batches in expiry order as in PH-01; an indent or issue with no prescription checked as in ERX-02), returns from wards, and a medication administration record (MAR) feed (no dose charted before its slot's grace period; a dose with no order checked as in ERX-02; an extra dose kept to its order's interval). | Must |
+| PH-03 | IP pharmacy: ward indents, patient-wise issue to the IP account (batches in expiry order as in PH-01; an indent or issue with no prescription checked as in ERX-02), returns from wards, and a medication administration record (MAR) feed (no dose charted before its slot's grace period; a dose with no order checked as in ERX-02, its day's total counting the same medicine given in the 24 hours before; an extra dose kept to its order's interval, or, for an order the round schedules, to its doses a day and the spacing of its round times; an order "as directed" kept to the limits it is written with). | Must |
 | PH-04 | Stock per pharmacy store, reorder levels, near-expiry and expired stock reports, stock transfer. | Must |
 | PH-05 | Prescription refills for chronic patients, with reminders. | Should |
 | PH-06 | Schedule H/H1/X registers, narcotics balance tracking. | Must |

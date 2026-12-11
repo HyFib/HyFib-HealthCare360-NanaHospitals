@@ -53,7 +53,7 @@ internal sealed class NdpsService(HospitalDbContext db, IOutbox outbox, ICurrent
                 item.Id, item.Name, opening, received, dispensed, otherIn, otherOut, closing, closing == register,
                 lines.Select(r => new NdpsMovement(
                     r.OccurredAt, r.MovementType, r.QuantityIn, r.QuantityOut, r.BalanceAfter, r.ReferenceNumber, r.PatientUhid, r.PatientName,
-                    r.PrescriberName, r.PrescriptionNumber, r.Remarks)).ToList());
+                    r.PrescriberName, r.PrescriptionNumber, r.Remarks, r.PatientId)).ToList());
         }).ToList();
         return new NdpsDailyAccount(date, store.Id, store.Name, rows);
     }

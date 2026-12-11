@@ -65,6 +65,14 @@ public sealed record WardRoundPatient(
 
 /// <summary>
 /// The ward round (EMR-01 "IP rounds"): the in-patients under a doctor's care (their own admissions and those they have
-/// visited during the stay) or a department's, in the ward's walking order.
+/// visited during the stay) or a department's, in the ward's walking order within a page. It comes a page at a time, the
+/// patients admitted first coming first: <paramref name="Total"/> is how many the round has in all, and
+/// <paramref name="NextCursor"/> is what to ask for the next page with (<c>?cursor=</c>), or null on the last page.
 /// </summary>
-public sealed record WardRound(DateOnly Date, Guid? PractitionerId, Guid? DepartmentId, IReadOnlyList<WardRoundPatient> Patients);
+public sealed record WardRound(
+    DateOnly Date,
+    Guid? PractitionerId,
+    Guid? DepartmentId,
+    IReadOnlyList<WardRoundPatient> Patients,
+    int Total,
+    string? NextCursor);

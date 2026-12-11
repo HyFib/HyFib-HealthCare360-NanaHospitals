@@ -161,6 +161,14 @@ internal sealed class LabReportService(
             return Error.NotFound(nameof(LabReport), asked.ReportId);
         }
 
+        // The approver changes the patient's report, so they must be one who may open the record, as the pathologist who
+        // asked was (a restricted record: EHR-07). A refusal leaves the correction waiting for one who may.
+        var open = await records.EnsureCanOpenAsync(current.PatientId, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
+        }
+
         if (current.Version != approval.SubjectVersion)
         {
             return Error.Rule("approval.stale",

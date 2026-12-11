@@ -32,7 +32,7 @@ public sealed class ConfidentialWorkListTests(HospitalServer server)
             await PutInCategoryAsync(patient.Id, SensitiveCategory.Mtp);
             var result = await new ClinicalSignOffTests(server).ResultAsync(doctor, patient.Id, critical: true, "Serum beta-hCG");
 
-            var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == admission.Id);
+            var onRound = await RoundReader.PatientAsync(doctor, admission.Id);
             onRound.ShouldSatisfyAllConditions(
                 p => p.IsConfidential.ShouldBeTrue(),
                 p => p.IsRestricted.ShouldBeFalse(),
@@ -49,7 +49,7 @@ public sealed class ConfidentialWorkListTests(HospitalServer server)
 
             // Break-the-glass opens the record, and the round shows it all while the access runs.
             await doctor.PostAsync<JsonElement>($"/api/v1/patients/{patient.Id}/break-glass", new BreakGlassRequest("Bleeding on the ward round; need the history"));
-            var opened = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == admission.Id);
+            var opened = await RoundReader.PatientAsync(doctor, admission.Id);
             (opened.IsConfidential, opened.ProvisionalDiagnosis).ShouldBe((false, "Incomplete abortion"));
             (await doctor.GetAsync<EmrWorklist>("/api/v1/emr/worklist")).ResultsToReview.Single(r => r.Id == result).Title.ShouldBe("Serum beta-hCG");
         }

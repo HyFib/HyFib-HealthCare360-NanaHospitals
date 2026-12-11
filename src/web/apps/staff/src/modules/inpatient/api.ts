@@ -1,5 +1,5 @@
 import { isApiError, type Gender, type PagedResult, type PayerType, type WristbandAllergies } from '@hc360/core';
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
 import type { AgainstAdviceRequest } from '@/modules/witness/againstAdvice';
@@ -755,12 +755,23 @@ export interface WardRoundPatient {
   earlyWarningNote?: string | null;
 }
 
-/** The doctor's (or the department's) in-patients, in the bed board's order. */
+/**
+ * The doctor's (or the department's) in-patients, the first admitted first, a page at a time: `total` is how many the round
+ * has in all, and `nextCursor` asks for the next page (null on the last).
+ */
 export interface WardRound {
   date: string;
   practitionerId: string | null;
   departmentId: string | null;
   patients: WardRoundPatient[];
+  total: number;
+  nextCursor: string | null;
+}
+
+/** Every page of the round loaded so far as one round, with the total and the cursor of the last page. */
+export function joinRoundPages(pages: readonly WardRound[] | undefined): WardRound | undefined {
+  const last = pages?.at(-1);
+  return pages && last ? { ...last, patients: pages.flatMap((p) => p.patients) } : undefined;
 }
 
 export interface WardRoundParams {
@@ -1006,11 +1017,17 @@ export const inpatientQueries = {
         }),
       staleTime: 0,
     }),
-  /** The ward round; it follows visits recorded elsewhere within a minute. */
+  /**
+   * The ward round a page at a time, each page asked for with the cursor of the one before. It follows visits recorded
+   * elsewhere within a minute (every page loaded is read again).
+   */
   rounds: (params: WardRoundParams) =>
-    queryOptions({
+    infiniteQueryOptions({
       queryKey: inpatientKeys.rounds(params),
-      queryFn: ({ signal }) => api.get<WardRound>('/api/v1/inpatient/rounds', { query: { ...params }, signal }),
+      queryFn: ({ signal, pageParam }) =>
+        api.get<WardRound>('/api/v1/inpatient/rounds', { query: { ...params, cursor: pageParam }, signal }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (last) => last.nextCursor ?? undefined,
       refetchInterval: 60_000,
     }),
   pendingDischarges: (wardId?: string | null) =>
