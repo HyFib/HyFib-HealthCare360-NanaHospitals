@@ -7,9 +7,9 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services.Handlers;
 /// A department that gives an order line's work over time reports how far it has got (the dialysis unit, as it gives the
 /// sessions ordered; physiotherapy, from the first session given to the referral completed; the blood bank, from the first
 /// unit issued to the last of those requested): the line goes In progress when the work begins and Completed when the last of
-/// it is given. A department that ends the work before any is given (a referral, a blood request or a surgery cancelled) has the
-/// line cancelled, with its reason. A line closed meanwhile stays as it is, and a report that comes late, or twice, changes
-/// nothing.
+/// it is given. A department that ends the work before any is given (a referral, a blood request or a surgery cancelled; a
+/// laboratory test or an imaging or cardiology study cancelled before its result) has the line cancelled, with its reason. A line
+/// closed meanwhile stays as it is, and a report that comes late, or twice, changes nothing.
 /// </summary>
 internal sealed class ServiceOrderProgressHandler(HospitalDbContext db, TimeProvider time) :
     IDomainEventHandler<ServiceOrderStarted>,

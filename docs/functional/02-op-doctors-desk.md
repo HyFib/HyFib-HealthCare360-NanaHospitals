@@ -410,7 +410,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
     - Ordering charges nothing: the dialysis unit charges each session when it is completed.
     - Cancelling the line, even in progress, cancels the sessions still booked for it.
   - Consultation → no module picks it up, and it is not charged when ordered. The line stays **Pending** until the doctor marks it done or cancels it. The consultation is charged through the visit, or on the ward through the consultant-visit record.
-- When the operation theatre, physiotherapy or the blood bank cancels what a line asked for, or the end of the patient's stay does, the line becomes **Cancelled** with the reason.
+- When the lab, radiology, cardiology, the operation theatre, physiotherapy or the blood bank cancels what a line asked for, or the end of the patient's stay does, the line becomes **Cancelled** with the reason. A sample the lab rejects leaves its line **Pending**: the test is still to be done.
 - Nothing can be ordered on a visit or stay that has ended.
 - There is no admission order here: admission is arranged at the admission desk (→ see 03-inpatient.md, Admit patient).
 

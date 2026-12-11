@@ -324,7 +324,7 @@ internal sealed class LabOrderService(
         }
 
         var now = time.GetUtcNow();
-        var cancelled = item.Cancel(reason, now);
+        var cancelled = item.Cancel(await PatientOfAsync(item, ct), reason, now);
         if (cancelled.IsFailure)
         {
             return cancelled;
@@ -354,6 +354,15 @@ internal sealed class LabOrderService(
         await analyserOrders.TestCancelledAsync(item, ct);
         return Result.Success();
     }
+
+    /// <summary>
+    /// The patient of the test's accession, at whichever facility it was made. Only their id is read: an accession loaded
+    /// without its tests would have its status worked out from the few that are here (<see cref="LabWorkflow.RefreshAsync"/>).
+    /// </summary>
+    private async Task<Guid> PatientOfAsync(LabOrderItem item, CancellationToken ct) =>
+        db.Set<LabOrder>().Local.FirstOrDefault(o => o.Id == item.LabOrderId)?.PatientId
+        ?? await db.Set<LabOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(o => o.Id == item.LabOrderId).Select(o => o.PatientId).FirstAsync(ct);
 
     /// <summary>
     /// Finds the test set up for the ordered service. If none exists, a provisional free-text test is created and

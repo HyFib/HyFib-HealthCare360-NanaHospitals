@@ -221,7 +221,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
     - **Reference laboratory's report number**.
 
     **Record receipt** then shows "Enter the results from the report in result entry, then verify them." People without upload rights are told to keep the paper report.
-  - **Cancel test** (create): available until the test is verified. A reason is required; suggestions are Patient declined, Ordered twice, Doctor cancelled the test, and Sample could not be collected. The charge is reversed. The cancellation cannot be undone.
+  - **Cancel test** (create): available until the test is verified. A reason is required; suggestions are Patient declined, Ordered twice, Doctor cancelled the test, and Sample could not be collected. The charge is reversed. If a doctor ordered the test, its line on the doctor's order is cancelled too, with the reason. The cancellation cannot be undone.
 - On a tube:
   - **Reprint label**.
   - **Reject sample** (receive): for a tube that is collected, in the lab or in process. Uses the same reasons as Receive samples.
@@ -230,6 +230,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
 **Rules and checks.**
 - A billing failure never blocks clinical work.
 - Cancelling every test on a tube cancels the tube.
+- Rejecting a sample does not cancel the test: its line on the doctor's order stays open.
 - Closing a visit or stay withdraws work not yet begun, and discharge withdraws tests not yet drawn.
 - Tests that were drawn but have no released result hold a planned discharge until a doctor overrides it (→ see 03-inpatient.md, Discharge).
 
@@ -757,7 +758,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
 - **Record a repeated image** dialog:
   - **Why was the image repeated?** (required): Positioning, Exposure, Patient moved, Artefact, Equipment fault, Wrong protocol, Patient related or Other reason;
   - **Note**: required for Other reason.
-- **Cancel {study}?** dialog: a reason, with suggestions Patient declined, Doctor cancelled the order, Patient not fit for the scan, and Duplicate order. Then **Cancel study**. The charge is reversed on the bill.
+- **Cancel {study}?** dialog: a reason, with suggestions Patient declined, Doctor cancelled the order, Patient not fit for the scan, and Duplicate order. Then **Cancel study**. The charge is reversed on the bill, and the study's line on the doctor's order is cancelled, with the reason.
 - Clicking a row opens the Imaging study.
 
 **Rules and checks.**
@@ -1010,7 +1011,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
   - **Files from the machine (PDF, images, DICOM or SCP-ECG, up to 25 MB each)**, at most 20 files at a time.
   - The button reads **Attach**, or **Attach n files**.
   - Without upload rights: "You cannot upload files. Ask an administrator for document upload access."
-- **Cancel {study}?** dialog: a reason, with suggestions Patient declined, Doctor cancelled the order, Patient not fit for the test, and Duplicate order. Then **Cancel study**. The charge is reversed on the bill.
+- **Cancel {study}?** dialog: a reason, with suggestions Patient declined, Doctor cancelled the order, Patient not fit for the test, and Duplicate order. Then **Cancel study**. The charge is reversed on the bill, and the study's line on the doctor's order is cancelled, with the reason.
 - Clicking a row opens the Cardiology study.
 
 **Rules and checks.**
