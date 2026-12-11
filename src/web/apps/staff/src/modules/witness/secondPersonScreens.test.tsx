@@ -15,7 +15,7 @@ import { RECORD_ID } from '@/test/roleAccessIds';
 
 // Where a second person confirms at the screen (maker-checker, slice 9), against a fake server: a body released from the
 // mortuary on the police's clearance is witnessed by a second member of the mortuary staff, and the second doctor's
-// opinion on a termination from 20 weeks is the second doctor's own, confirmed with their own credentials. The toasts
+// opinion on a termination over 20 weeks is the second doctor's own, confirmed with their own credentials. The toasts
 // are outside the test.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
@@ -181,7 +181,7 @@ describe('a second person at the screen (slice 9)', SCREEN_TESTS, () => {
     });
   });
 
-  it('asks the second doctor for their own opinion from 20 weeks and holds the termination until then', async () => {
+  it('asks the second doctor for their own opinion over 20 weeks and holds the termination until then', async () => {
     const awaiting: MtpCaseDto = { ...MTP_CASE, opinions: MTP_CASE.opinions.slice(0, 1), awaitingSecondOpinion: true };
     const server = fakeServer({
       ...MTP,
@@ -208,10 +208,17 @@ describe('a second person at the screen (slice 9)', SCREEN_TESTS, () => {
     openScreen(`/mtp/${RECORD_ID}`, GYNAECOLOGIST);
 
     expect(await screen.findByText("Waiting for the second doctor's opinion", {}, SLOW)).toBeInTheDocument();
+    // Up to 20 weeks one doctor's opinion is enough (MtpCase.OpinionsNeeded): the second is asked for over 20 weeks.
+    expect(
+      screen.getByText(/^Over 20 weeks two registered medical practitioners form the opinion\./),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record termination' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Record second opinion' }));
 
     const dialog = await screen.findByRole('dialog', { name: /Second doctor's opinion/ });
+    expect(
+      within(dialog).getByText(/^Over 20 weeks the opinion of two registered medical practitioners is needed\./),
+    ).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Record second opinion' }));
     expect(
       await within(dialog).findByText(/The second doctor confirms here with their own user name and password\./),

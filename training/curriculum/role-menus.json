@@ -800,7 +800,9 @@
      "label": "Critical call register",
      "to": "/lab/critical-calls",
      "permission": [
-      "lab.orders.read"
+      "lab.orders.read",
+      "radiology.studies.read",
+      "cardiology.studies.read"
      ]
     },
     {
@@ -3188,7 +3190,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       },
       {
@@ -8384,7 +8388,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -9577,7 +9583,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -13559,7 +13567,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -13951,7 +13961,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       },
       {
@@ -14160,6 +14172,22 @@
        "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "lab",
+     "title": "Laboratory",
+     "section": "diagnostics",
+     "links": [
+      {
+       "label": "Critical call register",
+       "to": "/lab/critical-calls",
+       "permission": [
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -14391,6 +14419,22 @@
      ]
     },
     {
+     "module": "lab",
+     "title": "Laboratory",
+     "section": "diagnostics",
+     "links": [
+      {
+       "label": "Critical call register",
+       "to": "/lab/critical-calls",
+       "permission": [
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
+       ]
+      }
+     ]
+    },
+    {
      "module": "patients",
      "title": "Patients",
      "section": "patients",
@@ -14616,6 +14660,22 @@
      ]
     },
     {
+     "module": "lab",
+     "title": "Laboratory",
+     "section": "diagnostics",
+     "links": [
+      {
+       "label": "Critical call register",
+       "to": "/lab/critical-calls",
+       "permission": [
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
+       ]
+      }
+     ]
+    },
+    {
      "module": "patients",
      "title": "Patients",
      "section": "patients",
@@ -14805,6 +14865,22 @@
        "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "lab",
+     "title": "Laboratory",
+     "section": "diagnostics",
+     "links": [
+      {
+       "label": "Critical call register",
+       "to": "/lab/critical-calls",
+       "permission": [
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
