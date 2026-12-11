@@ -29,13 +29,20 @@ export interface DocumentChoice {
   copy?: string;
 }
 
-/** A document to print or download: its resource path, alone or with the template and copy chosen. */
-export type DocumentRequest = string | { path: string; choice?: DocumentChoice };
+/**
+ * A document to print or download: its resource path, alone or with the template and copy chosen, and the query the
+ * document itself takes (a provisional bill's `purpose`).
+ */
+export type DocumentRequest = string | { path: string; choice?: DocumentChoice; query?: Record<string, string> };
 
-/** `<path>/document` or `<path>/pdf`, with `?template=` and `copy=` when they are chosen. */
+/** `<path>/document` or `<path>/pdf`, with the document's own query, and `template=` and `copy=` when they are chosen. */
 export function documentUrl(request: DocumentRequest, kind: 'document' | 'pdf'): string {
-  const { path, choice } = typeof request === 'string' ? { path: request, choice: undefined } : request;
-  const query = new URLSearchParams();
+  const {
+    path,
+    choice,
+    query: own,
+  }: Exclude<DocumentRequest, string> = typeof request === 'string' ? { path: request } : request;
+  const query = new URLSearchParams(own);
   if (choice?.template) {
     query.set('template', choice.template);
   }

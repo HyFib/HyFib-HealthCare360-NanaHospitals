@@ -42,7 +42,7 @@ internal static class DischargeSummaryDocument
             FileName = FileName(print),
             Footer = Footer(print, text),
             Language = text.Language,
-            Styles = ClinicalDocumentParts.Styles + Styles,
+            Styles = ClinicalDocumentParts.Styles + Styles + DischargeSummaryStayBlocks.Styles,
             Template = template,
             Body = Body(print, logo, signature, template, text),
         };
@@ -65,7 +65,7 @@ internal static class DischargeSummaryDocument
         {
             print.Patient.FullName,
             $"UHID {print.Patient.Uhid}",
-            text["doc.discharge.title"],
+            text[DischargeSummaryStayBlocks.TitleKey(print)],
             print.Summary.DischargedAt is { } discharged ? text.Format("doc.discharge.discharged_on", ("date", DocumentFormat.Date(discharged))) : null,
             IsDraft(print) ? text["doc.discharge.draft"] : null,
         }.Where(part => part is not null));
@@ -88,7 +88,7 @@ internal static class DischargeSummaryDocument
         var stay = $"{DocumentFormat.Date(s.AdmittedAt)} → {DocumentFormat.Date(s.DischargedAt)}";
         return Html.Of($"""
             {ClinicalDocumentParts.Letterhead(print.Letterhead, logo, ClinicalDocumentParts.Prescriber(print.Consultant, text), template, text)}
-            <h2 class="summary-title">{text["doc.discharge.title"]}</h2>
+            <h2 class="summary-title">{text[DischargeSummaryStayBlocks.TitleKey(print)]}</h2>
             {status}
             <div class="patient">
               {ClinicalDocumentParts.Field(labels["doc.patient"], p.FullName)}
@@ -96,19 +96,26 @@ internal static class DischargeSummaryDocument
               {ClinicalDocumentParts.Field(labels["doc.age_sex"], $"{p.Age ?? DocumentFormat.Missing} / {ClinicalDocumentParts.GenderShort(p.Gender)}")}
               {ClinicalDocumentParts.Field(labels["doc.discharge.stay"], stay)}
             </div>
+            {DischargeSummaryStayBlocks.Stay(print, labels)}
+            {DischargeSummaryStayBlocks.Cover(print, labels)}
             {ClinicalDocumentParts.TextSection(labels["doc.clinical.diagnosis"], diagnosis)}
+            {DischargeSummaryStayBlocks.Coding(print, labels)}
             {ClinicalDocumentParts.TextSection(labels["doc.discharge.presenting_complaints"], s.PresentingComplaints)}
             {ClinicalDocumentParts.TextSection(labels["doc.discharge.course"], s.CourseInHospital)}
+            {DischargeSummaryStayBlocks.CriticalCare(print, labels)}
             {ClinicalDocumentParts.TextSection(labels["doc.discharge.procedures"], s.Procedures)}
+            {DischargeSummaryStayBlocks.Operations(print, labels)}
             {ClinicalDocumentParts.TextSection(labels["doc.discharge.investigations"], s.InvestigationsSummary)}
             {ClinicalDocumentParts.TextSection(labels["doc.discharge.condition"], s.ConditionAtDischarge)}
             {ClinicalDocumentParts.TextSection(labels["doc.discharge.medicines"], s.Medications)}
             {ClinicalDocumentParts.TextSection(labels["doc.clinical.advice"], s.Advice)}
             {ClinicalDocumentParts.FollowUp(s.FollowUpDate, s.FollowUpInstructions, labels)}
+            {DischargeSummaryStayBlocks.Outcome(print, labels)}
             <div class="footer">
-              <div class="small">{text["doc.discharge.emergency"]}</div>
+              <div class="small">{DischargeSummaryStayBlocks.Emergency(print, labels)}</div>
               {ClinicalDocumentParts.Signature(Html.Empty, signature, print.Consultant?.DisplayName ?? s.PractitionerName ?? text["doc.discharge.consultant"], labels)}
             </div>
+            {DischargeSummaryStayBlocks.Acknowledgement(print, labels)}
             """);
     }
 

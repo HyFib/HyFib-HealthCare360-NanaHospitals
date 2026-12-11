@@ -52,6 +52,7 @@ public sealed class SpecialtyCareModule : IModule
 
         // Quality's indicators (return to OT, SSI and transfusion reaction rates) and infection surveillance read these facts.
         services.Replace(ServiceDescriptor.Scoped<ISurgeryAndTransfusionFacts, SurgeryAndTransfusionFacts>());
+        services.Replace(ServiceDescriptor.Scoped<IStayOperationsSource, StayOperationsSource>());
         services.AddScoped<BedsideTransfusionService>();
         services.AddWitnessPurpose(BedsideTransfusionService.BedsideWitness);
         services.AddWitnessPurpose(MtpService.SecondOpinionWitness);

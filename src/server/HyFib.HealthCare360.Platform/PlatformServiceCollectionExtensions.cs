@@ -432,6 +432,9 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<ICounterTerminal, NullCounterTerminal>();
         services.TryAddScoped<IRoomClassDirectory, NullRoomClassDirectory>();
         services.TryAddScoped<IAdmissionDirectory, NullAdmissionDirectory>();
+        services.TryAddScoped<IStayDetailsSource, NullStayDetailsSource>();
+        services.TryAddScoped<IStayOperationsSource, NullStayOperationsSource>();
+        services.TryAddScoped<IStayCoverSource, NullStayCoverSource>();
         services.TryAddScoped<IIncidentRegister, NullIncidentRegister>();
         services.TryAddScoped<ISurgeryAndTransfusionFacts, NullSurgeryAndTransfusionFacts>();
         services.TryAddScoped<IBillingStatusProvider, NullBillingStatusProvider>();
