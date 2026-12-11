@@ -272,8 +272,8 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
     /// The read-only query the TPA desk runs for records saved before the check
     /// (<c>docs/design/insurance-claim-documents/codes-outside-the-catalogues.sql</c>) lists each code of an open record that
     /// the desk could not type today, as the server reads and judges it, with the nearest WHO code for one the catalogue
-    /// lacks. It leaves out what the server keeps (a claim's codes of its episode's verified coding), closed records, and
-    /// records whose codes are all in the catalogues.
+    /// lacks. It leaves out what the server keeps (what a claim's episode's verified coding holds: its codes, and the rest
+    /// of a title cut at its semicolon), closed records, and records whose codes are all in the catalogues.
     /// </summary>
     [Fact]
     public async Task The_query_for_records_saved_before_the_check_lists_the_codes_the_desk_could_not_type_today()
@@ -303,9 +303,10 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
             var rejected = await PreAuthSavedAsync(UsCellulitis, PreAuthStatus.Rejected);
 
             // A claim on a check-up Medical records coded and verified, two of whose codes were switched off since: it keeps
-            // those. Beside them, a code of another edition, a CPT code and a procedure switched off before it was coded.
+            // those, and the rest of their title cut at its semicolon. Beside them, a diagnosis typed without a code, a code
+            // of another edition, a CPT code and a procedure switched off before it was coded.
             var (claim, patientId, visitId) = await ClaimSavedAsync(
-                $"{CheckUp}; {probe.Icd11} Test condition (ICD-11); E78.00 Pure hypercholesterolemia",
+                $"{CheckUp}; {probe.Icd11} {Icd11Title}; Obesity; E78.00 Pure hypercholesterolemia",
                 $"4A02X4Z Electrocardiogram; {probe.OtherSystem} Test procedure; {await HbpProcedureAsync()} Health check-up package; "
                 + $"71046 Chest X-ray, 2 views; {probe.SwitchedOffProcedure} Test procedure",
                 ClaimStatus.Submitted);
@@ -333,6 +334,7 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
                 (mixed, "diagnoses", "E11", "a category with subdivisions", null),
                 (mixed, "diagnoses", probe.SwitchedOffDiagnosis, "no longer in use in the ICD catalogue", null),
                 (asteriskFirst, "diagnoses", probe.Asterisk, "an asterisk code as the primary diagnosis", null),
+                (claim, "diagnoses", null, "does not start with a code", null),
                 (claim, "diagnoses", "E78.00", "not in the hospital's ICD catalogue", "E78.0 Pure hypercholesterolaemia"),
                 (claim, "procedures", "71046", "not in the hospital's procedure catalogue or the PM-JAY HBP master", null),
                 (claim, "procedures", probe.SwitchedOffProcedure, "no longer in use in the procedure catalogue or the HBP master", null),
