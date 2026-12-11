@@ -300,7 +300,8 @@ def dotnet_parts(project: Path, parts: int) -> list[list[str]]:
     the tests that wait for midnight."""
     if parts == 1 or f"dotnet:{project.stem}" not in LONG_SUITES or not assembly_executable(project).exists():
         return [[]]
-    listing = subprocess.run([str(assembly_executable(project)), "-list", "classes/json"], check=True, stdout=subprocess.PIPE).stdout
+    # -noColor: on Linux the runner would end its output, JSON too, with the code that resets the terminal's colours.
+    listing = subprocess.run([str(assembly_executable(project)), "-noColor", "-list", "classes/json"], check=True, stdout=subprocess.PIPE).stdout
     classes = sorted(json.loads(listing))
     left_out = [argument for test in WAIT_FOR_MIDNIGHT for argument in ("-method-", test)]
     return [[argument for name in classes[n::parts] for argument in ("-class", name)] + left_out for n in range(min(parts, len(classes)))]

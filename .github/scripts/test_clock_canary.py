@@ -130,13 +130,16 @@ class Running(unittest.TestCase):
             start(out, arguments, clock)
             return True, out
 
+        def process(command, **_):
+            return mock.Mock(stdout=b'["N.C", "N.A", "N.B"]\n' + (b"" if "-noColor" in command else b"\x1b[0m"))  # the classes, as on Linux
+
         projects = [Path("tests") / f"{name}.csproj" for name in (cc.INTEGRATION_ASSEMBLY, "Other.Tests")]
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), \
                 mock.patch.multiple(cc, utc_now=lambda: real, run_dotnet=dotnet, run_vitest=vitest, test_projects=lambda: projects,
                                     Postgres=lambda root, port: mock.Mock(root=root, as_user=[]), LIBFAKETIME=Path(__file__),
                                     assembly_executable=lambda project: Path(__file__)), \
                 mock.patch.object(cc.shutil, "which", return_value="/usr/bin/gcc"), \
-                mock.patch.object(cc.subprocess, "run", return_value=mock.Mock(stdout=b'["N.C", "N.A", "N.B"]')):
+                mock.patch.object(cc.subprocess, "run", side_effect=process):
             cc.main(["run", "--at", f"{self.INSTANT:%Y-%m-%d %H:%M:%S}", "--label", "late-evening", "--out", folder,
                      "--pg-dir", str(Path(folder) / "pg"), *options])
             return json.loads((Path(folder) / "report.json").read_text(encoding="utf-8")), started
