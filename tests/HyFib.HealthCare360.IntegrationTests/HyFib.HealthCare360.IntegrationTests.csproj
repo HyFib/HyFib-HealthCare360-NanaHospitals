@@ -29,5 +29,7 @@
     <!-- The published releases, which the upgrade test starts from (UpgradeTests), kept with the migration rule's contract steps. -->
     <Compile Include="..\HyFib.HealthCare360.ArchitectureTests\MigrationPolicy.cs" Link="MigrationPolicy.cs" />
     <Compile Include="..\HyFib.HealthCare360.Platform.Tests\FakeGraph.cs" Link="FakeGraph.cs" />
+    <!-- Hub methods as SignalR finds them, which TelehealthHubAuthorizationTests calls one by one. -->
+    <Compile Include="..\HyFib.HealthCare360.ArchitectureTests\HubMethods.cs" Link="HubMethods.cs" />
   </ItemGroup>
 </Project>

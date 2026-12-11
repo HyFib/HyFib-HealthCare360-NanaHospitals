@@ -1490,6 +1490,12 @@ and grants nothing.
   - Tokens limited to a mandatory step (MFA enrolment, password change) may follow nothing and join no consultation.
   - An events connection lasts only as long as the token it opened with; a signed-out or revoked session cannot
     reconnect. (Video-consultation connections stay until the call ends.)
+  - The video-consultation hub takes connections from anyone, as guests do not sign in. So each of its methods checks
+    its caller itself (the link, the seat a join gave the connection, a signed-in caller's own permissions), and says
+    that anyone may call it (`[AllowAnonymousHubCall]`, a policy that lets through hub calls and no HTTP request). From
+    .NET 11 SignalR checks a hub method that says nothing against the fallback policy (sign-in), and it never reads
+    `[AllowAnonymous]` on a method. `HubMethodAuthorizationTests` fails for a method of such a hub that says nothing,
+    and keeps the methods open to anyone as a reviewed list. CI runs the hub journeys on .NET 10 and .NET 11.
 
 ### Personal data (DPDP Act 2023)
 The Privacy module ([privacy.md](../modules/privacy.md)) carries the hospital's duties under the Digital Personal Data

@@ -355,13 +355,15 @@ describe('a patient never grouped before waits for a second sample', SCREEN_TEST
   });
 
   it('holds a request resting on one sample that a sample grouped on another request of the patient disagrees with', async () => {
+    // Read from the clock once: typed into the dialog below, it is the same minute even if a minute ends meanwhile.
+    const disagreeingDrawn = minuteAgo(25).toISOString();
     server = fakeServer(
       answers(
         request({
           urgency: 'Emergency',
           disagreeingSampleGroup: 'OPositive',
           disagreeingSampleAt: GROUPED,
-          disagreeingSampleDrawnAt: minuteAgo(25).toISOString(),
+          disagreeingSampleDrawnAt: disagreeingDrawn,
           disagreeingSampleDrawnBy: 'Sr. Leela Thomas',
           disagreeingSampleRequestNumber: 'BR26-00413',
         }),
@@ -384,9 +386,7 @@ describe('a patient never grouped before waits for a second sample', SCREEN_TEST
     expect(
       within(dialog).getByText(/one grouped on request BR26-00413 O\+ \(drawn .* by Sr\. Leela Thomas\)/),
     ).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText(/Drawn at/), {
-      target: { value: toIstInput(minuteAgo(25).toISOString()) },
-    });
+    fireEvent.change(within(dialog).getByLabelText(/Drawn at/), { target: { value: toIstInput(disagreeingDrawn) } });
     expect(within(dialog).getByText(/draw time of the sample that disagreed/)).toBeInTheDocument();
     await expectNoAxeViolations();
   });
