@@ -331,7 +331,9 @@ try {
     # And a database from before it had a folder of its own, where an earlier version of the setup kept it.
     $portalTask | Disable-ScheduledTask | Out-Null
     $portalTask | Stop-ScheduledTask
-    foreach ($process in (Get-PortalProcess)) { Stop-Process -Id $process.ProcessId -Force; Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }
+    # Stopping the task ends the portal's process as well, so it may be gone by the time Stop-Process reaches it, which
+    # is no failure: the setup stops it the same way.
+    foreach ($process in (Get-PortalProcess)) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }
     foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $data 'database') -Filter 'training.sqlite*' -File)) { Move-Item -LiteralPath $file.FullName -Destination $data }
     $code = Invoke-Setup @()
     Assert ($code -eq 0) "the setup finished again (exit code $code)"
@@ -399,7 +401,7 @@ try {
     # may not: the setup stops, and sets no rule through it.
     $portalTask | Disable-ScheduledTask | Out-Null
     $portalTask | Stop-ScheduledTask
-    foreach ($process in (Get-PortalProcess)) { Stop-Process -Id $process.ProcessId -Force; Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }
+    foreach ($process in (Get-PortalProcess)) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $process.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 2
     $portalLogs = Join-Path $data 'logs\portal'
     $elsewhere = Join-Path $work 'not-the-portals'
