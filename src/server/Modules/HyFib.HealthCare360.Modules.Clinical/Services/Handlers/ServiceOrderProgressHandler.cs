@@ -5,8 +5,9 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services.Handlers;
 
 /// <summary>
 /// A department that gives an order line's work over time reports how far it has got (the dialysis unit, as it gives the
-/// sessions ordered): the line goes In progress when the work begins and Completed when the last of it is given. A line
-/// cancelled meanwhile stays cancelled, and a report that comes late, or twice, changes nothing.
+/// sessions ordered; physiotherapy, from the first session given to the referral completed; the blood bank, from the first
+/// unit issued to the last of those requested): the line goes In progress when the work begins and Completed when the last of
+/// it is given. A line cancelled meanwhile stays cancelled, and a report that comes late, or twice, changes nothing.
 /// </summary>
 internal sealed class ServiceOrderProgressHandler(HospitalDbContext db) :
     IDomainEventHandler<ServiceOrderStarted>,

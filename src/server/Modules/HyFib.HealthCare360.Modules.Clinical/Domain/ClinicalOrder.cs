@@ -219,8 +219,8 @@ public sealed class ClinicalOrderItem : AuditableEntity
 
     /// <summary>
     /// Id of the released report (lab/radiology/cardiology) that completed this line; for a line its department completes as it
-    /// gives the work (dialysis), what the department knows the last of it by (the session's number); typed by the clinician
-    /// otherwise.
+    /// gives the work, what the department knows it by: the last dialysis session's number, the physiotherapy referral's id, the
+    /// blood request's id (the staff app opens the referral or the request from it); typed by the clinician otherwise.
     /// </summary>
     public string? ResultReference { get; private set; }
 

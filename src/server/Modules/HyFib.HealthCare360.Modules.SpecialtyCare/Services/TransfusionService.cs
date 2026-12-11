@@ -710,7 +710,7 @@ public sealed class TransfusionService(
             IssuedToName = request.IssuedToName.Trim(),
         };
         db.Add(issue);
-        bloodRequest.OnUnitIssued(wasReserved);
+        bloodRequest.OnUnitIssued(wasReserved, now);
 
         if (issue.IsEmergencyRelease)
         {

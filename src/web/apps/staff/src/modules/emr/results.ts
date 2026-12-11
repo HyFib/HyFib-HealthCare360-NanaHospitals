@@ -1,7 +1,8 @@
 /**
  * Released lab, imaging and cardiology reports on the patient's record (IMG-02, IMG-03): which report a timeline result
  * or a completed order line opens, and who may open it. The chart opens a report through its department's endpoints,
- * which check the user's permissions and the restricted-record guard again.
+ * which check the user's permissions and the restricted-record guard again. A completed physiotherapy or blood line opens
+ * the referral or the blood request it was done under instead.
  */
 
 import { usePermission } from '@/lib/permissions';
@@ -83,4 +84,31 @@ export function orderLineResult(
     hasCriticalFindings: false,
     releasedAt: item.completedAt,
   };
+}
+
+/** The department record a completed physiotherapy or blood line was done under: the referral, or the blood request. */
+export interface OrderLineRecord {
+  kind: 'Physiotherapy' | 'BloodBank';
+  id: string;
+}
+
+const RECORDED: Partial<Record<OrderItemDto['category'], OrderLineRecord['kind']>> = {
+  Physiotherapy: 'Physiotherapy',
+  BloodBank: 'BloodBank',
+};
+
+/**
+ * The referral or the blood request of a completed physiotherapy or blood order line. The department completes the line
+ * with its record's id as the line's result reference: the physiotherapist when completing the referral, the blood bank
+ * when it issues the last unit requested. A line still open, or any other, opens nothing.
+ */
+export function orderLineRecord(
+  item: Pick<OrderItemDto, 'category' | 'status' | 'resultReference'>,
+): OrderLineRecord | null {
+  const kind = RECORDED[item.category];
+  const reference = item.resultReference?.trim() ?? '';
+  if (!kind || item.status !== 'Completed' || !GUID.test(reference)) {
+    return null;
+  }
+  return { kind, id: reference.toLowerCase() };
 }

@@ -203,10 +203,11 @@ public sealed class ClinicalOrderService(
     /// <summary>
     /// The lines a clinician marks in progress or done themselves (<see cref="UpdateItemStatusAsync"/>): the work no
     /// department closes on the order (a procedure at the bedside or in clinic, an operation, a diet, a consultation). A
-    /// laboratory, imaging or cardiology line is completed by its released report (<c>DiagnosticReportReleased</c>), a dialysis
-    /// line by the dialysis unit as it gives the sessions ordered (<c>ServiceOrderStarted</c>, <c>ServiceOrderCompleted</c>), and
-    /// physiotherapy and blood are given as sessions and units their departments keep. An allow-list, so a category added later
-    /// is the departments' until said otherwise.
+    /// laboratory, imaging or cardiology line is completed by its released report (<c>DiagnosticReportReleased</c>); a dialysis,
+    /// physiotherapy or blood line by its department as it gives the sessions and units ordered (<c>ServiceOrderStarted</c>,
+    /// <c>ServiceOrderCompleted</c>): the dialysis unit when the sessions ordered are given, the physiotherapist when they
+    /// complete the referral, the blood bank when the units requested are issued. An allow-list, so a category added later is
+    /// the departments' until said otherwise.
     /// </summary>
     public static readonly IReadOnlySet<ServiceCategory> ClinicianClosedCategories = new HashSet<ServiceCategory>
     {

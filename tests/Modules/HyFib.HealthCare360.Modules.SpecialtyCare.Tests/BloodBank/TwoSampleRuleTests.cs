@@ -146,8 +146,8 @@ public sealed class TwoSampleRuleTests
         var request = FirstTimePatientGrouped(BloodRequestUrgency.Emergency);
         request.AuthoriseSingleSampleOverride(Officer(DrRao, "Dr. Ramesh Rao"), Guid.CreateVersion7(), "O-negative stock exhausted, ongoing PPH, Hb 5.2", contrary: null)
             .IsSuccess.ShouldBeTrue();
-        request.OnUnitIssued(wasReserved: false);
-        request.OnUnitIssued(wasReserved: false);
+        request.OnUnitIssued(wasReserved: false, TestData.Now);
+        request.OnUnitIssued(wasReserved: false, TestData.Now);
         request.Status.ShouldBe(BloodRequestStatus.Issued);
 
         // The second sample still comes in: it disagrees, so the units waiting at the bedside are held there (DisputedGroups).
@@ -454,8 +454,8 @@ public sealed class TwoSampleRuleTests
         // A request fully issued on the override still records it: its units may not have been started on the ward yet.
         var issued = FirstTimePatientGrouped(BloodRequestUrgency.Emergency);
         issued.AuthoriseSingleSampleOverride(Officer(DrRao, "Dr. Ramesh Rao"), Guid.CreateVersion7(), "Ongoing haemorrhage, no O-negative", contrary: null).IsSuccess.ShouldBeTrue();
-        issued.OnUnitIssued(wasReserved: false);
-        issued.OnUnitIssued(wasReserved: false);
+        issued.OnUnitIssued(wasReserved: false, TestData.Now);
+        issued.OnUnitIssued(wasReserved: false, TestData.Now);
         issued.Status.ShouldBe(BloodRequestStatus.Issued);
         issued.RecordContrarySample(contrary, TestData.Now).ShouldBeTrue();
         issued.DisputedGroups(null).ShouldBe([BloodGroup.APositive, BloodGroup.OPositive]);

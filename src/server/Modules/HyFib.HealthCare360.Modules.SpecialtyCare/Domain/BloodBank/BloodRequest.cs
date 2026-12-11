@@ -563,8 +563,16 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
         Refresh();
     }
 
-    public void OnUnitIssued(bool wasReserved)
+    /// <summary>
+    /// A unit went out for the request at <paramref name="at"/>. For a request made from an EMR order line, the first unit issued
+    /// tells the EMR that the line's work has begun (In progress), and the unit that completes the units requested that it is
+    /// given (Completed), with the request's id as the line's reference: the EMR opens the request from it. A cross-match is not
+    /// the start, as plasma, platelets, cryoprecipitate and a doctor's emergency release go without one; nor is a transfusion the
+    /// end, as a ward that charts transfusions on paper records none here.
+    /// </summary>
+    public void OnUnitIssued(bool wasReserved, DateTimeOffset at)
     {
+        var wasIssued = Status == BloodRequestStatus.Issued;
         UnitsIssued++;
         if (wasReserved)
         {
@@ -572,8 +580,25 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
         }
 
         Refresh();
+        if (OrderItemId is not { } line || Status == BloodRequestStatus.Cancelled)
+        {
+            return;
+        }
+
+        if (Status == BloodRequestStatus.Issued && !wasIssued)
+        {
+            Raise(new ServiceOrderCompleted(line, PatientId, at, Id.ToString()));
+        }
+        else if (UnitsIssued == 1)
+        {
+            Raise(new ServiceOrderStarted(line, PatientId, at));
+        }
     }
 
+    /// <summary>
+    /// A unit issued came back unused: the request may need it again. The EMR is not told: a line completed when the last unit
+    /// went out stays completed.
+    /// </summary>
     public void OnUnitReturned()
     {
         UnitsIssued = Math.Max(0, UnitsIssued - 1);
