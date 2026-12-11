@@ -289,6 +289,15 @@ public sealed class HospitalServer : IAsyncLifetime
 
         builder.AddServerApplication(certificates);
 
+        // The alerts' own check of System health every five minutes (SystemHealthAlerts) does not run here: a test that needs a
+        // check makes it, at the time it chooses. AlertingTests and SystemHealthServersTests raise alerts of warnings System
+        // health does not have, such as a server of several not reporting, and the server's own check, finding those warnings
+        // gone, would clear the alerts between two steps of a test. The alerts are still there for whatever checks them
+        // (StandbyMode, AuditSealTests). Found by the factory that starts the check: should that change, this fails rather
+        // than let the check run.
+        builder.Services.Remove(builder.Services.Single(service =>
+            service.ServiceType == typeof(IHostedService) && service.ImplementationFactory is Func<IServiceProvider, SystemHealthAlerts>));
+
         // The ABDM gateway is a fake one of this run (AbdmLinkingTests): the gateway client, the key-set fetch and the
         // pushes to an HIU send their requests to it, and nothing goes to the network.
         builder.Services.AddHttpClient<HttpAbdmGatewayClient>().ConfigurePrimaryHttpMessageHandler(AbdmGateway.Handler);
