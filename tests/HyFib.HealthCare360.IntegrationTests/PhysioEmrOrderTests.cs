@@ -70,11 +70,16 @@ public sealed class PhysioEmrOrderTests(HospitalServer server)
         var sessions = await PlannedAsync(physio, referralId, sessions: 2);
 
         // The doctor cancels the line: the referral is cancelled, and with it the sessions booked.
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         await doctor.PostAsync<OrderDto>($"{Orders}/items/{order.Items.Single().Id}/cancel", new CancelOrderRequest("Transferred to another hospital"));
         (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.Cancelled);
         var cancelled = await ReferralAsync(physio, referralId);
         (cancelled.Status, cancelled.CancelReason).ShouldBe((PhysioReferralStatus.Cancelled, "Order cancelled: Transferred to another hospital"));
         cancelled.Sessions.ShouldAllBe(s => s.Status == PhysioSessionStatus.Cancelled);
+
+        // An EMR open on the patient is told once, of the doctor's own cancellation: the referral's, which follows it, finds
+        // the line closed and tells it nothing.
+        (await emr.AllHeardAsync(order.Id)).Count.ShouldBe(1);
 
         // No session is recorded on the cancelled referral, and the line stays cancelled.
         using var response = await physio.SendRawAsync(HttpMethod.Post, $"{Physio}/sessions/{sessions[0].Id}/attend", Attendance());

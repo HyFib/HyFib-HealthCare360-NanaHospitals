@@ -213,6 +213,18 @@ public sealed class ClinicalOrder : AuditableEntity, IFacilityScoped
         return result;
     }
 
+    /// <summary>
+    /// Completes a line with the report released for it, and says whether that changed what the line shows: its status or its
+    /// report. It does not for a line cancelled meanwhile, nor for one this report has completed already: a report is released
+    /// again when it is corrected or has an addendum.
+    /// </summary>
+    public bool CompleteWithReport(Guid itemId, Guid reportId, DateTimeOffset releasedAt)
+    {
+        var reference = reportId.ToString();
+        var already = Items.Any(i => i.Id == itemId && i.Status == OrderItemStatus.Completed && i.ResultReference == reference);
+        return UpdateItemStatus(itemId, OrderItemStatus.Completed, releasedAt, reference).IsSuccess && !already;
+    }
+
     private void RefreshStatus() => Status = DeriveStatus(Items.Select(i => i.Status).ToList());
 
     public static ClinicalOrderStatus DeriveStatus(IReadOnlyCollection<OrderItemStatus> lines) =>

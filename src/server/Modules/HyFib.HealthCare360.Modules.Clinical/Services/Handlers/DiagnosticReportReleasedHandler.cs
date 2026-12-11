@@ -9,7 +9,8 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services.Handlers;
 /// order, so the doctor the counter order names (the event's referring practitioner) takes its place. A re-released (amended) report re-opens the review so a changed result is seen. A
 /// report has one review, however many of its tests are released, together or one after another. The line completed is
 /// pushed to the EMRs open on the patient once the release commits (<see cref="ClinicalOrderRealtime"/>), once for the order
-/// however many of its tests the release completes.
+/// however many of its tests the release completes; a report released again, corrected or with an addendum, changes nothing
+/// on the line, and pushes nothing.
 /// </summary>
 internal sealed class DiagnosticReportReleasedHandler(HospitalDbContext db, IOutbox outbox) : IDomainEventHandler<DiagnosticReportReleased>
 {
@@ -21,8 +22,7 @@ internal sealed class DiagnosticReportReleasedHandler(HospitalDbContext db, IOut
             order = await db.Set<ClinicalOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                 .Include(o => o.Items)
                 .FirstOrDefaultAsync(o => o.Items.Any(i => i.Id == itemId), cancellationToken);
-            if (order is not null
-                && order.UpdateItemStatus(itemId, OrderItemStatus.Completed, domainEvent.ReleasedAt, domainEvent.ReportId.ToString()).IsSuccess)
+            if (order is not null && order.CompleteWithReport(itemId, domainEvent.ReportId, domainEvent.ReleasedAt))
             {
                 ClinicalOrderRealtime.ChangedAfterCommit(db, outbox, order);
             }

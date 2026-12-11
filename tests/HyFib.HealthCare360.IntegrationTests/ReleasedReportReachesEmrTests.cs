@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
+using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabOrders;
+using HyFib.HealthCare360.Modules.Diagnostics.Features.LabReports;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabSamples;
 using HyFib.HealthCare360.Platform.Contracts;
@@ -15,7 +17,7 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// A report released on a doctor's EMR order, over the real API: it completes the lines its tests were ordered on, and a
 /// doctor with the patient's orders open in the EMR is told so once the release has committed, once for the order however
-/// many of its tests the release completes together.
+/// many of its tests the release completes together, and not again when the report is corrected.
 /// </summary>
 public sealed class ReleasedReportReachesEmrTests(HospitalServer server)
 {
@@ -63,6 +65,16 @@ public sealed class ReleasedReportReachesEmrTests(HospitalServer server)
 
         // Once: the release completed both lines in one save.
         (await emr.AllHeardAsync(order.Id)).Count.ShouldBe(1);
+
+        // The pathologist corrects the sugar, which releases the report again. The lines stay as they were, completed by that
+        // report, so the EMR is told nothing.
+        var reportId = (await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{accession.Id}")).ReportId.ShouldNotBeNull();
+        await pathologist.PostAsync($"/api/v1/lab/reports/{reportId}/amend", new AmendReportRequest(
+            "The analyser's printout says otherwise", [new AmendmentChange(measured.Single(l => l.TestCode == "LAB-FBS").ResultId, "94", null, null, null)], CriticalCall: null));
+        (await pathologist.GetAsync<LabReportView>($"/api/v1/lab/reports/{reportId}")).Status.ShouldBe(LabReportStatus.Amended);
+        (await doctor.GetAsync<OrderDto>($"{Orders}/{order.Id}")).Items
+            .ShouldAllBe(i => i.Status == OrderItemStatus.Completed && i.ResultReference == reportId.ToString());
+        (await emr.AllHeardAsync(order.Id)).Count.ShouldBe(1, "the correction changed nothing on the order");
     }
 
     private static async Task<Guid> ServiceAsync(ApiClient doctor, string code) =>

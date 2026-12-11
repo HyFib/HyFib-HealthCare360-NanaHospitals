@@ -226,6 +226,41 @@ public sealed class ClinicalOrderTests
     }
 
     [Fact]
+    public void A_released_report_completes_its_line_and_changes_nothing_on_it_when_released_again_corrected()
+    {
+        var order = NewOrder(Cbc, ChestXray);
+        order.Place(Now);
+        var line = order.Items[0];
+        order.UpdateItemStatus(line.Id, OrderItemStatus.InProgress, Now).IsSuccess.ShouldBeTrue();
+        var report = Guid.CreateVersion7();
+
+        order.CompleteWithReport(line.Id, report, Now.AddHours(2)).ShouldBeTrue();
+        (line.Status, line.ResultReference, line.CompletedAt).ShouldBe((OrderItemStatus.Completed, report.ToString(), (DateTimeOffset?)Now.AddHours(2)));
+        (order.Items[1].Status, order.Status).ShouldBe((OrderItemStatus.Ordered, ClinicalOrderStatus.Active));
+
+        order.CompleteWithReport(line.Id, report, Now.AddHours(5)).ShouldBeFalse("the doctor sees the line as it was");
+        (line.Status, line.ResultReference, line.CompletedAt).ShouldBe((OrderItemStatus.Completed, report.ToString(), (DateTimeOffset?)Now.AddHours(2)));
+    }
+
+    [Fact]
+    public void A_report_changes_a_line_marked_done_by_hand_before_it_but_not_one_cancelled()
+    {
+        // Until December 2026 a clinician could mark a test done: its report, when it comes, is what the line opens from then.
+        var order = NewOrder(Cbc, ChestXray);
+        order.Place(Now);
+        order.UpdateItemStatus(order.Items[0].Id, OrderItemStatus.Completed, Now, "Seen at the lab").IsSuccess.ShouldBeTrue();
+        order.CancelItem(order.Items[1].Id, "Ordered in error", Now).IsSuccess.ShouldBeTrue();
+        var report = Guid.CreateVersion7();
+
+        order.CompleteWithReport(order.Items[0].Id, report, Now.AddHours(2)).ShouldBeTrue();
+        order.Items[0].ResultReference.ShouldBe(report.ToString());
+
+        order.CompleteWithReport(order.Items[1].Id, report, Now.AddHours(2)).ShouldBeFalse();
+        (order.Items[1].Status, order.Items[1].ResultReference).ShouldBe((OrderItemStatus.Cancelled, null));
+        order.CompleteWithReport(Guid.CreateVersion7(), report, Now.AddHours(2)).ShouldBeFalse("not a line of this order");
+    }
+
+    [Fact]
     public void Line_progress_follows_ordered_in_progress_completed()
     {
         var order = NewOrder(Cbc);
