@@ -62,16 +62,15 @@ public sealed class AlertingTests(HospitalServer server)
             warning.Severity.ShouldBe("critical");
             warning.Message.ShouldContain("Nothing is wrong");
 
-            // The alerts tell it as they tell any critical warning: in the app, and to IT on-call by SMS.
-            // The server's own alerts, every five minutes, may be the ones to tell it: either way, it is told once.
+            // The alerts tell it as they tell any critical warning: in the app, and to IT on-call by SMS. The test server does
+            // not check on its own (HospitalServer): this check is the one that tells it.
             using var alerts = ActivatorUtilities.CreateInstance<SystemHealthAlerts>(server.Services);
             await alerts.CheckAsync(Ct);
 
             var told = (await admin.GetAsync<List<AlertDrill>>(Drills)).Single(d => d.Id == drill.Id);
             told.ToldAt.ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(drill.StartedAt);
             told.ToldTo.ShouldBeGreaterThan(0, "everyone who may see System health has it in the app");
-            // By SMS to IT on-call, who has no WhatsApp alerts here. The server's own alerts, running every five minutes, may
-            // tell it too.
+            // By SMS to IT on-call, who has no WhatsApp alerts here.
             var masked = Phone.Mask(Phone.Normalize(onCallPhone));
             told.Messages.ShouldNotBeEmpty();
             told.Messages.ShouldAllBe(m => m.Channel == NotificationChannel.Sms && m.Recipient == masked && m.QueuedAt >= drill.StartedAt);
