@@ -595,7 +595,10 @@ public sealed class HealthCheckupService(
                 return order.Error!;
             }
 
+            // The EMRs open on the patient are told once the booking commits, the desk's or the batch's. Queued after all that
+            // can refuse the booking: rolling a batch's booking back to its savepoint would leave the push in the unit of work.
             booking.OrderId = order.Value.Id;
+            ClinicalOrderRealtime.PlacedAfterCommit(outbox, order.Value);
         }
 
         db.Add(booking);
