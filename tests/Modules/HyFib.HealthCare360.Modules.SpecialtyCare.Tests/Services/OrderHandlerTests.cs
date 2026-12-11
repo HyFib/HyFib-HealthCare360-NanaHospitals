@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
+using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Physiotherapy;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Support;
@@ -8,7 +9,11 @@ using HyFib.HealthCare360.Platform.Organization;
 
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Services;
 
-/// <summary>EMR orders become work items; the order quantity carries units of blood and prescribed physiotherapy and dialysis sessions.</summary>
+/// <summary>
+/// EMR orders become work items; the order quantity carries units of blood and prescribed physiotherapy and dialysis sessions.
+/// What a department charges by itself (the theatre's time, fees, implants and consumables, a cross-match, a new dialyzer) is
+/// not ordered and makes no work item.
+/// </summary>
 public sealed class OrderHandlerTests
 {
     private static ServiceOrderPlaced Order(ServiceCategory category, string code, int quantity = 1, OrderPriority priority = OrderPriority.Routine, string? notes = null) => new(
@@ -53,6 +58,45 @@ public sealed class OrderHandlerTests
 
     [Fact]
     public void Crossmatch_order_code_is_not_a_component_request() => BloodBankServiceCodes.ComponentFor("BB-CROSSMATCH").ShouldBeNull();
+
+    [Fact]
+    public void A_blood_order_asks_for_its_component_and_a_cross_match_asks_for_no_blood()
+    {
+        BloodOrderHandler.ComponentRequested(Order(ServiceCategory.BloodBank, "BB-PRBC")).ShouldBe(BloodComponentType.PRBC);
+        BloodOrderHandler.ComponentRequested(Order(ServiceCategory.BloodBank, BloodBankServiceCodes.CrossMatch))
+            .ShouldBeNull("the blood bank charges a cross-match for each unit it cross-matches; no doctor orders one");
+        BloodOrderHandler.ComponentRequested(Order(ServiceCategory.Laboratory, "BB-PRBC")).ShouldBeNull("only a blood bank order asks the blood bank for blood");
+    }
+
+    [Fact]
+    public void A_cross_match_is_charged_by_the_blood_bank_and_not_ordered() =>
+        new BloodBankChargeOnlyServices().Codes.Keys.ShouldBe([BloodBankServiceCodes.CrossMatch]);
+
+    [Theory]
+    [InlineData(OtServiceCodes.MajorTheatreHour)]
+    [InlineData(OtServiceCodes.MinorTheatreHour)]
+    [InlineData(OtServiceCodes.SurgeonFee)]
+    [InlineData(OtServiceCodes.AnaesthetistFee)]
+    [InlineData(OtServiceCodes.Implant)]
+    [InlineData(OtServiceCodes.Consumable)]
+    public void The_theatres_own_charge_ordered_as_surgery_books_no_operation(string code) =>
+        SurgeryOrderHandler.Books(Order(ServiceCategory.Surgery, code)).ShouldBeFalse();
+
+    [Fact]
+    public void An_operation_ordered_goes_on_the_ot_list()
+    {
+        SurgeryOrderHandler.Books(Order(ServiceCategory.Surgery, "PROC-HERNIA")).ShouldBeTrue();
+        SurgeryOrderHandler.Books(Order(ServiceCategory.Procedure, "PROC-HERNIA")).ShouldBeFalse("a bedside procedure is not the theatre's");
+    }
+
+    [Fact]
+    public void The_theatre_charges_its_whole_tariff_and_none_of_it_is_ordered() =>
+        new OtChargeOnlyServices().Codes.Keys.ShouldBe(
+            [
+                OtServiceCodes.MajorTheatreHour, OtServiceCodes.MinorTheatreHour, OtServiceCodes.SurgeonFee, OtServiceCodes.AnaesthetistFee,
+                OtServiceCodes.Implant, OtServiceCodes.Consumable,
+            ],
+            ignoreOrder: true);
 
     [Fact]
     public void Physio_order_quantity_is_the_number_of_sessions_prescribed()

@@ -37,6 +37,22 @@ public static class BloodBankServiceCodes
 }
 
 /// <summary>
+/// The blood bank charges a cross-match by itself, for each unit it cross-matches for a blood request
+/// (<see cref="TransfusionService.CrossMatchAsync"/>): a doctor orders the blood component, never the cross-match. The EMR
+/// refuses it and <see cref="BloodOrderHandler"/> asks the blood bank for nothing on one.
+/// </summary>
+internal sealed class BloodBankChargeOnlyServices : IChargeOnlyServices
+{
+    /// <summary>The cross-match, with why it is not ordered, in words for the doctor.</summary>
+    public static IReadOnlyDictionary<string, string> Reasons { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [BloodBankServiceCodes.CrossMatch] = "the blood bank charges it for each unit it cross-matches for a blood order; order the blood component instead",
+    };
+
+    public IReadOnlyDictionary<string, string> Codes => Reasons;
+}
+
+/// <summary>
 /// Patient side of the blood bank (BB-06/07): requests, blood-bank grouping of the patient sample (compared with the
 /// patient's earlier requests), cross-match and reservation, issue through the <see cref="IssueCompatibility"/> gate and
 /// the second-officer rule (<see cref="IssueSeparation"/>), the doctor's own authorisation of uncross-matched release,
