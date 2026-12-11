@@ -314,6 +314,7 @@ The postponement count goes up by one, and the reason shows in a banner on the r
   - Buttons **Save plan** / **Save and redo the checklist**. Toast "Surgical plan saved", or "Surgical plan saved: do the WHO checklist again".
 - **More actions** menu:
   - **Move to another slot** (when Scheduled): the schedule dialog, titled "Move to another slot", with the button **Move surgery**. Toast "Surgery moved". It warns that an emergency consent waiver ends.
+    - When WHO checks are already recorded for the slot, it also warns **The WHO checklist will be done again**: "Checks of the *WHO Sign-in and WHO Time-out* are recorded for this slot. Moving the operation to another theatre or start resets the WHO checklist and the time into theatre, because its checks are valid only for the slot they are done for. The pre-operative checklist is kept." The time into theatre is named only once it has been recorded.
   - **Postpone** (when Waiting for a slot, Scheduled or In pre-op): "Postpone this surgery?"
     - Dialog text: "The theatre slot is freed and the WHO checklist is reset, because its checks are valid only on the day they are done. The pre-operative checklist is kept."
     - Reason required (at least 3 characters; Ctrl+Enter confirms). Ready reasons: Patient not fit (PAC), Theatre time over-ran, Surgeon unavailable, Blood not arranged, Patient request.
@@ -440,11 +441,15 @@ The Sign-out closes the counts, and from then on the case shows as **In recovery
 *Surgery complete.*
 - Button **Complete surgery (patient out)** (`ot.surgery.perform`). Others see "The operating surgeon completes the surgery."
 - Confirmation: "Complete this surgery? The WHO Sign-out is complete. Wheels-out time is recorded as now and the OT charges are posted to the patient's bill."
-- Toast "Surgery completed — OT charges were posted to the bill."
+- The message afterwards says what happened to the OT charges:
+  - posted: "Surgery completed — OT charges were posted to the bill.";
+  - none due: "Surgery completed — No OT charges were due for this booking.";
+  - posting failed: "Surgery completed, but the OT charges were not posted", with the reason and "The surgery is recorded." It then says "Use Retry billing on this record" (to staff with `ot.bookings.manage`) or "The OT desk retries billing from this record", and ends "when billing is available again; nothing is billed twice.";
+  - the record could not be read back: "Surgery completed — Check Details and billing to see whether the OT charges were posted."
 - Afterwards the step shows Out of theatre, Time in theatre and Surgery (incision to end).
 - It needs the case In surgery with the Sign-out done: "Surgery cannot be completed until the WHO Sign-out is complete."
 - Completing also records the operation as a procedure on the patient's clinical record.
-- The toast appears even when billing failed. Check the record for a **Billing failed** banner.
+- The surgery is completed even when billing fails. The record then shows the **Billing failed** banner with **Retry billing**.
 
 #### Consent panel (shown on the steps above)
 
@@ -603,7 +608,7 @@ Written by the operating surgeon (`ot.surgery.perform`) once surgery has started
 - **Print draft** or **Print**: an A4 note.
   - It has a header block (patient, UHID, booking, theatre, times, surgeon, anaesthetist, side), then the diagnoses, procedure, findings, details, specimens table, drains, blood loss, complications and boxed post-operative orders.
   - Footer: "Signed by … on …", or "DRAFT — NOT SIGNED".
-- The footer on screen says "Signing locks the note. The ward sees the post-op orders as soon as it is saved."
+- The footer on screen says "Signing locks the note. The post-op orders are not sent to the nursing station: recovery and the ward read them on this record or the printed note."
 - Others see the note, or "The operating surgeon has not written the operation note yet."
 - An unsaved draft on this computer is offered back.
 
