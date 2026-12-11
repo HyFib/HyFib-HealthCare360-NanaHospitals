@@ -40,6 +40,9 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
     private const string CheckUp = "Z00.0 General medical examination; E78.5 Hyperlipidaemia, unspecified";
     private const string CheckUpProcedures = "4A02X4Z Electrocardiogram; BW03ZZZ Chest X-ray; BW40ZZZ Ultrasonography of abdomen";
 
+    /// <summary>The title of this test's ICD-11 code, with a semicolon of its own, as Medical records may give a title.</summary>
+    private const string Icd11Title = "Test condition (ICD-11); unspecified";
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -165,6 +168,45 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
     }
 
     /// <summary>
+    /// The claim screen's "Use these codes" puts Medical records' verified coding on the claim, each code with its catalogue
+    /// title. A title with a semicolon of its own cuts its entry in two, the rest starting with no code: the claim takes it
+    /// with the coding all the same. An entry with no code that the desk adds is still refused.
+    /// </summary>
+    [Fact]
+    public async Task A_claim_takes_medical_records_verified_coding_though_a_title_has_a_semicolon()
+    {
+        await using var restore = await CatalogueState.TakeAsync(server);
+        var mrd = await server.SignInAsync(Users.MrdOfficer);
+        var desk = await server.SignInAsync(Users.InsuranceDesk);
+        var probe = await ProbeCodesAsync(mrd);
+        try
+        {
+            var (id, patientId, visitId) = await CheckUpClaimAsync();
+            await VerifiedCodingAsync(mrd, patientId, visitId,
+            [
+                new(CodingEntryKind.Diagnosis, "Z00.0", IsPrimary: true),
+                new(CodingEntryKind.Diagnosis, probe.Icd11, IsPrimary: false),
+                new(CodingEntryKind.Procedure, "4A02X4Z", IsPrimary: false),
+            ]);
+
+            var claim = await desk.GetAsync<ClaimDetail>($"{Claims}/{id}");
+            var verified = claim.VerifiedCoding.ShouldNotBeNull();
+            verified.DiagnosisCodes.ShouldNotBeNull().ShouldEndWith($"; {probe.Icd11} {Icd11Title}");
+            await desk.PutAsync($"{Claims}/{id}/coding", Coding(claim, verified.DiagnosisCodes, verified.ProcedureCodes));
+            claim = await desk.GetAsync<ClaimDetail>($"{Claims}/{id}");
+            (claim.DiagnosisCodes, claim.ProcedureCodes).ShouldBe((verified.DiagnosisCodes, verified.ProcedureCodes));
+
+            await RefusedAsync(desk, HttpMethod.Put, $"{Claims}/{id}/coding", Coding(claim, $"{verified.DiagnosisCodes}; Obesity", verified.ProcedureCodes),
+                "diagnosisCodes",
+                "\"Obesity\" does not start with an ICD-10 code. Write each diagnosis as its code and description, as in \"K35.8 Acute appendicitis\", and separate them with \";\".");
+        }
+        finally
+        {
+            await RemoveProbeCodesAsync(probe);
+        }
+    }
+
+    /// <summary>
     /// Each probe is coded by Medical records and saved by the insurance desk: its diagnoses on a pre-authorisation, its
     /// procedures on a claim. Both take it, or both refuse it naming the code: a code of the catalogue in any case, of ICD-10
     /// or ICD-11, or of another procedure system Medical records added; not a code the catalogue lacks (another edition's,
@@ -267,16 +309,12 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
                 $"4A02X4Z Electrocardiogram; {probe.OtherSystem} Test procedure; {await HbpProcedureAsync()} Health check-up package; "
                 + $"71046 Chest X-ray, 2 views; {probe.SwitchedOffProcedure} Test procedure",
                 ClaimStatus.Submitted);
-            var coding = await mrd.PostAsync<CodingDto>(Codings, new CreateCodingRequest(patientId, Guid.CreateVersion7(), null, visitId, null, null));
-            coding = await mrd.PutAsync<CodingDto>($"{Codings}/{coding.Id}", new SaveCodingRequest(
-                [
-                    new(CodingEntryKind.Diagnosis, "Z00.0", IsPrimary: true),
-                    new(CodingEntryKind.Diagnosis, probe.Icd11, IsPrimary: false),
-                    new(CodingEntryKind.Procedure, probe.OtherSystem, IsPrimary: false),
-                ],
-                null, coding.Version));
-            var verifier = await server.SignInAsync(Users.MrdVerifier);
-            (await verifier.PostAsync<CodingDto>($"{Codings}/{coding.Id}/verify", new VerifyCodingRequest(coding.Version))).Status.ShouldBe(CodingStatus.Verified);
+            await VerifiedCodingAsync(mrd, patientId, visitId,
+            [
+                new(CodingEntryKind.Diagnosis, "Z00.0", IsPrimary: true),
+                new(CodingEntryKind.Diagnosis, probe.Icd11, IsPrimary: false),
+                new(CodingEntryKind.Procedure, probe.OtherSystem, IsPrimary: false),
+            ]);
             await using (var scope = server.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
@@ -366,12 +404,12 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
             SwitchedOffProcedure: Unused(() => $"0ZZ{Digit()}{Digit()}{Digit()}Z"),
             OtherSystem: Unused(() => $"8{Digit()}.{Digit()}{Digit()}"));
 
-        // Medical records adds a code and switches it off, caches an ICD-11 code, and adds procedures of ICD-10-PCS (switched
-        // off) and of ICD-9-CM. An asterisk code comes only from an imported WHO file: it is written to the catalogue.
+        // Medical records adds a code and switches it off, caches an ICD-11 code (titled with a semicolon), and adds procedures
+        // of ICD-10-PCS (switched off) and of ICD-9-CM. An asterisk code comes only from an imported WHO file: it is written to the catalogue.
         await mrd.PostAsync<IcdCodeDto>("/api/v1/mrd/icd-codes", new SaveIcdCodeRequest(
             probe.SwitchedOffDiagnosis, "Test condition (switched off)", CodeReleases.Icd10, IsBillable: true, null, FromOnlineLookup: false, IsActive: false));
         await mrd.PostAsync<IcdCodeDto>("/api/v1/mrd/icd-codes", new SaveIcdCodeRequest(
-            probe.Icd11, "Test condition (ICD-11)", CodeReleases.Icd11, IsBillable: true, null, FromOnlineLookup: false, IsActive: true));
+            probe.Icd11, Icd11Title, CodeReleases.Icd11, IsBillable: true, null, FromOnlineLookup: false, IsActive: true));
         await mrd.PostAsync<ProcedureCodeDto>("/api/v1/mrd/procedure-codes", new SaveProcedureCodeRequest(
             probe.SwitchedOffProcedure, "Test procedure (switched off)", CodeReleases.Icd10Pcs, null, null, IsActive: false));
         await mrd.PostAsync<ProcedureCodeDto>("/api/v1/mrd/procedure-codes", new SaveProcedureCodeRequest(
@@ -429,21 +467,43 @@ public sealed class InsuranceCodeCatalogueTests(HospitalServer server)
         return code;
     }
 
+    /// <summary>A claim raised with the catalogue's codes on a new check-up bill; its id, and the patient and visit its bill is for.</summary>
+    private async Task<(Guid Id, Guid PatientId, Guid VisitId)> CheckUpClaimAsync()
+    {
+        var billId = await CompanyBillAsync();
+        var desk = await server.SignInAsync(Users.InsuranceDesk);
+        var id = (await desk.PostAsync<JsonElement>(Claims, NewClaim(billId, CheckUp, CheckUpProcedures))).GetProperty("id").GetGuid();
+        await using var scope = server.Services.CreateAsyncScope();
+        var bill = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Bill>().IgnoreQueryFilters()
+            .Where(b => b.Id == billId).Select(b => new { b.PatientId, b.VisitId }).SingleAsync(Ct);
+        return (id, bill.PatientId, bill.VisitId!.Value);
+    }
+
     /// <summary>
     /// A claim raised with the catalogue's codes on a new check-up bill, then given texts and a status it could have had
     /// before the check; its number, and the patient and visit its bill is for.
     /// </summary>
     private async Task<(string Number, Guid PatientId, Guid VisitId)> ClaimSavedAsync(string diagnoses, string procedures, ClaimStatus status)
     {
-        var billId = await CompanyBillAsync();
+        var (id, patientId, visitId) = await CheckUpClaimAsync();
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<InsuranceClaim>().IgnoreQueryFilters().Where(c => c.Id == id)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.DiagnosisCodes, diagnoses).SetProperty(x => x.ProcedureCodes, procedures)
+                    .SetProperty(x => x.Status, status), Ct)).ShouldBe(1);
+        }
+
         var desk = await server.SignInAsync(Users.InsuranceDesk);
-        var id = (await desk.PostAsync<JsonElement>(Claims, NewClaim(billId, CheckUp, CheckUpProcedures))).GetProperty("id").GetGuid();
-        await using var scope = server.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-        (await db.Set<InsuranceClaim>().IgnoreQueryFilters().Where(c => c.Id == id).ExecuteUpdateAsync(c => c
-            .SetProperty(x => x.DiagnosisCodes, diagnoses).SetProperty(x => x.ProcedureCodes, procedures).SetProperty(x => x.Status, status), Ct)).ShouldBe(1);
-        var bill = await db.Set<Bill>().IgnoreQueryFilters().Where(b => b.Id == billId).Select(b => new { b.PatientId, b.VisitId }).SingleAsync(Ct);
-        return ((await desk.GetAsync<ClaimDetail>($"{Claims}/{id}")).ClaimNumber, bill.PatientId, bill.VisitId!.Value);
+        return ((await desk.GetAsync<ClaimDetail>($"{Claims}/{id}")).ClaimNumber, patientId, visitId);
+    }
+
+    /// <summary>Medical records' coding of a check-up visit, saved by a coder and verified by a second.</summary>
+    private async Task VerifiedCodingAsync(ApiClient mrd, Guid patientId, Guid visitId, CodingLineRequest[] lines)
+    {
+        var coding = await mrd.PostAsync<CodingDto>(Codings, new CreateCodingRequest(patientId, Guid.CreateVersion7(), null, visitId, null, null));
+        coding = await mrd.PutAsync<CodingDto>($"{Codings}/{coding.Id}", new SaveCodingRequest(lines, null, coding.Version));
+        var verifier = await server.SignInAsync(Users.MrdVerifier);
+        (await verifier.PostAsync<CodingDto>($"{Codings}/{coding.Id}/verify", new VerifyCodingRequest(coding.Version))).Status.ShouldBe(CodingStatus.Verified);
     }
 
     /// <summary>

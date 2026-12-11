@@ -110,6 +110,19 @@ public sealed class InsuranceCodeTextTests
         error.Message.ShouldStartWith("\"Hypertension\" does not start with an ICD-10 code.");
     }
 
+    [Theory]
+    [InlineData("I10 Essential (primary) hypertension; unspecified; K35.8 Acute appendicitis")]
+    [InlineData("I10 Essential (primary) hypertension\n- unspecified\nK35.8 Acute appendicitis")]
+    public void An_entry_without_a_code_that_is_kept_is_left_out(string text)
+    {
+        // The rest of a title cut at a semicolon or line break of its own, as Medical records' verified coding writes it.
+        InsuranceCodeText.Uncoded(text, InsuranceCodeKind.Diagnosis).ShouldBe(["unspecified"]);
+        InsuranceCodeText.Read(text, InsuranceCodeKind.Diagnosis, "diagnosisCodes", new HashSet<string>(["unspecified"], StringComparer.Ordinal))
+            .Value.Select(e => e.Code).ShouldBe(["I10", "K35.8"]);
+        InsuranceCodeText.Read(text, InsuranceCodeKind.Diagnosis, "diagnosisCodes").Error.ShouldNotBeNull().Message
+            .ShouldStartWith("\"unspecified\" does not start with an ICD-10 code.");
+    }
+
     [Fact]
     public void Procedures_typed_before_procedures_were_coded_have_no_codes()
     {

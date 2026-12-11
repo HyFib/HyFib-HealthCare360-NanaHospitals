@@ -17,7 +17,8 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// <item>A code the record already carries is kept as it is, so a record saved before this check, or before an import
 /// withdrew one of its codes, can be saved again; such a code cannot be newly added. So is a code of Medical records'
 /// verified coding of a claim's episode, which the claim screen offers as "Use these codes": the claim is to carry their
-/// codes. A text that has not changed is not read again.</item>
+/// codes. An entry of either that starts with no code is kept too: the rest of a catalogue title cut at its semicolon or
+/// line break, or words a record saved before this check carries. A text that has not changed is not read again.</item>
 /// </list>
 /// </summary>
 public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue diagnoses, IProcedureCatalogue procedures)
@@ -36,13 +37,13 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
             return Result.Success();
         }
 
-        var read = InsuranceCodeText.Read(text, InsuranceCodeKind.Diagnosis, DiagnosisField);
+        var kept = KeptCodes.Of(InsuranceCodeKind.Diagnosis, saved, verified);
+        var read = InsuranceCodeText.Read(text, InsuranceCodeKind.Diagnosis, DiagnosisField, kept.Uncoded);
         if (read.IsFailure)
         {
             return read.Error!;
         }
 
-        var kept = KeptCodes.Of(InsuranceCodeKind.Diagnosis, saved, verified);
         var wanted = read.Value.Select(e => e.Code)
             .Concat(read.Value.Where(e => !kept.Codes.Contains(e.Code)).SelectMany(e => WhoParents(e.Code)))
             .Distinct(StringComparer.Ordinal)
@@ -62,13 +63,13 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
             return Result.Success();
         }
 
-        var read = InsuranceCodeText.Read(text, InsuranceCodeKind.Procedure, ProcedureField);
+        var kept = KeptCodes.Of(InsuranceCodeKind.Procedure, saved, verified);
+        var read = InsuranceCodeText.Read(text, InsuranceCodeKind.Procedure, ProcedureField, kept.Uncoded);
         if (read.IsFailure)
         {
             return read.Error!;
         }
 
-        var kept = KeptCodes.Of(InsuranceCodeKind.Procedure, saved, verified);
         var wanted = read.Value.Select(e => e.Code).Where(c => !kept.Codes.Contains(c)).Distinct(StringComparer.Ordinal).ToList();
         if (wanted.Count == 0)
         {
@@ -175,17 +176,19 @@ public sealed class InsuranceCodeCheck(HospitalDbContext db, IDiagnosisCatalogue
     }
 
     /// <summary>
-    /// The codes a record keeps as they are, wherever the catalogue stands now: those of the texts it is checked against (its
-    /// saved codes; Medical records' verified coding), and the code each of them lists first, its primary diagnosis.
+    /// What a record keeps as it is, wherever the catalogue stands now, from the texts it is checked against (its saved
+    /// codes; Medical records' verified coding): their codes, the code each of them lists first (its primary diagnosis), and
+    /// their entries that start with no code (the rest of a title cut at its semicolon or line break).
     /// </summary>
-    internal sealed record KeptCodes(IReadOnlySet<string> Codes, IReadOnlySet<string> Primaries)
+    internal sealed record KeptCodes(IReadOnlySet<string> Codes, IReadOnlySet<string> Primaries, IReadOnlySet<string> Uncoded)
     {
         public static KeptCodes Of(InsuranceCodeKind kind, params string?[] texts)
         {
             var lists = texts.Select(t => InsuranceCodeText.Entries(t, kind)).ToList();
             return new(
                 lists.SelectMany(l => l).Select(e => e.Code).ToHashSet(StringComparer.Ordinal),
-                lists.Where(l => l.Count > 0).Select(l => l[0].Code).ToHashSet(StringComparer.Ordinal));
+                lists.Where(l => l.Count > 0).Select(l => l[0].Code).ToHashSet(StringComparer.Ordinal),
+                texts.SelectMany(t => InsuranceCodeText.Uncoded(t, kind)).ToHashSet(StringComparer.Ordinal));
         }
     }
 

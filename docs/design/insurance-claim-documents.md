@@ -349,18 +349,20 @@ equal the Stay block's, the ward's (C1); and a bedside procedure falls under "Ot
 Billing reads the catalogues through `IDiagnosisCatalogue` and `IProcedureCatalogue`, Platform contracts the Clinical
 module implements. A code the record already carries is kept, so a pre-auth or claim saved before the check saves again
 as it is; only a code it did not have is checked. On a claim, a code of its episode's verified coding is kept too, even
-when the catalogue has withdrawn it since, so "Use these codes" always saves. By design the desk differs from the MRD's
-coding in three ways: a kept code is not checked again (coding still refuses a kept category), a code twice in a text is
-not refused, and the HBP master's procedures are taken.
+when the catalogue has withdrawn it since. So is an entry with no code that either text has, such as the rest of a
+catalogue title cut at a ";" or line break of its own. So "Use these codes" always saves. By design the desk differs
+from the MRD's coding in three ways: a kept code is not checked again (coding still refuses a kept category), a code
+twice in a text is not refused, and the HBP master's procedures are taken.
 
-Unit tests prove the reading and the rule, and integration tests refuse and accept each request. One test codes each
-probe through the MRD's coding and saves it at the desk, and both must take it or both refuse it naming the code. The
-diagnoses are a code in lower case, an ICD-11 code, an asterisk code second and first, a code switched off, a category,
-the US `L03.115` and `K358` without its dot. The procedures are one of ICD-10-PCS, one of ICD-9-CM, one switched off and
-one the catalogue lacks. `insurance-claim-documents/codes-outside-the-catalogues.sql` is read-only. It lists the open
-pre-auths and claims still carrying a code the desk could not type today, with the reason and the nearest WHO code, and
-a test runs it against the database. Check C7 itself is not built: G15 makes the claim's codes ones the MRD can code,
-not the verified coding's (section 12).
+Unit tests prove the reading and the rule, and integration tests refuse and accept each request. One of them saves "Use
+these codes" where a catalogue title has a ";" of its own. One test codes each probe through the MRD's coding and saves
+it at the desk, and both must take it or both refuse it naming the code. The diagnoses are a code in lower case, an
+ICD-11 code, an asterisk code second and first, a code switched off, a category, the US `L03.115` and `K358` without its
+dot. The procedures are one of ICD-10-PCS, one of ICD-9-CM, one switched off and one the catalogue lacks.
+`insurance-claim-documents/codes-outside-the-catalogues.sql` is read-only. It lists the open pre-auths and claims still
+carrying a code the desk could not type today, with the reason and the nearest WHO code, and a test runs it against the
+database. Check C7 itself is not built: G15 makes the claim's codes ones the MRD can code, not the verified coding's
+(section 12).
 
 ## 12. On the first real stays: what the TPA desk and MRD check by hand
 

@@ -42,16 +42,21 @@ public sealed class InsuranceCodeCheckTests
         new CataloguedProcedure("SG040A", "Appendicectomy", IsActive: true),
     }.ToDictionary(c => c.Code, StringComparer.Ordinal);
 
-    private static Result Diagnoses(string text, string? saved = null, string? verified = null) => InsuranceCodeCheck.CheckDiagnoses(
-        InsuranceCodeText.Read(text, InsuranceCodeKind.Diagnosis, InsuranceCodeCheck.DiagnosisField).Value,
-        InsuranceCodeCheck.KeptCodes.Of(InsuranceCodeKind.Diagnosis, saved, verified),
-        Icd);
+    /// <summary>The text read and checked as <see cref="InsuranceCodeCheck.DiagnosesAsync"/> does, against <see cref="Icd"/>.</summary>
+    private static Result Diagnoses(string text, string? saved = null, string? verified = null)
+    {
+        var kept = InsuranceCodeCheck.KeptCodes.Of(InsuranceCodeKind.Diagnosis, saved, verified);
+        var read = InsuranceCodeText.Read(text, InsuranceCodeKind.Diagnosis, InsuranceCodeCheck.DiagnosisField, kept.Uncoded);
+        return read.IsFailure ? read.Error! : InsuranceCodeCheck.CheckDiagnoses(read.Value, kept, Icd);
+    }
 
-    private static Result Procedures(string text, string? saved = null, string? verified = null) => InsuranceCodeCheck.CheckProcedures(
-        InsuranceCodeText.Read(text, InsuranceCodeKind.Procedure, InsuranceCodeCheck.ProcedureField).Value,
-        InsuranceCodeCheck.KeptCodes.Of(InsuranceCodeKind.Procedure, saved, verified),
-        ProcedureCatalogue,
-        Hbp);
+    /// <summary>The text read and checked as <see cref="InsuranceCodeCheck.ProceduresAsync"/> does.</summary>
+    private static Result Procedures(string text, string? saved = null, string? verified = null)
+    {
+        var kept = InsuranceCodeCheck.KeptCodes.Of(InsuranceCodeKind.Procedure, saved, verified);
+        var read = InsuranceCodeText.Read(text, InsuranceCodeKind.Procedure, InsuranceCodeCheck.ProcedureField, kept.Uncoded);
+        return read.IsFailure ? read.Error! : InsuranceCodeCheck.CheckProcedures(read.Value, kept, ProcedureCatalogue, Hbp);
+    }
 
     private static string Refusal(Result result, string field)
     {
@@ -152,6 +157,25 @@ public sealed class InsuranceCodeCheckTests
 
         // Typed without that coding, they are refused.
         Refusal(Diagnoses(verified, saved: "L03.1 Cellulitis of other parts of limb"), "diagnosisCodes").ShouldStartWith("A15.0 is no longer in use");
+    }
+
+    [Fact]
+    public void The_rest_of_a_title_cut_at_its_semicolon_passes_with_the_coding_or_the_record_that_has_it()
+    {
+        // Medical records gave a title a semicolon: their verified coding's text cuts it into an entry with no code.
+        const string verified = "I10 Essential (primary) hypertension; unspecified";
+        const string procedures = "0FT44ZZ Resection of gallbladder; percutaneous endoscopic";
+
+        Diagnoses(verified, saved: "L03.1 Cellulitis of other parts of limb", verified).IsSuccess.ShouldBeTrue();
+        Diagnoses($"{verified}; K35.8 Acute appendicitis", saved: verified).IsSuccess.ShouldBeTrue();
+        Procedures(procedures, saved: "SG039A Cholecystectomy", procedures).IsSuccess.ShouldBeTrue();
+
+        // An entry with no code that neither has is the desk's own, and refused.
+        Refusal(Diagnoses($"{verified}; Obesity", saved: verified), "diagnosisCodes").ShouldStartWith("\"Obesity\" does not start with an ICD-10 code.");
+        Refusal(Diagnoses(verified, saved: "L03.1 Cellulitis of other parts of limb"), "diagnosisCodes")
+            .ShouldStartWith("\"unspecified\" does not start with an ICD-10 code.");
+        Refusal(Procedures(procedures, saved: "SG039A Cholecystectomy"), "procedureCodes")
+            .ShouldStartWith("\"percutaneous endoscopic\" does not start with a procedure code.");
     }
 
     [Theory]

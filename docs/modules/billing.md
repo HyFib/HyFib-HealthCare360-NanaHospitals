@@ -605,12 +605,14 @@ naming the first code medical records' coding would refuse:
   HBP master.
 
 The text is read as HC360 writes it. An entry ends at ";" or a line break, or at a comma followed by another code, and
-starts with its code; a list's bullet or number is not part of it. An entry that starts with no code is refused,
-quoted. A code the record already carries is kept, as is, on a claim, a code of its episode's verified coding (what
-"Use these codes" puts there), so a record saved before the check saves again as it is; a text left unchanged is not
-read again. Billing reads the catalogues through `IDiagnosisCatalogue` and `IProcedureCatalogue`, Platform contracts
-the Clinical module implements. `docs/design/insurance-claim-documents/codes-outside-the-catalogues.sql` (read-only)
-lists the open pre-authorisations and claims still carrying a code the desk could not type today.
+starts with its code; a list's bullet or number is not part of it. An entry that starts with no code is refused, quoted.
+What the record already carries is kept, and so, on a claim, is what its episode's verified coding carries (what "Use
+these codes" puts there): their codes, and their entries with no code, such as the rest of a catalogue title cut at a
+";" of its own. So a record saved before the check saves again as it is, and "Use these codes" always saves; a text left
+unchanged is not read again. Billing reads the catalogues through `IDiagnosisCatalogue` and `IProcedureCatalogue`,
+Platform contracts the Clinical module implements.
+`docs/design/insurance-claim-documents/codes-outside-the-catalogues.sql` (read-only) lists the open pre-authorisations
+and claims still carrying a code the desk could not type today.
 
 **A payer's terms change only when two people agree.** A payer's category (whose default plan prices its patients
 while it has no plan of its own), its tariff plan, its default co-pay (the patient's share where the policy states

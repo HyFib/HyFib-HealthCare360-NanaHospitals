@@ -35,14 +35,28 @@ public static partial class InsuranceCodeText
         [.. Segments(text, kind).Where(s => s.Code is not null).Select(s => new InsuranceCodeEntry(s.Code!, s.Text))];
 
     /// <summary>
-    /// The entries of a codes text, in order, each of which must start with a code: one that does not is refused against
-    /// <paramref name="field"/>, quoted, with the form expected.
+    /// The entries of a codes text that start with no code, as <see cref="Read"/> quotes them. In a text HC360 wrote, such an
+    /// entry is the rest of a title cut at a semicolon or a line break of its own ("I10 Hypertension; unspecified").
     /// </summary>
-    public static Result<IReadOnlyList<InsuranceCodeEntry>> Read(string? text, InsuranceCodeKind kind, string field)
+    public static IEnumerable<string> Uncoded(string? text, InsuranceCodeKind kind) =>
+        Segments(text, kind).Where(s => s.Code is null).Select(s => s.Text);
+
+    /// <summary>
+    /// The entries of a codes text, in order, each of which must start with a code: one that does not is refused against
+    /// <paramref name="field"/>, quoted, with the form expected, unless it is one of <paramref name="kept"/> (as
+    /// <see cref="Uncoded"/> gives them), which is left out.
+    /// </summary>
+    public static Result<IReadOnlyList<InsuranceCodeEntry>> Read(
+        string? text, InsuranceCodeKind kind, string field, IReadOnlySet<string>? kept = null)
     {
         var entries = new List<InsuranceCodeEntry>();
         foreach (var (code, entry) in Segments(text, kind))
         {
+            if (code is null && kept is not null && kept.Contains(entry))
+            {
+                continue;
+            }
+
             if (code is null)
             {
                 var quoted = entry.Length > QuotedLength ? entry[..(QuotedLength - 1)].TrimEnd() + "…" : entry;
