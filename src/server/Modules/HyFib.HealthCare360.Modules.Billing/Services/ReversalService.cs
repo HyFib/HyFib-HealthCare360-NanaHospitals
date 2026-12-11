@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Payments;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Numbering;
 
@@ -60,7 +61,8 @@ public sealed class ReversalService(
     GatewayDiscrepancyService discrepancies,
     IAuditLogger audit,
     ICurrentUser currentUser,
-    TimeProvider time)
+    TimeProvider time,
+    PatientAccessGuard guard)
 {
     /// <summary>
     /// Asks for <paramref name="request"/>'s payment lines of a receipt to be reversed as never received. Nothing changes
@@ -115,6 +117,15 @@ public sealed class ReversalService(
 
         var plan = planned.Value;
         var receipt = plan.Receipt;
+
+        // The reversal changes the patient's account: made only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(receipt.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         // The record whose balance the checker saw changing: a payment, credit or adjustment on it since changes what the
         // reversal leaves (what the bill owes, what the advance holds), even when the lines are the same.
         var subjectVersion = receipt.Purpose switch
@@ -242,6 +253,14 @@ public sealed class ReversalService(
         if (refund is null)
         {
             return Error.NotFound(nameof(Refund), asked.RefundId);
+        }
+
+        // The reversal changes the patient's account: made only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(refund.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (refund.Version != approval.SubjectVersion)

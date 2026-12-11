@@ -128,16 +128,20 @@ recorded), staff reprint the band from the admission page. On a ZPL or TSPL band
 Conflicts: 409 `admission.already_admitted`, `bed.unavailable`, `restraint.changed` (a transfer whose active restraint was checked, renewed, released or marked by the alert job at the same moment: try again), `bed.taken` (concurrent allocation; the bed's `xmin`
 version and partial unique indexes on active admissions per patient/bed make double allocation impossible).
 
-### Ward round — `GET /api/v1/inpatient/rounds?practitionerId&departmentId`
+### Ward round — `GET /api/v1/inpatient/rounds?practitionerId&departmentId&cursor&pageSize`
 Needs `inpatient.admissions.read` **and** `clinical.emr.read` (the round shows the clinical record). It is the ward-round
 section of the doctor's worklist (EMR-01, see the Clinical module).
 
-→ `WardRound{date, practitionerId, departmentId, patients[WardRoundPatient]}`, at most 200 patients:
+→ `WardRound{date, practitionerId, departmentId, patients[WardRoundPatient], total, nextCursor}`, a page at a time: the
+patients admitted first come first (admission time, then id, a stable order that a new admission or a discharge between two
+requests does not shuffle), `total` is how many the round has in all, and `nextCursor`, an opaque string, is what to send as
+`cursor` for the next page (null on the last). `pageSize` is 1 to 200 and is 200 by default; a cursor the server did not give
+is 400 on `cursor`. The bed board's order (ward and bed display order, then name or label) holds within a page. The staff
+app's round shows "N of total" and loads the rest on request:
 
 * **Whose patients**: by default the signed-in doctor's: admissions under them as consultant, and admissions they have
   recorded a visit to during the stay (`isPrimaryConsultant: false`, shown as a cross-consult). Without a doctor, the
-  department's admissions. Only patients still in a bed (admitted, or discharge in progress), in the bed board's order
-  (ward and bed display order, then name or label).
+  department's admissions. Only patients still in a bed (admitted, or discharge in progress).
 * **Each patient**: admission number, UHID, name, age and sex; ward, bed and critical care; day of the stay (the
   admission day is day 1); expected discharge, provisional diagnosis, MLC; the consultant; the banner's flags (active
   allergies, critical alerts).
@@ -487,7 +491,10 @@ safety check an e-prescription line of the same medicine gets at signing (`IMedi
 with their current medicines, which are the signed prescriptions still within their course and the ward's own active
 orders and pharmacy supplies without a prescription line (`IWardMedicines`); the maximum daily dose; and the route
 against the dosage form. The frequency is read as a prescription line's (`OD`, `BD`, `TDS`, `QID`, `HS`, `SOS`, `STAT`,
-`Weekly`, anything else a custom one such as `1-0-1` or `Q6H`). A medicine picked from the drug master is named, and its
+`Weekly`, anything else a custom one such as `1-0-1` or `Q6H`). A frequency written in words ("twice a day", "three times
+a day", "once a day") is read as its code on the round and by the dose check alike; `DoseWordsTests` keeps the two lists
+together, so every word the prescription side reads as a round frequency or as so many doses a day is on the round at the
+same times as its code. A medicine picked from the drug master is named, and its
 form read, as the master has them. The controlled-drug notice is left out: a ward order makes no register entry. The
 doctor the order is written in the name of is checked as an e-prescription's prescriber is: the doctor's own order, and
 a verbal or telephone order a nurse (or another doctor) writes for them, are checked for the **ordering doctor**
@@ -512,6 +519,15 @@ alert, where `overrideReason` is asked for and audited, and the dose is given ag
 dialog shows the alerts, says to ask the doctor for the order, and offers no way over them. An extra dose of an order
 was checked when the order was written. The pharmacy's issue of a medicine no doctor ordered is checked the same way
 ([pharmacy.md](pharmacy.md), *A medicine no doctor ordered*).
+
+**A typed-in dose's day** (SRS revision 2.7). The maximum daily dose of a medicine typed in on the chart adds the same
+medicine's doses already charted as given to the patient in the 24 hours up to the dose (typed in, or against an order that is no
+longer active), each as the one dose it was (`GivenInDayBeforeAsync`, `DoseCheck`'s `given`). So two typed-in doses of 2500 mg of
+paracetamol, each under the 4000 mg a day alone, pass together as 5000 mg: the second is refused as above, the alert's detail
+listing "a dose already given" with the first. A dose given more than 24 hours before, another medicine, and a dose whose amount
+cannot be read to milligrams (it stays "not verified" and blocks nothing) do not count. The doses of an order still active are not
+added: the order is already counted at its day's total, and adding its given doses again would refuse a nurse for a dose the
+doctor allowed. Two nurses charting at once are judged one after the other (the patient's advisory lock).
 
 **Antimicrobial stewardship of a ward order.** A ward order of a restricted antibiotic (WHO AWaRe plus
 `ams.restricted.extra`, kept by Clinical; see its Antimicrobial stewardship section) raises the stewardship request a
@@ -611,7 +627,7 @@ Frequencies understood: OD/QD/Daily, BD/BID, TDS/TID, QID/QDS, HS/Nocte, `1-0-1`
 fractions allowed), `Q4H`/`6 hourly`…, STAT (one dose), SOS/PRN/"As directed" (never auto-scheduled), and intervals
 beyond a day ("weekly", "alternate days", `Q48H`: charted only when given, *Orders given less often than daily*).
 
-**Medicines given only when required** (SOS, PRN, "as needed", "as required"; not "as directed"; review MAR-1). The order
+**Medicines given only when required** (SOS, PRN, "as needed", "as required"; for "as directed" see below; review MAR-1). The order
 says the least time between doses (`minIntervalHours`, 30 minutes to 72 hours) and may say the most doses in 24 hours
 (`maxDosesPer24Hours`): a ward order of one is not written without the least time (400 on `minIntervalHours`), nor an
 in-patient prescription line of one signed without it (clinical.md, *Clinical orders and e-prescribing*); the chart line
@@ -630,6 +646,34 @@ recorded as before. The check runs in the dose's transaction under the order's a
 nurses charting a dose at once are judged one after the other. `MedicationOrderDto` carries `minIntervalHours`,
 `maxDosesPer24Hours` and `limits` ("at least 6 hours apart, at most 4 doses in 24 hours"). A line charted before these
 were asked for has no limits and is not judged; a dose with no order is witnessed, as before.
+
+**Orders "as directed"** (SRS revision 2.7). A new ward order of "as directed" has no schedule and no interval of its own,
+so it must say how soon, or how many: the least time between doses (`minIntervalHours`), the most doses in 24 hours
+(`maxDosesPer24Hours`), or both. With neither it is refused (400 on `minIntervalHours`: "Enter the least time between doses or
+the most doses in 24 hours"); an in-patient prescription line of it is not signed without one either (422
+`prescription.as_directed_limits_missing`, clinical.md). The chart keeps to the limits exactly as it does for an order given
+when required: 422 `mar.prn_too_soon` or `mar.prn_daily_maximum`. The staff app's ward-order form and the prescription editor
+ask for the limits when the frequency is "As directed". An order written before this, with no limits, is not judged, and
+neither is the "As directed" line the IP pharmacy makes for a medicine it issues with no order
+(`MedicationOrder.FromPharmacyIssue`).
+
+**Extra doses of an order the round schedules** (SRS revision 2.7). An order with round times (OD, BD, TDS, QID, HS, QAM,
+`Q<n>H`, a pattern such as `1-0-1`, and these in words) gives so many doses a day as it has round times (`PrnLimits.RoundDosesPerDay`:
+OD 1, BD 2, TDS 3, QID 4, Q6H 4, Q8H 3). An extra dose of it, given now or charted for later and recorded as given, is refused when:
+
+* **Spacing**: a dose of the order is given nearer to it than the shortest gap between the order's round times, the gap across
+  midnight counted, less the ward's grace period (`ShortestRoundGap`: BD 12 hours, TDS 6, QID 4, Q8H 8; with the 30 minutes'
+  grace, BD 11 hours 30 minutes). Either side counts, so a dose recorded late is kept off one given after it. 422
+  `mar.extra_too_soon`, the message saying when the last was given and from when an extra dose may go.
+* **Count**: in any 24 hours that hold it, the doses of the order given, the round's own and extra ones together, and this one
+  would be more than the doses a day. 422 `mar.extra_daily_maximum`, the message saying how many were given and when the next may.
+
+A late or paper-downtime dose is judged at the time it was given, not the time it was recorded. Both messages end that a dose
+sooner or more is the doctor's change to the order. The round's own doses keep the grace period's rule (*Dose timing*) and are not
+judged here, though they count towards the next extra dose; STAT, an order given less often than daily (*Orders given less
+often than daily*) and one given when required have their own rules. The check runs in the dose's transaction under the order's
+advisory lock (`PrnDoseLocks`). An order whose frequency the round cannot read has no round times and is not judged. A pattern
+such as `2-0-2` counts its round slots (3 round times), not its tablets.
 
 **Orders given less often than daily** (review medication-safety-3; SRS revision 2.5). An order whose frequency names an
 interval the round does not schedule (`DoseInterval`) is charted only when given, every dose as an extra one, and no

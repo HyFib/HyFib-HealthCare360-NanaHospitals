@@ -140,9 +140,10 @@ vi.mock('./ordersApi', async (importOriginal) => {
     },
   };
 });
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof Router>()),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
 }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() }));
 vi.mock('@hc360/ui', async (importOriginal) => ({
@@ -150,7 +151,12 @@ vi.mock('@hc360/ui', async (importOriginal) => ({
   useNotify: () => notify,
   useLeaveGuard: () => undefined,
 }));
-vi.mock('@/lib/permissions', () => ({ usePermission: () => true }));
+// Every permission, unless a test withholds some.
+const withheld = vi.hoisted(() => new Set<string>());
+vi.mock('@/lib/permissions', () => ({
+  usePermission: (permission: string | readonly string[]) =>
+    (typeof permission === 'string' ? [permission] : permission).some((p) => !withheld.has(p)),
+}));
 
 // Fluent's dialogs measure themselves; jsdom has no ResizeObserver.
 beforeAll(() => {
@@ -166,7 +172,41 @@ beforeAll(() => {
 
 beforeEach(() => {
   shownOrders = ORDERS;
+  withheld.clear();
+  navigate.mockClear();
 });
+
+/** The chart shows one order, NHOR260000103, with these lines. */
+function showOrder(...lines: OrderItemDto[]) {
+  shownOrders = {
+    ...ORDERS,
+    items: ORDERS.items.map((o) => ({ ...o, id: 'o3', orderNumber: 'NHOR260000103', items: lines })),
+  };
+}
+
+const REFERRAL = '0192c0de-0000-7000-8000-0000000b0001';
+const BLOOD_REQUEST = '0192c0de-0000-7000-8000-0000000c0001';
+const physio = (patch: Partial<OrderItemDto>) =>
+  line({
+    id: 'p1',
+    serviceItemId: 'svc7',
+    serviceCode: 'PHY-SESSION',
+    serviceName: 'Physiotherapy session (general)',
+    category: 'Physiotherapy',
+    quantity: 6,
+    ...patch,
+  });
+const blood = (patch: Partial<OrderItemDto>) =>
+  line({
+    id: 'b1',
+    serviceItemId: 'svc8',
+    serviceCode: 'BB-PRBC',
+    serviceName: 'Packed red blood cells (per unit, processing charge)',
+    category: 'BloodBank',
+    quantity: 2,
+    ...patch,
+  });
+const inProgress = { status: 'InProgress', completedAt: null, resultReference: null } as const;
 
 function wrap(children: ReactNode) {
   return render(
@@ -239,5 +279,129 @@ describe('a dialysis line in progress', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Shifted to CAPD');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
     await waitFor(() => expect(ordersApi.cancelItem).toHaveBeenCalledWith('d1', 'Shifted to CAPD'));
+  });
+});
+
+describe('a blood line in progress', () => {
+  it('can be stopped by the doctor, who is told the units issued stay billed and no more are issued', async () => {
+    showOrder(blood(inProgress));
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Actions for Packed red blood cells (per unit, processing charge)' }),
+    );
+    // The blood bank completes the line as it issues the units, or closes the request: the doctor does not mark it done.
+    expect(screen.queryByRole('menuitem', { name: 'Mark as done' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cancel this line' }));
+
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Cancel Packed red blood cells (per unit, processing charge)?',
+    });
+    expect(
+      within(dialog).getByText(
+        'The units already issued stay on the record and the bill. The blood bank issues no more, and the units reserved for it go back to stock.',
+      ),
+    ).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Bleeding stopped');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(ordersApi.cancelItem).toHaveBeenCalledWith('b1', 'Bleeding stopped'));
+  });
+
+  it('is cancelled with the rest of its order', async () => {
+    showOrder(line({ id: 'l1', status: 'Ordered', completedAt: null, resultReference: null }), blood(inProgress));
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel pending' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel the open lines of NHOR260000103?' });
+    expect(
+      within(dialog).getByText(
+        'Lines already in progress are cancelled too. The performing departments and billing are told immediately.',
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('a line its department ended', () => {
+  it('shows as cancelled, with the department’s reason', async () => {
+    showOrder(
+      physio({
+        status: 'Cancelled',
+        completedAt: null,
+        resultReference: null,
+        cancelReason: 'Physiotherapy referral cancelled: Patient declined treatment',
+      }),
+    );
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    expect(
+      await screen.findByText('· Physiotherapy referral cancelled: Patient declined treatment'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('a physiotherapy line in progress', () => {
+  it('offers the doctor nothing to do: the physiotherapist completes it', async () => {
+    showOrder(physio(inProgress));
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    expect(await screen.findByText('Physiotherapy session (general)')).toBeInTheDocument();
+    // Neither an empty menu nor a way to cancel: the physiotherapist goes on once begun.
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^View (referral|blood request)/ })).not.toBeInTheDocument();
+  });
+
+  it('is not stopped by cancelling its order, which the doctor is told', async () => {
+    showOrder(line({ id: 'l1', status: 'Ordered', completedAt: null, resultReference: null }), physio(inProgress));
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel pending' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel the open lines of NHOR260000103?' });
+    expect(
+      within(dialog).getByText(
+        'Lines already in progress are cancelled too. A physiotherapy course with a session given is not stopped by this: tell the physiotherapist. The performing departments and billing are told immediately.',
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('a physiotherapy or blood line', () => {
+  it('not yet begun can still be cancelled', async () => {
+    showOrder(physio({ status: 'Ordered', completedAt: null, resultReference: null }));
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for Physiotherapy session (general)' }));
+    expect(screen.queryByRole('menuitem', { name: 'Mark as done' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Cancel this line' })).toBeInTheDocument();
+  });
+
+  it('completed opens the referral, or the blood request, it was done under', async () => {
+    showOrder(physio({ resultReference: REFERRAL }), blood({ resultReference: BLOOD_REQUEST.toUpperCase() }));
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'View referral of Physiotherapy session (general)' }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith({ to: '/physio/referrals/$id', params: { id: REFERRAL } });
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'View blood request of Packed red blood cells (per unit, processing charge)',
+      }),
+    );
+    expect(navigate).toHaveBeenLastCalledWith({ to: '/blood-bank/requests/$id', params: { id: BLOOD_REQUEST } });
+    expect(screen.queryByRole('button', { name: /^View report/ })).not.toBeInTheDocument();
+  });
+
+  it('completed opens nothing for staff who may not read the department’s records', async () => {
+    withheld.add('physio.read');
+    withheld.add('bloodbank.read');
+    showOrder(physio({ resultReference: REFERRAL }), blood({ resultReference: BLOOD_REQUEST }));
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    expect(await screen.findByText('Physiotherapy session (general)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^View (referral|blood request)/ })).not.toBeInTheDocument();
   });
 });

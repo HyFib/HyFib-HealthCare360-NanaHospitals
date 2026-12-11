@@ -180,8 +180,8 @@ public sealed class LabReportTests
         order.RefreshStatus(Now);
         order.Status.ShouldBe(LabOrderStatus.InProgress);
 
-        first.Cancel("Duplicate order", Now);
-        second.Cancel("Patient left", Now);
+        first.Cancel(order.PatientId, "Duplicate order", Now);
+        second.Cancel(order.PatientId, "Patient left", Now);
         order.RefreshStatus(Now);
         order.Status.ShouldBe(LabOrderStatus.Cancelled);
         order.AcceptsNewItems.ShouldBeFalse();
@@ -190,20 +190,69 @@ public sealed class LabReportTests
     [Theory]
     [InlineData(LabOrderItemStatus.Verified)]
     [InlineData(LabOrderItemStatus.Released)]
-    public void Verified_results_never_disappear_through_cancellation(LabOrderItemStatus status) =>
-        Item(status).Cancel("Not required", Now).Error!.Code.ShouldBe("lab.item_completed");
+    public void Verified_results_never_disappear_through_cancellation(LabOrderItemStatus status)
+    {
+        var item = Item(status);
+
+        item.Cancel(Guid.CreateVersion7(), "Not required", Now).Error!.Code.ShouldBe("lab.item_completed");
+
+        item.DomainEvents.ShouldBeEmpty("the order line of a test not cancelled stays as it is");
+    }
 
     [Fact]
     public void Cancellation_records_the_reason_once()
     {
         var item = Item(LabOrderItemStatus.InLab);
+        var patientId = Guid.CreateVersion7();
 
-        item.Cancel("Clinician withdrew the order", Now).IsSuccess.ShouldBeTrue();
-        item.Cancel("Again", Now.AddMinutes(1)).IsSuccess.ShouldBeTrue();
+        item.Cancel(patientId, "Clinician withdrew the order", Now).IsSuccess.ShouldBeTrue();
+        item.Cancel(patientId, "Again", Now.AddMinutes(1)).IsSuccess.ShouldBeTrue();
 
         item.IsActive.ShouldBeFalse();
         item.CancelReason.ShouldBe("Clinician withdrew the order");
         item.CancelledAt.ShouldBe(Now);
+    }
+
+    [Fact]
+    public void Cancelling_a_test_a_doctor_ordered_withdraws_its_order_line_with_the_reason()
+    {
+        var item = Item(LabOrderItemStatus.InLab);
+        var patientId = Guid.CreateVersion7();
+
+        item.Cancel(patientId, "Sample insufficient", Now).IsSuccess.ShouldBeTrue();
+
+        var withdrawn = item.DomainEvents.ShouldHaveSingleItem().ShouldBeOfType<ServiceOrderWithdrawn>();
+        (withdrawn.OrderItemId, withdrawn.PatientId, withdrawn.Reason)
+            .ShouldBe((item.SourceOrderItemId!.Value, patientId, "Lab test cancelled: Sample insufficient"));
+
+        item.Cancel(patientId, "Again", Now.AddMinutes(1)).IsSuccess.ShouldBeTrue();
+        item.DomainEvents.Count.ShouldBe(1, "a test already cancelled tells the EMR nothing more");
+    }
+
+    [Fact]
+    public void A_test_registered_at_the_lab_counter_tells_the_emr_nothing()
+    {
+        var item = Item(LabOrderItemStatus.Ordered);
+        item.SourceOrderItemId = null;
+
+        item.Cancel(Guid.CreateVersion7(), "Patient left", Now).IsSuccess.ShouldBeTrue();
+
+        item.DomainEvents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Releasing_the_other_tests_of_an_accession_announces_nothing_for_a_cancelled_one()
+    {
+        var cbc = Item(LabOrderItemStatus.Verified, "CBC");
+        var crp = Item(LabOrderItemStatus.InLab, "CRP");
+        var (order, report) = Accession(cbc, crp);
+        crp.Cancel(order.PatientId, "Sample insufficient", Now).IsSuccess.ShouldBeTrue();
+
+        report.Release(order, new HashSet<Guid>(), UserId, Now.AddHours(1)).Value.ShouldHaveSingleItem().ShouldBe(cbc);
+
+        // Only the released test completes its order line: the cancelled one's stays cancelled, and the report is whole.
+        report.DomainEvents.OfType<DiagnosticReportReleased>().ShouldHaveSingleItem().OrderItemId.ShouldBe(cbc.SourceOrderItemId);
+        (crp.Status, report.IsPartial, order.Status).ShouldBe((LabOrderItemStatus.Cancelled, false, LabOrderStatus.Completed));
     }
 
     [Fact]
@@ -261,6 +310,7 @@ public sealed class LabReportTests
 
         waiting.Status.ShouldBe(LabOrderItemStatus.Ordered);
         waiting.SampleId.ShouldBe(newTube);
+        waiting.DomainEvents.ShouldBeEmpty("the test is still to be done, so its order line stays open");
         verified.Status.ShouldBe(LabOrderItemStatus.Verified);
     }
 

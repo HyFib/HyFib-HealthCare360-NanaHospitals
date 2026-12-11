@@ -325,6 +325,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<SettingChanges>();
         services.AddScoped<IApprovalAction, SettingChangeApproval>();
         services.AddScoped<IFeatureFlags, FeatureFlags>();
+        services.AddScoped<FeatureSwitches>();
         services.AddScoped<IIntegrationLogger, IntegrationLogger>();
         services.AddScoped<IntegrationTrace>();
 

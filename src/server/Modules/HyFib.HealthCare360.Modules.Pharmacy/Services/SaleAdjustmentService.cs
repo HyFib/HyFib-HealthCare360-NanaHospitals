@@ -180,6 +180,14 @@ public sealed class SaleAdjustmentService(
             return Error.NotFound(nameof(PharmacySale), asked.SaleId);
         }
 
+        // The invoice is the patient's: changed only by an approver who may open the record, as asking was (a restricted record:
+        // EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await OpenableAsync(sale, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         if (sale.HandledBy(currentUser.UserId))
         {
             return Error.Forbidden(CancelOwnSale,
@@ -310,6 +318,14 @@ public sealed class SaleAdjustmentService(
         if (sale is null)
         {
             return Error.NotFound(nameof(PharmacySale), asked.SaleId);
+        }
+
+        // The invoice is the patient's: changed only by an approver who may open the record, as asking was (a restricted record:
+        // EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await OpenableAsync(sale, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (sale.HandledBy(currentUser.UserId))

@@ -153,6 +153,26 @@ public sealed class ClinicalSignOffTests(HospitalServer server)
         }
     }
 
+    /// <summary>
+    /// EHR-07: another doctor's amendment, asked for before the patient's record was restricted (VIP), is approved only by
+    /// one who may open the record. The author, a doctor who may not, is refused, and the note stays as it was; once they
+    /// break the glass, their approval makes the amendment.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_another_doctors_amendment_is_approved_only_by_an_author_who_may_open_it()
+    {
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var second = await server.SignInAsync(Users.SecondDoctor);
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        var encounter = await SignedEncounterAsync(doctor, patient.Id);
+        var asked = await AcceptedAsync(second, $"/api/v1/emr/encounters/{encounter.Id}/amend", Amend("Added the ECG finding", "ECG: sinus tachycardia", encounter.Version));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, doctor, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await doctor.GetAsync<EncounterDetail>($"/api/v1/emr/encounters/{encounter.Id}")).Plan.ShouldBe("ECG: sinus tachycardia");
+    }
+
     [Fact]
     public async Task Another_doctors_critical_result_is_acknowledged_by_the_covering_doctor_on_a_handover_only()
     {

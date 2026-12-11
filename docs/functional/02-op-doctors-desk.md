@@ -117,6 +117,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
 
 #### Tab: Ward round
 - A summary such as "8 in-patients: 3 not seen today, 1 needs attention now, 2 with results to review".
+- More than 200 in-patients come 200 at a time: "Showing *n* of *N* in-patients, the first admitted first. The counts above are of those shown." **Show more patients** adds the next 200. The number on the tab counts them all.
 - **Order**: **Ward and bed**, or **Most urgent first** — emergency early-warning scores, open escalations, critical vitals and critical results first; then urgent scores and abnormal vitals; then results waiting and patients not yet seen today.
 - When the date is not today: "The ward round always shows the patients in hospital now, and who has been seen today."
 - Columns:
@@ -270,7 +271,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
 #### Tab: Orders
 - **Order tests** (Doctor) opens the **New order** composer: "Orders placed here are not linked to an encounter. Prefer ordering from the encounter." It works as in the consultation (→ 3. Consultation, Section: Orders); **Close composer**.
 - **Status** filter: All, Active, Completed, Cancelled.
-- The order cards are the same as in the consultation, with **Cancel pending**, **Cancel this line**, **Mark as done** and **View report**.
+- The order cards are the same as in the consultation, with **Cancel pending**, **Cancel this line**, **Mark as done**, **View report**, **View referral** and **View blood request**.
 
 #### Tab: Prescriptions
 - **Current medications (n)** — lines signed in the last year, at any facility, whose course has not ended: Medicine (H1/X badge, generic name), Dose, Course, Prescribed by (with the prescription number).
@@ -376,7 +377,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
 
 - The order composer (`clinical.orders.place`, Doctor):
   - Tabs **All**, **Lab**, **Imaging**, **Cardiology**, **Procedures** (procedures and surgery), **Other** (physiotherapy, dialysis, diet, blood bank, consultation).
-  - **Add test or procedure** — "Type at least 2 letters; Enter adds the highlighted service." Each suggestion shows the name, category, code and price. "No service matches "*text*"."
+  - **Add test or procedure** — "Type at least 2 letters; Enter adds the highlighted service." Each suggestion shows the name, category, code and price. "No service matches "*text*"." Services a department charges by itself are not offered: the theatre's time, fees, implants and consumables, the blood bank's cross-match, and a new dialyzer.
   - **Order sets** — "*set name* (n)" adds all the set's services (→ 6. Order sets).
   - **Template investigations (n)** — adds the chosen template's tests.
   - Favourites: a ★ chip adds that service; ✕ removes the favourite after "Remove *service* from favourites?" ("It no longer appears as a one-click order here. Orders already placed are not changed."). ★ on a cart line: "Save as a favourite".
@@ -385,26 +386,41 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
   - **Clinical notes for the departments** (up to 1,000; "e.g. ? dengue, fever 3 days").
   - **Place order (n)** — "Order *number* placed — n services sent to the departments." Order numbers run in an unbroken series.
   - If a service is already ordered and still pending: "Already ordered and still pending — *service* (order N, time)… Order them again only if a repeat test is really needed." with **Order again anyway** / **Go back**.
+  - If one of these is in the cart anyway, for example from a favourite or an order set made earlier, **Place order** is refused: "*Service* cannot be ordered from the EMR: *why*." The *why* says who charges it:
+    - theatre time: "the operation theatre charges its time with each operation, from the time the patient spends in theatre";
+    - the surgeon's fee: "the operation theatre charges it with each operation, for the surgeon who operates";
+    - the anaesthetist's fee: "the operation theatre charges it with each operation, for the anaesthetist who gives the anaesthesia";
+    - an implant: "the operation theatre charges each implant it records on an operation, at its invoice price";
+    - theatre consumables: "the operation theatre charges the consumables it records on an operation, at their cost";
+    - a cross-match: "the blood bank charges it for each unit it cross-matches for a blood order; order the blood component instead";
+    - a dialyzer: "the dialysis unit charges a new dialyzer at its first use".
 - The orders list (this consultation's orders; the chart's Orders tab shows the same cards):
   - each order: number, status (Active, Completed, Cancelled), **STAT** or **Urgent**, time, doctor, "health check-up" for check-up orders, and the clinical notes;
   - each line: service, × quantity, category, note, status (**Pending**, In progress, Completed, Cancelled) and any cancel reason;
   - **View report** on a line whose lab, imaging or cardiology report is released (for staff who may read it) — opens the report;
+  - **View referral** on a completed physiotherapy line (`physio.read`) — opens its referral (→ see 05-emergency-and-specialty-care.md, Physiotherapy referral);
+  - **View blood request** on a completed blood line (`bloodbank.read`) — opens its request (→ see 05-emergency-and-specialty-care.md, Blood request);
   - the list updates by itself as departments work.
   - Empty: "No orders — Tests and procedures ordered in this encounter appear here."
 - Changing an order (`clinical.orders.place`):
-  - **Cancel pending** (an active order with pending lines) — "Cancel the pending lines of *number*?"
+  - **Cancel pending** (an active order with pending lines) — "Cancel the pending lines of *number*?" If a line of the order is already in progress, it reads "Cancel the open lines of *number*?" and warns "Lines already in progress are cancelled too. The performing departments and billing are told immediately." If one of those lines is physiotherapy, the warning also says "A physiotherapy course with a session given is not stopped by this: tell the physiotherapist."
   - **Mark as done** (line menu; procedure, surgery, diet and consultation lines) — "Record where the result or procedure note can be found (optional)": **Result reference** (up to 64) → "Marked as done".
-  - **Cancel this line** (line menu; pending lines) — **Reason** (required, up to 300); "The performing department and billing are told immediately."; **Cancel order** → "Cancelled".
+  - **Cancel this line** (line menu; pending lines, and dialysis or blood lines in progress) — **Reason** (required, up to 300); "The performing department and billing are told immediately."; **Cancel order** → "Cancelled".
+    - For a dialysis line in progress the dialog says "The sessions already given stay on the record and the bill. The dialysis unit's sessions still booked for it are cancelled."
+    - For a blood line in progress it says "The units already issued stay on the record and the bill. The blood bank issues no more, and the units reserved for it go back to stock."
 - Where each kind of line goes:
   - Lab, imaging and cardiology → the department's worklist. The department charges the test, and the line completes when the report is released (→ see 06-diagnostics.md).
   - Procedure → charged to the visit at once; the doctor marks it done.
   - Surgery → a surgery request on the OT list, with the ordering doctor as surgeon; the OT coordinator confirms the team, anaesthesia and slot. Cancelling the line cancels the booking unless surgery has started (→ see 04-operation-theatre.md).
-  - Physiotherapy → a physiotherapy referral for the sessions ordered (→ see 05-emergency-and-specialty-care.md, Physiotherapy referrals).
-  - Blood (whole blood, packed cells, plasma, platelets, cryoprecipitate) → a blood request for the units; STAT makes it an emergency request (→ see 05-emergency-and-specialty-care.md, Blood requests).
+  - Physiotherapy → a physiotherapy referral for the sessions ordered (→ see 05-emergency-and-specialty-care.md, Physiotherapy referrals). The line goes **In progress** with the first session given, and is **Completed** when the physiotherapist completes the referral.
+  - Blood (whole blood, packed cells, plasma, platelets, cryoprecipitate) → a blood request for the units; STAT makes it an emergency request (→ see 05-emergency-and-specialty-care.md, Blood requests). The line goes **In progress** with the first unit issued, and is **Completed** once the units ordered are issued, or the blood bank closes the request with some of them issued.
   - Diet → the stay's diet order from today, for in-patients only (→ see 03-inpatient.md, Diet orders).
-  - Dialysis and consultation → no module picks these lines up, and they are not charged when ordered.
-    - A consultation line stays **Pending** until the doctor marks it done or cancels it. The consultation is charged through the visit, or on the ward through the consultant-visit record.
-    - A dialysis line cannot be marked done, so it stays **Pending** until it is cancelled. The dialysis unit books its sessions by hand and charges each one when it is completed (→ see 05-emergency-and-specialty-care.md, Dialysis).
+  - Dialysis → a request on the Dialysis board's **Ordered, not booked** list for the sessions ordered (→ see 05-emergency-and-specialty-care.md, Dialysis board).
+    - The line goes **In progress** when the first session booked for it starts. It is **Completed** once the sessions ordered are given, with the last session's number as its reference.
+    - Ordering charges nothing: the dialysis unit charges each session when it is completed.
+    - Cancelling the line, even in progress, cancels the sessions still booked for it.
+  - Consultation → no module picks it up, and it is not charged when ordered. The line stays **Pending** until the doctor marks it done or cancels it. The consultation is charged through the visit, or on the ward through the consultant-visit record.
+- When the lab, radiology, cardiology, the operation theatre, physiotherapy or the blood bank cancels what a line asked for, or the end of the patient's stay does, the line becomes **Cancelled** with the reason. A sample the lab rejects leaves its line **Pending**: the test is still to be done.
 - Nothing can be ordered on a visit or stay that has ended.
 - There is no admission order here: admission is arranged at the admission desk (→ see 03-inpatient.md, Admit patient).
 
@@ -422,7 +438,7 @@ The editor appears for doctors (`clinical.prescriptions.write`) and opens the do
 - The fields of a medicine row:
   - **Medicine** — suggestions under **Your favourites** (with the usual dose), **From the template**, and **Pharmacy drug master** (generic, strength and form; "In stock: N …" or "Out of stock"; Schedule H1, Schedule X and cold-chain tags). Choosing one fills in the generic name, strength, form, route and controlled status. A medicine not in the list can be typed.
   - **Dose** (required, free text).
-  - **Frequency** — OD, BD, TDS, QID, HS, **SOS** (only when required), **STAT** (once, immediately), **Weekly**, **Custom** (e.g. 1-0-1, 8 hourly). A new row starts at BD for 5 days. SOS adds **Least hours between doses** (0.5–72) and **Most doses in 24 hours** (1–24), both printed.
+  - **Frequency** — OD, BD, TDS, QID, HS, **SOS** (only when required), **STAT** (once, immediately), **Weekly**, **Custom** (e.g. 1-0-1, 8 hourly). A new row starts at BD for 5 days. SOS, or a custom frequency of "as directed", adds **Least hours between doses** (0.5–72) and **Most doses in 24 hours** (1–24), both printed.
   - **Days** — 1, 3, 5, 7, 10, 14, 30 or typed (1–365); always 1 for STAT.
   - **Quantity** — worked out from dose × frequency × days where possible; can be typed over; must be typed for liquids and doses that cannot be counted.
   - **Instructions** — free text, or After food, Before food, With food, Empty stomach, At bedtime, Apply locally, Dissolve in water.
@@ -439,7 +455,7 @@ The editor appears for doctors (`clinical.prescriptions.write`) and opens the do
   - If no medicine is needed and the steps are enforced, record **No medicines prescribed…** on the patient profile so that the Consultation step completes (→ see 01-op-front-desk.md, Patient profile).
 - Rules and checks:
   - Each row needs a medicine, a dose, a frequency, days (except STAT), a quantity when it cannot be worked out, a generic name ("the prescription names every medicine by it"), and a route that suits the form ("An injection is not given by the oral route.", "A medicine taken by mouth is not given IV.").
-  - A custom frequency that only says SOS or PRN is refused: choose SOS and give its limits. An in-patient SOS needs the least hours between doses.
+  - A custom frequency that only says SOS or PRN is refused: choose SOS and give its limits. An in-patient SOS needs the least hours between doses. An in-patient medicine "as directed" needs one of the two: "Enter the least hours between doses or the most doses in 24 hours: the ward keeps to the limits."
   - The same generic on two rows warns "…Check before signing."
   - The safety check compares the prescription with the patient's active allergies and current medicines (signed and still in course; for an in-patient, also the ward medicines):
     - blocking (signing only with a reason): an allergy to an ingredient or to its drug class; a Major interaction (→ 8. Drug safety tables); a total daily dose above the maximum, adding the new and current medicines for each ingredient; methotrexate prescribed daily (**High-alert medicine**); a route that does not suit the form; the doctor's council registration has lapsed;
@@ -549,6 +565,7 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 - Refills:
   - never for controlled medicines (H1, X or NDPS) — the doctor writes a new prescription for them;
   - none once used up; each refill uses one;
+  - never for an in-patient SOS or "as directed" medicine written without its limits — the doctor repeats the prescription as a new draft and enters them;
   - a blocking alert at refill can be overridden only by the original prescriber;
   - where DSC is required, a refill prints only after its prescriber signs it with the DSC.
 - Any doctor with sign permission can cancel. Cancelling sets the refills to 0, and the QR code then shows **Cancelled**.

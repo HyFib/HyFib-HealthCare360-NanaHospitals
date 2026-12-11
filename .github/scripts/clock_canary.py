@@ -5,10 +5,10 @@ of the date, while there is still time to fix them (docs/testing/CLOCK-CANARY.md
       The instants a run checks, from today in India, as JSON for a workflow's matrix.
   python3 .github/scripts/clock_canary.py projects
       The .NET test projects that build on Linux, one per line.
-  python3 .github/scripts/clock_canary.py run --at "YYYY-MM-DD HH:MM:SS" --label LABEL --out DIR
-      Runs the suites with the clock at that instant (UTC) and PostgreSQL on the same clock, then each test that failed
-      alone again, at the instant and at a 2-minute offset (libfaketime on, the date unchanged). Writes DIR/report.json
-      and DIR/report.md.
+  python3 .github/scripts/clock_canary.py run --at "YYYY-MM-DD HH:MM:SS" --label LABEL --out DIR [--parts N]
+      Runs each suite from that instant (UTC), with PostgreSQL on the same clock, then each test that failed alone again, at
+      the instant and at a 2-minute offset (libfaketime on, the date unchanged). With --parts, the long suites run in parts,
+      each from the instant again. Writes DIR/report.json and DIR/report.md.
   python3 .github/scripts/clock_canary.py summary DIR... [--fail-on-findings]
       One report of every run's date-dependent tests, in Markdown on stdout.
 
@@ -46,6 +46,17 @@ CONTROL_SECONDS = 120
 WEB_SUITES = ("apps/portal", "apps/staff", "packages/core", "packages/ui")
 INTEGRATION_ASSEMBLY = "HyFib.HealthCare360.IntegrationTests"
 
+# The suites --parts splits: 41 and 32 minutes on the workflow's runner in December 2026, where no other takes two.
+LONG_SUITES = (f"dotnet:{INTEGRATION_ASSEMBLY}", "web:apps/staff")
+
+# Integration tests that need an OPD slot today and, in the last quarter of an hour before midnight in India, wait for the next
+# day to have one. What runs after one in the same part would run after midnight, so the parts leave them out.
+WAIT_FOR_MIDNIGHT = tuple(f"{INTEGRATION_ASSEMBLY}.{test}" for test in (
+    "AppointmentReminderRaceTests.A_reminder_sent_between_the_desk_loading_a_booking_and_saving_it_leaves_the_desk_s_save_and_check_in_working",
+    "OutpatientJourneyTests.A_new_patient_is_registered_seen_tested_treated_and_billed",
+    "OutpatientJourneyTests.A_patient_who_booked_and_paid_on_the_portal_is_followed_through_every_hand_off_to_the_visit_closing",
+))
+
 # Tests that libfaketime cannot judge, by the start of their name, with the reason. They are run, and listed apart.
 KEY_FILE_TIME = (
     "dates a key by its file's write time; file times stay real (NO_FAKE_STAT=1) while the clock moves, so a key written a "
@@ -61,12 +72,15 @@ DATE, TOOL, FLAKY, KNOWN_KIND = "date", "tool", "flaky", "known"
 
 @dataclasses.dataclass(frozen=True)
 class Instant:
+    """An instant a run checks. The long suites run there in this many parts, each from the instant again."""
+
     label: str
     title: str
     utc: dt.datetime
+    parts: int = 1
 
     def as_json(self) -> dict:
-        return {"label": self.label, "title": self.title, "at": self.utc.strftime("%Y-%m-%d %H:%M:%S")}
+        return {"label": self.label, "title": self.title, "at": self.utc.strftime("%Y-%m-%d %H:%M:%S"), "parts": self.parts}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -84,7 +98,12 @@ class Failure:
 
 def instants(today: dt.date) -> list[Instant]:
     """The instants a run checks: 45 days on; the next 1 January and 1 April (the year and the financial year turn); the next
-    29 February; and next Sunday at 21:00, when no OPD session runs. Each at 10:30 in India but Sunday's."""
+    29 February; next Sunday at 21:00, when no OPD session runs; and tomorrow at 23:45, when the day is about to turn. Each at
+    10:30 in India but the last two.
+
+    A test that dates a thing 45 minutes ahead and expects it today fails from 23:15, and is a date failure only if it fails
+    again alone, from the instant: the later the instant, the more it finds. From 23:55 the integration tests wait for midnight
+    to pass (AwayFromMidnightInIndiaAttribute), so 23:45 leaves them 10 minutes, and the long suites run in parts."""
 
     def at(day: dt.date, hour: int, minute: int) -> dt.datetime:
         return dt.datetime(day.year, day.month, day.day, hour, minute, tzinfo=IST).astimezone(dt.timezone.utc)
@@ -98,12 +117,14 @@ def instants(today: dt.date) -> list[Instant]:
     sunday = today + dt.timedelta(days=(6 - today.weekday()) % 7 or 7)
     january = dt.date(today.year + 1, 1, 1)
     in45 = today + dt.timedelta(days=45)
+    tomorrow = today + dt.timedelta(days=1)
     return [
         Instant("in-45-days", f"{in45:%a %d %b %Y}, 10:30 IST (45 days on)", at(in45, 10, 30)),
         Instant("1-january", f"{january:%a %d %b %Y}, 10:30 IST (the year turns)", at(january, 10, 30)),
         Instant("1-april", f"{april:%a %d %b %Y}, 10:30 IST (the financial year)", at(april, 10, 30)),
         Instant("29-february", f"{dt.date(leap, 2, 29):%a %d %b %Y}, 10:30 IST", at(dt.date(leap, 2, 29), 10, 30)),
         Instant("sunday-evening", f"{sunday:%a %d %b %Y}, 21:00 IST (no OPD session)", at(sunday, 21, 0)),
+        Instant("late-evening", f"{tomorrow:%a %d %b %Y}, 23:45 IST (just before midnight)", at(tomorrow, 23, 45), parts=16),
     ]
 
 
@@ -112,8 +133,12 @@ def offset_spec(target: dt.datetime, now: dt.datetime) -> str:
     return f"{round((target - now).total_seconds()):+d}"
 
 
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
 def today_in_india(now: dt.datetime | None = None) -> dt.date:
-    return (now or dt.datetime.now(dt.timezone.utc)).astimezone(IST).date()
+    return (now or utc_now()).astimezone(IST).date()
 
 
 # ---- results --------------------------------------------------------------------------------------------------------------
@@ -198,6 +223,10 @@ class Clock:
             env.update(LD_PRELOAD=f"{self.shim} {LIBFAKETIME}", FAKETIME=self.spec, FAKETIME_DONT_FAKE_MONOTONIC="1", NO_FAKE_STAT="1")
         return env
 
+    def now(self) -> dt.datetime:
+        """What the clock reads now, as those processes see it."""
+        return utc_now() + dt.timedelta(seconds=int(self.spec or 0))
+
 
 class Postgres:
     """A PostgreSQL cluster of the run's own, restarted on each clock the tests use: the database's now() is theirs."""
@@ -266,6 +295,30 @@ def assembly_executable(project: Path) -> Path:
     return project.parent / "bin" / "Release" / "net10.0" / project.stem
 
 
+def dotnet_parts(project: Path, parts: int) -> list[list[str]]:
+    """The test classes of each part that a test project runs in, when it is a long suite. Another runs whole: one part, with
+    no class named."""
+    if parts == 1 or f"dotnet:{project.stem}" not in LONG_SUITES or not assembly_executable(project).exists():
+        return [[]]
+    # -noColor: on Linux the runner would end its output, JSON too, with the code that resets the terminal's colours.
+    listing = subprocess.run([str(assembly_executable(project)), "-noColor", "-list", "classes/json"], check=True, stdout=subprocess.PIPE).stdout
+    classes = sorted(json.loads(listing))
+    return [classes[n::parts] for n in range(min(parts, len(classes)))]
+
+
+def class_filter(classes: list[str]) -> list[str]:
+    """The xUnit arguments that run a part: its test classes, without the tests that wait for midnight."""
+    left_out = [argument for test in WAIT_FOR_MIDNIGHT for argument in ("-method-", test)]
+    return [argument for name in classes for argument in ("-class", name)] + left_out if classes else []
+
+
+def vitest_parts(suite: str, parts: int) -> list[list[str]]:
+    """The vitest arguments that run a web suite in parts, when it is a long one: a share of its test files each."""
+    if parts == 1 or f"web:{suite}" not in LONG_SUITES:
+        return [[]]
+    return [[f"--shard={n}/{parts}"] for n in range(1, parts + 1)]
+
+
 def run_dotnet(project: Path, clock: Clock, database: Postgres, out: Path, filters: list[str], log: Path) -> tuple[bool, Path]:
     """Runs a test assembly (xUnit v3, in process) at the clock; returns whether it ran and its result file."""
     executable = assembly_executable(project)
@@ -285,7 +338,8 @@ def run_dotnet(project: Path, clock: Clock, database: Postgres, out: Path, filte
 
 
 def run_vitest(suite: str, clock: Clock, out: Path, files: list[str], log: Path) -> tuple[bool, Path]:
-    """Runs a web suite's vitest tests (or only files) at the clock; returns whether it ran and its JSON report."""
+    """Runs a web suite's vitest tests (or only files, or a --shard of them) at the clock; returns whether it ran and its JSON
+    report."""
     with log.open("w", encoding="utf-8") as stream:
         try:
             subprocess.run(["npx", "vitest", "run", *files, "--reporter=json", f"--outputFile={out}"], cwd=REPO / "src" / "web" / suite,
@@ -333,42 +387,72 @@ def run(args: argparse.Namespace) -> int:
     xunit_filter = shlex.split(args.xunit_filter or "")
 
     def at(instant: dt.datetime) -> Clock:
-        return Clock(shim, offset_spec(instant, dt.datetime.now(dt.timezone.utc)))
+        return Clock(shim, offset_spec(instant, utc_now()))
 
     totals: dict[str, int] = {}
     failures: list[Failure] = []
     not_run: list[str] = []
+    past_midnight: list[str] = []
     started = time.monotonic()
 
-    clock = at(target)
-    if "dotnet" in suites:
+    def note(clock: Clock, text: str) -> None:
+        """A line of the job's log (the report is all that goes to stdout), with the time on the clock in India."""
+        print(f"[{clock.now().astimezone(IST):%H:%M:%S}] {text}", file=sys.stderr, flush=True)
+
+    def next_day(clock: Clock) -> bool:
+        """Whether the clock has passed midnight in India: the last tests did not run at the instant's hour."""
+        return today_in_india(clock.now()) != today_in_india(target)
+
+    def keep(suite: str, part: str, clock: Clock, results: tuple[int, list[Failure]] | None) -> None:
+        """Adds up what came of a suite, or of a part of one, which has just ended; results is None if it did not run."""
+        if results is None:
+            note(clock, f"{suite}{part} did not run")
+            not_run.append(suite + part)
+            return
+        note(clock, f"{suite}{part}: {results[0]:,} tests, {len(results[1])} failed")
+        totals[suite] = totals.get(suite, 0) + results[0]
+        failures.extend(results[1])
+        if next_day(clock):
+            past_midnight.append(suite + part)
+
+    def run_project(project: Path, classes: list[str], part: str) -> None:
+        """Runs a test project from the instant, or a part of it: a part that runs past midnight runs again, in two halves."""
+        name = project.stem + part
+        clock = at(target)
         database.start(clock)
+        ran, result = run_dotnet(project, clock, database, out / f"{name}.xml", xunit_filter or class_filter(classes), out / "logs" / f"{name}.log")
+        if ran and len(classes) > 1 and next_day(clock):
+            note(clock, f"dotnet:{name} ran past midnight: again, in two halves")
+            for n in (1, 2):
+                run_project(project, classes[n - 1::2], f"{part}-{n}-of-2")
+            return
+        keep(f"dotnet:{project.stem}", part, clock, parse_xunit(result, project.stem) if ran else None)
+
+    # Each suite, and each part of a long one, starts at the instant: the clock is set back to it.
+    if "dotnet" in suites:
         for project in projects:
-            ran, result = run_dotnet(project, clock, database, out / f"{project.stem}.xml", xunit_filter, out / "logs" / f"{project.stem}.log")
-            if not ran:
-                not_run.append(f"dotnet:{project.stem}")
-                continue
-            totals[f"dotnet:{project.stem}"], found = parse_xunit(result, project.stem)
-            failures += found
+            parts = [[]] if xunit_filter else dotnet_parts(project, args.parts)
+            for n, classes in enumerate(parts, start=1):
+                run_project(project, classes, f"-{n}-of-{len(parts)}" if len(parts) > 1 else "")
     if "web" in suites:
         for suite in web:
-            name = suite.replace("/", "-")
-            ran, result = run_vitest(suite, clock, out / f"web-{name}.json", args.vitest_files or [], out / "logs" / f"web-{name}.log")
-            if not ran:
-                not_run.append(f"web:{suite}")
-                continue
-            totals[f"web:{suite}"], found = parse_vitest(result, suite)
-            failures += found
+            parts = [args.vitest_files] if args.vitest_files else vitest_parts(suite, args.parts)
+            for n, arguments in enumerate(parts, start=1):
+                part = f"-{n}-of-{len(parts)}" if len(parts) > 1 else ""
+                name = "web-" + suite.replace("/", "-") + part
+                clock = at(target)
+                ran, result = run_vitest(suite, clock, out / f"{name}.json", arguments, out / "logs" / f"{name}.log")
+                keep(f"web:{suite}", part, clock, parse_vitest(result, suite) if ran else None)
 
-    # Each failure alone, at the instant (from its start again) and at the control offset; known ones are not rerun.
+    # Each failure alone, from the instant again and at the control offset; known ones are not rerun.
     judged: list[dict] = []
     rerun = list({f.id: f for f in failures if known_reason(f) is None}.values())  # a theory's cases share one id
     alone: dict[str, dict[str, bool | None]] = {f.id: {} for f in rerun}
     for name in ("instant", "control"):
-        clock = at(target) if name == "instant" else Clock(shim, f"+{CONTROL_SECONDS}")
-        if any(f.suite.startswith("dotnet:") for f in rerun):
-            database.start(clock)
         for failure in rerun:
+            clock = at(target) if name == "instant" else Clock(shim, f"+{CONTROL_SECONDS}")
+            if failure.suite.startswith("dotnet:"):
+                database.start(clock)
             alone[failure.id][name] = passed_alone(failure, clock, database, out / "reruns" / name)
     database.stop()
     for failure in failures:
@@ -377,7 +461,7 @@ def run(args: argparse.Namespace) -> int:
         judged.append({**dataclasses.asdict(failure), "kind": kind, "reason": reason, **({"alone": alone[failure.id]} if not reason else {})})
 
     report = {"label": args.label, "title": args.title or args.label, "at": args.at, "totals": totals, "not_run": not_run,
-              "failures": judged, "minutes": round((time.monotonic() - started) / 60)}
+              "past_midnight": past_midnight, "failures": judged, "minutes": round((time.monotonic() - started) / 60)}
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "report.md").write_text(render([report]), encoding="utf-8")
     print(render([report]))
@@ -416,11 +500,17 @@ def render(reports: list[dict]) -> str:
     not_run = [(r, s) for r in reports for s in r["not_run"]]
     if not_run:
         lines += ["## Suites that did not run", ""] + [f"- {s} ({r['label']}): see the run's logs" for r, s in not_run] + [""]
+    past_midnight = [(r, s) for r in reports for s in r["past_midnight"]]
+    if past_midnight:
+        lines += ["## Suites that ran past midnight in India", "", "Their last tests did not run at the instant's hour. Either they need "
+                  "more parts (instants() in clock_canary.py), or one of their tests waits for midnight (WAIT_FOR_MIDNIGHT there).", ""]
+        lines += [f"- {s} ({r['label']})" for r, s in past_midnight] + [""]
     return "\n".join(lines)
 
 
 def missing_report(label: str, title: str, at: str) -> dict:
-    return {"label": label, "title": title, "at": at, "totals": {}, "not_run": ["every suite (no report)"], "failures": []}
+    return {"label": label, "title": title, "at": at, "totals": {}, "not_run": ["every suite (no report)"], "past_midnight": [],
+            "failures": []}
 
 
 def summary(args: argparse.Namespace) -> int:
@@ -440,7 +530,7 @@ def summary(args: argparse.Namespace) -> int:
                     reports.append(missing_report(f"{instant['label']}-{suite}", f"{instant['title']} ({suite})", instant["at"]))
     reports.sort(key=lambda r: (r["at"], r["label"]))
     print(render(reports))
-    findings = any(f["kind"] == DATE for r in reports for f in r["failures"]) or any(r["not_run"] for r in reports)
+    findings = any(f["kind"] == DATE for r in reports for f in r["failures"]) or any(r["not_run"] or r["past_midnight"] for r in reports)
     return 1 if args.fail_on_findings and findings else 0
 
 
@@ -457,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
     running.add_argument("--title")
     running.add_argument("--out", required=True)
     running.add_argument("--suites", default="dotnet,web", help="dotnet, web or both (comma-separated)")
+    running.add_argument("--parts", type=int, default=1, help="run the long suites in this many parts, each from the instant again")
     running.add_argument("--projects", help="only these .NET test projects (names, comma-separated)")
     running.add_argument("--xunit-filter", help='xUnit arguments for every assembly, such as "-class Namespace.Class"')
     running.add_argument("--web", help="only these web suites (paths under src/web, comma-separated)")

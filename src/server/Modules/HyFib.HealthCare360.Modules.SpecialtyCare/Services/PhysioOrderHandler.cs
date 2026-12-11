@@ -6,7 +6,8 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// <summary>
 /// Turns EMR physiotherapy orders into physiotherapy referrals (PHY-01) inside the ordering transaction, so an order
 /// can never exist without its work item. Idempotent on the order line id; cancelling the order cancels the referral
-/// unless treatment has already been given.
+/// unless treatment has already been given. The referral tells the EMR when its first session is given and when it is
+/// completed (<see cref="PhysioReferral.SessionGiven"/>, <see cref="PhysioReferral.Complete"/>).
 /// </summary>
 internal sealed class PhysioOrderHandler(HospitalDbContext db, TimeProvider time) :
     IDomainEventHandler<ServiceOrderPlaced>,
@@ -44,6 +45,14 @@ internal sealed class PhysioOrderHandler(HospitalDbContext db, TimeProvider time
 
     public async Task HandleAsync(ServiceOrderCancelled domainEvent, CancellationToken cancellationToken)
     {
+        // Locked before its sessions are read, as recording a session locks it (PhysioReferralLocks): a first session given as the
+        // line is cancelled is either seen here, and the referral kept, or recorded after the cancellation and refused. The EMR
+        // saves a cancellation in a transaction, which holds the lock to its commit.
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await PhysioReferralLocks.LockForLineAsync(db, domainEvent.OrderItemId, cancellationToken);
+        }
+
         var referral = await db.Set<PhysioReferral>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .FirstOrDefaultAsync(r => r.OrderItemId == domainEvent.OrderItemId, cancellationToken);
         if (referral is null || !referral.IsOpen)

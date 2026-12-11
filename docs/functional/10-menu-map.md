@@ -150,7 +150,7 @@ How the menu decides what a user sees:
 | External quality assessment | `/lab/eqas` | Lab technician, Pathologist | [06](06-diagnostics.md) |
 | Outsourced tests | `/lab/outsourcing` | Doctor, Nurse, Lab technician, Pathologist | [06](06-diagnostics.md) |
 | Lab turnaround | `/lab/tat` | Doctor, Nurse, Lab technician, Pathologist | [06](06-diagnostics.md) |
-| Critical call register | `/lab/critical-calls` | Doctor, Nurse, Lab technician, Pathologist | [06](06-diagnostics.md) |
+| Critical call register | `/lab/critical-calls` | Doctor, Nurse, Lab technician, Pathologist, Radiographer, Radiologist, Cardiology technician, Cardiologist | [06](06-diagnostics.md) |
 | Lab setup | `/lab/setup` | Pathologist | [06](06-diagnostics.md) |
 
 ### Radiology
@@ -527,10 +527,10 @@ The menu modules each default role opens, with the number of links it sees in ea
 | Pharmacist | OP/IP pharmacy dispensing and pharmacy stock | Tasks (1), Patients (1), Front office (3), Doctor's desk (1), Antimicrobial stewardship (1), In-patients (4), Pharmacy (11), Stores and inventory (12), Billing (1), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
 | Lab technician | Sample collection, processing and result entry | Tasks (1), Patients (1), Front office (3), Laboratory (12), Bio-medical waste (1), Quality and safety (3), Human resources (3) |
 | Pathologist | Laboratory result verification and sign-off | Tasks (1), Patients (1), Front office (3), Antimicrobial stewardship (1), Laboratory (12), Quality and safety (3), Human resources (3), Approvals (1) |
-| Radiographer | Imaging acquisition and modality worklist | Tasks (1), Patients (1), Front office (3), Radiology (2), Quality and safety (3), Human resources (3) |
-| Radiologist | Imaging reporting and sign-off | Tasks (1), Patients (1), Front office (3), Radiology (5), Quality and safety (3), Human resources (3) |
-| Cardiology technician | ECG/Echo/TMT acquisition | Tasks (1), Patients (1), Front office (3), Cardiology (1), Quality and safety (3), Human resources (3) |
-| Cardiologist | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | Tasks (1), Patients (1), Front office (3), Cardiology (2), Quality and safety (3), Human resources (3) |
+| Radiographer | Imaging acquisition and modality worklist | Tasks (1), Patients (1), Front office (3), Laboratory (1), Radiology (2), Quality and safety (3), Human resources (3) |
+| Radiologist | Imaging reporting and sign-off | Tasks (1), Patients (1), Front office (3), Laboratory (1), Radiology (5), Quality and safety (3), Human resources (3) |
+| Cardiology technician | ECG/Echo/TMT acquisition | Tasks (1), Patients (1), Front office (3), Laboratory (1), Cardiology (1), Quality and safety (3), Human resources (3) |
+| Cardiologist | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | Tasks (1), Patients (1), Front office (3), Laboratory (1), Cardiology (2), Quality and safety (3), Human resources (3) |
 | Store keeper | Stores, stock issues and receipts | Tasks (1), Stores and inventory (12), Purchase (6), Equipment and assets (5), Linen and laundry (1), Quality and safety (3), Human resources (3), Approvals (1) |
 | Purchase officer | Purchase requisitions, orders and vendors | Tasks (1), Stores and inventory (12), Purchase (6), Equipment and assets (5), Quality and safety (3), Human resources (3), Approvals (1) |
 | MRD officer | Medical records, coding and record requests | Tasks (1), Patients (3), Front office (3), Health check-ups (1), Emergency (1), Doctor's desk (2), Medical records (10), Termination of pregnancy (2), In-patients (4), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1), Privacy (2) |

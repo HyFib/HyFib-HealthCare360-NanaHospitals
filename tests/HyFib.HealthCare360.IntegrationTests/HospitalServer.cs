@@ -119,9 +119,18 @@ public sealed class HospitalServer : IAsyncLifetime
     /// </summary>
     private const string MtpRole = "IT MTP gynaecologists";
 
-    /// <summary>The practitioner each MTP account is linked to: the seed's consultants DR004 and DR006, with their registrations.</summary>
+    /// <summary>
+    /// The practitioner each account created on first use is linked to: one of the seed's consultants, chosen by code, and each a
+    /// different one (<see cref="SeededPractitionerAsync"/> checks). The seed links <see cref="Users.Doctor"/> to its first
+    /// consultant, DR001; the second and third doctors are DR002 and DR003, the MTP gynaecologists DR004 and DR006 (with their
+    /// registrations) and the blood bank medical officer DR005. By code, not by place among the consultants: tests add
+    /// consultants of their own whose codes can sort before the seed's (AC…, BBRR…), and a doctor taken by place was whoever
+    /// sorted there when the account was first used, <see cref="Users.Doctor"/>'s own once two such had been added.
+    /// </summary>
     private static readonly Dictionary<string, string> PractitionersCreatedOnFirstUse = new(StringComparer.Ordinal)
     {
+        [Users.SecondDoctor] = "DR002",
+        [Users.ThirdDoctor] = "DR003",
         [Users.Gynaecologist] = "DR004",
         [Users.SecondGynaecologist] = "DR006",
         [Users.BloodBankMedicalOfficer] = "DR005",
@@ -688,12 +697,7 @@ public sealed class HospitalServer : IAsyncLifetime
         var facilityId = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId
                          ?? throw new InvalidOperationException("The hospital administrator has no facility.");
         var temporary = "It-first-" + Guid.NewGuid().ToString("N");
-        var practitionerId = userName switch
-        {
-            Users.SecondDoctor => await ConsultantAsync(1),
-            Users.ThirdDoctor => await ConsultantAsync(2),
-            _ => PractitionersCreatedOnFirstUse.TryGetValue(userName, out var code) ? await PractitionerAsync(code) : null,
-        };
+        var practitionerId = PractitionersCreatedOnFirstUse.TryGetValue(userName, out var code) ? await SeededPractitionerAsync(userName, code) : (Guid?)null;
         await CreateUserAsync(admin, new CreateUserRequest(
             userName, NamesCreatedOnFirstUse.GetValueOrDefault(userName, $"Demo {role}"), Email: null, Phone: null, [roleId], [facilityId], facilityId,
             practitionerId, temporary));
@@ -1457,20 +1461,24 @@ public sealed class HospitalServer : IAsyncLifetime
         return await checker.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}/approve", new ApproveRequest("Checked against the pack label.", request.Version));
     }
 
-    private async Task<Guid?> PractitionerAsync(string code)
+    /// <summary>
+    /// The seed's practitioner <paramref name="code"/>, for <paramref name="userName"/> (<see cref="PractitionersCreatedOnFirstUse"/>).
+    /// It fails if <see cref="Users.Doctor"/> or another of these accounts is linked to that practitioner already: a test of what
+    /// another doctor may do would then test the same doctor, as the theatre test did when "another surgeon" took a case over.
+    /// </summary>
+    private async Task<Guid> SeededPractitionerAsync(string userName, string code)
     {
+        var ct = TestContext.Current.CancellationToken;
         await using var scope = Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Practitioner>()
-            .Where(p => p.Code == code).Select(p => (Guid?)p.Id).FirstAsync(TestContext.Current.CancellationToken);
-    }
-
-    // The seed signs the first consultant (by code) in as the doctor; the second and third doctors are the next ones.
-    private async Task<Guid?> ConsultantAsync(int skip)
-    {
-        await using var scope = Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Practitioner>()
-            .Where(p => p.Kind == PractitionerKind.Consultant).OrderBy(p => p.Code).Skip(skip).Select(p => (Guid?)p.Id)
-            .FirstAsync(TestContext.Current.CancellationToken);
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var practitionerId = await db.Set<Practitioner>().Where(p => p.Code == code).Select(p => (Guid?)p.Id).SingleOrDefaultAsync(ct)
+                             ?? throw new InvalidOperationException($"'{userName}' is to be linked to the seed's practitioner {code}, which is not there.");
+        string[] seededDoctors = [Users.Doctor, .. PractitionersCreatedOnFirstUse.Keys];
+        var linked = await db.Set<User>().IgnoreQueryFilters().Where(u => u.PractitionerId == practitionerId && seededDoctors.Contains(u.UserName))
+            .Select(u => u.UserName).ToListAsync(ct);
+        return linked.Count == 0
+            ? practitionerId
+            : throw new InvalidOperationException($"'{userName}' is to be linked to practitioner {code}, which '{string.Join("', '", linked)}' already is.");
     }
 
     // Changing the password shares sign-in's budget of 10 a minute per address: past that, wait for the next minute, as a
@@ -1700,14 +1708,14 @@ public sealed class HospitalServer : IAsyncLifetime
         public const string CardiologyTechnician = "cardiotech";
 
         /// <summary>
-        /// A second doctor, linked to the next consultant after <see cref="Doctor"/>'s: may sign prescriptions, but not
-        /// <see cref="Doctor"/>'s. Created on first use.
+        /// A second doctor, linked to the seed's consultant DR002 (Dr. Kavya Nair; <see cref="Doctor"/>'s is DR001): may sign
+        /// prescriptions, but not <see cref="Doctor"/>'s. Created on first use.
         /// </summary>
         public const string SecondDoctor = "doctor2";
 
         /// <summary>
-        /// A third doctor, linked to the consultant after <see cref="SecondDoctor"/>'s: a doctor who is neither the author nor
-        /// on the care team, nor covering, for the slice 15 sign-off rules. Created on first use.
+        /// A third doctor, linked to the seed's consultant DR003 (Dr. Rahul Verma): a doctor who is neither the author nor on
+        /// the care team, nor covering, for the slice 15 sign-off rules. Created on first use.
         /// </summary>
         public const string ThirdDoctor = "doctor3";
 

@@ -71,6 +71,7 @@ import {
   crossmatchValidity,
   freshSampleProblem,
   isKnownGroup,
+  isRequestOpen,
   issueCheck,
   ownChecksReason,
   returnOutcome,
@@ -131,17 +132,19 @@ function disagreementText(request: BloodRequestDetail, disagreeing: BloodGroup):
  * a second, separately drawn sample (the two-sample rule), which another officer groups as a new sample and which must
  * agree with the first. One that disagrees, or a sample grouped on another request of the patient that disagrees, holds
  * the request, whatever a doctor authorised on one sample, until a fresh sample groups the same as the first; the
- * disagreeing sample's draw is shown for the investigation.
+ * disagreeing sample's draw is shown for the investigation. A group that waits for a sample takes it once the request is
+ * over too, as the server does: the blood issued may be at the bedside, or given.
  */
 export function GroupingCard({ request, canGroup }: { request: BloodRequestDetail; canGroup: boolean }) {
   const styles = useStyles();
   const userId = useSession((s) => s.user?.id);
   const [open, setOpen] = useState<'second' | 'new' | null>(null);
   const grouped = isKnownGroup(request.patientBloodGroup) && request.groupedAt !== null;
-  const closed = request.status === 'Issued' || request.status === 'Cancelled';
+  const over = !isRequestOpen(request.status);
   const groupedByMe = request.groupedByUserId !== null && request.groupedByUserId === userId;
   const historyHeld = request.earlierGroup !== null && request.regroupedAt === null;
   const awaiting = request.awaitingSecondSample;
+  const groupable = canGroup && (!over || ((historyHeld || awaiting) && request.unitsIssued > 0));
   const disagreeing = awaiting ? request.disagreeingSampleGroup : null;
   const confirmed = request.secondSampleRequired && request.regroupedAt !== null;
   return (
@@ -236,7 +239,12 @@ export function GroupingCard({ request, canGroup }: { request: BloodRequestDetai
         </Caption1>
       )}
       <Caption1 className={styles.muted}>The group recorded at registration is never used for transfusion.</Caption1>
-      {canGroup && !closed && (
+      {groupable && over && (
+        <Caption1>
+          Blood issued on this request may be at the bedside or already given, so another sample is still grouped.
+        </Caption1>
+      )}
+      {groupable && (
         <div>
           {historyHeld ? (
             groupedByMe ? (
@@ -745,7 +753,7 @@ export function EmergencyReleasePanel({
 }) {
   const styles = useStyles();
   const [open, setOpen] = useState(false);
-  if (request.urgency !== 'Emergency' || request.status === 'Issued' || request.status === 'Cancelled') {
+  if (request.urgency !== 'Emergency' || !isRequestOpen(request.status)) {
     return null;
   }
   if (request.emergencyReleaseAuthorisedBy) {
@@ -888,12 +896,7 @@ export function SingleSampleOverridePanel({
 }) {
   const styles = useStyles();
   const [open, setOpen] = useState(false);
-  if (
-    !request.awaitingSecondSample ||
-    request.disagreeingSampleGroup !== null ||
-    request.status === 'Issued' ||
-    request.status === 'Cancelled'
-  ) {
+  if (!request.awaitingSecondSample || request.disagreeingSampleGroup !== null || !isRequestOpen(request.status)) {
     return null;
   }
   if (request.singleSampleOverrideBy) {

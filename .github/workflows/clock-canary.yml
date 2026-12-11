@@ -1,9 +1,10 @@
 name: Clock canary
 
-# The test suites as if it were a later date: 45 days on, the next 1 January and 1 April, the next 29 February and next
-# Sunday evening. Reports the tests that will fail then because of the date, while there is time to fix them
-# (docs/testing/CLOCK-CANARY.md). libfaketime moves the clock of the tests and of PostgreSQL alike, so it runs on Linux.
-# It gates nothing: a date failure opens or updates an issue, and a run of every instant with none closes it.
+# The test suites as if it were a later date: 45 days on, the next 1 January and 1 April, the next 29 February, next Sunday
+# evening and tomorrow just before midnight. Reports the tests that will fail then because of the date or the hour, while
+# there is time to fix them (docs/testing/CLOCK-CANARY.md). libfaketime moves the clock of the tests and of PostgreSQL alike,
+# so it runs on Linux. It gates nothing: a date failure opens or updates an issue, and a run of every instant with none
+# closes it.
 on:
   schedule:
     # Mondays at 03:00 IST, after the load test.
@@ -11,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       instants:
-        description: Instants to check, by label (in-45-days, 1-january, 1-april, 29-february, sunday-evening); empty for all
+        description: Instants to check, by label (in-45-days, 1-january, 1-april, 29-february, sunday-evening, late-evening); empty for all
         default: ""
-  # A change to the canary itself runs it at two instants before it merges, without opening an issue.
+  # A change to the canary itself runs it at three instants before it merges, without opening an issue.
   pull_request:
     paths:
       - .github/workflows/clock-canary.yml
@@ -41,7 +42,7 @@ jobs:
       - name: List the instants
         id: list
         env:
-          ONLY: ${{ github.event_name == 'pull_request' && 'in-45-days,1-april' || inputs.instants }}
+          ONLY: ${{ github.event_name == 'pull_request' && 'in-45-days,1-april,late-evening' || inputs.instants }}
         run: echo "instants=$(python3 .github/scripts/clock_canary.py instants ${ONLY:+--only "$ONLY"})" >> "$GITHUB_OUTPUT"
 
   run:
@@ -105,12 +106,13 @@ jobs:
         env:
           AT: ${{ matrix.instant.at }}
           TITLE: ${{ matrix.instant.title }}
+          PARTS: ${{ matrix.instant.parts }}
           SUITE: ${{ matrix.suite }}
         # The report goes to the job's log as well as its summary: the log can be read from the API and searched.
         run: |
           set -o pipefail
           python3 .github/scripts/clock_canary.py run --at "$AT" --label "$LABEL" --title "$TITLE ($SUITE)" \
-            --suites "$SUITE" --out "$RUNNER_TEMP/canary/$LABEL" | tee -a "$GITHUB_STEP_SUMMARY"
+            --suites "$SUITE" --parts "$PARTS" --out "$RUNNER_TEMP/canary/$LABEL" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the report and the logs
         if: ${{ !cancelled() }}

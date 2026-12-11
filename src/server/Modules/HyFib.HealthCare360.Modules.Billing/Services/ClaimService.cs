@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Insurance;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Settings;
@@ -23,7 +24,8 @@ public sealed class ClaimService(
     ISettingsService settings,
     ICurrentUser currentUser,
     IAuditLogger audit,
-    TimeProvider time)
+    TimeProvider time,
+    PatientAccessGuard guard)
 {
     /// <summary>An insurance write-off above the threshold, waiting for a second person.</summary>
     public const string WriteOffKind = "insurance.claim_writeoff";
@@ -313,6 +315,14 @@ public sealed class ClaimService(
         if (claim is null)
         {
             return Error.NotFound(nameof(InsuranceClaim), asked.ClaimId);
+        }
+
+        // The write-off changes the patient's claim and bill: made only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(claim.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (claim.Version != request.SubjectVersion)

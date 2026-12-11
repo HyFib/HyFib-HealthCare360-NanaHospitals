@@ -242,7 +242,7 @@ Used by Doctor, Nurse and Front office (`patients.consents`).
 - Results: Waiting for the code, Matches the record, Differs from the record, Not checked, Code expired.
 
 #### Tab: Portal access
-- The tab shows even when the patient portal is switched off under Hospital setup › Features.
+- The tab shows only while the patient portal is switched on under Hospital setup › Features. With the portal off, a link to this tab opens **Overview** instead.
 - **Send portal link** by SMS and/or WhatsApp (`patients.register`).
   - It is refused for patients in a sensitive category, for records with no mobile number, and when the portal has no public address.
   - Opening the link sends a sign-in code to the same number.
