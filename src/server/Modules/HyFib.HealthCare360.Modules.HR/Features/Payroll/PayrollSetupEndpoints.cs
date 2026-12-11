@@ -78,6 +78,19 @@ internal static class PayrollSetupEndpoints
         else
         {
             component = new SalaryComponent();
+        }
+
+        // Overtime is paid with the salary from approved requests, under this head when HR has one (OvertimePay): it is an earning,
+        // counted in wages or left out of them, never a deduction or pay on leaving (gratuity, retrenchment compensation).
+        if (code == SalaryComponent.OvertimeCode
+            && (request.Kind == SalaryComponentKind.Deduction || (request.WageTreatment ?? component.WageTreatment) == WageTreatment.PaidOnLeaving))
+        {
+            return Error.Rule("payroll.overtime_head_invalid",
+                "The overtime pay head (OT) pays approved overtime with the salary: make it an earning, counted in wages or left out of them, not a deduction or pay on leaving.").ToProblem();
+        }
+
+        if (id is null)
+        {
             db.Add(component);
         }
 
@@ -177,6 +190,6 @@ internal static class PayrollSetupEndpoints
             .OrderBy(l => l.Kind).ThenBy(l => components[l.SalaryComponentId].SortOrder)
             .ToList();
         return new SalaryStructureDto(s.Id, s.EmployeeId, s.EffectiveFrom, s.EffectiveTo, s.AnnualCtc, s.MonthlyTds, s.PfApplicable, s.PfOnActualBasic,
-            s.EsiApplicable, s.ProfessionalTaxState, s.Notes, lines.Where(l => l.Kind == SalaryComponentKind.Earning).Sum(l => l.MonthlyAmount), lines);
+            s.EsiApplicable, s.ProfessionalTaxState, s.Notes, lines.Where(l => l.Kind == SalaryComponentKind.Earning).Sum(l => l.MonthlyAmount), lines, s.PayBasis);
     }
 }

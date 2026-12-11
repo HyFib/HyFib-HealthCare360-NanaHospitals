@@ -55,8 +55,8 @@ internal static class AttendanceEndpoints
                    orderby a.Date descending, e.FullName
                    select new AttendanceDayDto(
                        a.Id, a.EmployeeId, e.EmployeeCode, e.FullName, a.Date, a.Status, s != null ? s.Code : null, a.FirstIn, a.LastOut,
-                       a.WorkedMinutes, a.LateMinutes, a.EarlyExitMinutes, a.OvertimeMinutes, a.PresentDays, a.PaidLeaveDays, a.UnpaidLeaveDays,
-                       a.AbsentDays, a.OffDays, a.Flags, a.PunchCount, a.IsLocked);
+                       a.WorkedMinutes, a.LateMinutes, a.EarlyExitMinutes, a.OvertimeMinutes, a.OvertimeWindowMinutes, a.ShortfallMinutes,
+                       a.PresentDays, a.PaidLeaveDays, a.UnpaidLeaveDays, a.AbsentDays, a.OffDays, a.Flags, a.PunchCount, a.IsLocked);
         return TypedResults.Ok(await rows.ToPagedResultAsync(page, ct));
     }
 
@@ -91,6 +91,8 @@ internal static class AttendanceEndpoints
                     a.OffDays,
                     a.LateMinutes,
                     a.OvertimeMinutes,
+                    a.OvertimeWindowMinutes,
+                    a.ShortfallMinutes,
                     a.Flags,
                     a.ShiftId,
                     a.CombinedShiftIds,
@@ -110,6 +112,7 @@ internal static class AttendanceEndpoints
                     g.Key.DepartmentId is { } departmentKey ? departments.GetValueOrDefault(departmentKey) : null,
                     g.Count(), g.Sum(d => d.PresentDays), g.Sum(d => d.PaidLeaveDays), g.Sum(d => d.UnpaidLeaveDays), g.Sum(d => d.AbsentDays),
                     g.Sum(d => d.OffDays), g.Count(d => d.Flags.HasFlag(AttendanceFlags.Late)), g.Sum(d => d.LateMinutes), g.Sum(d => d.OvertimeMinutes),
+                    g.Sum(d => d.OvertimeWindowMinutes), g.Sum(d => d.ShortfallMinutes ?? 0), g.Count(d => d.ShortfallMinutes is null),
                     g.Count(d => d.Flags.HasFlag(AttendanceFlags.MissingPunch)), tally.NightShifts, tally.Shifts);
             })
             .OrderBy(r => r.EmployeeName)

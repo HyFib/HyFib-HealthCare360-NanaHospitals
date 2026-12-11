@@ -16,7 +16,7 @@ export const MAX_OPINIONS = 3;
 export const opinionsNeeded = (weeks: number) => (weeks > ONE_OPINION_WEEKS ? 2 : 1);
 
 /**
- * How many opinions are typed on the case: from 20 weeks only the first doctor's, because the second doctor records their
+ * How many opinions are typed on the case: over 20 weeks only the first doctor's, because the second doctor records their
  * own from their sign-in or confirms it with their own credentials (maker-checker, slice 9).
  */
 export const typedOpinionsAllowed = (weeks: number) => (opinionsNeeded(weeks) > 1 ? 1 : MAX_OPINIONS);
@@ -97,7 +97,7 @@ export function certificationProblems(d: CertificationDraft, today: string): Rec
             : null,
     category:
       weeks > ONE_OPINION_WEEKS && weeks <= TWO_OPINIONS_WEEKS && !d.category
-        ? 'From 20 to 24 weeks the woman must be in a category of rule 3B. Choose it.'
+        ? 'From 21 to 24 weeks the woman must be in a category of rule 3B. Choose it.'
         : null,
     medicalBoardReference:
       weeks > TWO_OPINIONS_WEEKS && !d.medicalBoardReference.trim()
@@ -109,7 +109,7 @@ export function certificationProblems(d: CertificationDraft, today: string): Rec
         : filled.length < 1
           ? 'Enter the doctor who formed the opinion.'
           : needed > 1 && filled.length > 1
-            ? 'From 20 weeks the second doctor records their own opinion once the case is saved: enter only the first doctor’s opinion here.'
+            ? 'Over 20 weeks the second doctor records their own opinion once the case is saved: enter only the first doctor’s opinion here.'
             : new Set(registrations).size !== registrations.length
               ? 'The two opinions must be of two different doctors.'
               : d.opinions.some((o) => !o.opinionOn || o.opinionOn > today)

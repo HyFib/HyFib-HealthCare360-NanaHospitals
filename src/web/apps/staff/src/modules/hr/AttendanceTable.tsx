@@ -4,7 +4,14 @@ import { formatDateOnly, formatTime } from '@hc360/core';
 import { DataTable, StatusBadge, type Column } from '@hc360/ui';
 import type { ReactNode } from 'react';
 import type { AttendanceDayDto } from './api';
-import { attendanceFlagTone, attendanceTone, canRegularise, parseAttendanceFlags } from './attendance';
+import {
+  attendanceFlagTone,
+  attendanceTone,
+  canRegularise,
+  formatShortfall,
+  parseAttendanceFlags,
+  SHORTFALL_NOT_KNOWN_HINT,
+} from './attendance';
 import { attendanceFlagLabel, attendanceStatusLabel } from './labels';
 import { dayHeader, formatMinutes } from './shared/dates';
 
@@ -106,6 +113,29 @@ export function AttendanceTable({
           .join(' · ') || '—',
     },
     { key: 'ot', header: 'Overtime', priority: 'low', width: 100, render: (d) => formatMinutes(d.overtimeMinutes) },
+    {
+      key: 'otWindow',
+      header: 'OT-In to OT-Out',
+      priority: 'low',
+      width: 120,
+      render: (d) => formatMinutes(d.overtimeWindowMinutes),
+    },
+    {
+      key: 'short',
+      header: 'Short',
+      priority: 'low',
+      width: 100,
+      render: (d) =>
+        d.shortfallMinutes === null ? (
+          <Tooltip content={SHORTFALL_NOT_KNOWN_HINT} relationship="description">
+            <Badge appearance="outline" color="warning" size="small" tabIndex={0}>
+              {formatShortfall(null)}
+            </Badge>
+          </Tooltip>
+        ) : (
+          formatShortfall(d.shortfallMinutes)
+        ),
+    },
     {
       key: 'status',
       header: 'Status',

@@ -571,6 +571,22 @@
      ]
     },
     {
+     "label": "Overtime",
+     "to": "/hr/overtime",
+     "permission": [
+      "hr.overtime.operations",
+      "hr.overtime.approve",
+      "hr.attendance.manage"
+     ]
+    },
+    {
+     "label": "My overtime",
+     "to": "/hr/me/overtime",
+     "permission": [
+      "hr.self"
+     ]
+    },
+    {
      "label": "Leave",
      "to": "/hr/leave",
      "permission": [
@@ -784,7 +800,9 @@
      "label": "Critical call register",
      "to": "/lab/critical-calls",
      "permission": [
-      "lab.orders.read"
+      "lab.orders.read",
+      "radiology.studies.read",
+      "cardiology.studies.read"
      ]
     },
     {
@@ -2943,6 +2961,22 @@
        ]
       },
       {
+       "label": "Overtime",
+       "to": "/hr/overtime",
+       "permission": [
+        "hr.overtime.operations",
+        "hr.overtime.approve",
+        "hr.attendance.manage"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
        "label": "Leave",
        "to": "/hr/leave",
        "permission": [
@@ -3156,7 +3190,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       },
       {
@@ -5141,6 +5177,14 @@
      "description": "Approve leave for any employee; credit and adjust leave balances"
     },
     {
+     "name": "hr.overtime.approve",
+     "description": "Approve overtime for HR: the second and final approval"
+    },
+    {
+     "name": "hr.overtime.operations",
+     "description": "Approve overtime for the Operations department: the first of its two approvals"
+    },
+    {
      "name": "hr.payroll.approve",
      "description": "Approve payroll, export the bank transfer file and edit professional-tax slabs"
     },
@@ -6151,6 +6195,22 @@
        "to": "/hr/attendance",
        "permission": [
         "hr.attendance.manage"
+       ]
+      },
+      {
+       "label": "Overtime",
+       "to": "/hr/overtime",
+       "permission": [
+        "hr.overtime.operations",
+        "hr.overtime.approve",
+        "hr.attendance.manage"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
        ]
       },
       {
@@ -8209,6 +8269,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -8321,7 +8388,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -9380,6 +9449,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -9507,7 +9583,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -10651,6 +10729,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -11370,6 +11455,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -11902,6 +11994,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -12348,6 +12447,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -12886,6 +12992,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -13348,6 +13461,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -13447,7 +13567,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -13740,6 +13862,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -13832,7 +13961,9 @@
        "label": "Critical call register",
        "to": "/lab/critical-calls",
        "permission": [
-        "lab.orders.read"
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       },
       {
@@ -14034,6 +14165,29 @@
        "to": "/hr/me/roster",
        "permission": [
         "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "lab",
+     "title": "Laboratory",
+     "section": "diagnostics",
+     "links": [
+      {
+       "label": "Critical call register",
+       "to": "/lab/critical-calls",
+       "permission": [
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -14254,6 +14408,29 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "lab",
+     "title": "Laboratory",
+     "section": "diagnostics",
+     "links": [
+      {
+       "label": "Critical call register",
+       "to": "/lab/critical-calls",
+       "permission": [
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
+       ]
       }
      ]
     },
@@ -14472,6 +14649,29 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "lab",
+     "title": "Laboratory",
+     "section": "diagnostics",
+     "links": [
+      {
+       "label": "Critical call register",
+       "to": "/lab/critical-calls",
+       "permission": [
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
+       ]
       }
      ]
     },
@@ -14658,6 +14858,29 @@
        "to": "/hr/me/roster",
        "permission": [
         "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
+      }
+     ]
+    },
+    {
+     "module": "lab",
+     "title": "Laboratory",
+     "section": "diagnostics",
+     "links": [
+      {
+       "label": "Critical call register",
+       "to": "/lab/critical-calls",
+       "permission": [
+        "lab.orders.read",
+        "radiology.studies.read",
+        "cardiology.studies.read"
        ]
       }
      ]
@@ -14955,6 +15178,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -15423,6 +15653,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -16063,6 +16300,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -16618,6 +16862,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -16854,6 +17105,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -17061,6 +17319,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -17277,6 +17542,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -17516,6 +17788,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -17852,6 +18131,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -18153,6 +18439,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -18285,6 +18578,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -18429,6 +18729,10 @@
     {
      "name": "hr.leave.approve",
      "description": "Approve leave for any employee; credit and adjust leave balances"
+    },
+    {
+     "name": "hr.overtime.approve",
+     "description": "Approve overtime for HR: the second and final approval"
     },
     {
      "name": "hr.payroll.approve",
@@ -18637,6 +18941,22 @@
        "to": "/hr/attendance",
        "permission": [
         "hr.attendance.manage"
+       ]
+      },
+      {
+       "label": "Overtime",
+       "to": "/hr/overtime",
+       "permission": [
+        "hr.overtime.operations",
+        "hr.overtime.approve",
+        "hr.attendance.manage"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
        ]
       },
       {
@@ -18944,6 +19264,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -19586,6 +19913,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]
@@ -20334,6 +20668,13 @@
        "permission": [
         "hr.self"
        ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
+       "permission": [
+        "hr.self"
+       ]
       }
      ]
     },
@@ -20722,6 +21063,13 @@
       {
        "label": "My roster",
        "to": "/hr/me/roster",
+       "permission": [
+        "hr.self"
+       ]
+      },
+      {
+       "label": "My overtime",
+       "to": "/hr/me/overtime",
        "permission": [
         "hr.self"
        ]

@@ -31,9 +31,13 @@ internal static class SurgeryEndpoints
         group.MapPost("/", async (CreateSurgeryBookingRequest r, SurgeryService s, CancellationToken ct) =>
                 (await s.CreateAsync(r, ct)).ToCreated(c => $"/api/v1/ot/bookings/{c.Id}"))
             .RequirePermission(SpecialtyCarePermissions.OtBookingsManage).WithValidation<CreateSurgeryBookingRequest>();
+
+        // The plan, the incision, the consent waiver and the completion change the patient's surgical record: only for those who
+        // may open it, as Get is (EHR-07).
         group.MapPut("/{id:guid}", async (Guid id, UpdateSurgeryPlanRequest r, SurgeryService s, CancellationToken ct) =>
                 (await s.UpdatePlanAsync(id, r, ct)).ToNoContent())
-            .RequirePermission(SpecialtyCarePermissions.OtBookingsManage).WithValidation<UpdateSurgeryPlanRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtBookingsManage).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<UpdateSurgeryPlanRequest>();
         group.MapPost("/{id:guid}/schedule", async (Guid id, ScheduleSurgeryRequest r, SurgeryService s, CancellationToken ct) =>
                 (await s.ScheduleAsync(id, r, ct)).ToNoContent())
             .RequirePermission(SpecialtyCarePermissions.OtBookingsManage).WithValidation<ScheduleSurgeryRequest>();
@@ -46,15 +50,19 @@ internal static class SurgeryEndpoints
         group.MapPost("/{id:guid}/receive", async (Guid id, SurgeryService s, CancellationToken ct) => (await s.ReceiveInPreOpAsync(id, ct)).ToNoContent())
             .RequirePermission(SpecialtyCarePermissions.OtChecklists);
         group.MapPost("/{id:guid}/start", async (Guid id, SurgeryService s, CancellationToken ct) => (await s.StartAsync(id, ct)).ToNoContent())
-            .RequirePermission(SpecialtyCarePermissions.OtSurgery);
+            .RequirePermission(SpecialtyCarePermissions.OtSurgery).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen);
 
         // The emergency doctrine: the operating surgeon goes ahead without the patient's consent, a second doctor agreeing.
         group.MapPost("/{id:guid}/consent-waiver", async (Guid id, WaiveSurgicalConsentRequest r, SurgeryService s, CancellationToken ct) =>
                 (await s.WaiveConsentAsync(id, r, ct)).ToNoContent())
-            .RequirePermission(SpecialtyCarePermissions.OtSurgery).WithValidation<WaiveSurgicalConsentRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtSurgery).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<WaiveSurgicalConsentRequest>();
         group.MapPost("/{id:guid}/complete", async (Guid id, SurgeryService s, CancellationToken ct) => (await s.CompleteAsync(id, ct)).ToNoContent())
-            .RequirePermission(SpecialtyCarePermissions.OtSurgery);
-        group.MapPost("/{id:guid}/charges/retry", RetryCharges).RequirePermission(SpecialtyCarePermissions.OtBookingsManage);
+            .RequirePermission(SpecialtyCarePermissions.OtSurgery).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen);
+        // Retrying the charges answers with Billing's refusal, which can name the procedure or an implant: only for those who may
+        // open the record, as Get is (EHR-07).
+        group.MapPost("/{id:guid}/charges/retry", RetryCharges).RequirePermission(SpecialtyCarePermissions.OtBookingsManage)
+            .AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen);
 
         app.MapGet("/api/v1/patients/{patientId:guid}/surgeries", ForPatient)
             .WithTags("Operation Theatre")

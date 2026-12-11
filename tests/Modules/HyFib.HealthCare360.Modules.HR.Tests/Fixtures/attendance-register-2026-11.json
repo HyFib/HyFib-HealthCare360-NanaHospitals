@@ -1,0 +1,916 @@
+{
+ "source": "A hospital's attendance register for November 2026, kept by hand: daily marks (P present, OFF off, null not marked) and overtime hours by date on a second sheet, with each employee's total on the first. Only the 14 staff with overtime, pseudonymised as E01..E14: no names, staff numbers, departments, bank details or patient names. Period 1-25 November, the register's cut-off.",
+ "period": [
+  "2026-11-01",
+  "2026-11-25"
+ ],
+ "festivalHoliday": "2026-11-08",
+ "totals": {
+  "overtimeHours": 184.5,
+  "overtimeEntries": 73,
+  "overtimeEmployees": 14,
+  "offPremisesHours": 13
+ },
+ "overtime": [
+  {
+   "code": "E01",
+   "registerTotalHours": 54,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "OFF",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "P",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "OFF",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-01",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-02",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-03",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-06",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-07",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-08",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-11",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-12",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-14",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-15",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-16",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-17",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-18",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-21",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-22",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-23",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-24",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-25",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E02",
+   "registerTotalHours": 54,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "OFF",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "OFF",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-01",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-02",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-03",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-06",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-07",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-08",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-11",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-12",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-14",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-15",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-16",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-17",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-18",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-21",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-22",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-23",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-24",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-25",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E03",
+   "registerTotalHours": 20.5,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "P",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "OFF",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-01",
+     "hours": 3,
+     "category": "Other",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-02",
+     "hours": 3,
+     "category": "Other",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-03",
+     "hours": 3,
+     "category": "Other",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-04",
+     "hours": 3,
+     "category": "Other",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-05",
+     "hours": 3,
+     "category": "Other",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-06",
+     "hours": 1,
+     "category": "Other",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-07",
+     "hours": 3,
+     "category": "Other",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-11",
+     "hours": 1.5,
+     "category": "Other",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E04",
+   "registerTotalHours": 4,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "OFF",
+    "2026-11-09": "OFF",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "OFF",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-11",
+     "hours": 4,
+     "category": "Camp",
+     "location": "OffPremises"
+    }
+   ]
+  },
+  {
+   "code": "E05",
+   "registerTotalHours": 1,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "P",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-03",
+     "hours": 1,
+     "category": "StaffCover",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E06",
+   "registerTotalHours": 8.5,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "OFF",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "OFF",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-03",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-06",
+     "hours": 4,
+     "category": "PatientTransfer",
+     "location": "OffPremises"
+    },
+    {
+     "date": "2026-11-11",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-12",
+     "hours": 1.5,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-15",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E07",
+   "registerTotalHours": 5,
+   "marks": {
+    "2026-11-01": "OFF",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "OFF",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "OFF",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-02",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-03",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-05",
+     "hours": 1,
+     "category": "StaffCover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-12",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-22",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E08",
+   "registerTotalHours": 6,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "P",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "OFF",
+    "2026-11-17": "OFF",
+    "2026-11-18": "OFF",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-08",
+     "hours": 3,
+     "category": "FestivalDuty",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-15",
+     "hours": 3,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E09",
+   "registerTotalHours": 13,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "P",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "OFF",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-02",
+     "hours": 1,
+     "category": "Procedure",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-03",
+     "hours": 4,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-06",
+     "hours": 2,
+     "category": "FestivalDuty",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-09",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-11",
+     "hours": 2,
+     "category": "Procedure",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-12",
+     "hours": 3,
+     "category": "Procedure",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E10",
+   "registerTotalHours": 3,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "OFF",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "OFF",
+    "2026-11-10": "OFF",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "OFF",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-12",
+     "hours": 3,
+     "category": "Procedure",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E11",
+   "registerTotalHours": 7,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "P",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "OFF",
+    "2026-11-17": "OFF",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-03",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-10",
+     "hours": 2,
+     "category": "Camp",
+     "location": "OffPremises"
+    },
+    {
+     "date": "2026-11-12",
+     "hours": 3,
+     "category": "Procedure",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-18",
+     "hours": 1,
+     "category": "Emergency",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E12",
+   "registerTotalHours": 1.5,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "OFF",
+    "2026-11-09": "P",
+    "2026-11-10": "P",
+    "2026-11-11": "OFF",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "OFF",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-04",
+     "hours": 1.5,
+     "category": "StaffCover",
+     "location": "OnPremises"
+    }
+   ]
+  },
+  {
+   "code": "E13",
+   "registerTotalHours": 3,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "P",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "OFF",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "P",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "OFF",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-11",
+     "hours": 3,
+     "category": "Camp",
+     "location": "OffPremises"
+    }
+   ]
+  },
+  {
+   "code": "E14",
+   "registerTotalHours": 4,
+   "marks": {
+    "2026-11-01": "P",
+    "2026-11-02": "P",
+    "2026-11-03": "P",
+    "2026-11-04": "P",
+    "2026-11-05": "OFF",
+    "2026-11-06": "P",
+    "2026-11-07": "P",
+    "2026-11-08": "P",
+    "2026-11-09": "P",
+    "2026-11-10": "P",
+    "2026-11-11": "P",
+    "2026-11-12": "P",
+    "2026-11-13": "P",
+    "2026-11-14": "P",
+    "2026-11-15": "OFF",
+    "2026-11-16": "P",
+    "2026-11-17": "P",
+    "2026-11-18": "P",
+    "2026-11-19": "P",
+    "2026-11-20": "P",
+    "2026-11-21": "P",
+    "2026-11-22": "P",
+    "2026-11-23": "P",
+    "2026-11-24": "P",
+    "2026-11-25": "P"
+   },
+   "entries": [
+    {
+     "date": "2026-11-09",
+     "hours": 1.5,
+     "category": "StaffCover",
+     "location": "OnPremises"
+    },
+    {
+     "date": "2026-11-14",
+     "hours": 2.5,
+     "category": "ShiftHandover",
+     "location": "OnPremises"
+    }
+   ]
+  }
+ ]
+}

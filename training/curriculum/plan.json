@@ -17,6 +17,14 @@
       "title": "Your tasks and your roster: the work waiting for you, and the duties you are rostered for",
       "covers": ["/tasks", "/hr/me/roster"],
       "note": "Every member of staff has both screens, so record it as the ward nurse of 01-everyday-tools and join it to that video when it is recorded again. Show that the visit's own tasks (vitals, consultation, dispensing, settling the bill) open and close by themselves as the patient moves, that anyone may raise a task by hand, and that a duty on the roster can be offered to a colleague (they agree, then HR approves) or HR asked for a change."
+    },
+    {
+      "id": "w0-my-overtime",
+      "wave": 0,
+      "role": "Nurse",
+      "title": "Applying for overtime: press OT-In and OT-Out on the reader, then apply in the app",
+      "covers": ["/hr/me/overtime"],
+      "note": "Every member of staff has the screen, so record it as the ward nurse of 01-everyday-tools and join it to that video when it is recorded again. Show the attendance reader first: the OT-In key when overtime starts and the OT-Out key when it ends, and both again when leaving the hospital for overtime (a camp, a patient transfer) and on coming back. Then the application: the day, start and end (an end at or before the start means the next morning, and the screen says so), what it is for, on the premises or away (the place is then required) and the reason, with the hours shown before sending. Show the request going through Operations and then HR, the reader's evidence appearing once the day is worked out, and cancelling while it waits. Say plainly that payroll pays the smaller of what is approved and what the reader shows, and that an OT-In with no OT-Out is not counted until the return time is corrected."
     }
   ],
   "extend": [
@@ -26,7 +34,7 @@
     },
     {
       "id": "w6-hr-manager",
-      "add": ["/hr/roster-setup", "/hr/roster-swaps"]
+      "add": ["/hr/roster-setup", "/hr/roster-swaps", "/hr/overtime"]
     },
     {
       "id": "w7-hospital-admin",

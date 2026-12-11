@@ -56,32 +56,52 @@ public sealed record LiveAttendance(
 /// Where an employee stands now, from the punches so far (HR-04, the live board): a day's attendance is computed only once it
 /// is over (<see cref="AttendanceCalculator"/>), so the board reads the punches as they come. The day shown is the one whose
 /// punch window holds the moment (<see cref="PunchAllocator"/>), so a night nurse still on duty at 03:00 is shown on last
-/// night's shift, and the punches are those the attendance computation will give that day. A punch pressed twice within
-/// <see cref="ShiftDetector.RepeatedPunch"/> counts once; an odd number of punches is in, an even number has left (first punch
-/// in, last punch out, as the computation reads them). With no punch: approved on-duty, a day off, approved leave, no shift
-/// planned, and then the shift's times decide between expected, late and absent.
+/// night's shift, and the punches are those the attendance computation will give that day; an overtime still running keeps
+/// the day it began on, so a call-in that runs past midnight is shown on that day, until a later day's punch shows its OT-Out
+/// was forgotten. A punch pressed twice within <see cref="ShiftDetector.RepeatedPunch"/> counts once. The overtime keys are
+/// read as the computation reads them (<see cref="OvertimeWindows.Pair"/>): an OT-In nothing has closed yet is in (on
+/// overtime, on the premises or away on an overtime job), and an overtime closed after the day's last duty punch has left.
+/// Otherwise an odd number of duty punches (the regular punches that closed no overtime) is in and an even number has left
+/// (first punch in, last punch out). With no punch: approved on-duty, a day off, approved leave, no shift planned, and then
+/// the shift's times decide between expected, late and absent.
 /// </summary>
 public static class AttendanceNow
 {
     /// <param name="now">The moment, local time.</param>
     /// <param name="plans">The planned days around the moment, in date order, today's among them (<see cref="ShiftDetector.Plan"/>).</param>
-    /// <param name="punches">The employee's punches (and approved corrected times) around the moment, local time.</param>
+    /// <param name="punches">
+    /// The employee's punches around the moment, local time, with the key each was pressed with (approved corrected times as
+    /// regular punches).
+    /// </param>
     /// <param name="leaveDays">Approved leave by date (a half day is 0.5).</param>
     /// <param name="onDutyDays">Dates of approved on-duty.</param>
     public static LiveAttendance At(
         DateTime now,
         IReadOnlyList<PlannedDay> plans,
-        IEnumerable<DateTime> punches,
+        IEnumerable<DayPunch> punches,
         IReadOnlyDictionary<DateOnly, decimal> leaveDays,
         IReadOnlySet<DateOnly> onDutyDays)
     {
         var dayPlans = plans.Select(p => p.Plan).ToList();
         var windows = PunchAllocator.BuildWindows(dayPlans);
-        var date = windows.Where(w => now >= w.From && now < w.To).Select(w => (DateOnly?)w.Date).FirstOrDefault() ?? DateOnly.FromDateTime(now);
+        var allocated = OvertimeWindows.AttachOpenEnds(PunchAllocator.Allocate(dayPlans, punches.Where(p => p.At <= now), p => p.At));
+
+        // An overtime still running keeps its day: an OT-In nothing has closed, begun no longer ago than an overtime can last, and
+        // with no later day's punch after it (an OT-Out forgotten, the next duty's arrival moves the board on to that day).
+        var running = allocated
+            .Where(d => OvertimeWindows.Pair(d.Value).Windows.Any(w =>
+                !w.IsClosed
+                && now - w.Start <= OvertimeWindows.MaxWindow
+                && !allocated.Any(later => later.Key > d.Key && later.Value.Any(p => p.At > w.Start))))
+            .Select(d => (DateOnly?)d.Key)
+            .Max();
+        var date = running
+                   ?? windows.Where(w => now >= w.From && now < w.To).Select(w => (DateOnly?)w.Date).FirstOrDefault()
+                   ?? DateOnly.FromDateTime(now);
         var day = plans.FirstOrDefault(p => p.Date == date) ?? new PlannedDay(date, DayKind.Working, null, false);
 
-        var allocated = PunchAllocator.Allocate(dayPlans, punches.Where(p => p <= now));
-        var dayPunches = allocated.TryGetValue(date, out var list) ? list : [];
+        var keyed = allocated.TryGetValue(date, out var list) ? list : [];
+        var dayPunches = keyed.Select(p => p.At).Order().ToList();
         var count = Count(dayPunches);
         var leave = Math.Min(leaveDays.GetValueOrDefault(date), 1m);
         var start = day.Shift?.Times.StartOn(date);
@@ -96,7 +116,7 @@ public static class AttendanceNow
         {
             var arrival = dayPunches[0];
             var late = start is { } s && arrival > s.AddMinutes(grace) ? (int)(arrival - s).TotalMinutes : 0;
-            if (count % 2 == 1)
+            if (IsIn(keyed))
             {
                 return Result(LiveStatus.In, late);
             }
@@ -132,6 +152,30 @@ public static class AttendanceNow
         }
 
         return now < ends ? Result(LiveStatus.Late, late: (int)(now - begins).TotalMinutes) : Result(LiveStatus.Absent);
+    }
+
+    /// <summary>
+    /// Whether a day's punches leave the employee in: on an overtime not closed yet; out once an overtime closed after the day's
+    /// last duty punch; otherwise in after an odd number of duty punches. A duty punch is a regular punch that closed no
+    /// overtime: one pressed on return from an overtime job ends the job, and is not read as going in or out, so the out-punch
+    /// at the end of the shift still reads as out.
+    /// </summary>
+    private static bool IsIn(IReadOnlyList<DayPunch> punches)
+    {
+        var (regular, overtime) = OvertimeWindows.Pair(punches);
+        if (overtime.Any(w => !w.IsClosed))
+        {
+            return true;
+        }
+
+        var ends = overtime.Select(w => w.End).OfType<DateTime>().ToHashSet();
+        var duty = regular.Where(p => !ends.Contains(p)).ToList();
+        if (ends.Count > 0 && (duty.Count == 0 || ends.Max() > duty[^1]))
+        {
+            return false;
+        }
+
+        return Count(duty) % 2 == 1;
     }
 
     /// <summary>Punches in time order, a run of punches each within <see cref="ShiftDetector.RepeatedPunch"/> of the last counted once.</summary>

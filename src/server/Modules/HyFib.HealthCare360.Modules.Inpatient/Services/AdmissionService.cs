@@ -31,6 +31,7 @@ public sealed class AdmissionService(
     IPayerDirectory payers,
     MlcApprovals mlc,
     IAuditLogger audit,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     /// <summary>
@@ -274,6 +275,13 @@ public sealed class AdmissionService(
             return Error.NotFound(nameof(Admission), admissionId);
         }
 
+        // Changing the stay changes the patient's record: only by someone who may open it, as the admission's page is (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         if (!admission.IsActive)
         {
             return Error.Rule("admission.closed", "A closed admission cannot be edited.");
@@ -506,6 +514,13 @@ public sealed class AdmissionService(
         if (admission is null)
         {
             return Error.NotFound(nameof(Admission), admissionId);
+        }
+
+        // Cancelling the stay changes the patient's record: only by someone who may open it, as the admission's page is (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         var now = time.GetUtcNow();

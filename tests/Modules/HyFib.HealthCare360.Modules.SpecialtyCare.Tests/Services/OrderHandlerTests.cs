@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.BloodBank;
+using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Physiotherapy;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Support;
@@ -7,7 +8,7 @@ using HyFib.HealthCare360.Platform.Organization;
 
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Services;
 
-/// <summary>EMR orders become work items; the order quantity carries units of blood and prescribed physiotherapy sessions.</summary>
+/// <summary>EMR orders become work items; the order quantity carries units of blood and prescribed physiotherapy and dialysis sessions.</summary>
 public sealed class OrderHandlerTests
 {
     private static ServiceOrderPlaced Order(ServiceCategory category, string code, int quantity = 1, OrderPriority priority = OrderPriority.Routine, string? notes = null) => new(
@@ -70,6 +71,42 @@ public sealed class OrderHandlerTests
     [Fact]
     public void Physio_order_without_notes_uses_the_service_name_as_reason() =>
         PhysioOrderHandler.NewReferral(Order(ServiceCategory.Physiotherapy, "PHY-SESSION")).Reason.ShouldBe("Service PHY-SESSION");
+
+    [Fact]
+    public void Dialysis_order_quantity_is_the_number_of_sessions_ordered()
+    {
+        var order = Order(ServiceCategory.Dialysis, "DIA-SESSION", quantity: 6, priority: OrderPriority.Urgent, notes: "  K+ 6.4, fluid overload  ");
+
+        var request = DialysisOrderHandler.NewOrder(order);
+
+        request.SessionsOrdered.ShouldBe(6);
+        request.Priority.ShouldBe(OrderPriority.Urgent);
+        request.Notes.ShouldBe("K+ 6.4, fluid overload");
+        (request.OrderItemId, request.OrderNumber, request.PatientId, request.VisitId, request.AdmissionId, request.FacilityId)
+            .ShouldBe((order.OrderItemId, order.OrderNumber, order.PatientId, order.VisitId, order.AdmissionId, order.FacilityId));
+        (request.ServiceItemId, request.ServiceName, request.OrderedByPractitionerId, request.OrderedAt)
+            .ShouldBe((order.ServiceItemId, order.ServiceName, order.OrderingPractitionerId, order.OrderedAt));
+        request.Status.ShouldBe(DialysisOrderStatus.Open);
+        request.StartedAt.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Dialysis_order_without_a_valid_quantity_asks_for_one_session(int quantity) =>
+        DialysisOrderHandler.NewOrder(Order(ServiceCategory.Dialysis, "DIA-SESSION", quantity)).SessionsOrdered.ShouldBe(1);
+
+    [Fact]
+    public void Dialysis_order_notes_are_kept_only_when_written_and_cut_to_their_length()
+    {
+        DialysisOrderHandler.NewOrder(Order(ServiceCategory.Dialysis, "DIA-SESSION", notes: "   ")).Notes.ShouldBeNull();
+        DialysisOrderHandler.NewOrder(Order(ServiceCategory.Dialysis, "DIA-SESSION", notes: new string('x', DialysisOrder.MaxNotes + 500)))
+            .Notes!.Length.ShouldBe(DialysisOrder.MaxNotes);
+    }
+
+    [Fact]
+    public void A_new_dialyzer_is_charged_by_the_unit_and_not_ordered() =>
+        new DialysisChargeOnlyServices().Codes.Keys.ShouldBe([DialysisServiceCodes.Dialyzer]);
 
     [Fact]
     public void Treatment_plan_defaults_to_the_sessions_prescribed_on_the_order()

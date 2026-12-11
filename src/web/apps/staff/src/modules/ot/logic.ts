@@ -348,6 +348,63 @@ export function surgeonChangeEndsWaiver(
   return booking.consent?.waiver != null && surgeonId !== booking.surgeonId;
 }
 
+/**
+ * The WHO phases with checks recorded that moving this scheduled operation to another theatre or start resets, as a
+ * postponement does (server `SurgeryBooking.Schedule` → `ResetChecklist`): the Sign-in, Time-out and Sign-out are done
+ * again for the new slot, and the time into theatre and any counts waived at the Sign-out go with them. The
+ * pre-operative checklist is kept. Empty when the move resets nothing.
+ */
+export function phasesResetByMove(booking: Pick<SurgeryDetail, 'status' | 'safetyChecklist'>): SafetyPhase[] {
+  if (booking.status !== 'Scheduled') {
+    return [];
+  }
+  return booking.safetyChecklist
+    .filter((p) => p.isComplete || p.items.some((item) => item.state !== 'Pending'))
+    .map((p) => p.phase);
+}
+
+/** A toast: its tone, title and text. */
+export interface Notice {
+  intent: 'success' | 'info' | 'warning';
+  title: string;
+  body: string;
+}
+
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/**
+ * What the theatre is told once the surgery is completed. The server completes it whatever billing answers and keeps the
+ * outcome on the booking (`SurgeryService.CompleteAsync` → `RecordCharges`), where a failure waits with Retry billing
+ * (`ot.bookings.manage`). `after` is the booking read again after the completion, or null when it could not be read.
+ */
+export function completionNotice(
+  after: Pick<SurgeryDetail, 'chargeStatus' | 'chargeError'> | null,
+  canRetryBilling: boolean,
+): Notice {
+  switch (after?.chargeStatus) {
+    case 'Posted':
+      return { intent: 'success', title: 'Surgery completed', body: 'OT charges were posted to the bill.' };
+    case 'Failed': {
+      const reason = after.chargeError?.trim();
+      return {
+        intent: 'warning',
+        title: 'Surgery completed, but the OT charges were not posted',
+        body: `${reason ? `${sentence(reason)} ` : ''}The surgery is recorded. ${
+          canRetryBilling ? 'Use Retry billing on this record' : 'The OT desk retries billing from this record'
+        } when billing is available again; nothing is billed twice.`,
+      };
+    }
+    case 'NotDue':
+      return { intent: 'success', title: 'Surgery completed', body: 'No OT charges were due for this booking.' };
+    default:
+      return {
+        intent: 'info',
+        title: 'Surgery completed',
+        body: 'Check Details and billing to see whether the OT charges were posted.',
+      };
+  }
+}
+
 /** Wheels-out — never before the WHO Sign-out (`SurgeryBooking.Complete`). */
 export function completeGate(detail: GateInput): Gate {
   if (detail.status === 'Completed') {

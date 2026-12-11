@@ -591,7 +591,9 @@ public sealed class BloodCrossMatchWindowAndReactionHoldTests(HospitalServer ser
         toDoctor.ShouldContain(n => n.Body!.Contains($"{PatientNames.Restricted(secondName)} ({second.Uhid})"));
         toDoctor.ShouldAllBe(n => !n.Body!.Contains(secondName));
 
-        // At the bedside the red cells are not started.
+        // At the bedside the red cells are not started: the nurse, who may not open a restricted record, breaks the glass to start
+        // them (EHR-07), and is refused on the hold.
+        await RestrictedRecordActors.BreakGlassAsync(nurse, second.Id);
         var witness = await nurse.PostAsync<WitnessConfirmed>(Witness, Confirm(HospitalServer.Users.SecondNurse, second.Id));
         (await RefusalAsync(nurse, $"{Bank}/issues/{redCells.Id}/transfusion",
             new StartTransfusionRequest(second.Uhid, redCells.UnitNumber, witness.ConfirmationId, Vitals, null))).Code.ShouldBe("bloodbank.unit_on_hold");

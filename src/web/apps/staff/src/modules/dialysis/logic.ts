@@ -1,6 +1,7 @@
 import type {
   DialysisBoard,
   DialysisMachineStatus,
+  DialysisOrderListItem,
   DialysisSessionDetail,
   DialysisSessionStatus,
   DialysisShift,
@@ -302,4 +303,43 @@ export function infectionTested(current: SeroStatus, asked: SeroStatus): SeroSta
  */
 export function isRescreening(current: SeroStatus, asked: SeroStatus | null): boolean {
   return current === 'Negative' && asked === 'Negative';
+}
+
+/**
+ * The doctor's EMR order a session is booked for: the one the nurse chose (`null`: none, the unit's own schedule), else the
+ * order the booking was opened from, else the patient's first open order (the server lists stat and urgent first, then the
+ * oldest). A choice or preset that is not one of the patient's open orders (another patient's, or fully booked meanwhile)
+ * is passed over.
+ */
+export function orderToBook(
+  orders: readonly Pick<DialysisOrderListItem, 'id'>[],
+  chosen: string | null | undefined,
+  preset?: string,
+): string | null {
+  if (chosen === null) {
+    return null;
+  }
+  if (chosen !== undefined && orders.some((o) => o.id === chosen)) {
+    return chosen;
+  }
+  if (preset !== undefined && orders.some((o) => o.id === preset)) {
+    return preset;
+  }
+  return orders[0]?.id ?? null;
+}
+
+/** How far an order's sessions have got, for the nurse booking them: "2 of 3 sessions to book · 1 booked". */
+export function sessionsToBookLabel(
+  order: Pick<DialysisOrderListItem, 'sessionsOrdered' | 'sessionsBooked' | 'sessionsDone' | 'sessionsToBook'>,
+): string {
+  const parts = [
+    `${order.sessionsToBook} of ${order.sessionsOrdered} ${order.sessionsOrdered === 1 ? 'session' : 'sessions'} to book`,
+  ];
+  if (order.sessionsBooked > 0) {
+    parts.push(`${order.sessionsBooked} booked`);
+  }
+  if (order.sessionsDone > 0) {
+    parts.push(`${order.sessionsDone} given`);
+  }
+  return parts.join(' · ');
 }

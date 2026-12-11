@@ -1,6 +1,7 @@
-import { escapeHtml, formatDateTime, formatInr, humanize, printDocument, printHtml } from '@hc360/core';
+import { escapeHtml, formatDateOnly, formatDateTime, formatInr, humanize, printDocument, printHtml } from '@hc360/core';
 import type { PayslipDto, PayslipLineDto } from './api';
-import { monthLabel } from './shared/dates';
+import { formatLopDays, overtimeRateText, overtimeShortNote, shortHoursText } from './payroll';
+import { formatMinutes, monthLabel } from './shared/dates';
 
 const ONES = [
   '',
@@ -76,6 +77,23 @@ function lines(items: PayslipLineDto[]): string {
     .join('');
 }
 
+/** The overtime a payslip pays, request by request (nothing when it pays none), as the screen shows it. */
+function overtimeSection(p: PayslipDto): string {
+  if (p.overtimeItems.length === 0) {
+    return '';
+  }
+  const rows = p.overtimeItems
+    .map((item) => {
+      const note = overtimeShortNote(item);
+      return `<tr><td>${escapeHtml(formatDateOnly(item.workDate))}${note ? `<div class="muted small">${escapeHtml(note)}</div>` : ''}</td><td class="right">${escapeHtml(formatMinutes(item.approvedMinutes))}</td><td class="right">${escapeHtml(formatMinutes(item.evidencedMinutes))}</td><td class="right">${escapeHtml(formatMinutes(item.paidMinutes))}</td><td class="right">${escapeHtml(formatInr(item.hourlyWage))}</td><td class="right">${escapeHtml(overtimeRateText(item.multiplier))}</td><td class="right">${escapeHtml(formatInr(item.amount))}</td></tr>`;
+    })
+    .join('');
+  return `
+    <table class="lines overtime"><thead><tr><th>Overtime</th><th class="right">Approved</th><th class="right">Reader shows</th><th class="right">Paid</th><th class="right">Hourly wage</th><th class="right">Rate</th><th class="right">Amount</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><th>Total overtime</th><th></th><th></th><th class="right">${escapeHtml(formatMinutes(p.overtimeMinutes))}</th><th></th><th></th><th class="right">${escapeHtml(formatInr(p.overtimeAmount))}</th></tr></tfoot></table>`;
+}
+
 /** A4 payslip body (every value escaped). */
 export function payslipHtml(p: PayslipDto, printedAt = new Date().toISOString()): string {
   const rows = Math.max(p.earnings.length, p.deductions.length);
@@ -94,7 +112,12 @@ export function payslipHtml(p: PayslipDto, printedAt = new Date().toISOString())
       <tr><th>Designation</th><td>${escapeHtml(p.designationName ?? '—')}</td><th>Department</th><td>${escapeHtml(p.departmentName ?? '—')}</td></tr>
       <tr><th>PAN</th><td>${escapeHtml(p.panMasked ?? '—')}</td><th>UAN</th><td>${escapeHtml(p.uan ?? '—')}</td></tr>
       <tr><th>Paid by</th><td>${escapeHtml(humanize(p.paymentMode))}</td><th>Bank account</th><td>${escapeHtml(p.bankAccountMasked ?? '—')}</td></tr>
-      <tr><th>Days in month</th><td>${p.daysInMonth}</td><th>Paid days / loss of pay</th><td>${p.payableDays} / ${p.lopDays}</td></tr>
+      <tr><th>Days in month</th><td>${p.daysInMonth}</td><th>Paid days / loss of pay</th><td>${formatLopDays(p.payableDays)} / ${formatLopDays(p.lopDays)}</td></tr>${
+        p.payBasis === 'Hourly'
+          ? `
+      <tr><th>Pay basis</th><td>Hourly</td><th>Short hours</th><td>${escapeHtml(shortHoursText(p.shortfallMinutes))}</td></tr>`
+          : ''
+      }
     </table>
     <div class="cols">
       <table class="lines"><thead><tr><th>Earnings</th><th class="right">Amount</th></tr></thead>
@@ -103,7 +126,7 @@ export function payslipHtml(p: PayslipDto, printedAt = new Date().toISOString())
       <table class="lines"><thead><tr><th>Deductions</th><th class="right">Amount</th></tr></thead>
         <tbody>${lines(p.deductions)}${pad(p.deductions.length)}</tbody>
         <tfoot><tr><th>Total deductions</th><th class="right">${escapeHtml(formatInr(p.totalDeductions))}</th></tr></tfoot></table>
-    </div>
+    </div>${overtimeSection(p)}
     <div class="net">
       <div>Net pay</div>
       <div class="amount">${escapeHtml(formatInr(p.netPay))}</div>
@@ -128,6 +151,7 @@ const PAYSLIP_STYLES = `
   .lines { border: 1px solid #bbb; }
   .lines thead th { background: #eef5f9; border-bottom: 1px solid #bbb; }
   .lines tfoot th { border-top: 1px solid #bbb; }
+  .overtime { width: 100%; margin-top: 10px; }
   .net { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 8px 10px; background: #eef5f9; border: 1px solid #9cc3d5; font-size: 13px; font-weight: 600; }
   .net .amount { font-size: 16px; font-weight: 700; }
   .words { margin: 6px 0 10px; font-style: italic; }

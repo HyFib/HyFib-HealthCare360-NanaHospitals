@@ -31,6 +31,13 @@ public sealed class SalaryStructureService(HospitalDbContext db)
             return Error.Field("lines", "Use active, non-statutory pay heads only (PF, ESI, PT and TDS are computed).");
         }
 
+        // Overtime is paid from approved requests, up to what the attendance reader proves (OvertimePay): a fixed monthly line
+        // would pay it whether it was worked or not, and on top of the requests.
+        if (components.Values.Any(c => c.Code == SalaryComponent.OvertimeCode))
+        {
+            return Error.Field("lines", "Overtime (OT) is paid from approved overtime requests, up to what the attendance reader proves, not as a monthly line of the structure.");
+        }
+
         if (!components.Values.Any(c => c.Code == SalaryComponent.BasicCode))
         {
             return Error.Field("lines", "A salary structure needs a BASIC pay head.");
@@ -78,6 +85,7 @@ public sealed class SalaryStructureService(HospitalDbContext db)
             PfOnActualBasic = request.PfOnActualBasic,
             EsiApplicable = request.EsiApplicable,
             ProfessionalTaxState = string.IsNullOrWhiteSpace(request.ProfessionalTaxState) ? null : request.ProfessionalTaxState.Trim().ToUpperInvariant(),
+            PayBasis = request.PayBasis,
             Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
         };
         structure.Lines.AddRange(request.Lines.Select(l => new SalaryStructureLine { StructureId = structure.Id, SalaryComponentId = l.SalaryComponentId, Value = l.Value }));
@@ -85,7 +93,10 @@ public sealed class SalaryStructureService(HospitalDbContext db)
         return structure;
     }
 
-    /// <summary>"from 01 Apr 2026: BASIC ₹30,000.00, HRA 40% of basic…; TDS ₹1,200.00 a month", for the checker and the audit trail.</summary>
+    /// <summary>
+    /// "from 01 Apr 2026: BASIC ₹30,000.00, HRA 40% of basic…; TDS ₹1,200.00 a month", for the checker and the audit trail; a
+    /// structure paid by the hour says so at the end.
+    /// </summary>
     public async Task<string> DescribeAsync(SaveSalaryStructureRequest request, CancellationToken ct)
     {
         var ids = request.Lines.Select(l => l.SalaryComponentId).ToList();
@@ -97,6 +108,7 @@ public sealed class SalaryStructureService(HospitalDbContext db)
                 var c = components[l.SalaryComponentId];
                 return c.CalculationType == SalaryCalculationType.PercentOfBasic ? $"{c.Code} {l.Value:0.##}% of basic" : $"{c.Code} ₹{Money.FormatInr(l.Value)}";
             });
-        return $"from {request.EffectiveFrom:dd MMM yyyy}: {string.Join(", ", lines)}; TDS ₹{Money.FormatInr(request.MonthlyTds)} a month";
+        return $"from {request.EffectiveFrom:dd MMM yyyy}: {string.Join(", ", lines)}; TDS ₹{Money.FormatInr(request.MonthlyTds)} a month"
+               + (request.PayBasis == PayBasis.Hourly ? "; paid by the hour" : string.Empty);
     }
 }

@@ -28,11 +28,11 @@ internal sealed class MtpService(
     public const string ApprovalSetting = "mtp.approvalNumber";
 
     /// <summary>
-    /// The second registered medical practitioner, from 20 weeks, confirming their opinion at the screen of the doctor who
+    /// The second registered medical practitioner, over 20 weeks, confirming their opinion at the screen of the doctor who
     /// records it: one of the doctors the place's approval names (who hold <c>mtp.certify</c>).
     /// </summary>
     public static readonly WitnessPurpose SecondOpinionWitness = new("mtp.second_opinion", SpecialtyCarePermissions.MtpCertify,
-        "the second registered medical practitioner's opinion on a termination of pregnancy from 20 weeks");
+        "the second registered medical practitioner's opinion on a termination of pregnancy over 20 weeks");
 
     public async Task<IReadOnlyList<MtpCaseListItem>> ListAsync(Guid? patientId, MtpCaseStatus? status, CancellationToken ct)
     {
@@ -173,7 +173,7 @@ internal sealed class MtpService(
     }
 
     /// <summary>
-    /// The second registered medical practitioner's opinion, from 20 weeks (maker-checker, slice 9): the doctor signed in,
+    /// The second registered medical practitioner's opinion, over 20 weeks (maker-checker, slice 9): the doctor signed in,
     /// or the doctor who confirmed at this screen with their own credentials (<see cref="SecondOpinionWitness"/>). Their
     /// name and registration number come from the practitioner record their account is linked to, which must be a doctor's
     /// with a registration number; never the doctor who certified the case nor the doctor of the first opinion.

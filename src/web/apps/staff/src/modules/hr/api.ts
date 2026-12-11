@@ -14,6 +14,11 @@ import type {
   HolidayKind,
   LeaveSession,
   LiveStatus,
+  OvertimeCategory,
+  OvertimeExceptionKind,
+  OvertimeLocation,
+  OvertimeStage,
+  OvertimeStatus,
   PayrollInputKind,
   PayrollInputSource,
   PayrollRunStatus,
@@ -823,6 +828,13 @@ export interface AttendanceDayDto {
   lateMinutes: number;
   earlyExitMinutes: number;
   overtimeMinutes: number;
+  /** Minutes inside closed OT-In/OT-Out windows, approved or not (not overtime when inside the duty). */
+  overtimeWindowMinutes: number;
+  /**
+   * Minutes short of the schedule. null = the day was worked out before short hours were recorded: not known, which is not
+   * the same as none (computing the day again fills it in).
+   */
+  shortfallMinutes: number | null;
   presentDays: number;
   paidLeaveDays: number;
   unpaidLeaveDays: number;
@@ -895,6 +907,12 @@ export interface AttendanceSummaryRow {
   lateDays: number;
   lateMinutes: number;
   overtimeMinutes: number;
+  /** The month's minutes inside closed OT-In/OT-Out windows. */
+  overtimeWindowMinutes: number;
+  /** The month's minutes short of the schedule, on the days where they are known. */
+  shortfallMinutes: number;
+  /** Days worked out before short hours were recorded: their shortfall is not in `shortfallMinutes`. */
+  shortfallUnknownDays: number;
   missingPunchDays: number;
   /** Days worked on a night shift: the night-duty allowance. */
   nightShifts: number;
@@ -930,6 +948,160 @@ export interface RequestRegularisationRequest {
   requestedIn: string | null;
   requestedOut: string | null;
   reason: string;
+}
+
+// ------------------------------------------------------------------ overtime
+
+/** What the attendance reader proves for the day of an overtime request. Nothing is proved until the day is computed. */
+export interface OvertimeEvidenceDto {
+  computed: boolean;
+  workedMinutes: number;
+  /** The overtime the day's attendance proves. */
+  overtimeMinutes: number;
+  /** Minutes inside closed OT-In/OT-Out windows (sent once the attendance slice is in; absent before). */
+  overtimeWindowMinutes?: number;
+  /** Flags enum as sent by the server: "None" or "Overtime, OvertimeWindow". */
+  flags: string;
+  /**
+   * The attendance day all this is read from, when it is not the day the request starts: the night shift's day, for
+   * overtime the morning after it. Absent when it is the request's own day.
+   */
+  date?: string | null;
+}
+
+export interface OvertimeRequestDto {
+  id: string;
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  departmentName: string | null;
+  workDate: string;
+  /** "HH:mm:ss"; an end earlier than the start is the next morning's. */
+  startTime: string;
+  endTime: string;
+  /** The minutes asked for, worked out when it was raised. */
+  minutes: number;
+  category: OvertimeCategory;
+  location: OvertimeLocation;
+  place: string | null;
+  reason: string;
+  status: OvertimeStatus;
+  requestedByName: string;
+  requestedAt: string;
+  raisedOnBehalf: boolean;
+  operationsApproverName: string | null;
+  operationsDecidedAt: string | null;
+  operationsNote: string | null;
+  hrApproverName: string | null;
+  hrDecidedAt: string | null;
+  hrNote: string | null;
+  rejectedAtStage: OvertimeStage | null;
+  rejectionReason: string | null;
+  cancelledAt: string | null;
+  evidence: OvertimeEvidenceDto;
+  /**
+   * What paid it (sent once payroll pays overtime; absent before): the payroll, or, with no payroll, the employee's full and final
+   * settlement, whose month is that of the last working day.
+   */
+  paidIn?: { payrollRunId: string | null; year: number; month: number } | null;
+  version: number;
+}
+
+/** The fields of an application, as the employee sends them (and HR on their behalf, with the employee). */
+export interface RaiseOvertimeRequest {
+  workDate: string;
+  startTime: string;
+  endTime: string;
+  category: OvertimeCategory;
+  location: OvertimeLocation;
+  place: string | null;
+  reason: string;
+}
+
+export interface RaiseOvertimeOnBehalfRequest extends RaiseOvertimeRequest {
+  employeeId: string;
+}
+
+export interface OvertimeFilters {
+  status?: OvertimeStatus;
+  from?: string;
+  to?: string;
+  employeeId?: string;
+  departmentId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface OvertimeTermsDto {
+  standardMonthlyHours: number;
+  rateMultiplier: number;
+  blockMinutes: number;
+  applyWithinDays: number;
+  standardDayMinutes: number;
+}
+
+export interface OvertimePolicyDto {
+  id: string;
+  effectiveFrom: string;
+  standardMonthlyHours: number;
+  rateMultiplier: number;
+  blockMinutes: number;
+  applyWithinDays: number;
+  notes: string | null;
+  createdAt: string;
+  version: number;
+}
+
+export interface OvertimePoliciesDto {
+  default: OvertimeTermsDto;
+  inForce: OvertimeTermsDto;
+  today: string;
+  versions: OvertimePolicyDto[];
+}
+
+export interface AddOvertimePolicyRequest {
+  effectiveFrom: string;
+  standardMonthlyHours: number;
+  rateMultiplier: number;
+  blockMinutes: number;
+  applyWithinDays: number;
+  notes: string | null;
+}
+
+export interface OvertimeReconciliationDayDto {
+  date: string;
+  computed: boolean;
+  evidencedMinutes: number;
+  approvedMinutes: number;
+  pendingMinutes: number;
+  payableMinutes: number;
+  exceptions: OvertimeExceptionKind[];
+  /** Flags enum as sent by the server, as on attendance days. */
+  flags: string;
+}
+
+export interface OvertimeReconciliationTotalsDto {
+  days: number;
+  evidencedMinutes: number;
+  approvedMinutes: number;
+  pendingMinutes: number;
+  payableMinutes: number;
+  exceptionDays: number;
+}
+
+export interface OvertimeReconciliationEmployeeDto {
+  employeeId: string;
+  employeeCode: string;
+  employeeName: string;
+  totals: OvertimeReconciliationTotalsDto;
+  days: OvertimeReconciliationDayDto[];
+}
+
+export interface OvertimeReconciliationDto {
+  year: number;
+  month: number;
+  employees: OvertimeReconciliationEmployeeDto[];
+  totals: OvertimeReconciliationTotalsDto;
 }
 
 // ------------------------------------------------------------------ leave
@@ -1139,6 +1311,9 @@ export interface SalaryStructureLineInput {
   value: number;
 }
 
+/** How the month is paid against the attendance: loss of pay by the day (Monthly) or for every minute short (Hourly). */
+export type PayBasis = 'Monthly' | 'Hourly';
+
 export interface SaveSalaryStructureRequest {
   effectiveFrom: string;
   annualCtc: number | null;
@@ -1149,6 +1324,7 @@ export interface SaveSalaryStructureRequest {
   professionalTaxState: string | null;
   notes: string | null;
   lines: SalaryStructureLineInput[];
+  payBasis: PayBasis;
 }
 
 export interface SalaryStructureLineDto {
@@ -1175,6 +1351,7 @@ export interface SalaryStructureDto {
   notes: string | null;
   monthlyGross: number;
   lines: SalaryStructureLineDto[];
+  payBasis: PayBasis;
 }
 
 export interface PayrollRunDto {
@@ -1243,6 +1420,8 @@ export interface PayslipListItem {
   minimumWageShortfall: number;
   /** Could not be compared with a minimum wage (no designation, no state, no minimum set). */
   minimumWageUnchecked: boolean;
+  overtimeMinutes: number;
+  overtimeAmount: number;
 }
 
 export interface PayslipLineDto {
@@ -1251,6 +1430,21 @@ export interface PayslipLineDto {
   fullAmount: number;
   amount: number;
   isStatutory: boolean;
+}
+
+/** One approved overtime request a payslip pays. */
+export interface OvertimePayItem {
+  requestId: string;
+  /** The day worked, "yyyy-MM-dd". */
+  workDate: string;
+  approvedMinutes: number;
+  /** What the attendance reader proves for the day (all the day's requests together, less what another payroll paid). */
+  evidencedMinutes: number;
+  /** The smaller of the two, in whole blocks. */
+  paidMinutes: number;
+  hourlyWage: number;
+  multiplier: number;
+  amount: number;
 }
 
 export interface PayslipDto {
@@ -1287,6 +1481,12 @@ export interface PayslipDto {
   minimumWageShortfall: number;
   minimumWageHeld: boolean;
   minimumWageUnchecked: boolean;
+  payBasis: PayBasis;
+  /** Minutes short of the schedule charged at the hourly rate (Hourly only; 0 on Monthly). */
+  shortfallMinutes: number;
+  overtimeMinutes: number;
+  overtimeAmount: number;
+  overtimeItems: OvertimePayItem[];
 }
 
 // ------------------------------------------------------------------ self-service
@@ -1376,6 +1576,7 @@ export const hrKeys = {
   attendance: ['hr', 'attendance'] as const,
   leave: ['hr', 'leave'] as const,
   payroll: ['hr', 'payroll'] as const,
+  overtime: ['hr', 'overtime'] as const,
   me: ['hr', 'me'] as const,
 };
 
@@ -1729,6 +1930,51 @@ export const hrQueries = {
       queryKey: ['hr', 'me', 'regularisations'],
       queryFn: ({ signal }) => api.get<RegularisationDto[]>('/api/v1/hr/me/attendance/regularisations', { signal }),
     }),
+  myOvertime: (page = 1, pageSize = 25) =>
+    queryOptions({
+      queryKey: ['hr', 'me', 'overtime', page, pageSize],
+      queryFn: ({ signal }) =>
+        api.get<PagedResult<OvertimeRequestDto>>('/api/v1/hr/me/overtime', { query: { page, pageSize }, signal }),
+      placeholderData: keepPreviousData,
+    }),
+  /** The first approval's queue (Operations), the oldest day first. */
+  overtimeOperations: (page = 1, pageSize = 25) =>
+    queryOptions({
+      queryKey: ['hr', 'overtime', 'operations', page, pageSize],
+      queryFn: ({ signal }) =>
+        api.get<PagedResult<OvertimeRequestDto>>('/api/v1/hr/overtime/operations', {
+          query: { page, pageSize },
+          signal,
+        }),
+      placeholderData: keepPreviousData,
+    }),
+  /** The second approval's queue (HR): what Operations approved, the oldest day first. */
+  overtimeHr: (page = 1, pageSize = 25) =>
+    queryOptions({
+      queryKey: ['hr', 'overtime', 'hr', page, pageSize],
+      queryFn: ({ signal }) =>
+        api.get<PagedResult<OvertimeRequestDto>>('/api/v1/hr/overtime/hr', { query: { page, pageSize }, signal }),
+      placeholderData: keepPreviousData,
+    }),
+  overtimeAll: (filters: OvertimeFilters) =>
+    queryOptions({
+      queryKey: ['hr', 'overtime', 'all', filters],
+      queryFn: ({ signal }) =>
+        api.get<PagedResult<OvertimeRequestDto>>('/api/v1/hr/overtime', { query: { ...filters }, signal }),
+      placeholderData: keepPreviousData,
+    }),
+  overtimeReconciliation: (year: number, month: number) =>
+    queryOptions({
+      queryKey: ['hr', 'overtime', 'reconciliation', year, month],
+      queryFn: ({ signal }) =>
+        api.get<OvertimeReconciliationDto>('/api/v1/hr/overtime/reconciliation', { query: { year, month }, signal }),
+    }),
+  overtimePolicies: () =>
+    queryOptions({
+      queryKey: ['hr', 'payroll', 'overtime-policies'],
+      queryFn: ({ signal }) => api.get<OvertimePoliciesDto>('/api/v1/hr/payroll/overtime-policies', { signal }),
+      staleTime: MASTER_STALE,
+    }),
   myPayslips: () =>
     queryOptions({
       queryKey: ['hr', 'me', 'payslips'],
@@ -1893,12 +2139,25 @@ export const hrApi = {
   /** 204, or 202 for a deduction another module posted or another person entered. */
   deleteInput: (inputId: string) => api.delete<ApprovalRequestDto | undefined>(`/api/v1/hr/payroll/inputs/${inputId}`),
 
+  raiseOvertimeOnBehalf: (request: RaiseOvertimeOnBehalfRequest) => api.post<string>('/api/v1/hr/overtime', request),
+  /** Operations' decision is the first stage, HR's the second; a rejection needs its reason (at least 10 characters). */
+  decideOvertime: (stage: OvertimeStage, id: string, approve: boolean, text: string | null) =>
+    api.post<void>(
+      `/api/v1/hr/overtime/${id}/${stage === 'Operations' ? 'operations' : 'hr'}/${approve ? 'approve' : 'reject'}`,
+      approve ? { note: text } : { reason: text },
+    ),
+  /** The effective date is the first of a month; a version is added, never edited. */
+  addOvertimePolicy: (request: AddOvertimePolicyRequest) =>
+    api.post<OvertimePolicyDto>('/api/v1/hr/payroll/overtime-policies', request),
+
   myApplyLeave: (request: ApplyLeaveRequest) => api.post<string>('/api/v1/hr/me/leave/requests', request),
   myCancelLeave: (id: string, reason: string) =>
     api.post<void>(`/api/v1/hr/me/leave/requests/${id}/cancel`, { reason }),
   myRequestRegularisation: (request: RequestRegularisationRequest) =>
     api.post<string>('/api/v1/hr/me/attendance/regularisations', request),
   myCancelRegularisation: (id: string) => api.post<void>(`/api/v1/hr/me/attendance/regularisations/${id}/cancel`),
+  myRaiseOvertime: (request: RaiseOvertimeRequest) => api.post<string>('/api/v1/hr/me/overtime', request),
+  myCancelOvertime: (id: string) => api.post<void>(`/api/v1/hr/me/overtime/${id}/cancel`),
   myAskSwap: (request: CreateRosterSwapRequest) => api.post<string>('/api/v1/hr/me/roster/swaps', request),
   myAnswerSwap: (id: string, answer: 'accept' | 'decline' | 'cancel', version: number, note: string | null = null) =>
     api.post<void>(`/api/v1/hr/me/roster/swaps/${id}/${answer}`, { version, note }),

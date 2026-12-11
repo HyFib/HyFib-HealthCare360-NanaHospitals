@@ -1,4 +1,4 @@
-import { Badge, Button, Caption1, Checkbox, Field, Select, Spinner, Text } from '@fluentui/react-components';
+import { Badge, Button, Caption1, Checkbox, Field, Select, Spinner, Text, Tooltip } from '@fluentui/react-components';
 import { ArrowDownloadRegular, ArrowSyncRegular, PersonClockRegular } from '@fluentui/react-icons';
 import { todayIso } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
@@ -7,7 +7,15 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { toOptions, useDepartments } from '@/lib/lookups';
 import { hrApi, hrKeys, hrQueries } from '@/modules/hr/api';
-import { formatDays, needsAttention, shiftDaysText, skippedMonthsNote, summaryCsvRows } from '@/modules/hr/attendance';
+import {
+  formatDays,
+  needsAttention,
+  shiftDaysText,
+  SHORTFALL_NOT_KNOWN_HINT,
+  shortfallTotalText,
+  skippedMonthsNote,
+  summaryCsvRows,
+} from '@/modules/hr/attendance';
 import { HR_PERMISSIONS as P } from '@/modules/hr/labels';
 import { ATTENDANCE_NAV } from '@/modules/hr/nav';
 import {
@@ -209,6 +217,25 @@ function SummaryPage() {
               render: (r) => (r.lateDays ? `${r.lateDays} day(s), ${formatMinutes(r.lateMinutes)}` : '—'),
             },
             { key: 'ot', header: 'Overtime', priority: 'low', render: (r) => formatMinutes(r.overtimeMinutes) },
+            {
+              key: 'otWindow',
+              header: 'OT-In to OT-Out',
+              priority: 'low',
+              render: (r) => formatMinutes(r.overtimeWindowMinutes),
+            },
+            {
+              key: 'short',
+              header: 'Short hours',
+              priority: 'low',
+              render: (r) =>
+                r.shortfallUnknownDays > 0 ? (
+                  <Tooltip content={SHORTFALL_NOT_KNOWN_HINT} relationship="description">
+                    <Text tabIndex={0}>{shortfallTotalText(r.shortfallMinutes, r.shortfallUnknownDays)}</Text>
+                  </Tooltip>
+                ) : (
+                  shortfallTotalText(r.shortfallMinutes, 0)
+                ),
+            },
             {
               key: 'nights',
               header: 'Night duties',

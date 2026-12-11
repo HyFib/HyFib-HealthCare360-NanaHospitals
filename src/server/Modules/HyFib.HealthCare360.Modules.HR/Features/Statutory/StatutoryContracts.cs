@@ -61,9 +61,20 @@ public sealed record FullAndFinalRequest(
     decimal? LeaveDays, decimal LeaveDivisor, decimal BonusRatePercent, decimal? MinimumWage, IReadOnlyList<SettlementRecoveryInput>? Recoveries,
     bool BonusDisqualified = false);
 
+/// <param name="Overtime">
+/// The employee's approved overtime that no payroll paid, request by request, as a payroll would have paid it (the statement's
+/// OVERTIME earning): approved, proved by the attendance of the day it is read on, paid, and at what rate. Settling the statement
+/// settles the requests it pays, so no payroll pays them again.
+/// </param>
+/// <param name="Warnings">
+/// What is not paid as it was approved, and what to put right first: overtime read on a day whose attendance has not been worked
+/// out (the statement is not settled until it is), more approved than the reader proves, an OT-In never closed, overtime after
+/// the last working day.
+/// </param>
 public sealed record FullAndFinalDto(
     Guid EmployeeId, string EmployeeCode, string EmployeeName, DateOnly JoiningDate, DateOnly LastWorkingDay, decimal MonthlyGross, decimal MonthlyWages,
-    GratuityResult Gratuity, LeaveEncashmentResult LeaveEncashment, BonusResult Bonus, FullAndFinalStatement Statement);
+    GratuityResult Gratuity, LeaveEncashmentResult LeaveEncashment, BonusResult Bonus, FullAndFinalStatement Statement,
+    IReadOnlyList<OvertimePayItem> Overtime, IReadOnlyList<string> Warnings);
 
 public sealed class SaveStatutoryProfileRequestValidator : AbstractValidator<SaveStatutoryProfileRequest>
 {

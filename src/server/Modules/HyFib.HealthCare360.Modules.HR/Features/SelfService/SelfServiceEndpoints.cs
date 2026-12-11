@@ -162,8 +162,8 @@ internal static class SelfServiceEndpoints
                     where a.EmployeeId == id && a.Date >= start && a.Date <= end
                     orderby a.Date descending
                     select new AttendanceDayDto(a.Id, a.EmployeeId, e.EmployeeCode, e.FullName, a.Date, a.Status, s != null ? s.Code : null, a.FirstIn,
-                        a.LastOut, a.WorkedMinutes, a.LateMinutes, a.EarlyExitMinutes, a.OvertimeMinutes, a.PresentDays, a.PaidLeaveDays,
-                        a.UnpaidLeaveDays, a.AbsentDays, a.OffDays, a.Flags, a.PunchCount, a.IsLocked))
+                        a.LastOut, a.WorkedMinutes, a.LateMinutes, a.EarlyExitMinutes, a.OvertimeMinutes, a.OvertimeWindowMinutes, a.ShortfallMinutes,
+                        a.PresentDays, a.PaidLeaveDays, a.UnpaidLeaveDays, a.AbsentDays, a.OffDays, a.Flags, a.PunchCount, a.IsLocked))
                 .ToListAsync(ct);
             return TypedResults.Ok(rows);
         });

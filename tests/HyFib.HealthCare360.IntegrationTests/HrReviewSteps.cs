@@ -1,9 +1,12 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.HR.Domain;
+using HyFib.HealthCare360.Modules.HR.Features.Attendance;
 using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Modules.HR.Features.Leave;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
+using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
@@ -15,15 +18,19 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// The steps the HR tests of the 2 December 2026 review share: an employee of the test's own, an approved salary structure, a
-/// month's payroll and its payslips, and putting a month back as it was found for the tests that use it after.
+/// month's payroll and its payslips, putting a month back as it was found for the tests that use it after, and the punches of
+/// a recent working day and the attendance they make.
 /// </summary>
 internal static class HrReviewSteps
 {
     public const string Employees = "/api/v1/hr/employees";
     public const string Payroll = "/api/v1/hr/payroll";
     public const string Leave = "/api/v1/hr/leave";
+    public const string Attendance = "/api/v1/hr/attendance";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
 
     /// <summary>An employee joined on 1 December 2025, exempt from attendance unless asked otherwise (so every day is paid without punches).</summary>
     public static SaveEmployeeRequest Employee(string surname, SalaryPaymentMode mode = SalaryPaymentMode.Cash, bool exempt = true, BankDetailsInput? bank = null) => new(
@@ -113,6 +120,51 @@ internal static class HrReviewSteps
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         return await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Own") with { FirstName = "Own", UserId = userId });
     }
+
+    /// <summary>A weekday at least <paramref name="daysAgo"/> days back, neither it nor the day before or after it a holiday, within the 45 days a correction may be asked for.</summary>
+    public static async Task<DateOnly> RecentWorkingDayAsync(ApiClient hr, int daysAgo)
+    {
+        var holidays = (await hr.GetAsync<List<HolidayDto>>($"/api/v1/hr/holidays?year={Today.Year}"))
+            .Concat(await hr.GetAsync<List<HolidayDto>>($"/api/v1/hr/holidays?year={Today.Year - 1}"))
+            .Select(h => h.Date).ToHashSet();
+        var day = Today.AddDays(-daysAgo);
+        while (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || holidays.Contains(day) || holidays.Contains(day.AddDays(1)) || holidays.Contains(day.AddDays(-1)))
+        {
+            day = day.AddDays(-1);
+        }
+
+        return day;
+    }
+
+    /// <summary>The employee's attendance on <paramref name="day"/>, as the attendance sheet lists it.</summary>
+    public static async Task<AttendanceDayDto> DayAsync(ApiClient hr, Guid employeeId, DateOnly day) =>
+        (await hr.GetAsync<PagedResult<AttendanceDayDto>>(string.Create(CultureInfo.InvariantCulture,
+            $"{Attendance}?from={day:yyyy-MM-dd}&to={day:yyyy-MM-dd}&employeeId={employeeId}"))).Items.ShouldHaveSingleItem();
+
+    /// <summary>
+    /// A punch the terminal recorded at <paramref name="local"/> (India time), straight into the store: an ordinary one, or one
+    /// made with an overtime key (<paramref name="statusCode"/> 4 for OT-In, 5 for OT-Out, as the terminal sends them).
+    /// </summary>
+    public static async Task PunchAsync(HospitalServer server, Guid employeeId, string pin, DateTime local, int? statusCode = null)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
+        var facility = await db.Set<Employee>().IgnoreQueryFilters().Where(e => e.Id == employeeId).Select(e => e.FacilityId).SingleAsync(Ct);
+        db.Add(new AttendancePunch
+        {
+            FacilityId = facility,
+            EmployeeId = employeeId,
+            Pin = pin,
+            PunchedAt = HrClock.ToUtc(local),
+            Direction = statusCode == 5 ? PunchDirection.Out : PunchDirection.In,
+            StatusCode = statusCode,
+            Source = PunchSource.DeviceApi,
+            ReceivedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync(Ct);
+    }
+
+    public static string Pin() => Random.Shared.Next(100_000, 999_999).ToString(CultureInfo.InvariantCulture);
 
     public static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 }

@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Services;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Billing.Features.Payments;
 
@@ -13,12 +14,19 @@ internal static class RefundPayoutEndpoints
     public static void Map(IEndpointRouteBuilder app) =>
         app.MapGet("/api/v1/billing/refunds/{id:guid}/payout-ways", Ways).WithTags("Billing - Payments").RequirePermission(BillingPermissions.PaymentsCollect);
 
-    private static async Task<IResult> Ways(Guid id, HospitalDbContext db, RefundService refunds, CancellationToken ct)
+    private static async Task<IResult> Ways(Guid id, HospitalDbContext db, RefundService refunds, PatientAccessGuard guard, CancellationToken ct)
     {
         var refund = await db.Set<Refund>().AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
         if (refund is null)
         {
             return Error.NotFound(nameof(Refund), id).ToProblem();
+        }
+
+        // How the patient paid is opened as the refund itself is (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(refund.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!.ToProblem();
         }
 
         // The gateway way holds the refund only when one online payment of this money can be reversed for all of it, as

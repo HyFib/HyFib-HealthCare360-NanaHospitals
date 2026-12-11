@@ -16,7 +16,7 @@ namespace HyFib.HealthCare360.Modules.SupportServices.Services;
 /// change withdrawn before its day gives the days back to the diet it was to replace. Nil by mouth replaces the changes
 /// scheduled after it, and waits for the dietitian's review.
 /// </summary>
-public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealPlans, ICurrentUser currentUser, TimeProvider time)
+public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealPlans, PatientAccessGuard guard, ICurrentUser currentUser, TimeProvider time)
 {
     public async Task<Result<DietOrderDto>> CreateAsync(CreateDietOrderRequest request, CancellationToken ct)
     {
@@ -172,8 +172,12 @@ public sealed class DietOrderService(HospitalDbContext db, MealPlanService mealP
                 })
             .Take(500)
             .ToListAsync(ct);
+
+        // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3): the dietitian
+        // and the kitchen serve the diet by the bed, the UHID and the diet, which stay.
+        var hidden = await guard.HiddenNamesAsync(rows.Select(r => r.Order.PatientId).Distinct(), ct);
         return rows.Select(r => new DietOrderDto(
-                r.Order.Id, r.Order.AdmissionId, r.AdmissionNumber, r.Order.PatientId, r.Uhid, r.FullName, r.WardName, r.BedLabel, r.Order.DietTypeId,
+                r.Order.Id, r.Order.AdmissionId, r.AdmissionNumber, r.Order.PatientId, r.Uhid, hidden.Contains(r.Order.PatientId) ? PatientNames.Restricted(r.FullName) : r.FullName, r.WardName, r.BedLabel, r.Order.DietTypeId,
                 r.Code, r.Name, r.Order.Preference, r.Order.Restrictions, r.Order.AllergyNotes, r.Order.Instructions, r.Order.FluidRestrictionMl,
                 r.Order.CalorieTargetKcal, r.Order.MealSlots, MealSlots.Split(r.Order.MealSlots), r.Order.StartDate, r.Order.EndDate, r.Order.Status,
                 r.Order.Source, r.Order.OrderedByName, r.Order.NeedsReview, r.Order.CreatedAt, r.Order.StoppedAt, r.Order.StopReason))

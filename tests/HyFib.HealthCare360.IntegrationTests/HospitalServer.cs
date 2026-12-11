@@ -115,7 +115,7 @@ public sealed class HospitalServer : IAsyncLifetime
 
     /// <summary>
     /// A role of the tests' own for the gynaecologists a place's MTP approval names (no seeded role holds the MTP
-    /// permissions): they open MTP cases, certify them and give the second opinion from 20 weeks.
+    /// permissions): they open MTP cases, certify them and give the second opinion over 20 weeks.
     /// </summary>
     private const string MtpRole = "IT MTP gynaecologists";
 
@@ -495,13 +495,16 @@ public sealed class HospitalServer : IAsyncLifetime
 
     /// <summary>
     /// A new staff account with the role and the run's password, for a test that changes the account itself (its
-    /// sessions, its two-step verification), so the seeded accounts other tests use are left alone.
+    /// sessions, its two-step verification), so the seeded accounts other tests use are left alone. It comes signed in
+    /// with the session that setting the password opened, from the test's own address: making it takes two of the ten
+    /// sign-in attempts an address has a minute, and using it takes none.
     /// </summary>
-    public async Task CreateStaffAccountAsync(string userName, string role)
+    public async Task<ApiClient> CreateStaffAccountAsync(string userName, string role)
     {
-        using var http = CreateHttpClient(ownAddress: true);
+        var http = CreateHttpClient(ownAddress: true);
         _created.TryAdd(userName, 0);
-        await CreateAccountAsync(http, userName, role);
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await CreateAccountAsync(http, userName, role));
+        return new ApiClient(http);
     }
 
     /// <summary>
@@ -1790,7 +1793,7 @@ public sealed class HospitalServer : IAsyncLifetime
         public const string Gynaecologist = "gynae";
 
         /// <summary>
-        /// A second gynaecologist (Dr. Meera Pillai, DR006), who gives the second opinion from 20 weeks, from her own sign-in
+        /// A second gynaecologist (Dr. Meera Pillai, DR006), who gives the second opinion over 20 weeks, from her own sign-in
         /// or confirming at the first's screen. Created on first use.
         /// </summary>
         public const string SecondGynaecologist = "gynae2";

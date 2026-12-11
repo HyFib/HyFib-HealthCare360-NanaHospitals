@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Common;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Physiotherapy;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Physio;
@@ -11,6 +12,7 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// </summary>
 public sealed class PhysioService(
     HospitalDbContext db,
+    PatientAccessGuard guard,
     SpecialtyChargeService charges,
     IRealtimePublisher realtime,
     ICurrentUser currentUser,
@@ -94,6 +96,13 @@ public sealed class PhysioService(
             return Error.NotFound(nameof(PhysioReferral), referralId);
         }
 
+        // Changes the patient's physiotherapy record: only someone who may open the chart (EHR-07).
+        var access = await guard.EnsureCanOpenChartAsync(referral.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         var open = referral.EnsureOpen();
         if (open.IsFailure)
         {
@@ -133,6 +142,13 @@ public sealed class PhysioService(
         if (referral is null)
         {
             return Error.NotFound(nameof(PhysioReferral), referralId);
+        }
+
+        // Changes the patient's physiotherapy record: only someone who may open the chart (EHR-07).
+        var access = await guard.EnsureCanOpenChartAsync(referral.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         var started = referral.StartTreatment();
@@ -186,6 +202,13 @@ public sealed class PhysioService(
         if (referral is null)
         {
             return Error.NotFound(nameof(PhysioReferral), referralId);
+        }
+
+        // Changes the patient's physiotherapy record: only someone who may open the chart (EHR-07).
+        var access = await guard.EnsureCanOpenChartAsync(referral.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (referral.Status != PhysioReferralStatus.InTreatment)
@@ -296,6 +319,13 @@ public sealed class PhysioService(
         if (referral is null)
         {
             return Error.NotFound(nameof(PhysioReferral), referralId);
+        }
+
+        // Cancelling or completing changes the patient's physiotherapy record: only someone who may open the chart (EHR-07).
+        var access = await guard.EnsureCanOpenChartAsync(referral.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access;
         }
 
         var result = await change(referral);
