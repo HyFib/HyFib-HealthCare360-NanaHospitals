@@ -9,7 +9,7 @@ The operation theatre module follows a surgery from the doctor's order, or a boo
 1. **The surgery is asked for.** There are two ways.
    - **A doctor's order.** A doctor orders a surgery service in the EMR orders, from a consultation (→ see 02-op-doctors-desk.md) or for an admitted patient (→ see 03-inpatient.md). The OT receives it at once as a booking **Waiting for a slot**, and the ordering doctor becomes the operating surgeon. If the patient is in a bed, the booking belongs to the admission, whatever visit it was ordered from. The record shows **Origin: From a doctor's order**. New requests appear automatically under **Waiting for a slot** on the OT calendar.
    - **A booking at the OT desk.** The OT coordinator or a doctor uses **Book surgery**. They can give a theatre and time at once, or save the booking as a request without a slot. The record shows **Origin: Booked at the OT desk**. If the patient is in a bed, the booking joins the current admission.
-   - If the order is cancelled in the EMR, its booking is cancelled too. The one exception is a case already in pre-op with implants or consumables recorded: the OT desk must postpone or cancel that one itself.
+   - If the order is cancelled in the EMR, its booking is cancelled too. The one exception is a case already in pre-op with implants or consumables recorded: the OT desk must postpone or cancel that one itself. The other way round, cancelling the booking cancels its line on the doctor's order, with the reason; postponing it does not.
 2. **Consent.** The patient's consents are recorded at the front office (→ see 01-op-front-desk.md, the patient's consents), not in the OT. The OT reads them every time it checks.
    - A consent to the operation (high-risk procedure) is always needed.
    - A consent to anaesthesia is also needed, unless the surgeon gives local or topical anaesthesia.
@@ -99,7 +99,7 @@ The theatre posts these charges itself. A doctor orders the operation only: thea
 
 - **Admitted after the booking:** cases still waiting (Waiting for a slot, Scheduled or Postponed) join the stay, so their charges go to the IP bill.
 - **Discharged, or admission cancelled:**
-  - waiting cases booked during the stay are cancelled
+  - waiting cases booked during the stay are cancelled, and with them their lines on the doctor's orders
   - cases booked before the stay go back to having no admission, and keep their slot
 - **When the discharge is refused:**
   - while a case of the stay is in pre-op, signed in or in surgery ("complete, postpone or cancel it before the discharge")

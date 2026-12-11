@@ -8,8 +8,9 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// Turns EMR blood orders (BB-WB, BB-PRBC, BB-FFP, BB-PLT, BB-CRYO) into blood bank requests in the ordering
 /// transaction; the order quantity is the number of units requested. A cross-match (BB-CROSSMATCH) asks for nothing: the
 /// blood bank charges it for each unit it cross-matches for a request.
-/// Cancelling the order cancels the request and frees its reserved units, unless blood was already issued. The request tells
-/// the EMR when its first unit is issued and when the units requested are (<see cref="BloodRequest.OnUnitIssued"/>).
+/// Cancelling the order ends the request and frees its reserved units: a request with blood already issued is closed, keeping
+/// the units issued. The request tells the EMR when its first unit is issued and when the units requested are
+/// (<see cref="BloodRequest.OnUnitIssued"/>), and when the blood bank cancels it or closes it with some of them issued.
 /// <para>
 /// While the blood bank is off for the order's facility, an order makes no request (MODULE-ROLLOUT-PLAN.md, section 3.4):
 /// it is work for a department that is not looking, so the order is saved and printed, and the blood bank works from the
@@ -74,22 +75,31 @@ internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numb
             return;
         }
 
-        // Read again under the patient's lock, which an issue holds to its commit (BloodGroupingLocks): a first unit issued as
-        // the line is cancelled is either seen here, and the request kept, or issued after the cancellation and refused. The EMR
-        // saves a cancellation in a transaction, which holds the lock to its commit.
+        // Read again under the patient's lock, which an issue holds to its commit (BloodGroupingLocks): a unit issued as the
+        // line is cancelled is either seen here, and stays on the request, or comes after the cancellation and is refused. The
+        // EMR saves a cancellation in a transaction, which holds the lock to its commit.
         if (db.Database.CurrentTransaction is not null)
         {
             await BloodGroupingLocks.LockAsync(db, request.PatientId, cancellationToken);
             await db.Entry(request).ReloadAsync(cancellationToken);
         }
 
-        if (!request.IsOpen || request.UnitsIssued > 0)
+        if (!request.IsOpen)
         {
             return;
         }
 
         var now = time.GetUtcNow();
-        request.Cancel($"Order cancelled: {domainEvent.Reason}", now);
+        var reason = $"Order cancelled: {domainEvent.Reason}";
+        if (request.UnitsIssued > 0)
+        {
+            request.Close(reason, now);
+        }
+        else
+        {
+            request.Cancel(reason, now);
+        }
+
         var reserved = await db.Set<BloodComponent>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(c => c.ReservedForRequestId == request.Id && c.Status == BloodUnitStatus.Reserved)
             .ToListAsync(cancellationToken);

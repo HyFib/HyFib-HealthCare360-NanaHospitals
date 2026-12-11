@@ -66,11 +66,11 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-301 permissions are declared. 1883 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+301 permissions are declared. 1884 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1883 | Required (role) | No, always in use |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1884 | Required (role) | No, always in use |
 | `HospitalAdmin` | Hospital administration, masters, users and reports | 216 | 1371 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 551 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 87 | 585 | If the user sets it up | Yes |
@@ -91,7 +91,7 @@ all-access); the table shows the defaults.
 | `OtCoordinator` | Operation theatre scheduling and records | 23 | 161 | If the user sets it up | Yes |
 | `DialysisTechnician` | Dialysis sessions and machines | 16 | 129 | If the user sets it up | Yes |
 | `Physiotherapist` | Physiotherapy assessment and sessions | 15 | 118 | If the user sets it up | Yes |
-| `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 140 | If the user sets it up | Yes |
+| `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 141 | If the user sets it up | Yes |
 | `Dietitian` | Diet orders and meal planning | 17 | 140 | If the user sets it up | Yes |
 | `CanteenManager` | Canteen menu and sales | 17 | 113 | If the user sets it up | Yes |
 | `CssdTechnician` | Sterilisation cycles and instrument sets | 16 | 123 | If the user sets it up | Yes |

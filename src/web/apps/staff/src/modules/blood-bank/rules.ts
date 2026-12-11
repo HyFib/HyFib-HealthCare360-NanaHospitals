@@ -5,6 +5,7 @@ import {
   REACTION_SEVERITIES,
   type BloodBagType,
   type BloodComponentType,
+  type BloodRequestStatus,
   type BloodUnitStatus,
   type CrossMatchDto,
   type KnownBloodGroup,
@@ -543,6 +544,11 @@ export type StockLevel = 'out' | 'low' | 'ok';
 
 export function stockLevel(component: BloodComponentType, available: number): StockLevel {
   return available <= 0 ? 'out' : available < LOW_STOCK_THRESHOLD[component] ? 'low' : 'ok';
+}
+
+/** A request the blood bank still works on: neither issued in full, nor closed or cancelled. */
+export function isRequestOpen(status: BloodRequestStatus): boolean {
+  return status !== 'Issued' && status !== 'Closed' && status !== 'Cancelled';
 }
 
 /** Units that may still be discarded: in stock (quarantine, available, reserved) or already expired. */

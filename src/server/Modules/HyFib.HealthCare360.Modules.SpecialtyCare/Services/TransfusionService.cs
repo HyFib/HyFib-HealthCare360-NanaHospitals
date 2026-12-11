@@ -358,7 +358,7 @@ public sealed class TransfusionService(
 
     /// <summary>
     /// The patient's other requests resting on one sample (waiting for their second, on a doctor's override or not; in any
-    /// facility; open or fully issued, not cancelled) that <paramref name="sample"/>, just grouped for
+    /// facility; open, fully issued or closed with some issued, not cancelled) that <paramref name="sample"/>, just grouped for
     /// <paramref name="grouped"/>, disagrees with: it is recorded on each as its disagreeing sample, and holds it
     /// (<see cref="HoldAsync"/>). A request that already has a disagreement recorded is held already.
     /// </summary>
@@ -502,16 +502,26 @@ public sealed class TransfusionService(
 
     /// <summary>Cancels the request and returns its reserved units to general stock.</summary>
     public Task<Result> CancelRequestAsync(Guid requestId, string reason, CancellationToken ct) =>
+        EndRequestAsync(requestId, r => r.Cancel(reason, time.GetUtcNow()), ct);
+
+    /// <summary>
+    /// Closes a request part of which was issued, when the rest is not needed or cannot be had, and returns its reserved units
+    /// to general stock. The units issued stay on it, and on the bill.
+    /// </summary>
+    public Task<Result> CloseRequestAsync(Guid requestId, string reason, CancellationToken ct) =>
+        EndRequestAsync(requestId, r => r.Close(reason, time.GetUtcNow()), ct);
+
+    private Task<Result> EndRequestAsync(Guid requestId, Func<BloodRequest, Result> end, CancellationToken ct) =>
         ChangeRequestAsync(requestId, async r =>
         {
-            // Cancelling changes the patient's transfusion order: only someone who may open the request's chart (EHR-07), as the request's Get.
+            // Ending it changes the patient's transfusion order: only someone who may open the request's chart (EHR-07), as the request's Get.
             var access = await guard.EnsureCanOpenChartAsync(r.PatientId, ct);
             if (access.IsFailure)
             {
                 return access;
             }
 
-            var result = r.Cancel(reason, time.GetUtcNow());
+            var result = end(r);
             if (result.IsSuccess)
             {
                 await ReleaseReservationsAsync(r.Id, ct);
