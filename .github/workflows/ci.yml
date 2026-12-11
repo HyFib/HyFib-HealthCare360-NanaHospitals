@@ -90,6 +90,24 @@ jobs:
       - name: Test
         run: dotnet test --solution HyFib.HealthCare360.slnx --no-build -c Release --timeout 90m --report-xunit-junit --results-directory "${{ runner.temp }}/test-results"
 
+      # The journeys that use a hub, again on .NET 11, the SDK's own runtime. From .NET 11 SignalR checks a hub method
+      # against the fallback policy (sign-in) unless the method states a policy of its own, so video consultation guests
+      # were refused there and not on .NET 10 (AllowAnonymousHubCallAttribute). DOTNET_ROLL_FORWARD runs the net10.0 tests
+      # on the newest runtime; the runner's first line names it, and the step fails unless it is .NET 11.
+      - name: Run the hub journeys on .NET 11
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+        run: |
+          $journeys = 'tests/HyFib.HealthCare360.IntegrationTests/bin/Release/net10.0/HyFib.HealthCare360.IntegrationTests.exe'
+          $classes = 'Telehealth*', 'PortalRealtimeTopicTests', 'RealtimeLatencyTests', 'SessionHygieneTests', 'FeatureSwitchTests', 'PortalOriginTests'
+          $filters = $classes | ForEach-Object { '-class'; "HyFib.HealthCare360.IntegrationTests.$_" }
+          $results = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'test-results')
+          & $journeys -noColor @filters -result-junit (Join-Path $results 'hub-journeys-net11.junit.xml') | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($output -match '\(64-bit \.NET 11\.')) { throw 'The hub journeys did not run on .NET 11.' }
+
       # A failed journey's report is followed by everything the server under test logged meanwhile, tens of thousands of
       # lines that bury the test's name and message. They are here again, alone, as the job's last lines.
       - name: List the tests that failed
