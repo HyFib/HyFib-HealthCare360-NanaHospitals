@@ -25,7 +25,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// the same browser joining again while it waits keeps its one entry, which the connection it left behind never takes out
 /// of the waiting room, and goes into the call with its credential when the doctor admits the entry at that moment. Failed
 /// joins with the link are counted for the link, not for the connection, so trying from new connections soon locks it,
-/// until a new link is sent.
+/// until a new link is sent. The link gives a guest the calls a guest's page makes and nothing more: SignalR refuses him
+/// the joins for staff and portal users, admitting and declining, before they run, whether he has joined or not.
 /// </summary>
 public sealed class TelehealthGuestRejoinTests(HospitalServer server)
 {
@@ -657,6 +658,60 @@ public sealed class TelehealthGuestRejoinTests(HospitalServer server)
         {
             await using var guesser = await LongPollingHub.ConnectAsync(server.AnonymousFrom(OtherAddress(attempt)), TelehealthHub.Path);
             (await guesser.InvokeAsync("JoinAsGuest", sessionId, JoinTokens.NewToken(), null, "Guess")).ShouldNotBeNull().ShouldContain("link is not valid");
+        }
+    }
+
+    [Fact]
+    public async Task A_guest_with_the_link_is_refused_every_call_for_signed_in_users_before_it_runs_and_may_make_every_call_of_the_guest_page()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var (sessionId, token) = await VideoConsultationNowAsync(frontOffice, doctor);
+        await using var doctorHub = await LongPollingHub.ConnectAsync(doctor, TelehealthHub.Path);
+        var doctorSeat = (await doctorHub.InvokeForResultAsync("JoinAsClinician", sessionId)).GetProperty("participantId").GetGuid();
+
+        // Not signed in, he may not join as the doctor or as a portal patient, nor admit or turn anyone away, neither before
+        // he has joined nor once he waits with the link's seat: SignalR refuses each call before the hub runs it, whatever
+        // the hub's own checks would say.
+        await using var guest = await LongPollingHub.ConnectAsync(server.AnonymousOnPortal(ownAddress: true), TelehealthHub.Path);
+        await ShouldRefuseAsUnauthorizedAsync(guest, sessionId, doctorSeat);
+        var seat = (await guest.InvokeForResultAsync("JoinAsGuest", sessionId, token, null, "Ravi")).GetProperty("participantId").GetGuid();
+        await ShouldRefuseAsUnauthorizedAsync(guest, sessionId, seat);
+        (await doctorHub.InvokeForResultAsync("Refresh", sessionId)).GetProperty("waiting").EnumerateArray()
+            .Select(w => w.GetProperty("participantId").GetGuid()).ShouldBe([seat], "he is still waiting: none of his calls changed anything");
+
+        // Admitted, he may make every call the guest's page makes, and send an offer, which a patient-side connection may.
+        (await doctorHub.InvokeAsync("Admit", sessionId, seat)).ShouldBeNull();
+        (await guest.InvokeForResultAsync("Refresh", sessionId)).GetProperty("admitted").GetBoolean().ShouldBeTrue();
+        (await guest.InvokeAsync("SendChat", sessionId, "Hello doctor")).ShouldBeNull();
+        (await guest.InvokeAsync("SendOffer", sessionId, "v=0 his offer")).ShouldBeNull();
+        (await guest.InvokeAsync("SendAnswer", sessionId, "v=0 his answer")).ShouldBeNull();
+        (await guest.InvokeAsync("SendIceCandidate", sessionId, """{"candidate":"candidate:1 1 udp 1 192.0.2.20 50000 typ host"}""")).ShouldBeNull();
+        (await guest.InvokeAsync("ChangeMediaMode", sessionId, true)).ShouldBeNull();
+        (await guest.InvokeAsync("ReportQuality", sessionId, new ConnectionQualitySample(180, 1.5m, 600, AudioOnly: false))).ShouldBeNull();
+        (await guest.InvokeAsync("Leave", sessionId)).ShouldBeNull();
+
+        await doctor.PostAsync<TelehealthSessionDetail>($"/api/v1/telehealth/sessions/{sessionId}/end", new EndTelehealthSessionRequest(QualityNotes: null));
+    }
+
+    /// <summary>
+    /// SignalR's own refusal of each call that only a signed-in user may make, to <paramref name="hub"/>'s caller who is not
+    /// signed in: the method states so itself, so the refusal does not depend on the runtime or on the hub's own checks.
+    /// </summary>
+    private static async Task ShouldRefuseAsUnauthorizedAsync(LongPollingHub hub, Guid sessionId, Guid participantId)
+    {
+        (string Method, object?[] Arguments)[] signedInOnly =
+        [
+            ("JoinAsClinician", [sessionId]),
+            ("JoinAsPatient", [sessionId]),
+            ("Admit", [sessionId, participantId]),
+            ("Admit", [sessionId, null]),
+            ("Decline", [sessionId, participantId, false]),
+            ("Decline", [sessionId, participantId, true]),
+        ];
+        foreach (var (method, arguments) in signedInOnly)
+        {
+            (await hub.InvokeAsync(method, arguments)).ShouldBe($"Failed to invoke '{method}' because user is unauthorized", $"{method} is for signed-in users only");
         }
     }
 
