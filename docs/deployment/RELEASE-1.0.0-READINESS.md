@@ -8,7 +8,9 @@
 the findings in the code that *What the fixes left open* lists, builds the department switches' first phase, and
 does the housekeeping that *Where the blockers stand* asks for. CI passed on it at `2b5455f0`, in pull request #460;
 no person has reviewed it yet. It was then built as the release candidate, `1.0.0-rc.1`, and tested: that found a
-defect that would have kept the candidate's HC360 Desktop package off its own server, fixed in `40e0da24`.
+defect that would have kept the candidate's HC360 Desktop package off its own server, fixed in `40e0da24` (and on
+`main`, separately, in `b6f46302`). On 11 December `main` was merged into the branch for #460 (`efdba15b`), and the
+commits after `2b5455f0` were merged with that on `hyfib/optimistic-fermi-g3akja-followup`.
 *What the branch of 9 December changes* lists each change with its commits, how it was checked, and what it leaves
 open.
 
@@ -143,7 +145,7 @@ server's checks of what it signs were read against each other. That found:
 
 | Defect | What the branch does | Commits |
 |---|---|---|
-| A release candidate's own server refuses its HC360 Desktop package. The signing script named its minor version's first release as the oldest server a package works with, so `1.0.0-rc.1` needed server `1.0.0`, and HC360 puts a pre-release before its release. The release would have been signed and published, but its installer would have warned "The server does not offer this HC360 Desktop package to workstations", and no workstation would have been offered it | A pre-release of a minor version's first release needs its own version or later; every other release keeps X.Y.0. `Test-ReleaseSigning.ps1` checks the rule in PowerShell 5.1 and 7, and `SigningScriptTests` with the server's own check | `40e0da24` |
+| A release candidate's own server refuses its HC360 Desktop package. The signing script named its minor version's first release as the oldest server a package works with, so `1.0.0-rc.1` needed server `1.0.0`, and HC360 puts a pre-release before its release. The release would have been signed and published, but its installer would have warned "The server does not offer this HC360 Desktop package to workstations", and no workstation would have been offered it | A pre-release of a minor version's first release needs its own version or later; every other release keeps X.Y.0. `main` made the same fix separately (`b6f46302`, gap 4 of [the signing plan](RELEASE-1.0.0-SIGNING-PLAN.md)); the merge with `main` keeps its script, and its cases in `Test-ReleaseSigning.ps1`, which CI runs in PowerShell 5.1 and 7. `SigningScriptTests` checks the rule with the server's own check | `40e0da24`; `b6f46302` on `main` |
 | The desktop update tests made their packages for server `1.0.0`, so they fail on a release candidate's build | They make them for the server's own version | `0b4ee623` |
 | SECURITY.md told whoever replaces the key to type it into the repository's Actions secrets, which a workflow run on any branch can read | It names the `release-signing` environment's secrets, as DEPLOYMENT.md does | `09277311` |
 | The narcotic account's restricted-name test (`cc844404`) wrote morphine for 2019 in a store of its own, but the year's NDPS return counts every store's, and NdpsTests checks 2019's exactly. Whenever the new test ran first, NdpsTests found 5 more received and 1 more consumed; CI passed only by the order the tests ran | The new test uses 2018, and NdpsTests says that 2019 is its own. Both pass together | `45b521a3` |
@@ -240,8 +242,12 @@ On 9 December, on the branch, in a cloud container with PostgreSQL 16, and by CI
 
   After those fixes the integration suite ran in full again, on the branch at `e9748dd8`: 2,298 tests passed, 1 was
   skipped and none failed.
-- **Not run anywhere yet:** the checks `40e0da24` adds to `Test-ReleaseSigning.ps1` and `SigningScriptTests`. Both
-  need Windows; CI runs them once the commit is pushed.
+- **The merge with `main`**, on 11 December, at `88a3c1e0`: built in Release with no warning, the Windows projects
+  included (56 projects). The load test's own tests (66) and the integration classes these commits change
+  (`LoadTestTests`, `PeakMixTests`, `PharmacyRestrictedNameTests`, `NdpsTests`, `DesktopUpdateTests`: 20 tests) passed.
+- **Not run anywhere yet:** the check `40e0da24` adds to `SigningScriptTests`, which needs Windows; CI runs it once
+  the commit is pushed. `Test-ReleaseSigning.ps1` checks the same rule with `main`'s cases (`b6f46302`): CI ran it, in
+  PowerShell 5.1 and 7, on #460 at `efdba15b`, and it passed.
 
 ### What it leaves open
 
@@ -603,11 +609,11 @@ The 15 defects of section 1.1 no longer stop it: each is fixed with a test.
 1. **HyFib's own steps:** make the signing key (R2), read Dependabot's alerts (R6), and have the two CodeQL alerts
    dismissed (R10).
 2. **Make a release candidate.** Tag `v1.0.0-rc.1` on a commit of `main` whose own CI run on `main` passed, that holds
-   the branch of 9 December (`40e0da24` at least), the release key and the version `1.0.0-rc.1`, once a person has
-   reviewed the fixes of 4 to 6 December and that branch. Until the key exists, the unsigned bundle of `86afd995` (run
-   47964451319, kept until 22 December) serves the test server of the go-live checklist's phases D and E. Install it on
-   the Theni machine for wave 0, with no patient data: the preflight, the second backup copy, the load test and the
-   restore drill.
+   the branch of 9 December (#460 and the commits after `2b5455f0`), the release key and the version `1.0.0-rc.1` ([the
+   signing plan](RELEASE-1.0.0-SIGNING-PLAN.md), step 4), once a person has reviewed the fixes of 4 to 6 December and
+   that branch. Until the key exists, the unsigned bundle of `86afd995` (run 47964451319, kept until 22 December) serves
+   the test server of the go-live checklist's phases D and E. Install it on the Theni machine for wave 0, with no
+   patient data: the preflight, the second backup copy, the load test and the restore drill.
 3. **Go live with wave 1** once the hospital's gates in section 7 are signed. Wave 1 needs no open finding closed.
 4. **Before each later wave:** settle what section 1.2's last column names for it, add the tests section 3.5 names for
    the rules that wave uses, and have its staff accept its journeys.
@@ -954,7 +960,7 @@ in rarer paths.
 
 | Claim | Not shown by CI because | Shown by | Who |
 |---|---|---|---|
-| The release workflow works when tagged | It has run only on pull requests and by hand, which neither sign nor publish | A run on `v1.0.0-rc.1`, with every file attached, whose server offers its own HC360 Desktop package | HyFib |
+| The release workflow works when tagged | It has run only on pull requests and by hand. They publish nothing, and sign only with a throwaway key (the `rehearse` job, from `518c8e72` on `main`) | A run on `v1.0.0-rc.1`, with every file attached, whose server offers its own HC360 Desktop package | HyFib |
 | The installers work on the hospital's PC | CI uses its own Windows image, with no files downloaded | The preflight report, then System health after the install | Hospital IT, with HyFib |
 | The server is fast enough there | GitHub's runners are not the hospital's machine | The load test at 75 users (PERF-01), with the peak mix of billing, pharmacy, lab, ward and portal steps (LOAD-TESTS.md), run on the real 6-core desk PC as a site task, and `pg_test_fsync` | Hospital IT, with HyFib |
 | The data survives a lost disk | — | A backup restored on another PC. The weekly test restore also checks each backup, from the first week | Hospital IT |
