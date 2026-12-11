@@ -342,7 +342,7 @@ Rules and checks:
 **Purpose.** The blood bank's work queue, emergencies first, and the ward's view of what it asked for.
 
 **What it shows.**
-- Columns: **Urgency** (Routine, Urgent, Emergency), **Patient** (name, UHID, request number), **Asked for** (e.g. 2 × PRBC), **Progress** (issued and reserved, with a bar), **Patient group** (the blood bank's grouping, or "Not grouped"), **Needed by** (red once passed and not issued), **Requested**, **Status** (with **Second sample needed** where it applies).
+- Columns: **Urgency** (Routine, Urgent, Emergency), **Patient** (name, UHID, request number), **Asked for** (e.g. 2 × PRBC), **Progress** (issued and reserved, with a bar), **Patient group** (the blood bank's grouping, or "Not grouped"), **Needed by** (red once passed, while the request is open), **Requested**, **Status** (with **Second sample needed** where it applies).
 - Filters: **Search** (request number, patient name, UHID or mobile), **Status** (open requests by default), **Include issued, closed and cancelled**, **Only units issued by one officer (for review)**. 25 per page; updates live.
 - With nothing open: "No open blood requests".
 

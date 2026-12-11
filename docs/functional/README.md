@@ -8,7 +8,7 @@ This guide explains each screen of HyFib HealthCare360 (HC360): what it is for, 
 - support services and quality;
 - HR, analytics and administration.
 
-It describes the staff app as it stood at commit `4e70cdd34` (11 December 2026), and it was written from the code:
+It describes the staff app as it stood at commit `0cb5989de` (11 December 2026), and it was written from the code:
 - the screens and their menu entries (`src/web/apps/staff/src`);
 - the server rules behind them (`src/server`);
 - the default roles (`docs/security/roles.json`).

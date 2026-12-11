@@ -650,11 +650,11 @@ With each switch: what the feature does, what stops **When it is off**, which sw
   - **Dialysis** and **Blood bank**: while off, the screens stay in the menu. Instead of their lists they say "Dialysis is turned off" or "The blood bank is turned off", and nothing can be saved on them.
 - **Before turning off the blood bank**, end the units being transfused. A running unit holds its patient's discharge, and the ward can end it only while the blood bank is on. A doctor's blood order is still saved and printed, but no blood request is made for it, then or after the blood bank is turned back on.
 - **A switch can need others.** It cannot be turned on before them ("Turn on Billing first."), nor can they be turned off while it is on ("Turn off Dietary first."):
-  - Appointments needs Front office, and Video consultations needs Appointments.
-  - Health check-ups needs Front office and Billing.
-  - Pharmacy needs Stores and purchase.
-  - Insurance and TPA, Doctor fees, and Wards, beds and nursing each need Billing. Dietary needs Wards, beds and nursing.
-  - Emergency needs Front office and EMR and e-prescribing. Antimicrobial stewardship needs EMR and e-prescribing.
+  - **Appointments** needs **Front office**, and **Video consultations** needs **Appointments**.
+  - **Health check-ups** needs **Front office** and **Billing**.
+  - **Pharmacy** needs **Stores and purchase**.
+  - **Insurance and TPA**, **Doctor fees** and **Wards, beds and nursing** each need **Billing**. **Dietary** needs **Wards, beds and nursing**.
+  - **Emergency** needs **Front office** and **EMR and e-prescribing**. **Antimicrobial stewardship** needs **EMR and e-prescribing**.
 - To switch a feature off for one branch only, save the setting for that facility under **Settings**; what a switch needs holds there too. To keep something from some people only, change roles instead.
 
 ## Privacy
