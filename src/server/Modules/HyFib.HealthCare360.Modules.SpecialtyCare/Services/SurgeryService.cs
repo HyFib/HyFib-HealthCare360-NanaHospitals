@@ -14,9 +14,10 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// The operation theatre charges its own tariff (<see cref="OtServiceCodes"/>) with each operation: its time, from the time in
 /// theatre at the rate of the theatre's type, and the fees of the surgeon and the anaesthetist on it, when the operation is
 /// completed (<see cref="SurgeryService"/>); the implants and consumables as they are recorded on it (<see cref="OtClinicalService"/>).
-/// A doctor orders the operation, never these: the EMR refuses them and <see cref="SurgeryOrderHandler"/> books none. Implants
-/// and consumables are seeded as consumables, which the EMR does not order anyway; they are listed for a hospital that files
-/// them under another category.
+/// A doctor orders the operation, never these: the EMR refuses them and <see cref="SurgeryOrderHandler"/> books none. Nor is
+/// one an operation's procedure: the OT desk cannot book or plan one as such (<see cref="SurgeryService.NotAProcedure"/>).
+/// Implants and consumables are seeded as consumables, which the EMR does not order anyway; they are listed for a hospital
+/// that files them under another category.
 /// </summary>
 internal sealed class OtChargeOnlyServices : IChargeOnlyServices
 {
@@ -557,10 +558,31 @@ public sealed class SurgeryService(
             return Error.Field("nurseId", "Choose a nurse or OT technician who is in use.");
         }
 
-        return procedureItemId is { } itemId && !await db.Set<ServiceItem>().AnyAsync(s => s.Id == itemId && s.IsActive, ct)
-            ? Error.Field("procedureServiceItemId", "Choose an active procedure from the service catalogue.")
-            : Result.Success();
+        if (procedureItemId is not { } itemId)
+        {
+            return Result.Success();
+        }
+
+        var procedure = await db.Set<ServiceItem>().AsNoTracking()
+            .Where(s => s.Id == itemId && s.IsActive)
+            .Select(s => new { s.Code, s.Name })
+            .FirstOrDefaultAsync(ct);
+        if (procedure is null)
+        {
+            return Error.Field("procedureServiceItemId", "Choose an active procedure from the service catalogue.");
+        }
+
+        return NotAProcedure(procedure.Code, procedure.Name) is { } refusal ? Error.Field("procedureServiceItemId", refusal) : Result.Success();
     }
+
+    /// <summary>
+    /// Why the catalogue service <paramref name="code"/> (named <paramref name="name"/>) cannot be an operation's procedure, or
+    /// null when it can. The theatre's own tariff (<see cref="OtChargeOnlyServices"/>) is charged by the theatre with each
+    /// operation, not operated: completing an operation posts its procedure (<see cref="PostChargesAsync"/>), so one of them as
+    /// the procedure would be charged a second time.
+    /// </summary>
+    internal static string? NotAProcedure(string code, string name) =>
+        OtChargeOnlyServices.Reasons.TryGetValue(code, out var why) ? $"{name} is not an operation: {why}." : null;
 
     private async Task ApplyPlanAsync(
         SurgeryBooking booking, Guid? procedureItemId, string? procedureCode, string procedureName, Laterality laterality, string? siteLevel, string? diagnosis,
