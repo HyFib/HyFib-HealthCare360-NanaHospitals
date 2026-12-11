@@ -100,7 +100,7 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         // The lab draws the CRP's tube (the counter waives payment here: this test is about the visit); the blood count's
         // tube is not drawn, nor the X-ray taken, when the patient leaves and the desk cancels the visit.
         var accession = await AccessionAsync(lab, patientId);
-        await WithoutPaymentGateAsync(() => lab.PostAsync<List<SampleLabel>>($"/api/v1/lab/orders/{accession.Id}/collect",
+        await WithoutPaymentGateAsync(server, () => lab.PostAsync<List<SampleLabel>>($"/api/v1/lab/orders/{accession.Id}/collect",
             new CollectSamplesRequest([TubeOf(accession, Crp)], null, "Left arm")));
         await using var emr = await LiveOrders.OpenAsync(server, doctor);
         await VisitCancellation.CancelAsync(server, frontOffice, visit.Id, "Patient left before the tests");
@@ -444,7 +444,7 @@ public sealed class ClosedEncounterTests(HospitalServer server)
     /// Runs <paramref name="collect"/> with the lab's payment gate off in the administrator's facility, as the counter waives
     /// it, and puts it back.
     /// </summary>
-    private async Task WithoutPaymentGateAsync(Func<Task> collect)
+    internal static async Task WithoutPaymentGateAsync(HospitalServer server, Func<Task> collect)
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var facilityId = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId

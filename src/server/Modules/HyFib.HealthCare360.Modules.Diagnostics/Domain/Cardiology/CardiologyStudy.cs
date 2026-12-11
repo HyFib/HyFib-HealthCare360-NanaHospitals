@@ -150,6 +150,10 @@ public sealed class CardiologyStudy : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// Cancelling is refused once the study is reported; cancelling it again changes nothing. For a study made from an EMR
+    /// order line, the line is cancelled too, with the reason.
+    /// </summary>
     public Result Cancel(string reason, DateTimeOffset now)
     {
         if (Status is CardiologyStudyStatus.Reported or CardiologyStudyStatus.Verified or CardiologyStudyStatus.Released)
@@ -165,6 +169,11 @@ public sealed class CardiologyStudy : AuditableEntity, IFacilityScoped
         Status = CardiologyStudyStatus.Cancelled;
         CancelReason = reason;
         CancelledAt = now;
+        if (SourceOrderItemId is { } line)
+        {
+            Raise(new ServiceOrderWithdrawn(line, PatientId, $"Cardiology study cancelled: {reason}"));
+        }
+
         return Result.Success();
     }
 

@@ -202,6 +202,10 @@ public sealed class ImagingStudy : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// Cancelling is refused once the study is reported, and for an ultrasound in pregnancy once it is scanned; cancelling it
+    /// again changes nothing. For a study made from an EMR order line, the line is cancelled too, with the reason.
+    /// </summary>
     public Result Cancel(string reason, DateTimeOffset now)
     {
         if (Status is ImagingStudyStatus.Reported or ImagingStudyStatus.Verified or ImagingStudyStatus.Released)
@@ -226,6 +230,11 @@ public sealed class ImagingStudy : AuditableEntity, IFacilityScoped
         Status = ImagingStudyStatus.Cancelled;
         CancelReason = reason;
         CancelledAt = now;
+        if (SourceOrderItemId is { } line)
+        {
+            Raise(new ServiceOrderWithdrawn(line, PatientId, $"Imaging study cancelled: {reason}"));
+        }
+
         return Result.Success();
     }
 

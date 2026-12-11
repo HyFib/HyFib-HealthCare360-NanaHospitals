@@ -63,12 +63,12 @@ public sealed record ServiceOrderStarted(Guid OrderItemId, Guid PatientId, DateT
 public sealed record ServiceOrderCompleted(Guid OrderItemId, Guid PatientId, DateTimeOffset CompletedAt, string? Reference) : DomainEvent;
 
 /// <summary>
-/// A department ended the work of an order line before any of it was given: the physiotherapist cancelled the referral, the
-/// blood bank the request, the theatre desk the surgery, or the end of the patient's stay closed it. Raised by the department's
-/// module; Clinical cancels the line, with <paramref name="Reason"/> as the doctor reads it on the order. The other way round
-/// from <see cref="ServiceOrderCancelled"/>, with which Clinical tells the departments: the department that raises this has ended
-/// its own work, so Clinical tells nobody. A department that ends its work because the line was cancelled raises it too; the line
-/// is closed already, and stays as it is.
+/// A department ended the work of an order line before any of it was given or its result reported: the physiotherapist cancelled
+/// the referral, the blood bank the request, the theatre desk the surgery, the laboratory the test, radiology or cardiology the
+/// study, or the end of the patient's stay closed it. Raised by the department's module; Clinical cancels the line, with
+/// <paramref name="Reason"/> as the doctor reads it on the order. The other way round from <see cref="ServiceOrderCancelled"/>,
+/// with which Clinical tells the departments: the department that raises this has ended its own work, so Clinical tells nobody. A
+/// department that ends its work because the line was cancelled raises it too; the line is closed already, and stays as it is.
 /// </summary>
 public sealed record ServiceOrderWithdrawn(Guid OrderItemId, Guid PatientId, string Reason) : DomainEvent;
 
