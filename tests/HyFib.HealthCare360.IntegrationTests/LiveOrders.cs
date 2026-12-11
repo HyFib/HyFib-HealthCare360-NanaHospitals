@@ -10,9 +10,10 @@ namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
 /// A doctor's EMR with a patient's orders open, as the staff app keeps it live: connected to the events hub, which puts every
-/// staff connection on its facility's topic, it refetches the orders when told <c>clinical.order.changed</c> for them. What
-/// it was told is read once everything queued until then has been sent (<see cref="AllHeardAsync"/>), so a push that never
-/// comes fails the test within seconds, not after the hub's polls have timed out.
+/// staff connection on its facility's topic, it refetches the orders when told <c>clinical.order.placed</c> or
+/// <c>clinical.order.changed</c> for its patient. What it was told is read once everything queued until then has been sent
+/// (<see cref="AllHeardAsync"/>), so a push that never comes fails the test within seconds, not after the hub's polls have
+/// timed out.
 /// </summary>
 internal sealed class LiveOrders(HospitalServer server, LongPollingHub hub, Guid facilityId) : IAsyncDisposable
 {
@@ -34,47 +35,53 @@ internal sealed class LiveOrders(HospitalServer server, LongPollingHub hub, Guid
         return new LiveOrders(server, await LongPollingHub.ConnectAsync(doctor, "/hubs/events"), facilityId);
     }
 
-    /// <summary>What the EMR has been told of the order so far, in order.</summary>
-    public IReadOnlyList<Change> Heard(Guid orderId) => [.. hub.Received.Select(Change.Of).OfType<Change>().Where(c => c.OrderId == orderId)];
+    /// <summary>What the EMR has been told of the order so far by event <paramref name="name"/>, in order.</summary>
+    public IReadOnlyList<Change> Heard(Guid orderId, string name = ClinicalOrderRealtime.ChangedEvent) =>
+        [.. hub.Received.Select(Change.Of).OfType<Change>().Where(c => c.OrderId == orderId && c.Name == name)];
 
     /// <summary>
-    /// The <paramref name="nth"/> time (from 1) the EMR is told of the order, of everything queued for it so far
-    /// (<see cref="AllHeardAsync"/>); the test fails if it was told fewer times.
+    /// The <paramref name="nth"/> time (from 1) the EMR is told of the order by event <paramref name="name"/>, of everything
+    /// queued for it so far (<see cref="AllHeardAsync"/>); the test fails if it was told fewer times.
     /// </summary>
-    public async Task<Change> HearAsync(Guid orderId, int nth = 1)
+    public async Task<Change> HearAsync(Guid orderId, int nth = 1, string name = ClinicalOrderRealtime.ChangedEvent)
     {
-        var heard = await AllHeardAsync(orderId);
+        var heard = await AllHeardAsync(orderId, name);
         heard.Count.ShouldBeGreaterThanOrEqualTo(nth, "everything queued until now has been sent, so a push not heard yet will not come");
         return heard[nth - 1];
     }
 
     /// <summary>
-    /// Everything the EMR is told of the order, once nothing queued for it can still come: a push of the test's own for
-    /// another order, queued now, is sent after every push queued before it (the outbox sends a type's messages one at a
-    /// time, in the order they fell due), so once the EMR has heard it, it has heard all of them.
+    /// Everything the EMR is told of the order by event <paramref name="name"/>, once nothing queued for it can still come: a
+    /// push of the test's own for another order, queued now, is sent after every push of its type queued before it (the
+    /// outbox sends a type's messages one at a time, in the order they fell due, and the types side by side), so once the
+    /// EMR has heard one of each type, it has heard all of them.
     /// </summary>
-    public async Task<IReadOnlyList<Change>> AllHeardAsync(Guid orderId)
+    public async Task<IReadOnlyList<Change>> AllHeardAsync(Guid orderId, string name = ClinicalOrderRealtime.ChangedEvent)
     {
-        var last = Guid.CreateVersion7();
+        var (lastChanged, lastPlaced) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await using (var scope = server.Services.CreateAsyncScope())
         {
-            scope.ServiceProvider.GetRequiredService<IOutbox>().Enqueue(ClinicalOrderRealtime.ChangedOutboxType,
-                new ClinicalOrderChanged(facilityId, last, Guid.CreateVersion7()), facilityId);
+            var outbox = scope.ServiceProvider.GetRequiredService<IOutbox>();
+            outbox.Enqueue(ClinicalOrderRealtime.ChangedOutboxType, new ClinicalOrderChanged(facilityId, lastChanged, Guid.CreateVersion7()), facilityId);
+            outbox.Enqueue(ClinicalOrderRealtime.PlacedOutboxType, new ClinicalOrderPlaced(facilityId, lastPlaced, Guid.CreateVersion7()), facilityId);
             await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().SaveChangesAsync(Ct);
         }
 
-        while (Heard(last).Count == 0)
+        while (Heard(lastChanged).Count == 0 || Heard(lastPlaced, ClinicalOrderRealtime.PlacedEvent).Count == 0)
         {
-            await hub.ReceiveAsync(message => Change.Of(message)?.OrderId == last, Polls);
+            await hub.ReceiveAsync(message => Change.Of(message)?.OrderId is { } id && (id == lastChanged || id == lastPlaced), Polls);
         }
 
-        return Heard(orderId);
+        return Heard(orderId, name);
     }
 
     public ValueTask DisposeAsync() => hub.DisposeAsync();
 
-    /// <summary>A <c>clinical.order.changed</c> the EMR was told: the order and its patient, on which topic, sent when.</summary>
-    internal sealed record Change(string Topic, Guid OrderId, Guid PatientId, DateTimeOffset At)
+    /// <summary>
+    /// A <c>clinical.order.placed</c> or <c>clinical.order.changed</c> the EMR was told: which, of the order and its patient,
+    /// on which topic, sent when.
+    /// </summary>
+    internal sealed record Change(string Name, string Topic, Guid OrderId, Guid PatientId, DateTimeOffset At)
     {
         public static Change? Of(JsonElement message)
         {
@@ -84,13 +91,14 @@ internal sealed class LiveOrders(HospitalServer server, LongPollingHub hub, Guid
             }
 
             var envelope = message.GetProperty("arguments")[0];
-            if (envelope.GetProperty("name").GetString() != ClinicalOrderRealtime.ChangedEvent)
+            var name = envelope.GetProperty("name").GetString();
+            if (name is not (ClinicalOrderRealtime.PlacedEvent or ClinicalOrderRealtime.ChangedEvent))
             {
                 return null;
             }
 
             var payload = envelope.GetProperty("payload");
-            return new Change(envelope.GetProperty("topic").GetString()!, payload.GetProperty("id").GetGuid(),
+            return new Change(name, envelope.GetProperty("topic").GetString()!, payload.GetProperty("id").GetGuid(),
                 payload.GetProperty("patientId").GetGuid(), envelope.GetProperty("at").GetDateTimeOffset());
         }
     }

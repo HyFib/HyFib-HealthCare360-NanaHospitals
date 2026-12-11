@@ -74,6 +74,32 @@ public sealed class ClinicalOrderRealtimeTests
         JsonSerializer.Serialize(arguments[2], JsonSerializerOptions.Web).ShouldBe($$"""{"id":"{{order.Id}}","patientId":"{{order.PatientId}}"}""");
     }
 
+    [Fact]
+    public async Task An_order_placed_with_a_booking_is_queued_once_and_tells_the_facilitys_screens_on_the_local_lane()
+    {
+        using var db = ClinicalModelTests.CreateContext();
+        var order = Order();
+        ClinicalOrderRealtime.PlacedAfterCommit(new Outbox(db, Substitute.For<ICurrentUser>(), TimeProvider.System), order);
+
+        // Queued in the booking's unit of work, for ten minutes, with the ids the screens refetch by.
+        var queued = Queued(db).ShouldHaveSingleItem();
+        (queued.Type, queued.FacilityId, queued.ExpiresAt).ShouldBe(("clinical.order.placed", order.FacilityId, queued.CreatedAt + TimeSpan.FromMinutes(10)));
+        queued.Read<ClinicalOrderPlaced>().ShouldBe(new ClinicalOrderPlaced(order.FacilityId, order.Id, order.PatientId));
+
+        var realtime = Substitute.For<IRealtimePublisher>();
+        var handler = new ClinicalOrderPlacedHandler(realtime);
+        await handler.HandleAsync(queued, TestContext.Current.CancellationToken);
+
+        // What the staff app's order lists read, as the order endpoints send it: the event, on the facility's topic, with the
+        // order's and the patient's ids.
+        (handler.Type, handler.Lane).ShouldBe(("clinical.order.placed", OutboxLane.Local));
+        var sent = realtime.ReceivedCalls().ShouldHaveSingleItem();
+        sent.GetMethodInfo().Name.ShouldBe(nameof(IRealtimePublisher.ToFacilityAsync));
+        var arguments = sent.GetArguments();
+        (arguments[0], arguments[1]).ShouldBe((order.FacilityId, "clinical.order.placed"));
+        JsonSerializer.Serialize(arguments[2], JsonSerializerOptions.Web).ShouldBe($$"""{"id":"{{order.Id}}","patientId":"{{order.PatientId}}"}""");
+    }
+
     private static ClinicalOrder Order() => new()
     {
         FacilityId = Guid.CreateVersion7(),
