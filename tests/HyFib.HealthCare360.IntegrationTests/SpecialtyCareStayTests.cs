@@ -142,7 +142,8 @@ public sealed class SpecialtyCareStayTests(HospitalServer server)
             OrderSetId: null, ConfirmDuplicates: false));
         (order.Status, order.Items.Count).ShouldBe((ClinicalOrderStatus.Active, 3));
 
-        // The stay ends before any of it is begun.
+        // The doctor has the patient's orders open in the EMR when the stay ends, before any of it is begun.
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         if (discharged)
         {
             await InitiateAndClearAsync(server, nurse, stay.Id);
@@ -154,7 +155,9 @@ public sealed class SpecialtyCareStayTests(HospitalServer server)
             await CancelAsync(frontOffice, nurse, stay.Id);
         }
 
-        // The doctor finds the order cancelled, each line with its department's reason.
+        // The EMR is told of the order, once for the lines of all three departments, and the doctor finds it cancelled, each
+        // line with its department's reason.
+        (await emr.AllHeardAsync(order.Id)).ShouldHaveSingleItem().PatientId.ShouldBe(patient.Id);
         var ended = await doctor.GetAsync<OrderDto>($"/api/v1/clinical/orders/{order.Id}");
         ended.Items.Select(i => (i.ServiceCode, i.Status, i.CancelReason)).ShouldBe(
             [
