@@ -1379,12 +1379,19 @@ Handled (same transaction):
 | `PatientAdmitted` | opens the MRD chart of the admission |
 | `PatientDischarged` | sets chart discharge time and due date (+7 days), queues ICD coding (Pending), stamps the discharge summary |
 | `DiagnosticReportReleased` | completes the order line, with the report's id as its `resultReference`, and adds/re-opens a "result to review" for the ordering doctor (a test ordered at the lab counter has no clinical order: the review goes to the hospital doctor the counter order names, the event's `ReferringPractitionerId`, at the facility the report was made at; a review filed before that was carried is given its doctor and facility by the next release or amendment on the report), which is the report's *Result* on the timeline: one per report, however many of its tests are released, together (one announcement per test in the same save) or one after another. A critical result the doctor has not acknowledged keeps the review critical, whatever is released with it or after it |
-| `ServiceOrderStarted`, `ServiceOrderCompleted` (SpecialtyCare) | `ServiceOrderProgressHandler`: the department has begun the line's work (the first dialysis session booked for the order started), and has given all of it (the sessions ordered), with the reference it names (the last session's number) as the line's `resultReference`. The line moves to *In progress* only from *Ordered*, and is completed only while open: a line cancelled meanwhile stays cancelled |
+| `ServiceOrderStarted`, `ServiceOrderCompleted` (SpecialtyCare) | `ServiceOrderProgressHandler`: the department has begun the line's work (the first dialysis session booked for the order started), and has given all of it (the sessions ordered), with the reference it names (the last session's number) as the line's `resultReference`. The line moves to *In progress* only from *Ordered*, and is completed only while open: a line cancelled meanwhile stays cancelled. A line moved is pushed to the EMRs open on the patient once the department's save commits (*Real-time* below) |
 | `SurgeryCompleted` (SpecialtyCare) | `SurgeryCompletedHandler` records the operation as a `ProcedureRecord` (source `OperationTheatre`, performed at knife to skin, the surgeon as performer, the booking's side), once per booking (unique `surgery_booking_id`), in the latest encounter of the admission (or visit) that began before it ended. The booking's code is kept only when the procedure catalogue has it, since theatres often book with the hospital's tariff code |
 
 Real-time (ids only): `clinical.order.placed` / `clinical.order.changed` (facility), `pharmacy.prescription.signed` /
 `pharmacy.prescription.cancelled` (`pharmacy:{facilityId}`), `clinical.flags.changed` / `clinical.vitals.recorded`
 (`patient:{id}`). In-app notifications: referral to the referred doctor on signing; critical vitals to the treating doctor.
+
+`clinical.order.placed` and `clinical.order.changed` carry `{id, patientId}`, and the EMR's orders panel reads the patient's
+orders again on either (`useLiveOrders`). The order endpoints send theirs after their own commit. A department changes a
+line inside its own transaction, through the handlers above (`ServiceOrderProgressHandler`), so the change is queued in the
+outbox in that transaction (`ClinicalOrderRealtime`: type `clinical.order.changed`, local lane, expires after 10 minutes)
+and sent once it commits: once per order however many of its lines the save moves, never before the change can be read,
+and never for a change rolled back.
 
 ## Number series
 
