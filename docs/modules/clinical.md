@@ -1359,7 +1359,7 @@ Raised:
 | Event | When |
 |---|---|
 | `ServiceOrderPlaced` (Platform) | one per order line on placement (encounter orders, order sets, health-checkup tests); carries the line's `Quantity`, and `PackageBookingId` (so `IsPackageComponent`) on health-checkup tests, which Billing charges once under the package. An order refuses to place if its source and package link disagree (`order.package_link`) |
-| `ServiceOrderCancelled` (Platform) | line or order cancelled, checkup cancelled / no-show; and a line Diagnostics withdraws because its visit or stay closed before the work began (`ClinicalOrderService.WithdrawLinesAsync`, with the reason: "Visit cancelled: …", "Admission cancelled: …", "Patient discharged before the sample was collected"), so the department cancels the work and its charge as it does for the clinician's own cancellation |
+| `ServiceOrderCancelled` (Platform) | line or order cancelled, checkup cancelled / no-show; and a line Diagnostics withdraws because its visit or stay closed before the work began (`ClinicalOrderService.WithdrawLinesAsync`, with the reason: "Visit cancelled: …", "Admission cancelled: …", "Patient discharged before the sample was collected"), so the department cancels the work and its charge as it does for the clinician's own cancellation. A line withdrawn is pushed to the EMRs open on the patient once the closing commits (*Real-time* below) |
 | `PrescriptionSigned` (Platform) | prescription signed or refill issued (lines with snapshot and quantity) |
 | `PrescriptionCancelled` (Platform) | signed prescription cancelled |
 | `PrescriptionSharedWithPatient` (Platform) | an out-patient was told their prescription is ready (the "prescription shared" message): at signing, or, where the DSC was required then, once it was signed with the DSC; once per prescription (`patient_notified_at`). Virtual Care adds its SMS after a video consultation |
@@ -1389,9 +1389,11 @@ Real-time (ids only): `clinical.order.placed` / `clinical.order.changed` (facili
 `clinical.order.placed` and `clinical.order.changed` carry `{id, patientId}`, and the EMR's orders panel reads the patient's
 orders again on either (`useLiveOrders`). The order endpoints send theirs after their own commit. A department changes a
 line inside its own transaction, through the handlers above (`ServiceOrderProgressHandler`,
-`DiagnosticReportReleasedHandler`), so the change is queued in the outbox in that transaction (`ClinicalOrderRealtime`:
-type `clinical.order.changed`, local lane, expires after 10 minutes) and sent once it commits: once per order however many
-of its lines the save moves, never before the change can be read, and never for a change rolled back.
+`DiagnosticReportReleasedHandler`), and Diagnostics withdraws lines inside the transaction of the visit or stay closing
+(`ClinicalOrderService.WithdrawLinesAsync`). Either change is queued in the outbox in that transaction
+(`ClinicalOrderRealtime`: type `clinical.order.changed`, local lane, expires after 10 minutes) and sent once it commits:
+once per order however many of its lines the save moves, never before the change can be read, and never for a change
+rolled back.
 
 ## Number series
 
