@@ -8,7 +8,7 @@ This guide explains each screen of HyFib HealthCare360 (HC360): what it is for, 
 - support services and quality;
 - HR, analytics and administration.
 
-It describes the staff app as it stood at commit `f7ac1ab26` (10 December 2026), and it was written from the code:
+It describes the staff app as it stood at commit `0cb5989de` (11 December 2026), and it was written from the code:
 - the screens and their menu entries (`src/web/apps/staff/src`);
 - the server rules behind them (`src/server`);
 - the default roles (`docs/security/roles.json`).
@@ -93,6 +93,7 @@ As shipped, a visit is complete only when all six of its out-patient steps are d
 | Move the patient to another ward; the receiving ward accepts. | Nurse | [Admission record](03-inpatient.md#5-admission-record) (**Transfer**), [Transfer requests](03-inpatient.md#6-transfer-requests) |
 | Write and sign the discharge summary. | Doctor | [Discharge summary](03-inpatient.md#11-discharge-summary) |
 | Start the discharge. Billing is told, and every bed and nursing day so far is charged. | Doctor or Nurse | [Admission record](03-inpatient.md#5-admission-record) |
+| For an insured stay, send the insurer the provisional bill, for an enhancement or the final authorisation. | Billing, Insurance desk | [In-patient account](03-inpatient.md#tab-payer-and-insurance) (**Payer and insurance**) |
 | Prepare the final bill, settle the advance and clear the stay. | Billing | [In-patient account](03-inpatient.md#13-in-patient-account) (**Discharge billing**) |
 | Complete the discharge. HC360 checks the holds, ends the stay and sends the bed for cleaning. | Doctor or Nurse | [Admission record](03-inpatient.md#5-admission-record) |
 | Mark the bed clean; it becomes vacant again. | Nurse | [Housekeeping](03-inpatient.md#7-housekeeping) |

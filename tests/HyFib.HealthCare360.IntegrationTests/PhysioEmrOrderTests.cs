@@ -16,7 +16,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// A doctor's EMR order for physiotherapy over the real API. The order becomes a referral on the physiotherapy list; its line
 /// in the EMR goes In progress when the first session is given, and is completed, with the referral as its reference, when the
 /// physiotherapist completes the referral. Cancelling the line before any session is given cancels the referral and the
-/// sessions booked for it; and a referral the physiotherapist cancels cancels the line, with their reason.
+/// sessions booked for it; and a referral the physiotherapist cancels cancels the line, with their reason, as a doctor with
+/// the patient's orders open in the EMR is told.
 /// </summary>
 public sealed class PhysioEmrOrderTests(HospitalServer server)
 {
@@ -83,7 +84,7 @@ public sealed class PhysioEmrOrderTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_referral_the_physiotherapist_cancels_cancels_the_line_with_their_reason()
+    public async Task A_referral_the_physiotherapist_cancels_cancels_the_line_with_their_reason_and_the_doctors_emr_is_told()
     {
         var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
         var physio = await PhysiotherapistAsync();
@@ -92,8 +93,11 @@ public sealed class PhysioEmrOrderTests(HospitalServer server)
         var referralId = (await ReferralsAsync(physio, patient.Uhid)).ShouldHaveSingleItem().Id;
         await PlannedAsync(physio, referralId, sessions: 2);
 
-        // The physiotherapist cancels the referral, planned but with no session given: the doctor finds the line cancelled, and why.
+        // The physiotherapist cancels the referral, planned but with no session given: the doctor, with the patient's orders
+        // open in the EMR, is told of the order, and finds the line cancelled, and why.
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         await physio.PostAsync($"{Physio}/referrals/{referralId}/cancel", new PhysioReasonRequest("Wound not healed: refer again after the review"));
+        (await emr.HearAsync(order.Id)).PatientId.ShouldBe(patient.Id);
         var line = await LineAsync(doctor, order.Id);
         (line.Status, line.CancelReason).ShouldBe((OrderItemStatus.Cancelled, "Physiotherapy referral cancelled: Wound not healed: refer again after the review"));
         (await doctor.GetAsync<OrderDto>($"{Orders}/{order.Id}")).Status.ShouldBe(ClinicalOrderStatus.Cancelled);
@@ -103,6 +107,7 @@ public sealed class PhysioEmrOrderTests(HospitalServer server)
         (referral.Status, referral.CancelReason).ShouldBe((PhysioReferralStatus.Cancelled, "Wound not healed: refer again after the review"));
         var refused = await ClinicalRecordTestData.RefusalAsync(doctor, HttpMethod.Post, $"{Orders}/items/{line.Id}/cancel", new CancelOrderRequest("Not needed"));
         (refused.Status, refused.Code).ShouldBe((HttpStatusCode.UnprocessableEntity, "order_item.closed"));
+        (await emr.AllHeardAsync(order.Id)).Count.ShouldBe(1, "nothing on the order changed after the physiotherapist's cancellation");
     }
 
     private static PlaceOrderRequest OrderOf(Guid patientId, Guid serviceItemId, int quantity, string? notes) => new(
