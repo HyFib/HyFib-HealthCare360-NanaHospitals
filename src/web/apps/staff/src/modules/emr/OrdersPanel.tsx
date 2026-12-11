@@ -33,6 +33,7 @@ import {
   DismissRegular,
   DocumentTextRegular,
   MoreHorizontalRegular,
+  OpenRegular,
   SendRegular,
   StarRegular,
 } from '@fluentui/react-icons';
@@ -48,6 +49,7 @@ import {
   useNotify,
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { emrApi, emrKeys, emrQueries, type TemplateServiceDto } from './api';
@@ -78,7 +80,7 @@ import {
   type OrderPriority,
   type ServiceItemDto,
 } from './ordersApi';
-import { orderLineResult, useResultReaders, type ReleasedResult } from './results';
+import { orderLineRecord, orderLineResult, useResultReaders, type ReleasedResult } from './results';
 import { ResultDialog } from './ResultReviewDialog';
 import { ServicePicker } from './ServicePicker';
 import { ReasonDialog } from './ui';
@@ -506,16 +508,37 @@ type PendingAction =
 
 /**
  * A line the ordering doctor may still cancel: one not started, or a dialysis line part given (the dialysis unit's sessions
- * still booked for it are cancelled; those given stay on the record and the bill).
+ * still booked for it are cancelled; those given stay on the record and the bill). A physiotherapy line goes in progress
+ * with the first session given, and a blood line with the first unit issued: neither department then stops, so the line
+ * is not offered for cancelling. The physiotherapist completes the referral; the blood bank, the units requested.
  */
 function cancellableLine(item: OrderItemDto) {
   return item.status === 'Ordered' || (item.status === 'InProgress' && item.category === 'Dialysis');
+}
+
+/** A line the doctor marks done: bedside procedures, surgery, diet and consultations, which no department completes. */
+function doneByClinician(item: OrderItemDto) {
+  return (
+    (item.status === 'Ordered' || item.status === 'InProgress') &&
+    (item.category === 'Procedure' ||
+      item.category === 'Surgery' ||
+      item.category === 'Dietary' ||
+      item.category === 'Consultation')
+  );
+}
+
+/** A line whose department goes on with it once begun, whatever the EMR says: a physiotherapy course, or blood. */
+function goesOnInDepartment(item: OrderItemDto) {
+  return item.status === 'InProgress' && (item.category === 'Physiotherapy' || item.category === 'BloodBank');
 }
 
 /** What cancelling tells the doctor: the departments hear at once; lines already in progress go too. */
 function cancelDescription(action: PendingAction) {
   if (action.kind === 'cancel-item' && action.item.category === 'Dialysis' && action.item.status === 'InProgress') {
     return 'The sessions already given stay on the record and the bill. The dialysis unit’s sessions still booked for it are cancelled.';
+  }
+  if (action.kind === 'cancel-order' && action.order.items.some(goesOnInDepartment)) {
+    return 'Lines already in progress are cancelled too. A physiotherapy course with a session given, or blood with a unit issued, is not stopped by this: tell the physiotherapist or the blood bank. The performing departments and billing are told immediately.';
   }
   if (action.kind === 'cancel-order' && action.order.items.some((i) => i.status === 'InProgress')) {
     return 'Lines already in progress are cancelled too. The performing departments and billing are told immediately.';
@@ -546,8 +569,38 @@ function ReportButton({ item, onOpen }: { item: OrderItemDto; onOpen: (result: R
 }
 
 /**
+ * "View referral" on a physiotherapy line the physiotherapist completed, and "View blood request" on a blood line whose
+ * units were all issued, for staff who may open the department's record.
+ */
+function RecordButton({ item }: { item: OrderItemDto }) {
+  const navigate = useNavigate();
+  const canReadPhysio = usePermission('physio.read');
+  const canReadBloodBank = usePermission('bloodbank.read');
+  const record = orderLineRecord(item);
+  if (!record || !(record.kind === 'Physiotherapy' ? canReadPhysio : canReadBloodBank)) {
+    return null;
+  }
+  const label = record.kind === 'Physiotherapy' ? 'View referral' : 'View blood request';
+  return (
+    <Button
+      size="small"
+      icon={<OpenRegular />}
+      aria-label={`${label} of ${item.serviceName}`}
+      onClick={() =>
+        void (record.kind === 'Physiotherapy'
+          ? navigate({ to: '/physio/referrals/$id', params: { id: record.id } })
+          : navigate({ to: '/blood-bank/requests/$id', params: { id: record.id } }))
+      }
+    >
+      {label}
+    </Button>
+  );
+}
+
+/**
  * Orders with their lines' progress; ordering doctors can cancel pending lines or complete bedside procedures. A lab,
- * imaging or cardiology line whose report is released opens the report (IMG-03).
+ * imaging or cardiology line whose report is released opens the report (IMG-03); a physiotherapy or blood line its
+ * department completed opens the referral or the blood request.
  */
 export function OrdersList({
   patientId,
@@ -656,7 +709,8 @@ export function OrdersList({
                     label={item.status === 'Ordered' ? 'Pending' : humanize(item.status)}
                   />
                   <ReportButton item={item} onOpen={setResult} />
-                  {canPlace && (item.status === 'Ordered' || item.status === 'InProgress') && (
+                  <RecordButton item={item} />
+                  {canPlace && (doneByClinician(item) || cancellableLine(item)) && (
                     <Menu>
                       <MenuTrigger disableButtonEnhancement>
                         <Button
@@ -669,10 +723,7 @@ export function OrdersList({
                       </MenuTrigger>
                       <MenuPopover>
                         <MenuList>
-                          {(item.category === 'Procedure' ||
-                            item.category === 'Surgery' ||
-                            item.category === 'Dietary' ||
-                            item.category === 'Consultation') && (
+                          {doneByClinician(item) && (
                             <MenuItem
                               icon={<CheckmarkRegular />}
                               onClick={() => setPending({ kind: 'complete-item', item })}
