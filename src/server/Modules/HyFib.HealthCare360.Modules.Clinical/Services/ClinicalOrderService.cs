@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Realtime;
 
@@ -44,6 +45,7 @@ public sealed class ClinicalOrderService(
     IAdmissionDirectory admissions,
     ICurrentUser currentUser,
     IRealtimePublisher realtime,
+    IOutbox outbox,
     ChargeOnlyServices chargeOnly,
     TimeProvider time)
 {
@@ -128,7 +130,7 @@ public sealed class ClinicalOrderService(
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await realtime.ToFacilityAsync(facilityId, "clinical.order.placed", new { order.Value.Id, order.Value.PatientId }, ct);
+        await realtime.ToFacilityAsync(facilityId, ClinicalOrderRealtime.PlacedEvent, new { order.Value.Id, order.Value.PatientId }, ct);
         return await ToDtoAsync(order.Value, ct);
     }
 
@@ -217,9 +219,10 @@ public sealed class ClinicalOrderService(
     /// Cancels lines whose work had not begun when their visit or stay closed (a sample not drawn, a scan not done), as the
     /// performing department found them. Each raises <see cref="ServiceOrderCancelled"/> as a line the clinician cancels
     /// does, so the department cancels its work and its charge the same way; lines closed meanwhile are left as they are.
-    /// Runs in the caller's unit of work (an event handler of the closing), which saves it. The tests of a health checkup are
-    /// left to their booking: they are charged once, as the package, and go only with the package charge, when the booking is
-    /// cancelled (<see cref="HealthCheckupService.CancelForVisitAsync"/>).
+    /// Runs in the caller's unit of work (an event handler of the closing), which saves it; the EMRs open on the patient are
+    /// told once that commits (<see cref="ClinicalOrderRealtime"/>), once for each order with a line withdrawn. The tests of a
+    /// health checkup are left to their booking: they are charged once, as the package, and go only with the package charge,
+    /// when the booking is cancelled (<see cref="HealthCheckupService.CancelForVisitAsync"/>).
     /// </summary>
     public async Task WithdrawLinesAsync(IReadOnlyCollection<Guid> itemIds, string reason, CancellationToken ct)
     {
@@ -236,9 +239,15 @@ public sealed class ClinicalOrderService(
         var why = reason.Length <= MaxCancelReason ? reason : reason[..MaxCancelReason];
         foreach (var order in orders)
         {
+            var withdrawn = false;
             foreach (var item in order.Items.Where(i => i.IsOpen && itemIds.Contains(i.Id)).ToList())
             {
-                order.CancelItem(item.Id, why, now);
+                withdrawn |= order.CancelItem(item.Id, why, now).IsSuccess;
+            }
+
+            if (withdrawn)
+            {
+                ClinicalOrderRealtime.ChangedAfterCommit(db, outbox, order);
             }
         }
     }
@@ -414,7 +423,7 @@ public sealed class ClinicalOrderService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await realtime.ToFacilityAsync(order.FacilityId, "clinical.order.changed", new { order.Id, order.PatientId }, ct);
+        await realtime.ToFacilityAsync(order.FacilityId, ClinicalOrderRealtime.ChangedEvent, new { order.Id, order.PatientId }, ct);
         return await ToDtoAsync(order, ct);
     }
 }

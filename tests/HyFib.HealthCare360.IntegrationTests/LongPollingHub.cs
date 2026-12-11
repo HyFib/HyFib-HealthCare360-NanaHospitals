@@ -113,11 +113,12 @@ internal sealed class LongPollingHub : IAsyncDisposable
 
     /// <summary>
     /// Polls until a message <paramref name="wanted"/> accepts arrives; pings and other messages are passed over (each is
-    /// kept in <see cref="Received"/>, the rest of the poll's messages too).
+    /// kept in <see cref="Received"/>, the rest of the poll's messages too). A screen on a busy topic, such as the
+    /// facility's, may need more <paramref name="polls"/> for one event than <see cref="MaxPolls"/>.
     /// </summary>
-    public async Task<JsonElement> ReceiveAsync(Func<JsonElement, bool> wanted)
+    public async Task<JsonElement> ReceiveAsync(Func<JsonElement, bool> wanted, int polls = MaxPolls)
     {
-        for (var poll = 0; poll < MaxPolls; poll++)
+        for (var poll = 0; poll < polls; poll++)
         {
             using var response = await _http.GetAsync(_connection, Ct);
             response.StatusCode.ShouldBe(HttpStatusCode.OK, "The hub closed the connection.");
@@ -140,6 +141,6 @@ internal sealed class LongPollingHub : IAsyncDisposable
             }
         }
 
-        throw new InvalidOperationException($"The hub sent no answer in {MaxPolls} polls.");
+        throw new InvalidOperationException($"The hub sent no answer in {polls} polls.");
     }
 }

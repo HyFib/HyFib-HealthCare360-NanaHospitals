@@ -7,9 +7,11 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services.Handlers;
 /// A lab/imaging/cardiology report was released: complete the ordered line and put the report on the ordering doctor's
 /// "results to review" list (EMR-01). The doctor is the clinical order's; a test ordered at the lab counter has no clinical
 /// order, so the doctor the counter order names (the event's referring practitioner) takes its place. A re-released (amended) report re-opens the review so a changed result is seen. A
-/// report has one review, however many of its tests are released, together or one after another.
+/// report has one review, however many of its tests are released, together or one after another. The line completed is
+/// pushed to the EMRs open on the patient once the release commits (<see cref="ClinicalOrderRealtime"/>), once for the order
+/// however many of its tests the release completes.
 /// </summary>
-internal sealed class DiagnosticReportReleasedHandler(HospitalDbContext db) : IDomainEventHandler<DiagnosticReportReleased>
+internal sealed class DiagnosticReportReleasedHandler(HospitalDbContext db, IOutbox outbox) : IDomainEventHandler<DiagnosticReportReleased>
 {
     public async Task HandleAsync(DiagnosticReportReleased domainEvent, CancellationToken cancellationToken)
     {
@@ -19,7 +21,11 @@ internal sealed class DiagnosticReportReleasedHandler(HospitalDbContext db) : ID
             order = await db.Set<ClinicalOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
                 .Include(o => o.Items)
                 .FirstOrDefaultAsync(o => o.Items.Any(i => i.Id == itemId), cancellationToken);
-            order?.UpdateItemStatus(itemId, OrderItemStatus.Completed, domainEvent.ReleasedAt, domainEvent.ReportId.ToString());
+            if (order is not null
+                && order.UpdateItemStatus(itemId, OrderItemStatus.Completed, domainEvent.ReleasedAt, domainEvent.ReportId.ToString()).IsSuccess)
+            {
+                ClinicalOrderRealtime.ChangedAfterCommit(db, outbox, order);
+            }
         }
 
         // The tests of a lab report released together are announced one by one in the same save: the review added for the
