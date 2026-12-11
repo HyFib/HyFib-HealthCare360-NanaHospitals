@@ -59,6 +59,14 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
         var orderId = (await lab.GetAsync<ResultSheet>($"/api/v1/lab/samples/{tube.Id}/results")).LabOrderId;
         var reportId = (await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{orderId}")).ReportId.ShouldNotBeNull();
         (await doctor.GetAsync<EmrWorklist>("/api/v1/emr/worklist")).ResultsToReview.ShouldNotContain(r => r.ReportId == reportId);
+
+        // The list shows at most 100 results, critical first and then the oldest (WorklistQueries), and other tests leave
+        // results with the seeded doctor: past 100, this report would be missing from it even had it been filed to them.
+        // The review itself says whose it is.
+        await using var scope = server.Services.CreateAsyncScope();
+        var review = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<ResultReview>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .AsNoTracking().SingleAsync(r => r.ReportId == reportId, TestContext.Current.CancellationToken);
+        review.PractitionerId.ShouldBeNull("an outside doctor's name is no doctor in HC360");
     }
 
     [Fact]
