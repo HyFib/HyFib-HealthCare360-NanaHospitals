@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Services;
+using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Billing.Features.Insurance;
 
@@ -251,10 +252,17 @@ internal static class PayerEndpoints
         return TypedResults.Ok(await ToDtosAsync(db, await policies.OrderByDescending(p => p.ValidTo).ToListAsync(ct), user, time, ct));
     }
 
-    private static async Task<IResult> GetPolicy(Guid id, HospitalDbContext db, ICurrentUser user, TimeProvider time, CancellationToken ct)
+    /// <summary>A policy names its insured patient: it opens for whoever may open the patient's record (EHR-07), as the stay's bill that shows it does.</summary>
+    private static async Task<IResult> GetPolicy(Guid id, HospitalDbContext db, PatientAccessGuard guard, ICurrentUser user, TimeProvider time, CancellationToken ct)
     {
         var policy = await db.Set<PatientPolicy>().AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
-        return policy is null ? Error.NotFound(nameof(PatientPolicy), id).ToProblem() : TypedResults.Ok((await ToDtosAsync(db, [policy], user, time, ct))[0]);
+        if (policy is null)
+        {
+            return Error.NotFound(nameof(PatientPolicy), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenAsync(policy.PatientId, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : TypedResults.Ok((await ToDtosAsync(db, [policy], user, time, ct))[0]);
     }
 
     /// <summary>Exact search by policy/card number through the blind index (the number itself is never queried in clear).</summary>

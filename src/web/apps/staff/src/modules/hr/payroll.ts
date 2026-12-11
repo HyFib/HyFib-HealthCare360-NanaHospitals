@@ -1,6 +1,60 @@
 /** Pure payroll helpers: which actions a run offers, the maker-checker steps and the CSV import preview. */
 import { formatInr } from '@hc360/core';
+import type { OvertimePayItem, PayBasis } from './api';
 import type { PayrollInputKind, PayrollRunStatus } from './labels';
+import { formatMinutes } from './shared/dates';
+
+const lopDaysFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
+
+/**
+ * Days of loss of pay (or paid days) as the payslip shows them: up to four decimals, none trailing, because an hourly
+ * structure turns the minutes short into days: 0.5409, 29.4591, 2.5, 30.
+ */
+export function formatLopDays(days: number): string {
+  return lopDaysFormat.format(Math.round(days * 10_000) / 10_000 || 0);
+}
+
+/** "2.5 days", "1 day", "0 days". */
+export function lopDaysText(days: number): string {
+  return `${formatLopDays(days)} day${days === 1 ? '' : 's'}`;
+}
+
+export const payBasisLabel: Record<PayBasis, string> = { Monthly: 'Monthly', Hourly: 'Hourly' };
+
+export const payBasisHint: Record<PayBasis, string> = {
+  Monthly:
+    "The month's salary, less a day's pay for each day absent or on unpaid leave (half for a half day); time short within a day counted as present is not deducted.",
+  Hourly:
+    "The month's salary, less every hour short of the schedule (late beyond grace, early exit, absence, unpaid leave) at monthly salary ÷ standard monthly hours. Overtime is paid on either basis.",
+};
+
+/** "3 h 45 min" of short hours on an hourly payslip; "None" when nothing was short. */
+export function shortHoursText(minutes: number): string {
+  return minutes > 0 ? formatMinutes(minutes) : 'None';
+}
+
+/** The rate an overtime hour is paid at: "×2", "×1.5". */
+export function overtimeRateText(multiplier: number): string {
+  return `×${lopDaysFormat.format(multiplier)}`;
+}
+
+/**
+ * Why an overtime request was paid less than was approved, in plain words; null when it was paid in full. The reader's minutes
+ * are for the whole day, so a request can also be short because the day's other requests took them first.
+ */
+export function overtimeShortNote(
+  item: Pick<OvertimePayItem, 'approvedMinutes' | 'evidencedMinutes' | 'paidMinutes'>,
+): string | null {
+  if (item.paidMinutes >= item.approvedMinutes) {
+    return null;
+  }
+  if (item.evidencedMinutes < item.approvedMinutes) {
+    return item.evidencedMinutes > 0
+      ? `Paid less than approved: the reader shows ${formatMinutes(item.evidencedMinutes)}.`
+      : 'Paid less than approved: the reader shows none.';
+  }
+  return 'Paid less than approved: only whole blocks are paid, and the day’s other requests are paid first.';
+}
 
 export type RunAction = 'process' | 'editInputs' | 'delete' | 'approve' | 'reopen' | 'markPaid' | 'lock' | 'bankFile';
 

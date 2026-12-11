@@ -38,8 +38,21 @@ internal static class VisitPayerEndpoints
     /// waits for otherwise (MAKER-CHECKER.md); 422 when the visit's bill is final or drafted, or the payer does not stand
     /// behind the patient; 409 when the visit changed, or a change already waits.
     /// </summary>
-    private static async Task<IResult> Change(Guid visitId, ChangeVisitPayerRequest request, VisitPayerChanges visits, CancellationToken ct)
+    private static async Task<IResult> Change(
+        Guid visitId, ChangeVisitPayerRequest request, VisitPayerChanges visits, PatientAccessGuard guard, HospitalDbContext db, CancellationToken ct)
     {
+        // Who pays for the visit is changed only by those who may open the patient's record, as it is read (EHR-07).
+        var patientId = await db.Set<HyFib.HealthCare360.Modules.Patients.Domain.Visit>().Where(v => v.Id == visitId)
+            .Select(v => (Guid?)v.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is { } known)
+        {
+            var access = await guard.EnsureCanOpenAsync(known, ct);
+            if (access.IsFailure)
+            {
+                return access.Error!.ToProblem();
+            }
+        }
+
         var outcome = await visits.ChangeAsync(visitId, request, ct);
         if (outcome.IsFailure)
         {

@@ -72,6 +72,7 @@ public sealed class BillingModule : IModule
         services.AddScoped<CounterTerminalService>();
         services.AddScoped<PaymentGatewayService>();
         services.AddScoped<IpBillingService>();
+        services.AddScoped<ProvisionalBillService>();
         services.AddScoped<PolicyService>();
         services.AddScoped<PreAuthService>();
         services.AddScoped<ClaimService>();
@@ -113,6 +114,7 @@ public sealed class BillingModule : IModule
         services.Replace(ServiceDescriptor.Scoped<IChargePoster>(sp => sp.GetRequiredService<ChargeService>()));
         services.Replace(ServiceDescriptor.Scoped<IBillingStatusProvider, BillingStatusProvider>());
         services.Replace(ServiceDescriptor.Scoped<IPayerDirectory, PayerDirectory>());
+        services.Replace(ServiceDescriptor.Scoped<IStayCoverSource, StayCoverSource>());
         services.Replace(ServiceDescriptor.Scoped<ICounterTerminal>(sp => sp.GetRequiredService<CounterTerminalService>()));
 
         services.AddHostedService<TallyDayBookScheduler>();

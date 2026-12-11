@@ -31,7 +31,8 @@ interface Item {
   label: string;
   hint: string;
   count: number;
-  to: '/hr/leave' | '/hr/attendance/regularisations' | '/hr/me/team' | '/hr/me/leave';
+  to: '/hr/leave' | '/hr/attendance/regularisations' | '/hr/me/team' | '/hr/me/leave' | '/hr/overtime';
+  search?: { tab: 'operations' | 'hr' };
   urgent?: boolean;
 }
 
@@ -43,6 +44,8 @@ export function PendingApprovalsWidget() {
   const styles = useStyles();
   const canLeave = usePermission(HR_PERMISSIONS.leaveApprove);
   const canAttendance = usePermission(HR_PERMISSIONS.attendanceManage);
+  const canOvertimeOperations = usePermission(HR_PERMISSIONS.overtimeOperations);
+  const canOvertimeHr = usePermission(HR_PERMISSIONS.overtimeApprove);
   const isStaff = usePermission(HR_PERMISSIONS.self);
   const hrLeave = useQuery({
     ...hrQueries.leaveRequests({ status: 'Pending', pageSize: 1 }),
@@ -52,6 +55,16 @@ export function PendingApprovalsWidget() {
   const hrRegularisations = useQuery({
     ...hrQueries.regularisations('Pending', 1, 1),
     enabled: canAttendance,
+    refetchInterval: 120_000,
+  });
+  const overtimeOperations = useQuery({
+    ...hrQueries.overtimeOperations(1, 1),
+    enabled: canOvertimeOperations,
+    refetchInterval: 120_000,
+  });
+  const overtimeHr = useQuery({
+    ...hrQueries.overtimeHr(1, 1),
+    enabled: canOvertimeHr,
     refetchInterval: 120_000,
   });
   const profile = useQuery({ ...hrQueries.myProfile(), enabled: isStaff, retry: false });
@@ -69,6 +82,8 @@ export function PendingApprovalsWidget() {
   const loading =
     (canLeave && hrLeave.isLoading) ||
     (canAttendance && hrRegularisations.isLoading) ||
+    (canOvertimeOperations && overtimeOperations.isLoading) ||
+    (canOvertimeHr && overtimeHr.isLoading) ||
     (isStaff && profile.isLoading) ||
     (manager && (teamLeave.isLoading || teamRegularisations.isLoading));
 
@@ -90,6 +105,28 @@ export function PendingApprovalsWidget() {
       hint: 'Waiting for HR',
       count: hrRegularisations.data.totalCount,
       to: '/hr/attendance/regularisations',
+      urgent: true,
+    });
+  }
+  if (canOvertimeOperations && overtimeOperations.data) {
+    items.push({
+      key: 'ot-operations',
+      label: 'Overtime requests',
+      hint: 'Waiting for Operations',
+      count: overtimeOperations.data.totalCount,
+      to: '/hr/overtime',
+      search: { tab: 'operations' },
+      urgent: true,
+    });
+  }
+  if (canOvertimeHr && overtimeHr.data) {
+    items.push({
+      key: 'ot-hr',
+      label: 'Overtime requests',
+      hint: 'Approved by Operations, waiting for HR',
+      count: overtimeHr.data.totalCount,
+      to: '/hr/overtime',
+      search: { tab: 'hr' },
       urgent: true,
     });
   }
@@ -139,7 +176,7 @@ export function PendingApprovalsWidget() {
       ) : (
         <div className={styles.list}>
           {visible.map((item) => (
-            <Link key={item.key} to={item.to} className={styles.row}>
+            <Link key={item.key} to={item.to} search={item.search} className={styles.row}>
               <span className={styles.label}>
                 <Text weight="semibold">{item.label}</Text>
                 <Caption1 block className={styles.muted}>

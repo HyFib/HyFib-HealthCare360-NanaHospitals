@@ -50,6 +50,11 @@ describe('payslip print', () => {
     minimumWageShortfall: 0,
     minimumWageHeld: false,
     minimumWageUnchecked: false,
+    payBasis: 'Monthly',
+    shortfallMinutes: 0,
+    overtimeMinutes: 0,
+    overtimeAmount: 0,
+    overtimeItems: [],
   };
 
   it('escapes every value and shows only masked identifiers', () => {

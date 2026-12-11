@@ -144,8 +144,17 @@ internal static class TelehealthEndpoints
     private static async Task<IResult> ResendLink(Guid id, TelehealthSessionService sessions, CancellationToken ct) =>
         (await sessions.ResendLinkAsync(id, ct)).ToOk();
 
-    private static async Task<IResult> RecordConsent(Guid id, RecordingConsentRequest request, TelehealthSessionService sessions, CancellationToken ct) =>
-        (await sessions.RecordConsentAsync(id, request.Granted, request.Statement, ct)).ToNoContent();
+    /// <summary>The patient's answer to being recorded is the consultation's content: whoever records it may open the patient's chart (EHR-07), as <see cref="Get"/>.</summary>
+    private static async Task<IResult> RecordConsent(
+        Guid id, RecordingConsentRequest request, TelehealthSessionService sessions, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        if (await RefusedAsync(id, db, guard, ct) is { } refused)
+        {
+            return refused;
+        }
+
+        return (await sessions.RecordConsentAsync(id, request.Granted, request.Statement, ct)).ToNoContent();
+    }
 
     /// <summary>The patient's consent to be seen by video, given by voice at the start of the call; the session comes back with it.</summary>
     private static async Task<IResult> RecordTelehealthConsent(
@@ -185,8 +194,30 @@ internal static class TelehealthEndpoints
         return TypedResults.Ok(await TelehealthQueries.MessagesAsync(db, id, ct));
     }
 
-    private static async Task<IResult> PostMessage(Guid id, PostTelehealthMessageRequest request, TelehealthSessionService sessions, CancellationToken ct) =>
-        (await sessions.PostMessageAsync(id, request.Text, ct)).ToCreated(m => $"/api/v1/telehealth/sessions/{id}/messages");
+    /// <summary>The call's chat is the consultation's content: it is posted by whoever may open the patient's chart (EHR-07), as <see cref="Messages"/> reads it.</summary>
+    private static async Task<IResult> PostMessage(
+        Guid id, PostTelehealthMessageRequest request, TelehealthSessionService sessions, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        if (await RefusedAsync(id, db, guard, ct) is { } refused)
+        {
+            return refused;
+        }
+
+        return (await sessions.PostMessageAsync(id, request.Text, ct)).ToCreated(m => $"/api/v1/telehealth/sessions/{id}/messages");
+    }
+
+    /// <summary>Null when the user may open the chart of the session's patient; else the answer to give (not found, or 403 <c>patient.restricted</c>).</summary>
+    private static async Task<IResult?> RefusedAsync(Guid id, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        var patientId = await db.Set<TelehealthSession>().Where(s => s.Id == id).Select(s => (Guid?)s.PatientId).FirstOrDefaultAsync(ct);
+        if (patientId is null)
+        {
+            return Error.NotFound(nameof(TelehealthSession), id).ToProblem();
+        }
+
+        var access = await guard.EnsureCanOpenChartAsync(patientId.Value, ct);
+        return access.IsFailure ? access.Error!.ToProblem() : null;
+    }
 
     /// <summary>
     /// The consultation as it is after a change, for whoever may open the patient's chart, as <see cref="Get"/> shows it.

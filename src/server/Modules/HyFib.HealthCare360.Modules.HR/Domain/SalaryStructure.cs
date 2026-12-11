@@ -54,6 +54,13 @@ public sealed class SalaryComponent : AuditableEntity
     /// </summary>
     public const string LeaveEncashmentCode = "LEAVE_ENC";
 
+    /// <summary>
+    /// Overtime, paid from approved overtime requests up to what the attendance reader proves (<see cref="OvertimePay"/>),
+    /// never as a monthly line of a structure. When HR has a pay head with this code, overtime is paid under its name and wage
+    /// treatment; otherwise as "Overtime", left out of wages (the Code on Wages 2019, s.2(y)).
+    /// </summary>
+    public const string OvertimeCode = "OT";
+
     public const string PfCode = "PF";
     public const string EsiCode = "ESI";
     public const string ProfessionalTaxCode = "PT";
@@ -78,6 +85,23 @@ public sealed class SalaryComponent : AuditableEntity
     public bool IsStatutory { get; set; }
     public int SortOrder { get; set; }
     public bool IsActive { get; set; } = true;
+}
+
+/// <summary>How a salary structure's month is paid against the attendance.</summary>
+public enum PayBasis
+{
+    /// <summary>
+    /// By the day: a day absent, or on unpaid leave, is a day's loss of pay, half a day's for a half day (<see cref="LopCalculator"/>);
+    /// time short within a day the attendance counts as present (late beyond grace, an early exit) is not deducted.
+    /// </summary>
+    Monthly = 0,
+
+    /// <summary>
+    /// By the hour: the hours short of the schedule, a day absent being its whole schedule, are a loss of pay at the hourly
+    /// rate, the month's pay divided by the standard monthly hours (<see cref="HourlyLopCalculator"/>). Full attendance still
+    /// pays the full month.
+    /// </summary>
+    Hourly,
 }
 
 /// <summary>
@@ -109,6 +133,12 @@ public sealed class EmployeeSalaryStructure : AuditableEntity, IFacilityScoped
 
     /// <summary>State whose professional tax applies (TN, KA…); null when the state levies none.</summary>
     public string? ProfessionalTaxState { get; set; }
+
+    /// <summary>
+    /// Monthly (the default): a day's loss of pay for each day absent. Hourly: the hours short of the schedule against the
+    /// attendance are a loss of pay at the hourly rate. Overtime is paid on either basis, from approved requests.
+    /// </summary>
+    public PayBasis PayBasis { get; set; }
 
     public string? Notes { get; set; }
     public List<SalaryStructureLine> Lines { get; set; } = [];

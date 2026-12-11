@@ -112,6 +112,31 @@ public sealed class VisitCancelApprovalTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_cancellation_asked_for_a_restricted_patients_visit_names_them_by_the_initials_to_whoever_decides()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var patientId = await RegisterPatientAsync(frontOffice);
+        var patient = await frontOffice.GetAsync<PatientDetail>($"/api/v1/patients/{patientId}");
+        var visit = await CheckInAsync(frontOffice, doctor, patientId);
+        await doctor.PostAsync<JsonElement>($"/api/v1/queue/{visit.Token!.Id}/start");
+        await RestrictedRecords.MakeVipAsync(server, patientId);
+
+        // The request is kept and read later by approvers who may not open the record (a front-office supervisor): it names the
+        // patient by the initials, with the UHID, as the lists do.
+        var asked = await AskAsync(frontOffice, visit.Id, "Patient left without being seen");
+        var read = await doctor.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}");
+        var initials = PatientNames.Restricted(patient.FullName);
+        foreach (var request in new[] { asked, read })
+        {
+            request.Details.Single(d => d.Label == "Patient").Value.ShouldBe($"{initials} ({patient.Uhid})");
+            request.Summary.ShouldContain(initials);
+            request.Summary.ShouldNotContain(patient.LastName!);
+            request.Details.ShouldAllBe(d => !d.Value.Contains(patient.LastName!));
+        }
+    }
+
+    [Fact]
     public async Task A_visit_completed_while_its_cancellation_waited_is_not_cancelled()
     {
         var frontOffice = await server.SignInAsync(Users.FrontOffice);

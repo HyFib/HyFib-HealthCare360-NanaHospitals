@@ -16,26 +16,34 @@ internal static class RecoveryEndpoints
         var group = app.MapGroup("/api/v1/ot/bookings/{id:guid}/recovery").WithTags("Operation Theatre");
 
         group.MapGet("", Get).RequirePermission(SpecialtyCarePermissions.OtRead);
+
+        // Each action on the recovery record changes it: only for those who may open it, as Get is (EHR-07).
         group.MapPost("/receive", async (Guid id, ReceiveInRecoveryRequest r, RecoveryService s, CancellationToken ct) =>
                 (await s.ReceiveAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<ReceiveInRecoveryRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<ReceiveInRecoveryRequest>();
         group.MapPut("", async (Guid id, SaveRecoveryRecordRequest r, RecoveryService s, CancellationToken ct) =>
                 (await s.SaveAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<SaveRecoveryRecordRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<SaveRecoveryRecordRequest>();
         group.MapPost("/handover", async (Guid id, RecoveryHandoverRequest r, RecoveryService s, CancellationToken ct) =>
                 (await s.HandoverAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<RecoveryHandoverRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<RecoveryHandoverRequest>();
         group.MapPost("/observations", async (Guid id, AddRecoveryObservationRequest r, RecoveryService s, CancellationToken ct) =>
                 (await s.AddObservationAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<AddRecoveryObservationRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<AddRecoveryObservationRequest>();
         group.MapPost("/discharge", async (Guid id, DischargeFromRecoveryRequest r, RecoveryService s, CancellationToken ct) =>
                 (await s.DischargeAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtChecklists).WithValidation<DischargeFromRecoveryRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtChecklists).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<DischargeFromRecoveryRequest>();
 
         // The anaesthetist's override, from their own sign-in: the patient goes to the ward below the score.
         group.MapPost("/discharge/override", async (Guid id, OverrideRecoveryDischargeRequest r, RecoveryService s, CancellationToken ct) =>
                 (await s.OverrideAsync(id, r, ct)).ToOk())
-            .RequirePermission(SpecialtyCarePermissions.OtAnaesthesia).WithValidation<OverrideRecoveryDischargeRequest>();
+            .RequirePermission(SpecialtyCarePermissions.OtAnaesthesia).AddEndpointFilter(OtBookingAccess.ForThoseWhoMayOpen)
+            .WithValidation<OverrideRecoveryDischargeRequest>();
     }
 
     private static async Task<IResult> Get(

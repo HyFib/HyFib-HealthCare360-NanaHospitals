@@ -111,8 +111,16 @@ internal static class VitalRegistrationEndpoints
     private static async Task<IResult> CorrectDeath(Guid id, SaveDeathRequest request, VitalRegistrationService vital, ClinicalAccess access, CancellationToken ct) =>
         await Refused(access, request.PatientId, ct) ?? (await vital.SaveDeathAsync(id, request, ct)).ToOk();
 
-    private static async Task<IResult> ReportBirth(Guid id, ReportToRegistrarRequest request, VitalRegistrationService vital, CancellationToken ct) =>
-        (await vital.ReportBirthAsync(id, request, ct)).ToOk();
+    // Reporting names the mother and answers with the entry in full: the same guard as opening it (EHR-07), before anything is saved.
+    private static async Task<IResult> ReportBirth(Guid id, ReportToRegistrarRequest request, VitalRegistrationService vital, ClinicalAccess access, CancellationToken ct)
+    {
+        if (await vital.FindBirthAsync(id, ct) is not { } birth)
+        {
+            return Error.NotFound("Birth", id).ToProblem();
+        }
+
+        return await Refused(access, birth.MotherPatientId, ct) ?? (await vital.ReportBirthAsync(id, request, ct)).ToOk();
+    }
 
     private static async Task<IResult> AskDeathConfirmation(
         Guid id, AskDeathConfirmationRequest request, VitalRegistrationService vital, ClinicalAccess access, CancellationToken ct)
@@ -125,8 +133,16 @@ internal static class VitalRegistrationEndpoints
         return await Refused(access, death.PatientId, ct) ?? (await vital.AskDeathConfirmationAsync(id, request, ct)).ToOk();
     }
 
-    private static async Task<IResult> ReportDeath(Guid id, ReportToRegistrarRequest request, VitalRegistrationService vital, CancellationToken ct) =>
-        (await vital.ReportDeathAsync(id, request, ct)).ToOk();
+    // As for a birth: the answer carries the certificate in full (EHR-07).
+    private static async Task<IResult> ReportDeath(Guid id, ReportToRegistrarRequest request, VitalRegistrationService vital, ClinicalAccess access, CancellationToken ct)
+    {
+        if (await vital.FindDeathAsync(id, ct) is not { } death)
+        {
+            return Error.NotFound("Death", id).ToProblem();
+        }
+
+        return await Refused(access, death.PatientId, ct) ?? (await vital.ReportDeathAsync(id, request, ct)).ToOk();
+    }
 
     private static async Task<IResult> BirthInError(Guid id, VitalEntryErrorRequest request, VitalRegistrationService vital, ClinicalAccess access, CancellationToken ct)
     {

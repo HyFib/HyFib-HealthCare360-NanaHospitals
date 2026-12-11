@@ -2,4 +2,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\server\Modules\HyFib.HealthCare360.Modules.HR\HyFib.HealthCare360.Modules.HR.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- A hospital's own registers, pseudonymised, that the tests pay through the production code (OvertimeRegisterTests). -->
+    <None Update="Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

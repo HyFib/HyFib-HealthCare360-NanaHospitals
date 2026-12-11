@@ -384,9 +384,16 @@ internal static class OrganizationEndpoints
                 return TypedResults.Ok(await query.OrderBy(p => p.DisplayName).Take(50).Select(p => new LookupItem(p.Id, p.Code, p.DisplayName)).ToListAsync(ct));
             })
             .RequirePermission(PlatformPermissions.MastersRead);
-        lookups.MapGet("/services", async (ServiceCategory? category, string? search, HospitalDbContext db, CancellationToken ct) =>
+        // orderable=true is the EMR's search: it leaves out the services a department charges by itself, which no one orders.
+        lookups.MapGet("/services", async (ServiceCategory? category, string? search, bool? orderable, HospitalDbContext db, ChargeOnlyServices chargeOnly, CancellationToken ct) =>
             {
                 var query = db.Set<ServiceItem>().Where(s => s.IsActive && (category == null || s.Category == category));
+                if (orderable == true)
+                {
+                    var notOrdered = chargeOnly.Codes.ToList();
+                    query = query.Where(s => !notOrdered.Contains(s.Code));
+                }
+
                 if (!string.IsNullOrWhiteSpace(search))
                 {
                     // Each word in the name or the code, in any order: a doctor orders "chest X-ray" for "X-ray chest PA view".

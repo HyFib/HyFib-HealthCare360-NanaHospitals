@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Attendance;
 using HyFib.HealthCare360.Modules.HR.Features.Credentials;
 using HyFib.HealthCare360.Modules.HR.Features.Employees;
 using HyFib.HealthCare360.Modules.HR.Features.Leave;
+using HyFib.HealthCare360.Modules.HR.Features.Overtime;
 using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Modules.HR.Features.Rostering;
 using HyFib.HealthCare360.Modules.HR.Features.SelfService;
@@ -24,6 +25,16 @@ public static class HRPermissions
     public const string PayrollApprove = "hr.payroll.approve";
     public const string CredentialsManage = "hr.credentials.manage";
 
+    /// <summary>
+    /// The first of the two approvals overtime needs: an Operations Department manager's, who knows the work was needed. Only the
+    /// hospital administrator holds it by default; the hospital grants it to the role its Operations managers have. Deciding is
+    /// never one's own request, one's own overtime, or (at HR's stage) the one one already approved.
+    /// </summary>
+    public const string OvertimeOperations = "hr.overtime.operations";
+
+    /// <summary>The second and final approval of overtime: HR's, by someone other than the Operations approver, the one who asked, and the employee.</summary>
+    public const string OvertimeApprove = "hr.overtime.approve";
+
     /// <summary>Employee self-service (own profile, attendance, leave, payslips) and reporting-manager approvals.</summary>
     public const string Self = "hr.self";
 
@@ -39,6 +50,8 @@ public static class HRPermissions
         new(PayrollProcess, "HR", "Prepare payroll: salary structures, inputs and processing", Hr),
         new(PayrollApprove, "HR", "Approve payroll, export the bank transfer file and edit professional-tax slabs", Hr),
         new(CredentialsManage, "HR", "Maintain staff licences and certifications; receives expiry alerts", Hr),
+        new(OvertimeOperations, "HR", "Approve overtime for the Operations department: the first of its two approvals", [SystemRoles.HospitalAdmin]),
+        new(OvertimeApprove, "HR", "Approve overtime for HR: the second and final approval", Hr),
         new(Self, "HR", "Employee self-service: own profile, attendance, leave and payslips", PlatformPermissions.AllStaff),
     ];
 }
@@ -71,6 +84,7 @@ public sealed class HRModule : IModule
         services.AddScoped<AttendanceBoardService>();
         services.AddScoped<RegularisationService>();
         services.AddScoped<LeaveService>();
+        services.AddScoped<OvertimeService>();
         services.AddScoped<PayrollService>();
         services.AddScoped<PayrollInputService>();
         services.AddScoped<StatutoryService>();
@@ -108,6 +122,8 @@ public sealed class HRModule : IModule
         BiometricDeviceEndpoints.Map(endpoints);
         AdmsEndpoints.Map(endpoints);
         LeaveEndpoints.Map(endpoints);
+        OvertimeEndpoints.Map(endpoints);
+        OvertimePolicyEndpoints.Map(endpoints);
         PayrollSetupEndpoints.Map(endpoints);
         StatutoryRateEndpoints.Map(endpoints);
         PayrollEndpoints.Map(endpoints);

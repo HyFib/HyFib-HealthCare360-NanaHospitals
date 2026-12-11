@@ -2,6 +2,7 @@ using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Documents;
 
 namespace HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 
@@ -16,6 +17,10 @@ namespace HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 internal static class IpEndpoints
 {
     private static readonly string[] Readers = [BillingPermissions.IpManage, BillingPermissions.ChargesRead];
+
+    // The billing desk prepares a provisional bill and the insurance (TPA) desk sends it.
+    private static readonly string[] ProvisionalReaders = [BillingPermissions.IpManage, BillingPermissions.ChargesRead, BillingPermissions.PreAuthManage];
+    private static readonly string[] ProvisionalSenders = [BillingPermissions.IpManage, BillingPermissions.PreAuthManage];
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -34,6 +39,14 @@ internal static class IpEndpoints
         group.MapPost("/{id:guid}/discharge-approval", ApproveDischargeWithDues)
             .RequirePermission(BillingPermissions.DiscountsApprove)
             .WithValidation<ApproveDischargeWithDuesRequest>();
+        group.MapGet("/{id:guid}/provisional-bill", PreviewProvisionalBill).RequireAnyPermission(ProvisionalReaders);
+        group.MapGet("/{id:guid}/provisional-bill/document", PreviewProvisionalBillDocument).RequireAnyPermission(ProvisionalReaders);
+        group.MapGet("/{id:guid}/provisional-bill/pdf", PreviewProvisionalBillPdf).RequireAnyPermission(ProvisionalReaders);
+        group.MapGet("/{id:guid}/provisional-bills", ListProvisionalBills).RequireAnyPermission(ProvisionalReaders);
+        group.MapPost("/{id:guid}/provisional-bills", RecordProvisionalBill)
+            .RequireAnyPermission(ProvisionalSenders)
+            .WithValidation<RecordProvisionalBillRequest>();
+        group.MapGet("/{id:guid}/provisional-bills/{billId:guid}/pdf", ProvisionalBillPdf).RequireAnyPermission(ProvisionalReaders);
     }
 
     private static async Task<IResult> List(
@@ -199,6 +212,65 @@ internal static class IpEndpoints
             : created.Error!.ToProblem();
 
     /// <summary>
+    /// The provisional bill the stay would get now (G11): the final bill's lines and totals at this time under the cashless
+    /// form's heads, with A to E. Nothing is saved; without a purpose, the final authorisation once discharge is under way.
+    /// </summary>
+    private static async Task<IResult> PreviewProvisionalBill(
+        Guid id, ProvisionalBillPurpose? purpose, ProvisionalBillService provisional, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit,
+        CancellationToken ct) =>
+        await ReadAsync(id, db, guard, audit, stay => $"Viewed the provisional bill of admission {stay.AdmissionNumber}",
+            () => provisional.PreviewAsync(id, purpose, ct), ct);
+
+    /// <summary>The preview as it prints, stamped as a preview: nothing is recorded or numbered.</summary>
+    private static async Task<IResult> PreviewProvisionalBillDocument(
+        Guid id, ProvisionalBillPurpose? purpose, [AsParameters] DocumentChoice choice, ProvisionalBillService provisional, HospitalDbContext db,
+        PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ChangeAsync(id, db, guard, audit, stay => $"Printed the provisional bill of admission {stay.AdmissionNumber} (preview)",
+            async () => (await provisional.PreviewDocumentAsync(id, purpose, choice, ct)).ToHttpResult(document => TypedResults.Ok(document.ToDto())), ct);
+
+    private static async Task<IResult> PreviewProvisionalBillPdf(
+        Guid id, ProvisionalBillPurpose? purpose, [AsParameters] DocumentChoice choice, ProvisionalBillService provisional, IPdfRenderer renderer,
+        HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ChangeAsync(id, db, guard, audit, stay => $"Downloaded the provisional bill of admission {stay.AdmissionNumber} as a PDF (preview)", async () =>
+        {
+            var printed = await provisional.PreviewDocumentAsync(id, purpose, choice, ct);
+            return printed.IsFailure ? printed.Error!.ToProblem() : await printed.Value.ToPdfAsync(renderer, ct);
+        }, ct);
+
+    private static async Task<IResult> ListProvisionalBills(
+        Guid id, ProvisionalBillService provisional, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ReadAsync(id, db, guard, audit, stay => $"Viewed the provisional bills of admission {stay.AdmissionNumber}", () => provisional.ListAsync(id, ct), ct);
+
+    /// <summary>
+    /// Records the provisional bill as sent to the payer now: numbered <c>{IP number}/PB/{n}</c>, its PDF kept and added to
+    /// the pre-auth's documents. When the PDF cannot be made, nothing is recorded (503 <c>pdf.unavailable</c>).
+    /// </summary>
+    private static async Task<IResult> RecordProvisionalBill(
+        Guid id, RecordProvisionalBillRequest request, ProvisionalBillService provisional, HospitalDbContext db, PatientAccessGuard guard,
+        IAuditLogger audit, CancellationToken ct) =>
+        await ChangeAsync(id, db, guard, audit, stay => $"Recorded a provisional bill of admission {stay.AdmissionNumber} as sent", async () =>
+        {
+            try
+            {
+                return (await provisional.RecordAsync(id, request.Purpose, ct))
+                    .ToHttpResult(sent => TypedResults.Created($"/api/v1/billing/ip-accounts/{id}/provisional-bills/{sent.Id}/pdf", sent));
+            }
+            catch (PdfRenderException ex)
+            {
+                return DocumentResults.PdfUnavailable($"{ex.Message} The provisional bill was not recorded: try again in a moment.");
+            }
+        }, ct);
+
+    /// <summary>A provisional bill's PDF as it was sent.</summary>
+    private static async Task<IResult> ProvisionalBillPdf(
+        Guid id, Guid billId, ProvisionalBillService provisional, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>
+        await ChangeAsync(id, db, guard, audit, stay => $"Downloaded a provisional bill of admission {stay.AdmissionNumber}", async () =>
+        {
+            var file = await provisional.FileAsync(id, billId, ct);
+            return file.IsFailure ? file.Error!.ToProblem() : TypedResults.File(file.Value.Content, "application/pdf", file.Value.FileName);
+        }, ct);
+
+    /// <summary>
     /// The stay an endpoint acts on, read before anything of it is: not found (404), or a restricted (VIP) patient's whose
     /// record the user may not open (403 <c>patient.restricted</c>, which says nothing of the stay), is refused.
     /// </summary>
@@ -247,7 +319,7 @@ internal static class IpEndpoints
         }
 
         var result = await change();
-        if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 })
+        if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 } or IFileHttpResult)
         {
             await audit.PatientRecordAccessedAsync(stay.PatientId, what(stay), ct);
         }

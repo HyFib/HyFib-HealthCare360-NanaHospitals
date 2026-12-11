@@ -269,6 +269,14 @@ internal sealed class LabOrderService(
             pending.Where(i => i.ChargeError is not null).Select(i => $"{i.TestName}: {i.ChargeError}").ToList());
     }
 
+    /// <summary>The patient whose order this is: whose record a user changing it must be able to open; null when there is no such order.</summary>
+    public Task<Guid?> PatientOfOrderAsync(Guid orderId, CancellationToken ct) =>
+        db.Set<LabOrder>().AsNoTracking().Where(o => o.Id == orderId).Select(o => (Guid?)o.PatientId).FirstOrDefaultAsync(ct);
+
+    /// <summary>The patient whose ordered test this is (<see cref="PatientOfOrderAsync"/>); null when there is no such test.</summary>
+    public Task<Guid?> PatientOfItemAsync(Guid itemId, CancellationToken ct) =>
+        db.Set<LabOrder>().AsNoTracking().Where(o => o.Items.Any(i => i.Id == itemId)).Select(o => (Guid?)o.PatientId).FirstOrDefaultAsync(ct);
+
     public async Task<LabOrderDetail?> DetailAsync(Guid orderId, CancellationToken ct)
     {
         var order = await db.Set<LabOrder>().AsNoTracking().Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == orderId, ct);

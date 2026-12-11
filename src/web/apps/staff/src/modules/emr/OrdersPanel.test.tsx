@@ -6,11 +6,11 @@ import type * as Router from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as EmrApi from './api';
 import { emrApi, type FavouriteDto, type LabReportView } from './api';
 import type * as OrdersApi from './ordersApi';
-import type { OrderDto, OrderItemDto } from './ordersApi';
+import { ordersApi, type OrderDto, type OrderItemDto } from './ordersApi';
 import { OrderComposer, OrdersList } from './OrdersPanel';
 
 // The server, the toasts, the leave guard (a router's), the router and the signed-in user are outside the test.
@@ -83,6 +83,8 @@ const ORDERS: PagedResult<OrderDto> = {
   totalCount: 1,
   totalPages: 1,
 };
+// The orders the chart shows: ORDERS unless a test shows others.
+let shownOrders = ORDERS;
 const LAB: LabReportView = {
   reportId: LAB_REPORT,
   reportNumber: 'NHLB260000077',
@@ -130,10 +132,11 @@ vi.mock('./ordersApi', async (importOriginal) => {
   const actual = await importOriginal<typeof OrdersApi>();
   return {
     ...actual,
+    ordersApi: { ...actual.ordersApi, cancelItem: vi.fn(() => Promise.resolve(shownOrders.items[0])) },
     orderQueries: {
       ...actual.orderQueries,
       orderSets: () => ({ queryKey: ['sets'], queryFn: () => [] }),
-      list: () => ({ queryKey: ['orders'], queryFn: () => Promise.resolve(ORDERS) }),
+      list: () => ({ queryKey: ['orders'], queryFn: () => Promise.resolve(shownOrders) }),
     },
   };
 });
@@ -159,6 +162,10 @@ beforeAll(() => {
       disconnect() {}
     },
   );
+});
+
+beforeEach(() => {
+  shownOrders = ORDERS;
 });
 
 function wrap(children: ReactNode) {
@@ -196,5 +203,41 @@ describe('OrdersList', () => {
     expect(await within(dialog).findByText('Haemoglobin')).toBeInTheDocument();
     expect(within(dialog).getByText('13.2 g/dL')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
+  });
+});
+
+describe('a dialysis line in progress', () => {
+  it('can be stopped by the doctor, who is told the sessions given stay billed and those booked are cancelled', async () => {
+    const dialysis = line({
+      id: 'd1',
+      serviceItemId: 'svc9',
+      serviceCode: 'DIA-SESSION',
+      serviceName: 'Haemodialysis session',
+      category: 'Dialysis',
+      quantity: 3,
+      status: 'InProgress',
+      completedAt: null,
+      resultReference: null,
+    });
+    shownOrders = {
+      ...ORDERS,
+      items: ORDERS.items.map((o) => ({ ...o, id: 'o2', orderNumber: 'NHOR260000102', items: [dialysis] })),
+    };
+    wrap(<OrdersList patientId="p1" encounterId={null} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for Haemodialysis session' }));
+    // The dialysis unit completes the line as it gives the sessions ordered: the doctor does not mark it done.
+    expect(screen.queryByRole('menuitem', { name: 'Mark as done' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cancel this line' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel Haemodialysis session?' });
+    expect(
+      within(dialog).getByText(
+        'The sessions already given stay on the record and the bill. The dialysis unit’s sessions still booked for it are cancelled.',
+      ),
+    ).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Shifted to CAPD');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(ordersApi.cancelItem).toHaveBeenCalledWith('d1', 'Shifted to CAPD'));
   });
 });

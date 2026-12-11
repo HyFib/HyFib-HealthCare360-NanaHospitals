@@ -198,6 +198,22 @@ public sealed class SeparationBenefitTests
     }
 
     [Fact]
+    public void Full_and_final_pays_approved_overtime_no_payroll_paid_beside_the_salary()
+    {
+        var none = Gratuity.Compute(new DateOnly(2024, 1, 1), new DateOnly(2025, 6, 30), 20_000, SeparationReason.Resignation, false);
+        var statement = FullAndFinalSettlement.Compute(new(
+            new DateOnly(2025, 6, 30), 30, 30, false, false, 30_000, 10_000, LeaveEncashment.Compute(0, 20_000), none, 0, [], OvertimeMinutes: 150, Overtime: 500));
+
+        statement.Earnings.Select(e => (e.Code, e.Amount)).ShouldBe([("SALARY", 10_000m), ("OVERTIME", 500m)]);
+        statement.Earnings[1].Description.ShouldEndWith("2.5 h");
+        statement.NetPayable.ShouldBe(10_500m);
+
+        // Overtime that pays nothing (none approved, or the reader proves none) adds no line.
+        FullAndFinalSettlement.Compute(new(new DateOnly(2025, 6, 30), 30, 30, false, false, 30_000, 10_000, LeaveEncashment.Compute(0, 20_000), none, 0, []))
+            .Earnings.ShouldNotContain(e => e.Code == "OVERTIME");
+    }
+
+    [Fact]
     public void Notice_waived_is_not_recovered_and_notice_withheld_by_the_employer_is_paid()
     {
         var none = Gratuity.Compute(new DateOnly(2024, 1, 1), new DateOnly(2025, 6, 30), 20_000, SeparationReason.Resignation, false);

@@ -2,6 +2,7 @@ import { todayIso } from '@hc360/core';
 import type {
   DialysisBoard,
   DialysisMachineDto,
+  DialysisOrderListItem,
   DialysisProfileDto,
   DialysisSessionDetail,
   DialysisSessionListItem,
@@ -12,7 +13,7 @@ import { paged, type FakeAnswers, type FakeRequest } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
 
 // The dialysis unit for today: machines (one due for disinfection), sessions on and off machines, a patient due but not
-// booked, and one enrolled patient and one booked session as records.
+// booked, the doctors' EMR orders still to book, and one enrolled patient and one booked session as records.
 
 const id = (suffix: string) => `0192a000-0000-7000-8000-${suffix.padStart(12, '0')}`;
 const now = Date.now();
@@ -124,6 +125,45 @@ const BOARD: DialysisBoard = {
     },
   ],
 };
+
+// The doctors' EMR orders with sessions still to book: one for an enrolled patient (booked from the board) and one for a
+// patient not yet enrolled (enrolled first).
+const ORDERS: DialysisOrderListItem[] = [
+  {
+    id: id('d0e1'),
+    orderNumber: 'ORD2600912',
+    ...SAVITA,
+    serviceName: 'Haemodialysis session',
+    priority: 'Urgent',
+    sessionsOrdered: 3,
+    sessionsBooked: 1,
+    sessionsDone: 0,
+    sessionsToBook: 2,
+    orderedByPractitionerId: '0192a000-0000-7000-8000-0000000000d1',
+    orderedByName: 'Dr. Meera Iyer',
+    orderedAt: minutesAgo(3 * 60),
+    notes: 'Potassium 6.1; dialyse today.',
+    enrolled: true,
+  },
+  {
+    id: id('d0e2'),
+    orderNumber: 'ORD2600918',
+    patientId: id('d0a4'),
+    uhid: 'NH26000341',
+    patientName: 'Rekha Kulkarni',
+    serviceName: 'Haemodialysis session',
+    priority: 'Routine',
+    sessionsOrdered: 1,
+    sessionsBooked: 0,
+    sessionsDone: 0,
+    sessionsToBook: 1,
+    orderedByPractitionerId: '0192a000-0000-7000-8000-0000000000d1',
+    orderedByName: 'Dr. Meera Iyer',
+    orderedAt: minutesAgo(50),
+    notes: null,
+    enrolled: false,
+  },
+];
 
 const profile = (
   who: typeof SUNIL,
@@ -251,6 +291,11 @@ const INFECTION_RESULTS: InfectionResultDto[] = [
 export const ANSWERS: FakeAnswers = {
   'GET /api/v1/dialysis/machines': MACHINES,
   'GET /api/v1/dialysis/board': BOARD,
+  // All the orders on the board; one patient's alone in the booking dialog.
+  'GET /api/v1/dialysis/orders': (request: FakeRequest) => {
+    const patientId = request.url.searchParams.get('patientId');
+    return patientId ? ORDERS.filter((o) => o.patientId === patientId) : ORDERS;
+  },
   'GET /api/v1/dialysis/sessions': paged(SESSIONS),
   [`GET /api/v1/dialysis/sessions/${RECORD_ID}`]: SESSION,
   'GET /api/v1/dialysis/patients': paged(PROFILES),

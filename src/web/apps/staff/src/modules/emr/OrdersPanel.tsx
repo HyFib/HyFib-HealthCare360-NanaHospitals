@@ -504,6 +504,25 @@ type PendingAction =
   | { kind: 'cancel-item'; item: OrderItemDto }
   | { kind: 'complete-item'; item: OrderItemDto };
 
+/**
+ * A line the ordering doctor may still cancel: one not started, or a dialysis line part given (the dialysis unit's sessions
+ * still booked for it are cancelled; those given stay on the record and the bill).
+ */
+function cancellableLine(item: OrderItemDto) {
+  return item.status === 'Ordered' || (item.status === 'InProgress' && item.category === 'Dialysis');
+}
+
+/** What cancelling tells the doctor: the departments hear at once; lines already in progress go too. */
+function cancelDescription(action: PendingAction) {
+  if (action.kind === 'cancel-item' && action.item.category === 'Dialysis' && action.item.status === 'InProgress') {
+    return 'The sessions already given stay on the record and the bill. The dialysis unit’s sessions still booked for it are cancelled.';
+  }
+  if (action.kind === 'cancel-order' && action.order.items.some((i) => i.status === 'InProgress')) {
+    return 'Lines already in progress are cancelled too. The performing departments and billing are told immediately.';
+  }
+  return 'The performing department and billing are told immediately.';
+}
+
 /** "View report" on a lab, imaging or cardiology line whose report is released, for staff who may open it. */
 function ReportButton({ item, onOpen }: { item: OrderItemDto; onOpen: (result: ReleasedResult) => void }) {
   // Closing the report returns focus to the button.
@@ -661,7 +680,7 @@ export function OrdersList({
                               Mark as done
                             </MenuItem>
                           )}
-                          {item.status === 'Ordered' && (
+                          {cancellableLine(item) && (
                             <MenuItem
                               icon={<DismissRegular />}
                               onClick={() => setPending({ kind: 'cancel-item', item })}
@@ -686,7 +705,7 @@ export function OrdersList({
         open={pending !== null}
         title={
           pending?.kind === 'cancel-order'
-            ? `Cancel the pending lines of ${pending.order.orderNumber}?`
+            ? `Cancel the ${pending.order.items.some((i) => i.status === 'InProgress') ? 'open' : 'pending'} lines of ${pending.order.orderNumber}?`
             : pending?.kind === 'cancel-item'
               ? `Cancel ${pending.item.serviceName}?`
               : pending?.kind === 'complete-item'
@@ -696,7 +715,9 @@ export function OrdersList({
         description={
           pending?.kind === 'complete-item'
             ? 'Record where the result or procedure note can be found (optional).'
-            : 'The performing department and billing are told immediately.'
+            : pending
+              ? cancelDescription(pending)
+              : undefined
         }
         label={pending?.kind === 'complete-item' ? 'Result reference' : 'Reason'}
         optional={pending?.kind === 'complete-item'}

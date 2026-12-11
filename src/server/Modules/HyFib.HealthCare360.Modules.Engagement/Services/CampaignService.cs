@@ -18,7 +18,7 @@ namespace HyFib.HealthCare360.Modules.Engagement.Services;
 /// neither wrote nor last edited it, nor asked.
 /// </para>
 /// </summary>
-public sealed class CampaignService(HospitalDbContext db, ICurrentUser currentUser, PublicLinks links, IApprovals approvals, IAuditLogger audit, TimeProvider time)
+public sealed class CampaignService(HospitalDbContext db, ICurrentUser currentUser, PublicLinks links, IApprovals approvals, IAuditLogger audit, PatientAccessGuard guard, TimeProvider time)
 {
     /// <summary>A bulk campaign asked to be scheduled, waiting for someone other than its author.</summary>
     public const string ScheduleKind = "engagement.campaign_schedule";
@@ -54,11 +54,15 @@ public sealed class CampaignService(HospitalDbContext db, ICurrentUser currentUs
         var count = await audience.CountAsync(ct);
         var today = time.Today();
         var sample = await audience.OrderBy(p => p.Id).Take(5)
-            .Select(p => new { p.Uhid, p.FirstName, p.LastName, p.DateOfBirth, p.Address.City })
+            .Select(p => new { p.Id, p.Uhid, p.FirstName, p.LastName, p.DateOfBirth, p.Address.City, p.FullName })
             .ToListAsync(ct);
+
+        // A restricted (VIP) patient the user may not open shows as initials, as patient search does (R-3); the UHID stays.
+        var hidden = await guard.HiddenNamesAsync(sample.Select(p => p.Id), ct);
         return new AudiencePreview(count, sample.Select(p => new AudienceSampleItem(
             p.Uhid,
-            string.IsNullOrWhiteSpace(p.LastName) ? p.FirstName : $"{p.FirstName} {p.LastName.Trim()[0]}.",
+            hidden.Contains(p.Id) ? PatientNames.Restricted(p.FullName)
+                : string.IsNullOrWhiteSpace(p.LastName) ? p.FirstName : $"{p.FirstName} {p.LastName.Trim()[0]}.",
             p.DateOfBirth is { } dob ? Age.Format(dob, today) : null,
             p.City)).ToList());
     }

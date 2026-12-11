@@ -1,6 +1,7 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Settings;
 using Microsoft.Extensions.Logging;
 
@@ -17,6 +18,7 @@ public sealed class InpatientChargeService(
     IBillingStatusProvider billing,
     ISettingsService settings,
     ICurrentUser currentUser,
+    PatientAccessGuard guard,
     TimeProvider time,
     ILogger<InpatientChargeService> logger)
 {
@@ -258,6 +260,13 @@ public sealed class InpatientChargeService(
             return Error.NotFound(nameof(Admission), admissionId);
         }
 
+        // A consultant's visit is recorded on the patient's record: only by someone who may open it, as the visits are listed (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(admission.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         var now = time.GetUtcNow();
         if (!admission.AcceptsCharting(now))
         {
@@ -323,6 +332,13 @@ public sealed class InpatientChargeService(
         if (visit is null)
         {
             return Error.NotFound("Consultant visit", visitId);
+        }
+
+        // Removing a visit changes the patient's record: only by someone who may open it, as the visits are listed (EHR-07).
+        var access = await guard.EnsureCanOpenAsync(visit.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         // Billing is told even when the visit was never charged: a charge it refused is then no longer owed, and no
@@ -426,7 +442,10 @@ public sealed class InpatientChargeService(
     internal static ConsultantVisitDto ToDto(ConsultantVisit v, string? practitionerName) => new(
         v.Id, v.PractitionerId, practitionerName, v.VisitedAt, v.IsCriticalCare, v.ServiceCode, v.Notes, v.ChargeId is not null, v.ChargeError);
 
-    private async Task<BedDayPolicy> PolicyAsync(Guid facilityId, CancellationToken ct)
+    private Task<BedDayPolicy> PolicyAsync(Guid facilityId, CancellationToken ct) => PolicyAsync(settings, facilityId, ct);
+
+    /// <summary>The facility's bed-day policy (<see cref="BedDayPolicySetting"/>), midnight census unless it says otherwise.</summary>
+    internal static async Task<BedDayPolicy> PolicyAsync(ISettingsService settings, Guid facilityId, CancellationToken ct)
     {
         var configured = await settings.GetAsync<string>(BedDayPolicySetting, facilityId, ct);
         return Enum.TryParse<BedDayPolicy>(configured, ignoreCase: true, out var policy) && Enum.IsDefined(policy)

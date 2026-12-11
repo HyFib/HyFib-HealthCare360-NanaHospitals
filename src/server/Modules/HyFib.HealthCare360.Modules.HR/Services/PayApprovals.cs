@@ -77,6 +77,23 @@ public sealed class PayApprovals(
                 : $"This changes your own pay ({own}): someone else in HR enters it, and another person approves it.");
     }
 
+    /// <summary>
+    /// What the approver of a salary structure is told of its pay basis: always when it is paid by the hour, and whenever it is
+    /// not the basis of the structure in force, so a return to pay by the month is not approved unseen; nothing for a structure
+    /// paid by the month like the one before it, or for a first one paid by the month.
+    /// </summary>
+    /// <param name="requested">The basis of the structure asked for.</param>
+    /// <param name="inForce">The basis of the structure in force, which the new one closes; null when there is none.</param>
+    internal static ApprovalDetail? PayBasisDetail(PayBasis requested, PayBasis? inForce) =>
+        requested == PayBasis.Hourly
+            ? new ApprovalDetail("Pay basis",
+                (inForce == PayBasis.Monthly ? "Changes to by the hour" : "By the hour")
+                + ": every hour short of the schedule (late beyond grace, early exit, absence, unpaid leave) is a loss of pay at the month's pay divided by the standard monthly hours. Overtime is paid on either basis.")
+            : inForce == PayBasis.Hourly
+                ? new ApprovalDetail("Pay basis",
+                    "Changes back to by the month: a day absent or on unpaid leave is a day's loss of pay, and time short within a day counted as present is no longer deducted. Overtime is paid on either basis.")
+                : null;
+
     /// <summary>Asks a second person to add a salary structure for <paramref name="employeeId"/>.</summary>
     public async Task<Result<ApprovalRequestDto>> AskStructureAsync(Guid employeeId, SaveSalaryStructureRequest request, CancellationToken ct)
     {
@@ -108,6 +125,17 @@ public sealed class PayApprovals(
         if (await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().AnyAsync(e => e.Id == employeeId && e.IsAttendanceExempt, ct))
         {
             details.Add(new("Attendance", "Exempt from attendance: paid for every day on the rolls, with loss of pay only for unpaid leave."));
+        }
+
+        // The basis decides how the attendance reaches pay, so the approver sees it when it is by the hour and whenever it changes:
+        // a return to pay by the month (time short within a day present no longer deducted) is a change in pay too.
+        var inForce = check.Value.LatestFrom is { } from
+            ? await db.Set<EmployeeSalaryStructure>().AsNoTracking()
+                .Where(s => s.EmployeeId == employeeId && s.EffectiveFrom == from).Select(s => (PayBasis?)s.PayBasis).FirstOrDefaultAsync(ct)
+            : null;
+        if (PayBasisDetail(request.PayBasis, inForce) is { } basis)
+        {
+            details.Add(basis);
         }
 
         if (request.Notes is { Length: > 0 } notes)

@@ -71,8 +71,13 @@ public sealed record DialysisReasonRequest(string Reason);
 /// The nephrologist's or dialysis medical officer's clinical reason (at least 10 characters) to go ahead although the sero-negative
 /// patient's re-screening is overdue; without it an overdue patient is refused.
 /// </param>
+/// <param name="OrderId">
+/// The doctor's EMR order the session is booked for (<c>GET /dialysis/orders</c>): the patient's, open, with a session still to
+/// book. Its line in the EMR goes In progress when the first of its sessions starts and is completed once the sessions ordered are done.
+/// </param>
 public sealed record ScheduleDialysisRequest(
-    Guid PatientId, DateOnly ScheduledDate, DialysisShift Shift, Guid? MachineId, Guid? VisitId, Guid? AdmissionId, string? RescreeningReason = null);
+    Guid PatientId, DateOnly ScheduledDate, DialysisShift Shift, Guid? MachineId, Guid? VisitId, Guid? AdmissionId, string? RescreeningReason = null,
+    Guid? OrderId = null);
 
 public sealed record AssignDialysisMachineRequest(Guid MachineId, uint Version);
 
@@ -114,6 +119,9 @@ public sealed record DialysisSessionDetail(
     public bool SeroRescreeningOverdueNow { get; init; }
 
     public DateOnly? SeroTestedOn { get; init; }
+
+    /// <summary>The number of the doctor's EMR order the session was booked for; none for a session of the unit's own schedule.</summary>
+    public string? OrderNumber { get; init; }
 }
 
 public sealed record DialysisBoardMachine(
@@ -126,6 +134,19 @@ public sealed record DialysisDuePatient(Guid PatientId, string Uhid, string Pati
 public sealed record DialysisBoard(
     DateOnly Date, DialysisShift? Shift, IReadOnlyList<DialysisBoardMachine> Machines, IReadOnlyList<DialysisSessionListItem> Unassigned,
     IReadOnlyList<DialysisDuePatient> DueNotScheduled);
+
+/// <summary>
+/// A doctor's EMR order for dialysis with a session still to book: <paramref name="SessionsBooked"/> are booked or running,
+/// <paramref name="SessionsDone"/> given. <paramref name="Enrolled"/>: the patient has an active dialysis profile in the unit,
+/// which a booking needs.
+/// </summary>
+public sealed record DialysisOrderListItem(
+    Guid Id, string OrderNumber, Guid PatientId, string Uhid, string PatientName, string ServiceName, OrderPriority Priority, int SessionsOrdered,
+    int SessionsBooked, int SessionsDone, Guid? OrderedByPractitionerId, string? OrderedByName, DateTimeOffset OrderedAt, string? Notes, bool Enrolled)
+{
+    /// <summary>The sessions ordered that are neither booked, running nor given.</summary>
+    public int SessionsToBook => Math.Max(0, SessionsOrdered - SessionsBooked - SessionsDone);
+}
 
 public sealed class SaveDialysisMachineRequestValidator : AbstractValidator<SaveDialysisMachineRequest>
 {

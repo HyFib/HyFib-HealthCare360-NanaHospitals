@@ -202,6 +202,17 @@ public static class PayrollCalculator
             professionalTax, tds, warnings, hasErrors, shortfall, minimumWages);
     }
 
+    /// <summary>
+    /// A structure's earnings for a full month, each head as the calculation resolves it (a fixed amount, or a percentage of the
+    /// fixed basic), whatever the month's attendance: what the hourly wage of overtime is worked out from
+    /// (<see cref="OvertimePay.HourlyWage"/>), so the two can never read a percentage head differently.
+    /// </summary>
+    public static IReadOnlyList<(SalaryLineInput Line, decimal Amount)> FullMonthEarnings(IReadOnlyList<SalaryLineInput> lines)
+    {
+        var basic = FixedBasic(lines);
+        return [.. lines.Where(l => l.Kind == SalaryComponentKind.Earning).Select(l => (l, FullAmount(l, basic)))];
+    }
+
     private static decimal FullAmount(SalaryLineInput line, decimal fullBasic) =>
         line.CalculationType == SalaryCalculationType.PercentOfBasic ? Money.PercentOf(fullBasic, line.Value) : Money.Round(line.Value);
 

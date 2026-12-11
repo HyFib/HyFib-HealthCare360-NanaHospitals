@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 299,
-    "guardedEndpoints": 1862,
+    "permissions": 301,
+    "guardedEndpoints": 1883,
     "approvalKinds": 95
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1862,
+      "endpoints": 1883,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -133,6 +133,8 @@
         "hr.employees.manage",
         "hr.employees.read",
         "hr.leave.approve",
+        "hr.overtime.approve",
+        "hr.overtime.operations",
         "hr.payroll.approve",
         "hr.payroll.process",
         "hr.roster.manage",
@@ -247,7 +249,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1350,
+      "endpoints": 1371,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -346,7 +348,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 547,
+      "endpoints": 551,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -442,7 +444,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 581,
+      "endpoints": 585,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -496,7 +498,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 351,
+      "endpoints": 354,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -533,7 +535,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 248,
+      "endpoints": 257,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -563,7 +565,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 195,
+      "endpoints": 203,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -593,7 +595,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 220,
+      "endpoints": 229,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -639,7 +641,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 250,
+      "endpoints": 253,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -668,7 +670,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 160,
+      "endpoints": 163,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -698,7 +700,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 171,
+      "endpoints": 174,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -723,7 +725,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 131,
+      "endpoints": 134,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -752,7 +754,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 147,
+      "endpoints": 150,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -775,7 +777,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 118,
+      "endpoints": 121,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -798,7 +800,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 115,
+      "endpoints": 118,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -828,7 +830,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 204,
+      "endpoints": 207,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -852,7 +854,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 172,
+      "endpoints": 175,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -900,7 +902,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 307,
+      "endpoints": 310,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -932,7 +934,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 158,
+      "endpoints": 161,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -957,7 +959,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 125,
+      "endpoints": 129,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -981,7 +983,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 115,
+      "endpoints": 118,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1010,7 +1012,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 137,
+      "endpoints": 140,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1036,7 +1038,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 137,
+      "endpoints": 140,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1062,7 +1064,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 110,
+      "endpoints": 113,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1087,7 +1089,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 120,
+      "endpoints": 123,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1108,7 +1110,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 117,
+      "endpoints": 120,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1124,6 +1126,7 @@
         "hr.employees.manage",
         "hr.employees.read",
         "hr.leave.approve",
+        "hr.overtime.approve",
         "hr.payroll.approve",
         "hr.payroll.process",
         "hr.roster.manage",
@@ -1135,7 +1138,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 217,
+      "endpoints": 228,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1170,7 +1173,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 180,
+      "endpoints": 183,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1219,7 +1222,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 307,
+      "endpoints": 310,
       "mfa": "required-to-administer",
       "canBeTurnedOff": true
     },
@@ -1260,7 +1263,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 268,
+      "endpoints": 276,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1282,7 +1285,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 109,
+      "endpoints": 112,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1716,7 +1719,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 33
+      "endpoints": 38
     },
     {
       "name": "billing.deposits",
@@ -1786,7 +1789,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 40
+      "endpoints": 46
     },
     {
       "name": "billing.op.create",
@@ -2566,7 +2569,7 @@
         "Nurse"
       ],
       "administrative": false,
-      "endpoints": 8
+      "endpoints": 9
     },
     {
       "name": "dialysis.sessions.manage",
@@ -2899,7 +2902,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 30
+      "endpoints": 33
     },
     {
       "name": "hr.credentials.manage",
@@ -2946,6 +2949,27 @@
       "endpoints": 11
     },
     {
+      "name": "hr.overtime.approve",
+      "area": "HR",
+      "description": "Approve overtime for HR: the second and final approval",
+      "defaultRoles": [
+        "HospitalAdmin",
+        "HrManager"
+      ],
+      "administrative": false,
+      "endpoints": 3
+    },
+    {
+      "name": "hr.overtime.operations",
+      "area": "HR",
+      "description": "Approve overtime for the Operations department: the first of its two approvals",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 3
+    },
+    {
       "name": "hr.payroll.approve",
       "area": "HR",
       "description": "Approve payroll, export the bank transfer file and edit professional-tax slabs",
@@ -2954,7 +2978,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 41
+      "endpoints": 42
     },
     {
       "name": "hr.payroll.process",
@@ -2965,7 +2989,7 @@
         "HrManager"
       ],
       "administrative": false,
-      "endpoints": 32
+      "endpoints": 33
     },
     {
       "name": "hr.roster.manage",
@@ -3015,7 +3039,7 @@
         "StoreKeeper"
       ],
       "administrative": false,
-      "endpoints": 30
+      "endpoints": 33
     },
     {
       "name": "inpatient.admissions.admit",
@@ -3139,7 +3163,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 21
+      "endpoints": 27
     },
     {
       "name": "integrations.lab.connections",

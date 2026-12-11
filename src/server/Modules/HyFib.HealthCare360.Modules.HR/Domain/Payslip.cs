@@ -73,12 +73,40 @@ public sealed class Payslip : AuditableEntity, IFacilityScoped
     /// </summary>
     public bool MinimumWageUnchecked { get; set; }
 
+    /// <summary>
+    /// How the month was paid against the attendance: the pay basis of the salary structure in force at the month's end. On the
+    /// hourly basis the loss of pay is the hours short (<see cref="ShortfallMinutes"/>) at the hourly rate.
+    /// </summary>
+    public PayBasis PayBasis { get; set; }
+
+    /// <summary>
+    /// The minutes short of the schedule the month was charged at the hourly rate (<see cref="HourlyLopCalculator"/>), for the
+    /// structures paid by the hour; 0 on the monthly basis, and when the loss of pay was overridden.
+    /// </summary>
+    public int ShortfallMinutes { get; set; }
+
+    /// <summary>The overtime minutes paid: approved requests, up to what the attendance reader proves (<see cref="OvertimeItems"/>).</summary>
+    public int OvertimeMinutes { get; set; }
+
+    /// <summary>What the overtime pays, the sum of <see cref="OvertimeItems"/>, paid as one earning line under the overtime head.</summary>
+    public decimal OvertimeAmount { get; set; }
+
+    /// <summary>
+    /// The approved overtime requests the payslip pays, one item each with the minutes approved, proved and paid and the rate: a
+    /// request whose day the reader proves nothing for is listed with nothing paid. When the payroll is approved, each one paid
+    /// is settled (<see cref="OvertimeSettlement"/>), so no other payroll pays it again.
+    /// </summary>
+    public List<OvertimePayItem> OvertimeItems { get; set; } = [];
+
     public List<PayslipLine> Lines { get; set; } = [];
 }
 
 /// <summary>An earning or deduction on a payslip.</summary>
 public sealed class PayslipLine : Entity
 {
+    /// <summary>The longest name a payslip line keeps.</summary>
+    public const int MaxNameLength = 100;
+
     public Guid PayslipId { get; set; }
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;

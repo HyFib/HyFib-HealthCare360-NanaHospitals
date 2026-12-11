@@ -32,8 +32,16 @@
       Not referenced directly: Fido2 brings System.Formats.Cbor 9.0.0, which GHSA-vmv3-wvjp-wqpj affects (moderate; fixed in
       9.0.24 and 10.0.15, 10 November 2026). Fido2 decodes the CBOR a browser sends in a WebAuthn request, so it applies.
       Transitive pinning raises it to the fixed 10.0 release; remove this once Fido2 needs a fixed version itself.
+      10.0.16: GHSA-jhxf-6qff-p2jg (high, 10 December 2026) affects 10.0.15.
     -->
-    <PackageVersion Include="System.Formats.Cbor" Version="10.0.15" />
+    <PackageVersion Include="System.Formats.Cbor" Version="10.0.16" />
+    <!--
+      Not referenced directly: GHSA-jhxf-6qff-p2jg (high, 10 December 2026) affects Microsoft.Bcl.Cryptography 10.0.2 and
+      System.Text.Json 11.0.0, which other packages bring. Transitive pinning raises them to the releases of that day;
+      remove these once the packages that bring them need fixed versions themselves.
+    -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="System.Text.Json" Version="11.0.1" />
     <!-- 10.0.15: GHSA-wr8v-9x5q-ggcm (high) affects 10.0.14 and earlier, and the ASP.NET Core runtime of SDKs before 10.0.404. -->
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.15" />
     <!--

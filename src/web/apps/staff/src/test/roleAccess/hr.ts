@@ -17,6 +17,9 @@ import type {
   MyPayslipItem,
   MinimumWageDto,
   MyProfileDto,
+  OvertimePoliciesDto,
+  OvertimeReconciliationDto,
+  OvertimeRequestDto,
   PayrollInputDto,
   PayrollRunDto,
   PayslipDto,
@@ -505,6 +508,8 @@ const attendanceDay = (
   lateMinutes: 0,
   earlyExitMinutes: 0,
   overtimeMinutes: 0,
+  overtimeWindowMinutes: 0,
+  shortfallMinutes: 0,
   presentDays: 0,
   paidLeaveDays: 0,
   unpaidLeaveDays: 0,
@@ -525,6 +530,8 @@ const ATTENDANCE: AttendanceDayDto[] = [
     lastOut: `${dateIn(-1)}T14:06:00+05:30`,
     workedMinutes: 352,
     lateMinutes: 4,
+    overtimeWindowMinutes: 45,
+    shortfallMinutes: 8,
     presentDays: 1,
     flags: 'Late',
     punchCount: 2,
@@ -537,6 +544,7 @@ const ATTENDANCE: AttendanceDayDto[] = [
     employeeCode: 'NH0533',
     employeeName: 'Kavita Pawar',
     firstIn: `${dateIn(-1)}T07:58:00+05:30`,
+    shortfallMinutes: null,
     absentDays: 1,
     flags: 'MissingPunch',
     punchCount: 1,
@@ -558,6 +566,9 @@ const SUMMARY: AttendanceSummaryRow[] = [
     lateDays: 2,
     lateMinutes: 19,
     overtimeMinutes: 90,
+    overtimeWindowMinutes: 120,
+    shortfallMinutes: 225,
+    shortfallUnknownDays: 2,
     missingPunchDays: 0,
     nightShifts: 6,
     shifts: [
@@ -975,6 +986,7 @@ const STRUCTURES: SalaryStructureDto[] = [
     professionalTaxState: 'MH',
     notes: null,
     monthlyGross: 38_200,
+    payBasis: 'Hourly',
     lines: [
       {
         salaryComponentId: id('3c'),
@@ -1059,6 +1071,8 @@ const PAYSLIPS: PayslipListItem[] = [
     minimumWageHeld: false,
     minimumWageShortfall: 0,
     minimumWageUnchecked: false,
+    overtimeMinutes: 90,
+    overtimeAmount: 1_200,
   },
   {
     id: id('44'),
@@ -1075,6 +1089,8 @@ const PAYSLIPS: PayslipListItem[] = [
     minimumWageHeld: true,
     minimumWageShortfall: 1_700,
     minimumWageUnchecked: false,
+    overtimeMinutes: 0,
+    overtimeAmount: 0,
   },
 ];
 
@@ -1093,12 +1109,13 @@ const PAYSLIP: PayslipDto = {
   panMasked: 'XXXXX1234X',
   uan: '100987654321',
   daysInMonth: 31,
-  payableDays: 31,
-  lopDays: 0,
+  payableDays: 30.4591,
+  lopDays: 0.5409,
   missingAttendanceDays: 0,
   earnings: [
     { code: 'BASIC', name: 'Basic pay', fullAmount: 22_000, amount: 22_000, isStatutory: false },
     { code: 'HRA', name: 'House rent allowance', fullAmount: 8_800, amount: 8_800, isStatutory: false },
+    { code: 'OT', name: 'Overtime (1.5 h)', fullAmount: 1_200, amount: 1_200, isStatutory: false },
   ],
   deductions: [
     { code: 'PF', name: 'Provident fund', fullAmount: 2_640, amount: 2_640, isStatutory: true },
@@ -1118,6 +1135,22 @@ const PAYSLIP: PayslipDto = {
   minimumWageShortfall: 0,
   minimumWageHeld: false,
   minimumWageUnchecked: false,
+  payBasis: 'Hourly',
+  shortfallMinutes: 225,
+  overtimeMinutes: 90,
+  overtimeAmount: 1_200,
+  overtimeItems: [
+    {
+      requestId: id('f1'),
+      workDate: dateIn(-12),
+      approvedMinutes: 120,
+      evidencedMinutes: 90,
+      paidMinutes: 90,
+      hourlyWage: 400,
+      multiplier: 2,
+      amount: 1_200,
+    },
+  ],
 };
 
 // ------------------------------------------------------------------ the signed-in user's self-service
@@ -1158,6 +1191,116 @@ const MY_PAYSLIPS: MyPayslipItem[] = [
   },
 ];
 
+// ------------------------------------------------------------------ overtime
+
+/** One request in each place it can wait, with the reader's evidence beside what was asked (one day not computed yet). */
+const OVERTIME_BASE: OvertimeRequestDto = {
+  id: id('o1'),
+  employeeId: id('e2'),
+  employeeCode: 'NH-0412',
+  employeeName: 'Lalitha Menon',
+  departmentName: 'Nursing',
+  workDate: dateIn(-1),
+  startTime: '20:00:00',
+  endTime: '01:00:00',
+  minutes: 300,
+  category: 'Camp',
+  location: 'OffPremises',
+  place: 'Village health camp',
+  reason: 'Eye camp ran late with the second batch of patients.',
+  status: 'PendingOperations',
+  requestedByName: 'Lalitha Menon',
+  requestedAt: minutesAgo(600),
+  raisedOnBehalf: false,
+  operationsApproverName: null,
+  operationsDecidedAt: null,
+  operationsNote: null,
+  hrApproverName: null,
+  hrDecidedAt: null,
+  hrNote: null,
+  rejectedAtStage: null,
+  rejectionReason: null,
+  cancelledAt: null,
+  evidence: {
+    computed: true,
+    workedMinutes: 780,
+    overtimeMinutes: 180,
+    overtimeWindowMinutes: 180,
+    flags: 'Overtime, OvertimeWindow',
+  },
+  paidIn: null,
+  version: 1,
+};
+const OVERTIME_WAITING_HR: OvertimeRequestDto = {
+  ...OVERTIME_BASE,
+  id: id('o2'),
+  status: 'PendingHr',
+  operationsApproverName: 'Suresh Pillai',
+  operationsDecidedAt: minutesAgo(120),
+  operationsNote: 'Needed for the camp.',
+  workDate: dateIn(-2),
+  evidence: { computed: true, workedMinutes: 700, overtimeMinutes: 0, flags: 'Overtime, OvertimeUnclosed' },
+};
+const OVERTIME_NOT_COMPUTED: OvertimeRequestDto = {
+  ...OVERTIME_BASE,
+  id: id('o3'),
+  workDate: dateIn(0),
+  evidence: { computed: false, workedMinutes: 0, overtimeMinutes: 0, flags: 'None' },
+};
+const OVERTIME: OvertimeRequestDto[] = [OVERTIME_BASE, OVERTIME_WAITING_HR, OVERTIME_NOT_COMPUTED];
+
+const OVERTIME_DAY = {
+  date: dateIn(-1),
+  computed: true,
+  evidencedMinutes: 180,
+  approvedMinutes: 300,
+  pendingMinutes: 0,
+  payableMinutes: 180,
+  flags: 'Overtime, OvertimeWindow',
+  exceptions: ['ShortOfApproved'] as OvertimeReconciliationDto['employees'][number]['days'][number]['exceptions'],
+};
+const OVERTIME_TOTALS = {
+  days: 1,
+  evidencedMinutes: 180,
+  approvedMinutes: 300,
+  pendingMinutes: 0,
+  payableMinutes: 180,
+  exceptionDays: 1,
+};
+const OVERTIME_RECONCILIATION: OvertimeReconciliationDto = {
+  year,
+  month,
+  employees: [
+    {
+      employeeId: id('e2'),
+      employeeCode: 'NH-0412',
+      employeeName: 'Lalitha Menon',
+      totals: OVERTIME_TOTALS,
+      days: [OVERTIME_DAY],
+    },
+  ],
+  totals: OVERTIME_TOTALS,
+};
+
+const OVERTIME_POLICIES: OvertimePoliciesDto = {
+  default: {
+    standardMonthlyHours: 208,
+    rateMultiplier: 2,
+    blockMinutes: 30,
+    applyWithinDays: 7,
+    standardDayMinutes: 480,
+  },
+  inForce: {
+    standardMonthlyHours: 208,
+    rateMultiplier: 2,
+    blockMinutes: 30,
+    applyWithinDays: 7,
+    standardDayMinutes: 480,
+  },
+  today,
+  versions: [],
+};
+
 /** The rows in the status asked for (?status=Pending), as the server filters them. */
 const inStatus =
   <T extends { status: string }>(rows: T[]) =>
@@ -1197,6 +1340,11 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/hr/attendance/punches': PUNCHES,
   'GET /api/v1/hr/attendance/unmatched-pins': UNMATCHED,
   'GET /api/v1/hr/attendance/regularisations': inStatus(REGULARISATIONS),
+  'GET /api/v1/hr/overtime': paged(OVERTIME),
+  'GET /api/v1/hr/overtime/operations': paged([OVERTIME_BASE, OVERTIME_NOT_COMPUTED]),
+  'GET /api/v1/hr/overtime/hr': paged([OVERTIME_WAITING_HR]),
+  'GET /api/v1/hr/overtime/reconciliation': OVERTIME_RECONCILIATION,
+  'GET /api/v1/hr/payroll/overtime-policies': OVERTIME_POLICIES,
   'GET /api/v1/hr/leave/types': LEAVE_TYPES,
   'GET /api/v1/hr/holidays': HOLIDAYS,
   'GET /api/v1/hr/leave/balances': BALANCES,
@@ -1224,6 +1372,7 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/hr/me/leave/balances': BALANCES,
   'GET /api/v1/hr/me/leave/requests': mine(LEAVE_REQUESTS.slice(1)),
   'GET /api/v1/hr/me/attendance/regularisations': [],
+  'GET /api/v1/hr/me/overtime': paged(OVERTIME),
   'GET /api/v1/hr/me/payslips': MY_PAYSLIPS,
   [`GET /api/v1/hr/me/payslips/${id('45')}`]: { ...PAYSLIP, id: id('45'), employeeId: id('e2') },
   'GET /api/v1/hr/me/team/leave-requests': LEAVE_REQUESTS.slice(0, 1),
