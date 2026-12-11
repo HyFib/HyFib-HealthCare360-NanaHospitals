@@ -49,7 +49,8 @@ public sealed class BloodEmrOrderTests(HospitalServer server)
         (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.InProgress);
         var last = await santosh.PostAsync<BloodIssueDto>($"{path}/issues", new IssueBloodRequest(units[1], "Staff nurse Asha"));
         var completed = await LineAsync(doctor, order.Id);
-        (completed.Status, completed.ResultReference, completed.CompletedAt).ShouldBe((OrderItemStatus.Completed, request.Id.ToString(), last.IssuedAt));
+        (completed.Status, completed.ResultReference).ShouldBe((OrderItemStatus.Completed, request.Id.ToString()));
+        completed.CompletedAt.ShouldNotBeNull().ShouldBe(last.IssuedAt, TimeSpan.FromMilliseconds(1), "PostgreSQL keeps microseconds");
 
         // A unit sent back unused reopens the request in the blood bank, not the line in the EMR.
         await santosh.PostAsync($"{Bank}/issues/{last.Id}/return", new ReturnBloodRequest(TemperatureMaintained: true, "Not transfused: Hb 8.4 after the first unit"));
