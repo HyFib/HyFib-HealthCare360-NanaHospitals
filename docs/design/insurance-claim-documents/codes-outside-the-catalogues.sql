@@ -60,14 +60,17 @@ lines as (
     where l.line ~ '\S'
 ),
 -- ...or at a comma followed by a code whose form leaves no doubt: an ICD-10 or ICD-11 code; an ICD-10-PCS code with a
--- digit, or an HBP code. A comma followed by anything else is part of the description ("J18.9 Pneumonia, unspecified").
+-- digit, an HBP code, an ICD-9-CM code (51.23) or a CPT code (47562). A comma followed by anything else is part of the
+-- description ("J18.9 Pneumonia, unspecified").
 parts as (
     select l.*, p.part_no, x.lead,
            p.part_no = 1
            or (l.kind = 'Diagnosis' and (x.lead ~ '^[A-Z][0-9]{2}(\.?[0-9A-Z]{1,4})?$'
                                          or x.lead ~ '^[0-9A-HJ-NP-Z][A-HJ-NP-Z][0-9][0-9A-HJ-NP-Z](\.[0-9A-HJ-NP-Z]{1,4})?$'))
            or (l.kind = 'Procedure' and ((x.lead ~ '^[0-9A-HJ-NP-Z]{7}$' and x.lead ~ '[0-9]')
-                                         or x.lead ~ '^[A-Z]{2}[0-9]{3}[A-Z]?$')) as starts_entry,
+                                         or x.lead ~ '^[A-Z]{2}[0-9]{3}[A-Z]?$'
+                                         or x.lead ~ '^[0-9]{2}\.[0-9]{1,2}$'
+                                         or x.lead ~ '^[0-9]{4}[0-9FTU]$')) as starts_entry,
            p.part
     from lines l
     cross join lateral regexp_split_to_table(l.line, ',') with ordinality p(part, part_no)

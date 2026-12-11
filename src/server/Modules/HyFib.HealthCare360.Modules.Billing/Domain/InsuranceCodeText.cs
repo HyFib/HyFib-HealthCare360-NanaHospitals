@@ -74,12 +74,14 @@ public static partial class InsuranceCodeText
 
     /// <summary>
     /// Whether text after a comma starts a new entry: it starts with a code whose form leaves no doubt (an ICD-10 or ICD-11
-    /// stem code; an ICD-10-PCS code with a digit, or an HBP code), not a word of the description.
+    /// stem code; an ICD-10-PCS code with a digit, an HBP code, an ICD-9-CM code or a CPT code), not a word of the
+    /// description. A code the catalogues may not hold is read all the same, for the check to refuse it, not to pass unread.
     /// </summary>
     private static bool StartsNewEntry(string text, InsuranceCodeKind kind) =>
         LeadingCode(text, kind) is { } code && (kind == InsuranceCodeKind.Diagnosis
             ? Icd10Like().IsMatch(code) || Icd11Like().IsMatch(code)
-            : (PcsLike().IsMatch(code) && code.Any(char.IsAsciiDigit)) || HbpLike().IsMatch(code));
+            : (PcsLike().IsMatch(code) && code.Any(char.IsAsciiDigit)) || HbpLike().IsMatch(code)
+                || Icd9CmLike().IsMatch(code) || CptLike().IsMatch(code));
 
     /// <summary>Each entry (without its bullet or number) with the code it starts with, or null when it starts with none.</summary>
     private static IEnumerable<(string? Code, string Text)> Segments(string? text, InsuranceCodeKind kind)
@@ -169,4 +171,12 @@ public static partial class InsuranceCodeText
 
     [GeneratedRegex(@"^[A-Z]{2}[0-9]{3}[A-Z]?$", RegexOptions.CultureInvariant)]
     private static partial Regex HbpLike();
+
+    /// <summary>An ICD-9-CM procedure code (<c>51.23</c>), of a system Medical records may add to the procedure catalogue.</summary>
+    [GeneratedRegex(@"^[0-9]{2}\.[0-9]{1,2}$", RegexOptions.CultureInvariant)]
+    private static partial Regex Icd9CmLike();
+
+    /// <summary>A CPT code (<c>47562</c>, or <c>0042T</c> of its category III).</summary>
+    [GeneratedRegex(@"^[0-9]{4}[0-9FTU]$", RegexOptions.CultureInvariant)]
+    private static partial Regex CptLike();
 }

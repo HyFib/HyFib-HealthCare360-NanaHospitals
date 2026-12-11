@@ -84,6 +84,9 @@ public sealed class InsuranceCodeTextTests
     [InlineData("0QSG04Z Fixation of the right tibia, plaster cast", new[] { "0QSG04Z" })]
     [InlineData("0SG00A0 Lumbar fusion, L4L5", new[] { "0SG00A0" })]
     [InlineData("0FT44ZZ, SG039A", new[] { "0FT44ZZ", "SG039A" })]
+    [InlineData("0FT44ZZ Resection of gallbladder, 51.23 Laparoscopic cholecystectomy", new[] { "0FT44ZZ", "51.23" })]
+    [InlineData("0FT44ZZ, 47562", new[] { "0FT44ZZ", "47562" })]
+    [InlineData("0FT44ZZ, 0042T", new[] { "0FT44ZZ", "0042T" })]
     public void A_procedure_entry_ends_at_a_comma_only_before_a_procedure_code(string text, string[] codes) =>
         Procedures(text).ShouldBe(codes);
 

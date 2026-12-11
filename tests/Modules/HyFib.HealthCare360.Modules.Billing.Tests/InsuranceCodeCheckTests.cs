@@ -170,6 +170,7 @@ public sealed class InsuranceCodeCheckTests
     [InlineData("SG039A Cholecystectomy; 0FT44ZZ Laparoscopic cholecystectomy")]
     [InlineData("0dtj4zz, sg039a")]
     [InlineData("51.23 Laparoscopic cholecystectomy")]
+    [InlineData("0FT44ZZ Resection of gallbladder, 51.23 Laparoscopic cholecystectomy")]
     [InlineData("SG040A Appendicectomy")]
     public void Procedures_of_the_hospital_catalogue_or_the_HBP_master_are_accepted(string text) =>
         Procedures(text).IsSuccess.ShouldBeTrue();
@@ -178,6 +179,10 @@ public sealed class InsuranceCodeCheckTests
     public void A_procedure_in_neither_is_refused_naming_the_code()
     {
         Refusal(Procedures("0FT44ZZ Laparoscopic cholecystectomy; 47562 Laparoscopic cholecystectomy"), "procedureCodes")
+            .ShouldBe("47562 is not in the hospital's procedure catalogue or the PM-JAY HBP master.");
+
+        // Listed after a comma, it is read as a code all the same, not passed as part of the description before it.
+        Refusal(Procedures("0FT44ZZ Laparoscopic cholecystectomy, 47562"), "procedureCodes")
             .ShouldBe("47562 is not in the hospital's procedure catalogue or the PM-JAY HBP master.");
     }
 
