@@ -71,10 +71,19 @@ public sealed class DischargeSummaryDocumentTests
         body.ShouldContain("<div class=\"pre\">Acute subendocardial myocardial infarction<br>Type 2 diabetes mellitus<br>ICD-10: I21.4, E11.9</div>");
         body.ShouldContain("<div class=\"pre\">Admitted to CCU.<br>PTCA to LAD on day 2.</div>");
         body.ShouldContain("<h3>Follow-up</h3><div>Review on 03 Oct 2026. Cardiology OPD with reports</div>");
-        body.ShouldContain("<div class=\"small\">In an emergency, come to the hospital casualty or call the hospital.</div>");
+        body.ShouldContain("<div class=\"small\">In an emergency, come to the hospital casualty or call 020 4000 1000.</div>");
         body.ShouldContain("<div class=\"line\">Dr Kavita Menon</div>");
         body.ShouldContain("<div class=\"small\">Reg. No. KMC-11223 (Karnataka Medical Council)</div>");
         body.ShouldNotContain("class=\"draft\"");
+    }
+
+    [Fact]
+    public void Without_a_hospital_number_the_urgent_care_line_says_to_call_the_hospital()
+    {
+        var print = Print();
+
+        DischargeSummaryDocument.Body(print with { Letterhead = print.Letterhead! with { Phone = null } }, null, null).ToString()
+            .ShouldContain("<div class=\"small\">In an emergency, come to the hospital casualty or call the hospital.</div>");
     }
 
     [Fact]
@@ -179,12 +188,12 @@ public sealed class DischargeSummaryDocumentTests
         html.ShouldContain("<h3>निदान</h3><div class=\"pre\">Acute subendocardial myocardial infarction<br>Type 2 diabetes mellitus<br>ICD-10: I21.4, E11.9</div>");
         html.ShouldContain("<h3>छुट्टी पर दी गई दवाएँ</h3><div class=\"pre\">Aspirin 75 mg once a day</div>");
         html.ShouldContain("<h3>दोबारा दिखाना (फ़ॉलो-अप)</h3><div>03 Oct 2026 को दोबारा दिखाएँ। Cardiology OPD with reports</div>");
-        html.ShouldContain("आपात स्थिति में अस्पताल के आपातकालीन विभाग (कैज़ुअल्टी) में आएँ या अस्पताल को फ़ोन करें।");
+        html.ShouldContain("आपात स्थिति में अस्पताल के आपातकालीन विभाग (कैज़ुअल्टी) में आएँ या 020 4000 1000 पर फ़ोन करें।");
         html.ShouldContain("@font-face { font-family: \"HC360 Devanagari\"");
         html.ShouldNotContain("Presenting complaints");
     }
 
-    private static DischargeSummaryPrint Print(DischargeSummaryStatus status = DischargeSummaryStatus.Signed) => new(
+    internal static DischargeSummaryPrint Print(DischargeSummaryStatus status = DischargeSummaryStatus.Signed) => new(
         new DischargeSummaryDto(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid(), "Dr Arjun Rao", Admitted, Discharged,
             "Acute subendocardial myocardial infarction\nType 2 diabetes mellitus", ["I21.4", "E11.9"], "Chest pain for 2 hours",

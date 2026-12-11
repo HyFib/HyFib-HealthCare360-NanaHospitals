@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Domain.Emergency;
 using HyFib.HealthCare360.Modules.Clinical.Features.DischargeSummaries;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Settings;
@@ -17,6 +18,9 @@ public sealed class DischargeSummaryService(
     PatientContactAccess contacts,
     ISettingsService settings,
     IStayCareTeams careTeams,
+    IStayDetailsSource stays,
+    IStayOperationsSource operations,
+    IStayCoverSource covers,
     TimeProvider time)
 {
     public async Task<Result<DischargeSummaryDto>> SaveDraftAsync(Guid admissionId, SaveDischargeSummaryRequest request, CancellationToken ct)
@@ -226,11 +230,70 @@ public sealed class DischargeSummaryService(
 
         var patients = await PatientQueries.SummariesAsync(db, [summary.PatientId], time.Today(), await contacts.FullAsync(ct), ct);
         var consultantId = summary.SignedByPractitionerId ?? summary.PractitionerId;
+        var stay = await stays.FindAsync(summary.AdmissionId, summary.DischargedAt, ct);
         return new DischargeSummaryPrint(
             await ToDtoAsync(summary, ct),
             patients[summary.PatientId],
             await PrintQueries.LetterheadAsync(db, summary.FacilityId, ct),
-            consultantId is { } c ? await PrintQueries.PrescriberAsync(db, c, ct) : null);
+            consultantId is { } c ? await PrintQueries.PrescriberAsync(db, c, ct) : null)
+        {
+            Stay = stay,
+            Cover = await covers.FindAsync(summary.AdmissionId, ct),
+            Operations = await operations.CompletedAsync(summary.AdmissionId, ct),
+            Coding = await CodingAsync(summary.PatientId, summary.AdmissionId, ct),
+            Mlc = stay is { IsMlc: true, MlcNumber: { Length: > 0 } number } ? await MlcAsync(summary.PatientId, number, ct) : null,
+            Death = await DeathAsync(summary.PatientId, summary.AdmissionId, ct),
+        };
+    }
+
+    /// <summary>
+    /// The stay's coding as the claim will carry it: the newest the MRD verified (<see cref="VerifiedCodingSource"/> takes
+    /// the same), else the newest there is, with its status; in any facility, of the summary's patient.
+    /// </summary>
+    private async Task<DischargeSummaryCoding?> CodingAsync(Guid patientId, Guid admissionId, CancellationToken ct)
+    {
+        var coding = await db.Set<EncounterCoding>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Include(c => c.Entries)
+            .Where(c => c.PatientId == patientId && c.AdmissionId == admissionId)
+            .OrderByDescending(c => c.Status == CodingStatus.Verified)
+            .ThenByDescending(c => c.VerifiedAt)
+            .ThenByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+        if (coding is null)
+        {
+            return null;
+        }
+
+        var lines = coding.Entries.OrderByDescending(e => e.IsPrimary).ThenBy(e => e.Sequence)
+            .Select(e => new CodingLine(e.Kind, e.Code, e.Title, e.IsPrimary))
+            .ToList();
+        return new DischargeSummaryCoding(
+            coding.Status,
+            coding.VerifiedAt,
+            [.. lines.Where(l => l.Kind == CodingEntryKind.Diagnosis)],
+            [.. lines.Where(l => l.Kind == CodingEntryKind.Procedure)]);
+    }
+
+    /// <summary>The medico-legal record the stay's MLC number names, of the summary's patient, in any facility.</summary>
+    private async Task<DischargeSummaryMlc?> MlcAsync(Guid patientId, string number, CancellationToken ct)
+    {
+        var record = await db.Set<MlcRecord>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(m => m.PatientId == patientId && m.Number == number.Trim())
+            .OrderByDescending(m => m.IdentifiedAt)
+            .FirstOrDefaultAsync(ct);
+        return record is null
+            ? null
+            : new DischargeSummaryMlc(record.Number, record.Cause, record.IncidentAt, record.SmellOfAlcohol, record.PoliceStation);
+    }
+
+    /// <summary>The patient's death in the stay, as certified; one entered in error is not.</summary>
+    private async Task<DischargeSummaryDeath?> DeathAsync(Guid patientId, Guid admissionId, CancellationToken ct)
+    {
+        var death = await db.Set<DeathRecord>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(d => d.PatientId == patientId && d.AdmissionId == admissionId && d.Status != VitalReportStatus.EnteredInError)
+            .OrderByDescending(d => d.CertifiedAt)
+            .FirstOrDefaultAsync(ct);
+        return death is null ? null : new DischargeSummaryDeath(death.DiedAt, [.. death.Causes], death.SerialNumber);
     }
 
     public IQueryable<DischargeSummary> Summaries() => db.Set<DischargeSummary>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
