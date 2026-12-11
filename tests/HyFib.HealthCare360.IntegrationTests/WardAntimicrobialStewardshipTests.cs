@@ -124,7 +124,8 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         order.Stewardship.ShouldBeNull("amoxicillin is an Access antibiotic, not on the restricted list");
         var doses = await DueDosesAsync(nurse, admission.Id, order.Id);
         (await nurse.PostAsync<MarEntryDto>($"/api/v1/nursing/mar/{doses[0].Id}/record", Given(doses[0]))).Status.ShouldBe(MarStatus.Given);
-        (await ExtraDoseRefusalAsync(nurse, admission.Id, order.Id, dose: "500 mg")).ShouldBeNull();
+        // An extra dose keeps off the round's own dose just given (SRS revision 2.7), so it is charted as given ten hours before.
+        (await ExtraDoseRefusalAsync(nurse, admission.Id, order.Id, DateTimeOffset.UtcNow.AddHours(-10), dose: "500 mg")).ShouldBeNull();
 
         // Given early in the round and charted with its true time: more than the grace period before its slot is refused, as for
         // every medicine (medication-safety-6; SRS revision 2.5); within it, the dose goes.
@@ -150,9 +151,10 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
         var soon = await MoveDoseAsync(nurse, admission.Id, doses[0].Id, DateTimeOffset.UtcNow.AddMinutes(20));
         (await RecordAsync(nurse, soon, DateTimeOffset.UtcNow)).Status.ShouldBe(HttpStatusCode.OK);
 
-        // After a downtime the order is entered, then a dose given on paper three hours ago, before the order was entered: put on
-        // the chart for later at the paper's time, then recorded as given then (the staff app's "given earlier").
-        var paper = DateTimeOffset.UtcNow.AddHours(-3);
+        // After a downtime the order is entered, then a dose given on paper eight hours ago, before the order was entered: put on
+        // the chart for later at the paper's time, then recorded as given then (the staff app's "given earlier"). It is judged at
+        // that time, and keeps off the round's dose just given as an extra dose does (SRS revision 2.7), as eight hours does.
+        var paper = DateTimeOffset.UtcNow.AddHours(-8);
         var backEntered = await ForLaterAsync(nurse, admission.Id, order.Id, null, paper, "650 mg");
         (await RecordAsync(nurse, backEntered, paper)).Status.ShouldBe(HttpStatusCode.OK, "downtime back-entry is unchanged");
         (await DosesAsync(order.Id)).Single(d => d.Id == backEntered.Id).AdministeredAt.ShouldNotBeNull().ShouldBe(paper, TimeSpan.FromMilliseconds(1));
@@ -858,7 +860,10 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
             .Where(d => d.MedicationOrderId == orderId).OrderBy(d => d.ScheduledAt).ToListAsync(Ct);
     }
 
-    /// <summary>Puts a slot the chart made at <paramref name="at"/>; the dose as the chart then lists it.</summary>
+    /// <summary>
+    /// Puts a slot the chart made at <paramref name="at"/>; the dose as the chart of that day in India lists it (late in the
+    /// evening, a slot a little ahead of now is on tomorrow's chart, not on today's).
+    /// </summary>
     private async Task<MarEntryDto> MoveDoseAsync(ApiClient nurse, Guid admissionId, Guid doseId, DateTimeOffset at)
     {
         await using (var scope = server.Services.CreateAsyncScope())
@@ -868,7 +873,8 @@ public sealed class WardAntimicrobialStewardshipTests(HospitalServer server)
             await db.SaveChangesAsync(Ct);
         }
 
-        return (await nurse.GetAsync<List<MarEntryDto>>($"/api/v1/nursing/admissions/{admissionId}/mar")).Single(e => e.Id == doseId);
+        var day = IndiaClock.LocalDate(at);
+        return (await nurse.GetAsync<List<MarEntryDto>>($"/api/v1/nursing/admissions/{admissionId}/mar?date={day:yyyy-MM-dd}")).Single(e => e.Id == doseId);
     }
 
     private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response)

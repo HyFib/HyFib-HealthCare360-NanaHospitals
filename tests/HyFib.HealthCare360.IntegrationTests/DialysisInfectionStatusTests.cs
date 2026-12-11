@@ -3,6 +3,7 @@ using System.Text.Json;
 using HyFib.HealthCare360.Modules.Diagnostics.Domain.Laboratory;
 using HyFib.HealthCare360.Modules.Diagnostics.Features.LabResults;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Modules.SpecialtyCare;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Dialysis;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Dialysis;
 using HyFib.HealthCare360.Platform.Approvals;
@@ -108,6 +109,29 @@ public sealed class DialysisInfectionStatusTests(HospitalServer server)
         var fresh = await ResultAsync(patient.Id, "LAB-HBSAG", "Reactive", verify: true);
         var offered = (await doctor.GetAsync<List<InfectionResultDto>>($"/api/v1/dialysis/patients/{patient.Id}/infection-results")).Single(r => r.Id == fresh);
         (offered.TestedOn, offered.SampleCollected).ShouldBe((today, true));
+    }
+
+    /// <summary>
+    /// EHR-07: taking a patient off a positive status, asked for before the patient's record was restricted (VIP), is approved
+    /// only by one who may open the record. One who may not is refused, and the patient stays on the HBsAg machine; once
+    /// they break the glass, their approval makes the change.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_patient_is_taken_off_a_positive_status_only_by_one_who_may_open_the_record()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        await EnrolAsync(doctor, patient.Id);
+        var profile = await PutOnStatusAsync(server, doctor, patient.Id, SeroStatus.HBsAg);
+        var cleared = await ResultAsync(patient.Id, "LAB-HBSAG", "Non-reactive", verify: true);
+        var asked = await DischargeStays.AcceptedAsync(doctor, HttpMethod.Post, Change(patient.Id),
+            new ChangeInfectionStatusRequest(SeroStatus.Negative, cleared, "Repeat HBsAg non-reactive; first result a false positive", profile.Version));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "dialysis infection status", SpecialtyCarePermissions.DialysisInfectionStatusApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await ProfileAsync(doctor, patient.Id)).SeroStatus.ShouldBe(SeroStatus.Negative);
     }
 
     internal static string Change(Guid patientId) => $"/api/v1/dialysis/patients/{patientId}/infection-status";

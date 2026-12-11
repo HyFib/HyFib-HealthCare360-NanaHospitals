@@ -53,6 +53,7 @@ each commit. No person has reviewed the changes yet.
   test now reads them in reverse and requires the same findings.
 - **Still open:** two blind spots of the test, each with endpoints that do not check today (a patient named in the
   query string; a change applied when its approval is given), and what the review found in passing ("Still open").
+  The approvals and the query string were closed on 9 December 2026 ("Still open").
 
 ## How each endpoint was decided
 
@@ -213,7 +214,9 @@ does: after the same 200, it passes. The round's limit, seen from the ward, is i
 ## Left to the hospital
 
 SECURITY.md (Restricted records, "Left to the hospital") names the 68 by desk, with what a check would stop, and the
-last commit's message lists them. By desk:
+last commit's message lists them. Since 9 December 2026 it names four more, found in the query string: the list of a
+patient's insurance policies and the exports of the pharmacy's three statutory registers ("Still open"). By desk, as
+reviewed on 6 December:
 
 | Desk | Endpoints |
 |---|---|
@@ -263,6 +266,29 @@ Two need a word more:
   or a user. Besides the policies, the two that name the patient say little: the beds the patient may be given say only
   which wards may take them, and the feedback list gives ratings without the comment or the name. No change that reads a
   patient's record takes an id from the query string without the check.
+
+  *Closed on 9 December 2026.* The test now sees the ids the query string gives: each `Guid`, or array of them, that a
+  handler takes and that neither the route nor a body, form, header or the services give, as minimal APIs bind such a
+  parameter from the query string, and those of an `[AsParameters]` object (`PatientAccessGuardTests.QueryIds`, with a
+  self-test). It found the same 28 GETs, each decided as above ("How each endpoint was decided"):
+  - **One now shows a restricted patient by the initials.** The day's narcotic account on screen (Form 3H,
+    `GET /api/v1/pharmacy/ndps/daily`) named every patient in full to the pharmacist, though the registers on screen
+    beside it show a restricted patient by the initials. It now does the same, the UHID kept
+    (`PharmacyRestrictedNameTests`).
+  - **23 need no check**, each listed with why: they answer with counts, ids, numbers or the price of a service, or mask
+    a restricted patient by their own check (the downtime sheet, the HAI device register, the MvPI reports by the
+    initials the form carries). The beds a patient may be given and the feedback list are among them.
+  - **Four are left to the hospital**, and SECURITY.md names them. The list of a patient's policies is read from the
+    policies page by billing and the insurance desk (and may be by the front office, the cashiers and the accountant)
+    for a patient picked in the patient search, as the four insurance actions already left to the hospital are; of the
+    roles that read policies only the administrator may open a restricted record, so a check would stop the others
+    from seeing such a patient's policies at all. The exports of the pharmacy's three statutory registers (the
+    controlled-drug register, the Schedule H register and Form 3H) name every patient in full for the drug inspector, by
+    design (`RegisterEndpoints`, `PharmacyRestrictedNameTests`), though the registers on screen show a restricted
+    patient by the initials; a check would stop the pharmacists from exporting a register at all.
+
+  The search by policy number takes a number, not an id, so the test still does not see it. It finds the same policies
+  for the insurance desk, billing and the accountant from the same page, and goes with the list.
 - **A change applied when its approval is given.** The approvals inbox applies a change asked for elsewhere through
   `IApprovalAction`, which the modules implement in 59 files, so the test does not follow it. Deciding checks only the
   approver's permission (`ApprovalService`). The interface asks each action to check again what asking checked, and
@@ -270,6 +296,16 @@ Two need a word more:
   for a restricted record is not known. Two do not: approving a lab report's correction (`LabAmendmentApproval`,
   `LabReportService.AmendApprovedAsync`) and approving a discharge (`DischargeService.ApplyApprovedAsync`) change a
   restricted patient's record without the check that asking for them has.
+
+  *Closed on 9 December 2026.* The test now reads each approval's action as it reads an endpoint's handler, and fails
+  one that reads or changes a patient's record without the check, unless `ApprovalsNeedNoCheck` lists it with why it
+  need not. It found 36 kinds that did so. In 28 of them an approver the record refuses changed a restricted patient's
+  record, these two among them (the discharges are two kinds, absconded and expired pending post-mortem). Each now
+  checks where the change is made, as asking checks, with an integration test: such an approver gets 403
+  `patient.restricted`, the request stays waiting and nothing changes; once they break the glass the change is made.
+  The 29th, lifting the restriction itself, checks too, though only those who may open a restricted record approve it.
+  Seven are listed with why they need not; two of them are asked from endpoints left to the hospital (lowering a
+  transfusion reaction, cancelling a visit the doctor has started). SECURITY.md (Restricted records) names the 28.
 - **A check on one path counts as a check.** Issuing a paper chart (`POST /api/v1/mrd/record-requests/{id}/issue`)
   checks only when the copy holds documents (`RecordCopyService.IssueAsync`). Issuing the paper chart itself is the case
   of asking for it and returning it, which are left to the hospital.
@@ -289,7 +325,17 @@ Two need a word more:
   facility (by default the hospital administrator; in practice the ward in-charges the hospital names) with the UHID,
   the wards and the reason (`TransferService.RequestAsync`). The transfer list leaves the reason out for a restricted
   patient; the notification does not. Like the critical-value alerts of 5 December, a text sent outside an endpoint's
-  answer is out of the test's reach.
+  answer is out of the test's reach. *Closed on 9 December 2026:* for a restricted record, one merged into a restricted
+  record, or one in a sensitive category, the message leaves the reason out, as the list does for a nurse in charge who
+  may not open it; the UHID, the wards and the bed stay (`WardListPrivacyTests`).
+- **A duplicate merged into a restricted record was not restricted.** Diagnostics keeps a duplicate's tubes, results
+  and reports under its own id after a merge, and the guard judged them by the duplicate alone
+  (`PatientAccessGuard.EnsureCanOpenAsync`), so the bench entered and verified a result held there for a user who may not
+  open the record kept. Patient names followed the merge (`HiddenNamesAsync`); the checks did not. *Closed on
+  9 December 2026:* whether a patient is restricted is decided in one place in the guard (`RestrictedAsync`), which
+  follows the merge links to the record kept for its checks, its work lists and its names alike; break-the-glass on the
+  record kept, or on the duplicate, opens it. A merge into an unrestricted record changes nothing
+  (`RestrictedMergeTests`).
 - **`TelehealthGuestRejoinTests` fails in the Linux container this round ran in**: 12 of its 13 tests, on `e73bbbb9`
   before this round's video-consultation change, and the same with it. Each stops where the guest joins the call:
   "Failed to invoke 'JoinAsGuest' because user is unauthorized". On `689f3ff1`, main's merge of PR #453, which the

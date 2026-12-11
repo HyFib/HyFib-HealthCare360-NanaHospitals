@@ -10,8 +10,14 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// Cancelling the order ends the request and frees its reserved units: a request with blood already issued is closed, keeping
 /// the units issued. The request tells the EMR when its first unit is issued and when the units requested are
 /// (<see cref="BloodRequest.OnUnitIssued"/>), and when the blood bank cancels it or closes it with some of them issued.
+/// <para>
+/// While the blood bank is off for the order's facility, an order makes no request (MODULE-ROLLOUT-PLAN.md, section 3.4):
+/// it is work for a department that is not looking, so the order is saved and printed, and the blood bank works from the
+/// paper. Nothing is made for it when the blood bank is turned on. Cancelling an order keeps a request already made in
+/// step, so it runs whatever the switch.
+/// </para>
 /// </summary>
-internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numbers, TimeProvider time) :
+internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numbers, IFeatureFlags features, TimeProvider time) :
     IDomainEventHandler<ServiceOrderPlaced>,
     IDomainEventHandler<ServiceOrderCancelled>
 {
@@ -19,6 +25,7 @@ internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numb
     {
         if (domainEvent.Category != ServiceCategory.BloodBank
             || BloodBankServiceCodes.ComponentFor(domainEvent.ServiceCode) is not { } component
+            || !await features.IsEnabledAsync(FeatureKeys.BloodBank, domainEvent.FacilityId, cancellationToken)
             || await db.Set<BloodRequest>().IgnoreQueryFilters().AnyAsync(r => r.OrderItemId == domainEvent.OrderItemId, cancellationToken))
         {
             return;

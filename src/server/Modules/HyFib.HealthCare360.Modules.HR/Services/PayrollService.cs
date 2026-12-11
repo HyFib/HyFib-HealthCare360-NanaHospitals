@@ -879,7 +879,7 @@ public sealed class PayrollService(
     /// paid it. A day no structure of theirs was in force on, nor followed, is paid by the structure in force at the month's end.
     /// </summary>
     private static OvertimePayslip OvertimeOf(PayrollRun run, Employee employee, IReadOnlyList<EmployeeSalaryStructure> structures, PayrollContext context) =>
-        PayableOvertime.Pay(context.Overtime.Requests[employee.Id], employee.Id, run.Year, context.Overtime, structures[^1], s => LinesOf(s, context));
+        PayableOvertime.Pay(OvertimeSelection.ReadUpTo(context.Overtime.Requests[employee.Id], employee.LeavingDate), employee.Id, run.Year, context.Overtime, structures[^1], s => LinesOf(s, context));
 
     /// <summary>
     /// The pay head overtime is paid under: HR's "OT" earning, for its name and its wage treatment, unless it is one overtime cannot be

@@ -12,7 +12,7 @@ internal static class TransfusionEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/blood-bank").WithTags("Blood Bank");
+        var group = app.MapGroup("/api/v1/blood-bank").WithTags("Blood Bank").RequireFeature(FeatureKeys.BloodBank);
 
         group.MapGet("/requests", ListRequests).RequirePermission(SpecialtyCarePermissions.BloodBankRead);
         group.MapGet("/requests/{id:guid}", GetRequest).RequirePermission(SpecialtyCarePermissions.BloodBankRead);

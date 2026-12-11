@@ -9,7 +9,7 @@ internal static class InventoryEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/blood-bank").WithTags("Blood Bank");
+        var group = app.MapGroup("/api/v1/blood-bank").WithTags("Blood Bank").RequireFeature(FeatureKeys.BloodBank);
 
         group.MapGet("/inventory", async (BloodInventoryService inventory, CancellationToken ct) => TypedResults.Ok(await inventory.DashboardAsync(ct)))
             .RequirePermission(SpecialtyCarePermissions.BloodBankRead);

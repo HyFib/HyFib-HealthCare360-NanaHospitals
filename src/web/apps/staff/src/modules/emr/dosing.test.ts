@@ -174,6 +174,8 @@ describe('frequency', () => {
     ['twice a week', 2 / 7],
     ['once a week', 1 / 7],
     ['daily', 1],
+    ['three times daily', 3],
+    ['four times daily', 4],
   ])('custom %s → %d a day', (text, expected) => {
     expect(parseCustomFrequency(text)).toBeCloseTo(expected, 6);
   });

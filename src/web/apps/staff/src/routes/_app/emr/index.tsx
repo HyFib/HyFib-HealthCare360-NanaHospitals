@@ -32,7 +32,7 @@ import {
   useSession,
 } from '@hc360/core';
 import { DataTable, ErrorState, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { useFeatureOn } from '@/lib/features';
@@ -62,7 +62,7 @@ import {
 import { WorklistAppointments } from '@/modules/emr/WorklistAppointments';
 import { WorklistPatient } from '@/modules/emr/WorklistParts';
 import { queueApi } from '@/modules/front-office/api';
-import { inpatientQueries } from '@/modules/inpatient/api';
+import { inpatientQueries, joinRoundPages } from '@/modules/inpatient/api';
 import { useNow } from '@/modules/inpatient/hooks';
 import { deficiencyLabel, mrdApi } from '@/modules/mrd/api';
 import { PatientPicker } from '@/modules/patients/PatientPicker';
@@ -170,7 +170,7 @@ function WorklistPage() {
   const practitioners = usePractitioners(departmentId ?? null);
   // The round is the chosen doctor's (the signed-in one by default), or the department's when there is no doctor.
   const roundDoctorId = search.practitionerId ?? userPractitionerId;
-  const rounds = useQuery({
+  const rounds = useInfiniteQuery({
     ...inpatientQueries.rounds({
       practitionerId: search.practitionerId,
       departmentId: roundDoctorId ? undefined : departmentId,
@@ -253,7 +253,8 @@ function WorklistPage() {
   const queue = w?.queue ?? [];
   const waiting = queue.filter((q) => q.tokenStatus === 'Waiting').length;
   const isToday = !search.date || search.date === today;
-  const roundPatients = rounds.data?.patients ?? [];
+  const round = joinRoundPages(rounds.data?.pages);
+  const roundPatients = round?.patients ?? [];
   const notSeen = summariseRound(roundPatients).notSeen;
   const roundDoctor =
     roundDoctorId && roundDoctorId === userPractitionerId
@@ -359,7 +360,7 @@ function WorklistPage() {
               </Tab>
               {canSeeRounds && (
                 <Tab value="rounds" icon={<BedRegular />}>
-                  Ward round{rounds.data ? ` (${roundPatients.length})` : ''}
+                  Ward round{round ? ` (${round.total})` : ''}
                 </Tab>
               )}
             </TabList>
@@ -523,10 +524,13 @@ function WorklistPage() {
             {view === 'rounds' &&
               (roundDoctorId || departmentId ? (
                 <WardRoundList
-                  round={rounds.data}
+                  round={round}
                   loading={rounds.isLoading}
                   error={rounds.error}
                   onRetry={() => void rounds.refetch()}
+                  hasMore={rounds.hasNextPage}
+                  loadingMore={rounds.isFetchingNextPage}
+                  onLoadMore={() => void rounds.fetchNextPage()}
                   isToday={isToday}
                   isDepartment={!roundDoctorId}
                   canRecordVisit={canRecordVisit}

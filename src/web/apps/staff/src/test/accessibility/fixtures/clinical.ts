@@ -396,6 +396,8 @@ const ROUND: WardRound = {
       vitalsFlags: ['Pulse 112/min is high.'],
     }),
   ],
+  total: 3,
+  nextCursor: null,
 };
 
 // ---------------------------------------------------------------------------------------------------- encounter

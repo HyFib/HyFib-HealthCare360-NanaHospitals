@@ -100,6 +100,8 @@ beforeEach(() => {
     practitionerId: STAFF_USER.practitionerId,
     departmentId: null,
     patients: [],
+    total: 0,
+    nextCursor: null,
   };
   server = fakeServer({
     'GET /api/v1/emr/worklist': () => worklist(),

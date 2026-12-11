@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Rounds;
@@ -16,27 +17,62 @@ namespace HyFib.HealthCare360.Modules.Inpatient.Services;
 /// violence) keeps the name but loses the diagnosis and vital-sign details (the early warning score comes as chart, name,
 /// score, level and call, without its summary); the bed, the UHID and what needs attention stay, and the chart opens with
 /// break-the-glass.
+/// <para>
+/// A round is read a page at a time, the patients admitted first coming first (then by the admission's id, so the order
+/// never changes between pages). Each answer says how many patients the round has in all and, when more follow, the cursor
+/// that asks for the next page; no patient is left off without the page saying so.
+/// </para>
 /// </summary>
 public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard guard, EarlyWarningService earlyWarning, TimeProvider time)
 {
     internal const string RestrictedName = "Restricted patient";
 
-    private const int Limit = 200;
+    /// <summary>The most patients one page of the round holds.</summary>
+    internal const int Limit = 200;
+
     private const int MaxVitalFlags = 3;
 
-    public async Task<WardRound> BuildAsync(Guid? practitionerId, Guid? departmentId, CancellationToken ct)
+    /// <summary>
+    /// One page of the round. <paramref name="cursor"/> is the previous page's <see cref="WardRound.NextCursor"/> (none for
+    /// the first page); <paramref name="pageSize"/> is at most <see cref="Limit"/>, which is also its default.
+    /// </summary>
+    public async Task<Result<WardRound>> BuildAsync(Guid? practitionerId, Guid? departmentId, string? cursor, int? pageSize, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var today = IndiaClock.LocalDate(now);
         if (practitionerId is null && departmentId is null)
         {
-            return new WardRound(today, null, null, []);
+            return new WardRound(today, null, null, [], 0, null);
         }
 
-        var rows = await Admissions(practitionerId, departmentId).Take(Limit).ToListAsync(ct);
+        RoundCursor? after = null;
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            if (!RoundCursor.TryParse(cursor, out var parsed))
+            {
+                return Error.Field("cursor", "This page of the round is not one the server gave. Open the round again.");
+            }
+
+            after = parsed;
+        }
+
+        var size = Math.Clamp(pageSize ?? Limit, 1, Limit);
+        var all = Admissions(practitionerId, departmentId);
+        var total = await all.CountAsync(ct);
+        var page = after is { } c
+            ? all.Where(r => r.Admission.AdmittedAt > c.AdmittedAt || (r.Admission.AdmittedAt == c.AdmittedAt && r.Admission.Id.CompareTo(c.AdmissionId) > 0))
+            : all;
+        var rows = await page.OrderBy(r => r.Admission.AdmittedAt).ThenBy(r => r.Admission.Id).Take(size + 1).ToListAsync(ct);
+        string? next = null;
+        if (rows.Count > size)
+        {
+            rows.RemoveAt(size);
+            next = new RoundCursor(rows[^1].Admission.AdmittedAt, rows[^1].Admission.Id).ToString();
+        }
+
         if (rows.Count == 0)
         {
-            return new WardRound(today, practitionerId, departmentId, []);
+            return new WardRound(today, practitionerId, departmentId, [], total, null);
         }
 
         var admissionIds = rows.Select(r => r.Admission.Id).ToList();
@@ -119,7 +155,7 @@ public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard gu
                     IsConfidential = withheldWhy == ChartWithholding.Confidential,
                 };
             })
-            .ToList());
+            .ToList(), total, next);
     }
 
     /// <summary>The patients still in a bed under the doctor (as consultant, or visited during the stay) or in the department.</summary>
@@ -139,7 +175,7 @@ public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard gu
                from b in beds.DefaultIfEmpty()
                join c in db.Set<Practitioner>() on a.ConsultantPractitionerId equals c.Id into consultants
                from c in consultants.DefaultIfEmpty()
-               orderby a.AdmittedAt
+               orderby a.AdmittedAt, a.Id
                select new RoundRow
                {
                    Admission = a,
@@ -171,6 +207,28 @@ public sealed class WardRoundQueries(HospitalDbContext db, PatientAccessGuard gu
 
     private static DateTimeOffset? Latest(DateTimeOffset? first, DateTimeOffset? second) =>
         first is null ? second : second is null ? first : first > second ? first : second;
+}
+
+/// <summary>Where a page of the round ends: the admission's time and id, as the order of the round has them.</summary>
+internal readonly record struct RoundCursor(DateTimeOffset AdmittedAt, Guid AdmissionId)
+{
+    public override string ToString() => $"{AdmittedAt.UtcTicks}_{AdmissionId:N}";
+
+    public static bool TryParse(string text, out RoundCursor cursor)
+    {
+        cursor = default;
+        var parts = text.Split('_');
+        if (parts.Length != 2
+            || !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
+            || ticks > DateTimeOffset.MaxValue.UtcTicks
+            || !Guid.TryParseExact(parts[1], "N", out var id))
+        {
+            return false;
+        }
+
+        cursor = new RoundCursor(new DateTimeOffset(ticks, TimeSpan.Zero), id);
+        return true;
+    }
 }
 
 internal sealed record RoundRow
