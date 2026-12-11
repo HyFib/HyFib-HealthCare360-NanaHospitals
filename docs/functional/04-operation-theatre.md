@@ -81,6 +81,8 @@ The postponement count goes up by one, and the reason shows in a banner on the r
 | Anaesthetist's fee | When the surgery is completed | Not charged when the surgeon gives local or topical anaesthesia |
 | Each implant or consumable | As soon as it is recorded | The price entered on the line (billed at actual cost). Withdrawn if the line is removed before the incision. |
 
+The theatre posts these charges itself. A doctor orders the operation only: theatre time, the two fees, implants and consumables cannot be ordered in the EMR (→ see 02-op-doctors-desk.md, Consultation).
+
 **Where the charges go:**
 - A booking that belongs to an admission bills to the stay's running IP bill (→ see 03-inpatient.md, IP billing).
 - A booking with an out-patient or day-care visit bills to that visit (→ see 02-op-doctors-desk.md, OP billing).
@@ -252,6 +254,7 @@ The postponement count goes up by one, and the reason shows in a banner on the r
   - a slot longer than 24 hours
   - an inactive theatre
   - an inactive catalogue procedure
+- **The theatre's own charges are not operations.** The procedure search leaves out theatre time, the surgeon's and anaesthetist's fees, implants and consumables. A booking that an older doctor's order made for one of them can be saved again only with the real operation as its procedure. Otherwise it is refused, for example: "Surgeon fee is not an operation: the operation theatre charges it with each operation, for the surgeon who operates."
 - A patient who is in a bed has the booking joined to the current admission, so its charges go to the IP bill.
 
 ### 3. Surgeries

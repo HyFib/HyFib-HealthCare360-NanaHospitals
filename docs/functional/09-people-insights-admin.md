@@ -158,9 +158,9 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 - **Add employee** — personal details, address and emergency contact, job (department, designation, employment type, joining and confirmation dates, usual shift, fixed weekly off, terminal PIN, **Exempt from attendance**), **Sign-in and doctor link**, and pay and statutory details (PAN, UAN, PF member number, ESI number, disability certificate). The employee code is issued on saving.
 - **Edit** — change the record.
 - **Change payment details** (More actions) — new bank, account number (typed twice), IFSC and a reason; it is **asked for approval**.
-- **Separate employee** (More actions) — last working day, reason (Resignation, Termination, Retirement, End of contract, Death, Absconding, Other) and note.
+- **Separate employee** (More actions) — last working day (today or earlier), reason (Resignation, Termination, Retirement, End of contract, Death, Absconding, Other) and note.
 - On the Credentials tab add and edit licences; on Leave, **Adjust balance** and **Encash leave**; on Salary, **Revise salary** (annual CTC, pay heads, PF/ESI/professional tax, pay basis); on Attendance, **Correct a day**.
-**Rules and checks.** Bank account, IFSC and PAN are stored encrypted and shown masked. A change of payment mode or bank account, turning on attendance exemption for an existing employee, a salary revision and a leave balance credit each wait for a second approver. Nobody edits, separates or links their own record, or changes their own pay. A separated record is kept for statutory retention and cannot be edited. Separation cancels pending leave, removes shifts after the last working day and asks administrators to disable the sign-in; the final salary is paid in the month's payroll. If another current employee is already paid into the same account, you must tick that you checked it is a genuine joint account.
+**Rules and checks.** Bank account, IFSC and PAN are stored encrypted and shown masked. A change of payment mode or bank account, turning on attendance exemption for an existing employee, a salary revision and a leave balance credit each wait for a second approver. Nobody edits, separates or links their own record, or changes their own pay. A separated record is kept for statutory retention and cannot be edited. A last working day still to come is refused ("Record the separation on or after that day."); until then, HR sets the employee's status to **Serving notice** under **Edit**. Separation cancels pending leave, removes shifts after the last working day and asks administrators to disable the sign-in; the final salary is paid in the month's payroll. If another current employee is already paid into the same account, you must tick that you checked it is a genuine joint account.
 
 ### 11. Duty roster
 **Where:** People › Human resources › Duty roster · **Route:** `/hr/roster` · **Used by:** HR manager (`hr.roster.manage`, or `hr.attendance.manage` to view)
@@ -425,7 +425,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Purpose.** The maker-checker inbox: a change one person asked for and another approves.
 **What it shows.** Tabs **To decide** and **Asked by me**, with **Change**, **Reason**, **Asked**, **Status** (**Waiting for approval**, **Approved**, **Rejected**, **Withdrawn**, **Approved, not made**). A request page shows the title, details of what changes, the reason, who asked and when, when it expires, who decided with their note, and **Made** (for example the credit note number).
 **What you can do.** **Approve** (optional note), **Reject** (reason required), **Withdraw** (the person who asked); **Open ...** to jump to the record (the bill, patient, admission, user, role, service, setting and so on) when you may see it.
-**Rules and checks.** You never decide your own request. The request is made only when approved; if the record changed meanwhile it is **Approved, not made** and nothing changes. Kinds that arrive here, by area:
+**Rules and checks.** You never decide your own request. The request is made only when approved; if the record changed meanwhile it is **Approved, not made** and nothing changes. A change to a restricted patient's record or bill can be approved only by someone who may open that record: anyone else is refused, and the request keeps waiting. Kinds that arrive here, by area:
 - **Billing and insurance:** credit and debit notes, refunds, money not received, write-offs, charges cancelled, discount limits, packages and tariff plans, a stay billed to another payer or package, a cashier's shift closed short, insurance write-offs and pre-authorised amounts.
 - **Masters and prices:** a service's price, a doctor's consultation fee or registration and signature, doctor fee-sharing rules.
 - **Patients and clinical:** patient merges, identity changes, deceased status, VIP restriction lifted, sensitive category removed, late back-entry of paper records, a visit cancelled after the doctor started it; allergy removed, DNR taken off, drug-safety limits loosened; emergency and in-patient absconding or death closures; lab report corrections and failed-QC overrides; death certificates.
@@ -626,9 +626,36 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** Hospital setup › Features · **Route:** `/setup/features` · **Used by:** Hospital admin (`admin.settings.manage`)
 
 **Purpose.** Turn parts of HC360 on or off for the whole hospital.
-**What it shows.** Three switches with what happens while off: **Patient portal** (on by default), **Video consultations** (on by default), **ABDM health records** (off by default).
+**What it shows.** 41 switches, by section. As shipped, all are on except **ABDM health records**; a hospital that goes live in waves starts with only the first wave's switches on.
+- **Patient services:** Front office; Appointments; Health check-ups.
+- **Pharmacy and stores:** Stores and purchase; Pharmacy; Equipment and assets.
+- **Billing and finance:** Billing; Insurance and TPA; Doctor fees.
+- **Clinical:** EMR and e-prescribing; Emergency; Medical records (MRD); Antimicrobial stewardship.
+- **Diagnostics:** Laboratory; Radiology; Cardiology; Blood bank.
+- **In-patient:** Wards, beds and nursing.
+- **Theatre and therapies:** Operation theatre; Dialysis; Physiotherapy; MTP register.
+- **Support services:** CSSD; Dietary; Canteen; Linen; Housekeeping; Bio-medical waste; Mortuary; Ambulance.
+- **Engagement and quality:** CRM; Feedback; Quality (IRMS).
+- **People:** HR, attendance and payroll.
+- **Insights:** MIS and BI; AI assistant.
+- **Outside the hospital:** Patient portal; Video consultations; ABDM health records; Remote monitoring; FHIR API for other providers.
+
+With each switch: what the feature does, what stops **When it is off**, which switches it needs, and which need it.
+
 **What you can do.** Turn a feature on or off; turning off asks first and says what will stop.
-**Rules and checks.** A change applies at once; other computers update their menus within a few minutes. Off features are hidden from the menu, quick actions and widgets, a screen opened anyway explains why, and the server refuses the feature. To switch a feature off for one branch only, save the setting for that facility under **Settings**. To keep something from some people only, change roles instead.
+**Rules and checks.**
+- A change applies at once; other computers update their menus within a few minutes.
+- **Only five switches stop anything yet.** Each of the others says "Not enforced yet: its screens and API keep working while it is off. The change is recorded all the same."
+  - **Patient portal**, **Video consultations** and **ABDM health records**: while off, the feature is hidden from the menu, quick actions and widgets, a screen opened anyway explains why, and the server refuses it.
+  - **Dialysis** and **Blood bank**: while off, the screens stay in the menu. Instead of their lists they say "Dialysis is turned off" or "The blood bank is turned off", and nothing can be saved on them.
+- **Before turning off the blood bank**, end the units being transfused. A running unit holds its patient's discharge, and the ward can end it only while the blood bank is on. A doctor's blood order is still saved and printed, but no blood request is made for it, then or after the blood bank is turned back on.
+- **A switch can need others.** It cannot be turned on before them ("Turn on Billing first."), nor can they be turned off while it is on ("Turn off Dietary first."):
+  - Appointments needs Front office, and Video consultations needs Appointments.
+  - Health check-ups needs Front office and Billing.
+  - Pharmacy needs Stores and purchase.
+  - Insurance and TPA, Doctor fees, and Wards, beds and nursing each need Billing. Dietary needs Wards, beds and nursing.
+  - Emergency needs Front office and EMR and e-prescribing. Antimicrobial stewardship needs EMR and e-prescribing.
+- To switch a feature off for one branch only, save the setting for that facility under **Settings**; what a switch needs holds there too. To keep something from some people only, change roles instead.
 
 ## Privacy
 
