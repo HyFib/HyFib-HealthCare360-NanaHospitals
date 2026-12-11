@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Numbering;
 
@@ -27,6 +28,7 @@ public sealed class HealthCheckupService(
     PatientContactAccess contacts,
     INotificationService notifications,
     ServicePrices prices,
+    IOutbox outbox,
     TimeProvider time)
 {
     private readonly PackageBilling billing = new(charges);
@@ -788,6 +790,11 @@ public sealed class HealthCheckupService(
     private async Task<Visit?> OwnVisitAsync(PackageBooking booking, CancellationToken ct) =>
         booking is { VisitOpenedForCheckup: true, VisitId: { } visitId } ? await OpenVisit(db, visitId).FirstOrDefaultAsync(ct) : null;
 
+    /// <summary>
+    /// Cancels the check-up's tests not done (<see cref="ServiceOrderCancelled"/> for each), in the caller's unit of work:
+    /// the no-show's, the desk's cancellation or the visit's. The EMRs open on the patient are told once that commits
+    /// (<see cref="ClinicalOrderRealtime"/>), and not at all when nothing was left to cancel.
+    /// </summary>
     private async Task CancelOrderAsync(PackageBooking booking, string reason, CancellationToken ct)
     {
         if (booking.OrderId is not { } orderId)
@@ -796,9 +803,9 @@ public sealed class HealthCheckupService(
         }
 
         var order = await db.Set<ClinicalOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == orderId, ct);
-        if (order is not null && order.Items.Any(i => i.IsOpen))
+        if (order is not null && order.Items.Any(i => i.IsOpen) && order.Cancel(reason, time.GetUtcNow()).IsSuccess)
         {
-            order.Cancel(reason, time.GetUtcNow());
+            ClinicalOrderRealtime.ChangedAfterCommit(db, outbox, order);
         }
     }
 

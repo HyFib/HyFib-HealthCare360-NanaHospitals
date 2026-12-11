@@ -4,17 +4,18 @@ using HyFib.HealthCare360.Platform.Realtime;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Services;
 
-/// <summary>Outbox payload: a department changed lines of an order inside its own transaction (ids only).</summary>
+/// <summary>Outbox payload: lines of an order changed in a transaction other than the order endpoints' own (ids only).</summary>
 public sealed record ClinicalOrderChanged(Guid FacilityId, Guid OrderId, Guid PatientId);
 
 /// <summary>
 /// Real-time refresh of the order lists open in the EMR, on the facility's topic (ids only: screens refetch with their own
 /// permissions). The order endpoints publish after their own commit. A department that moves a line does so inside its own
-/// transaction, in one of Clinical's event handlers, and Diagnostics withdraws lines inside the transaction of a visit or
-/// stay closing (<see cref="ClinicalOrderService.WithdrawLinesAsync"/>); either change is queued in the same unit of work
-/// and pushed once it commits: a screen never refetches the line before the change is there to read, and a change rolled
-/// back is never told. Not <see cref="HospitalDbContext.AfterCommit"/>: the handlers run inside SaveChanges, where, with no
-/// transaction begun by the caller, it would push at once, before the save commits.
+/// transaction, in one of Clinical's event handlers; Diagnostics withdraws lines inside the transaction of a visit or stay
+/// closing (<see cref="ClinicalOrderService.WithdrawLinesAsync"/>); and the health check-up desk cancels a check-up's tests
+/// with its booking, in the booking's transaction or the visit's (<see cref="HealthCheckupService"/>). Each change is queued
+/// in the same unit of work and pushed once it commits: a screen never refetches the line before the change is there to
+/// read, and a change rolled back is never told. Not <see cref="HospitalDbContext.AfterCommit"/>: the handlers run inside
+/// SaveChanges, where, with no transaction begun by the caller, it would push at once, before the save commits.
 /// </summary>
 public static class ClinicalOrderRealtime
 {

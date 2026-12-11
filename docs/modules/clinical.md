@@ -695,7 +695,7 @@ supplies, in Medical records > ICD catalogue > Import or with the server command
 | POST | `/health-checkups/bookings/{id}/itinerary/{itemId}/complete` / `skip` | healthcheck.manage, emr.write or vitals.record | `CompleteStopRequest{notes}` / `SkipStopRequest{reason}` |
 | PUT | `/health-checkups/bookings/{id}/summary` | emr.write | `CheckupSummaryRequest{summary, recommendations}` (reviewing doctor) |
 | POST | `/health-checkups/bookings/{id}/complete` | healthcheck.manage or emr.write | all stops done/skipped + summary required |
-| POST | `/health-checkups/bookings/{id}/cancel` / `no-show` | healthcheck.manage | cancels the package charge, then the booking and the remaining tests (`ServiceOrderCancelled`); 422 `booking.package_billed` (booking unchanged) when the charge is on a finalised bill |
+| POST | `/health-checkups/bookings/{id}/cancel` / `no-show` | healthcheck.manage | cancels the package charge, then the booking and the remaining tests (`ServiceOrderCancelled`); 422 `booking.package_billed` (booking unchanged) when the charge is on a finalised bill. The EMRs open on the patient are told once it commits (`clinical.order.changed`, *Real-time* below), and not when no test was left to cancel |
 | GET | `/health-checkups/bookings/{id}/report` | healthcheck.manage or emr.read | → `CheckupReport{booking, patient, letterhead, reviewingDoctor, order}` |
 | GET | `/health-checkups/bookings/{id}/report/document`, `/report/pdf` | healthcheck.manage or emr.read | The full check-up report (summary, then every released lab, radiology and cardiology result) as a printable document or PDF. Served by the Diagnostics module, which reads the results; see [diagnostics.md](diagnostics.md) |
 | GET / POST | `/health-checkups/corporate-batches`, `GET /{id}` | healthcheck.manage | `CorporateBatchRequest{payerId, contactPerson, contactPhone, reference, packageId, scheduledDate, patientIds[≤500], notes}` → `CorporateBatchResult{batchId, batchNumber, booked, skipped[{patientId, reason}]}`. `payerId` is the company: an active corporate payer of the payer master, else 400 on `payerId`. The batch (`CorporateBatchDto.payerId`, `corporateName` as the payer master names it) and each booking (`BookingDto.corporatePayerId`) carry it. Every employee the package's sex and age rules allow is booked once (a repeated id counts once), under the batch, with their own itinerary and tests; the others (wrong sex or age, already booked for the package that day, unknown or inactive record) are reported with the reason and not booked. Nothing is charged until each employee checks in, and then to the company (see *Corporate check-ups*; `CorporateCheckupTests`) |
@@ -1359,7 +1359,7 @@ Raised:
 | Event | When |
 |---|---|
 | `ServiceOrderPlaced` (Platform) | one per order line on placement (encounter orders, order sets, health-checkup tests); carries the line's `Quantity`, and `PackageBookingId` (so `IsPackageComponent`) on health-checkup tests, which Billing charges once under the package. An order refuses to place if its source and package link disagree (`order.package_link`) |
-| `ServiceOrderCancelled` (Platform) | line or order cancelled, checkup cancelled / no-show; and a line Diagnostics withdraws because its visit or stay closed before the work began (`ClinicalOrderService.WithdrawLinesAsync`, with the reason: "Visit cancelled: …", "Admission cancelled: …", "Patient discharged before the sample was collected"), so the department cancels the work and its charge as it does for the clinician's own cancellation. A line withdrawn is pushed to the EMRs open on the patient once the closing commits (*Real-time* below) |
+| `ServiceOrderCancelled` (Platform) | line or order cancelled, checkup cancelled / no-show; and a line Diagnostics withdraws because its visit or stay closed before the work began (`ClinicalOrderService.WithdrawLinesAsync`, with the reason: "Visit cancelled: …", "Admission cancelled: …", "Patient discharged before the sample was collected"), so the department cancels the work and its charge as it does for the clinician's own cancellation. A line withdrawn, or a check-up's tests cancelled with the booking, is pushed to the EMRs open on the patient once that change commits (*Real-time* below) |
 | `PrescriptionSigned` (Platform) | prescription signed or refill issued (lines with snapshot and quantity) |
 | `PrescriptionCancelled` (Platform) | signed prescription cancelled |
 | `PrescriptionSharedWithPatient` (Platform) | an out-patient was told their prescription is ready (the "prescription shared" message): at signing, or, where the DSC was required then, once it was signed with the DSC; once per prescription (`patient_notified_at`). Virtual Care adds its SMS after a video consultation |
@@ -1389,11 +1389,12 @@ Real-time (ids only): `clinical.order.placed` / `clinical.order.changed` (facili
 `clinical.order.placed` and `clinical.order.changed` carry `{id, patientId}`, and the EMR's orders panel reads the patient's
 orders again on either (`useLiveOrders`). The order endpoints send theirs after their own commit. A department changes a
 line inside its own transaction, through the handlers above (`ServiceOrderProgressHandler`,
-`DiagnosticReportReleasedHandler`), and Diagnostics withdraws lines inside the transaction of the visit or stay closing
-(`ClinicalOrderService.WithdrawLinesAsync`). Either change is queued in the outbox in that transaction
-(`ClinicalOrderRealtime`: type `clinical.order.changed`, local lane, expires after 10 minutes) and sent once it commits:
-once per order however many of its lines the save moves, never before the change can be read, and never for a change
-rolled back.
+`DiagnosticReportReleasedHandler`), Diagnostics withdraws lines inside the transaction of the visit or stay closing
+(`ClinicalOrderService.WithdrawLinesAsync`), and a check-up's tests not yet done are cancelled when the check-up is
+cancelled, marked a no-show, or goes with the visit it was checked in on (`HealthCheckupService`). Each change is queued
+in the outbox in that transaction (`ClinicalOrderRealtime`: type `clinical.order.changed`, local lane, expires after 10
+minutes) and sent once it commits: once per order however many of its lines the save moves, never before the change can
+be read, never for a change rolled back, and not at all when nothing on the order changed.
 
 ## Number series
 
