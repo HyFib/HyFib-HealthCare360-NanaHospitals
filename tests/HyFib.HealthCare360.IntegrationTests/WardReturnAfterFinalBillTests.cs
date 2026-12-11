@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Billing;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
@@ -133,6 +134,31 @@ public sealed class WardReturnAfterFinalBillTests(HospitalServer server)
             e => e.Amount.ShouldBe(value),
             e => e.BillAllocations.ShouldBe([new AccountingBillAllocation(final.BillNumber, AccountingBillType.AgainstRef, value)]));
         voucher.Entries.ShouldNotContain(e => e.LedgerName == "Patient Receivables");
+    }
+
+    /// <summary>
+    /// EHR-07: the credit of a ward return asked for before the patient's record was restricted (VIP) is issued only when
+    /// someone who may open the record approves it. One who may not is refused, and the final bill stays as it was; once they
+    /// break the glass, their approval issues the credit.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_returns_credit_is_issued_only_by_an_approver_who_may_open_it()
+    {
+        var billing = await server.SignInAsync(Users.Billing);
+        var company = await CompanyAsync();
+        var (admission, account) = await AdmitAsync(PayerType.Corporate, company.Id);
+        var injection = $"Inj. Meropenem 1 g (batch MR{Letters(6)})";
+        await PharmacyPostsAsync(admission, account, injection, 1m, "pharmacy.ip", Guid.NewGuid().ToString());
+        var final = await FinalBillAsync(billing, account);
+        await PharmacyPostsAsync(admission, account, $"Returned: {injection}", -1m, "pharmacy.ip.return", Guid.NewGuid().ToString());
+        var asked = await DischargeStays.AcceptedAsync(billing, HttpMethod.Post, $"/api/v1/billing/bills/{final.Id}/return-credit",
+            new CreditReturnsRequest("Injection returned unopened to the IP pharmacy"));
+        await RestrictedRecords.MakeVipAsync(server, account.PatientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "return credits", BillingPermissions.RefundsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, account.PatientId);
+        await RestrictedRecords.MakeVipAsync(server, account.PatientId, vip: false);
+        (await BillOfAsync(billing, final)).CreditNotes.ShouldHaveSingleItem().Kind.ShouldBe(CreditNoteKind.PayerReturn);
     }
 
     [Fact]

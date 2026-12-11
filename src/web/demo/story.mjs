@@ -19,6 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { addDays, Api, ApiError, askServerTime, firstSignIn, istAt, istDate, serverNow } from './lib/api.mjs';
 import { sentCodes } from './lib/db.mjs';
+import { portalSignIn } from './lib/portal.mjs';
 
 const outcome = { recordedAt: null, today: null, demoClock: null, accounts: [], staff: [], scenes: [] };
 let phoneSequence = 1000;
@@ -369,7 +370,7 @@ async function register(p) {
     confirmedNotDuplicate: true,
     privacyNoticeGiven: true,
   });
-  return { ...created, phone, fullName: `${p.first} ${p.last}` };
+  return { ...created, phone, dob: p.dob, fullName: `${p.first} ${p.last}` };
 }
 
 /**
@@ -436,6 +437,8 @@ async function walkIn(patientId, complaint) {
     departmentId: (await department(frontOffice, 'GM')).id,
     practitionerId: doctor.id,
     appointmentId: null,
+    // The front desk says how the patient came: the server never assumes a walk-in.
+    origin: 'WalkIn',
     payerType: 'Self',
     payerId: null,
     referralSource: 'Self',
@@ -556,6 +559,9 @@ async function consult(patient, visit, note, { done = null } = {}) {
   await at(done);
   if (note.medicines?.length) {
     result.prescription = await prescribe(doctor, patient.id, encounter.id, note.medicines, note.advice);
+  } else if (visit.tokenId) {
+    // The token closes only on an outcome: without a prescription, the doctor records that none was needed.
+    await doctor.post(`/api/v1/emr/visits/${visit.visitId}/no-medicines`, { note: note.noMedicines ?? null });
   }
   const latest = await doctor.get(`/api/v1/emr/encounters/${encounter.id}`);
   await doctor.post(`/api/v1/emr/encounters/${encounter.id}/sign`, { version: latest.version });
@@ -1253,6 +1259,7 @@ async function main() {
         examination: 'Well, growing along the 50th centile. Injection sites healthy.',
         assessment: 'Type 1 diabetes, well controlled.',
         plan: 'Continue insulin as now; carry glucose tablets for games; HbA1c at the next visit in three months.',
+        noMedicines: 'Continues his own insulin; nothing new prescribed.',
         followUpDays: 90,
         diagnoses: [['E10.9', true, 'Final']],
       },
@@ -1332,6 +1339,7 @@ async function main() {
         examination: 'Afebrile, no renal angle tenderness.',
         assessment: 'Urinary tract infection, resolved.',
         plan: 'No further treatment. Two to three litres of water a day.',
+        noMedicines: 'Infection resolved; no further treatment.',
         diagnoses: [['N39.0', true, 'Final']],
       },
       { done: '09:55' },
@@ -1713,6 +1721,17 @@ async function main() {
     }));
     visits.farah = await walkIn(patient.id, 'Itchy rash on both arms for three days');
     return { patient: patient.fullName, uhid: patient.uhid, token: visits.farah.tokenLabel };
+  });
+
+  await at('11:08');
+  await scene('Portal: Rajendran Pillai signs in and confirms his record by his date of birth', async () => {
+    // The portal shows a number's records once their owner confirms them (ASVS V6.6.1): the desk may have typed a
+    // digit wrong, or the number may have been someone else's. He is the demo's patient (PORTAL_PATIENT).
+    const patient = patients.rajendran;
+    const portal = await portalSignIn(`+91${patient.phone}`);
+    const done = await portal.post('/api/v1/portal/records-to-confirm', { dateOfBirth: patient.dob, uhid: null });
+    if (done.confirmed !== 1) throw new Error(`The portal confirmed ${done.confirmed} records, not his one`);
+    return { patient: patient.fullName, uhid: patient.uhid, confirmed: done.confirmed };
   });
 
   // The demo shows this moment: the clock stops, so every screen recorded from now on is of 11:10 am.

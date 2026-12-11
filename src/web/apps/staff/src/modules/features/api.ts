@@ -19,8 +19,24 @@ export interface FeatureDto {
   whenOff: string;
   defaultEnabled: boolean;
   enabled: boolean;
+  /** The code of the section of the screen it is listed under (`clinical`), and that section's heading. */
+  section: string;
+  sectionName: string;
+  /** The codes of the switches it needs: it cannot be on while one of them is off. */
+  needs: string[];
+  /** The codes of the switches that need it: it cannot be turned off while one of them is on. */
+  neededBy: string[];
+  /** How many of the server's endpoints stop while it is off: none while the server does not enforce it yet. */
+  endpoints: number;
   /** The saved value's version, sent back with a change (REL-04); null while the feature is at its default. */
   version: number | null;
+}
+
+/** A section of the Features screen: its switches, in the server's order. */
+export interface FeatureSection {
+  code: string;
+  name: string;
+  features: FeatureDto[];
 }
 
 const BASE = '/api/v1/admin/features';
@@ -65,6 +81,49 @@ export function changedMessage(feature: Pick<FeatureDto, 'name'>, enabled: boole
 /** The words next to a switch. */
 export function stateLabel(enabled: boolean): string {
   return enabled ? 'On' : 'Off';
+}
+
+/** The switches in their sections, the sections and the switches in the server's order. */
+export function featureSections(features: FeatureDto[]): FeatureSection[] {
+  const sections: FeatureSection[] = [];
+  for (const feature of features) {
+    let section = sections.find((s) => s.code === feature.section);
+    if (!section) {
+      section = { code: feature.section, name: feature.sectionName, features: [] };
+      sections.push(section);
+    }
+    section.features.push(feature);
+  }
+  return sections;
+}
+
+/**
+ * The names of the switches with these codes, as the server writes them: "Billing", "Front office and Billing",
+ * "A, B and C"; names that hold a comma or an "and" of their own are kept apart with semicolons.
+ */
+export function featureNames(codes: string[], features: Pick<FeatureDto, 'code' | 'name'>[]): string {
+  const names = codes.map((code) => features.find((f) => f.code === code)?.name ?? code);
+  if (names.length < 2) {
+    return names[0] ?? '';
+  }
+  const apart = names.some((name) => name.includes(',') || name.includes(' and '));
+  const head = names.slice(0, -1).join(apart ? '; ' : ', ');
+  return `${head}${apart ? '; and ' : ' and '}${names[names.length - 1]}`;
+}
+
+/**
+ * Why a switch cannot be changed as the switches stand: what must be turned on before it is turned on, or turned off
+ * before it is turned off. Null when it can. The server refuses the same change, and a branch's own switch may still
+ * make it refuse one this allows.
+ */
+export function blockedReason(feature: FeatureDto, features: FeatureDto[]): string | null {
+  const on = (code: string) => features.find((f) => f.code === code)?.enabled ?? false;
+  if (!feature.enabled) {
+    const missing = feature.needs.filter((code) => !on(code));
+    return missing.length === 0 ? null : `Turn on ${featureNames(missing, features)} first.`;
+  }
+  const needing = feature.neededBy.filter(on);
+  return needing.length === 0 ? null : `Turn off ${featureNames(needing, features)} first.`;
 }
 
 /** "Video consultations" in the middle of a sentence: "video consultations". */

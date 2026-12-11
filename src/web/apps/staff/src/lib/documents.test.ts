@@ -76,6 +76,20 @@ describe('printServerDocument', () => {
       '/api/v1/lab/reports/r1/document',
     ]);
   });
+
+  it("asks for the document's own query with the template chosen (a provisional bill's purpose)", async () => {
+    vi.mocked(api.get).mockResolvedValue(printable);
+
+    await printServerDocument({
+      path: '/api/v1/billing/ip-accounts/a1/provisional-bill',
+      choice: { template: 'v2' },
+      query: { purpose: 'FinalAuthorisation' },
+    });
+
+    expect(api.get).toHaveBeenCalledWith(
+      '/api/v1/billing/ip-accounts/a1/provisional-bill/document?purpose=FinalAuthorisation&template=v2',
+    );
+  });
 });
 
 describe('downloadServerPdf', () => {
@@ -119,6 +133,23 @@ describe('downloadServerPdf', () => {
     expect(api.download).toHaveBeenCalledWith('/api/v1/billing/bills/b1/pdf?template=v2&copy=recipient', {
       timeoutMs: 120_000,
     });
+  });
+
+  it("downloads the PDF of the document's own query", async () => {
+    const blob = new Blob(['%PDF-1.7'], { type: 'application/pdf' });
+    vi.mocked(api.download).mockResolvedValue({ blob, fileName: 'provisional-bill.pdf', headers: new Headers() });
+
+    await downloadServerPdf({
+      path: '/api/v1/billing/ip-accounts/a1/provisional-bill',
+      query: { purpose: 'QueryReply' },
+    });
+
+    expect(api.download).toHaveBeenCalledWith(
+      '/api/v1/billing/ip-accounts/a1/provisional-bill/pdf?purpose=QueryReply',
+      {
+        timeoutMs: 120_000,
+      },
+    );
   });
 });
 

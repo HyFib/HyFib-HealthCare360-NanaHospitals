@@ -11,7 +11,7 @@ internal static class BedsideEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/blood-bank").WithTags("Blood Bank");
+        var group = app.MapGroup("/api/v1/blood-bank").WithTags("Blood Bank").RequireFeature(FeatureKeys.BloodBank);
 
         group.MapGet("/patients/{patientId:guid}/units", PatientUnits)
             .RequireAnyPermission([SpecialtyCarePermissions.BloodBankTransfuse, SpecialtyCarePermissions.BloodBankRead]);

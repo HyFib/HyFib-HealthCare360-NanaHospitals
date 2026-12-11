@@ -11,6 +11,10 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// land on the running IP bill, brings the patient's work booked before the stay into it (waiting surgeries, open blood
 /// requests and units still on the ward, dialysis sessions still to come), and tidies up work that cannot continue once
 /// the admission ends (discharge or cancellation).
+/// <para>
+/// It keeps a copy in step (MODULE-ROLLOUT-PLAN.md, section 3.4), so it runs whether or not the theatre, dialysis or the
+/// blood bank is on: a copy with holes could not be mended when they are turned on.
+/// </para>
 /// </summary>
 internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider time) :
     IDomainEventHandler<PatientAdmitted>,

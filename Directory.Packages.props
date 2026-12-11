@@ -18,7 +18,7 @@
   <ItemGroup Label="Web / security">
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
-    <PackageVersion Include="Scalar.AspNetCore" Version="3.2.0" />
+    <PackageVersion Include="Scalar.AspNetCore" Version="3.3.0" />
     <PackageVersion Include="FluentValidation" Version="12.2.0" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageVersion Include="Otp.NET" Version="1.4.1" />
@@ -77,7 +77,7 @@
     <PackageVersion Include="QRCoder" Version="1.9.0" />
     <!-- Detached CMS/PKCS#7 signatures of prescriptions with the doctor's DSC (ERX-04): signed in HC360 Desktop, verified on the server. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
-    <PackageVersion Include="Anthropic" Version="13.12.0" />
+    <PackageVersion Include="Anthropic" Version="13.14.0" />
   </ItemGroup>
 
   <ItemGroup Label="Desktop">
@@ -108,7 +108,7 @@
       half of Hl7.Fhir.Specification.R4, BSD-3-Clause; referenced directly so the zip is copied to the test output).
       Validator 3.4.0 is the newest release more than two weeks old, and both are built on the Hl7.Fhir.R4 6.6.0 above.
     -->
-    <PackageVersion Include="Firely.Fhir.Validation.R4" Version="3.6.1" />
+    <PackageVersion Include="Firely.Fhir.Validation.R4" Version="3.7.0" />
     <PackageVersion Include="Hl7.Fhir.Specification.Data.R4" Version="6.9.0" />
   </ItemGroup>
 </Project>

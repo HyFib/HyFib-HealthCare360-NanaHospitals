@@ -320,6 +320,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<SettingChanges>();
         services.AddScoped<IApprovalAction, SettingChangeApproval>();
         services.AddScoped<IFeatureFlags, FeatureFlags>();
+        services.AddScoped<FeatureSwitches>();
         services.AddScoped<IIntegrationLogger, IntegrationLogger>();
         services.AddScoped<IntegrationTrace>();
 
@@ -432,6 +433,9 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<ICounterTerminal, NullCounterTerminal>();
         services.TryAddScoped<IRoomClassDirectory, NullRoomClassDirectory>();
         services.TryAddScoped<IAdmissionDirectory, NullAdmissionDirectory>();
+        services.TryAddScoped<IStayDetailsSource, NullStayDetailsSource>();
+        services.TryAddScoped<IStayOperationsSource, NullStayOperationsSource>();
+        services.TryAddScoped<IStayCoverSource, NullStayCoverSource>();
         services.TryAddScoped<IIncidentRegister, NullIncidentRegister>();
         services.TryAddScoped<ISurgeryAndTransfusionFacts, NullSurgeryAndTransfusionFacts>();
         services.TryAddScoped<IBillingStatusProvider, NullBillingStatusProvider>();

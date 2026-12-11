@@ -288,7 +288,7 @@ public sealed class EmployeeService(
 
         db.SetExpectedVersion(employee, request.Version);
         var previousPractitionerId = employee.PractitionerId;
-        var result = employee.Separate(request.LastWorkingDay, request.Reason, request.Note);
+        var result = employee.Separate(request.LastWorkingDay, request.Reason, request.Note, time.LocalToday());
         if (result.IsFailure)
         {
             return result.Error!;

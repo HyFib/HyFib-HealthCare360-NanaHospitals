@@ -254,6 +254,14 @@ public sealed class ChargeService(
             return Error.NotFound(nameof(Charge), asked.ChargeId);
         }
 
+        // Cancelling the charge changes the patient's account: only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(charge.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         if (charge.Status != ChargeStatus.Unbilled || charge.NetAmount != asked.NetAmount || charge.Quantity != asked.Quantity)
         {
             return Error.Rule("approval.stale", charge.Status switch

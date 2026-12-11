@@ -429,6 +429,44 @@ Points we would most like checked:
 | 165 | `message.idempotency.unreadable_answer_title` | This request was already processed | இந்தக் கோரிக்கை ஏற்கனவே முடிக்கப்பட்டுவிட்டது | |
 | 166 | `message.idempotency.unreadable_answer_detail` | Reload the screen to see the result. | பக்கத்தை மீண்டும் திறந்து முடிவைப் பாருங்கள். | |
 | 167 | `message.appointment.portal_limit` | You already have {count} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital. | ஆன்லைனில் முன்பதிவு செய்த {count} வரவிருக்கும் சந்திப்புகள் ஏற்கனவே உங்களிடம் உள்ளன; ஒரு கணக்கில் இதுவே அதிகபட்சம். முதலில் ஒன்றில் கலந்துகொள்ளுங்கள் அல்லது அதை ரத்து செய்யுங்கள், அல்லது மருத்துவமனையை அழையுங்கள். | |
+| 168 | `message.feature.front_office_off_title` | Front office is turned off | முன் அலுவலக வசதி நிறுத்தப்பட்டுள்ளது | |
+| 169 | `message.feature.appointments_off_title` | Appointments are turned off | முன்பதிவு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 170 | `message.feature.health_checkups_off_title` | Health check-ups are turned off | உடல்நலப் பரிசோதனை வசதி நிறுத்தப்பட்டுள்ளது | |
+| 171 | `message.feature.stores_off_title` | Stores and purchase are turned off | ஸ்டோர் மற்றும் கொள்முதல் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 172 | `message.feature.pharmacy_off_title` | The pharmacy is turned off | மருந்தக வசதி நிறுத்தப்பட்டுள்ளது | |
+| 173 | `message.feature.assets_off_title` | Equipment and assets are turned off | உபகரணங்கள் மற்றும் சொத்துகள் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 174 | `message.feature.billing_off_title` | Billing is turned off | பில்லிங் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 175 | `message.feature.insurance_off_title` | Insurance and TPA are turned off | காப்பீடு மற்றும் TPA வசதி நிறுத்தப்பட்டுள்ளது | |
+| 176 | `message.feature.doctor_fees_off_title` | Doctor fees are turned off | மருத்துவர் கட்டண வசதி நிறுத்தப்பட்டுள்ளது | |
+| 177 | `message.feature.emr_off_title` | EMR and e-prescribing are turned off | EMR மற்றும் மின்-மருந்துச்சீட்டு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 178 | `message.feature.emergency_off_title` | Emergency is turned off | அவசர சிகிச்சைப் பிரிவு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 179 | `message.feature.mrd_off_title` | Medical records are turned off | மருத்துவப் பதிவேடுகள் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 180 | `message.feature.ams_off_title` | Antimicrobial stewardship is turned off | நுண்ணுயிர் எதிர்ப்பு மருந்து கண்காணிப்பு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 181 | `message.feature.laboratory_off_title` | The laboratory is turned off | ஆய்வக வசதி நிறுத்தப்பட்டுள்ளது | |
+| 182 | `message.feature.radiology_off_title` | Radiology is turned off | கதிரியக்கவியல் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 183 | `message.feature.cardiology_off_title` | Cardiology is turned off | இதயவியல் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 184 | `message.feature.blood_bank_off_title` | The blood bank is turned off | இரத்த வங்கி வசதி நிறுத்தப்பட்டுள்ளது | |
+| 185 | `message.feature.wards_off_title` | Wards, beds and nursing are turned off | வார்டுகள், படுக்கைகள் மற்றும் செவிலியர் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 186 | `message.feature.operation_theatre_off_title` | The operation theatre is turned off | அறுவை சிகிச்சை அரங்கு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 187 | `message.feature.dialysis_off_title` | Dialysis is turned off | டயாலிசிஸ் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 188 | `message.feature.physiotherapy_off_title` | Physiotherapy is turned off | இயன்முறை சிகிச்சை வசதி நிறுத்தப்பட்டுள்ளது | |
+| 189 | `message.feature.mtp_off_title` | The MTP register is turned off | MTP பதிவேடு நிறுத்தப்பட்டுள்ளது | |
+| 190 | `message.feature.cssd_off_title` | CSSD is turned off | CSSD வசதி நிறுத்தப்பட்டுள்ளது | |
+| 191 | `message.feature.dietary_off_title` | Dietary is turned off | உணவுமுறைப் பிரிவு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 192 | `message.feature.canteen_off_title` | The canteen is turned off | சிற்றுண்டிச்சாலை வசதி நிறுத்தப்பட்டுள்ளது | |
+| 193 | `message.feature.linen_off_title` | Linen is turned off | லினன் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 194 | `message.feature.housekeeping_off_title` | Housekeeping is turned off | தூய்மைப் பராமரிப்பு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 195 | `message.feature.biomedical_waste_off_title` | Bio-medical waste is turned off | உயிரி-மருத்துவக் கழிவு மேலாண்மை வசதி நிறுத்தப்பட்டுள்ளது | |
+| 196 | `message.feature.mortuary_off_title` | The mortuary is turned off | பிணவறை வசதி நிறுத்தப்பட்டுள்ளது | |
+| 197 | `message.feature.ambulance_off_title` | Ambulance is turned off | ஆம்புலன்ஸ் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 198 | `message.feature.crm_off_title` | CRM is turned off | CRM வசதி நிறுத்தப்பட்டுள்ளது | |
+| 199 | `message.feature.feedback_off_title` | Feedback is turned off | கருத்துப் பதிவு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 200 | `message.feature.quality_off_title` | Quality (IRMS) is turned off | தரம் (IRMS) வசதி நிறுத்தப்பட்டுள்ளது | |
+| 201 | `message.feature.hr_off_title` | HR, attendance and payroll are turned off | HR, வருகைப் பதிவு மற்றும் ஊதிய வசதி நிறுத்தப்பட்டுள்ளது | |
+| 202 | `message.feature.mis_off_title` | MIS and BI are turned off | MIS மற்றும் BI வசதி நிறுத்தப்பட்டுள்ளது | |
+| 203 | `message.feature.ai_assistant_off_title` | The AI assistant is turned off | AI உதவியாளர் வசதி நிறுத்தப்பட்டுள்ளது | |
+| 204 | `message.feature.remote_monitoring_off_title` | Remote monitoring is turned off | தொலைநிலைக் கண்காணிப்பு வசதி நிறுத்தப்பட்டுள்ளது | |
+| 205 | `message.feature.fhir_api_off_title` | The FHIR API is turned off | FHIR API வசதி நிறுத்தப்பட்டுள்ளது | |
 
 ## Portal text for confirming records on a number
 

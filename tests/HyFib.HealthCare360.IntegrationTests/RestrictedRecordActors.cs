@@ -3,6 +3,7 @@ using System.Text;
 using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Identity;
 using HyFib.HealthCare360.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +44,25 @@ internal static class RestrictedRecordActors
     {
         var refused = await ClinicalRecordTestData.RefusalAsync(user, method, path, body);
         (refused.Status, refused.Code).ShouldBe((HttpStatusCode.Forbidden, "patient.restricted"), $"{method} {path} on a restricted patient's record");
+    }
+
+    /// <summary>
+    /// Approving <paramref name="asked"/>, a change to the restricted (VIP) patient's record asked for while the record was
+    /// open to the one who asked, as <paramref name="approver"/>, who holds the permission to approve it but may not open
+    /// the record: refused (403 <c>patient.restricted</c>), with the request left waiting for one who may and nothing of the
+    /// patient's changed. Once the approver breaks the glass, their approval makes the change. The request as approved.
+    /// </summary>
+    public static async Task<ApprovalRequestDto> ApprovedOnceTheGlassIsBrokenAsync(HospitalServer server, ApiClient approver, ApprovalRequestDto asked, Guid patientId)
+    {
+        ArgumentNullException.ThrowIfNull(asked);
+        var before = await FootprintAsync(server, patientId);
+        await ShouldBeRefusedAsync(approver, HttpMethod.Post, $"/api/v1/approvals/{asked.Id}/approve", new ApproveRequest(null, asked.Version));
+        var waiting = await approver.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}");
+        (waiting.Status, waiting.CanDecide).ShouldBe((ApprovalStatus.Pending, true), $"{asked.Kind}: a refusal about the approver leaves the request waiting for one who may open the record");
+        (await FootprintAsync(server, patientId)).ShouldBe(before, $"{asked.Kind}: a refused approval changes nothing of the patient's");
+
+        await BreakGlassAsync(approver, patientId);
+        return await MakerChecker.ApproveAsync(approver, waiting);
     }
 
     /// <summary>

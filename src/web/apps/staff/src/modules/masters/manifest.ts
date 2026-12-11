@@ -85,7 +85,7 @@ const manifest: ModuleManifest = {
       label: 'Features',
       to: '/setup/features',
       permission: 'admin.settings.manage',
-      keywords: ['feature', 'switch', 'turn off', 'patient portal', 'video consultation', 'telehealth'],
+      keywords: ['feature', 'switch', 'turn off', 'department', 'patient portal', 'video consultation', 'telehealth'],
     },
   ],
 };

@@ -25,6 +25,10 @@ public sealed partial class PatientAccessGuardTests
         ["POST /api/v1/abdm/shares/{id:guid}/registered"] =
             "Marks a waiting ABHA share done as the patient the desk chose or registered (AbdmProfileShareService.RegisteredAsync): it checks only that the patient is active and puts their id on the share. The answer names the patient by the initials for a restricted one the user may not open (PatientsAsync, HiddenNamesAsync). The front office, which holds patients.register and may not break the glass, does it from the queue, which shows a restricted patient by the initials." + Undecided,
 
+        // AI
+        ["GET /api/v1/ai/usage"] =
+            "The AI usage log, for the administrator (ai.settings.manage): each call's purpose, provider, tokens, time and outcome, with the user's and the patient's ids only, never a name or what was sent (AiStatusEndpoints.Usage, AiUsageDto). The userId it is filtered by is a member of staff.",
+
         // Ambulance
         ["POST /api/v1/ambulance/vehicles"] =
             "Adds or changes a vehicle and answers with the fleet (AmbulanceService.VehiclesAsync): each vehicle's papers, and the id of the trip it is on. The trip's patient is never shown.",
@@ -32,6 +36,8 @@ public sealed partial class PatientAccessGuardTests
         // Beds
         ["POST /api/v1/beds/{id:guid}/reserve"] =
             "Reserves a bed for a patient (BedService.ReserveAsync): it checks only that the patient is active and puts their id on the bed (BedDto.ReservedForPatientId). Nothing of the record is shown or changed. The admission desk reserves beds for every patient and cannot break the glass." + Undecided,
+        ["GET /api/v1/beds/available"] =
+            "Lists the vacant beds, and for a patient whether each ward may take them (BedBoardService.AvailableAsync, WardEligibility.Check): it reads the patient's gender and date of birth for that alone, and answers with beds and wards, never the patient (AvailableBedDto). Reserving the bed and admitting the patient are endpoints of their own.",
 
         // Billing
         ["GET /api/v1/billing/disputes/{id:guid}"] =
@@ -74,6 +80,10 @@ public sealed partial class PatientAccessGuardTests
             "Closes a cashier's shift with the cash declared (ShiftService.CloseAsync) and answers with the shift (ShiftDto). It reads the shift's receipts and refunds only to add them up, never a patient.",
         ["PUT /api/v1/billing/packages/{id:guid}"] =
             "Changes a package's price or covers (PackageEndpoints.Update) and answers with the package (PackageDetail) or the request for a second person. It meets admissions only to count the stays on the package for the approver (PackageApprovals.AskAsync), never a patient.",
+        ["GET /api/v1/billing/payment-links/"] =
+            "Lists the payment links of a bill or a stay (GatewayEndpoints.ListLinks, PaymentGatewayService.ToDto): the gateway's order, amount, status and link, with the bill, stay and receipt by id, never the patient's name or contact (GatewayOrderDto).",
+        ["GET /api/v1/billing/tariffs/quote"] =
+            "Prices a service under the tariff plan of a visit or a stay (TariffEndpoints.Quote, TariffService.QuoteAsync): the price, the plan's name, the bed's multiplier and the tax, nothing of the patient (PriceQuoteDto). The charge is then posted with the check (ChargeEndpoints).",
 
         // Blood bank
         ["GET /api/v1/blood-bank/requests/{id:guid}/compatible-units"] =
@@ -138,6 +148,8 @@ public sealed partial class PatientAccessGuardTests
             "Records a load's biological indicator and, on a failure, recalls its packs (SterilizationService.RecordBiologicalIndicatorAsync). It changes loads, packs and issues, and the recall alert names a restricted patient by the initials whoever asks (SterilizationService.PatientNamesAsync, PatientAccessGuard.RestrictedPatientsAsync). The answer is the load.",
         ["POST /api/v1/cssd/receipts"] =
             "Receives soiled trays from a department and marks the returned pack issues returned (CssdService.ReceiveSoiledAsync). It counts instruments against the set's count sheet and never reads or shows the patient an issue was used on.",
+        ["GET /api/v1/cssd/issues"] =
+            "Lists a department's or a load's pack issues (CssdEndpoints.ListIssues, CssdService.IssueDtosAsync): the pack, set, load and department, and the patient a pack was used on by id only, never a name (SetIssueDto).",
 
         // Dialysis
         ["POST /api/v1/dialysis/dialyzers/{id:guid}/discard"] =
@@ -174,6 +186,12 @@ public sealed partial class PatientAccessGuardTests
             "Marks a doctor's payout paid, with the accruals it pays, found by PayoutId (DoctorFeeService.PayPayoutAsync). The accruals' patient ids are neither shown nor changed.",
         ["DELETE /api/v1/doctor-fees/payouts/{id:guid}"] =
             "Discards a doctor's payout and frees its accruals, found by PayoutId (DoctorFeeService.DiscardPayoutAsync). The accruals' patient ids are neither shown nor changed.",
+        ["GET /api/v1/doctor-fees/accruals"] =
+            "Lists doctors' fee accruals for the accounts (DoctorFeeEndpoints.ListAccruals): the bill's number, the service, the payer type and the doctor's share, never the patient (AccrualDto). The practitionerId it is filtered by is the doctor.",
+        ["GET /api/v1/doctor-fees/payouts"] =
+            "Lists doctors' payouts (DoctorFeeEndpoints.ListPayouts): the doctor, the period, the amounts and the deductions, never a patient (PayoutDto). The practitionerId it is filtered by is the doctor.",
+        ["GET /api/v1/doctor-fees/statements"] =
+            "A doctor's statement for a period (DoctorFeeEndpoints.Statement): the totals, and the accruals and payouts as their lists show them, never a patient (DoctorStatement, AccrualDto, PayoutDto).",
 
         // Downtime
         ["POST /api/v1/downtime/number-blocks/{id:guid}/void"] =
@@ -200,6 +218,12 @@ public sealed partial class PatientAccessGuardTests
             "Records the feedback a patient gave by phone, for the patient picked, and answers with the response id, the sentiment and a complaint number (FeedbackResponseEndpoints.CaptureByStaff, FeedbackService.SubmitAsync); the patient is read only to check they are active. The quality manager and the CRM executive, who may not break the glass, pick them in patient search, which shows a restricted patient by initials and UHID; opening the response is refused (FeedbackResponseEndpoints.Get)." + Undecided,
         ["PUT /api/v1/feedback/complaints/{id:guid}"] =
             "Reassigns a complaint and changes its priority, department and category, answering 204 (ComplaintService.UpdateAsync). It reads and shows nothing of a patient; the complaint is the quality team's work item.",
+        ["GET /api/v1/feedback/analytics"] =
+            "Counts and averages of a period's feedback and complaints, by aspect, month and department (FeedbackResponseEndpoints.Analytics, FeedbackAnalytics): no response, comment or patient is shown. The formId and departmentId it is filtered by are a form and a department.",
+        ["GET /api/v1/feedback/complaints/"] =
+            "Lists complaints by status, priority, source, department or owner (ComplaintEndpoints.List): the number, category, priority, status and dates, with the patient by id only, never the text, a name or the contact left with it (ComplaintListItem). Opening a complaint is left to the hospital (GET /api/v1/feedback/complaints/{id:guid}).",
+        ["GET /api/v1/feedback/responses"] =
+            "Lists feedback responses, a patient's among the filters (FeedbackResponseEndpoints.List): the form, the ratings, the NPS and sentiment, and whether a comment was left, never the comment or the patient (FeedbackResponseListItem). A response opens with the check (FeedbackResponseEndpoints.Get).",
 
         // Front office
         ["POST /api/v1/front-office/enquiries"] =
@@ -232,6 +256,10 @@ public sealed partial class PatientAccessGuardTests
             "The receiving ward declines a transfer from the transfer list, which masks a restricted patient's name and leaves out the reason and the summary (TransferService.ListAsync, WardPrivacy.Name); it releases the held bed and answers with the same masked row (TransferService.CloseAsync). Only a decider may decline (CheckDeciderAsync), and each default decider has a way in, so a check would make the ward break the glass to turn the patient away." + Undecided,
         ["POST /api/v1/inpatient/transfer-requests/{id:guid}/cancel"] =
             "The sending ward cancels its transfer request from the transfer list, which masks a restricted patient's name and leaves out the reason and the summary (TransferService.ListAsync, WardPrivacy.Name); it releases the held bed and answers with the same masked row (TransferService.CloseAsync, no decider check). Any holder of the transfer permission may cancel, the front office among them, which cannot break the glass." + Undecided,
+        ["GET /api/v1/inpatient/census"] =
+            "Census and occupancy for a period, the hospital's and each ward's (CensusService.ReportAsync): admissions, discharges, deaths, inpatient days, length of stay and occupancy, counts only (CensusReport). The wardId it is filtered by is a ward.",
+        ["GET /api/v1/inpatient/downtime-print"] =
+            "A ward's downtime sheet, or every ward's (DowntimePrintService.BuildAsync): a restricted (VIP) patient is named Restricted patient, without the diagnosis, unless the one printing may open restricted records, by its own check (DowntimePatient), as on the bed board; the bed, allergies, medicines and tasks stay, so the patient is still seen to on paper.",
 
         // Insurance
         ["GET /api/v1/insurance/policies/{id:guid}/policy-number"] =
@@ -246,6 +274,8 @@ public sealed partial class PatientAccessGuardTests
             "Records that a second person verified the policy with the payer, answering 204 (PolicyService.VerifyAsync) from a row of the policies page, which opens a patient picked in the patient search (a restricted patient shows there by initials and UHID) and lists their policies without a check (PayerEndpoints.ListPolicies); insurance.policies.manage belongs to Billing, HospitalAdmin and InsuranceDesk, and only the administrator may open a restricted record." + Undecided,
         ["PUT /api/v1/insurance/policies/{id:guid}"] =
             "Changes a policy's terms, answering 204 (PolicyService.UpdateAsync) from a row of the policies page, which opens a patient picked in the patient search (a restricted patient shows there by initials and UHID) and lists their policies without a check (PayerEndpoints.ListPolicies); insurance.policies.manage belongs to Billing, HospitalAdmin and InsuranceDesk, and only the administrator may open a restricted record." + Undecided,
+        ["GET /api/v1/insurance/policies/"] =
+            "Lists a patient's policies, the number masked, with the payer, TPA, member id, holder's name, validity, sum insured and verification notes (PayerEndpoints.ListPolicies, ToDtosAsync), for the policies page, which opens a patient picked in the patient search (a restricted patient shows there by initials and UHID) or found by the number on their card (PayerEndpoints.SearchPolicies), and for the pre-authorisation dialog and the stay's payer panel, whose own endpoints check. The policy readers (PayerDirectory.PolicyReaders) are the front office, the cashiers, billing, the insurance desk and the accountant, and of the roles that hold them only the administrator may open a restricted record: a check would stop the others seeing such a patient's policies at all, and so recording, changing and verifying them from the page, which are left to the hospital too." + Undecided,
 
         // Lab
         ["POST /api/v1/lab/orders/"] =
@@ -284,6 +314,8 @@ public sealed partial class PatientAccessGuardTests
             "Cancels the booking with a reason and gives back the implants and consumables recorded for it in pre-op (SurgeryService.WithMaterialsGivenBackAsync), answering 204: the OT coordinator's logistics, a role that may not break the glass; the UI offers it only on the booking's page, whose GET already refuses the coordinator a restricted patient's booking (SurgeryEndpoints.Get)" + Undecided,
         ["POST /api/v1/ot/bookings/{id:guid}/receive"] =
             "Marks the patient's arrival in pre-op (SurgeryService.ReceiveInPreOpAsync), answering 204: the OT coordinator's logistics at the pre-op desk, a role that may not break the glass; the UI offers it only on the booking's page, whose GET already refuses the coordinator a restricted patient's booking (SurgeryEndpoints.Get)" + Undecided,
+        ["GET /api/v1/ot/utilisation"] =
+            "Each theatre's use over a period (OtReportingService.UtilisationAsync): cases done, cancelled and postponed, minutes booked and used, first cases on time and turnover, counts only (OtUtilisationReport). The theatreId it is filtered by is a theatre.",
 
         // Patients
         ["POST /api/v1/patients/"] =
@@ -294,6 +326,16 @@ public sealed partial class PatientAccessGuardTests
         // Pharmacy
         ["POST /api/v1/pharmacy/ndps/counts"] =
             "Counts a store's controlled drugs against the register: reads each drug's last balance in the store (NdpsService.BalancesAsync), never whose entry it was, and answers with drug names and counts.",
+        ["GET /api/v1/pharmacy/dashboard"] =
+            "The pharmacist's home page (DashboardEndpoints.Dashboard): counts of pending prescriptions, indents and refills, today's sales by payment mode and the stock near expiry, never a patient (PharmacyDashboard). The storeId it is filtered by is a store.",
+        ["GET /api/v1/pharmacy/ndps/counts/sheet"] =
+            "The narcotic and psychotropic drugs a store holds, which a shift count must cover (NdpsService.SheetAsync): the store and the drugs, never a patient or a balance (NarcoticCountSheet). The storeId is a store.",
+        ["GET /api/v1/pharmacy/ndps/daily/export"] =
+            "Exports a store's day of narcotic and psychotropic drugs (Form 3H) as the drug inspector is given it, each dispense with the patient's name and UHID in full (NdpsEndpoints.DailyExport), audited as a warning (pharmacy.ndps.daily.exported); on screen the day's account names a restricted patient by the initials (NdpsEndpoints.Daily). pharmacy.registers belongs to the pharmacists and the administrator, and only the administrator may open a restricted record: a check would stop the pharmacists exporting the register at all." + Undecided,
+        ["GET /api/v1/pharmacy/registers/controlled/export"] =
+            "Exports the controlled-drug register (Schedule H1/X and NDPS) as the drug inspector is given it, every patient's name, UHID and address in full, by design (RegisterEndpoints.ExportControlled; PharmacyRestrictedNameTests), audited as a warning (pharmacy.register.exported); on screen the register names a restricted patient by the initials (PharmacyPrivacy). pharmacy.registers belongs to the pharmacists and the administrator, and only the administrator may open a restricted record: a check would stop the pharmacists exporting the register at all." + Undecided,
+        ["GET /api/v1/pharmacy/registers/schedule-h/export"] =
+            "Exports the Schedule H register (Rule 65) as the drug inspector is given it, every patient's name and address in full, by design (RegisterEndpoints.ExportScheduleH), audited as a warning (pharmacy.register.exported); on screen the register names a restricted patient by the initials (PharmacyPrivacy). pharmacy.registers belongs to the pharmacists and the administrator, and only the administrator may open a restricted record: a check would stop the pharmacists exporting the register at all." + Undecided,
 
         // Physiotherapy
         ["POST /api/v1/physio/referrals"] =
@@ -360,6 +402,14 @@ public sealed partial class PatientAccessGuardTests
             "Records a central line, urinary catheter or ventilation put in for an in-patient, for device days, and answers with the register's row by UHID, never the name, a restricted (VIP) patient's UHID as Restricted record by its own check (HaiService.InsertDeviceAsync, UhidsAsync). HaiService keeps the nurses' device register apart from the case, the clinical record, which checks (HaiService.GetCaseAsync).",
         ["POST /api/v1/quality/hai/devices/{id:guid}/remove"] =
             "Records a device taken out and answers with the register's row as recording it does, a restricted (VIP) patient's UHID as Restricted record (HaiService.RemoveDeviceAsync, UhidsAsync); the case, the clinical record, checks (HaiService.GetCaseAsync).",
+        ["GET /api/v1/quality/capas/"] =
+            "Lists corrective actions, an incident's among the filters (CapaEndpoints.List): the number, the action, the owner, the due date and the status, with the incident's number, read for that alone (WithIncidentNumbersAsync, CapaListItem). No corrective action carries a patient.",
+        ["GET /api/v1/quality/hai/devices"] =
+            "Lists the device register for device days, an admission's among the filters (HaiService.ListDevicesAsync): each row by UHID, never the name, a restricted (VIP) patient's UHID as Restricted record by its own check (UhidsAsync), with the device and when it went in and came out (DeviceEpisodeDto). HaiService keeps the nurses' device register apart from the case, the clinical record, which checks (HaiService.GetCaseAsync).",
+        ["GET /api/v1/quality/incidents/"] =
+            "Lists incidents by status, type, severity, department or dates (IncidentEndpoints.List): the number, type, severity, status, place and department, never the patient (IncidentListItem). An incident names its patient by id only.",
+        ["GET /api/v1/quality/mvpi/"] =
+            "Lists the device adverse-event reports to the Materiovigilance Programme, an incident's among the filters (MvpiService.ListAsync): the patient by the initials the reporting form carries and the UHID, the device, whether it was serious and the outcome, never the name (MvpiReportListItem). A report opens with the check (MvpiAccess.OpenAsync).",
 
         // Queue
         ["POST /api/v1/queue/call-next"] =
@@ -388,6 +438,8 @@ public sealed partial class PatientAccessGuardTests
             "Enrols a patient the clinician picks in the patient search (a restricted patient shows there by initials and UHID) and answers with the enrolment's id only (RpmEnrollmentService.EnrollAsync); a patient already enrolled is refused without the name ('whoever enrols may not open a restricted patient's record'), and the monitoring lists show a restricted patient as Restricted patient (WorkListPrivacy); rpm.manage belongs to Doctor, HospitalAdmin and Nurse. VirtualCareWorkListPrivacyTests has a doctor enrol a restricted patient without breaking the glass." + Undecided,
         ["POST /api/v1/rpm/enrollments/{id:guid}/readings"] =
             "Enters a reading by a person (a nurse on a follow-up call) and answers with the counts of readings accepted and alerts raised (RpmIngestionService.IngestAsync, IngestResult): the alert it raises reaches the care team by the patient's UHID only, with no reading (WorkListPrivacy, RpmAlertNotices); rpm.manage belongs to Doctor, HospitalAdmin and Nurse. A device's own upload (POST /api/v1/rpm/ingest) proves itself by its key and has no user. VirtualCareWorkListPrivacyTests has a nurse enter a restricted patient's reading without breaking the glass, and counts the alert it raises." + Undecided,
+        ["GET /api/v1/rpm/devices/"] =
+            "Lists the monitoring devices, an enrolment's among the filters (RpmDeviceEndpoints.List): the serial number, type, model, when it was last seen and whether its key was issued, with the enrolment and the patient by id only (RpmDeviceDto).",
 
         // Scheduling
         ["POST /api/v1/scheduling/appointments/"] =
@@ -426,6 +478,10 @@ public sealed partial class PatientAccessGuardTests
             "Tells by message, on their own phones, the patients of the bookings a change to the weekly session left without a session (StrandedPatientNotifier.NotifyForSessionAsync), and answers with the list, a restricted patient by initials (AppointmentPrivacy, FO-3).",
         ["POST /api/v1/scheduling/practitioners/{practitionerId:guid}/extra-sessions/notify-patients"] =
             "Tells by message, on their own phones, the patients of the bookings the doctor's extra sessions gave and no session covers now (StrandedPatientNotifier.NotifyForExtraSessionsAsync), and answers with the list, a restricted patient by initials (AppointmentPrivacy, FO-3).",
+        ["GET /api/v1/scheduling/appointments/summary"] =
+            "The front office's day board (AppointmentEndpoints.Summary): appointments counted by status and channel, and each doctor's load against capacity, never a patient (AppointmentDaySummary). The departmentId it is filtered by is a department.",
+        ["GET /api/v1/scheduling/slots"] =
+            "A doctor's or a department's slots between two dates (AvailabilityEndpoints.Slots, AvailabilityService.ComputeAsync): each slot's time, capacity and number booked, never a patient (SlotDto). The practitionerId and departmentId are a doctor and a department.",
 
         // SMART apps
         ["POST /api/v1/smart/clients/{id:guid}/suspend"] =
@@ -448,5 +504,24 @@ public sealed partial class PatientAccessGuardTests
             "Cancels a visit at once while the doctor has not started it, and otherwise asks a second person to approve, in a request that names a restricted patient by initials (VisitService.AskCancelAsync, RestrictedPatientsAsync); it answers 204 or the request. The front office, which cannot break the glass, cancels from the visit list, which shows a restricted patient by initials (VisitEndpoints.List, OpenableAsync)." + Undecided,
         ["POST /api/v1/visits/{id:guid}/complete"] =
             "Completes a visit (VisitService.CompleteAsync), answering 204, or refusing with each step of its journey still outstanding, such as the lab or the pharmacy, and what it waits for (OutpatientJourneyService.Refusal). The front office, which cannot break the glass, completes visits from the visit list, which shows a restricted patient by initials (VisitEndpoints.List, OpenableAsync)." + Undecided,
+    };
+
+    /// <summary>Approvals whose change addresses a patient's record and need not check that the approver may open it, each with why.</summary>
+    private static readonly Dictionary<string, string> ApprovalsNeedNoCheck = new(StringComparer.Ordinal)
+    {
+        ["bloodbank.reaction_lower"] =
+            "Lowers a transfusion reaction's severity or imputability (ReactionClassificationService.LowerApprovedAsync), as classifying it does without the check (PUT /api/v1/blood-bank/reactions/{id:guid}/classification, left to the hospital). The request shows the unit, who reported the reaction, its severity and type and the officer's reason, never the patient, and the blood bank medical officer approves from it." + Undecided,
+        ["canteen.sale_cancel"] =
+            "Cancels a canteen bill, puts its stock back and pays the money back (CanteenService.CancelApprovedAsync), as asking does (POST /api/v1/canteen/sales/{id:guid}/cancel): the bill carries the name the counter typed and the patient's id only as an id. Nothing of the patient's record is read or shown.",
+        ["engagement.campaign_schedule"] =
+            "Schedules a campaign (CampaignService.ScheduleApprovedAsync) and reads its audience only to count it (ReadyAsync), as asking does (POST /api/v1/crm/campaigns/{id:guid}/schedule). No patient is named or changed.",
+        ["patients.visit_cancel"] =
+            "Cancels a visit the doctor has started (VisitService.CancelApprovedAsync), asked from POST /api/v1/visits/{id:guid}/cancel, which is left to the hospital: the front office, which cannot break the glass, cancels from the visit list, which shows a restricted patient by initials, and the request names them by initials too (AskCancelAsync, RestrictedPatientsAsync). A front-office supervisor or the treating doctor approves." + Undecided,
+        ["privacy.breach_affected_remove"] =
+            "Takes patients off a breach's notification list (BreachService.RemoveAffectedApprovedAsync), as asking does (POST /api/v1/privacy/breaches/{id:guid}/affected/remove): the Data Protection Officer decides for every patient the breach reached, the request names a restricted one by initials, and nothing of a record is read but the UHID, for the audit.",
+        ["quality.sentinel_close"] =
+            "Closes a sentinel event's incident (IncidentService.CloseApprovedAsync), as moving it through its review does (POST /api/v1/quality/incidents/{id:guid}/transition): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
+        ["quality.sentinel_downgrade"] =
+            "Lowers a sentinel event's incident (IncidentService.DowngradeApprovedAsync), as re-grading it does (PUT /api/v1/quality/incidents/{id:guid}): the incident names its patient by id only, and IncidentService reads nothing of the patient's record.",
     };
 }

@@ -88,7 +88,8 @@ public static class AllergyChangeRule
 /// doctor's own documented decision, after the conversation with the patient or family, as a signed note does. Taking it
 /// off overrides a documented end-of-life decision, so a second doctor agrees first; until then the banner keeps it.
 /// </remarks>
-public sealed class PatientFlagApprovals(HospitalDbContext db, ICurrentUser current, IAuditLogger audit, IApprovals approvals, IRealtimePublisher realtime, TimeProvider time)
+public sealed class PatientFlagApprovals(
+    HospitalDbContext db, ICurrentUser current, IAuditLogger audit, IApprovals approvals, IRealtimePublisher realtime, PatientAccessGuard guard, TimeProvider time)
 {
     public const string AllergyKind = "clinical.allergy_change";
     public const string DnrKind = "clinical.dnr_lift";
@@ -179,6 +180,14 @@ public sealed class PatientFlagApprovals(HospitalDbContext db, ICurrentUser curr
             return Error.Rule("allergy.gone", "The allergy no longer exists, so nothing was changed.");
         }
 
+        // The allergy is the patient's chart: changed only by a prescriber who may open it, as asking was (a restricted record,
+        // a sensitive category: EHR-07). A refusal leaves the request waiting for one who may.
+        var open = await guard.EnsureCanOpenChartAsync(allergy.PatientId, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
+        }
+
         var now = new AllergyStanding(allergy.Status, allergy.Severity);
         if (now != asked.Before)
         {
@@ -206,6 +215,14 @@ public sealed class PatientFlagApprovals(HospitalDbContext db, ICurrentUser curr
         if (alert is null || !alert.IsActive)
         {
             return Error.Rule("approval.stale", "The DNR order is no longer active, so nothing was changed.");
+        }
+
+        // The order is the patient's chart: taken off only by a doctor who may open it, as asking was (a restricted record, a
+        // sensitive category: EHR-07). A refusal leaves the request waiting for one who may.
+        var open = await guard.EnsureCanOpenChartAsync(alert.PatientId, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
         }
 
         var lifted = alert.Deactivate($"{asked.Reason} (agreed by {Approver})", request.RequestedBy, time.GetUtcNow());

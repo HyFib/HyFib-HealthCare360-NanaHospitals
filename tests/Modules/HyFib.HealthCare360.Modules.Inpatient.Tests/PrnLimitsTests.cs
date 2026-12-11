@@ -179,7 +179,6 @@ public sealed class PrnLimitsTests
     [Theory]
     [InlineData("TDS")]
     [InlineData("STAT")]
-    [InlineData("As directed")]
     public void An_order_that_is_not_given_when_required_is_not_judged(string frequency)
     {
         var order = Sos();

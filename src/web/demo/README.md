@@ -73,6 +73,8 @@ The patient (`PORTAL_PATIENT` in `app/personas.ts`) signs in to the portal on th
 (`HC360_PORTAL`, `https://localhost:7361` by default) with a code sent by SMS. A demo server has no SMS gateway, so
 `capture.mjs` reads the code the server queued for one from its database, with `psql` and `HC360_DEMO_DB`
 (`lib/db.mjs`). `story.mjs` reads the codes that give the seeded patients their fictional numbers the same way.
+Its last scene signs the patient in once as well (`lib/portal.mjs`, with the portal's proof of work) and confirms
+their record by date of birth: the portal shows a number's records only once their owner has confirmed them.
 
 ## Publishing at hc360.hyfib.com
 
@@ -86,10 +88,10 @@ serves it, as the Worker `hc360-demo` with static assets only (no Worker script 
   committed. It also fails if a header is missing or Cloudflare is not in front.
 - **Check only.** Run by hand with _check only_, it deploys nothing and checks the live site.
 
-`site/` holds the morning recorded on 9 November from `main` at b8425c9: 12 roles, 1,440 screens walked, no unrecorded
-calls, no browser errors, and 30 of 30 guided places. Building it again from the same recordings gives the same 16
-files, byte for byte. To publish a new recording, make it and check it as above, then replace the folder in a pull
-request:
+`site/` holds the morning recorded on 9 December from the branch `hyfib/optimistic-fermi-g3akja` at `f3f077d0`,
+with the apps built at `7e19d3d7`: 12 roles, 1,711 screens walked, no unrecorded calls, no browser errors, and
+30 of 30 guided places. Building it again at `7e19d3d7` from the same recordings gives the same 16 files, byte
+for byte. To publish a new recording, make it and check it as above, then replace the folder in a pull request:
 
 ```bash
 rm -rf demo/site && cp -r demo/out/demo demo/site

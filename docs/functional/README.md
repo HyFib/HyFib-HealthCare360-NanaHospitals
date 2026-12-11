@@ -8,7 +8,7 @@ This guide explains each screen of HyFib HealthCare360 (HC360): what it is for, 
 - support services and quality;
 - HR, analytics and administration.
 
-It describes the staff app as it stood at commit `86afd9951` (7 December 2026), and it was written from the code:
+It describes the staff app as it stood at commit `f7ac1ab26` (10 December 2026), and it was written from the code:
 - the screens and their menu entries (`src/web/apps/staff/src`);
 - the server rules behind them (`src/server`);
 - the default roles (`docs/security/roles.json`).
@@ -144,4 +144,4 @@ Bed and nursing days are charged by the midnight census. LAMA, DAMA, referral, a
 
 ## Mismatches found while writing
 
-Reading the code for this guide turned up a few places where a screen says something the system does not do. It also found role defaults that leave a task with nobody. They are listed, with the files concerned, in [REVIEW-NOTES.md](REVIEW-NOTES.md).
+Reading the code for this guide turned up places where a screen said something the system does not do. Most have been fixed, and the guide describes the fixed screens; one found later is still open. It also found role defaults that leave a task with nobody, which are still open too. All are listed in [REVIEW-NOTES.md](REVIEW-NOTES.md).

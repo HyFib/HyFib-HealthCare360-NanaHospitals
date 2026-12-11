@@ -212,6 +212,13 @@ public sealed class Prescription : AuditableEntity, IFacilityScoped
         items.FirstOrDefault(i => Safety.DoseCalculator.IsWhenRequired(i.Frequency, i.CustomFrequency) && i.MinIntervalHours is not > 0);
 
     /// <summary>
+    /// The first medicine "as directed" that names neither its least time between doses nor its most doses in 24 hours: an
+    /// in-patient prescription with one is not signed, as the ward would give it with no limits (SRS revision 2.7).
+    /// </summary>
+    public static PrescriptionItem? AsDirectedWithoutLimits(IEnumerable<PrescriptionItem> items) =>
+        items.FirstOrDefault(i => Safety.DoseCalculator.IsAsDirected(i.Frequency, i.CustomFrequency) && i.MinIntervalHours is not > 0 && i.DosesPerDay is not >= 1);
+
+    /// <summary>
     /// The first medicine whose custom frequency is written in words that say it is given only when required ("Q6H PRN",
     /// "SOS for pain"): no rule reads such text, so the ward would give it with no limits. An in-patient prescription with
     /// one is not signed: the doctor chooses SOS and gives its least time between doses (MAR-1). The request's validator
@@ -280,6 +287,12 @@ public sealed class Prescription : AuditableEntity, IFacilityScoped
         {
             return Error.Rule("prescription.prn_interval_missing",
                 $"Enter the least time between doses of {unlimited.DrugName}: it is given only when required, and the ward gives the next dose no sooner.");
+        }
+
+        if (IsInpatient && AsDirectedWithoutLimits(Items) is { } directed)
+        {
+            return Error.Rule("prescription.as_directed_limits_missing",
+                $"Enter the least time between doses or the most doses in 24 hours of {directed.DrugName}: it is given as directed, and the ward keeps to the limits it is given.");
         }
 
         if (HasControlledDrugs && !signature.ControlledDrugsConfirmed)

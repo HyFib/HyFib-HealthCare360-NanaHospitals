@@ -9,14 +9,21 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// transaction; the order quantity is the number of units requested. A cross-match (BB-CROSSMATCH) asks for nothing: the
 /// blood bank charges it for each unit it cross-matches for a request.
 /// Cancelling the order cancels the request and frees its reserved units, unless blood was already issued.
+/// <para>
+/// While the blood bank is off for the order's facility, an order makes no request (MODULE-ROLLOUT-PLAN.md, section 3.4):
+/// it is work for a department that is not looking, so the order is saved and printed, and the blood bank works from the
+/// paper. Nothing is made for it when the blood bank is turned on. Cancelling an order keeps a request already made in
+/// step, so it runs whatever the switch.
+/// </para>
 /// </summary>
-internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numbers, TimeProvider time) :
+internal sealed class BloodOrderHandler(HospitalDbContext db, INumberSeries numbers, IFeatureFlags features, TimeProvider time) :
     IDomainEventHandler<ServiceOrderPlaced>,
     IDomainEventHandler<ServiceOrderCancelled>
 {
     public async Task HandleAsync(ServiceOrderPlaced domainEvent, CancellationToken cancellationToken)
     {
         if (ComponentRequested(domainEvent) is not { } component
+            || !await features.IsEnabledAsync(FeatureKeys.BloodBank, domainEvent.FacilityId, cancellationToken)
             || await db.Set<BloodRequest>().IgnoreQueryFilters().AnyAsync(r => r.OrderItemId == domainEvent.OrderItemId, cancellationToken))
         {
             return;

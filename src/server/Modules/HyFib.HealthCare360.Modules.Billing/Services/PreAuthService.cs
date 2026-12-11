@@ -230,6 +230,14 @@ public sealed class PreAuthService(
             return Error.NotFound(nameof(PreAuthorization), asked.PreAuthorizationId);
         }
 
+        // The amount is the patient's pre-authorisation: recorded only by one who may open the record, as asking was (EHR-07).
+        // A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(preAuth.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
+        }
+
         if (preAuth.Version != request.SubjectVersion)
         {
             return Error.Rule("approval.stale",

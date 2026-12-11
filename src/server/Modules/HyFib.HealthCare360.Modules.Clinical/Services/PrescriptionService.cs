@@ -362,6 +362,14 @@ public sealed class PrescriptionService(
                 + "and a refill can't be edited. Repeat the prescription as a new draft, enter the least time between doses and sign that.");
         }
 
+        // Nor an in-patient line "as directed" with neither limit, written before they were asked for.
+        if ((source.IsInpatient || source.AdmissionId is not null) && Prescription.AsDirectedWithoutLimits(items) is { } directed)
+        {
+            return Error.Rule("prescription.as_directed_limits_missing",
+                $"{directed.DrugName} is given as directed and has neither a least time between doses nor a most doses in 24 hours on prescription "
+                + $"{source.PrescriptionNumber}, and a refill can't be edited. Repeat the prescription as a new draft, enter a limit and sign that.");
+        }
+
         // Nor one whose frequency says so only in words ("Q6H PRN"), which sets the ward no limits.
         if ((source.IsInpatient || source.AdmissionId is not null) && Prescription.WhenRequiredInWords(items) is { } worded)
         {
@@ -845,7 +853,8 @@ public sealed class PrescriptionService(
     {
         // A medicine given only when required is counted at the most it may be given in 24 hours: its stated most, or as many
         // as its least time between doses allows (MAR-1). The least time is kept for no other medicine.
-        var minInterval = DoseCalculator.IsWhenRequired(r.Frequency, r.CustomFrequency) && r.MinIntervalHours is > 0 ? r.MinIntervalHours : null;
+        var minInterval = (DoseCalculator.IsWhenRequired(r.Frequency, r.CustomFrequency) || DoseCalculator.IsAsDirected(r.Frequency, r.CustomFrequency))
+            && r.MinIntervalHours is > 0 ? r.MinIntervalHours : null;
         var dosesPerDay = DoseCalculator.DosesPerDay(r.Frequency, r.CustomFrequency, r.DosesPerDay, minInterval);
         var quantity = r.Quantity is > 0
             ? r.Quantity.Value
