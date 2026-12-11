@@ -245,6 +245,7 @@ On 9 December, on the branch, in a cloud container with PostgreSQL 16, and by CI
 - **The merge with `main`**, on 11 December, at `88a3c1e0`: built in Release with no warning, the Windows projects
   included (56 projects). The load test's own tests (66) and the integration classes these commits change
   (`LoadTestTests`, `PeakMixTests`, `PharmacyRestrictedNameTests`, `NdpsTests`, `DesktopUpdateTests`: 20 tests) passed.
+  The integration suite then ran in full on it: 2,303 tests passed, 1 was skipped and none failed.
 - **Not run anywhere yet:** the check `40e0da24` adds to `SigningScriptTests`, which needs Windows; CI runs it once
   the commit is pushed. `Test-ReleaseSigning.ps1` checks the same rule with `main`'s cases (`b6f46302`): CI ran it, in
   PowerShell 5.1 and 7, on #460 at `efdba15b`, and it passed.
