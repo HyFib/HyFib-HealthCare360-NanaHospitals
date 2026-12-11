@@ -444,6 +444,7 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<IPortalAccountResolver, NullPortalAccountResolver>();
         services.TryAddScoped<IVerifiedCodingSource, NullVerifiedCodingSource>();
         services.TryAddScoped<IProcedureCatalogue, NullProcedureCatalogue>();
+        services.TryAddScoped<IDiagnosisCatalogue, NullDiagnosisCatalogue>();
         services.TryAddScoped<IPatientLanguageSource, NullPatientLanguageSource>();
         services.TryAddScoped<IRegistrationStanding, NullRegistrationStanding>();
         services.TryAddScoped<IDoctorDutySource, NullDoctorDutySource>();
