@@ -36,10 +36,14 @@ CI on 10 December 2026. The instant for these is 23:45:
 - **No later**, because from 23:55 until 00:02 the integration tests wait for midnight to pass
   (`AwayFromMidnightInIndiaAttribute`). That leaves them ten minutes.
 
-The integration tests take 40 minutes and the staff app's tests 30, so here each runs in 8 parts, one after the other, and
-each part starts at 23:45 again: a part is a share of the test classes, or of the staff app's test files. A suite or part
-still running at midnight in India is listed in the report and counts as a finding, since its last tests did not run at
-the hour they should have: it needs more parts (`instants()` in `clock_canary.py`), or one of its tests waits for midnight.
+The integration tests take 40 minutes and the staff app's tests 30, so here each runs in 16 parts, one after the other,
+and each part starts at 23:45 again: a part is a share of the test classes, or of the staff app's test files.
+
+The last tests of a part that is still running at midnight in India did not run at the hour they should have. A part of
+the integration tests then runs again in two halves, and a half in two again, until each ends in time. Anything else still
+running at midnight (one test class by itself, a part of the staff app's tests, any other suite) is listed in the report
+and counts as a finding: it needs more parts (`instants()` in `clock_canary.py`), or one of its tests waits for midnight.
+The job's log has a line for every suite and part as it ends, with the time on its clock.
 
 It does not find a test that:
 
@@ -100,10 +104,10 @@ python3 .github/scripts/clock_canary.py run --at "2027-04-01 05:00:00" --label 1
 ```
 
 `--at` is UTC. `--suites`, `--projects`, `--xunit-filter`, `--web` and `--vitest-files` narrow a run to what you are
-looking at; without them it runs everything, which takes about as long as CI. `--parts 8` runs the long suites in parts, as
-the workflow does at 23:45. The report is in `report.md`, each suite's output in `logs/`, and each rerun's in `reruns/`.
-Run as root (a container), PostgreSQL runs as its own user, so give `--pg-dir` a folder that user can reach, such as
-`/var/lib/postgresql/clock-canary`.
+looking at; without them it runs everything, which takes about as long as CI. `--parts 16` runs the long suites in parts,
+as the workflow does at 23:45. The report is in `report.md`, each suite's output in `logs/`, and each rerun's in
+`reruns/`. Run as root (a container), PostgreSQL runs as its own user, so give `--pg-dir` a folder that user can reach,
+such as `/var/lib/postgresql/clock-canary`.
 
 ## When it finds one
 

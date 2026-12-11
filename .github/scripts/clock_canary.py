@@ -124,7 +124,7 @@ def instants(today: dt.date) -> list[Instant]:
         Instant("1-april", f"{april:%a %d %b %Y}, 10:30 IST (the financial year)", at(april, 10, 30)),
         Instant("29-february", f"{dt.date(leap, 2, 29):%a %d %b %Y}, 10:30 IST", at(dt.date(leap, 2, 29), 10, 30)),
         Instant("sunday-evening", f"{sunday:%a %d %b %Y}, 21:00 IST (no OPD session)", at(sunday, 21, 0)),
-        Instant("late-evening", f"{tomorrow:%a %d %b %Y}, 23:45 IST (just before midnight)", at(tomorrow, 23, 45), parts=8),
+        Instant("late-evening", f"{tomorrow:%a %d %b %Y}, 23:45 IST (just before midnight)", at(tomorrow, 23, 45), parts=16),
     ]
 
 
@@ -296,15 +296,20 @@ def assembly_executable(project: Path) -> Path:
 
 
 def dotnet_parts(project: Path, parts: int) -> list[list[str]]:
-    """The xUnit arguments that run a test project in parts, when it is a long suite: a share of its test classes each, without
-    the tests that wait for midnight."""
+    """The test classes of each part that a test project runs in, when it is a long suite. Another runs whole: one part, with
+    no class named."""
     if parts == 1 or f"dotnet:{project.stem}" not in LONG_SUITES or not assembly_executable(project).exists():
         return [[]]
     # -noColor: on Linux the runner would end its output, JSON too, with the code that resets the terminal's colours.
     listing = subprocess.run([str(assembly_executable(project)), "-noColor", "-list", "classes/json"], check=True, stdout=subprocess.PIPE).stdout
     classes = sorted(json.loads(listing))
+    return [classes[n::parts] for n in range(min(parts, len(classes)))]
+
+
+def class_filter(classes: list[str]) -> list[str]:
+    """The xUnit arguments that run a part: its test classes, without the tests that wait for midnight."""
     left_out = [argument for test in WAIT_FOR_MIDNIGHT for argument in ("-method-", test)]
-    return [[argument for name in classes[n::parts] for argument in ("-class", name)] + left_out for n in range(min(parts, len(classes)))]
+    return [argument for name in classes for argument in ("-class", name)] + left_out if classes else []
 
 
 def vitest_parts(suite: str, parts: int) -> list[list[str]]:
@@ -390,27 +395,45 @@ def run(args: argparse.Namespace) -> int:
     past_midnight: list[str] = []
     started = time.monotonic()
 
+    def note(clock: Clock, text: str) -> None:
+        """A line of the job's log (the report is all that goes to stdout), with the time on the clock in India."""
+        print(f"[{clock.now().astimezone(IST):%H:%M:%S}] {text}", file=sys.stderr, flush=True)
+
+    def next_day(clock: Clock) -> bool:
+        """Whether the clock has passed midnight in India: the last tests did not run at the instant's hour."""
+        return today_in_india(clock.now()) != today_in_india(target)
+
     def keep(suite: str, part: str, clock: Clock, results: tuple[int, list[Failure]] | None) -> None:
         """Adds up what came of a suite, or of a part of one, which has just ended; results is None if it did not run."""
         if results is None:
+            note(clock, f"{suite}{part} did not run")
             not_run.append(suite + part)
             return
+        note(clock, f"{suite}{part}: {results[0]:,} tests, {len(results[1])} failed")
         totals[suite] = totals.get(suite, 0) + results[0]
         failures.extend(results[1])
-        if today_in_india(clock.now()) != today_in_india(target):
+        if next_day(clock):
             past_midnight.append(suite + part)
+
+    def run_project(project: Path, classes: list[str], part: str) -> None:
+        """Runs a test project from the instant, or a part of it: a part that runs past midnight runs again, in two halves."""
+        name = project.stem + part
+        clock = at(target)
+        database.start(clock)
+        ran, result = run_dotnet(project, clock, database, out / f"{name}.xml", xunit_filter or class_filter(classes), out / "logs" / f"{name}.log")
+        if ran and len(classes) > 1 and next_day(clock):
+            note(clock, f"dotnet:{name} ran past midnight: again, in two halves")
+            for n in (1, 2):
+                run_project(project, classes[n - 1::2], f"{part}-{n}-of-2")
+            return
+        keep(f"dotnet:{project.stem}", part, clock, parse_xunit(result, project.stem) if ran else None)
 
     # Each suite, and each part of a long one, starts at the instant: the clock is set back to it.
     if "dotnet" in suites:
         for project in projects:
-            parts = [xunit_filter] if xunit_filter else dotnet_parts(project, args.parts)
-            for n, arguments in enumerate(parts, start=1):
-                part = f"-{n}-of-{len(parts)}" if len(parts) > 1 else ""
-                name = project.stem + part
-                clock = at(target)
-                database.start(clock)
-                ran, result = run_dotnet(project, clock, database, out / f"{name}.xml", arguments, out / "logs" / f"{name}.log")
-                keep(f"dotnet:{project.stem}", part, clock, parse_xunit(result, project.stem) if ran else None)
+            parts = [[]] if xunit_filter else dotnet_parts(project, args.parts)
+            for n, classes in enumerate(parts, start=1):
+                run_project(project, classes, f"-{n}-of-{len(parts)}" if len(parts) > 1 else "")
     if "web" in suites:
         for suite in web:
             parts = [args.vitest_files] if args.vitest_files else vitest_parts(suite, args.parts)
