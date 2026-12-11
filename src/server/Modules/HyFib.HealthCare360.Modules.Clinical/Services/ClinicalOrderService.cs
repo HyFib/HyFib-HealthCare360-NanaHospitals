@@ -130,7 +130,7 @@ public sealed class ClinicalOrderService(
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await realtime.ToFacilityAsync(facilityId, "clinical.order.placed", new { order.Value.Id, order.Value.PatientId }, ct);
+        await realtime.ToFacilityAsync(facilityId, ClinicalOrderRealtime.PlacedEvent, new { order.Value.Id, order.Value.PatientId }, ct);
         return await ToDtoAsync(order.Value, ct);
     }
 
@@ -421,7 +421,7 @@ public sealed class ClinicalOrderService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await realtime.ToFacilityAsync(order.FacilityId, "clinical.order.changed", new { order.Id, order.PatientId }, ct);
+        await realtime.ToFacilityAsync(order.FacilityId, ClinicalOrderRealtime.ChangedEvent, new { order.Id, order.PatientId }, ct);
         return await ToDtoAsync(order, ct);
     }
 }
