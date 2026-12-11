@@ -102,8 +102,8 @@ class Instants(unittest.TestCase):
 
 
 class Running(unittest.TestCase):
-    """Runs at 23:45 in India of fake suites, each of which takes some minutes of a fake clock. The .NET ones have two tests that
-    fail from 23:15."""
+    """Runs at 23:45 in India of fake suites, each of which takes some minutes of a fake clock: a part of the .NET ones, as many
+    for each of its test classes. The .NET ones have two tests that fail from 23:15."""
 
     INSTANT = dt.datetime(2026, 12, 12, 18, 15, tzinfo=dt.timezone.utc)
 
@@ -115,7 +115,7 @@ class Running(unittest.TestCase):
         def start(out, arguments, clock):
             nonlocal real
             started.append((out.stem, arguments, clock.now()))
-            real += dt.timedelta(minutes=minutes)
+            real += dt.timedelta(minutes=minutes * max(arguments.count("-class"), 1))
 
         def dotnet(project, clock, database, out, arguments, log):
             self.assertEqual(database.start.call_args, mock.call(clock), "the database is on the tests' clock")
@@ -134,7 +134,8 @@ class Running(unittest.TestCase):
             return mock.Mock(stdout=b'["N.C", "N.A", "N.B"]\n' + (b"" if "-noColor" in command else b"\x1b[0m"))  # the classes, as on Linux
 
         projects = [Path("tests") / f"{name}.csproj" for name in (cc.INTEGRATION_ASSEMBLY, "Other.Tests")]
-        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), \
+        self.log = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(self.log), \
                 mock.patch.multiple(cc, utc_now=lambda: real, run_dotnet=dotnet, run_vitest=vitest, test_projects=lambda: projects,
                                     Postgres=lambda root, port: mock.Mock(root=root, as_user=[]), LIBFAKETIME=Path(__file__),
                                     assembly_executable=lambda project: Path(__file__)), \
@@ -145,7 +146,7 @@ class Running(unittest.TestCase):
             return json.loads((Path(folder) / "report.json").read_text(encoding="utf-8")), started
 
     def test_the_long_suites_run_in_parts_and_every_one_starts_at_the_instant(self):
-        report, started = self.canary("--parts", "2", minutes=8)
+        report, started = self.canary("--parts", "2", minutes=7)
         suites = started[:8]
         left_out = [argument for test in cc.WAIT_FOR_MIDNIGHT for argument in ("-method-", test)]
         self.assertEqual([(name, arguments) for name, arguments, _ in suites], [
@@ -162,6 +163,26 @@ class Running(unittest.TestCase):
         self.assertEqual(report["totals"], {"dotnet:HyFib.HealthCare360.IntegrationTests": 8, "dotnet:Other.Tests": 4, "web:apps/portal": 1,
                                             "web:apps/staff": 2, "web:packages/core": 1, "web:packages/ui": 1})
         self.assertEqual((report["not_run"], report["past_midnight"]), ([], []))
+
+    def test_a_part_of_the_integration_tests_that_runs_past_midnight_runs_again_in_two_halves_and_counts_once(self):
+        suite = cc.INTEGRATION_ASSEMBLY
+        report, started = self.canary("--suites", "dotnet", "--projects", suite, "--parts", "2", minutes=8)
+        self.assertEqual([(name, [a for a in arguments if a.startswith("N.")]) for name, arguments, _ in started[:4]], [
+            (f"{suite}-1-of-2", ["N.A", "N.C"]),  # 16 minutes
+            (f"{suite}-1-of-2-1-of-2", ["N.A"]),
+            (f"{suite}-1-of-2-2-of-2", ["N.C"]),
+            (f"{suite}-2-of-2", ["N.B"]),
+        ])
+        self.assertEqual({clock for _, _, clock in started[:4]}, {self.INSTANT})
+        self.assertEqual((report["totals"], len(report["failures"])), ({f"dotnet:{suite}": 12}, 6))
+        self.assertEqual(report["past_midnight"], [])
+        self.assertIn(f"[00:01:00] dotnet:{suite}-1-of-2 ran past midnight", self.log.getvalue())
+        self.assertIn(f"[23:53:00] dotnet:{suite}-1-of-2-1-of-2: 4 tests, 2 failed", self.log.getvalue())
+
+    def test_a_class_still_running_at_midnight_by_itself_is_listed(self):
+        suite = f"dotnet:{cc.INTEGRATION_ASSEMBLY}"
+        report, _ = self.canary("--suites", "dotnet", "--projects", cc.INTEGRATION_ASSEMBLY, "--parts", "2", minutes=15)
+        self.assertEqual(report["past_midnight"], [f"{suite}-1-of-2-1-of-2", f"{suite}-1-of-2-2-of-2", f"{suite}-2-of-2"])
 
     def test_the_tests_that_wait_for_midnight_are_still_called_that(self):
         for test in cc.WAIT_FOR_MIDNIGHT:
