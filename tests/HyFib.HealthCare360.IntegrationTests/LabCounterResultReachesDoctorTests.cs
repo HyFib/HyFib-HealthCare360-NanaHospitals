@@ -15,7 +15,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// A test ordered at the lab counter (no clinical order behind it) reaches the hospital doctor the counter named as the
 /// referring doctor, exactly as a clinically ordered one does, a critical one flagged critical; a report whose referrer is
-/// only an outside doctor's name reaches no doctor in HC360.
+/// only an outside doctor's name reaches no doctor in HC360. The doctor the counter names is one of the test's own
+/// (<see cref="HospitalServer.CreateOwnDoctorAsync"/>), whose results to review hold only the test's reports.
 /// </summary>
 public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
 {
@@ -25,7 +26,7 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
     public async Task A_critical_result_of_a_counter_order_that_names_a_hospital_doctor_reaches_that_doctors_results_to_review()
     {
         var lab = await server.SignInAsync(HospitalServer.Users.Lab);
-        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var doctor = await server.CreateOwnDoctorAsync();
         var otherDoctor = await server.SignInAsync(HospitalServer.Users.SecondDoctor);
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
         var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
@@ -64,7 +65,7 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
     public async Task A_review_filed_before_the_doctor_reached_it_is_completed_by_the_next_test_released_on_the_report()
     {
         var lab = await server.SignInAsync(HospitalServer.Users.Lab);
-        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var doctor = await server.CreateOwnDoctorAsync();
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
         var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
 
@@ -100,7 +101,7 @@ public sealed class LabCounterResultReachesDoctorTests(HospitalServer server)
     {
         var ct = TestContext.Current.CancellationToken;
         var lab = await server.SignInAsync(HospitalServer.Users.Lab);
-        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var doctor = await server.CreateOwnDoctorAsync();
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
         var practitionerId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
 
