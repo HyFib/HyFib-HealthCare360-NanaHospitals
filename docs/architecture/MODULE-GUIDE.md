@@ -80,6 +80,12 @@ generate them after all modules compile.
   endpoint, or one open to any signed-in user through a bare `RequireAuthorization()` (patients on the portal
   included), must also be added to that test's reviewed lists, with the reason it is safe. At run time a request whose
   endpoint states nothing still requires sign-in (the fallback policy).
+* A SignalR hub that lets callers connect without signing in (`[AllowAnonymous]` on the hub) says on **every** method who
+  may call it: `[Authorize]` (with a policy, or none for any signed-in user), or `[AnyCaller]` for a method that finds its
+  caller itself, which must also be added to the reviewed list in `HubMethodAuthorizationTests`. When a method is
+  called, SignalR reads neither the hub's attributes (they decide who may connect) nor `[AllowAnonymous]` on the method,
+  and a method that says nothing is open to anyone on ASP.NET Core 10 but, from 11, refused to anyone not signed in when
+  it is async: its callers would change with the runtime.
 * Bodies: `.WithValidation<TRequest>()` + a public `AbstractValidator<TRequest>` (use `CommonRules`: `PhoneNumber()`,
   `IndianMobile()`, `PinCode()`, `Gstin()`, `SafeText(max)`).
 * Lists: `[AsParameters] PageQuery query` → `query.ToRequest()` → `.ToPagedResultAsync(page, ct)`; sort only via

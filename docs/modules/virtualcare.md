@@ -117,8 +117,16 @@ Telehealth video consultations (WebRTC signalling, waiting room, chat) and Remot
 
 ### Signalling hub — `/hubs/telehealth`
 
-The hub accepts anonymous connections (guests have no JWT) and authorises every method. SignalR sends the JWT as
-`access_token` for staff and portal users. The token is checked when the connection opens, and a WebSocket outlives the
+The hub accepts anonymous connections (guests have no JWT), and each method says itself who may call it, as SignalR
+reads only a method's own attributes (the hub's `[AllowAnonymous]` lets a guest connect, not call). `JoinAsClinician`,
+`JoinAsPatient`, `Admit` and `Decline` are `[Authorize]`: SignalR refuses them to a caller who has not signed in before
+they run ("Failed to invoke '…' because user is unauthorized"). The methods a guest's page calls are `[AnyCaller]` and
+find their caller themselves, by the link's token or the browser's re-join credential, or by the seat the connection
+joined with: `JoinAsGuest`, `Refresh`, `SendOffer`, `SendAnswer`, `SendIceCandidate`, `SendChat`, `ChangeMediaMode`,
+`ReportQuality` and `Leave`. `HubMethodAuthorizationTests` (ArchitectureTests) keeps them to that reviewed list. A method
+that said nothing would not be read alike by every runtime: ASP.NET Core 10 lets anyone call it, while 11 holds an async
+one to the fallback policy (signed-in users only). SignalR sends the JWT as `access_token` for staff and portal users.
+The token is checked when the connection opens, and a WebSocket outlives the
 session it was opened in, so every call of a staff or portal connection checks that session again (`TelehealthSessionGate`,
 a hub filter, with the API's `ISessionValidator`; review ID-5). A session that ended (signed out, revoked, expired) may
 call only `Leave`: anything else is refused, "Your session has ended. Sign in again." A locked screen may take no new
