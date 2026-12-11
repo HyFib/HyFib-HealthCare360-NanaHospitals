@@ -376,7 +376,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
 
 - The order composer (`clinical.orders.place`, Doctor):
   - Tabs **All**, **Lab**, **Imaging**, **Cardiology**, **Procedures** (procedures and surgery), **Other** (physiotherapy, dialysis, diet, blood bank, consultation).
-  - **Add test or procedure** — "Type at least 2 letters; Enter adds the highlighted service." Each suggestion shows the name, category, code and price. "No service matches "*text*"."
+  - **Add test or procedure** — "Type at least 2 letters; Enter adds the highlighted service." Each suggestion shows the name, category, code and price. "No service matches "*text*"." A new dialyzer is not offered, because the dialysis unit charges it at its first use.
   - **Order sets** — "*set name* (n)" adds all the set's services (→ 6. Order sets).
   - **Template investigations (n)** — adds the chosen template's tests.
   - Favourites: a ★ chip adds that service; ✕ removes the favourite after "Remove *service* from favourites?" ("It no longer appears as a one-click order here. Orders already placed are not changed."). ★ on a cart line: "Save as a favourite".
@@ -385,6 +385,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
   - **Clinical notes for the departments** (up to 1,000; "e.g. ? dengue, fever 3 days").
   - **Place order (n)** — "Order *number* placed — n services sent to the departments." Order numbers run in an unbroken series.
   - If a service is already ordered and still pending: "Already ordered and still pending — *service* (order N, time)… Order them again only if a repeat test is really needed." with **Order again anyway** / **Go back**.
+  - If a dialyzer is in the cart anyway, for example from an order set made earlier, **Place order** is refused: "*Service* cannot be ordered from the EMR: the dialysis unit charges a new dialyzer at its first use."
 - The orders list (this consultation's orders; the chart's Orders tab shows the same cards):
   - each order: number, status (Active, Completed, Cancelled), **STAT** or **Urgent**, time, doctor, "health check-up" for check-up orders, and the clinical notes;
   - each line: service, × quantity, category, note, status (**Pending**, In progress, Completed, Cancelled) and any cancel reason;
@@ -392,9 +393,10 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
   - the list updates by itself as departments work.
   - Empty: "No orders — Tests and procedures ordered in this encounter appear here."
 - Changing an order (`clinical.orders.place`):
-  - **Cancel pending** (an active order with pending lines) — "Cancel the pending lines of *number*?"
+  - **Cancel pending** (an active order with pending lines) — "Cancel the pending lines of *number*?" If a line of the order is already in progress, it reads "Cancel the open lines of *number*?" and warns "Lines already in progress are cancelled too. The performing departments and billing are told immediately."
   - **Mark as done** (line menu; procedure, surgery, diet and consultation lines) — "Record where the result or procedure note can be found (optional)": **Result reference** (up to 64) → "Marked as done".
-  - **Cancel this line** (line menu; pending lines) — **Reason** (required, up to 300); "The performing department and billing are told immediately."; **Cancel order** → "Cancelled".
+  - **Cancel this line** (line menu; pending lines, and dialysis lines in progress) — **Reason** (required, up to 300); "The performing department and billing are told immediately."; **Cancel order** → "Cancelled".
+    - For a dialysis line in progress the dialog says "The sessions already given stay on the record and the bill. The dialysis unit's sessions still booked for it are cancelled."
 - Where each kind of line goes:
   - Lab, imaging and cardiology → the department's worklist. The department charges the test, and the line completes when the report is released (→ see 06-diagnostics.md).
   - Procedure → charged to the visit at once; the doctor marks it done.
@@ -402,9 +404,11 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
   - Physiotherapy → a physiotherapy referral for the sessions ordered (→ see 05-emergency-and-specialty-care.md, Physiotherapy referrals).
   - Blood (whole blood, packed cells, plasma, platelets, cryoprecipitate) → a blood request for the units; STAT makes it an emergency request (→ see 05-emergency-and-specialty-care.md, Blood requests).
   - Diet → the stay's diet order from today, for in-patients only (→ see 03-inpatient.md, Diet orders).
-  - Dialysis and consultation → no module picks these lines up, and they are not charged when ordered.
-    - A consultation line stays **Pending** until the doctor marks it done or cancels it. The consultation is charged through the visit, or on the ward through the consultant-visit record.
-    - A dialysis line cannot be marked done, so it stays **Pending** until it is cancelled. The dialysis unit books its sessions by hand and charges each one when it is completed (→ see 05-emergency-and-specialty-care.md, Dialysis).
+  - Dialysis → a request on the Dialysis board's **Ordered, not booked** list for the sessions ordered (→ see 05-emergency-and-specialty-care.md, Dialysis board).
+    - The line goes **In progress** when the first session booked for it starts. It is **Completed** once the sessions ordered are given, with the last session's number as its reference.
+    - Ordering charges nothing: the dialysis unit charges each session when it is completed.
+    - Cancelling the line, even in progress, cancels the sessions still booked for it.
+  - Consultation → no module picks it up, and it is not charged when ordered. The line stays **Pending** until the doctor marks it done or cancels it. The consultation is charged through the visit, or on the ward through the consultant-visit record.
 - Nothing can be ordered on a visit or stay that has ended.
 - There is no admission order here: admission is arranged at the admission desk (→ see 03-inpatient.md, Admit patient).
 

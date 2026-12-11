@@ -1,36 +1,23 @@
 # Review notes: mismatches found while writing the functional guide
 
-These came up while reading the code for the [functional guide](README.md), at commit `86afd9951`. Each one was checked against the code, but none has been fixed. Paths are relative to `src/web/apps/staff/src` (web) or `src/server` (server).
+These came up while reading the code for the [functional guide](README.md), and each one was checked against the code. Items 1 to 13 were found at commit `86afd9951`. Items 1 to 9 have since been fixed, and the guide describes the fixed behaviour. Items 10 to 13 are still open, and so is item 14, found when the guide was brought up to commit `f7ac1ab26`. Paths are relative to `src/web/apps/staff/src` (web) or `src/server` (server).
 
-## Screens that say something the system does not do
+## Fixed
 
-1. **OT: the completion message claims the charges were posted.** Completing a surgery always shows "Surgery completed — OT charges were posted to the bill.", even when posting the charges failed.
-   - The server completes the surgery whatever billing returns, and keeps the failure for **Retry billing**: `Modules/HyFib.HealthCare360.Modules.SpecialtyCare/Services/SurgeryService.cs` (`CompleteAsync`).
-   - The message is in web `modules/ot/SurgeryStepper.tsx:372`.
-   - The record's banner does show the failure, so only the message misleads.
-2. **OT: moving a booked surgery doesn't warn that the WHO checklist starts again.** The move dialog warns only when an emergency consent waiver exists, saying that the waiver ends (web `modules/ot/BookingDialogs.tsx`).
-   - Moving a scheduled case to another theatre or start time also resets the WHO checklist. Sign-in, Time-out, Sign-out, the time the patient entered the theatre and any waived counts are cleared: `SurgeryBooking.Schedule` calls `ResetChecklist()` (`Modules/HyFib.HealthCare360.Modules.SpecialtyCare/Domain/OperationTheatre/SurgeryBooking.cs:243`). The pre-operative checklist is kept.
-   - The postpone dialog does say "the WHO checklist is reset"; the move dialog should say so too.
-3. **OT: the operation note promises the ward will see the post-op orders.** The note says "The ward sees the post-op orders as soon as it is saved." (web `modules/ot/OperationNotePanel.tsx:381`), but no module outside the OT reads the post-op orders. The nursing station doesn't show them.
-4. **MTP: "From 20 weeks" should be "over 20 weeks".** The rule asks for a second doctor's opinion only above 20 weeks (`OpinionsNeeded(weeks) => weeks <= 20 ? 1 : 2`, `MtpCase.cs:333`), so at exactly 20 weeks one opinion is enough.
-   - The screens say a second opinion is needed "From 20 weeks": web `modules/mtp/MtpDialogs.tsx:336` and `:654`, and `routes/_app/mtp/$caseId.tsx:147`.
-   - So does a server message: `Modules/HyFib.HealthCare360.Modules.SpecialtyCare/Domain/Mtp/MtpCase.cs:280`.
+[#464]: https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/pull/464
+[#465]: https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/pull/465
 
-## Buttons and links shown to the wrong people
-
-5. **Imaging worklist: View images** shows in every row menu (web `routes/_app/radiology/index.tsx:314`), but the viewer needs `radiology.images.view`. Doctors, radiographers and radiologists hold that permission by default; nurses see the item but can't use it.
-6. **Sample collection: New walk-in order** isn't gated (web `routes/_app/lab/collection.tsx:184`), and neither is the New lab order screen. Nurses can collect samples, so they see the button and can fill in a whole order. Only front office and lab technicians hold `lab.orders.create`, so the server refuses the order on saving (`LabOrderEndpoints.cs:34`). Lab overview and Lab orders hide the button correctly.
-7. **Critical call register** needs `lab.orders.read` (web `modules/lab/manifest.ts:86`). Radiologists and cardiologists don't hold it by default, so they can't open the register that lists their own critical calls.
-8. **Patient profile: Portal access** tab shows even when the patient portal is switched off (web `routes/_app/patients/$patientId/index.tsx:264`). The ABDM tab beside it does follow its switch.
-
-## An order that goes nowhere
-
-9. **A dialysis line ordered in the EMR reaches no one and can't be closed.** The order composer offers dialysis, with up to 30 sessions.
-   - Each order line raises `ServiceOrderPlaced`. Its handlers cover billing, diagnostics, blood, physiotherapy, surgery and diet, and none of them handles dialysis.
-   - Billing leaves dialysis charges to the dialysis unit (`OrderPricing.BilledOnOrder` is procedures only).
-   - **Mark as done** is offered only for procedure, surgery, diet and consultation lines (web `modules/emr/OrdersPanel.tsx:653`).
-   - So the line stays **Pending** until someone cancels it, and the dialysis unit books its sessions by hand.
-   - Consultation lines are not picked up either, but they can be marked done.
+| # | What was wrong | Fixed in | What the screen does now |
+|---|---|---|---|
+| 1 | OT: completing a surgery always said the OT charges were posted, even when posting failed. | [#464] | The message says whether the charges were posted, none were due, or posting failed, and who can retry billing (→ [04, Patient out of theatre](04-operation-theatre.md#step-patient-out-of-theatre)). |
+| 2 | OT: moving a booked surgery didn't warn that the WHO checklist starts again. | [#464] | The move dialog names the WHO checks already recorded and warns that they will be done again; the pre-operative checklist is kept. |
+| 3 | OT: the operation note promised that the ward sees the post-op orders. | [#464] | The note now says the post-op orders are not sent to the nursing station; recovery and the ward read them on the record or the printed note. Showing them at the nursing station has not been built. |
+| 4 | MTP: the screens and a server message asked for a second opinion "From 20 weeks"; the rule needs it only over 20 weeks. | [#464] | They say "over 20 weeks", and the rule 3B message says "From 21 to 24 weeks". |
+| 5 | Imaging worklist: **View images** showed to staff who can't open the viewer. | [#464] | It shows only with `radiology.images.view`. |
+| 6 | Sample collection: **New walk-in order** showed to nurses, whose orders the server then refused. | [#464] | The button needs `lab.orders.create`, and the New lab order screen refuses anyone without it before the form. |
+| 7 | Critical call register: radiologists and cardiologists couldn't open the register of their own critical calls. | [#464] | Radiology and cardiology readers see it too (Radiographer, Radiologist, Cardiology technician, Cardiologist). |
+| 8 | Patient profile: the **Portal access** tab showed with the patient portal switched off. | [#464] | It shows only while the portal is on. |
+| 9 | A dialysis line ordered in the EMR reached no one and could only be cancelled. | [#465] | The order waits on the Dialysis board under **Ordered, not booked**. Sessions booked for it move the EMR line to In progress and then Completed, and a new dialyzer can no longer be ordered from the EMR (→ [02, Orders](02-op-doctors-desk.md#section-orders-alt5); [05, Dialysis board](05-emergency-and-specialty-care.md#13-dialysis-board)). |
 
 ## Role defaults to review
 
@@ -46,3 +33,9 @@ These came up while reading the code for the [functional guide](README.md), at c
     - `rpm.alerts.escalation`;
     - `tasks.escalations`.
 13. **`admin.roles.manage`, `admin.system.manage`, `admin.integrations.manage` and `admin.backups.manage`** are held only by Super admin. That is probably intended; it is listed so the choice is explicit.
+
+## A screen that names the wrong people
+
+14. **Dialysis: who may go ahead on an overdue re-screening.** When a sero-negative patient's re-screening is overdue, the booking dialog and the session page say "only the nephrologist or the dialysis medical officer" may go ahead, with a clinical reason (web `modules/dialysis/DialysisDialogs.tsx:319` and `modules/dialysis/SessionPanels.tsx:441`).
+    - The server accepts the reason only from the patient's own nephrologist or a practitioner registered as a consultant, signed in as themselves (`SeroSegregation.MayOverride`, `Modules/HyFib.HealthCare360.Modules.SpecialtyCare/Domain/Dialysis/SeroSegregation.cs:39`).
+    - So a dialysis medical officer registered as a resident, or as anything but a consultant, is refused, while a consultant of any specialty is accepted. The screens and the rule should name the same people.
