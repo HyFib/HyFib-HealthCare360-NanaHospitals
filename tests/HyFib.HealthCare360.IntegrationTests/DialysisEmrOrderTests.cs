@@ -21,7 +21,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// A doctor's EMR order for dialysis over the real API. The order waits on the dialysis board until the unit books its
 /// sessions for it; its line in the EMR goes In progress at the first session and is completed once the sessions ordered are
 /// given, each charged as before; cancelling the line closes the order and cancels the sessions still booked. A new
-/// dialyzer is charged by the unit at its first use, so the EMR neither offers nor takes an order for one.
+/// dialyzer is charged by the unit at its first use, so the EMR neither offers nor takes an order for one. A doctor with the
+/// patient's orders open in the EMR is told of each step the line takes, once the unit's save of it has committed.
 /// </summary>
 public sealed class DialysisEmrOrderTests(HospitalServer server)
 {
@@ -118,6 +119,48 @@ public sealed class DialysisEmrOrderTests(HospitalServer server)
         (await OpenOrdersAsync(nurse, patientId)).ShouldBeEmpty();
         (await ProblemAsync(nurse, Sessions, Booking(patientId, today.AddDays(3), dialysisOrder.Id), HttpStatusCode.UnprocessableEntity))
             .GetProperty("code").GetString().ShouldBe("dialysis.order_closed");
+    }
+
+    [Fact]
+    public async Task The_doctors_emr_is_told_of_the_session_started_and_given_once_the_units_save_of_each_has_committed()
+    {
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var time = server.Services.GetRequiredService<TimeProvider>();
+        var patientId = await EnrolledPatientAsync(doctor);
+        var sessionService = (await doctor.GetAsync<List<ServiceItemDto>>("/api/v1/masters/lookups/services?category=Dialysis&orderable=true"))
+            .Single(s => s.Code == DialysisServiceCodes.Session);
+        var order = await doctor.PostAsync<OrderDto>(Orders, OrderOf(patientId, sessionService.Id, 1, notes: null));
+        var line = order.Items.ShouldHaveSingleItem();
+        var session = await BookAsync(nurse, patientId, time.Today(), DialysisShift.Evening, (await OpenOrdersAsync(nurse, patientId)).ShouldHaveSingleItem().Id);
+
+        // The doctor has the patient's orders open in the EMR.
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
+
+        // The unit's save of the session started is held at the order's line, which it has moved already, until the test
+        // lets it go: the EMR is told only after that, once the save has committed.
+        DateTimeOffset letGo;
+        await using (var hold = await HeldTransaction.HoldAsync(server, $"SELECT 1 FROM clinical.clinical_order_items WHERE id = {line.Id} FOR UPDATE"))
+        {
+            var starting = StartAsync(nurse, session);
+            await HeldTransaction.WaitUntilWaitedOnAsync(server);
+            letGo = time.GetUtcNow();
+            await hold.ReleaseAsync();
+            await starting;
+        }
+
+        var started = await emr.HearAsync(order.Id);
+        started.At.ShouldBeGreaterThanOrEqualTo(letGo, "the EMR was told of the line while the unit's save of it was still open");
+        (started.Topic, started.PatientId).ShouldBe((emr.Topic, patientId));
+        (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.InProgress, "the EMR refetches when told, and finds the change");
+
+        // The session given completes the line: the EMR is told again, and finds the line completed.
+        await CompleteAsync(nurse, session);
+        (await emr.HearAsync(order.Id, 2)).PatientId.ShouldBe(patientId);
+        (await LineAsync(doctor, order.Id)).Status.ShouldBe(OrderItemStatus.Completed);
+
+        // Once for each step, and no more.
+        (await emr.AllHeardAsync(order.Id)).Count.ShouldBe(2);
     }
 
     /// <summary>A session booked for an order, on a machine for sero-negative patients that is free in its shift.</summary>

@@ -102,14 +102,18 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         var accession = await AccessionAsync(lab, patientId);
         await WithoutPaymentGateAsync(() => lab.PostAsync<List<SampleLabel>>($"/api/v1/lab/orders/{accession.Id}/collect",
             new CollectSamplesRequest([TubeOf(accession, Crp)], null, "Left arm")));
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         await VisitCancellation.CancelAsync(server, frontOffice, visit.Id, "Patient left before the tests");
         const string reason = "Visit cancelled: Patient left before the tests";
 
-        // The doctor's order shows the blood count and the X-ray withdrawn, with the reason; the CRP goes on.
+        // The doctor, with the patient's orders open in the EMR, is told of the order, once for both lines withdrawn, and
+        // finds the blood count and the X-ray withdrawn, with the reason; the CRP goes on.
+        (await emr.HearAsync(order.Id)).PatientId.ShouldBe(patientId);
         var lines = (await doctor.GetAsync<OrderDto>($"{Orders}/{order.Id}")).Items.ToDictionary(i => i.ServiceCode);
         (lines[Cbc].Status, lines[Cbc].CancelReason).ShouldBe((OrderItemStatus.Cancelled, reason));
         (lines[ChestXray].Status, lines[ChestXray].CancelReason).ShouldBe((OrderItemStatus.Cancelled, reason));
         lines[Crp].Status.ShouldBe(OrderItemStatus.Ordered);
+        (await emr.AllHeardAsync(order.Id)).Count.ShouldBe(1);
 
         // So does the lab: the blood count is cancelled and off the collection list, the CRP's tube is in its hands.
         accession = await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{accession.Id}");
