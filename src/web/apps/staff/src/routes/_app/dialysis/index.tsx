@@ -1,4 +1,5 @@
 import {
+  Badge,
   Button,
   Caption1,
   Field,
@@ -11,8 +12,14 @@ import {
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { BroomRegular, CalendarAddRegular, ChevronLeftRegular, ChevronRightRegular } from '@fluentui/react-icons';
-import { todayIso, useHotkey } from '@hc360/core';
+import {
+  BroomRegular,
+  CalendarAddRegular,
+  ChevronLeftRegular,
+  ChevronRightRegular,
+  PersonAddRegular,
+} from '@fluentui/react-icons';
+import { formatRelative, todayIso, useHotkey } from '@hc360/core';
 import {
   DataTable,
   EmptyState,
@@ -35,6 +42,7 @@ import {
   SERO_STATUSES,
   type DialysisBoardMachine,
   type DialysisDuePatient,
+  type DialysisOrderListItem,
   type DialysisSessionListItem,
   type DialysisShift,
 } from '@/modules/dialysis/api';
@@ -45,7 +53,8 @@ import {
   SessionStatusBadge,
 } from '@/modules/dialysis/DialysisBadges';
 import { AssignMachineDialog, DisinfectionDialog, ScheduleSessionDialog } from '@/modules/dialysis/DialysisDialogs';
-import { seroLabel, shiftLabel } from '@/modules/dialysis/labels';
+import { orderPriorityLabel, orderPriorityTone, seroLabel, shiftLabel } from '@/modules/dialysis/labels';
+import { sessionsToBookLabel } from '@/modules/dialysis/logic';
 import { addDays, dayLabel, isDateOnly } from '@/modules/ot/shared/datetime';
 import { NoAccess } from '@/modules/ot/shared/feedback';
 import { useFacilityId, useLiveInvalidation } from '@/modules/ot/shared/hooks';
@@ -113,9 +122,11 @@ function DialysisBoardPage() {
   const today = todayIso();
   const date = search.date ?? today;
   const board = useQuery({ ...dialysisQueries.board(date, search.shift), enabled: canRead });
+  const orders = useQuery({ ...dialysisQueries.orders(), enabled: canRead });
   const [booking, setBooking] = useState<{
     patient?: { id: string; uhid: string; fullName: string };
     shift?: DialysisShift;
+    orderId?: string;
   } | null>(null);
   const [assigning, setAssigning] = useState<DialysisSessionListItem | null>(null);
   const [disinfecting, setDisinfecting] = useState<{ id: string; code: string } | null>(null);
@@ -123,6 +134,7 @@ function DialysisBoardPage() {
   useLiveInvalidation(facilityId ? `facility:${facilityId}` : null, 'dialysis.board.changed', [
     dialysisKeys.boards,
     dialysisKeys.sessionLists,
+    dialysisKeys.orderLists,
   ]);
 
   const set = (patch: Partial<BoardSearch>) => void navigate({ search: (prev) => ({ ...prev, ...patch }) });
@@ -147,6 +159,9 @@ function DialysisBoardPage() {
   const dirty = data?.machines.filter((m) => m.needsDisinfection).length ?? 0;
   const openSession = (s: DialysisSessionListItem) =>
     void navigate({ to: '/dialysis/sessions/$id', params: { id: s.id } });
+  const openPatient = (patientId: string) =>
+    void navigate({ to: '/dialysis/patients/$patientId', params: { patientId } });
+  const ordered = orders.data ?? [];
 
   return (
     <Page>
@@ -213,7 +228,99 @@ function DialysisBoardPage() {
             <KpiCard label="Completed" value={count('Completed')} />
             <KpiCard label="Missed" value={count('Missed')} hint="Did not come" />
             <KpiCard label="Need disinfection" value={dirty} icon={<BroomRegular />} hint="Before the next patient" />
+            <KpiCard
+              label="Ordered, not booked"
+              value={orders.data ? ordered.length : '—'}
+              hint="Doctors’ EMR orders, any day"
+            />
           </div>
+
+          {(ordered.length > 0 || (orders.error && !orders.data)) && (
+            <Section
+              title={`Ordered, not booked (${ordered.length})`}
+              description="Dialysis the doctors ordered in the EMR with sessions still to book, stat and urgent first. A session booked for an order counts towards it; the order’s line in the EMR is completed once the sessions ordered are given."
+              flush
+            >
+              <DataTable<DialysisOrderListItem>
+                ariaLabel="Dialysis ordered, not booked"
+                rows={ordered}
+                error={orders.error && !orders.data ? orders.error : undefined}
+                onRetry={() => void orders.refetch()}
+                getRowId={(o) => o.id}
+                onRowClick={(o) => openPatient(o.patientId)}
+                size="small"
+                columns={[
+                  {
+                    key: 'priority',
+                    header: 'Priority',
+                    width: 140,
+                    render: (o) => (
+                      <Badge appearance="tint" color={orderPriorityTone[o.priority]}>
+                        {orderPriorityLabel[o.priority]}
+                      </Badge>
+                    ),
+                  },
+                  { key: 'patient', header: 'Patient', render: (o) => <Text weight="semibold">{o.patientName}</Text> },
+                  {
+                    key: 'uhid',
+                    header: 'UHID',
+                    priority: 'low',
+                    render: (o) => <Text font="monospace">{o.uhid}</Text>,
+                  },
+                  {
+                    key: 'ordered',
+                    header: 'Ordered',
+                    render: (o) => (
+                      <span>
+                        {o.serviceName}
+                        <Caption1 block className={styles.muted}>
+                          {sessionsToBookLabel(o)}
+                        </Caption1>
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'by',
+                    header: 'Ordered by',
+                    priority: 'low',
+                    render: (o) => (
+                      <span>
+                        {o.orderedByName ?? '—'}
+                        <Caption1 block className={styles.muted}>
+                          {o.orderNumber} · {formatRelative(o.orderedAt)}
+                        </Caption1>
+                      </span>
+                    ),
+                  },
+                  { key: 'notes', header: 'Doctor’s notes', priority: 'low', render: (o) => o.notes ?? '—' },
+                ]}
+                rowActions={
+                  canManage
+                    ? (o) =>
+                        o.enrolled ? (
+                          <Button
+                            size="small"
+                            icon={<CalendarAddRegular />}
+                            onClick={() =>
+                              setBooking({
+                                patient: { id: o.patientId, uhid: o.uhid, fullName: o.patientName },
+                                orderId: o.id,
+                              })
+                            }
+                          >
+                            Book
+                          </Button>
+                        ) : (
+                          <Button size="small" icon={<PersonAddRegular />} onClick={() => openPatient(o.patientId)}>
+                            Enrol first
+                          </Button>
+                        )
+                    : undefined
+                }
+                emptyTitle="No dialysis ordered is waiting to be booked"
+              />
+            </Section>
+          )}
 
           {data.machines.length === 0 ? (
             <EmptyState
@@ -289,9 +396,7 @@ function DialysisBoardPage() {
               ariaLabel="Patients due but not booked"
               rows={data.dueNotScheduled}
               getRowId={(p) => `${p.patientId}-${p.shift}`}
-              onRowClick={(p) =>
-                void navigate({ to: '/dialysis/patients/$patientId', params: { patientId: p.patientId } })
-              }
+              onRowClick={(p) => openPatient(p.patientId)}
               size="small"
               columns={[
                 { key: 'patient', header: 'Patient', render: (p) => <Text weight="semibold">{p.patientName}</Text> },
@@ -339,7 +444,12 @@ function DialysisBoardPage() {
       {booking && (
         <ScheduleSessionDialog
           onClose={() => setBooking(null)}
-          preset={{ patient: booking.patient, shift: booking.shift, date: date < today ? today : date }}
+          preset={{
+            patient: booking.patient,
+            shift: booking.shift,
+            date: date < today ? today : date,
+            orderId: booking.orderId,
+          }}
         />
       )}
       {assigning && <AssignMachineDialog session={assigning} onClose={() => setAssigning(null)} />}

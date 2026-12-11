@@ -217,7 +217,11 @@ public sealed class ClinicalOrderItem : AuditableEntity
     public DateTimeOffset? StatusChangedAt { get; private set; }
     public DateTimeOffset? CompletedAt { get; private set; }
 
-    /// <summary>Id of the released report (lab/radiology/cardiology) that completed this line.</summary>
+    /// <summary>
+    /// Id of the released report (lab/radiology/cardiology) that completed this line; for a line its department completes as it
+    /// gives the work (dialysis), what the department knows the last of it by (the session's number); typed by the clinician
+    /// otherwise.
+    /// </summary>
     public string? ResultReference { get; private set; }
 
     public string? CancelReason { get; private set; }

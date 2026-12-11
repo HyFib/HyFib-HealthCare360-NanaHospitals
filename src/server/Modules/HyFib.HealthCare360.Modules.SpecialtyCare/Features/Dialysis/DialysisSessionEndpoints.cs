@@ -6,7 +6,10 @@ using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Features.Dialysis;
 
-/// <summary>/api/v1/dialysis/sessions and /api/v1/dialysis/board — scheduling, pre/intra/post recording, charges.</summary>
+/// <summary>
+/// /api/v1/dialysis/sessions, /api/v1/dialysis/board and /api/v1/dialysis/orders — the doctors' orders to book, scheduling,
+/// pre/intra/post recording, charges.
+/// </summary>
 internal static class DialysisSessionEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
@@ -14,6 +17,7 @@ internal static class DialysisSessionEndpoints
         var group = app.MapGroup("/api/v1/dialysis").WithTags("Dialysis");
 
         group.MapGet("/board", Board).RequirePermission(SpecialtyCarePermissions.DialysisRead);
+        group.MapGet("/orders", Orders).RequirePermission(SpecialtyCarePermissions.DialysisRead);
         group.MapGet("/sessions", List).RequirePermission(SpecialtyCarePermissions.DialysisRead);
         group.MapGet("/sessions/{id:guid}", Get).RequirePermission(SpecialtyCarePermissions.DialysisRead);
         group.MapPost("/sessions", async (ScheduleDialysisRequest r, DialysisService s, CancellationToken ct) =>
@@ -83,6 +87,47 @@ internal static class DialysisSessionEndpoints
             due));
     }
 
+    /// <summary>
+    /// The doctors' EMR orders for dialysis with a session still to book (<see cref="DialysisOrder"/>), stat and urgent first, then
+    /// the oldest; a patient's alone with <paramref name="patientId"/>. As on the board, a restricted (VIP) patient whose chart the
+    /// user may not open is not named, and for a chart the user may not open the service ordered and the doctor's notes are left out.
+    /// </summary>
+    private static async Task<IResult> Orders(Guid? patientId, HospitalDbContext db, PatientAccessGuard guard, CancellationToken ct)
+    {
+        DialysisSessionStatus[] running = [DialysisSessionStatus.Scheduled, DialysisSessionStatus.InProgress];
+        var rows = await (
+                from o in db.Set<DialysisOrder>().AsNoTracking()
+                join p in db.Set<Patient>() on o.PatientId equals p.Id
+                where o.Status == DialysisOrderStatus.Open && (patientId == null || o.PatientId == patientId)
+                let booked = db.Set<DialysisSession>().Count(s => s.OrderId == o.Id && running.Contains(s.Status))
+                let done = db.Set<DialysisSession>().Count(s => s.OrderId == o.Id && s.Status == DialysisSessionStatus.Completed)
+                where booked + done < o.SessionsOrdered
+                // Priority is stored as text: rank it explicitly (stat, urgent, routine) rather than alphabetically.
+                orderby o.Priority == OrderPriority.Stat ? 0 : o.Priority == OrderPriority.Urgent ? 1 : 2, o.OrderedAt
+                select new
+                {
+                    o,
+                    p.Uhid,
+                    p.FullName,
+                    Booked = booked,
+                    Done = done,
+                    Enrolled = db.Set<DialysisPatientProfile>().Any(d => d.PatientId == o.PatientId && d.IsActive),
+                })
+            .Take(200)
+            .ToListAsync(ct);
+
+        var names = await SpecialtyLookups.PractitionerNamesAsync(db, rows.Select(r => r.o.OrderedByPractitionerId), ct);
+        var withheld = await guard.WithheldChartsAsync([.. rows.Select(r => r.o.PatientId).Distinct()], ct);
+        return TypedResults.Ok(rows.Select(r =>
+        {
+            var why = WorkListPrivacy.Of(withheld, r.o.PatientId);
+            return new DialysisOrderListItem(
+                r.o.Id, r.o.OrderNumber, r.o.PatientId, r.Uhid, WorkListPrivacy.Name(r.FullName, why), why is { } closed ? WorkListPrivacy.Text(closed) : r.o.ServiceName,
+                r.o.Priority, r.o.SessionsOrdered, r.Booked, r.Done, r.o.OrderedByPractitionerId,
+                r.o.OrderedByPractitionerId is { } by ? names.GetValueOrDefault(by) : null, r.o.OrderedAt, why is null ? r.o.Notes : null, r.Enrolled);
+        }).ToList());
+    }
+
     /// <summary>Sessions, newest day first; a restricted (VIP) patient whose chart the user may not open is not named, as on the board.</summary>
     private static async Task<IResult> List(
         [AsParameters] PageQuery query, DateOnly? from, DateOnly? to, DialysisSessionStatus? status, Guid? patientId, HospitalDbContext db,
@@ -139,6 +184,8 @@ internal static class DialysisSessionEndpoints
                 from z in dialyzers.DefaultIfEmpty()
                 join d in db.Set<DialysisPatientProfile>() on x.PatientId equals d.PatientId into profiles
                 from d in profiles.DefaultIfEmpty()
+                join o in db.Set<DialysisOrder>() on x.OrderId equals o.Id into orders
+                from o in orders.DefaultIfEmpty()
                 where x.Id == id
                 select new
                 {
@@ -151,6 +198,7 @@ internal static class DialysisSessionEndpoints
                     Sero = d != null ? (SeroStatus?)d.SeroStatus : null,
                     SeroTestedOn = d != null ? d.SeroTestedOn : null,
                     DryWeight = d != null ? (decimal?)d.DryWeightKg : null,
+                    OrderNumber = o != null ? o.OrderNumber : null,
                 })
             .FirstOrDefaultAsync(ct);
         if (row is null)
@@ -178,6 +226,7 @@ internal static class DialysisSessionEndpoints
             RescreeningOverrideReason = s.RescreeningOverrideReason,
             RescreeningOverrideByName = s.RescreeningOverrideByName,
             SeroTestedOn = row.SeroTestedOn,
+            OrderNumber = row.OrderNumber,
             SeroRescreeningOverdueNow = row.Sero is { } sero && SeroSegregation.BlocksSession(sero, row.SeroTestedOn, today),
         });
     }

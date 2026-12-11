@@ -31,8 +31,9 @@ public sealed class MtpCaseTests
         result.IsSuccess.ShouldBe(allowed, result.Error?.Message);
         if (!allowed)
         {
-            // From 20 weeks the second opinion is the second doctor's to record, never typed (maker-checker, slice 9).
+            // Over 20 weeks the second opinion is the second doctor's to record, never typed (maker-checker, slice 9).
             result.Error!.Code.ShouldBe("mtp.second_opinion_typed");
+            result.Error!.Message.ShouldStartWith("Over 20 weeks the second doctor records their own opinion");
         }
         else
         {
@@ -41,7 +42,7 @@ public sealed class MtpCaseTests
     }
 
     [Fact]
-    public void From_20_weeks_the_second_doctor_records_their_own_opinion_before_the_termination()
+    public void Over_20_weeks_the_second_doctor_records_their_own_opinion_before_the_termination()
     {
         var mtp = new MtpCase();
         mtp.Certify(Certification() with
@@ -53,7 +54,10 @@ public sealed class MtpCaseTests
             GuardianName = "Selvi",
             GuardianRelation = "Mother"
         }, Today, Certifier, Now).IsSuccess.ShouldBeTrue();
-        mtp.Terminate(Termination(), Today, Now).Error!.Code.ShouldBe("mtp.second_opinion_required");
+        var waiting = mtp.Terminate(Termination(), Today, Now).Error!;
+        waiting.Code.ShouldBe("mtp.second_opinion_required");
+        // The rule asks for it over 20 weeks (OpinionsNeeded: up to 20 weeks one doctor), so the message says so.
+        waiting.Message.ShouldStartWith("Over 20 weeks the termination waits for the second doctor's opinion");
 
         // Not the doctor who certified the case, nor the doctor of the first opinion under another account.
         mtp.RecordSecondOpinion(new MtpSecondOpinion(Certifier, "Dr. Meera", "TNMC 99999", Today, Certifier), Today).Error!.Code
@@ -99,11 +103,13 @@ public sealed class MtpCaseTests
     }
 
     [Fact]
-    public void From_20_to_24_weeks_the_woman_is_in_a_rule_3b_category_and_a_contraceptive_failure_is_no_ground()
+    public void From_21_to_24_weeks_the_woman_is_in_a_rule_3b_category_and_a_contraceptive_failure_is_no_ground()
     {
         var late = Certification() with { WeeksOfGestation = 22, Opinions = [First] };
 
-        new MtpCase().Certify(late, Today, null, Now).Error!.Fields!.Keys.ShouldBe(["category"]);
+        var noCategory = new MtpCase().Certify(late, Today, null, Now).Error!;
+        noCategory.Fields!.Keys.ShouldBe(["category"]);
+        noCategory.Message.ShouldStartWith("From 21 to 24 weeks the woman must be in a category of rule 3B");
         new MtpCase().Certify(late with { Category = MtpRule3BCategory.Minor, Grounds = [MtpGround.ContraceptiveFailure] }, Today, null, Now)
             .Error!.Fields!.Keys.ShouldBe(["grounds"]);
         new MtpCase().Certify(Certification() with { Opinions = [First, First with { DoctorName = "Dr. Meera R" }] }, Today, null, Now)
