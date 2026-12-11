@@ -184,7 +184,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
   - tests share a tube when their container, specimen, bench and destination match;
   - timed specimens such as PPBS, GCT and ABG always get their own tube.
 - If the charges could not be posted, a warning says so. The order still stands, and the charges can be retried from the Lab order (**Retry charges**).
-- The screen itself does not check `lab.orders.create`; the server refuses the order without it.
+- Without `lab.orders.create` the screen shows "You don't have access to lab order registration" instead of the form.
 
 ### 4. Lab order
 **Where:** opened from Lab orders, New lab order (**Open the order**), Result entry (**Open the order**), Outsourced tests and the Lab report (**Order**) · **Route:** `/lab/orders/$orderId` · **Used by:** Doctor, Nurse, Lab technician, Pathologist (`lab.orders.read`; actions need the permissions shown)
@@ -269,7 +269,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
   - **Print barcode labels now**: on by default.
   - To finish, click **Collect and print labels** or **Mark as collected**. When some tubes are unticked, the button reads "Collect n of m tubes".
   - The dialog ends on **Samples collected**, with **Print labels again** and **Done**.
-- **New walk-in order** opens New lab order. The button shows to everyone on this screen, nurses included, but only front office and lab technicians (`lab.orders.create`) can save an order; for anyone else the server refuses it.
+- **New walk-in order** (`lab.orders.create`: Front office, Lab technician) opens New lab order. Nurses collect samples but don't register orders, so they don't see it.
 
 **Rules and checks.**
 - **Payment gate.** OP and walk-in patients must have paid for each test before its tube is drawn. This is the hospital setting `lab.requirePaymentBeforeCollection`, on by default. The following are never held:
@@ -622,7 +622,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
 - "On time" compares each test with its target turnaround, set in Lab setup.
 
 ### 15. Critical call register
-**Where:** Diagnostics › Laboratory › Critical call register · **Route:** `/lab/critical-calls` · **Used by:** Doctor, Nurse, Lab technician, Pathologist (`lab.orders.read`)
+**Where:** Diagnostics › Laboratory › Critical call register · **Route:** `/lab/critical-calls` · **Used by:** Doctor, Nurse, Lab technician, Pathologist, Radiographer, Radiologist, Cardiology technician, Cardiologist (`lab.orders.read`, `radiology.studies.read` or `cardiology.studies.read`)
 
 **Purpose.** The record of every critical result phoned to a clinician by the lab, radiology or cardiology.
 
@@ -741,7 +741,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
 - **Reporting worklist** (write or verify) opens the Reporting worklist.
 - **Check PACS for images** (worklist) links recent studies that have no images yet, and reports "x of y studies linked to their images".
 - **Row button** (worklist): the next step, which is **Patient arrived**, **Start scan** or **Complete scan**.
-- **Row menu**: **Open study and report**, **View images**, and the other steps the status allows: **Schedule**, **Record a repeat**, **Cancel study** and **Link images from PACS**.
+- **Row menu**: **Open study and report**, **View images** (`radiology.images.view`), and the other steps the status allows: **Schedule**, **Record a repeat**, **Cancel study** and **Link images from PACS**.
 - **Schedule study** dialog:
   - **Appointment (hospital time)** (required);
   - **Room**;
@@ -769,7 +769,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
   - Otherwise it says why: "Images not linked: PACS does not confirm this patient", or the study was not found, several matched, or PACS is unreachable or not set up.
   - Linking moves the study to **Awaiting report**.
   - Where automatic linking is on (`radiology.pacs.autoLink`), HC360 checks PACS every 5 minutes.
-- **View images** opens the PACS viewer and needs `radiology.images.view`. Doctors, radiographers and radiologists hold it by default; nurses do not, although the menu item shows for them.
+- **View images** opens the PACS viewer. It shows only to staff with `radiology.images.view`: by default doctors, radiographers and radiologists, not nurses.
 
 ### 18. Reporting worklist
 **Where:** Diagnostics › Radiology › Reporting worklist, or **Reporting worklist** on the Imaging worklist · **Route:** `/radiology/reporting` · **Used by:** Radiologist (`radiology.reports.write` or `radiology.reports.verify`)
