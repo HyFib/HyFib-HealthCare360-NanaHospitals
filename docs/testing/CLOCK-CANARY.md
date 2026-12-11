@@ -39,13 +39,15 @@ CI on 10 December 2026. The instant for these is 23:45:
 The integration tests take 40 minutes and the staff app's tests 30, so here each runs in 8 parts, one after the other, and
 each part starts at 23:45 again: a part is a share of the test classes, or of the staff app's test files. A suite or part
 still running at midnight in India is listed in the report and counts as a finding, since its last tests did not run at
-the hour they should have: it needs more parts (`instants()` in `clock_canary.py`).
+the hour they should have: it needs more parts (`instants()` in `clock_canary.py`), or one of its tests waits for midnight.
 
 It does not find a test that:
 
 - fails only after 23:45, because it dates a thing less than 15 minutes ahead: it passes when run again alone, so it is at
   best listed as flaky;
-- fails only while the integration tests wait, from 23:55 to 00:02, or only after midnight.
+- fails only while the integration tests wait, from 23:55 to 00:02, or only after midnight;
+- needs an OPD slot today and waits for the next day once none can be had, from 23:44 on. There are three, and the parts
+  leave them out (`WAIT_FOR_MIDNIGHT` in `clock_canary.py`): whatever ran after one would run after midnight.
 
 ## How it moves the clock
 

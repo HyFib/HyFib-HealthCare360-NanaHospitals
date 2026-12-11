@@ -144,9 +144,10 @@ class Running(unittest.TestCase):
     def test_the_long_suites_run_in_parts_and_every_one_starts_at_the_instant(self):
         report, started = self.canary("--parts", "2", minutes=8)
         suites = started[:8]
+        left_out = [argument for test in cc.WAIT_FOR_MIDNIGHT for argument in ("-method-", test)]
         self.assertEqual([(name, arguments) for name, arguments, _ in suites], [
-            ("HyFib.HealthCare360.IntegrationTests-1-of-2", ["-class", "N.A", "-class", "N.C"]),
-            ("HyFib.HealthCare360.IntegrationTests-2-of-2", ["-class", "N.B"]),
+            ("HyFib.HealthCare360.IntegrationTests-1-of-2", ["-class", "N.A", "-class", "N.C", *left_out]),
+            ("HyFib.HealthCare360.IntegrationTests-2-of-2", ["-class", "N.B", *left_out]),
             ("Other.Tests", []),
             ("web-apps-portal", []),
             ("web-apps-staff-1-of-2", ["--shard=1/2"]),
@@ -158,6 +159,12 @@ class Running(unittest.TestCase):
         self.assertEqual(report["totals"], {"dotnet:HyFib.HealthCare360.IntegrationTests": 8, "dotnet:Other.Tests": 4, "web:apps/portal": 1,
                                             "web:apps/staff": 2, "web:packages/core": 1, "web:packages/ui": 1})
         self.assertEqual((report["not_run"], report["past_midnight"]), ([], []))
+
+    def test_the_tests_that_wait_for_midnight_are_still_called_that(self):
+        for test in cc.WAIT_FOR_MIDNIGHT:
+            class_name, method = test.split(".")[-2:]
+            source = cc.REPO / "tests" / cc.INTEGRATION_ASSEMBLY / f"{class_name}.cs"
+            self.assertIn(f"public async Task {method}()", source.read_text(encoding="utf-8"), "a part that ran it would go on past midnight")
 
     def test_a_test_that_fails_late_in_the_evening_fails_again_alone_at_the_instant_however_long_the_others_took(self):
         report, started = self.canary("--suites", "dotnet", minutes=8)

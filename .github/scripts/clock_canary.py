@@ -49,6 +49,14 @@ INTEGRATION_ASSEMBLY = "HyFib.HealthCare360.IntegrationTests"
 # The suites --parts splits: 41 and 32 minutes on the workflow's runner in December 2026, where no other takes two.
 LONG_SUITES = (f"dotnet:{INTEGRATION_ASSEMBLY}", "web:apps/staff")
 
+# Integration tests that need an OPD slot today and, in the last quarter of an hour before midnight in India, wait for the next
+# day to have one. What runs after one in the same part would run after midnight, so the parts leave them out.
+WAIT_FOR_MIDNIGHT = tuple(f"{INTEGRATION_ASSEMBLY}.{test}" for test in (
+    "AppointmentReminderRaceTests.A_reminder_sent_between_the_desk_loading_a_booking_and_saving_it_leaves_the_desk_s_save_and_check_in_working",
+    "OutpatientJourneyTests.A_new_patient_is_registered_seen_tested_treated_and_billed",
+    "OutpatientJourneyTests.A_patient_who_booked_and_paid_on_the_portal_is_followed_through_every_hand_off_to_the_visit_closing",
+))
+
 # Tests that libfaketime cannot judge, by the start of their name, with the reason. They are run, and listed apart.
 KEY_FILE_TIME = (
     "dates a key by its file's write time; file times stay real (NO_FAKE_STAT=1) while the clock moves, so a key written a "
@@ -288,12 +296,14 @@ def assembly_executable(project: Path) -> Path:
 
 
 def dotnet_parts(project: Path, parts: int) -> list[list[str]]:
-    """The xUnit arguments that run a test project in parts, when it is a long suite: a share of its test classes each."""
+    """The xUnit arguments that run a test project in parts, when it is a long suite: a share of its test classes each, without
+    the tests that wait for midnight."""
     if parts == 1 or f"dotnet:{project.stem}" not in LONG_SUITES or not assembly_executable(project).exists():
         return [[]]
     listing = subprocess.run([str(assembly_executable(project)), "-list", "classes/json"], check=True, stdout=subprocess.PIPE).stdout
     classes = sorted(json.loads(listing))
-    return [[argument for name in classes[n::parts] for argument in ("-class", name)] for n in range(min(parts, len(classes)))]
+    left_out = [argument for test in WAIT_FOR_MIDNIGHT for argument in ("-method-", test)]
+    return [[argument for name in classes[n::parts] for argument in ("-class", name)] + left_out for n in range(min(parts, len(classes)))]
 
 
 def vitest_parts(suite: str, parts: int) -> list[list[str]]:
@@ -468,8 +478,9 @@ def render(reports: list[dict]) -> str:
         lines += ["## Suites that did not run", ""] + [f"- {s} ({r['label']}): see the run's logs" for r, s in not_run] + [""]
     past_midnight = [(r, s) for r in reports for s in r["past_midnight"]]
     if past_midnight:
-        lines += ["## Suites that ran past midnight in India", "", "Their last tests did not run at the instant's hour: they need more parts "
-                  "(instants() in clock_canary.py).", ""] + [f"- {s} ({r['label']})" for r, s in past_midnight] + [""]
+        lines += ["## Suites that ran past midnight in India", "", "Their last tests did not run at the instant's hour. Either they need "
+                  "more parts (instants() in clock_canary.py), or one of their tests waits for midnight (WAIT_FOR_MIDNIGHT there).", ""]
+        lines += [f"- {s} ({r['label']})" for r, s in past_midnight] + [""]
     return "\n".join(lines)
 
 
