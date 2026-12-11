@@ -57,8 +57,8 @@ This part covers the clinical units that keep their own boards and registers bes
 
 **Status lifecycles**
 
-- **Blood request:** **Waiting for sample** → **Grouped — cross-matching** → **Ready to issue** (every unit asked for is reserved) → **Partly issued** → **Issued**. Side exit **Cancelled** (by hand, when its EMR order is cancelled, or at discharge for a request made during the stay), only while no unit has been issued. A unit returned from the ward no longer counts as issued, so the request reopens for it. **Second sample needed** shows beside the status while the two-sample rule waits.
-- **Blood unit:** **Quarantine — not for issue** → **Available** (results verified) → **Reserved (cross-matched)** → **Issued**; returned in time with the cold chain kept → **Available** again. Side exits **Discarded** (by hand, reactive screening, returned late or warm, donation implicated by a reaction) and **Expired** (nightly). **Reserved** goes back to **Available** when the request is cancelled, a repeat cross-match is incompatible, the patient's grouping is held, or a reaction hold falls on the unit. **On hold (reaction)** is a flag shown beside the status.
+- **Blood request:** **Waiting for sample** → **Grouped — cross-matching** → **Ready to issue** (every unit asked for is reserved) → **Partly issued** → **Issued**. Side exits: **Cancelled** (by hand, when its EMR order is cancelled, or at discharge for a request made during the stay), only while no unit has been issued; **Closed** (by the blood bank, or when its EMR order is cancelled), from **Partly issued**, when no more units are to come. A unit returned from the ward no longer counts as issued, so the request reopens for it, unless it was closed. **Second sample needed** shows beside the status while the two-sample rule waits.
+- **Blood unit:** **Quarantine — not for issue** → **Available** (results verified) → **Reserved (cross-matched)** → **Issued**; returned in time with the cold chain kept → **Available** again. Side exits **Discarded** (by hand, reactive screening, returned late or warm, donation implicated by a reaction) and **Expired** (nightly). **Reserved** goes back to **Available** when the request is cancelled or closed, a repeat cross-match is incompatible, the patient's grouping is held, or a reaction hold falls on the unit. **On hold (reaction)** is a flag shown beside the status.
 - **Donation:** **Collected — to separate** → **Separated**; side exit **Discarded** (reactive screening). Its screening: **Results pending** → **Awaiting verification** → **Cleared** (or **Released by one officer** where no second officer is on duty); side exit **Reactive**.
 - **Transfusion (ward):** **Not started** → **Running** → **Transfused** or **Stopped**; side exit **Returned**.
 - **Transfusion reaction:** **Reported** → **Under investigation** → **Closed**.
@@ -96,7 +96,7 @@ Side paths: **Cancel or mark missed** before the start. A doctor's **Dialysis** 
 6. **Complete.** Once all planned sessions are done, **Complete referral** with a discharge summary, or revise the plan to add sessions. Review and discharge assessments can be added along the way.
 
 **Status lifecycles**
-- Referral: **New — to be assessed** → **Assessed — plan needed** (first assessment) → **In treatment** (plan written) → **Completed** (discharge summary). Side exit: **Cancelled**, only before any session has been given (this also happens when the doctor's order is cancelled before any treatment).
+- Referral: **New — to be assessed** → **Assessed — plan needed** (first assessment) → **In treatment** (plan written) → **Completed** (discharge summary). Side exit: **Cancelled**, only before any session has been given (this also happens when the doctor's order is cancelled before any treatment; and cancelling a referral made from a doctor's order cancels the order's line, with the reason).
 - Session: **Scheduled** (can be moved) → **Attended** · **Missed** · **Cancelled**.
 
 ### Termination of pregnancy
@@ -342,7 +342,7 @@ Rules and checks:
 
 **What it shows.**
 - Columns: **Urgency** (Routine, Urgent, Emergency), **Patient** (name, UHID, request number), **Asked for** (e.g. 2 × PRBC), **Progress** (issued and reserved, with a bar), **Patient group** (the blood bank's grouping, or "Not grouped"), **Needed by** (red once passed and not issued), **Requested**, **Status** (with **Second sample needed** where it applies).
-- Filters: **Search** (request number, patient name, UHID or mobile), **Status** (open requests by default), **Include issued and cancelled**, **Only units issued by one officer (for review)**. 25 per page; updates live.
+- Filters: **Search** (request number, patient name, UHID or mobile), **Status** (open requests by default), **Include issued, closed and cancelled**, **Only units issued by one officer (for review)**. 25 per page; updates live.
 - With nothing open: "No open blood requests".
 
 **What you can do.**
@@ -350,8 +350,8 @@ Rules and checks:
 - Open a row → the Blood request page.
 
 **Rules and checks.**
-- A doctor's blood order in the EMR arrives here as a request for the ordered quantity; a Stat order becomes **Emergency**. Cancelling the order cancels the request if nothing was issued. (Ordering → see 02-op-doctors-desk.md.)
-- A request whose units have all been issued leaves the default list: switch on **Include issued and cancelled** to find it, for example to return a unit or report a reaction.
+- A doctor's blood order in the EMR arrives here as a request for the ordered quantity; a Stat order becomes **Emergency**. Cancelling the order cancels the request, or closes it if a unit has been issued. (Ordering → see 02-op-doctors-desk.md.)
+- A request whose units have all been issued, or that was closed, leaves the default list: switch on **Include issued, closed and cancelled** to find it, for example to return a unit or report a reaction.
 - **Only units issued by one officer (for review)** lists requests where a unit went out on one officer's checks alone (no second officer on duty), for the medical officer's review.
 
 ### 5. Request blood
@@ -374,12 +374,12 @@ Rules and checks:
 - For an admitted patient the request joins the stay and its charges go to the running IP bill. A request made before admission (in casualty or OPD) joins the stay when the patient is admitted.
 
 ### 6. Blood request (record page)
-**Where:** opened from **Blood requests**, after **Send request**, from a row on **Transfusion reactions**, or from an alert · **Route:** `/blood-bank/requests/$id` · **Used by:** Doctor, Nurse, Blood bank officer to view (`bloodbank.read`); grouping and cross-match Blood bank officer (`bloodbank.crossmatch.perform`); issue and return Blood bank officer (`bloodbank.units.issue`); cancel and the doctor's authorisations Doctor, Nurse, Blood bank officer (`bloodbank.requests.create`; authorisations only from an account linked to a doctor); reporting a reaction Doctor, Nurse, Blood bank officer (`bloodbank.reactions.report`)
+**Where:** opened from **Blood requests**, after **Send request**, from a row on **Transfusion reactions**, or from an alert · **Route:** `/blood-bank/requests/$id` · **Used by:** Doctor, Nurse, Blood bank officer to view (`bloodbank.read`); grouping and cross-match Blood bank officer (`bloodbank.crossmatch.perform`); issue, return and close Blood bank officer (`bloodbank.units.issue`); cancel and the doctor's authorisations Doctor, Nurse, Blood bank officer (`bloodbank.requests.create`; authorisations only from an account linked to a doctor); reporting a reaction Doctor, Nurse, Blood bank officer (`bloodbank.reactions.report`)
 
 **Purpose.** One request from sample to bedside: the patient's grouping, compatible units, cross-matches, issues, returns and reactions. Ward staff see it update as the blood bank works.
 
 **What it shows.**
-- Patient banner (an **Emergency blood request** alert while an emergency request is open); title (component, units), request number, who asked, needed by; **Urgency** and **Status** badges; "x of y issued · z reserved (cross-matched)"; a **Cancelled** bar with the reason.
+- Patient banner (an **Emergency blood request** alert while an emergency request is open); title (component, units), request number, who asked, needed by; **Urgency** and **Status** badges; "x of y issued · z reserved (cross-matched)"; a **Cancelled** or **Closed** bar with the reason.
 - **Patient's blood group**: the blood bank's own grouping ("Not grouped" until then), who grouped it, when and by whom the sample was drawn. Warnings: **A second sample is needed**, **The samples disagree: possible wrong blood in tube**, **The group differs from the patient's earlier requests**; or "Group confirmed on two samples". The group recorded at registration is never used for transfusion. **Compatible groups** lists what the patient can receive.
 - **Request**: **Indication**, **Haemoglobin before**, **Platelets before**, **Encounter** (In-patient (charges go to the IP bill) or Out-patient visit), **Origin** (From a doctor's order or Requested directly).
 - Blood bank only, while open: **Compatible units** (in date, ABO/Rh compatible, first expiry first, **Reserved** for this request; when none, advice to check quarantine, arrange replacement donors or contact another blood bank) and **Issue a unit**.
@@ -387,7 +387,8 @@ Rules and checks:
 - **Issued units**: unit, component, when, by whom and to whom, **With the patient** / **Returned to stock** / **Returned, discarded**, badges **Uncross-matched** and **One officer — for review**, billing.
 
 **What you can do.**
-- **Cancel request** (open, nothing issued): a reason (No longer needed, Patient transferred, Requested by mistake, Duplicate request); reserved units go back to stock.
+- **Cancel request** (open, nothing issued): a reason (No longer needed, Patient transferred, Requested by mistake, Duplicate request); reserved units go back to stock. If the request came from a doctor's order, the order's line is cancelled too, with the reason.
+- **Close request** (blood bank; open, with a unit already issued): for when no more units are to come. A reason (No longer needed, No more compatible units, Patient transferred, Patient discharged); reserved units go back to stock, and the units issued stay on the record and the bill. If the request came from a doctor's order, the order's line is marked completed.
 - Emergency requests, treating doctor only (others are told to ask the doctor to authorise it signed in as themselves): **Authorise uncrossmatched release**, or **Authorise blood on one sample** while a second sample is awaited. Each needs a **Clinical reason** (at least 10 characters) and the tick "I, *name*, am treating this patient…"; a banner then names the doctor and the time.
 - Group a sample (blood bank): **Record the patient's group**, **Group another sample** (a fresher sample), **Group the second sample**, **Group a new sample** or **Group a fresh sample** (after a hold), **Record a sample that disagrees**. Each asks **ABO and Rh(D) group**, **Drawn at** (from the tube or form, not when it reached the blood bank) and **Drawn by**, all required → **Save group**.
 - **Record cross-match** (or **Cross-match again**) on a compatible unit: **Method** (Immediate spin, Anti-human globulin (AHG / Coombs) (default), Gel card, Electronic), **Result** (required: Compatible or Incompatible), **Remarks** → **Save cross-match**. Compatible reserves the unit; incompatible frees a reserved one. A cross-match charge is posted.

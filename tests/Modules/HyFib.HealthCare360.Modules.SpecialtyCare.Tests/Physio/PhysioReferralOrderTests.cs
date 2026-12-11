@@ -6,7 +6,8 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Physio;
 
 /// <summary>
 /// A physiotherapy referral made from a doctor's EMR order tells the EMR how far its line has got: In progress when the first
-/// session is given, and completed, with the referral as the line's reference, when the physiotherapist completes the referral.
+/// session is given, completed, with the referral as the line's reference, when the physiotherapist completes the referral, and
+/// withdrawn, with the reason, when they cancel it.
 /// </summary>
 public sealed class PhysioReferralOrderTests
 {
@@ -63,6 +64,31 @@ public sealed class PhysioReferralOrderTests
     }
 
     [Fact]
+    public void Cancelling_the_referral_withdraws_the_order_line_with_the_reason()
+    {
+        var referral = Referral(status: PhysioReferralStatus.Assessed);
+
+        referral.Cancel("  Patient declined treatment ", hasAttendedSessions: false, TestData.Now).IsSuccess.ShouldBeTrue();
+
+        var withdrawn = referral.DomainEvents.ShouldHaveSingleItem().ShouldBeOfType<ServiceOrderWithdrawn>();
+        (withdrawn.OrderItemId, withdrawn.PatientId, withdrawn.Reason)
+            .ShouldBe((referral.OrderItemId!.Value, referral.PatientId, "Physiotherapy referral cancelled: Patient declined treatment"));
+
+        referral.Cancel("Again", hasAttendedSessions: false, TestData.Now).Error!.Code.ShouldBe("physio.referral_closed");
+        referral.DomainEvents.Count.ShouldBe(1, "a closed referral tells the EMR nothing more");
+    }
+
+    [Fact]
+    public void A_referral_whose_cancellation_is_refused_leaves_its_line_as_it_is()
+    {
+        var referral = Referral();
+
+        referral.Cancel("Patient moved away", hasAttendedSessions: true, TestData.Now).Error!.Code.ShouldBe("physio.has_sessions");
+
+        referral.DomainEvents.ShouldBeEmpty();
+    }
+
+    [Fact]
     public void A_referral_not_made_from_an_emr_order_tells_the_emr_nothing()
     {
         var referral = Referral(fromEmr: false);
@@ -71,6 +97,10 @@ public sealed class PhysioReferralOrderTests
         referral.Complete("Discharged with a home programme", TestData.Now.AddDays(5)).IsSuccess.ShouldBeTrue();
 
         referral.DomainEvents.ShouldBeEmpty();
+
+        var cancelled = Referral(fromEmr: false);
+        cancelled.Cancel("Booked by mistake", hasAttendedSessions: false, TestData.Now).IsSuccess.ShouldBeTrue();
+        cancelled.DomainEvents.ShouldBeEmpty();
     }
 
     [Fact]
@@ -78,6 +108,7 @@ public sealed class PhysioReferralOrderTests
     {
         var referral = Referral(status: PhysioReferralStatus.New);
         referral.Cancel("Order cancelled: patient discharged", hasAttendedSessions: false, TestData.Now).IsSuccess.ShouldBeTrue();
+        referral.ClearDomainEvents();
 
         referral.SessionGiven(1, TestData.Now.AddHours(1));
 

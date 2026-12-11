@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Discharge;
 using HyFib.HealthCare360.Modules.Patients.Domain;
@@ -11,7 +13,10 @@ using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.BloodBank;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Dialysis;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Features.Ot;
+using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
+using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.SharedKernel;
@@ -24,9 +29,10 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// Specialty work and the stay, over the real API. Blood asked for in casualty and a dialysis session booked at the OPD join
 /// the patient's stay when he is admitted, so a unit being transfused holds his discharge and what they are charged from
-/// then goes to the running IP bill; when the stay ends first they go back to where they came from. A patient signed in for
-/// an operation (the WHO Sign-in done) is the theatre's, received in pre-op or not. And an API caller cannot hang the work
-/// on another patient's stay or visit.
+/// then goes to the running IP bill; when the stay ends first they go back to where they came from. Blood and an operation
+/// ordered in the EMR during the stay, and not begun when it ends, are cancelled with it, on the order too. A patient signed
+/// in for an operation (the WHO Sign-in done) is the theatre's, received in pre-op or not. And an API caller cannot hang the
+/// work on another patient's stay or visit.
 /// </summary>
 public sealed class SpecialtyCareStayTests(HospitalServer server)
 {
@@ -111,6 +117,53 @@ public sealed class SpecialtyCareStayTests(HospitalServer server)
 
         // So the unit can still be started, not refused for a stay that has ended.
         (await StartAsync(frontOffice, nurse, patient.Id, patient.Uhid, issue)).Status.ShouldBe(TransfusionStatus.InProgress);
+    }
+
+    [Theory]
+    [InlineData(true, "Patient discharged", "Patient discharged before surgery", "Patient discharged before the sample was collected")]
+    [InlineData(false, "Admission cancelled", "Admission cancelled", "Admission cancelled: Admitted only for the test")]
+    public async Task Work_ordered_in_the_emr_and_not_begun_when_the_stay_ends_is_cancelled_on_the_order_too(
+        bool discharged, string bloodReason, string surgeryReason, string testReason)
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var nurse = await server.SignInAsync(HospitalServer.Users.Nurse);
+        var (patient, stay) = await AdmitAsync(server, frontOffice, doctor);
+
+        // On one order of the stay the doctor asks for blood, a hernia repair and a blood test.
+        var blood = BloodBankServiceCodes.For(BloodComponentType.PRBC);
+        var order = await doctor.PostAsync<OrderDto>("/api/v1/clinical/orders", new PlaceOrderRequest(
+            patient.Id, EncounterId: null, stay.VisitId, stay.Id, OrderPriority.Routine, "Right inguinal hernia, Hb 7.2 g/dl",
+            [
+                new OrderLineRequest(await ServiceAsync(doctor, blood), null, 2),
+                new OrderLineRequest(await ServiceAsync(doctor, "PROC-HERNIA"), null),
+                new OrderLineRequest(await ServiceAsync(doctor, "LAB-CRP"), null),
+            ],
+            OrderSetId: null, ConfirmDuplicates: false));
+        (order.Status, order.Items.Count).ShouldBe((ClinicalOrderStatus.Active, 3));
+
+        // The stay ends before any of it is begun.
+        if (discharged)
+        {
+            await InitiateAndClearAsync(server, nurse, stay.Id);
+            (await nurse.PostAsync<DischargeResult>(Complete(stay.Id), Discharged())).Status.ShouldBe(AdmissionStatus.Discharged);
+            await CleanBedAsync(nurse, stay.Id);
+        }
+        else
+        {
+            await CancelAsync(frontOffice, nurse, stay.Id);
+        }
+
+        // The doctor finds the order cancelled, each line with its department's reason.
+        var ended = await doctor.GetAsync<OrderDto>($"/api/v1/clinical/orders/{order.Id}");
+        ended.Items.Select(i => (i.ServiceCode, i.Status, i.CancelReason)).ShouldBe(
+            [
+                (blood, OrderItemStatus.Cancelled, $"Blood request cancelled: {bloodReason}"),
+                ("PROC-HERNIA", OrderItemStatus.Cancelled, $"Surgery cancelled: {surgeryReason}"),
+                ("LAB-CRP", OrderItemStatus.Cancelled, testReason),
+            ],
+            ignoreOrder: true);
+        ended.Status.ShouldBe(ClinicalOrderStatus.Cancelled);
     }
 
     [Fact]
@@ -270,6 +323,10 @@ public sealed class SpecialtyCareStayTests(HospitalServer server)
     }
 
     private static CompleteDischargeRequest Discharged() => new(DischargeType.Normal, null, "Discharged home", NotifyPatient: false);
+
+    /// <summary>The service of <paramref name="code"/>, as the EMR's search offers it.</summary>
+    private static async Task<Guid> ServiceAsync(ApiClient doctor, string code) =>
+        (await doctor.GetAsync<List<ServiceItemDto>>($"/api/v1/masters/lookups/services?orderable=true&search={code}")).Single(s => s.Code == code).Id;
 
     private async Task<ApiClient> OfficerAsync()
     {

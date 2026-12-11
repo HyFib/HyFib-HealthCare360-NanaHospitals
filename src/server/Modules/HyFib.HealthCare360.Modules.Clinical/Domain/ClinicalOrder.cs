@@ -151,6 +151,27 @@ public sealed class ClinicalOrder : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// Cancels a line whose department ended the work itself (<see cref="ServiceOrderWithdrawn"/>), with the department's
+    /// reason. Unlike <see cref="CancelItem"/> it raises nothing: there is no work left to cancel.
+    /// </summary>
+    public Result WithdrawItem(Guid itemId, string reason, DateTimeOffset now)
+    {
+        var item = Items.FirstOrDefault(i => i.Id == itemId);
+        if (item is null)
+        {
+            return Error.NotFound("Order item", itemId);
+        }
+
+        var result = item.Cancel(reason, now);
+        if (result.IsSuccess)
+        {
+            RefreshStatus();
+        }
+
+        return result;
+    }
+
     /// <summary>Cancels every line not yet completed; completed lines (results exist) are left untouched.</summary>
     public Result Cancel(string reason, DateTimeOffset now)
     {

@@ -507,13 +507,16 @@ type PendingAction =
   | { kind: 'complete-item'; item: OrderItemDto };
 
 /**
- * A line the ordering doctor may still cancel: one not started, or a dialysis line part given (the dialysis unit's sessions
- * still booked for it are cancelled; those given stay on the record and the bill). A physiotherapy line goes in progress
- * with the first session given, and a blood line with the first unit issued: neither department then stops, so the line
- * is not offered for cancelling. The physiotherapist completes the referral; the blood bank, the units requested.
+ * A line the ordering doctor may still cancel: one not started, or a dialysis or blood line part given (the sessions still
+ * booked for it are cancelled, or the units reserved go back to stock; what was given stays on the record and the bill). A
+ * physiotherapy line goes in progress with the first session given: the course then goes on until the physiotherapist
+ * completes the referral, so the line is not offered for cancelling.
  */
 function cancellableLine(item: OrderItemDto) {
-  return item.status === 'Ordered' || (item.status === 'InProgress' && item.category === 'Dialysis');
+  return (
+    item.status === 'Ordered' ||
+    (item.status === 'InProgress' && (item.category === 'Dialysis' || item.category === 'BloodBank'))
+  );
 }
 
 /** A line the doctor marks done: bedside procedures, surgery, diet and consultations, which no department completes. */
@@ -527,9 +530,9 @@ function doneByClinician(item: OrderItemDto) {
   );
 }
 
-/** A line whose department goes on with it once begun, whatever the EMR says: a physiotherapy course, or blood. */
+/** A line whose department goes on with it once begun, whatever the EMR says: a physiotherapy course. */
 function goesOnInDepartment(item: OrderItemDto) {
-  return item.status === 'InProgress' && (item.category === 'Physiotherapy' || item.category === 'BloodBank');
+  return item.status === 'InProgress' && item.category === 'Physiotherapy';
 }
 
 /** What cancelling tells the doctor: the departments hear at once; lines already in progress go too. */
@@ -537,8 +540,11 @@ function cancelDescription(action: PendingAction) {
   if (action.kind === 'cancel-item' && action.item.category === 'Dialysis' && action.item.status === 'InProgress') {
     return 'The sessions already given stay on the record and the bill. The dialysis unit’s sessions still booked for it are cancelled.';
   }
+  if (action.kind === 'cancel-item' && action.item.category === 'BloodBank' && action.item.status === 'InProgress') {
+    return 'The units already issued stay on the record and the bill. The blood bank issues no more, and the units reserved for it go back to stock.';
+  }
   if (action.kind === 'cancel-order' && action.order.items.some(goesOnInDepartment)) {
-    return 'Lines already in progress are cancelled too. A physiotherapy course with a session given, or blood with a unit issued, is not stopped by this: tell the physiotherapist or the blood bank. The performing departments and billing are told immediately.';
+    return 'Lines already in progress are cancelled too. A physiotherapy course with a session given is not stopped by this: tell the physiotherapist. The performing departments and billing are told immediately.';
   }
   if (action.kind === 'cancel-order' && action.order.items.some((i) => i.status === 'InProgress')) {
     return 'Lines already in progress are cancelled too. The performing departments and billing are told immediately.';
@@ -569,8 +575,8 @@ function ReportButton({ item, onOpen }: { item: OrderItemDto; onOpen: (result: R
 }
 
 /**
- * "View referral" on a physiotherapy line the physiotherapist completed, and "View blood request" on a blood line whose
- * units were all issued, for staff who may open the department's record.
+ * "View referral" on a physiotherapy line the physiotherapist completed, and "View blood request" on a blood line the
+ * blood bank completed, for staff who may open the department's record.
  */
 function RecordButton({ item }: { item: OrderItemDto }) {
   const navigate = useNavigate();

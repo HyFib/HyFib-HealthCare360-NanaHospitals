@@ -71,6 +71,7 @@ import {
   crossmatchValidity,
   freshSampleProblem,
   isKnownGroup,
+  isRequestOpen,
   issueCheck,
   ownChecksReason,
   returnOutcome,
@@ -138,7 +139,7 @@ export function GroupingCard({ request, canGroup }: { request: BloodRequestDetai
   const userId = useSession((s) => s.user?.id);
   const [open, setOpen] = useState<'second' | 'new' | null>(null);
   const grouped = isKnownGroup(request.patientBloodGroup) && request.groupedAt !== null;
-  const closed = request.status === 'Issued' || request.status === 'Cancelled';
+  const closed = !isRequestOpen(request.status);
   const groupedByMe = request.groupedByUserId !== null && request.groupedByUserId === userId;
   const historyHeld = request.earlierGroup !== null && request.regroupedAt === null;
   const awaiting = request.awaitingSecondSample;
@@ -745,7 +746,7 @@ export function EmergencyReleasePanel({
 }) {
   const styles = useStyles();
   const [open, setOpen] = useState(false);
-  if (request.urgency !== 'Emergency' || request.status === 'Issued' || request.status === 'Cancelled') {
+  if (request.urgency !== 'Emergency' || !isRequestOpen(request.status)) {
     return null;
   }
   if (request.emergencyReleaseAuthorisedBy) {
@@ -888,12 +889,7 @@ export function SingleSampleOverridePanel({
 }) {
   const styles = useStyles();
   const [open, setOpen] = useState(false);
-  if (
-    !request.awaitingSecondSample ||
-    request.disagreeingSampleGroup !== null ||
-    request.status === 'Issued' ||
-    request.status === 'Cancelled'
-  ) {
+  if (!request.awaitingSecondSample || request.disagreeingSampleGroup !== null || !isRequestOpen(request.status)) {
     return null;
   }
   if (request.singleSampleOverrideBy) {

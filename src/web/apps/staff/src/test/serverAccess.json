@@ -2181,6 +2181,7 @@
     "POST /api/v1/blood-bank/reactions/{id:guid}/investigate bloodbank.reactions.investigate",
     "POST /api/v1/blood-bank/requests bloodbank.requests.create",
     "POST /api/v1/blood-bank/requests/{id:guid}/cancel bloodbank.requests.create",
+    "POST /api/v1/blood-bank/requests/{id:guid}/close bloodbank.units.issue",
     "POST /api/v1/blood-bank/requests/{id:guid}/crossmatches bloodbank.crossmatch.perform",
     "POST /api/v1/blood-bank/requests/{id:guid}/emergency-release bloodbank.requests.create",
     "POST /api/v1/blood-bank/requests/{id:guid}/grouping bloodbank.crossmatch.perform",

@@ -156,6 +156,16 @@ public sealed class TwoSampleRuleTests
         (request.DisagreeingSampleGroup, request.GroupingHeld, request.Status).ShouldBe(((BloodGroup?)BloodGroup.BPositive, true, BloodRequestStatus.Issued));
         request.DisputedGroups(contrary: null).ShouldBe([BloodGroup.APositive, BloodGroup.BPositive], ignoreOrder: true);
 
+        // So does a request closed with only the first unit issued: that one may be waiting at the bedside too.
+        var closed = FirstTimePatientGrouped(BloodRequestUrgency.Emergency);
+        closed.AuthoriseSingleSampleOverride(Officer(DrRao, "Dr. Ramesh Rao"), Guid.CreateVersion7(), "O-negative stock exhausted, ongoing PPH, Hb 5.2", contrary: null)
+            .IsSuccess.ShouldBeTrue();
+        closed.OnUnitIssued(wasReserved: false, TestData.Now);
+        closed.Close("Bleeding controlled", TestData.Now).IsSuccess.ShouldBeTrue();
+        closed.Regroup(BloodGroup.BPositive, PriyaLater, TestData.Drawn(5, "Sr. Leela Thomas"), separateVerifier: true)
+            .Error!.Code.ShouldBe("bloodbank.grouping_discrepancy");
+        (closed.DisagreeingSampleGroup, closed.GroupingHeld, closed.Status).ShouldBe(((BloodGroup?)BloodGroup.BPositive, true, BloodRequestStatus.Closed));
+
         // A cancelled request takes no sample, settled or not.
         var cancelled = FirstTimePatientGrouped();
         cancelled.Cancel("Patient transferred out", TestData.Now).IsSuccess.ShouldBeTrue();
@@ -459,6 +469,14 @@ public sealed class TwoSampleRuleTests
         issued.Status.ShouldBe(BloodRequestStatus.Issued);
         issued.RecordContrarySample(contrary, TestData.Now).ShouldBeTrue();
         issued.DisputedGroups(null).ShouldBe([BloodGroup.APositive, BloodGroup.OPositive]);
+
+        // So does one closed with only some of its units issued.
+        var closed = FirstTimePatientGrouped(BloodRequestUrgency.Emergency);
+        closed.AuthoriseSingleSampleOverride(Officer(DrRao, "Dr. Ramesh Rao"), Guid.CreateVersion7(), "Ongoing haemorrhage, no O-negative", contrary: null).IsSuccess.ShouldBeTrue();
+        closed.OnUnitIssued(wasReserved: false, TestData.Now);
+        closed.Close("Bleeding controlled", TestData.Now).IsSuccess.ShouldBeTrue();
+        closed.RecordContrarySample(contrary, TestData.Now).ShouldBeTrue();
+        closed.DisputedGroups(null).ShouldBe([BloodGroup.APositive, BloodGroup.OPositive]);
     }
 
     [Fact]

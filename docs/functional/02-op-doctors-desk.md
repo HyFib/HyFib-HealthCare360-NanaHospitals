@@ -394,7 +394,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
 - Changing an order (`clinical.orders.place`):
   - **Cancel pending** (an active order with pending lines) — "Cancel the pending lines of *number*?"
   - **Mark as done** (line menu; procedure, surgery, diet and consultation lines) — "Record where the result or procedure note can be found (optional)": **Result reference** (up to 64) → "Marked as done".
-  - **Cancel this line** (line menu; pending lines) — **Reason** (required, up to 300); "The performing department and billing are told immediately."; **Cancel order** → "Cancelled".
+  - **Cancel this line** (line menu; pending lines, and a blood line in progress) — **Reason** (required, up to 300); "The performing department and billing are told immediately."; **Cancel order** → "Cancelled". For blood part of which was issued: "The units already issued stay on the record and the bill. The blood bank issues no more, and the units reserved for it go back to stock."
 - Where each kind of line goes:
   - Lab, imaging and cardiology → the department's worklist. The department charges the test, and the line completes when the report is released (→ see 06-diagnostics.md).
   - Procedure → charged to the visit at once; the doctor marks it done.
@@ -405,6 +405,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
   - Dialysis and consultation → no module picks these lines up, and they are not charged when ordered.
     - A consultation line stays **Pending** until the doctor marks it done or cancels it. The consultation is charged through the visit, or on the ward through the consultant-visit record.
     - A dialysis line cannot be marked done, so it stays **Pending** until it is cancelled. The dialysis unit books its sessions by hand and charges each one when it is completed (→ see 05-emergency-and-specialty-care.md, Dialysis).
+- When the operation theatre, physiotherapy or the blood bank cancels what a line asked for, or the end of the patient's stay does, the line becomes **Cancelled** with the reason.
 - Nothing can be ordered on a visit or stay that has ended.
 - There is no admission order here: admission is arranged at the admission desk (→ see 03-inpatient.md, Admit patient).
 

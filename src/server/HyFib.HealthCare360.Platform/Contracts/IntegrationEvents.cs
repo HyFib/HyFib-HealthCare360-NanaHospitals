@@ -54,12 +54,23 @@ public sealed record ServiceOrderStarted(Guid OrderItemId, Guid PatientId, DateT
 
 /// <summary>
 /// A department gave all the work an order line asked for: the last of the dialysis sessions ordered, the physiotherapy
-/// referral completed, the last of the units of blood requested issued. Raised by the department's module; Clinical completes
-/// the line, with <paramref name="Reference"/> (what the department knows the work by, at most 64 characters: the last
-/// session's number, the referral's or the blood request's id) as its result reference. A line a released report completes is
-/// completed by <see cref="DiagnosticReportReleased"/> instead.
+/// referral completed, the last of the units of blood requested issued (or the request closed with some of them, the rest
+/// no longer to come). Raised by the department's module; Clinical completes the line, with <paramref name="Reference"/> (what
+/// the department knows the work by, at most 64 characters: the last session's number, the referral's or the blood request's
+/// id) as its result reference. A line a released report completes is completed by <see cref="DiagnosticReportReleased"/>
+/// instead.
 /// </summary>
 public sealed record ServiceOrderCompleted(Guid OrderItemId, Guid PatientId, DateTimeOffset CompletedAt, string? Reference) : DomainEvent;
+
+/// <summary>
+/// A department ended the work of an order line before any of it was given: the physiotherapist cancelled the referral, the
+/// blood bank the request, the theatre desk the surgery, or the end of the patient's stay closed it. Raised by the department's
+/// module; Clinical cancels the line, with <paramref name="Reason"/> as the doctor reads it on the order. The other way round
+/// from <see cref="ServiceOrderCancelled"/>, with which Clinical tells the departments: the department that raises this has ended
+/// its own work, so Clinical tells nobody. A department that ends its work because the line was cancelled raises it too; the line
+/// is closed already, and stays as it is.
+/// </summary>
+public sealed record ServiceOrderWithdrawn(Guid OrderItemId, Guid PatientId, string Reason) : DomainEvent;
 
 public sealed record PrescriptionLine(
     Guid LineId,

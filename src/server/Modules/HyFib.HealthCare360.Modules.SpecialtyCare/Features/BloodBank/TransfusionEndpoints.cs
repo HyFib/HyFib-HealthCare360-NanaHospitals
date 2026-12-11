@@ -22,6 +22,10 @@ internal static class TransfusionEndpoints
         group.MapPost("/requests/{id:guid}/cancel", async (Guid id, BloodReasonRequest r, TransfusionService s, CancellationToken ct) =>
                 (await s.CancelRequestAsync(id, r.Reason, ct)).ToNoContent())
             .RequirePermission(SpecialtyCarePermissions.BloodBankRequests).WithValidation<BloodReasonRequest>();
+        // A request part of which was issued cannot be cancelled: the blood bank, which issues the rest, says when no more are to come.
+        group.MapPost("/requests/{id:guid}/close", async (Guid id, BloodReasonRequest r, TransfusionService s, CancellationToken ct) =>
+                (await s.CloseRequestAsync(id, r.Reason, ct)).ToNoContent())
+            .RequirePermission(SpecialtyCarePermissions.BloodBankIssue).WithValidation<BloodReasonRequest>();
         group.MapPost("/requests/{id:guid}/grouping", async (Guid id, GroupPatientRequest r, TransfusionService s, CancellationToken ct) =>
                 (await s.GroupPatientAsync(id, r, ct)).ToNoContent())
             .RequirePermission(SpecialtyCarePermissions.BloodBankCrossmatch).WithValidation<GroupPatientRequest>();
@@ -86,7 +90,7 @@ internal static class TransfusionEndpoints
         }
         else if (openOnly != false && oneOfficer != true)
         {
-            requests = requests.Where(r => r.Status != BloodRequestStatus.Issued && r.Status != BloodRequestStatus.Cancelled);
+            requests = requests.Where(r => r.Status != BloodRequestStatus.Issued && r.Status != BloodRequestStatus.Cancelled && r.Status != BloodRequestStatus.Closed);
         }
 
         if (oneOfficer == true)

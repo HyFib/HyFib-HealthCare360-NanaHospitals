@@ -8,7 +8,7 @@ import {
   ProgressBar,
   Text,
 } from '@fluentui/react-components';
-import { DismissCircleRegular } from '@fluentui/react-icons';
+import { CheckmarkCircleRegular, DismissCircleRegular } from '@fluentui/react-icons';
 import { formatDateTime, useRealtimeEvent, useSession } from '@hc360/core';
 import { LoadingState, Page, PageHeader, Section, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +23,7 @@ import {
   type BloodRequestDetail,
 } from '@/modules/blood-bank/api';
 import { RequestStatusBadge, UrgencyBadge } from '@/modules/blood-bank/BloodBadges';
-import { componentLabel } from '@/modules/blood-bank/labels';
+import { componentLabel, requestStatusLabel } from '@/modules/blood-bank/labels';
 import { ReportReactionDialog } from '@/modules/blood-bank/ReactionDialogs';
 import {
   CompatibilityHint,
@@ -35,6 +35,7 @@ import {
   IssuesTable,
   SingleSampleOverridePanel,
 } from '@/modules/blood-bank/RequestPanels';
+import { isRequestOpen } from '@/modules/blood-bank/rules';
 import { Detail, DetailGrid, NoAccess, ReasonDialog, RecordLoadError } from '@/modules/ot/shared/feedback';
 import { useFacilityId, useNow } from '@/modules/ot/shared/hooks';
 import { SpecialtyPatientBanner } from '@/modules/ot/shared/SpecialtyPatientBanner';
@@ -93,14 +94,23 @@ function RequestView({ request: r }: { request: BloodRequestDetail }) {
   // record (the server checks it is a doctor's).
   const isPractitioner = Boolean(useSession((s) => s.user?.practitionerId));
   const [cancelling, setCancelling] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [reporting, setReporting] = useState<BloodIssueDto | null>(null);
-  const open = r.status !== 'Issued' && r.status !== 'Cancelled';
+  const open = isRequestOpen(r.status);
 
   const cancel = useMutation({
     mutationFn: (reason: string) => bloodApi.cancelRequest(r.id, reason),
     onSuccess: () => {
       setCancelling(false);
       notify.success('Request cancelled', 'Reserved units were released to stock.');
+      void queryClient.invalidateQueries({ queryKey: bloodKeys.all });
+    },
+  });
+  const close = useMutation({
+    mutationFn: (reason: string) => bloodApi.closeRequest(r.id, reason),
+    onSuccess: () => {
+      setClosing(false);
+      notify.success('Request closed', 'Reserved units were released to stock.');
       void queryClient.invalidateQueries({ queryKey: bloodKeys.all });
     },
   });
@@ -132,14 +142,19 @@ function RequestView({ request: r }: { request: BloodRequestDetail }) {
                 Cancel request
               </Button>
             )}
+            {canIssue && open && r.unitsIssued > 0 && (
+              <Button icon={<CheckmarkCircleRegular />} onClick={() => setClosing(true)}>
+                Close request
+              </Button>
+            )}
           </>
         }
       />
 
-      {r.status === 'Cancelled' && (
+      {(r.status === 'Cancelled' || r.status === 'Closed') && (
         <MessageBar intent="warning">
           <MessageBarBody>
-            <MessageBarTitle>Cancelled</MessageBarTitle>
+            <MessageBarTitle>{requestStatusLabel[r.status]}</MessageBarTitle>
             {r.cancelReason}
           </MessageBarBody>
         </MessageBar>
@@ -233,6 +248,21 @@ function RequestView({ request: r }: { request: BloodRequestDetail }) {
         onCancel={() => {
           setCancelling(false);
           cancel.reset();
+        }}
+      />
+      <ReasonDialog
+        open={closing}
+        title="Close this blood request?"
+        description={`The units already issued stay on the record and the bill. No more are issued on this request, and reserved units go back to stock for other patients.${r.orderItemId ? ' The doctor’s order is marked completed.' : ''}`}
+        confirmLabel="Close request"
+        destructive
+        busy={close.isPending}
+        error={close.error}
+        presets={['No longer needed', 'No more compatible units', 'Patient transferred', 'Patient discharged']}
+        onConfirm={(reason) => close.mutate(reason)}
+        onCancel={() => {
+          setClosing(false);
+          close.reset();
         }}
       />
     </Page>
