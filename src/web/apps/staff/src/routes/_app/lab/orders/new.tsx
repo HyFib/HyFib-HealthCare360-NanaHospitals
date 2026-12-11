@@ -35,6 +35,7 @@ import { z } from 'zod';
 import { searchDoctors } from '@/lib/lookups';
 import { usePermission } from '@/lib/permissions';
 import { usePatientFormDraft } from '@/lib/patientFormDraft';
+import { NoAccess } from '@/modules/admin/NoAccess';
 import {
   CONTAINER_TYPES,
   LAB_PERMISSIONS,
@@ -172,6 +173,21 @@ const useStyles = makeStyles({
  * the order. The typed order is kept on this computer until it is placed.
  */
 function NewLabOrderPage() {
+  // Placing an order needs `lab.orders.create` (server `LabOrderEndpoints`): anyone else, at this address, is refused
+  // here rather than after filling in a whole order the server would refuse.
+  const canCreate = usePermission(LAB_PERMISSIONS.create);
+  if (!canCreate) {
+    return (
+      <Page>
+        <PageHeader title="New lab order" />
+        <NoAccess what="lab order registration" />
+      </Page>
+    );
+  }
+  return <NewLabOrder />;
+}
+
+function NewLabOrder() {
   const { patientId } = Route.useSearch();
   const preset = useQuery({ ...patientQueries.detail(patientId ?? ''), enabled: Boolean(patientId) });
   if (patientId && preset.isLoading) {
