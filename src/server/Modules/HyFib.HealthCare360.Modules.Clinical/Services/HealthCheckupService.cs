@@ -569,7 +569,6 @@ public sealed class HealthCheckupService(
             CorporatePayerId = batch?.PayerId,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
         };
-        booking.PlanItinerary(await PlanStopsAsync(applicable, ct));
         if (visitId is not null)
         {
             // A walk-in is checked in as it is booked, so its package is charged now, exactly as at a later check-in.
@@ -580,8 +579,8 @@ public sealed class HealthCheckupService(
             }
         }
 
-        var diagnosticIds = applicable.Where(i => i.Kind == PackageItemKind.Investigation && i.ServiceItemId is not null && DiagnosticCategories.Contains(i.Category))
-            .Select(i => i.ServiceItemId!.Value).Distinct().ToList();
+        var diagnosticIds = applicable.Where(IsOrdered).Select(i => i.ServiceItemId!.Value).Distinct().ToList();
+        ClinicalOrder? placed = null;
         if (diagnosticIds.Count > 0)
         {
             var services = await db.Set<ServiceItem>().AsNoTracking().Where(s => diagnosticIds.Contains(s.Id) && s.IsActive).ToListAsync(ct);
@@ -599,17 +598,25 @@ public sealed class HealthCheckupService(
             // can refuse the booking: rolling a batch's booking back to its savepoint would leave the push in the unit of work.
             booking.OrderId = order.Value.Id;
             ClinicalOrderRealtime.PlacedAfterCommit(outbox, order.Value);
+            placed = order.Value;
         }
 
+        // Planned once the order is placed, so that each stop keeps the lines of its own tests.
+        booking.PlanItinerary(await PlanStopsAsync(applicable, placed?.Items ?? [], ct));
         db.Add(booking);
         return booking;
     }
 
+    /// <summary>A test of the package that the booking's order is placed for: a diagnostic investigation, by its service.</summary>
+    private static bool IsOrdered(HealthPackageItem item) =>
+        item.Kind == PackageItemKind.Investigation && item.ServiceItemId is not null && DiagnosticCategories.Contains(item.Category);
+
     /// <summary>
     /// One stop per department: fasting samples first, then cardiac tests, imaging, other services and consultations last
-    /// (the doctor reviews once results are available).
+    /// (the doctor reviews once results are available). Each keeps the lines of <paramref name="lines"/>, the booking's order,
+    /// for the tests done at it.
     /// </summary>
-    private async Task<List<ItineraryStop>> PlanStopsAsync(IReadOnlyList<HealthPackageItem> items, CancellationToken ct)
+    private async Task<List<ItineraryStop>> PlanStopsAsync(IReadOnlyList<HealthPackageItem> items, IReadOnlyCollection<ClinicalOrderItem> lines, CancellationToken ct)
     {
         var serviceIds = items.Where(i => i.ServiceItemId is not null).Select(i => i.ServiceItemId!.Value).ToList();
         var serviceDepartments = await db.Set<ServiceItem>().AsNoTracking().Where(s => serviceIds.Contains(s.Id))
@@ -635,13 +642,21 @@ public sealed class HealthCheckupService(
             _ => 5,
         };
 
+        // The order has a line for each test it was placed for, by its service (none for a service out of use).
+        List<Guid> LinesOf(IEnumerable<HealthPackageItem> stop)
+        {
+            var services = stop.Where(IsOrdered).Select(i => i.ServiceItemId!.Value).ToHashSet();
+            return lines.Where(l => services.Contains(l.ServiceItemId)).Select(l => l.Id).ToList();
+        }
+
         return items
             .Select(i => (Item: i, Department: Resolve(i)))
             .GroupBy(x => (x.Department.Id, x.Department.Name, IsConsultation: x.Item.Kind == PackageItemKind.Consultation))
             .OrderBy(g => g.Min(x => Rank(x.Item)))
             .Select(g => new ItineraryStop(g.Key.Id, g.Key.Name, g.Key.IsConsultation
                 ? $"Consultation — {g.Key.Name}"
-                : (g.First().Item.Category == ServiceCategory.Laboratory ? "Sample collection: " : string.Empty) + string.Join(", ", g.Select(x => x.Item.Name))))
+                : (g.First().Item.Category == ServiceCategory.Laboratory ? "Sample collection: " : string.Empty) + string.Join(", ", g.Select(x => x.Item.Name)),
+                LinesOf(g.Select(x => x.Item))))
             .ToList();
     }
 

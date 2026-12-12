@@ -105,8 +105,11 @@ public sealed class HealthPackageItem : Entity
         HealthPackage.GenderMatches(Gender, gender) && (MinAgeYears is null || ageYears is null || ageYears >= MinAgeYears);
 }
 
-/// <summary>One stop of the checkup day (sample collection, imaging, ECG, consultation…).</summary>
-public sealed record ItineraryStop(Guid? DepartmentId, string DepartmentName, string Description);
+/// <summary>
+/// One stop of the checkup day (sample collection, imaging, ECG, consultation…), with the lines of the booking's order for
+/// the tests done at it (<see cref="ItineraryItem.OrderItemIds"/>).
+/// </summary>
+public sealed record ItineraryStop(Guid? DepartmentId, string DepartmentName, string Description, IReadOnlyList<Guid> OrderItemIds);
 
 /// <summary>
 /// A booked health checkup (MHC-02..04): the day's itinerary across departments, the diagnostic order placed at
@@ -165,6 +168,7 @@ public sealed class PackageBooking : AuditableEntity, IFacilityScoped
                 DepartmentId = stop.DepartmentId,
                 DepartmentName = stop.DepartmentName,
                 Description = stop.Description,
+                OrderItemIds = [.. stop.OrderItemIds],
             });
         }
     }
@@ -312,6 +316,14 @@ public sealed class ItineraryItem : Entity
     public DateTimeOffset? CompletedAt { get; set; }
     public Guid? CompletedByUserId { get; set; }
     public string? Notes { get; set; }
+
+    /// <summary>
+    /// The lines of the booking's order for the tests done at this stop, so a stop skipped cancels exactly its own tests: none
+    /// for a consultation, nor for a stop whose services were not ordered. Kept when the stop is planned, since a stop is not
+    /// found again from its department: a consultation and a test can share one, and a service can move to another. Null for a
+    /// stop planned before stops kept their lines: skipping it leaves its tests to their departments.
+    /// </summary>
+    public List<Guid>? OrderItemIds { get; set; }
 }
 
 /// <summary>A corporate health-checkup drive (MHC-05): one package booked for many employees on one date.</summary>

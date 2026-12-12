@@ -12639,6 +12639,10 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("notes");
 
+                    b.PrimitiveCollection<List<Guid>>("OrderItemIds")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("order_item_ids");
+
                     b.Property<int>("Sequence")
                         .HasColumnType("integer")
                         .HasColumnName("sequence");

@@ -58,7 +58,7 @@ public sealed class ListPrivacyTests
             PackageName = "Basic Health Checkup",
             Notes = "Review of HIV treatment",
         };
-        booking.PlanItinerary([new ItineraryStop(null, "Laboratory", "Blood counts")]);
+        booking.PlanItinerary([new ItineraryStop(null, "Laboratory", "Blood counts", [])]);
 
         var listed = HealthCheckupService.ToListDto(booking, "NH26000042", "Asha Devi", Withheld);
         (listed.PatientName, listed.Uhid, listed.PackageCode, listed.Notes, listed.Summary).ShouldBe(("Asha Devi", "NH26000042", "HC-BASIC", null, null));
