@@ -4,6 +4,17 @@
 `main` after #456. Its CI run on `main` (#1656) passed all six jobs. The update of 25 November was for `71468cc5`,
 `main` after #401. The assessment below was made on 18 November, for `31eb025f`, `main` after #377.
 
+**#489, and `main` after it, on 12 December.** The branch of 9 December's last commits, after `2b5455f0`, were merged
+into `main` in #489, at `cefe9cd9` (`2c6af228`), with no approving review. CI's run on `main` at that merge (#1777)
+passed every job: 17,417 tests, none failed and 10 skipped. HC360 Desktop's 296 tests ran on Windows with none skipped,
+so the check `40e0da24` added to `SigningScriptTests` has now run, and passed. Six of Dependabot's updates followed
+(#498 to #501, #503 and #505). #505 changes what ships: Serilog.Sinks.File 8.0.0, which the server and HC360 Desktop
+use. #498 moves the SDK that builds HC360 to 11.0.101, and #500 and #501 update the SBOM tool and the workflows'
+actions, the release workflow's among them. CI's run on `main` after them (#1784, on `f9fee924`) passed every job, with
+the same counts. The release workflow has not built `main` since #489 (*Recommendation*, step 2). Dependabot's eight
+alerts are the same advisories under new numbers, and none is fixed (R6). R2's facts were read again and stand.
+*Appendix: sources* says what was checked. Nothing else in this report was re-checked.
+
 **R10, on 11 December, and R6, on 12 December.** Code scanning is now CodeQL's advanced setup only, and GitHub takes
 the CodeQL workflow's results again. Dependabot has three more alerts, for `css-what` in the SBOM tool, which wait by
 the same rule as the other five; SECURITY.md now names them. R6, R10 and *Appendix: sources* say what was checked.
@@ -15,9 +26,9 @@ housekeeping that *Where the blockers stand* asks for. CI passed on it at `2b545
 built as the release candidate, `1.0.0-rc.1`, and tested: that found a defect that would have kept the candidate's HC360
 Desktop package off its own server, fixed in `40e0da24` (and on `main`, separately, in `b6f46302`). On 11 December
 `main` was merged into the branch (`efdba15b`), and #460 was merged into `main` at that head (`ee2a504c`), with no
-approving review. The commits after `2b5455f0` were merged with it on `hyfib/optimistic-fermi-g3akja-followup`, for a
-pull request of their own. *What the branch of 9 December changes* lists each change with its commits, how it was
-checked, and what it leaves open.
+approving review. The commits after `2b5455f0` followed in #489, from `hyfib/optimistic-fermi-g3akja-followup`, which
+was merged into `main` on 12 December at `cefe9cd9` (`2c6af228`), also with no approving review. *What the branch of
+9 December changes* lists each change with its commits, how it was checked, and what it leaves open.
 
 **The update of 9 December.** It records the reviews of 4 December, the fixes of what they found, and the other pull
 requests merged from 4 to 7 December (#446 to #456). They are in *What changed since 25 November*, *Where the blockers stand*, and
@@ -113,10 +124,9 @@ after it, one department at a time.
 
 Written on 9 December 2026. The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. Claude agents made them,
 with no person. CI passed on it at `2b5455f0`, in pull request #460, which was merged on 11 December at `efdba15b`
-(`ee2a504c`). The commits after `2b5455f0` come from the signed release's rehearsal; they follow in a pull request of
-their own, from `hyfib/optimistic-fermi-g3akja-followup`, whose CI runs on them. The tests named under *How it was
-checked* ran on the branch in a container. Each fix's commit message and report name the test that fails without the
-fix.
+(`ee2a504c`). The commits after `2b5455f0` come from the signed release's rehearsal; they followed in #489, which was
+merged on 12 December at `cefe9cd9` (`2c6af228`) once CI passed on it. The tests named under *How it was checked* ran
+on the branch in a container. Each fix's commit message and report name the test that fails without the fix.
 
 ### Fixed in the code
 
@@ -253,9 +263,11 @@ On 9 December, on the branch, in a cloud container with PostgreSQL 16, and by CI
   included (56 projects). The load test's own tests (66) and the integration classes these commits change
   (`LoadTestTests`, `PeakMixTests`, `PharmacyRestrictedNameTests`, `NdpsTests`, `DesktopUpdateTests`: 20 tests) passed.
   The integration suite then ran in full on it: 2,303 tests passed, 1 was skipped and none failed.
-- **Not run anywhere yet:** the check `40e0da24` adds to `SigningScriptTests`, which needs Windows; CI runs it once
-  the commit is pushed. `Test-ReleaseSigning.ps1` checks the same rule with `main`'s cases (`b6f46302`): CI ran it, in
-  PowerShell 5.1 and 7, on #460 at `efdba15b`, and it passed.
+- **Run on Windows since, by CI (12 December):** the check `40e0da24` adds to `SigningScriptTests`. HC360 Desktop's
+  tests, `SigningScriptTests` among them, passed with none skipped (296) on #489 at `cefe9cd9` (run 48936675112) and
+  on `main` at its merge, `2c6af228` (run #1777). `Test-ReleaseSigning.ps1` checks the same rule with `main`'s cases
+  (`b6f46302`): CI ran it, in PowerShell 5.1 and 7, on #460 at `efdba15b`, and again in both those runs, and it passed
+  each time.
 
 ### What it leaves open
 
@@ -286,7 +298,7 @@ On 9 December, on the branch, in a cloud container with PostgreSQL 16, and by CI
 - **Not done:**
   - R10: the code-scanning alerts could not be read, because the API refused this session.
   - Dependabot's #457 (the CodeQL action, 4.39.4 to 4.39.5) and #458 (Scalar, the Anthropic SDK and Firely). Both pass
-    their checks and change no file the branch changes. They wait for a person to merge them.
+    their checks and change no file the branch changes. They were merged on 11 December, before #460.
 
 ## What changed since 25 November
 
@@ -533,7 +545,8 @@ Merged since, in pull requests #363 to #379:
 ## Where the blockers stand
 
 As of 9 December, at `86afd995`. The update of 25 November, at `71468cc5`, is kept in the rows it does not change.
-A row that names the branch of 9 December says what that branch changes, once it is merged.
+A row that names the branch of 9 December says what that branch changes. It is on `main`: #460 merged it on
+11 December, and #489 its last commits on 12 December.
 
 | # | State | Shown by | Still needed |
 |---|---|---|---|
@@ -541,10 +554,10 @@ A row that names the branch of 9 December says what that branch changes, once it
 | G | **Open, on the hospital's decisions.** The gap review of 21 November: 56 fixed, 2 no defect, 1 fixed in part (outbox redelivery, whose rest #450 fixes, as the branch of 9 December confirmed in the outbox report: section 8), 3 waiting on the hospital | GAP-REVIEW-2026-11-21.md; *What changed since 21 November*; #383 to #401 | The hospital decides the WHO checklist's roles, MFA for clinical roles, and Theni's Professional Tax slabs (section 1.2) |
 | N (new) | **Fixed in the code, not reviewed by a person.** The reviews of 4 December: the code review's 3 high, 11 medium and 7 low, and the functional test's 5 new defects | *What changed since 25 November*; #449, #450, #452, #454, #456 | A person reviews the fixes of 4 to 6 December, and the engineering lead signs each wave's findings (section 7) |
 | H (new) | **Open, on the hospital's decisions.** 68 restricted-record cases; records received through ABDM for a merged duplicate; the portal's return from two payments started close together | FIXES-2026-12-06-guard.md, "Left to the hospital"; FIXES-2026-12-06.md, "Still open" | The hospital decides each, before the wave it touches (section 1.2) |
-| F (new) | **Fixed on the branch of 9 December, not yet merged or reviewed.** Findings the fixes left: frequencies written in words never reach the ward round; two approvals change a restricted record without the check; 28 GETs read a record named in the query string with no check; the ward round's silent limit of 200; a transfer request's notification names a restricted patient with the reason. One of the 28, the insurance policy list, is left to the hospital instead, with the pharmacy's three register exports | *What changed since 25 November*, "What the fixes left open"; *What the branch of 9 December changes* | The branch merged, after CI and a person's review. The findings it leaves are listed there |
-| D | **Open; the first phase is on the branch of 9 December.** At `86afd995` the feature catalogue (`FeatureCatalog.cs`) still holds only the portal, telehealth and ABDM. The branch adds a switch for each department, 41 in all, and enforces dialysis's and the blood bank's. 239 route groups still wait for their department's switch | MODULE-ROLLOUT-PLAN.md, items 1 to 6; GAP-REVIEW-2026-11-28.md, P0 #15; *What the branch of 9 December changes* | The other departments' switches enforced, with the screens, the background jobs and the seams (items 2 to 6), before wave 3. Until then, roles keep the other departments closed (section 5) |
-| R2 | **Open.** `ReleaseKeys.Trusted` is still empty. Read on 9 December: there is no tag and no release; the repository's one ruleset (24160288) guards `main`, so nothing yet keeps the `v*.*.*` tags to the release managers (DEPLOYMENT.md, step 6); whether the `release-signing` environment exists could not be read (HTTP 403). A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December. The branch of 9 December fixes a defect that would have kept a release candidate's HC360 Desktop package off its own server (`40e0da24`) | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release; Settings › Rules › Rulesets | A repository administrator sets up the `release-signing` environment and the tag ruleset (DEPLOYMENT.md, section 1, "The release signing environment", steps 1 to 4, 6 and 7). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
-| R6 | **Closed again on #490.** Dependabot's alerts were read on 12 December: 8 open, all medium, all in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). Five are through `glob` and `minimatch`: the branch of 9 December named the last of them, GHSA-c6wh-w8c3-cv3g (`d3994f11`, `299f41b9`). Three came on 10 December, through `css-what` 6.2.2, which the tool reaches through cheerio, and that section did not name them. **#490 names them**, and why they wait: the release build never runs the part of the tool that uses `css-what`, and the fix, `css-what` 8.1.0, is in no release of cheerio-select yet | Dependabot alerts #35 to #37 and #48 to #52; SECURITY.md, "Tools that do not ship"; *Appendix: sources*, 12 December | — |
+| F (new) | **Fixed on `main` since #460 (11 December), not reviewed by a person.** Findings the fixes left: frequencies written in words never reach the ward round; two approvals change a restricted record without the check; 28 GETs read a record named in the query string with no check; the ward round's silent limit of 200; a transfer request's notification names a restricted patient with the reason. One of the 28, the insurance policy list, is left to the hospital instead, with the pharmacy's three register exports | *What changed since 25 November*, "What the fixes left open"; *What the branch of 9 December changes* | A person reviews #460 and #489 (section 7). The findings the branch leaves are listed there |
+| D | **Open; the first phase is on `main` since #460 (11 December).** At `86afd995` the feature catalogue (`FeatureCatalog.cs`) still holds only the portal, telehealth and ABDM. The branch adds a switch for each department, 41 in all, and enforces dialysis's and the blood bank's. 239 route groups still wait for their department's switch | MODULE-ROLLOUT-PLAN.md, items 1 to 6; GAP-REVIEW-2026-11-28.md, P0 #15; *What the branch of 9 December changes* | The other departments' switches enforced, with the screens, the background jobs and the seams (items 2 to 6), before wave 3. Until then, roles keep the other departments closed (section 5) |
+| R2 | **Open.** `ReleaseKeys.Trusted` is still empty. Read on 9 December, and again on 12 December: there is no tag and no release; the repository's one ruleset (24160288) guards `main`, so nothing yet keeps the `v*.*.*` tags to the release managers (DEPLOYMENT.md, step 6); whether the `release-signing` environment exists could not be read (HTTP 403). A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December. The branch of 9 December fixes a defect that would have kept a release candidate's HC360 Desktop package off its own server (`40e0da24`, on `main` since #489) | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release; Settings › Rules › Rulesets | A repository administrator sets up the `release-signing` environment and the tag ruleset (DEPLOYMENT.md, section 1, "The release signing environment", steps 1 to 4, 6 and 7). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
+| R6 | **Closed again on #490.** Dependabot's alerts were read on 12 December: 8 open, all medium, all in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). Five are through `glob` and `minimatch`: the branch of 9 December named the last of them, GHSA-c6wh-w8c3-cv3g (`d3994f11`, `299f41b9`). Three came on 10 December, through `css-what` 6.2.2, which the tool reaches through cheerio, and that section did not name them. **#490 names them**, and why they wait: the release build never runs the part of the tool that uses `css-what`, and the fix, `css-what` 8.1.0, is in no release of cheerio-select yet. **Renumbered later on 12 December, not fixed:** #493 moved the SBOM tool to `tools/sbom` (`a99e39fe`), so GitHub marked these eight alerts fixed and opened the same advisories again, as #53 to #60. cdxgen 12.9.3 (#500) still locks glob 13.0.6, minimatch 10.2.6 and css-what 6.2.2, and all eight are open | Dependabot alerts #53 to #60 (#35 to #37 and #48 to #52 before the move); SECURITY.md, "Tools that do not ship"; *Appendix: sources*, 12 December | — |
 | R10 | **To confirm, in part.** Since 11 December code scanning is the advanced setup only: CodeQL default setup reads `not-configured`, and the organisation's *GitHub recommended* configuration, which had turned it on, is no longer attached. From 16 October (#74) GitHub had refused every upload of the CodeQL workflow, so code scanning held only default setup's results, without the workflow's `security-extended` queries, its path filter or the suppressions in the source. It takes them now: run #1661 on `964ebd04` uploaded all four languages, and on #480 and #485, pushed since, no default setup job ran and the check named *CodeQL* passed. The alerts are still refused to this reader, so whether 23 and 24 are closed is not known | CodeQL runs #1655 (before) and #1661 (after), both on `964ebd04`; *Appendix: sources*, 11 December | Someone allowed to manage security alerts reads the open alerts. They dismiss 23 and 24 if still open, and, with SECURITY.md's reasons, the medium alerts its table rules false positives, which now reach code scanning: 12 of the 13 on run #1661. The 13th, `js/file-access-to-http` in `src/web/e2e/lib/stack.mjs`, the end-to-end tests' tooling (since 5 December), is not in that table, so it needs a ruling first |
 | S1 | Unchanged. The programs are not signed (Authenticode) | — | Send the checksums by a second channel with each release; a code-signing certificate later |
 
@@ -617,11 +630,14 @@ The 15 defects of section 1.1 no longer stop it: each is fixed with a test.
 1. **HyFib's own steps:** make the signing key (R2), read Dependabot's alerts (R6), and have the two CodeQL alerts
    dismissed (R10).
 2. **Make a release candidate.** Tag `v1.0.0-rc.1` on a commit of `main` whose own CI run on `main` passed, that holds
-   the branch of 9 December (#460 and the commits after `2b5455f0`), the release key and the version `1.0.0-rc.1` ([the
-   signing plan](RELEASE-1.0.0-SIGNING-PLAN.md), step 4), once a person has reviewed the fixes of 4 to 6 December and
-   that branch. Until the key exists, the unsigned bundle of `86afd995` (run 47964451319, kept until 22 December) serves
-   the test server of the go-live checklist's phases D and E. Install it on the Theni machine for wave 0, with no
-   patient data: the preflight, the second backup copy, the load test and the restore drill.
+   the branch of 9 December (#460 and #489: every commit of `main` from `2c6af228` on), the release key and the version
+   `1.0.0-rc.1` ([the signing plan](RELEASE-1.0.0-SIGNING-PLAN.md), step 4), once a person has reviewed the fixes of 4
+   to 6 December and that branch. Before the tag, run the release workflow by hand on `main` at that commit (Actions ›
+   Release › Run workflow). It builds, tests and packages as the tag's run will, unsigned, and it has built neither
+   #489 nor Dependabot's updates of 12 December, among them SDK 11.0.101 (#498) and Serilog.Sinks.File 8.0.0 (#505).
+   Until the key exists, the unsigned bundle of `86afd995` (run 47964451319, kept until 22 December), or that run's
+   newer one, serves the test server of the go-live checklist's phases D and E. Install it on the Theni machine for
+   wave 0, with no patient data: the preflight, the second backup copy, the load test and the restore drill.
 3. **Go live with wave 1** once the hospital's gates in section 7 are signed. Wave 1 needs no open finding closed.
 4. **Before each later wave:** settle what section 1.2's last column names for it, add the tests section 3.5 names for
    the rules that wave uses, and have its staff accept its journeys.
@@ -880,7 +896,9 @@ Two lessons came from the pull request of #377:
   1 January 2027; that check is fixed too.
 - **The end-to-end tests once ran past the 60-minute limit.** They usually take 35 to 40 minutes. On one run they took
   over 60, on a runner whose build was 30% slower than usual, across midnight IST, and `dotnet test --timeout 60m`
-  stopped them. The next run took 35 minutes. Watch how close the suite comes to the limit as it grows.
+  stopped them. The next run took 35 minutes. Watch how close the suite comes to the limit as it grows. The limit is
+  now 90 minutes (`ci.yml`). On 12 December the end-to-end tests (`HyFib.HealthCare360.IntegrationTests`) took
+  58 min 15 s on `main` at `2c6af228` (run #1777) and 56 min 5 s at `f9fee924` (run #1784).
 
 ### 3.3 Checks that run on a schedule
 
@@ -889,9 +907,9 @@ Two lessons came from the pull request of #377:
   (23 and 30 November). Run #48 on 7 December, on `86ebf7e3`, failed: the server refused 686 of the 690 OPD visits
   of the run (400), as they did not say how the patient came, which the out-patient steps ask since `9fabd273`
   (5 December). The fault was the load tool's, not the server's: its visits say the patient walked in from `f9e19433`
-  (#492), and the peak mix's test takes its steps with the out-patient steps on, as they ship. Run #51, on #489 at
-  `e3acf800`, passed. It runs on a shared runner with front-office accounts only, so its timings are only reported.
-  They decide nothing about the hospital's machine.
+  (#492), and the peak mix's test takes its steps with the out-patient steps on, as they ship. Runs #51 and #52, on
+  #489 at `e3acf800` and at its final head, `cefe9cd9`, passed. It runs on a shared runner with front-office accounts
+  only, so its timings are only reported. They decide nothing about the hospital's machine.
 - **CodeQL** runs on every change, with the `security-extended` queries. Until 11 December default setup was on as
   well (R10), so GitHub refused these results and the jobs checked them themselves, listing them in their summaries.
   On the candidate (run #1138):
@@ -900,8 +918,8 @@ Two lessons came from the pull request of #377:
     `offlineUnlock.ts:238`).
   - **Actions:** none.
   - The 13 medium findings are the ones SECURITY.md's table rules false positives.
-- **Dependabot.** The five .NET 11 updates were merged on 19 November (SDK 11.0.100, building for .NET 10). The
-  alerts are R6.
+- **Dependabot.** The five .NET 11 updates were merged on 19 November (SDK 11.0.100, building for .NET 10). #498
+  moved the SDK to 11.0.101 on 12 December, still building for .NET 10. The alerts are R6.
 
 ### 3.4 The scans
 
@@ -1055,7 +1073,7 @@ wave 3 the seams are many.
 | Gate | Evidence | Signed by |
 |---|---|---|
 | The wave's findings fixed | Each finding of section 1.2's two *Fixed* columns, closed with a test on `main` (done for every wave on 25 November); CI green on the tagged commit | HyFib engineering lead |
-| The fixes of 4 to 6 December reviewed (added 9 December) | A person other than their author reads the diffs of #449, #450, #452, #454 and #456 for the waves going live, against the review reports, and records what they found. Claude wrote and checked them; no person has | HyFib engineering lead |
+| The fixes of 4 to 6 December, and the branch of 9 December, reviewed (added 9 December; the branch on 12 December) | A person other than their author reads the diffs of #449, #450, #452, #454 and #456, and of #460 and #489, which merged the branch with no approving review, for the waves going live, against the review reports, and records what they found. Claude wrote and checked them; no person has | HyFib engineering lead |
 | The wave's open findings of 9 December | Each item of section 1.2's last column, as updated on 9 December, fixed with a test, or covered by a written procedure the department's in-charge signs | HyFib engineering lead, and the department's in-charge for a procedure |
 | The restricted-record cases left to the hospital (before the wave each touches) | The hospital's decision on each of the 68 (SECURITY.md, Restricted records, "Left to the hospital", and section 3, item 16), written down. Where it wants a check, HyFib adds it first | The hospital's security officer |
 | ABDM records for a merged duplicate, and the portal's return from two payments (before wave 7) | The hospital's decision on each, written down | The hospital's named decision-maker |
@@ -1099,6 +1117,34 @@ After go-live, the pharmacist-in-charge signs the parallel run (NANA-THENI-READI
 | Translations not reviewed | Patients first see them in wave 7 | The reviewers |
 
 ## Appendix: sources
+
+For the update of 12 December 2026, after #489:
+
+- GitHub, read on 12 December, from 11:00 to 11:40 UTC:
+  - Pull request #489: merged at 06:48 UTC by MK-AIFy, at `cefe9cd9`, as `2c6af228`; no review was submitted. On its
+    final head, CI run #1766 (48936675112), load test #52 (48936675225) and CodeQL #1694 passed.
+  - CI on `main` at `2c6af228`: run #1777 (48943496393), six jobs, all passed. The .NET job (150533765706) printed
+    `total: 17417, failed: 0, succeeded: 17407, skipped: 10, duration: 58m 16s`, with HC360 Desktop's tests
+    `+296/x0/?0` and the end-to-end tests `+2335/x0/?9` in 58 min 15 s. The installer's job ran
+    `Test-ReleaseSigning.ps1` in PowerShell 5.1 and 7, as it did on #489's final head. CodeQL #1705 passed.
+  - `git log --first-parent 2c6af228..f9fee924`: Dependabot's #500, #499, #501, #503, #505 and #498, merged from
+    08:11 to 09:31 UTC.
+  - CI on `main` at `f9fee924`: run #1784 (48958158311), six jobs, all passed. The .NET job (150580904552) installed
+    SDK 11.0.101 and printed `total: 17417, failed: 0, succeeded: 17407, skipped: 10, duration: 57m 00s`; the
+    end-to-end tests took 56 min 5 s. CodeQL #1712 passed.
+  - The release workflow's last runs: #71 (48940449231), for #501 at `29a840d6`, and #70 (48930251552), for #493 at
+    `bbfc1e15`. Neither head holds `2c6af228`, #498 or #505. On a pull request it runs only when `release.yml`,
+    `deploy/windows/Publish-HC360.ps1` or `tools/release/` change.
+  - Dependabot's alerts: #53 to #60 open, all medium, in `tools/sbom/package-lock.json`, created at 06:12 UTC. #35 to
+    #37 and #48 to #52 were marked fixed in the same minute, when #493, merged at 06:12 UTC, moved `.github/sbom` to
+    `tools/sbom` (`a99e39fe`). #53 to #60 carry the advisories of #35, #36, #37, #48, #49, #50, #51 and #52, in that
+    order.
+  - Tags and releases: none. Rulesets: one, 24160288, on `main`. Code scanning's alerts and the repository's
+    environments: refused to this reader (HTTP 403).
+- At `f9fee924`: `ReleaseKeys.Trusted` holds only a commented example. `Directory.Packages.props` pins
+  Serilog.Sinks.File 8.0.0, which the server's and HC360 Desktop's projects reference. `global.json` asks for SDK
+  11.0.101. `tools/sbom/package-lock.json` locks cdxgen 12.9.3, glob 13.0.6, minimatch 10.2.6, cheerio 1.2.0 and
+  css-what 6.2.2. `SigningScriptTests` has two facts and a theory, none skipped or conditional.
 
 For R6, on 12 December 2026:
 
@@ -1200,7 +1246,8 @@ From GitHub, on 18 November 2026:
   November, on `381fa7c3`, passed. Run #47 (46338724113), 30 November, on `a9c22859`, passed: "OPD visit and token"
   687 requests, none failed. Run #48 (47732401653), 7 December, on `86ebf7e3`, failed: 690 requests, 686 failed,
   "Failed requests by status: 400: 686". Run #49 (48920362530), 12 December, on #489 at `0f1ecac2`: 293, 290 failed,
-  all 400. Run #51 (48930848747), 12 December, on #489 at `e3acf800`, with `f9e19433`: 264, none failed.
+  all 400. Run #51 (48930848747), 12 December, on #489 at `e3acf800`, with `f9e19433`: 264, none failed. Run #52
+  (48936675225), 12 December, on #489 at `cefe9cd9`: 309, none failed.
 - CodeQL on the candidate: run #1138 (44242861427). Its jobs' summaries: C# (134594674102) 12 findings, 0 high or
   critical, 1 suppressed; TypeScript (134594673897) 4 findings, 0 high or critical, 2 suppressed; Actions
   (134594674049) none. Each says "The results are not uploaded to code scanning".
