@@ -875,7 +875,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 
 **What you can do.**
 - **Check in** (Booked only) opens "Check in for the health check-up".
-  - **Link to today's visit** is optional: "The bill follows the visit's payer (self, insurance or corporate)."
+  - **Link to today's visit** is optional: "The bill follows the visit's payer (self, insurance or corporate)." It is offered only at the desk of the facility that booked the check-up.
   - Checking in puts the package fee on the patient's bill. A corporate batch's check-up is billed to the company instead.
   - The fee is billed at the facility that booked the check-up, where its tests are done, whichever facility's desk checks the patient in.
   - Then "Send the patient to the first station."
@@ -900,7 +900,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 - **Billing refusals at check-in** are explained on screen, for example:
   - the package has no billing item;
   - the UHID was merged: "Book and check in the checkup on the surviving patient record."
-- **Checking in a booking made at another facility.** **Link to today's visit** is refused: "Visit *number* is at *this facility*, and this check-up is billed at *booking facility*, where it was booked. Check in without linking a visit: the package is billed at *booking facility*." Checked in without a visit, the package fee goes on the bill of the facility that booked the check-up.
+- **Checking in a booking made at another facility.** **Link to today's visit** is not offered: "This check-up was booked at *booking facility*, so its fee is billed there, to the patient: a visit of this facility cannot be linked to it. To bill it to an insurer or a company, check the patient in at *booking facility*, on a visit there." A visit chosen before the session moved to another facility (from another window of the app) is dropped the same way. The server refuses such a visit all the same: "Visit *number* is at *this facility*, and this check-up is billed at *booking facility*, where it was booked. Check in without linking a visit: the package is billed at *booking facility*." Checked in without a visit, the package fee goes on the bill of the facility that booked the check-up.
 
 ### 23. Health packages
 **Where:** Health check-ups › **Packages** · **Route:** `/health-checkups/packages` · **Used by:** Front office (`healthcheck.manage`)
