@@ -4,6 +4,18 @@
 `main` after #456. Its CI run on `main` (#1656) passed all six jobs. The update of 25 November was for `71468cc5`,
 `main` after #401. The assessment below was made on 18 November, for `31eb025f`, `main` after #377.
 
+**The release workflow on `main`, on 12 December.** Started by hand on `main` at `a91b0eaf`, after #504 (23 of
+Dependabot's updates), its run #72 (48977032446) passed. It is the first release build of `main` since `86afd995`, and
+the first to hold #489, SDK 11.0.101 (#498), Serilog.Sinks.File 8.0.0 (#505) and #504. It ran 17,417 tests, none failed
+and 12 skipped: CI's 10, and two that need PostgreSQL with Windows sign-in, which CI ran on the same commit (#1788). It
+signed HC360 Desktop's package with a throwaway key, checked every file a release would attach, and made the unsigned
+hospital bundle `HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2`, kept until 26 December. Its files were downloaded
+into a cloud container and checked again, the signature with OpenSSL: the server and HC360 Desktop carry the version
+`1.0.0+a91b0eaf…` and ship .NET 10.0.16 and Serilog.Sinks.File 8.0.0. It shows the build, not the release: it is
+unsigned, as no release key exists (R2), the tag's steps did not run, and nothing of it has been installed yet. #497 and
+#507, merged after it, change the server. *Recommendation*, step 2, R2, sections 3.2 and 4, and *Appendix: sources* say
+what was checked. Nothing else in this report was re-checked.
+
 **#489, and `main` after it, on 12 December.** The branch of 9 December's last commits, after `2b5455f0`, were merged
 into `main` in #489, at `cefe9cd9` (`2c6af228`), with no approving review. CI's run on `main` at that merge (#1777)
 passed every job: 17,417 tests, none failed and 10 skipped. HC360 Desktop's 296 tests ran on Windows with none skipped,
@@ -11,7 +23,7 @@ so the check `40e0da24` added to `SigningScriptTests` has now run, and passed. S
 (#498 to #501, #503 and #505). #505 changes what ships: Serilog.Sinks.File 8.0.0, which the server and HC360 Desktop
 use. #498 moves the SDK that builds HC360 to 11.0.101, and #500 and #501 update the SBOM tool and the workflows'
 actions, the release workflow's among them. CI's run on `main` after them (#1784, on `f9fee924`) passed every job, with
-the same counts. The release workflow has not built `main` since #489 (*Recommendation*, step 2). Dependabot's eight
+the same counts. The release workflow had not built `main` since #489; it has since (above). Dependabot's eight
 alerts are the same advisories under new numbers, and none is fixed (R6). R2's facts were read again and stand.
 *Recommendation*, step 2, and section 4 were corrected: the release workflow does not start by itself on the pull
 request that sets the key or the version, so it is started by hand there. *Appendix: sources* says what was checked.
@@ -559,7 +571,7 @@ A row that names the branch of 9 December says what that branch changes. It is o
 | H (new) | **Open, on the hospital's decisions.** 68 restricted-record cases; records received through ABDM for a merged duplicate; the portal's return from two payments started close together | FIXES-2026-12-06-guard.md, "Left to the hospital"; FIXES-2026-12-06.md, "Still open" | The hospital decides each, before the wave it touches (section 1.2) |
 | F (new) | **Fixed on `main` since #460 (11 December), not reviewed by a person.** Findings the fixes left: frequencies written in words never reach the ward round; two approvals change a restricted record without the check; 28 GETs read a record named in the query string with no check; the ward round's silent limit of 200; a transfer request's notification names a restricted patient with the reason. One of the 28, the insurance policy list, is left to the hospital instead, with the pharmacy's three register exports | *What changed since 25 November*, "What the fixes left open"; *What the branch of 9 December changes* | A person reviews #460 and #489 (section 7). The findings the branch leaves are listed there |
 | D | **Open; the first phase is on `main` since #460 (11 December).** At `86afd995` the feature catalogue (`FeatureCatalog.cs`) still holds only the portal, telehealth and ABDM. The branch adds a switch for each department, 41 in all, and enforces dialysis's and the blood bank's. 239 route groups still wait for their department's switch | MODULE-ROLLOUT-PLAN.md, items 1 to 6; GAP-REVIEW-2026-11-28.md, P0 #15; *What the branch of 9 December changes* | The other departments' switches enforced, with the screens, the background jobs and the seams (items 2 to 6), before wave 3. Until then, roles keep the other departments closed (section 5) |
-| R2 | **Open.** `ReleaseKeys.Trusted` is still empty. Read on 9 December, and again on 12 December: there is no tag and no release; the repository's one ruleset (24160288) guards `main`, so nothing yet keeps the `v*.*.*` tags to the release managers (DEPLOYMENT.md, step 6); whether the `release-signing` environment exists could not be read (HTTP 403). A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December. The branch of 9 December fixes a defect that would have kept a release candidate's HC360 Desktop package off its own server (`40e0da24`, on `main` since #489) | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release; Settings › Rules › Rulesets | A repository administrator sets up the `release-signing` environment and the tag ruleset (DEPLOYMENT.md, section 1, "The release signing environment", steps 1 to 4, 6 and 7). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
+| R2 | **Open.** `ReleaseKeys.Trusted` is still empty. Read on 9 December, and again on 12 December: there is no tag and no release; the repository's one ruleset (24160288) guards `main`, so nothing yet keeps the `v*.*.*` tags to the release managers (DEPLOYMENT.md, step 6); whether the `release-signing` environment exists could not be read (HTTP 403). A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December, and run #72 (48977032446) one of `a91b0eaf` on 12 December, after signing HC360 Desktop's package with a throwaway key and checking it. The branch of 9 December fixes a defect that would have kept a release candidate's HC360 Desktop package off its own server (`40e0da24`, on `main` since #489) | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release; Settings › Rules › Rulesets | A repository administrator sets up the `release-signing` environment and the tag ruleset (DEPLOYMENT.md, section 1, "The release signing environment", steps 1 to 4, 6 and 7). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
 | R6 | **Closed again on #490.** Dependabot's alerts were read on 12 December: 8 open, all medium, all in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). Five are through `glob` and `minimatch`: the branch of 9 December named the last of them, GHSA-c6wh-w8c3-cv3g (`d3994f11`, `299f41b9`). Three came on 10 December, through `css-what` 6.2.2, which the tool reaches through cheerio, and that section did not name them. **#490 names them**, and why they wait: the release build never runs the part of the tool that uses `css-what`, and the fix, `css-what` 8.1.0, is in no release of cheerio-select yet. **Renumbered later on 12 December, not fixed:** #493 moved the SBOM tool to `tools/sbom` (`a99e39fe`), so GitHub marked these eight alerts fixed and opened the same advisories again, as #53 to #60. cdxgen 12.9.3 (#500) still locks glob 13.0.6, minimatch 10.2.6 and css-what 6.2.2, and all eight are open | Dependabot alerts #53 to #60 (#35 to #37 and #48 to #52 before the move); SECURITY.md, "Tools that do not ship"; *Appendix: sources*, 12 December | — |
 | R10 | **To confirm, in part.** Since 11 December code scanning is the advanced setup only: CodeQL default setup reads `not-configured`, and the organisation's *GitHub recommended* configuration, which had turned it on, is no longer attached. From 16 October (#74) GitHub had refused every upload of the CodeQL workflow, so code scanning held only default setup's results, without the workflow's `security-extended` queries, its path filter or the suppressions in the source. It takes them now: run #1661 on `964ebd04` uploaded all four languages, and on #480 and #485, pushed since, no default setup job ran and the check named *CodeQL* passed. The alerts are still refused to this reader, so whether 23 and 24 are closed is not known | CodeQL runs #1655 (before) and #1661 (after), both on `964ebd04`; *Appendix: sources*, 11 and 12 December | Someone allowed to manage security alerts reads the open alerts. They dismiss 23 and 24 if still open, and, with SECURITY.md's reasons, the medium alerts its table rules false positives, which now reach code scanning: all 13 on run #1661. The 13th, `js/file-access-to-http` in `src/web/e2e/lib/stack.mjs`, the end-to-end stack's health check, was ruled on 12 December: the file data is the test instance's own record, and only its `localhost` address reaches the request, as the URL |
 | S1 | Unchanged. The programs are not signed (Authenticode) | — | Send the checksums by a second channel with each release; a code-signing certificate later |
@@ -639,9 +651,10 @@ The 15 defects of section 1.1 no longer stop it: each is fixed with a test.
    it starts by itself for a pull request only when the workflow, the publish script or the release tools change. Run it
    by hand on the branch that holds both, before that branch is merged (Actions › Release › Run workflow). It builds and
    tests the candidate as the tag's run will, rehearses its signing with a throwaway key, and makes an unsigned bundle.
-   The workflow has built neither #489 nor Dependabot's updates of 12 December, among them SDK 11.0.101 (#498) and
-   Serilog.Sinks.File 8.0.0 (#505). Until the key exists, the unsigned bundle of `86afd995` (run 47964451319, kept until
-   22 December), or a newer run's, serves the test server of the go-live checklist's phases D and E. Install it on the
+   Run by hand on `main` at `a91b0eaf` on 12 December (run #72), it passed: the first release build with #489, SDK
+   11.0.101 (#498), Serilog.Sinks.File 8.0.0 (#505) and Dependabot's 23 NuGet updates (#504). Until the key exists, the
+   unsigned bundle of `a91b0eaf` (run 48977032446, kept until 26 December), or a newer run's, serves the test server of
+   the go-live checklist's phases D and E, in place of the bundle of `86afd995` (run 47964451319). Install it on the
    Theni machine for wave 0, with no patient data: the preflight, the second backup copy, the load test and the restore
    drill.
 3. **Go live with wave 1** once the hospital's gates in section 7 are signed. Wave 1 needs no open finding closed.
@@ -902,9 +915,10 @@ Two lessons came from the pull request of #377:
   1 January 2027; that check is fixed too.
 - **The end-to-end tests once ran past the 60-minute limit.** They usually take 35 to 40 minutes. On one run they took
   over 60, on a runner whose build was 30% slower than usual, across midnight IST, and `dotnet test --timeout 60m`
-  stopped them. The next run took 35 minutes. Watch how close the suite comes to the limit as it grows. The limit is
-  now 90 minutes (`ci.yml`). On 12 December the end-to-end tests (`HyFib.HealthCare360.IntegrationTests`) took
-  58 min 15 s on `main` at `2c6af228` (run #1777) and 56 min 5 s at `f9fee924` (run #1784).
+  stopped them. The next run took 35 minutes. Watch how close the suite comes to the limit as it grows. The limit is now
+  90 minutes (`ci.yml`). On 12 December the end-to-end tests (`HyFib.HealthCare360.IntegrationTests`) took 58 min 15 s
+  on `main` at `2c6af228` (run #1777), 56 min 5 s at `f9fee924` (run #1784) and 58 min 1 s at `a91b0eaf` (run #1788).
+  The release build of `a91b0eaf` (release run #72) ran them in 47 min 31 s; `Publish-HC360.ps1` sets no limit.
 
 ### 3.3 Checks that run on a schedule
 
@@ -1014,8 +1028,8 @@ in rarer paths.
 | Step | What happens | State |
 |---|---|---|
 | 1. Tag `vX.Y.Z` | Starts `release.yml`. It refuses a commit CI has not passed on `main`: the newest CI run of a push of that commit decides, so a re-run that passed counts. It checks that the tag names the version | The version check is tested in CI. The CI check has not run yet: it runs only on a tag. So tag a commit of `main` whose own CI run passed |
-| 2. `Publish-HC360.ps1` | Web apps: install from the lockfile, type check, tests, build. .NET: every test. It publishes the server (self-contained, web apps included), HC360 Desktop and the lab agent, stops if the developer settings reach the server package, and writes `SHA256SUMS.txt` | Passed end to end on #333 and on #361; since then by hand on `main` at `86afd995` (8 December), and in the last run of each pull request that changed the release, up to #493 and #501 (12 December). It does not start by itself on `main`, nor on a pull request that changes none of `release.yml`, `Publish-HC360.ps1` and `tools/release/`: #489 had no run. Start it by hand there (Actions › Release › Run workflow) |
-| 3. `Sign-HC360Release.ps1` | Signs HC360 Desktop's manifest (ECDSA P-256) with `HC360_RELEASE_SIGNING_KEY`. Without the secret, it builds unsigned and says so in the job summary | Tested in CI with a throwaway key; never run for real |
+| 2. `Publish-HC360.ps1` | Web apps: install from the lockfile, type check, tests, build. .NET: every test. It publishes the server (self-contained, web apps included), HC360 Desktop and the lab agent, stops if the developer settings reach the server package, and writes `SHA256SUMS.txt` | Passed end to end on #333 and on #361; since then by hand on `main` at `86afd995` (8 December) and at `a91b0eaf` (run #72, 12 December), and in the last run of each pull request that changed the release, up to #493 and #501 (12 December). It does not start by itself on `main`, nor on a pull request that changes none of `release.yml`, `Publish-HC360.ps1` and `tools/release/`: #489 had no run. Start it by hand there (Actions › Release › Run workflow) |
+| 3. `Sign-HC360Release.ps1` | Signs HC360 Desktop's manifest (ECDSA P-256) with `HC360_RELEASE_SIGNING_KEY`. Without the secret, it builds unsigned and says so in the job summary | Tested in CI with a throwaway key, and rehearsed with one in every release run that is not a tag's (on `main`: run #72, 12 December); never run for real |
 | 4. Check the signature | `desktop verify` with the keys built into this version, when the package was signed. An unsigned package stops a tagged release | **No key is built in (R2)**: until the key exists, no release can be made |
 | 5. Patch windows | No advisory past its window, and none unrecorded | Works |
 | 6. SBOMs | CycloneDX, for each package and web app. They, and HC360 Desktop's manifest and signature, are added to `SHA256SUMS.txt` | Works |
@@ -1123,6 +1137,62 @@ After go-live, the pharmacist-in-charge signs the parallel run (NANA-THENI-READI
 | Translations not reviewed | Patients first see them in wave 7 | The reviewers |
 
 ## Appendix: sources
+
+For the update of 12 December 2026, after the release workflow's run on `main`:
+
+- GitHub, read on 12 December, from 14:34 to 14:45 UTC:
+  - Release run #72 (48977032446): started by hand (*Run workflow*) by MK-AIFy at 12:58 UTC on `main` at `a91b0eaf`;
+    passed at 14:34 UTC.
+    - *Build, test and package* (150640794032, 12:58 to 14:33 UTC) printed
+      `total: 17417, failed: 0, succeeded: 17405, skipped: 12, duration: 48m 07s`, with HC360 Desktop's tests
+      `+296/x0/?0` and the end-to-end tests `+2335/x0/?9` in 47 min 31 s. Its two skips more than CI's are the two tests
+      of `WindowsDatabaseSignInTests`, which skip unless `HC360_TEST_WINDOWS_SIGN_IN` names a database that takes
+      Windows sign-in. CI's .NET job sets one up, and ran them on `a91b0eaf`: `HyFib.HealthCare360.Platform.Tests`
+      printed `+2412/x0/?0` in run #1788 and `+2410/x0/?2` here.
+    - *Rehearse signing with a throwaway key* (150669762789) printed
+      `Signed HC360-Desktop-1.0.0-win-x64.zip (HC360 Desktop 1.0.0, 83843484 bytes) with release key 610ffb4283749e16.`
+      Then `Test-ReleaseFiles.ps1` found: `SHA256SUMS.txt` lists 12 files, each there and matching; the release attaches
+      13; the manifest describes the zip, for servers 1.0.0 and later; the signature verifies over the manifest's bytes
+      with key `610ffb4283749e16`.
+    - *Hospital bundle* (150669763156): `Test-ReleaseFiles.ps1`, unsigned (10 files listed, 11 attached), then
+      `New-HC360HospitalBundle.ps1`, with EnterpriseDB's PostgreSQL 17.12-4 and Microsoft's WebView2 Runtime 1.3.327.23,
+      each checked as signed by its maker. The bundle's zip is 945,130,141 bytes, SHA-256
+      `52b8c245279d5aaba704ac295293f3932dff3ae69aea46b2acb9059ef003cfe3`.
+    - *Sign HC360 Desktop* and *Attach the packages to the GitHub release* were skipped, as in every run that is not a
+      tag's. Artifacts: `release-packages` (454,730,792 bytes, kept until 19 December),
+      `HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2` (until 26 December) and
+      `rehearsal-throwaway-signature-not-for-release` (2,716 bytes, until 26 December).
+  - CI on `main` at `a91b0eaf`: run #1788 (48972364523), six jobs, all passed. The .NET job (150625863775) installed SDK
+    11.0.101 and printed `total: 17417, failed: 0, succeeded: 17407, skipped: 10, duration: 58m 55s`, with HC360
+    Desktop's tests `+296/x0/?0` and the end-to-end tests `+2335/x0/?9` in 58 min 1 s. CodeQL #1716 passed.
+  - Pull request #504 (Dependabot: the NuGet group, 23 updates): merged at 12:08 UTC by MK-AIFy, at `964da9da`, as
+    `a91b0eaf`; no review was submitted. From `f9fee924` it changes only `Directory.Packages.props`.
+  - Merged after `a91b0eaf`, from 13:19 to 14:34 UTC, by MK-AIFy, none with a review: #506 (this report), #497
+    (`6d943ecc`), #510, #511, #508, #509 and #507 (`14c24883`). #497 and #507 change the server: a check-up's tests are
+    cancelled at the facility that booked it, and a check-up is billed there; #507 changes the staff app too. #508 and
+    #511 change documents, and #509 and #510 tests. CI #1791 and CodeQL #1719 passed on `6d943ecc`. CI on `14c24883`
+    (#1802) was running.
+- Checked in a cloud container, on the artifacts of run #72 and of run 47964451319 (`86afd995`), downloaded once the
+  environment's network allowed GitHub's artifact storage:
+  - Each zip's SHA-256 equals the digest GitHub records for it. `sha256sum -c` passes for the 10 files of
+    `SHA256SUMS.txt`, in the packages and in the bundle, which holds the same file, and for
+    `prerequisites/SHA256SUMS.txt`. The bundle's 10 HC360 files are the packages' own, byte for byte. Its `bundle.json`
+    names the commit `a91b0eaf…` and run 48977032446, and `START-HERE.txt` says it is unsigned and never for the live
+    server.
+  - `HyFib.HealthCare360.Server.exe`, `HyFib.HealthCare360.Platform.dll`, `HC360Desktop.exe` and `HC360Desktop.dll`
+    carry the product version `1.0.0+a91b0eafc2944ee0ada2866487140b0820ab1dc4`; run 47964451319's carry
+    `1.0.0+86afd995…`.
+  - The rehearsal's manifest gives the desktop zip's size and SHA-256 as the package has them. OpenSSL verifies its
+    signature (ECDSA P-256, SHA-256) with the throwaway public key the job kept, whose SHA-256 begins with the key id,
+    `610ffb4283749e16`. The same manifest with its version changed fails.
+  - Against run 47964451319's SBOMs: the server's lists 77 of its 288 components changed and none added or removed,
+    among them the .NET and ASP.NET Core runtimes and EF Core, 10.0.15 to 10.0.16, Serilog.Sinks.File 7.0.0 to 8.0.0,
+    the Anthropic SDK 13.12.0 to 13.17.0, Quartz 4.8.1 to 4.9.2, Scalar 3.2.0 to 3.4.3 and Polly 8.4.2 to 8.7.0. HC360
+    Desktop's lists 26 of 33 changed, among them its runtimes, 10.0.16, Serilog 4.2.0 to 4.4.2 and Serilog.Sinks.File
+    8.0.0. The lab agent's lists all 56 changed (its runtime and the Microsoft.Extensions and System packages), and
+    HC360 Setup's its 2 (the runtime). The portal's and the staff app's list the same components. In the server and in
+    HC360 Desktop, `System.Private.CoreLib.dll` is 10.0.16 and `Serilog.Sinks.File.dll` 8.0.0. The packages add the
+    rollout plan's eight files (`deploy/rollout/nana-theni/wave-0.json` to `wave-7.json`) and 23 documents.
 
 For the update of 12 December 2026, after #489:
 
