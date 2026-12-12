@@ -9,7 +9,7 @@ import type {
   PackageEligibility,
   PackageItemDto,
 } from '@/modules/health-checkups/api';
-import { paged, type FakeAnswers, type FakeRequest } from '../fakeApi';
+import { FACILITY_ID, paged, type FakeAnswers, type FakeRequest } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
 
 // Health check-ups for today: packages, a booked patient to check in and one going round the stations (the record),
@@ -133,6 +133,8 @@ const booking = (
 ): BookingDto => ({
   id: n === 'record' ? RECORD_ID : id(n),
   bookingNumber,
+  facilityId: FACILITY_ID,
+  facilityName: 'Nana Hospitals, Pune',
   ...who,
   packageId: RECORD_ID,
   packageCode: 'HC-EXEC',

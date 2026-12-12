@@ -5,7 +5,15 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkupKeys, type BookingDto } from '@/modules/health-checkups/api';
 import { inventoryQueries, type CountDetail } from '@/modules/inventory/api';
-import { fakeServer, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis, type FakeRequest } from './appScreen';
+import {
+  FACILITY_ID,
+  fakeServer,
+  openScreen,
+  SCREEN_TESTS,
+  SLOW,
+  stubBrowserApis,
+  type FakeRequest,
+} from './appScreen';
 
 // Screens that keep unsaved edits over a record read again in the background (REL-04): what they save carries the
 // version those edits were made on, so a change someone else saved meanwhile is refused instead of overwritten.
@@ -61,6 +69,8 @@ const COUNT: CountDetail = {
 const BOOKING: BookingDto = {
   id: '0192a000-0000-7000-8000-00000000e001',
   bookingNumber: 'HC-26-0107',
+  facilityId: FACILITY_ID,
+  facilityName: 'Nana Hospitals, Pune',
   patientId: '0192a000-0000-7000-8000-00000000e0a1',
   uhid: 'NH-000123',
   patientName: 'Sunita Kulkarni',

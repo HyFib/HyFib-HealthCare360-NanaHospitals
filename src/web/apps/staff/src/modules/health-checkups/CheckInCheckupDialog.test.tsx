@@ -5,6 +5,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
+import { FACILITY_ID } from '@/test/fakeApi';
 import type { BookingDto } from './api';
 import { CheckInCheckupDialog } from './CheckInCheckupDialog';
 
@@ -29,6 +30,8 @@ function booking(patch: Partial<BookingDto> = {}): BookingDto {
   return {
     id: 'booking-1',
     bookingNumber: 'NHPHC26000042',
+    facilityId: FACILITY_ID,
+    facilityName: 'Nana Hospitals, Pune',
     patientId: 'patient-1',
     uhid: 'NHP26000042',
     patientName: 'Ravi Kumar',
