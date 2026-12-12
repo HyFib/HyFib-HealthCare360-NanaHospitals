@@ -220,6 +220,28 @@ public sealed class OperationsTests
     }
 
     /// <summary>
+    /// The patients the steps pick from a page of the patient list: no VIP, whose record opens only through break-glass, and
+    /// no deceased patient, for whom the lab refuses a walk-in order. A row without the flags, from an older server, is kept.
+    /// </summary>
+    [Fact]
+    public void The_steps_pick_no_VIP_and_no_deceased_patient()
+    {
+        Guid[] ids = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+        var page = JsonSerializer.SerializeToElement(new
+        {
+            items = new object[]
+            {
+                new { id = ids[0], isVip = false, isDeceased = false },
+                new { id = ids[1], isVip = true, isDeceased = false },
+                new { id = ids[2], isVip = false, isDeceased = true },
+                new { id = ids[3] },
+            },
+        });
+
+        LoadRunner.PatientsToPick(page).ShouldBe([ids[0], ids[3]]);
+    }
+
+    /// <summary>
     /// A registration the duplicate check finds nobody like: a phone number and a first name of its own. Confirming "not a
     /// duplicate" names the records the desk was shown, which a load test's single request cannot, so it confirms nothing.
     /// </summary>

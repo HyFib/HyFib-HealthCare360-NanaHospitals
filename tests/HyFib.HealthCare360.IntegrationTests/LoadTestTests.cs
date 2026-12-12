@@ -1,8 +1,11 @@
 using System.IO.Compression;
+using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.LoadTest;
 using HyFib.HealthCare360.Modules.Patients.Seed;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Server;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,9 +64,8 @@ public sealed class LoadTestTests(HospitalServer server)
         var ct = TestContext.Current.CancellationToken;
         await EnsureAccountsAsync(1);
         var frontOffice = await server.SignInAsync(account);
-        // As the load test does, not VIPs, whose records open only through break-glass (other tests make some).
-        var patients = (await frontOffice.GetAsync<JsonElement>("/api/v1/patients?pageSize=50"))
-            .GetProperty("items").EnumerateArray().Where(p => !p.GetProperty("isVip").GetBoolean()).Select(p => p.GetProperty("id").GetGuid()).ToList();
+        // As the load test picks them: no VIPs, whose records open only through break-glass (other tests make some), and no deceased patients.
+        var patients = LoadRunner.PatientsToPick(await frontOffice.GetAsync<JsonElement>("/api/v1/patients?pageSize=50"));
         var context = new OperationContext(patients, new Random(5), () => Random.Shared.NextInt64(1, 999_999_999));
 
         foreach (var operation in Operations.All)
@@ -78,6 +80,37 @@ public sealed class LoadTestTests(HospitalServer server)
             using var response = await frontOffice.Http.GetAsync(new Uri(path, UriKind.Relative), ct);
             response.IsSuccessStatusCode.ShouldBeTrue($"{name}: {(int)response.StatusCode}");
         }
+    }
+
+    /// <summary>
+    /// A deceased patient is in the patient list, as the front office looks them up, but the lab refuses a walk-in order for
+    /// them: the peak mix's lab order for such a patient failed a full run of this suite on 9 December. The load test leaves
+    /// them out of the patients its steps pick, read from the list as the server sends it.
+    /// </summary>
+    [Fact]
+    public async Task The_load_test_picks_no_deceased_patient_as_the_lab_refuses_their_orders()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var (patient, _) = await FrontOfficeTestKit.RegisterAsync(frontOffice, TestPatients.FirstName("Kannan"));
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PatientDeaths>().MarkDeceasedAsync(patient.Id, DateTimeOffset.UtcNow.AddHours(-1), "a death certificate", ct);
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().SaveChangesAsync(ct);
+        }
+
+        var fixtures = new Fixtures { LabTestIds = FixtureDiscovery.OrderableTests(await lab.GetAsync<JsonElement>("/api/v1/lab/tests?pageSize=50&orderable=true")) };
+        fixtures.LabTestIds.ShouldNotBeEmpty("the lab has tests to order");
+        using var order = PeakMix.Extra().Single(o => o.Name == PeakMix.LabOrder).Request(new OperationContext([patient.Id], new Random(1), () => 1, fixtures));
+        using var refused = await lab.Http.SendAsync(order, ct);
+        var problem = await refused.Content.ReadAsStringAsync(ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, problem);
+        JsonDocument.Parse(problem).RootElement.GetProperty("code").GetString().ShouldBe("patient.inactive");
+
+        var page = await frontOffice.GetAsync<JsonElement>($"/api/v1/patients?search={patient.Uhid}");
+        page.GetProperty("items").EnumerateArray().ShouldHaveSingleItem().GetProperty("isDeceased").GetBoolean().ShouldBeTrue("the list shows deceased patients");
+        LoadRunner.PatientsToPick(page).ShouldBeEmpty();
     }
 
     [Fact]

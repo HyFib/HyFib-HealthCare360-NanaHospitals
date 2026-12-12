@@ -31,6 +31,8 @@ public sealed class NdpsTests(HospitalServer server)
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
         var patient = await TeleconsultationJourneyTests.RegisterPatientAsync(frontOffice);
         var (store, morphine) = await StoreWithMorphineAsync();
+
+        // 2019 is this test's alone: the year's return counts the morphine of every store, so another test's line in 2019 moves it.
         var day = new DateOnly(2019, 3, 12);
         var at = HospitalClock.StartOfDayUtc(day);
 

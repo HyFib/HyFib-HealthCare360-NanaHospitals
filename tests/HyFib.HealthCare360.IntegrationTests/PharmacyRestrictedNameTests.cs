@@ -226,11 +226,11 @@ public sealed class PharmacyRestrictedNameTests(HospitalServer server)
         var lastName = "Veiled" + Letters(8);
         var vip = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Rajiv", lastName, isVip: true);
         var initials = $"R. {char.ToUpperInvariant(lastName[0])}. (restricted)";
-        var day = new DateOnly(2019, 4, 2);
+        var day = new DateOnly(2018, 4, 2);
         var at = HospitalClock.StartOfDayUtc(day);
 
-        // A store of its own, so no other test's morphine moves its account: five ampoules received the day before, one given
-        // to him on the day.
+        // A store of its own, so no other test's morphine moves its account, and a year of its own, as the year's return counts
+        // every store's (NdpsTests checks 2019's and 2020's): five ampoules received the day before, one given to him on the day.
         Guid store;
         await using (var scope = server.Services.CreateAsyncScope())
         {
