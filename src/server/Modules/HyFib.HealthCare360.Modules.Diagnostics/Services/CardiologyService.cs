@@ -79,10 +79,17 @@ internal sealed class CardiologyService(
         realtime.PublishAfterCommit(study.FacilityId, "cardiology.study.changed", new { study.Id, study.Status });
     }
 
+    /// <summary>
+    /// A clinician's order line was cancelled. Returns false when the line is not a cardiology study. The study is found at
+    /// whichever facility it was ordered (as dialysis, surgery, physiotherapy and the blood bank find their work): a health
+    /// check-up booked at one facility is cancelled, or marked a no-show, from the desk of another. The alert and the
+    /// worklist push go to the study's facility.
+    /// </summary>
     public async Task<bool> HandleClinicalCancelAsync(ServiceOrderCancelled cancelled, CancellationToken ct)
     {
         var study = db.Set<CardiologyStudy>().Local.FirstOrDefault(s => s.SourceOrderItemId == cancelled.OrderItemId)
-                    ?? await db.Set<CardiologyStudy>().FirstOrDefaultAsync(s => s.SourceOrderItemId == cancelled.OrderItemId, ct);
+                    ?? await db.Set<CardiologyStudy>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                        .FirstOrDefaultAsync(s => s.SourceOrderItemId == cancelled.OrderItemId, ct);
         if (study is null)
         {
             return false;
