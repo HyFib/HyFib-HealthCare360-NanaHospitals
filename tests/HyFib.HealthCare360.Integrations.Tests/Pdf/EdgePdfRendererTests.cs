@@ -18,21 +18,36 @@ namespace HyFib.HealthCare360.Integrations.Tests.Pdf;
 /// Makes real PDFs with the machine's Microsoft Edge (or Chrome). The CI runners and every Windows 10/11 machine have
 /// Edge; elsewhere these tests are skipped.
 /// </summary>
-public sealed partial class EdgePdfRendererTests : IDisposable
+public sealed partial class EdgePdfRendererTests : IAsyncDisposable
 {
     // The space makes the profile folder one that has to be quoted on the browser's command line.
     private readonly string _dataDirectory = Path.Combine(Path.GetTempPath(), "hc360 pdf tests", Guid.NewGuid().ToString("N")[..8]);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        try
+        // The renderer has ended every process of the browser. On a busy Windows runner one of them can take longer than the
+        // 30 seconds the renderer waits to finish exiting and let go of its files (Edge's LOCK, load_statistics.db): the
+        // renderer then logs so and leaves the profile for its next start, and until that process has exited the folder
+        // cannot be deleted. It is a temporary folder: one still held after another minute is left behind rather than
+        // failing a test whose checks have passed.
+        for (var attempt = 1; Directory.Exists(_dataDirectory); attempt++)
         {
-            Directory.Delete(_dataDirectory, recursive: true);
-        }
-        catch (DirectoryNotFoundException)
-        {
+            try
+            {
+                Directory.Delete(_dataDirectory, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 60)
+                {
+                    TestContext.Current.SendDiagnosticMessage($"The PDF tests' folder {_dataDirectory} was left behind: {ex.Message}");
+                    return;
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(1));
+            }
         }
     }
 
