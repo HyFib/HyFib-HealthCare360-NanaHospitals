@@ -222,8 +222,9 @@ public sealed class ClinicalOrderService(
     /// does, so the department cancels its work and its charge the same way; lines closed meanwhile are left as they are.
     /// Runs in the caller's unit of work (an event handler of the closing), which saves it; the EMRs open on the patient are
     /// told once that commits (<see cref="ClinicalOrderRealtime"/>), once for each order with a line withdrawn. The tests of a
-    /// health checkup are left to their booking: they are charged once, as the package, and go only with the package charge,
-    /// when the booking is cancelled (<see cref="HealthCheckupService.CancelForVisitAsync"/>).
+    /// health checkup are left to their booking, since they are charged once, as the package: they go with the package charge
+    /// when the booking is cancelled (<see cref="HealthCheckupService.CancelForVisitAsync"/>), and with the stop they are done
+    /// at when the desk marks it not done (<see cref="HealthCheckupService.SkipStopAsync"/>).
     /// </summary>
     public async Task WithdrawLinesAsync(IReadOnlyCollection<Guid> itemIds, string reason, CancellationToken ct)
     {
