@@ -2254,9 +2254,9 @@ CI runs these checks on every pull request and on main. A pull request cannot me
       only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
       reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
     - ws at 8.23.0 under wrangler 4.156.2 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x; miniflare pins 8.21.0).
-  - Moderate and low ones wait for the tool's next update. On 9 December 2026 these were five moderate advisories
-    under cdxgen 12.9.0, all through glob 13.0.6 and minimatch 10 (four since 1 December, and GHSA-c6wh-w8c3-cv3g
-    since 5 December):
+  - Moderate and low ones wait for the tool's next update. On 12 December 2026 these were eight moderate advisories
+    under cdxgen 12.9.0. Five came through glob 13.0.6 and minimatch 10 (four since 1 December, and
+    GHSA-c6wh-w8c3-cv3g since 5 December):
     - a glob that keeps walking after its AbortSignal fires (GHSA-3g3m-2fjr-6pw4);
     - glob's `ignore` patterns without the brace-expansion limit (GHSA-qxr8-q827-836c);
     - glob's absolute `ignore` pattern skipped when the `root` or `cwd` path contains braces (GHSA-c6wh-w8c3-cv3g);
@@ -2264,8 +2264,18 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     - minimatch's `escape()` matching more or less than its input (GHSA-c859-jr93-m5j4).
 
     The release build gives cdxgen the repository's own lockfile and patterns, so none is reachable with outside input.
-    cdxgen pins glob at exactly 13.0.6, and so does 12.9.3, its newest release on 9 December 2026. glob 13.0.7 fixes
+    cdxgen pins glob at exactly 13.0.6, and so does 12.9.3, its newest release on 12 December 2026. glob 13.0.7 fixes
     the first of them; the other four are fixed only in the next major versions of glob and minimatch.
+
+    Three more, since 10 December, came through css-what 6.2.2, which cheerio 1.2.0 brings in:
+    - raw rule delimiters accepted in selectors and written out again (GHSA-4x64-245j-54h4);
+    - deeply nested selectors overflowing the call stack, when parsed (GHSA-2xp8-p559-r942) and when written out
+      (GHSA-9j36-46c5-8qff).
+
+    All three need selectors from outside. cdxgen uses cheerio only to read Go module pages from pkg.go.dev, with
+    selectors of its own, and the release build runs it for JavaScript alone (`--type js`). They are fixed only in
+    css-what 8.1.0, two major versions on. cdxgen pins cheerio at exactly 1.2.0, its newest release, which still
+    brings in css-what 6 through cheerio-select 2.1.0, also the newest.
 - **Dependabot** proposes updates every Monday: NuGet packages, the web packages, the .NET SDK (the server and HC360
   Desktop ship the runtime that comes with it) and the CI actions.
   - Minor and patch updates come grouped, and CI tests them like any change.
