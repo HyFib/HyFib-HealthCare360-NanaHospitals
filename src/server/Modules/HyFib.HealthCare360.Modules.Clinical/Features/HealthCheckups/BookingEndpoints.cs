@@ -60,11 +60,13 @@ internal static class BookingEndpoints
         var result = await (
                 from b in bookings
                 join p in db.Set<Patient>() on b.PatientId equals p.Id
+                join f in db.Set<Facility>() on b.FacilityId equals f.Id into facilities
+                from f in facilities.DefaultIfEmpty()
                 orderby b.ScheduledDate, b.BookingNumber
-                select new { Booking = b, p.Uhid, p.FullName })
+                select new { Booking = b, FacilityName = f != null ? f.Name : null, p.Uhid, p.FullName })
             .ToPagedResultAsync(page, ct);
         var withheld = await guard.WithheldChartsAsync([.. result.Items.Select(x => x.Booking.PatientId).Distinct()], ct);
-        return TypedResults.Ok(result.Map(x => HealthCheckupService.ToListDto(x.Booking, x.Uhid, x.FullName, withheld)));
+        return TypedResults.Ok(result.Map(x => HealthCheckupService.ToListDto(x.Booking, x.FacilityName, x.Uhid, x.FullName, withheld)));
     }
 
     private static async Task<IResult> Book(BookCheckupRequest request, HealthCheckupService checkups, CancellationToken ct) =>
@@ -150,16 +152,18 @@ internal static class BookingEndpoints
         var bookings = await (
                 from b in db.Set<PackageBooking>().AsNoTracking().Include(b => b.Itinerary)
                 join p in db.Set<Patient>() on b.PatientId equals p.Id
+                join f in db.Set<Facility>() on b.FacilityId equals f.Id into facilities
+                from f in facilities.DefaultIfEmpty()
                 where b.CorporateBatchId == id
                 orderby p.FullName
-                select new { Booking = b, p.Uhid, p.FullName })
+                select new { Booking = b, FacilityName = f != null ? f.Name : null, p.Uhid, p.FullName })
             .ToListAsync(ct);
         var withheld = await guard.WithheldChartsAsync([.. bookings.Select(x => x.Booking.PatientId).Distinct()], ct);
         return TypedResults.Ok(new
         {
             Batch = new CorporateBatchDto(batch.Id, batch.BatchNumber, batch.PayerId, batch.CorporateName, batch.ContactPerson, batch.ContactPhone, batch.Reference, batch.PackageId,
                 batch.ScheduledDate, batch.BookedCount, batch.SkippedCount, batch.Notes, batch.CreatedAt),
-            Bookings = bookings.Select(x => HealthCheckupService.ToListDto(x.Booking, x.Uhid, x.FullName, withheld)).ToList(),
+            Bookings = bookings.Select(x => HealthCheckupService.ToListDto(x.Booking, x.FacilityName, x.Uhid, x.FullName, withheld)).ToList(),
         });
     }
 }

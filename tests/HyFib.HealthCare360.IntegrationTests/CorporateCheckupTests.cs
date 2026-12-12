@@ -36,6 +36,7 @@ public sealed class CorporateCheckupTests(HospitalServer server)
     public async Task Books_every_eligible_employee_once_and_reports_each_of_the_others_with_the_reason()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var desk = await frontOffice.GetAsync<AuthUser>("/api/v1/auth/me");
         var company = await CompanyAsync(await server.SignInAsync(HospitalServer.Users.HospitalAdmin), isActive: true, "Kaveri Software Services");
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
         var (package, mammography) = await WomensPackageAsync(frontOffice);
@@ -75,7 +76,7 @@ public sealed class CorporateCheckupTests(HospitalServer server)
         batch.Bookings.Select(b => b.PatientId).ShouldBe([priya, lakshmi], ignoreOrder: true);
         batch.Bookings.ShouldAllBe(b => b.Status == BookingStatus.Booked && b.ScheduledDate == day && b.PackageId == package.Id
                                         && b.CorporateBatchId == result.BatchId && b.CorporatePayerId == company.Id && b.CorporateName == company.Name
-                                        && b.OrderId != null);
+                                        && b.OrderId != null && b.FacilityId == desk.FacilityId && b.FacilityName == desk.FacilityName);
 
         // Each itinerary follows the package's item rules for the employee's age: mammography from 40.
         var stops = batch.Bookings.ToDictionary(b => b.PatientId, b => string.Join(" | ", b.Itinerary.Select(i => i.Description)));
