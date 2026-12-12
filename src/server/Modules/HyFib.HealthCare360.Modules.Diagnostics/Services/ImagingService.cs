@@ -84,10 +84,17 @@ internal sealed class ImagingService(
         realtime.PublishAfterCommit(study.FacilityId, "radiology.study.changed", new { study.Id, study.Status });
     }
 
+    /// <summary>
+    /// A clinician's order line was cancelled. Returns false when the line is not an imaging study. The study, and its Form F,
+    /// are found at whichever facility it was ordered (as dialysis, surgery, physiotherapy and the blood bank find their
+    /// work): a health check-up booked at one facility is cancelled, or marked a no-show, from the desk of another. The
+    /// alert and the worklist push go to the study's facility.
+    /// </summary>
     public async Task<bool> HandleClinicalCancelAsync(ServiceOrderCancelled cancelled, CancellationToken ct)
     {
         var study = db.Set<ImagingStudy>().Local.FirstOrDefault(s => s.SourceOrderItemId == cancelled.OrderItemId)
-                    ?? await db.Set<ImagingStudy>().FirstOrDefaultAsync(s => s.SourceOrderItemId == cancelled.OrderItemId, ct);
+                    ?? await db.Set<ImagingStudy>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                        .FirstOrDefaultAsync(s => s.SourceOrderItemId == cancelled.OrderItemId, ct);
         if (study is null)
         {
             return false;
@@ -171,10 +178,14 @@ internal sealed class ImagingService(
             Details = new { study.AccessionNumber, study.Status, study.StartedAt, study.AcquiredAt, reason },
         };
 
-    /// <summary>A cancelled scan closes its declared Form F as cancelled, so the month's register does not wait for it.</summary>
+    /// <summary>
+    /// A cancelled scan closes its declared Form F as cancelled, so the month's register does not wait for it. The form is
+    /// read at the study's facility, which a clinician's cancellation from another facility's desk is not.
+    /// </summary>
     private async Task CancelFormFAsync(ImagingStudy study, CancellationToken ct)
     {
-        if (study.RequiresFormF && await db.Set<FormF>().FirstOrDefaultAsync(f => f.ImagingStudyId == study.Id, ct) is { } form)
+        if (study.RequiresFormF
+            && await db.Set<FormF>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(f => f.ImagingStudyId == study.Id, ct) is { } form)
         {
             form.Cancel(study.CancelReason ?? "The scan was cancelled.", time.GetUtcNow());
         }
