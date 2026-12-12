@@ -3,7 +3,7 @@
   "private": true,
   "description": "cdxgen, which .github/scripts/sbom.mjs runs to read the web apps' pnpm-lock.yaml, pinned with its whole tree in package-lock.json. body-parser is held at 2.4.0, past GHSA-27r3-jxmh-p828, until cdxgen takes the fix itself. tar is held at 8.1.2: every 7.x has high advisories (GHSA-25mm-r35j-6hgm, and from 3 December GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and others, fixed in 8.0.2), and cdxgen 12.9.x still pins 7.5.22. tar 8 keeps the API cdxgen calls, and the SBOM is read from the lockfile alone (--no-install-deps), so cdxgen unpacks no tarball. Remove once cdxgen takes tar 8.0.2 or later itself. Install with: npm ci --prefix tools/sbom --ignore-scripts --omit=optional --no-audit --no-fund",
   "dependencies": {
-    "@cyclonedx/cdxgen": "12.9.0"
+    "@cyclonedx/cdxgen": "12.9.3"
   },
   "overrides": {
     "body-parser": "2.4.0",
