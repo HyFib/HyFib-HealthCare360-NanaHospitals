@@ -29,7 +29,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// billed the package at the desk's facility, on that facility's tariff, where the main hospital's billing desk never saw
 /// it; and the visit a desk links, which is always one of its own facility, took the package there too. Such a visit is
 /// now refused, and the booking waits as it was. Billing bills a charge at the facility it names only when it has no stay
-/// or visit: a charge on a visit is billed at the visit's facility.
+/// or visit: a charge on a visit is billed at the visit's facility. The booking names the facility that booked it to the
+/// desk of every facility, for the web app to offer a visit to link only at that facility's desk.
 /// </summary>
 public sealed class CheckupCheckedInAtAnotherFacilityTests(HospitalServer server)
 {
@@ -127,6 +128,38 @@ public sealed class CheckupCheckedInAtAnotherFacilityTests(HospitalServer server
         finally
         {
             await UserFacilityTests.TakeOutOfUseAsync(admin, annexe.Id);
+        }
+    }
+
+    [Fact]
+    public async Task A_booking_names_the_facility_that_booked_it_to_the_desk_of_every_facility()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var main = await FacilityAsync(admin, (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull());
+        var package = await PackageAsync(frontOffice);
+        var patient = await RegisterAsync(frontOffice);
+        var booked = await frontOffice.PostAsync<BookingDto>(Bookings, new BookCheckupRequest(patient, package.Id, Today(), null, null));
+
+        var annexe = await UserFacilityTests.AnnexeInUseAsync(admin);
+        try
+        {
+            // The main hospital's desk books the check-up and lists it with the day's bookings; the annexe's desk opens it and
+            // checks the patient in. Each reads the main hospital, which the web app compares with the facility its user works
+            // at, so that a visit of that facility is offered to link at check-in only where the check-up was booked.
+            var listed = await frontOffice.GetAsync<PagedResult<BookingDto>>($"{Bookings}?search={booked.BookingNumber}");
+            var desk = await DeskAtAsync(annexe);
+            var opened = await desk.GetAsync<BookingDto>($"{Bookings}/{booked.Id}");
+            var checkedIn = await desk.PostAsync<BookingDto>(CheckIn(booked), new CheckInCheckupRequest(null));
+
+            foreach (var booking in new[] { booked, listed.Items.ShouldHaveSingleItem(), opened, checkedIn })
+            {
+                (booking.FacilityId, booking.FacilityName).ShouldBe((main.Id, main.Name));
+            }
+        }
+        finally
+        {
+            await UserFacilityTests.TakeOutOfUseAsync(admin, annexe);
         }
     }
 

@@ -60,10 +60,10 @@ public sealed class ListPrivacyTests
         };
         booking.PlanItinerary([new ItineraryStop(null, "Laboratory", "Blood counts", [])]);
 
-        var listed = HealthCheckupService.ToListDto(booking, "NH26000042", "Asha Devi", Withheld);
+        var listed = HealthCheckupService.ToListDto(booking, "Nana Hospitals, Pune", "NH26000042", "Asha Devi", Withheld);
         (listed.PatientName, listed.Uhid, listed.PackageCode, listed.Notes, listed.Summary).ShouldBe(("Asha Devi", "NH26000042", "HC-BASIC", null, null));
         listed.Itinerary.ShouldHaveSingleItem().Description.ShouldBe("Blood counts");
-        HealthCheckupService.ToListDto(booking, "NH26000042", "Asha Devi", new Dictionary<Guid, ChartWithholding>()).Notes
+        HealthCheckupService.ToListDto(booking, "Nana Hospitals, Pune", "NH26000042", "Asha Devi", new Dictionary<Guid, ChartWithholding>()).Notes
             .ShouldBe("Review of HIV treatment", "a record the user may open shows its notes");
     }
 }

@@ -1,10 +1,12 @@
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
+import { useSession } from '@hc360/core';
 import type * as Ui from '@hc360/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api';
+import { FACILITY_ID, STAFF_USER } from '@/test/fakeApi';
 import type { BookingDto } from './api';
 import { CheckInCheckupDialog } from './CheckInCheckupDialog';
 
@@ -25,10 +27,16 @@ beforeAll(() => {
   );
 });
 
+/** Another facility of the group, which the desk's user can also work at. */
+const MUMBAI = { id: '0192a000-0000-7000-8000-0000000000f2', name: 'Nana Hospitals, Mumbai' };
+
+/** A check-up booked at the Pune facility, where the desk's user works. */
 function booking(patch: Partial<BookingDto> = {}): BookingDto {
   return {
     id: 'booking-1',
     bookingNumber: 'NHPHC26000042',
+    facilityId: FACILITY_ID,
+    facilityName: 'Nana Hospitals, Pune',
     patientId: 'patient-1',
     uhid: 'NHP26000042',
     patientName: 'Ravi Kumar',
@@ -78,6 +86,13 @@ function renderDialog(detail: BookingDto) {
 
 describe('CheckInCheckupDialog', () => {
   beforeEach(() => {
+    useSession.setState({
+      status: 'authenticated',
+      accessToken: 'test-token',
+      expiresAt: Date.now() + 3600_000,
+      user: STAFF_USER,
+      locked: false,
+    });
     vi.mocked(api.get)
       .mockReset()
       .mockImplementation((path: string) =>
@@ -134,5 +149,69 @@ describe('CheckInCheckupDialog', () => {
         visitId: 'visit-1',
       }),
     );
+  });
+
+  it('offers no visit to link to a check-up booked at another facility, and says where it is billed', async () => {
+    const user = userEvent.setup();
+    renderDialog(booking({ facilityId: MUMBAI.id, facilityName: MUMBAI.name }));
+
+    expect(await screen.findByText('₹2,400.00')).toBeInTheDocument();
+    expect(screen.getByText(/was booked at/)).toHaveTextContent(
+      'This check-up was booked at Nana Hospitals, Mumbai, so its fee is billed there, to the patient: a visit of this ' +
+        'facility cannot be linked to it. To bill it to an insurer or a company, check the patient in at Nana ' +
+        'Hospitals, Mumbai, on a visit there.',
+    );
+    // This facility's visits, the only ones the desk lists, are not even looked up: the server refuses every one of them.
+    expect(screen.queryByRole('combobox', { name: /today's visit/i })).not.toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalledWith('/api/v1/patients/patient-1/visits', expect.anything());
+
+    await user.click(screen.getByRole('button', { name: 'Check in' }));
+
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/api/v1/health-checkups/bookings/booking-1/check-in', { visitId: null }),
+    );
+  });
+
+  it('stops offering the visit chosen once the session moves to another facility, and checks in on none', async () => {
+    const user = userEvent.setup();
+    renderDialog(booking());
+    await user.selectOptions(await screen.findByRole('combobox', { name: /today's visit/i }), 'visit-1');
+
+    // Another window of the app moves the session to the Mumbai facility; this one keeps its screen.
+    act(() => useSession.setState({ user: { ...STAFF_USER, facilityId: MUMBAI.id, facilityName: MUMBAI.name } }));
+
+    expect(screen.queryByRole('combobox', { name: /today's visit/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/was booked at/)).toHaveTextContent('This check-up was booked at Nana Hospitals, Pune');
+    await user.click(screen.getByRole('button', { name: 'Check in' }));
+
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/api/v1/health-checkups/bookings/booking-1/check-in', { visitId: null }),
+    );
+  });
+
+  it('says another facility when the one that booked the check-up is no longer on record', async () => {
+    renderDialog(booking({ facilityId: MUMBAI.id, facilityName: null }));
+
+    expect(await screen.findByText(/was booked at/)).toHaveTextContent(
+      'This check-up was booked at another facility, so its fee is billed there, to the patient: a visit of this ' +
+        'facility cannot be linked to it. To bill it to an insurer or a company, check the patient in at that ' +
+        'facility, on a visit there.',
+    );
+  });
+
+  it("bills a company's check-up booked at another facility to the company, with nothing to explain", async () => {
+    renderDialog(
+      booking({
+        facilityId: MUMBAI.id,
+        facilityName: MUMBAI.name,
+        corporateBatchId: 'batch-1',
+        corporateName: 'Acme Steel Ltd',
+        corporatePayerId: 'payer-1',
+      }),
+    );
+
+    expect(await screen.findByText(/is billed to/)).toHaveTextContent('is billed to Acme Steel Ltd when you check in');
+    expect(screen.queryByText(/was booked at/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /today's visit/i })).not.toBeInTheDocument();
   });
 });
