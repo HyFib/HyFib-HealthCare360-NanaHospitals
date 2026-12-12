@@ -881,6 +881,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 - **Close each station** (Front office, Doctor, Nurse):
   - **Done**, with an optional note for the doctor;
   - **Not done**, with a required reason ("The reason appears on the report.").
+    - The station's tests not done yet are cancelled with that reason: they leave the department's worklist, the patient's orders and the report's list of investigations. The package charge stays.
 - **Write the doctor's review** (Doctor — `clinical.emr.write`).
   - **Consolidated summary** (required) and **Recommendations**.
   - A draft is kept on the computer (**Restore it**), and "Last saved *time*" is shown.
