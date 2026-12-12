@@ -13,7 +13,9 @@ use. #498 moves the SDK that builds HC360 to 11.0.101, and #500 and #501 update 
 actions, the release workflow's among them. CI's run on `main` after them (#1784, on `f9fee924`) passed every job, with
 the same counts. The release workflow has not built `main` since #489 (*Recommendation*, step 2). Dependabot's eight
 alerts are the same advisories under new numbers, and none is fixed (R6). R2's facts were read again and stand.
-*Appendix: sources* says what was checked. Nothing else in this report was re-checked.
+*Recommendation*, step 2, and section 4 were corrected: the release workflow does not start by itself on the pull
+request that sets the key or the version, so it is started by hand there. *Appendix: sources* says what was checked.
+Nothing else in this report was re-checked.
 
 **R10, on 11 and 12 December, and R6, on 12 December.** Code scanning is now CodeQL's advanced setup only, and
 GitHub takes the CodeQL workflow's results again; SECURITY.md now rules on all 13 medium findings of run #1661.
@@ -633,12 +635,15 @@ The 15 defects of section 1.1 no longer stop it: each is fixed with a test.
 2. **Make a release candidate.** Tag `v1.0.0-rc.1` on a commit of `main` whose own CI run on `main` passed, that holds
    the branch of 9 December (#460 and #489: every commit of `main` from `2c6af228` on), the release key and the version
    `1.0.0-rc.1` ([the signing plan](RELEASE-1.0.0-SIGNING-PLAN.md), step 4), once a person has reviewed the fixes of 4
-   to 6 December and that branch. Before the tag, run the release workflow by hand on `main` at that commit (Actions ›
-   Release › Run workflow). It builds, tests and packages as the tag's run will, unsigned, and it has built neither
-   #489 nor Dependabot's updates of 12 December, among them SDK 11.0.101 (#498) and Serilog.Sinks.File 8.0.0 (#505).
-   Until the key exists, the unsigned bundle of `86afd995` (run 47964451319, kept until 22 December), or that run's
-   newer one, serves the test server of the go-live checklist's phases D and E. Install it on the Theni machine for
-   wave 0, with no patient data: the preflight, the second backup copy, the load test and the restore drill.
+   to 6 December and that branch. A pull request that sets the key or the version does not start the release workflow:
+   it starts by itself for a pull request only when the workflow, the publish script or the release tools change. Run it
+   by hand on the branch that holds both, before that branch is merged (Actions › Release › Run workflow). It builds and
+   tests the candidate as the tag's run will, rehearses its signing with a throwaway key, and makes an unsigned bundle.
+   The workflow has built neither #489 nor Dependabot's updates of 12 December, among them SDK 11.0.101 (#498) and
+   Serilog.Sinks.File 8.0.0 (#505). Until the key exists, the unsigned bundle of `86afd995` (run 47964451319, kept until
+   22 December), or a newer run's, serves the test server of the go-live checklist's phases D and E. Install it on the
+   Theni machine for wave 0, with no patient data: the preflight, the second backup copy, the load test and the restore
+   drill.
 3. **Go live with wave 1** once the hospital's gates in section 7 are signed. Wave 1 needs no open finding closed.
 4. **Before each later wave:** settle what section 1.2's last column names for it, add the tests section 3.5 names for
    the rules that wave uses, and have its staff accept its journeys.
@@ -1009,7 +1014,7 @@ in rarer paths.
 | Step | What happens | State |
 |---|---|---|
 | 1. Tag `vX.Y.Z` | Starts `release.yml`. It refuses a commit CI has not passed on `main`: the newest CI run of a push of that commit decides, so a re-run that passed counts. It checks that the tag names the version | The version check is tested in CI. The CI check has not run yet: it runs only on a tag. So tag a commit of `main` whose own CI run passed |
-| 2. `Publish-HC360.ps1` | Web apps: install from the lockfile, type check, tests, build. .NET: every test. It publishes the server (self-contained, web apps included), HC360 Desktop and the lab agent, stops if the developer settings reach the server package, and writes `SHA256SUMS.txt` | Passed end to end on #333 and on #361. Not run since on `main`, because no change touched the release |
+| 2. `Publish-HC360.ps1` | Web apps: install from the lockfile, type check, tests, build. .NET: every test. It publishes the server (self-contained, web apps included), HC360 Desktop and the lab agent, stops if the developer settings reach the server package, and writes `SHA256SUMS.txt` | Passed end to end on #333 and on #361; since then by hand on `main` at `86afd995` (8 December), and in the last run of each pull request that changed the release, up to #493 and #501 (12 December). It does not start by itself on `main`, nor on a pull request that changes none of `release.yml`, `Publish-HC360.ps1` and `tools/release/`: #489 had no run. Start it by hand there (Actions › Release › Run workflow) |
 | 3. `Sign-HC360Release.ps1` | Signs HC360 Desktop's manifest (ECDSA P-256) with `HC360_RELEASE_SIGNING_KEY`. Without the secret, it builds unsigned and says so in the job summary | Tested in CI with a throwaway key; never run for real |
 | 4. Check the signature | `desktop verify` with the keys built into this version, when the package was signed. An unsigned package stops a tagged release | **No key is built in (R2)**: until the key exists, no release can be made |
 | 5. Patch windows | No advisory past its window, and none unrecorded | Works |
@@ -1135,7 +1140,10 @@ For the update of 12 December 2026, after #489:
     end-to-end tests took 56 min 5 s. CodeQL #1712 passed.
   - The release workflow's last runs: #71 (48940449231), for #501 at `29a840d6`, and #70 (48930251552), for #493 at
     `bbfc1e15`. Neither head holds `2c6af228`, #498 or #505. On a pull request it runs only when `release.yml`,
-    `deploy/windows/Publish-HC360.ps1` or `tools/release/` change.
+    `deploy/windows/Publish-HC360.ps1` or `tools/release/` change. #489 changed none of them (eleven files: tests, two
+    documents and the load test's tool), and has no run. #460 changed `Publish-HC360.ps1`; its last run, #68
+    (48698519133), at its final head `efdba15b`, passed. Since #361 (15 November), the last run of each pull request
+    with one passed.
   - Dependabot's alerts: #53 to #60 open, all medium, in `tools/sbom/package-lock.json`, created at 06:12 UTC. #35 to
     #37 and #48 to #52 were marked fixed in the same minute, when #493, merged at 06:12 UTC, moved `.github/sbom` to
     `tools/sbom` (`a99e39fe`). #53 to #60 carry the advisories of #35, #36, #37, #48, #49, #50, #51 and #52, in that
