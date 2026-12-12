@@ -4,10 +4,11 @@
 `main` after #456. Its CI run on `main` (#1656) passed all six jobs. The update of 25 November was for `71468cc5`,
 `main` after #401. The assessment below was made on 18 November, for `31eb025f`, `main` after #377.
 
-**R10, on 11 December, and R6, on 12 December.** Code scanning is now CodeQL's advanced setup only, and GitHub takes
-the CodeQL workflow's results again. Dependabot has three more alerts, for `css-what` in the SBOM tool, which wait by
-the same rule as the other five; SECURITY.md now names them. R6, R10 and *Appendix: sources* say what was checked.
-Nothing else in this report was re-checked.
+**R10, on 11 and 12 December, and R6, on 12 December.** Code scanning is now CodeQL's advanced setup only, and
+GitHub takes the CodeQL workflow's results again; SECURITY.md now rules on all 13 medium findings of run #1661.
+Dependabot has three more alerts, for `css-what` in the SBOM tool, which wait by the same rule as the other five;
+SECURITY.md now names them. R6, R10 and *Appendix: sources* say what was checked. Nothing else in this report was
+re-checked.
 
 **The branch of 9 December.** The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. It fixes the findings
 in the code that *What the fixes left open* lists, builds the department switches' first phase, and does the
@@ -545,7 +546,7 @@ A row that names the branch of 9 December says what that branch changes, once it
 | D | **Open; the first phase is on the branch of 9 December.** At `86afd995` the feature catalogue (`FeatureCatalog.cs`) still holds only the portal, telehealth and ABDM. The branch adds a switch for each department, 41 in all, and enforces dialysis's and the blood bank's. 239 route groups still wait for their department's switch | MODULE-ROLLOUT-PLAN.md, items 1 to 6; GAP-REVIEW-2026-11-28.md, P0 #15; *What the branch of 9 December changes* | The other departments' switches enforced, with the screens, the background jobs and the seams (items 2 to 6), before wave 3. Until then, roles keep the other departments closed (section 5) |
 | R2 | **Open.** `ReleaseKeys.Trusted` is still empty. Read on 9 December: there is no tag and no release; the repository's one ruleset (24160288) guards `main`, so nothing yet keeps the `v*.*.*` tags to the release managers (DEPLOYMENT.md, step 6); whether the `release-signing` environment exists could not be read (HTTP 403). A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December. The branch of 9 December fixes a defect that would have kept a release candidate's HC360 Desktop package off its own server (`40e0da24`) | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release; Settings › Rules › Rulesets | A repository administrator sets up the `release-signing` environment and the tag ruleset (DEPLOYMENT.md, section 1, "The release signing environment", steps 1 to 4, 6 and 7). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
 | R6 | **Closed again on #490.** Dependabot's alerts were read on 12 December: 8 open, all medium, all in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). Five are through `glob` and `minimatch`: the branch of 9 December named the last of them, GHSA-c6wh-w8c3-cv3g (`d3994f11`, `299f41b9`). Three came on 10 December, through `css-what` 6.2.2, which the tool reaches through cheerio, and that section did not name them. **#490 names them**, and why they wait: the release build never runs the part of the tool that uses `css-what`, and the fix, `css-what` 8.1.0, is in no release of cheerio-select yet | Dependabot alerts #35 to #37 and #48 to #52; SECURITY.md, "Tools that do not ship"; *Appendix: sources*, 12 December | — |
-| R10 | **To confirm, in part.** Since 11 December code scanning is the advanced setup only: CodeQL default setup reads `not-configured`, and the organisation's *GitHub recommended* configuration, which had turned it on, is no longer attached. From 16 October (#74) GitHub had refused every upload of the CodeQL workflow, so code scanning held only default setup's results, without the workflow's `security-extended` queries, its path filter or the suppressions in the source. It takes them now: run #1661 on `964ebd04` uploaded all four languages, and on #480 and #485, pushed since, no default setup job ran and the check named *CodeQL* passed. The alerts are still refused to this reader, so whether 23 and 24 are closed is not known | CodeQL runs #1655 (before) and #1661 (after), both on `964ebd04`; *Appendix: sources*, 11 December | Someone allowed to manage security alerts reads the open alerts. They dismiss 23 and 24 if still open, and, with SECURITY.md's reasons, the medium alerts its table rules false positives, which now reach code scanning: 12 of the 13 on run #1661. The 13th, `js/file-access-to-http` in `src/web/e2e/lib/stack.mjs`, the end-to-end tests' tooling (since 5 December), is not in that table, so it needs a ruling first |
+| R10 | **To confirm, in part.** Since 11 December code scanning is the advanced setup only: CodeQL default setup reads `not-configured`, and the organisation's *GitHub recommended* configuration, which had turned it on, is no longer attached. From 16 October (#74) GitHub had refused every upload of the CodeQL workflow, so code scanning held only default setup's results, without the workflow's `security-extended` queries, its path filter or the suppressions in the source. It takes them now: run #1661 on `964ebd04` uploaded all four languages, and on #480 and #485, pushed since, no default setup job ran and the check named *CodeQL* passed. The alerts are still refused to this reader, so whether 23 and 24 are closed is not known | CodeQL runs #1655 (before) and #1661 (after), both on `964ebd04`; *Appendix: sources*, 11 and 12 December | Someone allowed to manage security alerts reads the open alerts. They dismiss 23 and 24 if still open, and, with SECURITY.md's reasons, the medium alerts its table rules false positives, which now reach code scanning: all 13 on run #1661. The 13th, `js/file-access-to-http` in `src/web/e2e/lib/stack.mjs`, the end-to-end stack's health check, was ruled on 12 December: the file data is the test instance's own record, and only its `localhost` address reaches the request, as the URL |
 | S1 | Unchanged. The programs are not signed (Authenticode) | — | Send the checksums by a second channel with each release; a code-signing certificate later |
 
 R1, R3 to R5 and R7 to R9 were closed before 16 November, and stay closed. The report of 16 November gives each.
@@ -1120,7 +1121,7 @@ For R6, on 12 December 2026:
   when Go files are found. `.github/scripts/sbom.mjs` runs cdxgen with `--type js`, and the repository has no
   `go.mod`, `go.sum` or `Gopkg.lock`.
 
-For R10, on 11 December 2026:
+For R10, on 11 and 12 December 2026:
 
 - GitHub, read on 11 December:
   - CodeQL default setup (`code-scanning/default-setup`): `configured` at 14:02 UTC (actions, C#, JavaScript and
@@ -1141,8 +1142,21 @@ For R10, on 11 December 2026:
 - The 13 medium findings in run #1661's annotations, set on 12 December against SECURITY.md's table of CodeQL alerts,
   at `964ebd04` and at `b01c7295` (`main` then): the table rules 12 of them false positives, file by file
   (`cs/log-forging` 6, `cs/exposure-of-sensitive-information` 4, `js/http-to-file-access`, `js/missing-origin-check`).
-  It does not name the 13th, `js/file-access-to-http` in `src/web/e2e/lib/stack.mjs` (line 153, from `8730aade`,
-  5 December), and nothing else in `docs` or `.github` does.
+  It does not name the 13th, `js/file-access-to-http` in `src/web/e2e/lib/stack.mjs` (line 153), and nothing else in
+  `docs` or `.github` does.
+- The 13th, ruled on 12 December in SECURITY.md's table:
+  - CodeQL's `js/file-access-to-http` follows file data to a request's URL or to what is written to it
+    (`FileAccessToHttpCustomizations.qll`). For `https.request`, the URL is the first argument and the data is what
+    goes to `write` or `end` (`NodeJSLib.qll`, `NodeHttpUrlRequest`), in `github/codeql` on 12 December.
+  - `get` in `src/web/e2e/lib/stack.mjs` requests `${instance.staff}${path}` and sends no body (`req.end()`).
+    `instance` comes from `readInstance`, which parses `instance.json`; the stack writes that file, with `staff` set to
+    `https://localhost:` and the instance's port.
+  - The same finding was raised before the CA certificate was read: run #1549, on `d97e25ab` in #452, flagged
+    `request(url, …)` at the old line 90, which read no certificate. `8730aade` replaced its
+    `rejectUnauthorized: false` (CodeQL's high `js/disabling-certificate-validation`) with the instance's CA, and the
+    finding moved to line 153.
+  - `instancesFolder` refuses an `E2E_ROOT` that is not the user's, that others can write to, or that is in a folder
+    others could change. No workflow runs `src/web/e2e`, and `Publish-HC360.ps1` builds only `src/web/apps`.
 
 For the update of 9 December 2026:
 
