@@ -11,6 +11,15 @@ public sealed record ChargeRequest
     public required Guid PatientId { get; init; }
     public Guid? VisitId { get; init; }
     public Guid? AdmissionId { get; init; }
+
+    /// <summary>
+    /// The facility a charge with no stay or visit is billed at, on its tariff: the facility whose service it is (a health
+    /// check-up's package is billed at the facility that booked it, whichever facility's desk checks the patient in). A
+    /// stay or a visit is billed at its own facility, which decides over this one. Null for the facility the user works at,
+    /// or else the patient's registration facility.
+    /// </summary>
+    public Guid? FacilityId { get; init; }
+
     public required Guid ServiceItemId { get; init; }
     public decimal Quantity { get; init; } = 1;
 
