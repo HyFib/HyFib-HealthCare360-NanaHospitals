@@ -2249,15 +2249,17 @@ CI runs these checks on every pull request and on main. A pull request cannot me
   - Fix one by updating the tool, past Dependabot's 7-day wait. Where no release of the tool has the fix yet, hold the
     package at a fixed version in the tool's `overrides`, within the same major version, and say why in its
     `package.json`. Held now:
-    - body-parser at 2.4.0 under cdxgen 12.9.0 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
+    - body-parser at 2.4.0 under cdxgen 12.9.3 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
       run, is where it is used);
-    - tar at 8.1.2 under cdxgen 12.9.0, the one hold outside its major version: every 7.x has high advisories
+    - tar at 8.1.2 under cdxgen 12.9.3, the one hold outside its major version: every 7.x has high advisories
       (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and fifteen others), fixed
       only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
       reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
-    - ws at 8.23.0 under wrangler 4.156.2 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x; miniflare pins 8.21.0).
+    - ws at 8.23.0 under wrangler 4.171.0 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x). miniflare pinned 8.21.0, but the
+      one wrangler 4.171.0 brings, 5.20261201.0-beta, asks for 8.23.1 itself, so this hold is no longer needed: it keeps
+      ws one patch behind what miniflare asks for.
   - Moderate and low ones wait for the tool's next update. On 12 December 2026 these were eight moderate advisories
-    under cdxgen 12.9.0. Five are through glob 13.0.6 and minimatch 10 (four since 1 December, and
+    under cdxgen 12.9.3. Five are through glob 13.0.6 and minimatch 10 (four since 1 December, and
     GHSA-c6wh-w8c3-cv3g since 5 December):
     - a glob that keeps walking after its AbortSignal fires (GHSA-3g3m-2fjr-6pw4);
     - glob's `ignore` patterns without the brace-expansion limit (GHSA-qxr8-q827-836c);
@@ -2266,8 +2268,8 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     - minimatch's `escape()` matching more or less than its input (GHSA-c859-jr93-m5j4).
 
     The release build gives cdxgen the repository's own lockfile and patterns, so none is reachable with outside input.
-    cdxgen pins glob at exactly 13.0.6, and so does 12.9.3, its newest release on 12 December 2026. glob 13.0.7 fixes
-    the first of them; the other four are fixed only in the next major versions of glob and minimatch.
+    cdxgen 12.9.3, its newest release on 12 December 2026, pins glob at exactly 13.0.6. glob 13.0.7 fixes the first of
+    them; the other four are fixed only in the next major versions of glob and minimatch.
 
     Three, since 10 December, are through css-what 6.2.2, which cdxgen reaches through cheerio 1.2.0 and
     cheerio-select 2.1.0:
