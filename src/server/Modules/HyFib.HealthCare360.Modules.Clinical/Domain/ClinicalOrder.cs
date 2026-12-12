@@ -151,6 +151,27 @@ public sealed class ClinicalOrder : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// Cancels a line whose department ended the work itself (<see cref="ServiceOrderWithdrawn"/>), with the department's
+    /// reason. Unlike <see cref="CancelItem"/> it raises nothing: there is no work left to cancel.
+    /// </summary>
+    public Result WithdrawItem(Guid itemId, string reason, DateTimeOffset now)
+    {
+        var item = Items.FirstOrDefault(i => i.Id == itemId);
+        if (item is null)
+        {
+            return Error.NotFound("Order item", itemId);
+        }
+
+        var result = item.Cancel(reason, now);
+        if (result.IsSuccess)
+        {
+            RefreshStatus();
+        }
+
+        return result;
+    }
+
     /// <summary>Cancels every line not yet completed; completed lines (results exist) are left untouched.</summary>
     public Result Cancel(string reason, DateTimeOffset now)
     {
@@ -192,6 +213,18 @@ public sealed class ClinicalOrder : AuditableEntity, IFacilityScoped
         return result;
     }
 
+    /// <summary>
+    /// Completes a line with the report released for it, and says whether that changed what the line shows: its status or its
+    /// report. It does not for a line cancelled meanwhile, nor for one this report has completed already: a report is released
+    /// again when it is corrected or has an addendum.
+    /// </summary>
+    public bool CompleteWithReport(Guid itemId, Guid reportId, DateTimeOffset releasedAt)
+    {
+        var reference = reportId.ToString();
+        var already = Items.Any(i => i.Id == itemId && i.Status == OrderItemStatus.Completed && i.ResultReference == reference);
+        return UpdateItemStatus(itemId, OrderItemStatus.Completed, releasedAt, reference).IsSuccess && !already;
+    }
+
     private void RefreshStatus() => Status = DeriveStatus(Items.Select(i => i.Status).ToList());
 
     public static ClinicalOrderStatus DeriveStatus(IReadOnlyCollection<OrderItemStatus> lines) =>
@@ -219,8 +252,8 @@ public sealed class ClinicalOrderItem : AuditableEntity
 
     /// <summary>
     /// Id of the released report (lab/radiology/cardiology) that completed this line; for a line its department completes as it
-    /// gives the work (dialysis), what the department knows the last of it by (the session's number); typed by the clinician
-    /// otherwise.
+    /// gives the work, what the department knows it by: the last dialysis session's number, the physiotherapy referral's id, the
+    /// blood request's id (the staff app opens the referral or the request from it); typed by the clinician otherwise.
     /// </summary>
     public string? ResultReference { get; private set; }
 

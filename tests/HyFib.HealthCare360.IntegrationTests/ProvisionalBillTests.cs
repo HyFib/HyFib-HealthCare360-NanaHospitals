@@ -168,7 +168,7 @@ public sealed class ProvisionalBillTests(HospitalServer server)
         await stay.ChargeAsync(billing, procedure.Id);
         await stay.ChargeAsync(billing, kit.Id, 2m);
         var preAuthId = (await desk.PostAsync<JsonElement>(PreAuths, new SavePreAuthRequest(
-            policy!.Id, stay.AdmissionId, null, 30_000m, "L03.115", null, "Cellulitis of the right leg; IV antibiotics and debridement.", 4, null, null)))
+            policy!.Id, stay.AdmissionId, null, 30_000m, "L03.1 Cellulitis of other parts of limb (right leg)", null, "Cellulitis of the right leg; IV antibiotics and debridement.", 4, null, null)))
             .GetProperty("id").GetGuid();
         await desk.PostAsync($"{PreAuths}/{preAuthId}/submit");
         var submitted = await desk.GetAsync<PreAuthDetail>($"{PreAuths}/{preAuthId}");

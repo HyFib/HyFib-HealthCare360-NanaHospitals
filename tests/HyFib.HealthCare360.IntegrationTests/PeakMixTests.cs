@@ -29,9 +29,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// The hospital's peak mix of the load test (tools/HyFib.HealthCare360.LoadTest, <see cref="PeakMix"/>) against the whole
 /// server: the fixtures are read as the runner reads them, and then, for each role, every step of the mix is taken once by a
-/// test account that holds the role. Every step must succeed, and the chains must complete: a bill started, given a
-/// service, finalised and paid; a counter sale; a lab order, the worklist, a result sheet and its results; the due
-/// doses read and one given; the portal's record views. The test server is given what the steps need through the API (a
+/// test account that holds the role, with the out-patient steps mandatory as they ship. Every step must succeed, and the
+/// chains must complete: a bill started, given a service, finalised and paid; a counter sale; a lab order, the worklist, a
+/// result sheet and its results; the due doses read and one given; the portal's record views. The test server is given what the steps need through the API (a
 /// medicine on the shelf, a received lab sample, an admitted patient with a dose due, a portal patient), so none is left out
 /// of the mix and its "Not run" list must be empty. What it does not cover: the portal's sign-in itself (a code sent to the
 /// patient's phone and a proof of work, which the runner cannot answer; the test signs in as the portal tests do and takes
@@ -98,6 +98,10 @@ public sealed class PeakMixTests(HospitalServer server)
         List<Guid> patients = [portalPatient];
         OperationContext Context(int seed) => new(patients, new Random(seed), () => Random.Shared.NextInt64(1, 999_999_999), fixtures);
         Operation Step(string name) => mix.Single(o => o.Name == name);
+
+        // The steps are taken as the hospital runs, with the out-patient steps mandatory as they ship (the run turns them off
+        // hospital-wide): there an OPD visit that does not say how the patient came is refused.
+        await using var asShipped = await OutpatientJourneyGateTests.StepsMandatoryAsync(server, frontOffice);
 
         // Registration: the desk's steps, and the OPD visit with its token.
         var desk = Context(1);

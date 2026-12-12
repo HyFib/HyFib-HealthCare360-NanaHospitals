@@ -339,17 +339,33 @@ Uses the package of D1. The test server never holds patient data, and E6 removes
   `"SeedDemoData": true`, and `"EnforceMfa": false` in a `Security` object (made if there is none). Then
   `Restart-Service HC360Server`. The installer's warning, and event 4101 in the Application log, are expected here:
   write the date on the go-live record, so the entry is not taken for the live server's.
-- [ ] **E2. Synthetic patients and load-test accounts**, on the server (LOAD-TESTS.md, step 2):
+- [ ] **E2. Synthetic patients and load-test accounts**, on the server, in PowerShell as Administrator (LOAD-TESTS.md,
+  step 2). The `loadtest` commands sign in to PostgreSQL with your Windows account, and the installer lets `hc360_app`
+  in with the service's account alone: on their own they stop at `The HC360 database could not be reached: 28000: SSPI
+  authentication failed for user "hc360_app"`. So the first four lines below let your account in for this step, and the
+  last three put `pg_ident.conf` back as it was:
 
   ```powershell
+  $pg = "$env:ProgramFiles\PostgreSQL\17"
+  Copy-Item "$pg\data\pg_ident.conf" "$pg\data\pg_ident.conf.before-loadtest"
+  Add-Content "$pg\data\pg_ident.conf" '', "hc360   `"$env:USERNAME@$env:USERDOMAIN`"   hc360_app"
+  & "$pg\bin\pg_ctl.exe" reload -D "$pg\data"
+
   $server = "$env:ProgramFiles\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe"
   & $server loadtest patients --count 1000000
   $env:HC360_LOADTEST_PASSWORD = Read-Host 'A password for the load test accounts (12 characters or more)'
   & $server loadtest accounts --count 8
+
+  [IO.File]::WriteAllBytes("$pg\data\pg_ident.conf", [IO.File]::ReadAllBytes("$pg\data\pg_ident.conf.before-loadtest"))
+  Remove-Item "$pg\data\pg_ident.conf.before-loadtest"
+  & "$pg\bin\pg_ctl.exe" reload -D "$pg\data"
   ```
 
-  For the peak mix (E4), also make pharmacy accounts with the pharmacist's permissions and put medicines in stock
-  (LOAD-TESTS.md, *The hospital's peak*).
+  *Pass:* `loadtest patients` ends with `there are 1,000,000 now`, `loadtest accounts` prints `loadtest01` to
+  `loadtest08`, and `Select-String -SimpleMatch "$env:USERNAME@" "$pg\data\pg_ident.conf"` prints nothing. Should the
+  window close before the end, run the first line and the last three in a new one. Keep the accounts' password in the
+  password safe: E4 needs it. For the peak mix (E4), also make pharmacy accounts with the pharmacist's permissions and
+  put medicines in stock (LOAD-TESTS.md, *The hospital's peak*).
 - [ ] **E3. Fetch the test server's CA on the laptop, and check it:**
 
   ```powershell

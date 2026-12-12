@@ -130,6 +130,7 @@ public sealed class PeakMixTests
         body.GetProperty("departmentId").GetGuid().ShouldBe(fixtures.DepartmentId!.Value);
         body.GetProperty("type").GetString().ShouldBe("OutPatient");
         body.GetProperty("issueToken").GetBoolean().ShouldBeTrue();
+        body.GetProperty("origin").GetString().ShouldBe("WalkIn", "a visit that does not say how the patient came is refused while the out-patient steps are mandatory");
     }
 
     [Fact]

@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 301,
-    "guardedEndpoints": 1883,
+    "guardedEndpoints": 1884,
     "approvalKinds": 95
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1883,
+      "endpoints": 1884,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -1012,7 +1012,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 140,
+      "endpoints": 141,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1993,7 +1993,7 @@
         "BloodBankOfficer"
       ],
       "administrative": false,
-      "endpoints": 2
+      "endpoints": 3
     },
     {
       "name": "bmw.manage",

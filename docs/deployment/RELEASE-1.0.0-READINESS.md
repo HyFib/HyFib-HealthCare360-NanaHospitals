@@ -4,6 +4,11 @@
 `main` after #456. Its CI run on `main` (#1656) passed all six jobs. The update of 25 November was for `71468cc5`,
 `main` after #401. The assessment below was made on 18 November, for `31eb025f`, `main` after #377.
 
+**R10, on 11 December, and R6, on 12 December.** Code scanning is now CodeQL's advanced setup only, and GitHub takes
+the CodeQL workflow's results again. Dependabot has three more alerts, for `css-what` in the SBOM tool, which wait by
+the same rule as the other five; SECURITY.md now names them. R6, R10 and *Appendix: sources* say what was checked.
+Nothing else in this report was re-checked.
+
 **The branch of 9 December.** The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. It fixes the findings
 in the code that *What the fixes left open* lists, builds the department switches' first phase, and does the
 housekeeping that *Where the blockers stand* asks for. CI passed on it at `2b5455f0`, in pull request #460. It was then
@@ -539,8 +544,8 @@ A row that names the branch of 9 December says what that branch changes, once it
 | F (new) | **Fixed on the branch of 9 December, not yet merged or reviewed.** Findings the fixes left: frequencies written in words never reach the ward round; two approvals change a restricted record without the check; 28 GETs read a record named in the query string with no check; the ward round's silent limit of 200; a transfer request's notification names a restricted patient with the reason. One of the 28, the insurance policy list, is left to the hospital instead, with the pharmacy's three register exports | *What changed since 25 November*, "What the fixes left open"; *What the branch of 9 December changes* | The branch merged, after CI and a person's review. The findings it leaves are listed there |
 | D | **Open; the first phase is on the branch of 9 December.** At `86afd995` the feature catalogue (`FeatureCatalog.cs`) still holds only the portal, telehealth and ABDM. The branch adds a switch for each department, 41 in all, and enforces dialysis's and the blood bank's. 239 route groups still wait for their department's switch | MODULE-ROLLOUT-PLAN.md, items 1 to 6; GAP-REVIEW-2026-11-28.md, P0 #15; *What the branch of 9 December changes* | The other departments' switches enforced, with the screens, the background jobs and the seams (items 2 to 6), before wave 3. Until then, roles keep the other departments closed (section 5) |
 | R2 | **Open.** `ReleaseKeys.Trusted` is still empty. Read on 9 December: there is no tag and no release; the repository's one ruleset (24160288) guards `main`, so nothing yet keeps the `v*.*.*` tags to the release managers (DEPLOYMENT.md, step 6); whether the `release-signing` environment exists could not be read (HTTP 403). A tag would stop at the signing job. The release workflow itself works: run 47964451319 built an unsigned bundle of `86afd995` on 8 December. The branch of 9 December fixes a defect that would have kept a release candidate's HC360 Desktop package off its own server (`40e0da24`) | `src/shared/HyFib.HealthCare360.WindowsInterop/Updates/ReleaseKeys.cs`; Actions › Release; Settings › Rules › Rulesets | A repository administrator sets up the `release-signing` environment and the tag ruleset (DEPLOYMENT.md, section 1, "The release signing environment", steps 1 to 4, 6 and 7). Then **HyFib makes the key pair** on a computer it controls (`Sign-HC360Release.ps1 -NewKey`), which stores the private key as the environment's secret, keeps a copy offline, and prints the public key, which is merged into `ReleaseKeys.cs` (SECURITY.md, *Release signing key*). The first version each workstation installs must already trust it |
-| R6 | **Closed on the branch of 9 December.** Dependabot's alerts were read on 9 December: 5 open, all medium, all through `glob` and `minimatch` in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). That section names four of them; the fifth, GHSA-c6wh-w8c3-cv3g (glob, 5 December), is not named. **The branch of 9 December names it** (`d3994f11`, `299f41b9`) | Dependabot alerts #35 to #37, #48 and #49; SECURITY.md, "Tools that do not ship" | — |
-| R10 | **To confirm.** CodeQL run #1583 on `86afd995` passed. Its alerts could not be read from here, so whether alerts 23 and 24 are dismissed is not known | CodeQL run #1583 | Someone allowed to manage security alerts reads the open alerts, and dismisses 23 and 24 or moves code scanning to advanced setup only |
+| R6 | **Closed again on #490.** Dependabot's alerts were read on 12 December: 8 open, all medium, all in `.github/sbom/package-lock.json`, the SBOM tool that runs inside the release build. Nothing that ships contains them, and moderate ones wait for the tool's next update by rule (SECURITY.md, "Tools that do not ship"). Five are through `glob` and `minimatch`: the branch of 9 December named the last of them, GHSA-c6wh-w8c3-cv3g (`d3994f11`, `299f41b9`). Three came on 10 December, through `css-what` 6.2.2, which the tool reaches through cheerio, and that section did not name them. **#490 names them**, and why they wait: the release build never runs the part of the tool that uses `css-what`, and the fix, `css-what` 8.1.0, is in no release of cheerio-select yet | Dependabot alerts #35 to #37 and #48 to #52; SECURITY.md, "Tools that do not ship"; *Appendix: sources*, 12 December | — |
+| R10 | **To confirm, in part.** Since 11 December code scanning is the advanced setup only: CodeQL default setup reads `not-configured`, and the organisation's *GitHub recommended* configuration, which had turned it on, is no longer attached. From 16 October (#74) GitHub had refused every upload of the CodeQL workflow, so code scanning held only default setup's results, without the workflow's `security-extended` queries, its path filter or the suppressions in the source. It takes them now: run #1661 on `964ebd04` uploaded all four languages, and on #480 and #485, pushed since, no default setup job ran and the check named *CodeQL* passed. The alerts are still refused to this reader, so whether 23 and 24 are closed is not known | CodeQL runs #1655 (before) and #1661 (after), both on `964ebd04`; *Appendix: sources*, 11 December | Someone allowed to manage security alerts reads the open alerts. They dismiss 23 and 24 if still open, and, with SECURITY.md's reasons, the medium alerts its table rules false positives, which now reach code scanning: 12 of the 13 on run #1661. The 13th, `js/file-access-to-http` in `src/web/e2e/lib/stack.mjs`, the end-to-end tests' tooling (since 5 December), is not in that table, so it needs a ruling first |
 | S1 | Unchanged. The programs are not signed (Authenticode) | — | Send the checksums by a second channel with each release; a code-signing certificate later |
 
 R1, R3 to R5 and R7 to R9 were closed before 16 November, and stay closed. The report of 16 November gives each.
@@ -740,7 +745,7 @@ The gap review's own findings are named here as it named them. Their pull reques
 
 | Wave | Fixed since 25 November (#449 to #456) | Still open before it goes live, added on 9 December |
 |---|---|---|
-| 0 Foundation | — | R2. A person's review of the fixes of 4 to 6 December, for the waves going live. R6's fifth advisory named |
+| 0 Foundation | — | R2. A person's review of the fixes of 4 to 6 December, for the waves going live. R6's fifth advisory named, and, added on 12 December, its three `css-what` advisories (#490) |
 | 1 Pharmacy and stores | medication-safety-4 (no medicine reaches a patient over a blocking alert without a doctor's order); the recall trace masks restricted patients (authz-privacy-01); the pharmacy's 5 actions on a restricted record check (#456) | medication-safety-4's residual: an issue with no order has no maximum-dose check. Records the old build left (FIXES-2026-12-05-queries.sql) listed and put right, if the database was used before |
 | 2 Front office and OP billing | N1 (check-in after a desk booking), the home page's figures, the list-search race (#454) | **The hospital decides** the front office's 6 cases (check-in, cancel and complete, admitting, reserving a bed, a visitor's pass), the OPD queue's 6 and billing's 3 (FIXES-2026-12-06-guard.md, "Left to the hospital") |
 | 3 Doctors | medication-safety-1 (doses read exactly, per kilogram from the weight), -2 (SOS limits), N2 (the first safety check), N7 (the police intimation prints); platform-integrity-1 (the ER case, MLC and death follow a merge) | The department switches (D) and MFA, as before |
@@ -882,8 +887,9 @@ Two lessons came from the pull request of #377:
 - **Security audit**, every day at 06:00 IST. Run #29 on `31eb025f`, 18 November, passed.
 - **Load test**, every Monday at 02:00 IST. Run #41 on 16 November, on `381fa7c3`, passed. It runs on a shared runner
   with front-office accounts only, so its timings are only reported. They decide nothing about the hospital's machine.
-- **CodeQL** runs on every change, with the `security-extended` queries. While default setup is on as well (R10), its
-  jobs check their own results and list them in their summaries. On the candidate (run #1138):
+- **CodeQL** runs on every change, with the `security-extended` queries. Until 11 December default setup was on as
+  well (R10), so GitHub refused these results and the jobs checked them themselves, listing them in their summaries.
+  On the candidate (run #1138):
   - **C#:** 12 findings, none high or critical open, and 1 high suppressed in the source (`IdentitySeeder.cs:162`).
   - **TypeScript:** 4 findings, none high or critical open, and 2 high suppressed (`payments.ts:194`,
     `offlineUnlock.ts:238`).
@@ -1054,7 +1060,7 @@ wave 3 the seams are many.
 | The WHO surgical checklist's roles (before wave 5) | The hospital's decision on whether one user may confirm every role's part, written down. Today one user may; if a different person is wanted for each role, HyFib changes HC360 first | The OT in-charge, with the hospital's named decision-maker |
 | PEWS (before a child is scored, wave 5) | `clinical.pews.enabled` stays off until the bands are transcribed from the NHS England 2023 charts and signed | The hospital's paediatricians |
 | Professional Tax slabs (before wave 6) | Theni municipality's slabs confirmed against its notification, and the seed corrected if they differ | The accountant, with HR |
-| The blockers closed | The `release-signing` environment set up; R2's key in `ReleaseKeys.cs`; CI green on the tagged commit; GHSA-c6wh-w8c3-cv3g named in SECURITY.md with the SBOM tool's other moderate advisories (R6); the open CodeQL alerts read, and 23 and 24 dismissed (R10) | HyFib engineering lead |
+| The blockers closed | The `release-signing` environment set up; R2's key in `ReleaseKeys.cs`; CI green on the tagged commit; GHSA-c6wh-w8c3-cv3g and the three `css-what` advisories named in SECURITY.md with the SBOM tool's other moderate advisories (R6); the open CodeQL alerts read, and 23 and 24 dismissed (R10) | HyFib engineering lead |
 | The release workflow works | A green run on `v1.0.0-rc.1`, with every file attached and `SHA256SUMS.txt` matching them. Its server, installed on a test PC, says it offers HC360 Desktop `1.0.0-rc.1` to the enrolled workstations, and its `desktop verify` refuses a copy of the package, or of its manifest, with one byte changed (exit code 2) | HyFib engineering lead |
 | The checksums reached IT by a second channel | IT's note of the values compared | Hospital IT officer |
 | The machine is fit | The preflight with no Fail, and a decision against each Warn | Hospital IT officer |
@@ -1088,6 +1094,50 @@ After go-live, the pharmacist-in-charge signs the parallel run (NANA-THENI-READI
 | Translations not reviewed | Patients first see them in wave 7 | The reviewers |
 
 ## Appendix: sources
+
+For R6, on 12 December 2026:
+
+- Dependabot's open alerts, read on 12 December: #35 to #37, #48 and #49, as on 9 December, and #50 to #52, created on
+  10 December. All eight are medium and transitive, in `.github/sbom/package-lock.json`, and none was fixed or
+  dismissed after 9 December. #50 to #52 are css-what's GHSA-9j36-46c5-8qff (`stringify()`, CWE-674),
+  GHSA-2xp8-p559-r942 (`parse()`, CWE-674) and GHSA-4x64-245j-54h4 (CWE-116), each scored 5.3. Each covers css-what
+  from 2.0.0 or 3.0.0 to 8.0.0, except the empty 6.2.0, and is fixed in 8.1.0.
+- `.github/sbom/package-lock.json` locks css-what 6.2.2, under cdxgen 12.9.0, cheerio 1.2.0, cheerio-select 2.1.0 and
+  css-select 5.2.2 (`npm ls css-what --package-lock-only`). `src/web/pnpm-lock.yaml` and
+  `.github/demo-site/package-lock.json` have no css-what.
+- `npm audit --package-lock-only` in `.github/sbom`: the same eight advisories, all moderate and none high or critical,
+  so the `--audit-level=high` check passes. The only fix it offers is cdxgen 8.6.2, four major versions back.
+- The npm registry: css-what 8.1.0 came out on 2 December. The newest cheerio-select, 2.1.0, asks for css-what ^6.1.0;
+  the newest cheerio, 1.2.0, asks for cheerio-select ^2.1.0; the newest cdxgen, 12.9.3, pins cheerio 1.2.0.
+- cdxgen 12.9.0's published package: only `lib/helpers/utils.js` imports cheerio, and only `getGoPkgLicense` and
+  `getGoPkgVCSUrl` use it, to read go.dev with the selectors `#LICENSE > h2`, `section.License > h2`,
+  `div.UnitMeta-repo` and `a`. Only Go parsers call them, and `createGoBom` runs only for the `go` or `oci` types or
+  when Go files are found. `.github/scripts/sbom.mjs` runs cdxgen with `--type js`, and the repository has no
+  `go.mod`, `go.sum` or `Gopkg.lock`.
+
+For R10, on 11 December 2026:
+
+- GitHub, read on 11 December:
+  - CodeQL default setup (`code-scanning/default-setup`): `configured` at 14:02 UTC (actions, C#, JavaScript and
+    TypeScript, Python; the default queries; last changed 25 November), and `not-configured` from 14:07 UTC, after a
+    repository administrator switched code scanning to advanced setup. The repository's security configuration,
+    *GitHub recommended* (default setup enabled, not enforced), reads `removed` since.
+  - Before the switch, every upload of the CodeQL workflow was refused, "CodeQL analyses from advanced configurations
+    cannot be processed when the default setup is enabled": on #476 (`5af6293a`), on `main` (run #1655 on `964ebd04`)
+    and in the weekly run (#1582, 7 December), in all four languages. The check named *CodeQL* ended neutral, "Error
+    when processing the SARIF file", on each of the 65 pull requests read from #74 (16 October) to #476. #70 to #73,
+    on 12 October, have no such check.
+  - After it: run #1661 (48799055583), started by hand on `main` at `964ebd04`, says "Analysis upload status is
+    complete" in all four jobs, where #1655 on the same commit said "failed", and no job warned that its results were
+    refused. On #480 (`dceda337`) and #485 (`e18ca2ba`), pushed after the switch, no default setup job ran and the
+    check named *CodeQL* passed, "No new alerts in code changed by this pull request": on #485 once all four languages
+    were uploaded, on #480 with its C# job still running when read.
+  - Code scanning's alerts and analyses: still refused to this reader (HTTP 403).
+- The 13 medium findings in run #1661's annotations, set on 12 December against SECURITY.md's table of CodeQL alerts,
+  at `964ebd04` and at `b01c7295` (`main` then): the table rules 12 of them false positives, file by file
+  (`cs/log-forging` 6, `cs/exposure-of-sensitive-information` 4, `js/http-to-file-access`, `js/missing-origin-check`).
+  It does not name the 13th, `js/file-access-to-http` in `src/web/e2e/lib/stack.mjs` (line 153, from `8730aade`,
+  5 December), and nothing else in `docs` or `.github` does.
 
 For the update of 9 December 2026:
 

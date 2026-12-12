@@ -52,7 +52,7 @@ E-invoice: **Needs an IRN** → **IRN recorded** → **IRN cancelled**.
 
 **Insurance**
 1. The patient's policy is recorded in **Patient policies** and checked by a second person.
-2. For a cashless admission the desk raises a **Pre-authorisation**, submits it, answers insurer questions, and records the approval (and enhancements if the stay costs more).
+2. For a cashless admission the desk raises a **Pre-authorisation**, submits it, answers insurer questions, and records the approval (and enhancements if the stay costs more). The stay's provisional bill goes to the insurer with an enhancement or for the final authorisation (→ see 03-inpatient.md, In-patient account).
 3. After the bill is finalised, the desk raises a **Claim**, records the insurer's questions, approval and every settlement or deduction.
 4. **Receivables ageing** shows what insurers still owe and for how long.
 
@@ -623,7 +623,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **What you can do.**
 - **New pre-authorisation** — policy, optional admission (or planned admission), estimated cost, expected stay, diagnosis, procedures, clinical summary, supporting documents. A draft can be saved without an estimate but needs it before submission.
 - **Edit** (draft or query), **Submit to insurer**, **Insurer asked a question** (record the question), **Answer the question**, **Rejected** (record the insurer's reason; the patient then pays as self-pay unless a new request is approved), **Approved** (approved amount and reference from the insurer's letter or portal).
-- **Ask for more (enhancement)** when the stay costs more, then **Record reply** when the insurer responds; **Final approval** / **Change final approval**.
+- **Ask for more (enhancement)** when the stay costs more, then **Record reply** when the insurer responds; **Final approval** / **Change final approval**. The provisional bill that goes with either is made on the stay's IP account (→ see 03-inpatient.md, In-patient account). Once recorded as sent, it is also kept with the documents here.
 - Open the admission's IP account.
 
 **Rules and checks.** An approved amount waits for a second insurance desk user to check it against the letter; until then the patient pays that part of the bill (a banner says so, and the approvals inbox explains a refusal). Only one enhancement can be pending at a time.

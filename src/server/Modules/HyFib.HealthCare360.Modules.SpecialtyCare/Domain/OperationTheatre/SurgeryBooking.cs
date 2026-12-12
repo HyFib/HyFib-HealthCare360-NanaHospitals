@@ -729,6 +729,10 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
             (null, null, null, null, null);
     }
 
+    /// <summary>
+    /// Cancelling is refused once the surgery has started. For a booking made from an EMR order line, the line is cancelled too,
+    /// with the reason: a surgery that is only put off is postponed (<see cref="Postpone"/>), which leaves the line as it is.
+    /// </summary>
     public Result Cancel(string reason)
     {
         if (Status is SurgeryStatus.InProgress or SurgeryStatus.Completed or SurgeryStatus.Cancelled)
@@ -738,6 +742,11 @@ public sealed class SurgeryBooking : AuditableEntity, IFacilityScoped
 
         Status = SurgeryStatus.Cancelled;
         CancelReason = reason.Trim();
+        if (OrderItemId is { } line)
+        {
+            Raise(new ServiceOrderWithdrawn(line, PatientId, $"Surgery cancelled: {CancelReason}"));
+        }
+
         return Result.Success();
     }
 

@@ -9,7 +9,7 @@ The operation theatre module follows a surgery from the doctor's order, or a boo
 1. **The surgery is asked for.** There are two ways.
    - **A doctor's order.** A doctor orders a surgery service in the EMR orders, from a consultation (→ see 02-op-doctors-desk.md) or for an admitted patient (→ see 03-inpatient.md). The OT receives it at once as a booking **Waiting for a slot**, and the ordering doctor becomes the operating surgeon. If the patient is in a bed, the booking belongs to the admission, whatever visit it was ordered from. The record shows **Origin: From a doctor's order**. New requests appear automatically under **Waiting for a slot** on the OT calendar.
    - **A booking at the OT desk.** The OT coordinator or a doctor uses **Book surgery**. They can give a theatre and time at once, or save the booking as a request without a slot. The record shows **Origin: Booked at the OT desk**. If the patient is in a bed, the booking joins the current admission.
-   - If the order is cancelled in the EMR, its booking is cancelled too. The one exception is a case already in pre-op with implants or consumables recorded: the OT desk must postpone or cancel that one itself.
+   - If the order is cancelled in the EMR, its booking is cancelled too. The one exception is a case already in pre-op with implants or consumables recorded: the OT desk must postpone or cancel that one itself. The other way round, cancelling the booking cancels its line on the doctor's order, with the reason; postponing it does not.
 2. **Consent.** The patient's consents are recorded at the front office (→ see 01-op-front-desk.md, the patient's consents), not in the OT. The OT reads them every time it checks.
    - A consent to the operation (high-risk procedure) is always needed.
    - A consent to anaesthesia is also needed, unless the surgeon gives local or topical anaesthesia.
@@ -81,6 +81,8 @@ The postponement count goes up by one, and the reason shows in a banner on the r
 | Anaesthetist's fee | When the surgery is completed | Not charged when the surgeon gives local or topical anaesthesia |
 | Each implant or consumable | As soon as it is recorded | The price entered on the line (billed at actual cost). Withdrawn if the line is removed before the incision. |
 
+The theatre posts these charges itself. A doctor orders the operation only: theatre time, the two fees, implants and consumables cannot be ordered in the EMR (→ see 02-op-doctors-desk.md, Consultation).
+
 **Where the charges go:**
 - A booking that belongs to an admission bills to the stay's running IP bill (→ see 03-inpatient.md, IP billing).
 - A booking with an out-patient or day-care visit bills to that visit (→ see 02-op-doctors-desk.md, OP billing).
@@ -97,7 +99,7 @@ The postponement count goes up by one, and the reason shows in a banner on the r
 
 - **Admitted after the booking:** cases still waiting (Waiting for a slot, Scheduled or Postponed) join the stay, so their charges go to the IP bill.
 - **Discharged, or admission cancelled:**
-  - waiting cases booked during the stay are cancelled
+  - waiting cases booked during the stay are cancelled, and with them their lines on the doctor's orders
   - cases booked before the stay go back to having no admission, and keep their slot
 - **When the discharge is refused:**
   - while a case of the stay is in pre-op, signed in or in surgery ("complete, postpone or cancel it before the discharge")
@@ -252,6 +254,7 @@ The postponement count goes up by one, and the reason shows in a banner on the r
   - a slot longer than 24 hours
   - an inactive theatre
   - an inactive catalogue procedure
+- **The theatre's own charges are not operations.** The procedure search leaves out theatre time, the surgeon's and anaesthetist's fees, implants and consumables. A booking that an older doctor's order made for one of them can be saved again only with the real operation as its procedure. Otherwise it is refused, for example: "Surgeon fee is not an operation: the operation theatre charges it with each operation, for the surgeon who operates."
 - A patient who is in a bed has the booking joined to the current admission, so its charges go to the IP bill.
 
 ### 3. Surgeries
@@ -314,6 +317,7 @@ The postponement count goes up by one, and the reason shows in a banner on the r
   - Buttons **Save plan** / **Save and redo the checklist**. Toast "Surgical plan saved", or "Surgical plan saved: do the WHO checklist again".
 - **More actions** menu:
   - **Move to another slot** (when Scheduled): the schedule dialog, titled "Move to another slot", with the button **Move surgery**. Toast "Surgery moved". It warns that an emergency consent waiver ends.
+    - When WHO checks are already recorded for the slot, it also warns **The WHO checklist will be done again**: "Checks of the *WHO Sign-in and WHO Time-out* are recorded for this slot. Moving the operation to another theatre or start resets the WHO checklist and the time into theatre, because its checks are valid only for the slot they are done for. The pre-operative checklist is kept." The time into theatre is named only once it has been recorded.
   - **Postpone** (when Waiting for a slot, Scheduled or In pre-op): "Postpone this surgery?"
     - Dialog text: "The theatre slot is freed and the WHO checklist is reset, because its checks are valid only on the day they are done. The pre-operative checklist is kept."
     - Reason required (at least 3 characters; Ctrl+Enter confirms). Ready reasons: Patient not fit (PAC), Theatre time over-ran, Surgeon unavailable, Blood not arranged, Patient request.
@@ -440,11 +444,15 @@ The Sign-out closes the counts, and from then on the case shows as **In recovery
 *Surgery complete.*
 - Button **Complete surgery (patient out)** (`ot.surgery.perform`). Others see "The operating surgeon completes the surgery."
 - Confirmation: "Complete this surgery? The WHO Sign-out is complete. Wheels-out time is recorded as now and the OT charges are posted to the patient's bill."
-- Toast "Surgery completed — OT charges were posted to the bill."
+- The message afterwards says what happened to the OT charges:
+  - posted: "Surgery completed — OT charges were posted to the bill.";
+  - none due: "Surgery completed — No OT charges were due for this booking.";
+  - posting failed: "Surgery completed, but the OT charges were not posted", with the reason and "The surgery is recorded." It then says "Use Retry billing on this record" (to staff with `ot.bookings.manage`) or "The OT desk retries billing from this record", and ends "when billing is available again; nothing is billed twice.";
+  - the record could not be read back: "Surgery completed — Check Details and billing to see whether the OT charges were posted."
 - Afterwards the step shows Out of theatre, Time in theatre and Surgery (incision to end).
 - It needs the case In surgery with the Sign-out done: "Surgery cannot be completed until the WHO Sign-out is complete."
 - Completing also records the operation as a procedure on the patient's clinical record.
-- The toast appears even when billing failed. Check the record for a **Billing failed** banner.
+- The surgery is completed even when billing fails. The record then shows the **Billing failed** banner with **Retry billing**.
 
 #### Consent panel (shown on the steps above)
 
@@ -603,7 +611,7 @@ Written by the operating surgeon (`ot.surgery.perform`) once surgery has started
 - **Print draft** or **Print**: an A4 note.
   - It has a header block (patient, UHID, booking, theatre, times, surgeon, anaesthetist, side), then the diagnoses, procedure, findings, details, specimens table, drains, blood loss, complications and boxed post-operative orders.
   - Footer: "Signed by … on …", or "DRAFT — NOT SIGNED".
-- The footer on screen says "Signing locks the note. The ward sees the post-op orders as soon as it is saved."
+- The footer on screen says "Signing locks the note. The post-op orders are not sent to the nursing station: recovery and the ward read them on this record or the printed note."
 - Others see the note, or "The operating surgeon has not written the operation note yet."
 - An unsaved draft on this computer is offered back.
 

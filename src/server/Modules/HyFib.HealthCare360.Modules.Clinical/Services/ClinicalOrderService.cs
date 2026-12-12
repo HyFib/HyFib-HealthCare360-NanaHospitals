@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Orders;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Realtime;
 
@@ -44,11 +45,12 @@ public sealed class ClinicalOrderService(
     IAdmissionDirectory admissions,
     ICurrentUser currentUser,
     IRealtimePublisher realtime,
+    IOutbox outbox,
     ChargeOnlyServices chargeOnly,
     TimeProvider time)
 {
     /// <summary>The longest cancellation reason a line keeps, as a clinician may type it.</summary>
-    private const int MaxCancelReason = 300;
+    internal const int MaxCancelReason = 300;
 
     /// <summary>Services a clinician may order; beds, nursing, registration and packages are billed by other flows.</summary>
     public static readonly IReadOnlySet<ServiceCategory> OrderableCategories = new HashSet<ServiceCategory>
@@ -128,7 +130,7 @@ public sealed class ClinicalOrderService(
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await realtime.ToFacilityAsync(facilityId, "clinical.order.placed", new { order.Value.Id, order.Value.PatientId }, ct);
+        await realtime.ToFacilityAsync(facilityId, ClinicalOrderRealtime.PlacedEvent, new { order.Value.Id, order.Value.PatientId }, ct);
         return await ToDtoAsync(order.Value, ct);
     }
 
@@ -203,10 +205,11 @@ public sealed class ClinicalOrderService(
     /// <summary>
     /// The lines a clinician marks in progress or done themselves (<see cref="UpdateItemStatusAsync"/>): the work no
     /// department closes on the order (a procedure at the bedside or in clinic, an operation, a diet, a consultation). A
-    /// laboratory, imaging or cardiology line is completed by its released report (<c>DiagnosticReportReleased</c>), a dialysis
-    /// line by the dialysis unit as it gives the sessions ordered (<c>ServiceOrderStarted</c>, <c>ServiceOrderCompleted</c>), and
-    /// physiotherapy and blood are given as sessions and units their departments keep. An allow-list, so a category added later
-    /// is the departments' until said otherwise.
+    /// laboratory, imaging or cardiology line is completed by its released report (<c>DiagnosticReportReleased</c>); a dialysis,
+    /// physiotherapy or blood line by its department as it gives the sessions and units ordered (<c>ServiceOrderStarted</c>,
+    /// <c>ServiceOrderCompleted</c>): the dialysis unit when the sessions ordered are given, the physiotherapist when they
+    /// complete the referral, the blood bank when the units requested are issued, or when it closes the request with some of
+    /// them issued. An allow-list, so a category added later is the departments' until said otherwise.
     /// </summary>
     public static readonly IReadOnlySet<ServiceCategory> ClinicianClosedCategories = new HashSet<ServiceCategory>
     {
@@ -217,9 +220,10 @@ public sealed class ClinicalOrderService(
     /// Cancels lines whose work had not begun when their visit or stay closed (a sample not drawn, a scan not done), as the
     /// performing department found them. Each raises <see cref="ServiceOrderCancelled"/> as a line the clinician cancels
     /// does, so the department cancels its work and its charge the same way; lines closed meanwhile are left as they are.
-    /// Runs in the caller's unit of work (an event handler of the closing), which saves it. The tests of a health checkup are
-    /// left to their booking: they are charged once, as the package, and go only with the package charge, when the booking is
-    /// cancelled (<see cref="HealthCheckupService.CancelForVisitAsync"/>).
+    /// Runs in the caller's unit of work (an event handler of the closing), which saves it; the EMRs open on the patient are
+    /// told once that commits (<see cref="ClinicalOrderRealtime"/>), once for each order with a line withdrawn. The tests of a
+    /// health checkup are left to their booking: they are charged once, as the package, and go only with the package charge,
+    /// when the booking is cancelled (<see cref="HealthCheckupService.CancelForVisitAsync"/>).
     /// </summary>
     public async Task WithdrawLinesAsync(IReadOnlyCollection<Guid> itemIds, string reason, CancellationToken ct)
     {
@@ -236,9 +240,15 @@ public sealed class ClinicalOrderService(
         var why = reason.Length <= MaxCancelReason ? reason : reason[..MaxCancelReason];
         foreach (var order in orders)
         {
+            var withdrawn = false;
             foreach (var item in order.Items.Where(i => i.IsOpen && itemIds.Contains(i.Id)).ToList())
             {
-                order.CancelItem(item.Id, why, now);
+                withdrawn |= order.CancelItem(item.Id, why, now).IsSuccess;
+            }
+
+            if (withdrawn)
+            {
+                ClinicalOrderRealtime.ChangedAfterCommit(db, outbox, order);
             }
         }
     }
@@ -330,15 +340,17 @@ public sealed class ClinicalOrderService(
             return Error.Field("items", "One or more services are unknown or no longer offered.");
         }
 
-        if (services.Values.FirstOrDefault(s => !OrderableCategories.Contains(s.Category)) is { } notOrderable)
-        {
-            return Error.Field("items", $"{notOrderable.Name} ({notOrderable.Category}) cannot be ordered from the EMR.");
-        }
-
-        // A service its department charges by itself as it gives it (a new dialyzer, at its first use) has no work to order.
+        // A service its department charges by itself as it gives it (a new dialyzer at its first use, the theatre's time and fees
+        // with each operation, a cross-match for each unit) has no work to order. Asked before the category, so the clinician is
+        // told why even of one filed under a category the EMR does not order (the theatre's implants and consumables).
         if (services.Values.Select(s => (s.Name, Why: chargeOnly.WhyNotOrdered(s.Code))).FirstOrDefault(s => s.Why is not null) is { Why: not null } chargedByItself)
         {
             return Error.Field("items", $"{chargedByItself.Name} cannot be ordered from the EMR: {chargedByItself.Why}.");
+        }
+
+        if (services.Values.FirstOrDefault(s => !OrderableCategories.Contains(s.Category)) is { } notOrderable)
+        {
+            return Error.Field("items", $"{notOrderable.Name} ({notOrderable.Category}) cannot be ordered from the EMR.");
         }
 
         // Keeping only one of two picked lines would silently drop the other's notes or units; ask for a single line.
@@ -412,7 +424,7 @@ public sealed class ClinicalOrderService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        await realtime.ToFacilityAsync(order.FacilityId, "clinical.order.changed", new { order.Id, order.PatientId }, ct);
+        await realtime.ToFacilityAsync(order.FacilityId, ClinicalOrderRealtime.ChangedEvent, new { order.Id, order.PatientId }, ct);
         return await ToDtoAsync(order, ct);
     }
 }
