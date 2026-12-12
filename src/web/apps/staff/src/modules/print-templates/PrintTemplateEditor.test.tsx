@@ -174,6 +174,20 @@ function renderDrawer(type: DocumentTypeDto, types = [type], facilityCount = 2) 
   return { onClose };
 }
 
+/**
+ * The frame of the preview dialog with this title, found by its title rather than the dialog by its role: jsdom leaves
+ * a dialog that shows an iframe aria-hidden, and so nameless. Fluent's motion, with no Web Animations API here, updates
+ * the dialog as it mounts, so React runs the dialog's first-focus effect before Tabster has registered the dialog.
+ * Tabster then takes the iframe for part of the drawer, the active modal, and focuses it; the drawer stays the active
+ * modal, and Tabster's next aria-hidden pass, within a quarter of a second, hides the dialog for good. A lookup by role
+ * after that pass failed. In Chromium the dialog's Close button takes focus and the dialog stays shown.
+ */
+async function findPreview(title: string) {
+  const frame = await screen.findByTitle(title);
+  expect(frame.closest('[role="dialog"]')).toHaveTextContent(title);
+  return frame;
+}
+
 describe('TemplateFields', () => {
   it('prints what the law asks for, always, and lets the optional sections be left out (TPL-02)', async () => {
     const onSubmit = vi.fn();
@@ -365,8 +379,7 @@ describe('TemplateTypeDrawer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New template' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Preview a reprint' }));
 
-    const dialog = await screen.findByRole('dialog', { name: 'OP bills: a reprint' });
-    expect(within(dialog).getByTitle('OP bills: a reprint')).toHaveAttribute('sandbox', '');
+    expect(await findPreview('OP bills: a reprint')).toHaveAttribute('sandbox', '');
     expect(vi.mocked(documentTemplatesApi.preview).mock.calls[0]?.[0]).toMatchObject({
       documentType: 'bill.op',
       reprint: true,
@@ -400,6 +413,6 @@ describe('TemplateTypeDrawer', () => {
     await userEvent.click(within(versions).getByRole('button', { name: 'Preview version 1' }));
 
     await waitFor(() => expect(documentTemplatesApi.versionDetail).toHaveBeenCalledWith('v1', 1));
-    expect(await screen.findByRole('dialog', { name: 'Standard, version 1' })).toBeInTheDocument();
+    expect(await findPreview('Standard, version 1')).toBeInTheDocument();
   });
 });
