@@ -18,7 +18,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
    - prints the A5 admission slip and the wristband;
    - texts the patient the ward, the bed and the doctor;
    - opens the patient's IP account in Billing.
-3. **Collect the advance and confirm the payer.** The cashier collects the advance on **Collect IP advance**, or with **Collect advance** on the IP account. The **Deposit note** on Admit patient is only a note. The insurance desk raises the cashless pre-authorisation in Insurance (→ see 07-pharmacy-stores-and-finance.md). The pre-authorisation then shows on the IP account's **Payer and insurance** tab. Admit patient has no pre-authorisation step.
+3. **Collect the advance and confirm the payer.** The cashier collects the advance on **Collect IP advance**, or with **Collect advance** on the IP account. The **Deposit note** on Admit patient is only a note. The insurance desk raises the cashless pre-authorisation in Insurance (→ see 07-pharmacy-stores-and-finance.md). The pre-authorisation then shows on the IP account's **Payer and insurance** tab. That tab also makes the provisional bill, which goes to the insurer for an enhancement or the final authorisation. Admit patient has no pre-authorisation step.
 4. **Ward care.**
    - **Medicines.** On the **Nursing station**, signed e-prescriptions appear on the medication chart by themselves. Ward orders, including the doctor's verbal and telephone orders, are added there, and the doctor countersigns them (**Orders to countersign**). Doses are recorded on the MAR during the **Medication round**.
    - **Observations.** Observations are scored with NEWS2, PEWS or MEWS. A worrying score escalates to a doctor.
@@ -529,6 +529,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 **Rules and checks.**
 - **Bed hold:** the target bed is held until the receiving ward decides.
 - **Urgent moves:** an urgent move to or from critical care happens first and must be accepted within the hour. After that it shows **Acceptance overdue**, and the nurses in charge are told.
+- **Message to the nurses in charge:** a new request tells every nurse in charge at the facility. For a restricted record, or one in a sensitive category, the message leaves out the reason.
 
 ### 7. Housekeeping
 **Where:** In-patient › In-patients › Housekeeping. It also opens from the bed board's **Housekeeping (n)**. · **Route:** `/inpatient/housekeeping` · **Used by:**
@@ -699,8 +700,13 @@ The sections appear in this order:
 - **When empty:** "Doses are scheduled when the pharmacy issues the medicine, or when a ward order is added on the Medicines tab."
 - **Rules:**
   - A dose shows as overdue once its time plus the hospital's grace period has passed (30 minutes by default).
-  - An SOS order keeps its minimum gap between doses and its daily maximum.
-  - A dose with no order gets the prescribing safety check. A blocking alert stops it, and the doctor writes the order over the alert.
+  - An SOS or "as directed" order keeps its limits: its minimum gap between doses, its daily maximum, or both.
+  - An extra dose of an order with round times is refused if:
+    - it is too near another dose of the order: nearer than the shortest gap between the round times, less the grace period; or
+    - it goes over the order's doses a day in any 24 hours, round and extra doses together.
+
+    "A dose sooner or more is the doctor's change to the order: ask the doctor to change it."
+  - A dose with no order gets the prescribing safety check, which counts the same medicine's doses of the last 24 hours towards its maximum daily dose. A blocking alert stops it, and the doctor writes the order over the alert.
 
 #### Tab: Medicines
 - **Filter:** **Active medicines only**, on by default.
@@ -736,10 +742,11 @@ The sections appear in this order:
     - **Medicine** (required), Strength, Generic name;
     - **Dose** (required);
     - Route: Oral, IV, IM, SC, Sublingual, Topical, Inhalation, Nebulisation, Rectal, Nasogastric;
-    - **How often** (required): OD, BD, TDS, QID, HS, 1-0-1, 1-1-1, Q4H, Q6H, Q8H, STAT, SOS;
+    - **How often** (required): OD, BD, TDS, QID, HS, 1-0-1, 1-1-1, Q4H, Q6H, Q8H, STAT, SOS, As directed;
     - **For (days)**: 1–90, 5 by default; blank means until stopped;
     - **Ordered by**: "Blank: you".
   - **SOS / PRN:** **Least hours between doses** (required, 0.5–72), **Most doses in 24 hours** (1–48).
+  - **As directed:** the same two fields, at least one of them required.
   - **Verbal or telephone order:**
     - **How the doctor gave the order**: Verbal (face to face) or Telephone.
     - **I read the order back to the doctor, who confirmed it**: required.
@@ -984,7 +991,17 @@ The sections appear in this order:
 - **Amend** opens a signed summary for changes.
   - **Record amendment** asks for a reason.
   - **Cancel amendment** drops your changes.
-- **Print (A4)** and **Download PDF** give the same document the patient receives.
+- **Print (A4)** and **Download PDF** give the same document the patient receives. Besides what the doctor wrote, it prints from the stay's records:
+  - **the title**, by how the stay ended: "Discharge summary", "Discharge summary — left against medical advice", "Discharge summary — transferred", "Summary of stay — absconded" or "Death summary";
+  - **Stay:** the IP number, the kind of admission, when and how the patient was admitted and discharged, the length of stay and critical-care days, the referring doctor, and every ward and bed with the reason for each move;
+  - **Insurance and medico-legal**, for a stay a payer covers or an MLC stay: the payer, TPA, policy number (masked), member ID and pre-authorisation; for an MLC stay, its number, the police station and the injury. The cause of an injury from a sexual offence or an acid attack is never printed;
+  - **Coding (medical records):** the provisional diagnosis at admission, and the MRD's codes ("verified *date*", "coded, awaiting verification" or "pending with medical records");
+  - **Critical care:** each period, and why the patient was moved there;
+  - **Operations:** each one as the theatre recorded it, with its implants (lot and serial number) and the procedure codes. Until the surgeon signs the note: "operation note not signed yet";
+  - **Outcome**, when the stay did not end in a routine discharge: the death, the LAMA or DAMA form, the transfer or the absconding report;
+  - the number to call in an emergency, and a line for the patient or attendant to sign: "I have received this summary and it has been explained to me."
+
+  What is not on record prints as "not recorded". No amount is printed.
 - **Download ABDM record** and **Link to patient's ABHA** appear on a signed summary while ABDM health records are switched on. They need `abdm.export`.
 
 **Rules and checks.**
@@ -1096,6 +1113,21 @@ The sections appear in this order:
 - **Pre-authorisations** ("Cashless approvals of the insurer for this admission") appear for insurance and IP-billing users.
   - Columns: Number, Insurer, Requested, Approved, Status.
   - A row opens the pre-authorisation (→ see 07-pharmacy-stores-and-finance.md, Insurance).
+- **Provisional bill for the insurer** appears for a stay paid by insurance, a corporate or a government scheme. "The stay's charges as its final bill would have them now, under the heads of the cashless form, for an enhancement or the final authorisation. Not a bill: it takes no bill number and no GST invoice number."
+  - **Sent for**: Enhancement (the default while the patient is in hospital), Final authorisation (the default from the start of the discharge) or Reply to a query.
+  - The figures:
+    - **Charges so far (A)**;
+    - **Not payable by the insurer (B)**: the items on the payer's or the hospital's non-payable list;
+    - **Presented to the insurer (C = A − B)**;
+    - **Approved so far (D)**: by the pre-authorisation, if there is one;
+    - **Further approval to ask (E = C − D)**;
+    - **Family's estimated share**: "Not payable, and the co-pay of *x*% on what is presented; the room-rent deduction is not estimated".
+  - A table splits A, B and C by head of the cashless form: room, nursing and diet; ICU; medicines; and so on.
+  - **Print preview** and **Download PDF** give it as it would be sent now, stamped "PREVIEW — NOT RECORDED".
+  - **Record as sent** (`billing.ip.manage` or `insurance.preauth.manage`) numbers it *IP number*/PB/1, then /PB/2 and so on. Its PDF is kept here and with the pre-authorisation's documents. "A provisional bill recorded as sent keeps its number: it cannot be taken back."
+  - The bills sent: Sent (the number), For, As at, Presented (C), Approved so far (D), Further asked (E), each with a download button. When there are none: "None sent yet".
+  - **No provisional bill now** gives the reason when there can be none, for example: "The final bill of this stay is finalized: send the final bill to the payer, not a provisional bill."
+  - It prints in English, and changes neither the running bill nor the draft final bill.
 
 #### Tab: Discharge billing
 - **"Discharge clearance":** **Cleared for discharge**, or **Not cleared yet** with the reason. The rows:
@@ -1107,7 +1139,7 @@ The sections appear in this order:
   - **Outstanding**.
 
   A **Discharge with dues approved** banner appears when it applies. Clearance refreshes every 60 seconds.
-- **"Billing steps"** (`billing.ip.manage`): "Interim bills are for self-pay stays; insured and package stays are billed on the final bill."
+- **"Billing steps"** (`billing.ip.manage`): "Interim bills are for self-pay stays; insured and package stays are billed on the final bill." Until then, an insurer is sent the provisional bill (→ Tab: Payer and insurance).
   - **Interim bill**: **Services up to** (blank means everything so far). **Draft interim bill** opens the bill to finalise and collect (→ see 07-pharmacy-stores-and-finance.md, Bills).
   - **Prepare final bill**, or **Bill late services** once a final bill exists: opens the bill to check, discount and finalise.
   - **Credit the returns on the final bill**.

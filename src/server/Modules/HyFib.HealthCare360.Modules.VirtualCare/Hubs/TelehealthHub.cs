@@ -28,11 +28,8 @@ namespace HyFib.HealthCare360.Modules.VirtualCare.Hubs;
 /// connection or server they come to (<see cref="GuestJoinLimiter"/>). Admitting and declining change a person only while
 /// they are still where the doctor's screen showed them, so the two never both apply to one person, and each is audited
 /// with who did it. The hub itself allows
-/// anonymous connections (guests have no JWT) and authorises every call. Each method says who may call it, as SignalR
-/// reads only a method's own attributes (the class's <c>[AllowAnonymous]</c> lets guests connect, not call): the methods a
-/// guest calls are <see cref="AnyCallerAttribute"/>, and each finds its caller itself, by the link's token or by the seat
-/// its connection joined with; the joins for staff and portal users, and admitting and declining, are <c>[Authorize]</c>,
-/// so SignalR refuses them to anyone not signed in before they run. Media never passes through the server. Presence
+/// anonymous connections (guests have no JWT) and authorises every call itself: each method lets anyone call it
+/// (<see cref="AllowAnonymousHubCallAttribute"/>) and checks its caller. Media never passes through the server. Presence
 /// is kept in the database (with connection ids) so any API node behind the Redis backplane can admit a patient who is
 /// connected to another node. While video consultations are switched off for the consultation's facility nobody can join
 /// it (every join checks), so nobody can signal, admit or chat in it either; a call already running is not cut off.
@@ -81,7 +78,7 @@ public sealed class TelehealthHub(
     // ------------------------------------------------------------------ joining
 
     /// <summary>A doctor opens the consultation: joins the room directly and sees the waiting room.</summary>
-    [Authorize]
+    [AllowAnonymousHubCall]
     public async Task<TelehealthJoinResult> JoinAsClinician(Guid sessionId)
     {
         var caller = new HubCallerUser(Context.User);
@@ -151,7 +148,7 @@ public sealed class TelehealthHub(
     /// patient: they join as a guest under their own name (<see cref="FamilyMemberName"/>), wait for the doctor as anyone the
     /// link reaches does, and the doctor can remove them from the call, which a portal patient never is.
     /// </summary>
-    [Authorize]
+    [AllowAnonymousHubCall]
     public async Task<TelehealthJoinResult> JoinAsPatient(Guid sessionId)
     {
         var caller = new HubCallerUser(Context.User);
@@ -206,7 +203,7 @@ public sealed class TelehealthHub(
     /// every new guest join of it is refused, from any connection (<see cref="GuestJoinLimiter"/>); a connection refused
     /// <see cref="MaxRefusedJoinsPerConnection"/> times is closed.
     /// </summary>
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public async Task<TelehealthJoinResult> JoinAsGuest(Guid sessionId, string token, string? rejoinToken, string? name)
     {
         var refused = Context.Items.TryGetValue(RefusedJoinsKey, out var count) && count is int n ? n : 0;
@@ -249,7 +246,7 @@ public sealed class TelehealthHub(
     /// declined, who left, or whom another screen admitted at the same moment is left as it is. Each person admitted is
     /// audited (<c>telehealth.participant_admitted</c>, warning), as turning away and removing are.
     /// </summary>
-    [Authorize]
+    [AllowAnonymousHubCall]
     public async Task Admit(Guid sessionId, Guid? participantId)
     {
         RequireSeat(sessionId, clinicianOnly: true);
@@ -317,7 +314,7 @@ public sealed class TelehealthHub(
     /// still there (a conditional update): a Decline of someone waiting never removes someone another screen admitted at
     /// the same moment, and an Admit and a Decline of one person never both apply.
     /// </summary>
-    [Authorize]
+    [AllowAnonymousHubCall]
     public async Task Decline(Guid sessionId, Guid participantId, bool admitted)
     {
         RequireSeat(sessionId, clinicianOnly: true);
@@ -346,7 +343,7 @@ public sealed class TelehealthHub(
     /// call (in case a removal could not reach it), and changes nothing else: it is not a new participant. A connection
     /// whose entry the same browser took over from a new connection has no seat any more.
     /// </summary>
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public async Task<TelehealthJoinResult> Refresh(Guid sessionId)
     {
         var seat = RequireSeat(sessionId, clinicianOnly: false);
@@ -384,20 +381,20 @@ public sealed class TelehealthHub(
 
     // ------------------------------------------------------------------ signalling (participants in the call only)
 
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public Task SendOffer(Guid sessionId, string sdp) => RelayAsync(sessionId, "offer", sdp, MaxSdpLength);
 
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public Task SendAnswer(Guid sessionId, string sdp) => RelayAsync(sessionId, "answer", sdp, MaxSdpLength);
 
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public Task SendIceCandidate(Guid sessionId, string candidate) => RelayAsync(sessionId, "iceCandidate", candidate, MaxCandidateLength);
 
     /// <summary>
     /// Saves a chat message and shows it to the call. Returns it too, so the sender sees it even when it could not be pushed
     /// (with several servers, while Redis is away).
     /// </summary>
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public async Task<TelehealthMessageDto> SendChat(Guid sessionId, string text)
     {
         var seat = await RequireAdmittedAsync(sessionId);
@@ -415,7 +412,7 @@ public sealed class TelehealthHub(
     }
 
     /// <summary>Audio-only fallback (TEL-02): tells the other side and records it for the session metadata.</summary>
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public async Task ChangeMediaMode(Guid sessionId, bool audioOnly)
     {
         var seat = await RequireAdmittedAsync(sessionId);
@@ -428,7 +425,7 @@ public sealed class TelehealthHub(
     }
 
     /// <summary>Connection statistics from the client (TEL-05); stored at most every 15 seconds per connection.</summary>
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public async Task ReportQuality(Guid sessionId, ConnectionQualitySample sample)
     {
         var seat = RequireSeat(sessionId, clinicianOnly: false);
@@ -443,7 +440,7 @@ public sealed class TelehealthHub(
         Context.Items[key] = now;
     }
 
-    [AnyCaller]
+    [AllowAnonymousHubCall]
     public async Task Leave(Guid sessionId)
     {
         if (Context.Items.TryGetValue(SeatKey(sessionId), out var value) && value is Seat seat)

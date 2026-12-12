@@ -1,7 +1,10 @@
 using System.Reflection;
 using System.Security.Claims;
+using HyFib.HealthCare360.Modules.VirtualCare.Hubs;
 using HyFib.HealthCare360.Platform.Realtime;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,127 +12,114 @@ using Microsoft.Extensions.DependencyInjection;
 namespace HyFib.HealthCare360.ArchitectureTests;
 
 /// <summary>
-/// Every method of a hub that lets callers connect without signing in says itself who may call it, with an
-/// <see cref="AuthorizeAttribute"/> of its own: <c>[Authorize]</c>, or <see cref="AnyCallerAttribute"/> for a method that
-/// finds its caller itself, which is on a reviewed list, as anonymous endpoints are (<see cref="EndpointAuthorizationTests"/>).
-/// SignalR reads that form alike in ASP.NET Core 10 and 11, and nothing else on a hub method: on 10, a method without one is
-/// open to every caller; on 11, it is held to the fallback policy (signed-in users only) if it has any attribute at all,
-/// as every async method does, and left open if it has none; neither reads <c>[AllowAnonymous]</c> on a method. These tests
-/// read the declarations, so they fail on the runtime CI uses (10) for a method that only another runtime would treat
-/// differently.
+/// Every method of a hub that takes connections from anyone says who may call it, as every endpoint does
+/// (<see cref="EndpointAuthorizationTests"/>): <see cref="AllowAnonymousHubCallAttribute"/> for a method that checks its
+/// caller itself, or <see cref="AuthorizeAttribute"/>. A method that says neither is checked differently on each runtime:
+/// never up to .NET 10; from .NET 11 against the server's fallback policy (sign-in) when it is async, and never when it is
+/// not. The methods open to anyone are a reviewed list, like the anonymous endpoints. On a hub whose connection needs
+/// sign-in, every call already comes from a signed-in user.
 /// </summary>
 public sealed class HubMethodAuthorizationTests
 {
-    /// <summary>Hub methods anyone connected may call, signed in or not: each must find its caller itself.</summary>
-    private static readonly string[] AnyCaller =
+    /// <summary>Hub methods a connection with no sign-in may call. Each checks its caller itself.</summary>
+    private static readonly string[] OpenToAnyone =
     [
-        // A video consultation guest has the link's token and no account. Joining checks the token, or the re-join credential
-        // the browser was given, and failed joins are limited per link and per address (GuestJoinLimiter). Every other call
-        // needs the seat that join gave the connection, and those in the call need the seat admitted, checked in the database
-        // at each call; with no seat, leaving does nothing.
-        "TelehealthHub.JoinAsGuest",
-        "TelehealthHub.Refresh",
-        "TelehealthHub.SendOffer",
-        "TelehealthHub.SendAnswer",
-        "TelehealthHub.SendIceCandidate",
-        "TelehealthHub.SendChat",
+        // Video consultations (TEL-02/03/05): guests join with the link sent to them, without signing in. Joining checks the
+        // link, or the signed-in caller's own permission, and refuses in words the apps act on (the portal asks a patient
+        // whose sign-in has lapsed to sign in again). Every other call checks the seat that a join gave the connection, and
+        // leaving gives up only that seat (TelehealthHubAuthorizationTests).
+        "TelehealthHub.Admit",
         "TelehealthHub.ChangeMediaMode",
-        "TelehealthHub.ReportQuality",
+        "TelehealthHub.Decline",
+        "TelehealthHub.JoinAsClinician",
+        "TelehealthHub.JoinAsGuest",
+        "TelehealthHub.JoinAsPatient",
         "TelehealthHub.Leave",
+        "TelehealthHub.Refresh",
+        "TelehealthHub.ReportQuality",
+        "TelehealthHub.SendAnswer",
+        "TelehealthHub.SendChat",
+        "TelehealthHub.SendIceCandidate",
+        "TelehealthHub.SendOffer",
     ];
 
-    private static readonly Lazy<IReadOnlyList<RouteEndpoint>> Endpoints = new(() =>
-        [.. ((IEndpointRouteBuilder)EndpointAuthorizationTests.App.Value).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()]);
-
-    /// <summary>The hubs the server maps, and whether their endpoints let a caller connect without signing in.</summary>
-    private static readonly Lazy<IReadOnlyList<(Type Hub, bool Anonymous)>> Hubs = new(() =>
-        [.. Endpoints.Value
-            .Where(e => e.Metadata.GetMetadata<HubMetadata>() is not null)
-            .GroupBy(e => e.Metadata.GetMetadata<HubMetadata>()!.HubType)
-            .Select(hub => (hub.Key, hub.Any(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null)))]);
+    /// <summary>The server's hubs, and whether their connection is open to anyone (the hub's own attributes).</summary>
+    private static readonly Lazy<IReadOnlyList<(Type Hub, bool OpenToAnyone)>> Hubs = new(() =>
+    [
+        .. ((IEndpointRouteBuilder)EndpointAuthorizationTests.App.Value).DataSources
+            .SelectMany(source => source.Endpoints)
+            .Where(endpoint => endpoint.Metadata.GetMetadata<HubMetadata>() is not null)
+            .GroupBy(endpoint => endpoint.Metadata.GetMetadata<HubMetadata>()!.HubType)
+            .Select(hub => (hub.Key, hub.Any(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null))),
+    ]);
 
     [Fact]
-    public void Every_method_of_a_hub_that_lets_callers_in_without_signing_in_says_who_may_call_it()
+    public void The_hubs_are_found_with_who_may_connect()
     {
-        var undeclared = HubMethods(anonymousHubsOnly: true)
-            .Where(m => !m.Method.GetCustomAttributes<AuthorizeAttribute>(inherit: true).Any())
-            .Select(m => m.Key).Order().ToList();
-
-        undeclared.ShouldBeEmpty(
-            "These hub methods state no authorization of their own, so who may call them depends on the runtime: anyone on " +
-            "ASP.NET Core 10; on 11, signed-in users only if the method has any attribute (every async method does), else " +
-            "anyone. Add [Authorize], or [AnyCaller] together with an entry in this test's reviewed list:\n" + string.Join('\n', undeclared));
+        Hubs.Value.ShouldContain((typeof(TelehealthHub), true));
+        Hubs.Value.ShouldContain((typeof(EventsHub), false));
     }
 
     [Fact]
-    public void No_hub_method_relies_on_authorization_that_SignalR_reads_in_one_version_only_or_not_at_all()
-    {
-        // [AllowAnonymous] is read on no hub method; IAuthorizationRequirementData, and IAuthorizeData that is not an
-        // AuthorizeAttribute, only from ASP.NET Core 11.
-        var misleading = HubMethods(anonymousHubsOnly: false)
-            .SelectMany(m => m.Method.GetCustomAttributes(inherit: true)
-                .Where(a => a is IAllowAnonymous or IAuthorizationRequirementData || (a is IAuthorizeData && a is not AuthorizeAttribute))
-                .Select(a => $"{m.Key}: [{a.GetType().Name}]"))
-            .Order().ToList();
-
-        misleading.ShouldBeEmpty(
-            "SignalR does not read these on a hub method alike in every version. Use [Authorize] (with a policy), or " +
-            "[AnyCaller] for a method anyone may call:\n" + string.Join('\n', misleading));
-    }
+    public void Every_method_of_a_hub_open_to_anyone_says_who_may_call_it() =>
+        Hubs.Value.Where(hub => hub.OpenToAnyone)
+            .SelectMany(hub => HubMethods.Of(hub.Hub)
+                .Where(method => !method.GetCustomAttributes<AuthorizeAttribute>(inherit: true).Any())
+                .Select(method => Key(hub.Hub, method)))
+            .ShouldBeEmpty("Say who may call each: [AllowAnonymousHubCall] if the method checks its caller itself, else [Authorize].");
 
     [Fact]
-    public async Task Only_the_reviewed_hub_methods_are_open_to_callers_who_are_not_signed_in()
-    {
-        var services = EndpointAuthorizationTests.App.Value.Services;
-        var policies = services.GetRequiredService<IAuthorizationPolicyProvider>();
-        await using var scope = services.CreateAsyncScope();
-        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
-        var notSignedIn = new ClaimsPrincipal(new ClaimsIdentity());
+    public void Only_the_reviewed_hub_methods_are_open_to_anyone() =>
+        Hubs.Value
+            .SelectMany(hub => HubMethods.Of(hub.Hub)
+                .Where(method => method.IsDefined(typeof(AllowAnonymousHubCallAttribute), inherit: true))
+                .Select(method => Key(hub.Hub, method)))
+            .ShouldBe(OpenToAnyone, ignoreOrder: true);
 
-        // Each method's own policy, as SignalR combines it, decided for a caller who has not signed in.
-        var open = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (key, method) in HubMethods(anonymousHubsOnly: true))
+    [Fact]
+    public void No_hub_method_says_AllowAnonymous_which_SignalR_reads_on_no_method() =>
+        Hubs.Value
+            .SelectMany(hub => HubMethods.Of(hub.Hub)
+                .Where(method => method.GetCustomAttributes(inherit: true).OfType<IAllowAnonymous>().Any())
+                .Select(method => Key(hub.Hub, method)))
+            .ShouldBeEmpty("SignalR never reads [AllowAnonymous] on a hub method: say [AllowAnonymousHubCall].");
+
+    [Fact]
+    public async Task The_policy_of_a_hub_call_open_to_anyone_lets_through_hub_calls_and_no_request()
+    {
+        using var scope = EndpointAuthorizationTests.App.Value.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var policy = (await services.GetRequiredService<IAuthorizationPolicyProvider>().GetPolicyAsync(AllowAnonymousHubCallAttribute.PolicyName)).ShouldNotBeNull();
+        var authorization = services.GetRequiredService<IAuthorizationService>();
+        var nobody = new ClaimsPrincipal(new ClaimsIdentity());
+        var leave = typeof(TelehealthHub).GetMethod(nameof(TelehealthHub.Leave))!;
+
+        (await authorization.AuthorizeAsync(nobody, new HubInvocationContext(new NobodysConnection(), services, new EmptyHub(), leave, [Guid.NewGuid()]), policy))
+            .Succeeded.ShouldBeTrue();
+        (await authorization.AuthorizeAsync(nobody, new DefaultHttpContext { RequestServices = services }, policy)).Succeeded.ShouldBeFalse();
+        (await authorization.AuthorizeAsync(nobody, null, policy)).Succeeded.ShouldBeFalse();
+    }
+
+    private static string Key(Type hub, MethodInfo method) => $"{hub.Name}.{HubMethods.NameOf(method)}";
+
+    private sealed class EmptyHub : Hub;
+
+    private sealed class NobodysConnection : HubCallerContext
+    {
+        public override string ConnectionId => "nobody";
+
+        public override string? UserIdentifier => null;
+
+        public override ClaimsPrincipal? User => null;
+
+        public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
+
+        public override IFeatureCollection Features { get; } = new FeatureCollection();
+
+        public override CancellationToken ConnectionAborted => CancellationToken.None;
+
+        public override void Abort()
         {
-            var declared = method.GetCustomAttributes<AuthorizeAttribute>(inherit: true).ToList();
-            if (declared.Count > 0
-                && (await authorization.AuthorizeAsync(notSignedIn, resource: null, (await AuthorizationPolicy.CombineAsync(policies, declared))!)).Succeeded)
-            {
-                open.Add(key);
-            }
         }
-
-        var unreviewed = open.Except(AnyCaller, StringComparer.Ordinal).Order().ToList();
-        var stale = AnyCaller.Except(open, StringComparer.Ordinal).Order().ToList();
-        unreviewed.ShouldBeEmpty($"Not in the reviewed list {nameof(AnyCaller)}; add them only after checking each finds its caller itself:\n" + string.Join('\n', unreviewed));
-        stale.ShouldBeEmpty($"In {nameof(AnyCaller)} but not open to callers who are not signed in; remove them from the list:\n" + string.Join('\n', stale));
     }
-
-    [Fact]
-    public void Only_hub_methods_name_the_any_caller_policy()
-    {
-        // On an endpoint it would let anyone in without AllowAnonymous(), which EndpointAuthorizationTests reviews.
-        var endpoints = Endpoints.Value
-            .Where(e => e.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(a => a.Policy == AnyCallerAttribute.PolicyName))
-            .Select(e => e.DisplayName ?? e.RoutePattern.RawText).Order().ToList();
-
-        endpoints.ShouldBeEmpty("These endpoints name the any-caller policy, which is for hub methods only:\n" + string.Join('\n', endpoints));
-    }
-
-    /// <summary>
-    /// The methods SignalR lets a client call on each hub, found as SignalR finds them (its HubReflectionHelper, the same in
-    /// ASP.NET Core 10 and 11): public instance methods, less property accessors, <c>Dispose</c>, and the methods of
-    /// <see cref="object"/> and of <see cref="Hub"/> itself (<c>OnConnectedAsync</c> and the like, overridden or not).
-    /// </summary>
-    private static IEnumerable<(string Key, MethodInfo Method)> HubMethods(bool anonymousHubsOnly) =>
-        Hubs.Value.Where(h => h.Anonymous || !anonymousHubsOnly).SelectMany(h =>
-        {
-            var dispose = h.Hub.GetInterfaceMap(typeof(IDisposable)).TargetMethods;
-            return h.Hub.GetMethods(BindingFlags.Instance | BindingFlags.Public)
-                .Except(dispose)
-                .Where(method => method.GetBaseDefinition().DeclaringType is { } declaring
-                                 && declaring != typeof(object)
-                                 && !method.IsSpecialName
-                                 && (declaring.IsGenericType ? declaring.GetGenericTypeDefinition() : declaring) != typeof(Hub))
-                .Select(method => ($"{h.Hub.Name}.{method.Name}", method));
-        });
 }

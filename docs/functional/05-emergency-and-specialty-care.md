@@ -57,8 +57,8 @@ This part covers the clinical units that keep their own boards and registers bes
 
 **Status lifecycles**
 
-- **Blood request:** **Waiting for sample** → **Grouped — cross-matching** → **Ready to issue** (every unit asked for is reserved) → **Partly issued** → **Issued**. Side exit **Cancelled** (by hand, when its EMR order is cancelled, or at discharge for a request made during the stay), only while no unit has been issued. A unit returned from the ward no longer counts as issued, so the request reopens for it. **Second sample needed** shows beside the status while the two-sample rule waits.
-- **Blood unit:** **Quarantine — not for issue** → **Available** (results verified) → **Reserved (cross-matched)** → **Issued**; returned in time with the cold chain kept → **Available** again. Side exits **Discarded** (by hand, reactive screening, returned late or warm, donation implicated by a reaction) and **Expired** (nightly). **Reserved** goes back to **Available** when the request is cancelled, a repeat cross-match is incompatible, the patient's grouping is held, or a reaction hold falls on the unit. **On hold (reaction)** is a flag shown beside the status.
+- **Blood request:** **Waiting for sample** → **Grouped — cross-matching** → **Ready to issue** (every unit asked for is reserved) → **Partly issued** → **Issued**. Side exits: **Cancelled** (by hand, when its EMR order is cancelled, or at discharge for a request made during the stay), only while no unit has been issued; **Closed** (by the blood bank, or when its EMR order is cancelled), from **Partly issued**, when no more units are to come. A unit returned from the ward no longer counts as issued, so the request reopens for it, unless it was closed. **Second sample needed** shows beside the status while the two-sample rule waits.
+- **Blood unit:** **Quarantine — not for issue** → **Available** (results verified) → **Reserved (cross-matched)** → **Issued**; returned in time with the cold chain kept → **Available** again. Side exits **Discarded** (by hand, reactive screening, returned late or warm, donation implicated by a reaction) and **Expired** (nightly). **Reserved** goes back to **Available** when the request is cancelled or closed, a repeat cross-match is incompatible, the patient's grouping is held, or a reaction hold falls on the unit. **On hold (reaction)** is a flag shown beside the status.
 - **Donation:** **Collected — to separate** → **Separated**; side exit **Discarded** (reactive screening). Its screening: **Results pending** → **Awaiting verification** → **Cleared** (or **Released by one officer** where no second officer is on duty); side exit **Reactive**.
 - **Transfusion (ward):** **Not started** → **Running** → **Transfused** or **Stopped**; side exit **Returned**.
 - **Transfusion reaction:** **Reported** → **Under investigation** → **Closed**.
@@ -70,14 +70,14 @@ The dialysis unit sees its patients on a weekly schedule. Each patient is dialys
 
 1. **Enrol the patient.** **Dialysis patients** › **Enrol patient** → choose a registered patient (registration → 01-op-front-desk.md) → fill in the dialysis profile (dry weight, usual shift, dialysis days, access, dialyzer reuse) → **Enrol patient**. A new patient is **Awaiting serology** until their infection status is recorded from a verified lab result (**Change infection status**; lab results → 06-diagnostics.md).
 2. **Set up the machines** (dialysis technician). **Dialysis machines** › **Add machine**, each machine dedicated to one sero category.
-3. **Book.** On the **Dialysis board**, patients due that day appear under **Due today, not booked** → **Book** (or **Book session** on the board or on the patient's profile). A machine can be chosen now or later (**Waiting for a machine** › **Assign machine**).
+3. **Book.** On the **Dialysis board**, patients due that day appear under **Due today, not booked** → **Book** (or **Book session** on the board or on the patient's profile). Doctors' dialysis orders from the EMR appear under **Ordered, not booked** → **Book** books a session for the order. A machine can be chosen now or later (**Waiting for a machine** › **Assign machine**).
 4. **Before dialysis.** Open the session → weight, blood pressure, pulse, temperature, target ultrafiltration → **Save pre-dialysis assessment**.
 5. **Connect and start.** Choose a free, disinfected machine of the patient's category and the patient's dialyzer (or register a new one), enter the heparin → **Connect and start dialysis**. The machine shows **In use**.
 6. **During dialysis.** **Add reading** every hour (blood pressure, pulse, blood flow, pressures).
 7. **Complete.** Weight and blood pressure after, fluid removed, complications → **Complete dialysis** → **Complete session**. The session is billed and the machine now needs disinfection.
 8. **Disinfect.** **Record disinfection** on the board or the machines list. Until then the machine cannot take the next patient.
 
-Side paths: **Cancel or mark missed** before the start. A doctor's **Dialysis** order in the EMR books nothing here; the unit books its sessions by hand. A change of infection status may wait for a second person (→ 09-people-insights-admin.md, Approvals). Sero-negative patients are re-screened every 90 days.
+Side paths: **Cancel or mark missed** before the start. A doctor's **Dialysis** order in the EMR waits on the board until its sessions are booked (→ see 02-op-doctors-desk.md, Orders). Its line in the EMR goes **In progress** when the first session booked for it starts, and **Completed** once the sessions ordered are given. If the doctor cancels the line, the sessions still booked for it are cancelled. A change of infection status may wait for a second person (→ 09-people-insights-admin.md, Approvals). Sero-negative patients are re-screened every 90 days.
 
 **Status lifecycles**
 - Dialysis session: **Scheduled** → **On dialysis** → **Completed**. While Scheduled the page steps through Machine assigned → Before dialysis → Connected. Side exits, only while Scheduled: **Cancelled** · **Missed (did not come)**.
@@ -85,6 +85,7 @@ Side paths: **Cancel or mark missed** before the start. A doctor's **Dialysis** 
 - Infection status: **Awaiting serology** → **HBsAg positive** / **HCV positive** / **HIV positive** (made at once) or → **Sero-negative** (waits for a second person). From a positive status to sero-negative or to another positive status → waits for a second person. **Sero-negative** → re-screening recorded at once (due every 90 days).
 - Dialyzer: registered (Use 0 of N) → one use per session → **Discarded** (by hand with a reason, or automatically when its uses run out). Single-use patients get a new dialyzer every session.
 - Session charge: **Not billed yet** → **Billed** (on completion). If posting fails: **Billing failed** → **Retry billing** → **Billed**.
+- Doctor's dialysis order: open (on the board while it has sessions to book; a cancelled or missed session gives its place back) → completed (every session ordered given). Side exit: cancelled, when the doctor cancels its EMR line; its sessions not yet started are cancelled with the reason "Order cancelled: *reason*". The order itself charges nothing: each session is charged when it is completed.
 
 ### Physiotherapy
 
@@ -93,10 +94,10 @@ Side paths: **Cancel or mark missed** before the start. A doctor's **Dialysis** 
 3. **Plan.** **Write treatment plan**: modalities, number of sessions, sessions a week, minutes per session, start date.
 4. **Book sessions.** A run of sessions a set number of days apart, up to what the plan allows.
 5. **Treat.** Each day the **Physiotherapy worklist** lists the booked sessions. **Record** each one as it is given (it is billed), or move or close it.
-6. **Complete.** Once all planned sessions are done, **Complete referral** with a discharge summary, or revise the plan to add sessions. Review and discharge assessments can be added along the way.
+6. **Complete.** Once all planned sessions are done, **Complete referral** with a discharge summary, or revise the plan to add sessions. Review and discharge assessments can be added along the way. For a doctor's order, the line in the EMR goes **In progress** with the first session given, and is **Completed** with the referral (→ see 02-op-doctors-desk.md, Orders).
 
 **Status lifecycles**
-- Referral: **New — to be assessed** → **Assessed — plan needed** (first assessment) → **In treatment** (plan written) → **Completed** (discharge summary). Side exit: **Cancelled**, only before any session has been given (this also happens when the doctor's order is cancelled before any treatment).
+- Referral: **New — to be assessed** → **Assessed — plan needed** (first assessment) → **In treatment** (plan written) → **Completed** (discharge summary). Side exit: **Cancelled**, only before any session has been given (this also happens when the doctor's order is cancelled before any treatment; and cancelling a referral made from a doctor's order cancels the order's line, with the reason).
 - Session: **Scheduled** (can be moved) → **Attended** · **Missed** · **Cancelled**.
 
 ### Termination of pregnancy
@@ -341,8 +342,8 @@ Rules and checks:
 **Purpose.** The blood bank's work queue, emergencies first, and the ward's view of what it asked for.
 
 **What it shows.**
-- Columns: **Urgency** (Routine, Urgent, Emergency), **Patient** (name, UHID, request number), **Asked for** (e.g. 2 × PRBC), **Progress** (issued and reserved, with a bar), **Patient group** (the blood bank's grouping, or "Not grouped"), **Needed by** (red once passed and not issued), **Requested**, **Status** (with **Second sample needed** where it applies).
-- Filters: **Search** (request number, patient name, UHID or mobile), **Status** (open requests by default), **Include issued and cancelled**, **Only units issued by one officer (for review)**. 25 per page; updates live.
+- Columns: **Urgency** (Routine, Urgent, Emergency), **Patient** (name, UHID, request number), **Asked for** (e.g. 2 × PRBC), **Progress** (issued and reserved, with a bar), **Patient group** (the blood bank's grouping, or "Not grouped"), **Needed by** (red once passed, while the request is open), **Requested**, **Status** (with **Second sample needed** where it applies).
+- Filters: **Search** (request number, patient name, UHID or mobile), **Status** (open requests by default), **Include issued, closed and cancelled**, **Only units issued by one officer (for review)**. 25 per page; updates live.
 - With nothing open: "No open blood requests".
 
 **What you can do.**
@@ -350,8 +351,8 @@ Rules and checks:
 - Open a row → the Blood request page.
 
 **Rules and checks.**
-- A doctor's blood order in the EMR arrives here as a request for the ordered quantity; a Stat order becomes **Emergency**. Cancelling the order cancels the request if nothing was issued. (Ordering → see 02-op-doctors-desk.md.)
-- A request whose units have all been issued leaves the default list: switch on **Include issued and cancelled** to find it, for example to return a unit or report a reaction.
+- A doctor's blood order in the EMR arrives here as a request for the ordered quantity; a Stat order becomes **Emergency**. Cancelling the order cancels the request, or closes it if a unit has been issued. (Ordering → see 02-op-doctors-desk.md.)
+- A request whose units have all been issued, or that was closed, leaves the default list: switch on **Include issued, closed and cancelled** to find it, for example to return a unit or report a reaction.
 - **Only units issued by one officer (for review)** lists requests where a unit went out on one officer's checks alone (no second officer on duty), for the medical officer's review.
 
 ### 5. Request blood
@@ -374,12 +375,12 @@ Rules and checks:
 - For an admitted patient the request joins the stay and its charges go to the running IP bill. A request made before admission (in casualty or OPD) joins the stay when the patient is admitted.
 
 ### 6. Blood request (record page)
-**Where:** opened from **Blood requests**, after **Send request**, from a row on **Transfusion reactions**, or from an alert · **Route:** `/blood-bank/requests/$id` · **Used by:** Doctor, Nurse, Blood bank officer to view (`bloodbank.read`); grouping and cross-match Blood bank officer (`bloodbank.crossmatch.perform`); issue and return Blood bank officer (`bloodbank.units.issue`); cancel and the doctor's authorisations Doctor, Nurse, Blood bank officer (`bloodbank.requests.create`; authorisations only from an account linked to a doctor); reporting a reaction Doctor, Nurse, Blood bank officer (`bloodbank.reactions.report`)
+**Where:** opened from **Blood requests**, after **Send request**, from a row on **Transfusion reactions**, or from an alert · **Route:** `/blood-bank/requests/$id` · **Used by:** Doctor, Nurse, Blood bank officer to view (`bloodbank.read`); grouping and cross-match Blood bank officer (`bloodbank.crossmatch.perform`); issue, return and close Blood bank officer (`bloodbank.units.issue`); cancel and the doctor's authorisations Doctor, Nurse, Blood bank officer (`bloodbank.requests.create`; authorisations only from an account linked to a doctor); reporting a reaction Doctor, Nurse, Blood bank officer (`bloodbank.reactions.report`)
 
 **Purpose.** One request from sample to bedside: the patient's grouping, compatible units, cross-matches, issues, returns and reactions. Ward staff see it update as the blood bank works.
 
 **What it shows.**
-- Patient banner (an **Emergency blood request** alert while an emergency request is open); title (component, units), request number, who asked, needed by; **Urgency** and **Status** badges; "x of y issued · z reserved (cross-matched)"; a **Cancelled** bar with the reason.
+- Patient banner (an **Emergency blood request** alert while an emergency request is open); title (component, units), request number, who asked, needed by; **Urgency** and **Status** badges; "x of y issued · z reserved (cross-matched)"; a **Cancelled** or **Closed** bar with the reason.
 - **Patient's blood group**: the blood bank's own grouping ("Not grouped" until then), who grouped it, when and by whom the sample was drawn. Warnings: **A second sample is needed**, **The samples disagree: possible wrong blood in tube**, **The group differs from the patient's earlier requests**; or "Group confirmed on two samples". The group recorded at registration is never used for transfusion. **Compatible groups** lists what the patient can receive.
 - **Request**: **Indication**, **Haemoglobin before**, **Platelets before**, **Encounter** (In-patient (charges go to the IP bill) or Out-patient visit), **Origin** (From a doctor's order or Requested directly).
 - Blood bank only, while open: **Compatible units** (in date, ABO/Rh compatible, first expiry first, **Reserved** for this request; when none, advice to check quarantine, arrange replacement donors or contact another blood bank) and **Issue a unit**.
@@ -387,11 +388,12 @@ Rules and checks:
 - **Issued units**: unit, component, when, by whom and to whom, **With the patient** / **Returned to stock** / **Returned, discarded**, badges **Uncross-matched** and **One officer — for review**, billing.
 
 **What you can do.**
-- **Cancel request** (open, nothing issued): a reason (No longer needed, Patient transferred, Requested by mistake, Duplicate request); reserved units go back to stock.
+- **Cancel request** (open, nothing issued): a reason (No longer needed, Patient transferred, Requested by mistake, Duplicate request); reserved units go back to stock. If the request came from a doctor's order, the order's line is cancelled too, with the reason.
+- **Close request** (blood bank; open, with a unit already issued): for when no more units are to come. A reason (No longer needed, No more compatible units, Patient transferred, Patient discharged); reserved units go back to stock, and the units issued stay on the record and the bill. If the request came from a doctor's order, the order's line is marked completed.
 - Emergency requests, treating doctor only (others are told to ask the doctor to authorise it signed in as themselves): **Authorise uncrossmatched release**, or **Authorise blood on one sample** while a second sample is awaited. Each needs a **Clinical reason** (at least 10 characters) and the tick "I, *name*, am treating this patient…"; a banner then names the doctor and the time.
-- Group a sample (blood bank): **Record the patient's group**, **Group another sample** (a fresher sample), **Group the second sample**, **Group a new sample** or **Group a fresh sample** (after a hold), **Record a sample that disagrees**. Each asks **ABO and Rh(D) group**, **Drawn at** (from the tube or form, not when it reached the blood bank) and **Drawn by**, all required → **Save group**.
-- **Record cross-match** (or **Cross-match again**) on a compatible unit: **Method** (Immediate spin, Anti-human globulin (AHG / Coombs) (default), Gel card, Electronic), **Result** (required: Compatible or Incompatible), **Remarks** → **Save cross-match**. Compatible reserves the unit; incompatible frees a reserved one. A cross-match charge is posted.
-- Issue: pick a cross-matched unit or **Scan the unit label** of the bag in hand; the screen shows "All checks passed for *patient*" or **Do not issue this unit** with the reasons. Enter **Handed to (ward staff collecting the unit)** (required; check their identity card) → **Issue unit and print slip** (an uncross-matched unit asks **Issue uncross-matched blood?** → **Issue under emergency release**). The 80 mm **Blood issue slip** prints: patient, UHID, the blood bank's group, unit barcode, component, group, volume, expiry, the cross-match (or "EMERGENCY RELEASE — NOT CROSS-MATCHED"), issued by and collected by. The component is charged.
+- Group a sample (blood bank): **Record the patient's group**, **Group another sample** (a fresher sample), **Group the second sample**, **Group a new sample** or **Group a fresh sample** (after a hold), **Record a sample that disagrees**. Each asks **ABO and Rh(D) group**, **Drawn at** (from the tube or form, not when it reached the blood bank) and **Drawn by**, all required → **Save group**. Once every unit is issued or the request is closed, only a sample its group still waits for is grouped, as the blood issued may be at the bedside or already given.
+- **Record cross-match** (or **Cross-match again**) on a compatible unit: **Method** (Immediate spin, Anti-human globulin (AHG / Coombs) (default), Gel card, Electronic), **Result** (required: Compatible or Incompatible), **Remarks** → **Save cross-match**. Compatible reserves the unit; incompatible frees a reserved one. A cross-match charge is posted; a cross-match cannot be ordered in the EMR.
+- Issue: pick a cross-matched unit or **Scan the unit label** of the bag in hand; the screen shows "All checks passed for *patient*" or **Do not issue this unit** with the reasons. Enter **Handed to (ward staff collecting the unit)** (required; check their identity card) → **Issue unit and print slip** (an uncross-matched unit asks **Issue uncross-matched blood?** → **Issue under emergency release**). The 80 mm **Blood issue slip** prints: patient, UHID, the blood bank's group, unit barcode, component, group, volume, expiry, the cross-match (or "EMERGENCY RELEASE — NOT CROSS-MATCHED"), issued by and collected by. The component is charged. For a doctor's order, the first unit issued puts the line in the EMR **In progress**, and the last of the units asked for completes it. The line stays completed if a unit comes back.
 - In **Issued units**: reprint the slip; **Return** (blood bank): **Kept at the right temperature (approved transport box, not left out)** and **Notes**; the dialog says **Goes back to stock** or **Will be discarded** and why → **Accept return**.
 - **Reaction** on an issued unit → **Report a transfusion reaction**, headed "First: stop the transfusion" (keep the line open with normal saline, check identity against the label, inform the doctor, send the bag with fresh blood and urine samples): **Reaction started** (required; not in the future or before the issue), **Volume transfused (ml)**, **Transfusion stopped** (on by default), **Signs and symptoms** (required; tick all seen), **Vital signs at the time**, **Actions taken**, **Severity** (Mild, Moderate, Severe, Life-threatening, Death) → **Report reaction**.
 
@@ -517,23 +519,34 @@ Rules and checks:
 ### 13. Dialysis board
 **Where:** Clinical › Dialysis › Dialysis board · **Route:** `/dialysis` · **Used by:** Doctor, Nurse, Dialysis technician (`dialysis.read`; booking, assigning and disinfection need `dialysis.sessions.manage`, held by the same roles)
 
-**Purpose.** The unit's day at a glance. Every machine is grouped by the sero category it is kept for, with each shift's sessions on it. The board also lists sessions still without a machine and enrolled patients due that day but not booked.
+**Purpose.** The unit's day at a glance. Every machine is grouped by the sero category it is kept for, with each shift's sessions on it. The board also lists sessions still without a machine, enrolled patients due that day but not booked, and doctors' EMR dialysis orders with sessions still to book.
 
 **What it shows.**
 - Subtitle: the day and the shift, plus "Machines are grouped by the sero category they are dedicated to."
 - Day controls: previous and next day (Alt+← / Alt+→), **Today**, **Date**. **Shift** tabs: **All shifts**, Morning, Afternoon, Evening, Night.
-- Count cards: **Scheduled**, **On dialysis**, **Completed**, **Missed** ("Did not come"), **Need disinfection** ("Before the next patient").
+- Count cards: **Scheduled**, **On dialysis**, **Completed**, **Missed** ("Did not come"), **Need disinfection** ("Before the next patient"), **Ordered, not booked** ("Doctors' EMR orders, any day").
 - One section per sero category ("Only *category* patients may be dialysed on these machines.") with a tile per machine: code, station, status, category, disinfection state (**Needs disinfection** or **Disinfected** *time ago*), and the day's sessions by shift (click one to open the session). An idle machine reads "Out of service" or "Free all day".
+- **Ordered, not booked (n)**, shown while there is one: doctors' EMR dialysis orders with sessions still to book, for any day, stat and urgent first, then the oldest.
+  - "A session booked for an order counts towards it; the order's line in the EMR is completed once the sessions ordered are given."
+  - Columns: Priority (Routine, Urgent, Immediate (stat)), Patient, UHID, Ordered (the service, and for example "2 of 3 sessions to book · 1 booked"), Ordered by (the doctor, the order number and how long ago), Doctor's notes.
+  - Click a row to open the patient's dialysis profile.
 - **Waiting for a machine (n)**: booked sessions with no machine. Columns: Patient, UHID, Shift, Status. When empty: "Every booked session has a machine".
 - **Due today, not booked (n)**: enrolled patients whose weekly schedule includes the day. Columns: Patient, UHID, Sero status (with "Re-screening due"), Usual shift. Click a row to open the patient's dialysis profile. When empty: "Everyone due is booked".
 - With no machines set up: "No active dialysis machines — Add machines under Dialysis → Machines, each dedicated to one sero category."
 
 **What you can do.**
-- **Book session** (header), or **Book** on a due patient, opens **Book a dialysis session**:
+- On an ordered row (`dialysis.sessions.manage`): **Book** opens **Book a dialysis session** for that order. If the patient is not enrolled yet, **Enrol first** opens their dialysis profile instead.
+- **Book session** (header), **Book** on a due patient, or **Book** on an ordered row opens **Book a dialysis session**:
   - **Patient** (required; "Only patients enrolled in the dialysis unit can be booked."). An unenrolled patient shows **Not enrolled in the dialysis unit** with an **Enrol patient** button, and booking is blocked. An enrolled patient shows their sero status, dry weight and usual shift.
+  - **Doctor's order**, when the patient has EMR dialysis orders with sessions to book:
+    - One choice per order: its number, the service, how many sessions are still to book, the priority unless routine, and the ordering doctor.
+    - The last choice is **Not for an EMR order (the unit's own schedule)**.
+    - The order the dialog was opened from is chosen, else the first (stat and urgent first, then the oldest).
+    - Hint: "Booked for *order*, it counts towards the *n* sessions ordered. The order's line in the EMR is completed once they are given." With no order chosen: "Not counted towards any doctor's order."
+    - Booking waits while the orders load ("Checking the doctor's orders…"). If they can't be loaded: "The doctor's orders could not be loaded — A session booked now counts towards no order. To book it for one, close and book again."
   - **Date** (required, not in the past) and **Shift** (required; "Use the usual shift").
   - **Machine (optional now)**, with a suggested machine. Machines that cannot take the patient are listed greyed out, each with the reason.
-  - **Book session** shows "Dialysis session booked" and opens the new session. Each session gets a number: facility code, DL, year and a running number.
+  - **Book session** shows "Dialysis session booked", or "Dialysis session booked for order *number*", and opens the new session. Each session gets a number: facility code, DL, year and a running number.
 - **Assign machine**, on a waiting session (only while Scheduled), opens **Assign a machine**: pick a machine of the patient's category → **Assign machine**.
 - **Record disinfection**, on a machine tile that needs disinfection and is not in use, opens **Record disinfection of *machine***: "Disinfect after every session, as per the machine manual. The machine cannot take the next patient until this is recorded." Pick a one-click method (Heat disinfection; Heat with citric acid; Chemical (peracetic acid); Chemical (sodium hypochlorite); Surface wipe-down and hot rinse) or type a **Method** (required) → **Record disinfection**.
 
@@ -541,8 +554,14 @@ Rules and checks:
 - A patient can go only on a machine dedicated to exactly their sero category. Patients awaiting serology have their own machines.
 - Machines under maintenance, retired, inactive or already booked for that shift cannot be chosen. A machine that is running a session or needs disinfection can still be booked, with a warning.
 - With no free machine of the category: "No free … machine in this shift. Book without a machine and assign one later."
-- Overdue re-screening (a sero-negative patient whose last test is over 90 days old) brings up the warning **The sero re-screening is overdue**. Booking then needs a **Clinical reason to book without a current result** (at least 10 characters; audited and kept on the session). The screen says only the nephrologist or the dialysis medical officer may do this (see NOTES).
-- Booking while viewing a past day fills in today's date. The board refreshes every minute and whenever someone else changes it.
+- Overdue re-screening (a sero-negative patient whose last test is over 90 days old) brings up the warning **The sero re-screening is overdue**. Booking then needs a **Clinical reason to book without a current result** (at least 10 characters; audited and kept on the session).
+  - The warning says "only the nephrologist or the dialysis medical officer" may book. The server accepts the reason only from the patient's nephrologist or a consultant, signed in as themselves. Anyone else is refused, including a dialysis medical officer who is neither: "Only the patient's nephrologist or a Consultant, signed in as themselves, may go ahead with an overdue re-screening; a resident or a visiting doctor may not. Ask the nephrologist." (→ REVIEW-NOTES.md, item 14)
+- Booking for a doctor's order is refused once the order has no session left to book:
+  - every session is booked or given: "All *n* session(s) ordered on *order* are booked or given. Book this session without the order, or ask for a new one.";
+  - the order is complete: "Dialysis order *order* is complete: every session ordered has been given. A further session needs a new order.";
+  - the doctor cancelled it: "Dialysis order *order* was cancelled in the EMR."
+- A cancelled or missed session gives its place on the order back.
+- Booking while viewing a past day fills in today's date. The board refreshes every minute and whenever someone else changes it. New and cancelled EMR orders show up at the next refresh.
 
 ### 14. Dialysis sessions
 **Where:** Clinical › Dialysis › Sessions · **Route:** `/dialysis/sessions` · **Used by:** Doctor, Nurse, Dialysis technician (`dialysis.read`)
@@ -566,7 +585,7 @@ Rules and checks:
 **Purpose.** The record of one haemodialysis session, from the pre-dialysis weight to completion and billing.
 
 **What it shows.**
-- The patient banner, with an alert when the patient is not sero-negative. Title "Haemodialysis · *date*"; subtitle: shift · session number · machine (or "not assigned") · dry weight. Sero and status badges.
+- The patient banner, with an alert when the patient is not sero-negative. Title "Haemodialysis · *date*"; subtitle: shift · session number · machine (or "not assigned") · dry weight · "for the doctor's order *number*" when it was booked for one. Sero and status badges.
 - Progress steps: **Machine assigned → Before dialysis → Connected → On dialysis → Completed**.
 - Banners: missed or cancelled, with the reason; "Assign a machine of the patient’s sero category"; **Booked or started on an overdue re-screening** (who did it and why).
 - Sections that appear as the session moves on: **Before dialysis**, **Connect and start**, **During dialysis**, **After dialysis**, and **Summary** with the billing panel.
@@ -594,8 +613,9 @@ Rules and checks:
 - Starting needs the pre-dialysis assessment first: "Record the pre-dialysis weight and blood pressure first." People without recording rights see "The dialysis nurse or technician starts the session."
 - The machine must be of the patient's category, free and disinfected: "Record the disinfection of machine X before connecting the next patient."
 - A dialyzer must be the patient's own, not discarded, with uses left. HBsAg-positive patients, patients awaiting serology and single-use patients need a new dialyzer every session.
-- With an overdue re-screening, starting needs a **Clinical reason to start without a current result** (at least 10 characters; audited).
+- With an overdue re-screening, starting needs a **Clinical reason to start without a current result** (at least 10 characters; audited). As at booking, the screen names the nephrologist or the dialysis medical officer, but the server accepts the reason only from the patient's nephrologist or a consultant.
 - Completing bills the session, plus a new dialyzer on its first use. For an admitted patient the charges go to the IP bill (→ 03-inpatient.md). If posting fails: "The clinical record is saved. Retry when billing is available again; nothing is billed twice."
+- A session booked for a doctor's order moves the order's line in the EMR on. The first such session to start puts the line **In progress**. The one that completes the sessions ordered also completes the line, with its session number as the line's reference.
 - Entries are range-checked, for example weight 0.5–350 kg, target ultrafiltration up to 6,000 ml, fluid removed up to 8,000 ml. Leaving with unsaved entries asks first.
 
 ### 16. Dialysis patients
@@ -615,7 +635,7 @@ Rules and checks:
 - Only registered patients can be enrolled. Inactive patients are hidden unless **Include inactive** is ticked.
 
 ### 17. Dialysis profile
-**Where:** opened from Dialysis patients, the board's **Due today, not booked** list, or **Enrol patient** · **Route:** `/dialysis/patients/$patientId` · **Used by:** Doctor, Nurse, Dialysis technician (`dialysis.read`; editing and status changes need `dialysis.patients.manage`; booking and dialyzers need `dialysis.sessions.manage`; all held by the same roles)
+**Where:** opened from Dialysis patients, the board's **Due today, not booked** and **Ordered, not booked** lists, or **Enrol patient** · **Route:** `/dialysis/patients/$patientId` · **Used by:** Doctor, Nurse, Dialysis technician (`dialysis.read`; editing and status changes need `dialysis.patients.manage`; booking and dialyzers need `dialysis.sessions.manage`; all held by the same roles)
 
 **Purpose.** One patient's dialysis prescription, infection status, dialyzers and session history.
 

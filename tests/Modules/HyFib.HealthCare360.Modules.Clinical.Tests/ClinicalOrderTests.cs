@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Platform.Contracts;
 using HyFib.HealthCare360.Platform.Organization;
+using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.Modules.Clinical.Tests;
 
@@ -188,6 +189,75 @@ public sealed class ClinicalOrderTests
         order.DomainEvents.OfType<ServiceOrderCancelled>().ShouldHaveSingleItem().OrderItemId.ShouldBe(order.Items[1].Id);
         order.Status.ShouldBe(ClinicalOrderStatus.Completed);
         order.Cancel("Again", Now).Error!.Code.ShouldBe("order.closed");
+    }
+
+    [Fact]
+    public void A_line_its_department_withdraws_is_cancelled_with_its_reason_and_tells_no_department()
+    {
+        var order = NewOrder(Prbc, PhysioSession);
+        order.Place(Now);
+        order.UpdateItemStatus(order.Items[0].Id, OrderItemStatus.InProgress, Now).IsSuccess.ShouldBeTrue();
+        order.ClearDomainEvents();
+
+        // In progress or not, the work is over: the department says so, and why.
+        order.WithdrawItem(order.Items[0].Id, " Blood request cancelled: Duplicate request ", Now.AddHours(1)).IsSuccess.ShouldBeTrue();
+        (order.Items[0].Status, order.Items[0].CancelReason, order.Items[0].StatusChangedAt)
+            .ShouldBe((OrderItemStatus.Cancelled, "Blood request cancelled: Duplicate request", (DateTimeOffset?)Now.AddHours(1)));
+        order.Status.ShouldBe(ClinicalOrderStatus.Active);
+
+        order.WithdrawItem(order.Items[1].Id, "Physiotherapy referral cancelled: Patient declined", Now.AddHours(2)).IsSuccess.ShouldBeTrue();
+        order.Status.ShouldBe(ClinicalOrderStatus.Cancelled);
+        order.DomainEvents.ShouldBeEmpty("the department ended its own work: there is nothing left to tell it to cancel");
+    }
+
+    [Fact]
+    public void A_closed_line_is_not_withdrawn()
+    {
+        var order = NewOrder(Prbc, PhysioSession);
+        order.Place(Now);
+        order.UpdateItemStatus(order.Items[0].Id, OrderItemStatus.Completed, Now, "request-1").IsSuccess.ShouldBeTrue();
+        order.CancelItem(order.Items[1].Id, "Ordered in error", Now).IsSuccess.ShouldBeTrue();
+
+        order.WithdrawItem(order.Items[0].Id, "Blood request cancelled: Duplicate request", Now).Error!.Code.ShouldBe("order_item.closed");
+        order.WithdrawItem(order.Items[1].Id, "Physiotherapy referral cancelled: Patient declined", Now).Error!.Code.ShouldBe("order_item.closed");
+
+        (order.Items[0].Status, order.Items[1].CancelReason).ShouldBe((OrderItemStatus.Completed, "Ordered in error"));
+        order.WithdrawItem(Guid.CreateVersion7(), "Not on this order", Now).Error!.Type.ShouldBe(ErrorType.NotFound);
+    }
+
+    [Fact]
+    public void A_released_report_completes_its_line_and_changes_nothing_on_it_when_released_again_corrected()
+    {
+        var order = NewOrder(Cbc, ChestXray);
+        order.Place(Now);
+        var line = order.Items[0];
+        order.UpdateItemStatus(line.Id, OrderItemStatus.InProgress, Now).IsSuccess.ShouldBeTrue();
+        var report = Guid.CreateVersion7();
+
+        order.CompleteWithReport(line.Id, report, Now.AddHours(2)).ShouldBeTrue();
+        (line.Status, line.ResultReference, line.CompletedAt).ShouldBe((OrderItemStatus.Completed, report.ToString(), (DateTimeOffset?)Now.AddHours(2)));
+        (order.Items[1].Status, order.Status).ShouldBe((OrderItemStatus.Ordered, ClinicalOrderStatus.Active));
+
+        order.CompleteWithReport(line.Id, report, Now.AddHours(5)).ShouldBeFalse("the doctor sees the line as it was");
+        (line.Status, line.ResultReference, line.CompletedAt).ShouldBe((OrderItemStatus.Completed, report.ToString(), (DateTimeOffset?)Now.AddHours(2)));
+    }
+
+    [Fact]
+    public void A_report_changes_a_line_marked_done_by_hand_before_it_but_not_one_cancelled()
+    {
+        // Until December 2026 a clinician could mark a test done: its report, when it comes, is what the line opens from then.
+        var order = NewOrder(Cbc, ChestXray);
+        order.Place(Now);
+        order.UpdateItemStatus(order.Items[0].Id, OrderItemStatus.Completed, Now, "Seen at the lab").IsSuccess.ShouldBeTrue();
+        order.CancelItem(order.Items[1].Id, "Ordered in error", Now).IsSuccess.ShouldBeTrue();
+        var report = Guid.CreateVersion7();
+
+        order.CompleteWithReport(order.Items[0].Id, report, Now.AddHours(2)).ShouldBeTrue();
+        order.Items[0].ResultReference.ShouldBe(report.ToString());
+
+        order.CompleteWithReport(order.Items[1].Id, report, Now.AddHours(2)).ShouldBeFalse();
+        (order.Items[1].Status, order.Items[1].ResultReference).ShouldBe((OrderItemStatus.Cancelled, null));
+        order.CompleteWithReport(Guid.CreateVersion7(), report, Now.AddHours(2)).ShouldBeFalse("not a line of this order");
     }
 
     [Fact]

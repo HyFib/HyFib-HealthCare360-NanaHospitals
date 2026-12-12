@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { browserAxeViolations, focusProblems } from '../src/testing/browser';
+import { browserAxeViolations, focusProblems, wrappedBadges, wrappedText } from '../src/testing/browser';
 
 // The browser checks themselves (src/testing/browser.ts): what they fail on and what they leave alone, on small pages
 // of their own. The apps' screens are checked with them in apps/*/a11y.
@@ -87,5 +87,39 @@ test.describe('the focus walk', () => {
   test('refuses to start from the main content without a skip link', async ({ page: target }) => {
     await show(target, '<button type="button">Save</button>');
     await expect(focusProblems(target, { from: 'skip-link' })).rejects.toThrow(/Skip to main content/);
+  });
+});
+
+test.describe('text that wraps', () => {
+  // A badge in a column too narrow for its words, as "↑ H" was in the result sheet's 48 px Flag column.
+  const chip = (style: string) =>
+    `<span class="fui-Badge" style="display: inline-flex; font: 12px/16px sans-serif; ${style}">↑ H</span>`;
+
+  test('finds a badge whose text falls onto a second line', async ({ page: target }) => {
+    await show(target, `<div style="width: 14px">${chip('')}</div>`);
+    expect(await wrappedBadges(target)).toEqual([{ text: '↑ H', lines: 2 }]);
+  });
+
+  test('leaves a badge that fits, and one that is told not to wrap, alone', async ({ page: target }) => {
+    await show(target, `<div style="width: 14px">${chip('white-space: nowrap')}</div><div>${chip('')}</div>`);
+    expect(await wrappedBadges(target)).toEqual([]);
+  });
+
+  test('does not count the words only a screen reader gets', async ({ page: target }) => {
+    await show(
+      target,
+      '<span class="fui-Badge" style="display: inline-flex; font: 12px/16px sans-serif; white-space: nowrap">' +
+        '<span aria-hidden="true">↑ H</span>' +
+        '<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">High, above the range</span>' +
+        '</span>',
+    );
+    expect(await wrappedBadges(target)).toEqual([]);
+  });
+
+  test('finds any element by its selector', async ({ page: target }) => {
+    await show(target, '<p class="time" style="width: 40px; font: 12px/16px sans-serif">9:00 am – 1:00 pm</p>');
+    const [time] = await wrappedText(target, '.time');
+    expect(time?.text).toBe('9:00 am – 1:00 pm');
+    expect(time?.lines).toBeGreaterThan(1);
   });
 });

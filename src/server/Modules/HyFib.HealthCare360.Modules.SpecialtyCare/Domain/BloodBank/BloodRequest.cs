@@ -133,10 +133,16 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
     public BloodRequestStatus Status { get; set; }
     public int UnitsReserved { get; set; }
     public int UnitsIssued { get; set; }
+
+    /// <summary>Why the request was cancelled, or closed with part of its units issued.</summary>
     public string? CancelReason { get; set; }
+
     public DateTimeOffset? ClosedAt { get; set; }
 
-    public bool IsOpen => Status is not (BloodRequestStatus.Issued or BloodRequestStatus.Cancelled);
+    public bool IsOpen => Status is not (BloodRequestStatus.Issued or BloodRequestStatus.Cancelled or BloodRequestStatus.Closed);
+
+    /// <summary>Cancelled, or closed with part of its units issued: it stays so, whatever becomes of its units.</summary>
+    private bool IsEnded => Status is BloodRequestStatus.Cancelled or BloodRequestStatus.Closed;
 
     public bool IsGrouped => GroupedAt is not null && BloodCompatibility.IsKnown(PatientBloodGroup);
 
@@ -367,8 +373,8 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
     public Result Regroup(BloodGroup group, StaffStamp by, SampleDraw draw, bool separateVerifier)
     {
         // A group not yet settled (resting on one sample, or held against the patient's earlier groups) takes its new sample
-        // even once every unit is issued: a unit issued on one sample may still be waiting at the bedside, and a disagreeing
-        // sample must hold it there.
+        // even once every unit is issued, or the request closed with some: a unit issued on one sample may still be waiting at
+        // the bedside, and a disagreeing sample must hold it there.
         var valid = EnsureCanGroup(group, draw, allowIssued: AwaitingSecondSample || HistoryHeld);
         if (valid.IsFailure)
         {
@@ -563,8 +569,16 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
         Refresh();
     }
 
-    public void OnUnitIssued(bool wasReserved)
+    /// <summary>
+    /// A unit went out for the request at <paramref name="at"/>. For a request made from an EMR order line, the first unit issued
+    /// tells the EMR that the line's work has begun (In progress), and the unit that completes the units requested that it is
+    /// given (Completed), with the request's id as the line's reference: the EMR opens the request from it. A cross-match is not
+    /// the start, as plasma, platelets, cryoprecipitate and a doctor's emergency release go without one; nor is a transfusion the
+    /// end, as a ward that charts transfusions on paper records none here.
+    /// </summary>
+    public void OnUnitIssued(bool wasReserved, DateTimeOffset at)
     {
+        var wasIssued = Status == BloodRequestStatus.Issued;
         UnitsIssued++;
         if (wasReserved)
         {
@@ -572,15 +586,40 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
         }
 
         Refresh();
+        if (OrderItemId is not { } line || IsEnded)
+        {
+            return;
+        }
+
+        if (Status == BloodRequestStatus.Issued && !wasIssued)
+        {
+            Raise(new ServiceOrderCompleted(line, PatientId, at, Id.ToString()));
+        }
+        else if (UnitsIssued == 1)
+        {
+            Raise(new ServiceOrderStarted(line, PatientId, at));
+        }
     }
 
+    /// <summary>
+    /// A unit issued came back unused: the request may need it again, unless it was closed. The EMR is not told: a line
+    /// completed when the last unit went out stays completed.
+    /// </summary>
     public void OnUnitReturned()
     {
         UnitsIssued = Math.Max(0, UnitsIssued - 1);
-        ClosedAt = null;
+        if (!IsEnded)
+        {
+            ClosedAt = null;
+        }
+
         Refresh();
     }
 
+    /// <summary>
+    /// Cancelling is refused once a unit was issued (the request is then closed instead, <see cref="Close"/>). For a request made
+    /// from an EMR order line, the line is cancelled too, with the reason.
+    /// </summary>
     public Result Cancel(string reason, DateTimeOffset now)
     {
         var open = EnsureOpen();
@@ -591,24 +630,60 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
 
         if (UnitsIssued > 0)
         {
-            return Error.Rule("bloodbank.request_partly_issued", "Units have already been issued against this request; it cannot be cancelled.");
+            return Error.Rule("bloodbank.request_partly_issued",
+                "Units have already been issued against this request; it cannot be cancelled. The blood bank closes it, so that no more are issued.");
         }
 
         Status = BloodRequestStatus.Cancelled;
         CancelReason = reason.Trim();
         ClosedAt = now;
         UnitsReserved = 0;
+        if (OrderItemId is { } line)
+        {
+            Raise(new ServiceOrderWithdrawn(line, PatientId, $"Blood request cancelled: {CancelReason}"));
+        }
+
         return Result.Success();
     }
 
     /// <summary>
-    /// A grouping is recorded only on an open request (or, with <paramref name="allowIssued"/>, one whose units are all issued,
-    /// but never a cancelled one), for a known group, on a sample whose collector is named.
+    /// Ends a request part of which was issued: the units issued stay on it, and no more are. The blood bank closes it when the
+    /// rest is not needed or cannot be had; so does the doctor, by cancelling the EMR order line it was made from. The line of
+    /// one the blood bank closes is completed, with what was given; a line the doctor cancelled stays cancelled.
+    /// </summary>
+    public Result Close(string reason, DateTimeOffset now)
+    {
+        var open = EnsureOpen();
+        if (open.IsFailure)
+        {
+            return open;
+        }
+
+        if (UnitsIssued == 0)
+        {
+            return Error.Rule("bloodbank.request_not_issued", "No unit of this request has been issued: cancel it instead of closing it.");
+        }
+
+        Status = BloodRequestStatus.Closed;
+        CancelReason = reason.Trim();
+        ClosedAt = now;
+        UnitsReserved = 0;
+        if (OrderItemId is { } line)
+        {
+            Raise(new ServiceOrderCompleted(line, PatientId, now, Id.ToString()));
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// A grouping is recorded only on an open request (or, with <paramref name="allowIssued"/>, one whose units are all issued
+    /// or that was closed with some, but never a cancelled one), for a known group, on a sample whose collector is named.
     /// </summary>
     private Result EnsureCanGroup(BloodGroup group, SampleDraw draw, bool allowIssued = false)
     {
         ArgumentNullException.ThrowIfNull(draw);
-        var open = allowIssued && Status == BloodRequestStatus.Issued ? Result.Success() : EnsureOpen();
+        var open = allowIssued && Status is BloodRequestStatus.Issued or BloodRequestStatus.Closed ? Result.Success() : EnsureOpen();
         if (open.IsFailure)
         {
             return open;
@@ -654,7 +729,7 @@ public sealed class BloodRequest : AuditableEntity, IFacilityScoped
 
     private void Refresh()
     {
-        if (Status == BloodRequestStatus.Cancelled)
+        if (IsEnded)
         {
             return;
         }

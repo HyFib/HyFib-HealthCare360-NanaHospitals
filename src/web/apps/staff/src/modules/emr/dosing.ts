@@ -228,8 +228,10 @@ export function parseCustomFrequency(text: string | null | undefined): number | 
       return 2;
     case 'thrice daily':
     case 'three times a day':
+    case 'three times daily':
       return 3;
     case 'four times a day':
+    case 'four times daily':
       return 4;
     default:
       return null;
@@ -247,6 +249,20 @@ export function isWhenRequired(frequency: DoseFrequency, customFrequency?: strin
     return true;
   }
   return frequency === 'Custom' && WHEN_REQUIRED.has((customFrequency ?? '').replace(/[\s._-]/g, '').toUpperCase());
+}
+
+/**
+ * A medicine "as directed": a custom frequency of those words, as the server reads it. It names no interval, so an in-patient
+ * line gives the least hours between doses or the most doses in 24 hours, as one given when required does, and the ward
+ * keeps to them (SRS revision 2.7).
+ */
+export function isAsDirected(frequency: DoseFrequency, customFrequency?: string | null): boolean {
+  return frequency === 'Custom' && (customFrequency ?? '').replace(/[\s._-]/g, '').toUpperCase() === 'ASDIRECTED';
+}
+
+/** A medicine given when required or as directed is kept to its limits: the least hours between doses, the most in 24 hours. */
+export function hasDoseLimits(frequency: DoseFrequency, customFrequency?: string | null): boolean {
+  return isWhenRequired(frequency, customFrequency) || isAsDirected(frequency, customFrequency);
 }
 
 /**
@@ -311,7 +327,7 @@ export function dosesPerDay(
   explicitPerDay?: number | null,
   minIntervalHours?: number | null,
 ): number | null {
-  if (isWhenRequired(frequency, customFrequency)) {
+  if (hasDoseLimits(frequency, customFrequency)) {
     const most = explicitPerDay !== null && explicitPerDay !== undefined && explicitPerDay > 0 ? explicitPerDay : null;
     const byInterval =
       minIntervalHours !== null && minIntervalHours !== undefined && minIntervalHours > 0
@@ -475,7 +491,7 @@ export function directionsText(line: DirectionsInput): string {
       ? line.customFrequency?.trim() || 'as directed'
       : `${frequencyMeaning[line.frequency].toLowerCase()} (${line.frequency})`;
   const parts = [line.dose.trim(), frequency];
-  if (isWhenRequired(line.frequency, line.customFrequency)) {
+  if (hasDoseLimits(line.frequency, line.customFrequency)) {
     if (line.minIntervalHours) {
       parts.push(`at least ${hoursText(line.minIntervalHours)} apart`);
     }

@@ -433,7 +433,9 @@ and grants nothing.
     The bed board, the doctor's worklist and the ward round show "Restricted patient". The worklist and the OPD queue
     also leave out the complaint (the worklist the booking reason, note title, result name and deficiency too), and the
     round leaves out the diagnosis and vital-sign details. The token, bed, UHID and safety flags stay, so the patient is
-    still seen to.
+    still seen to. The message that tells every nurse in charge of a transfer asked for leaves out the reason for a
+    restricted record, and for one in a sensitive category, as the transfer list leaves it out for those who may not open
+    it; the UHID, the wards and the bed stay.
   - Their stored files (documents, photos, reports) follow the same rules: opening a file, or its details, by its id
     is refused (403 `patient.restricted`) until the user may open the record, so knowing a file's id is not a way in.
     So do a visit opened by its id, and the patient's visit history and payer: each opening is also recorded as access
@@ -463,7 +465,10 @@ and grants nothing.
     audited as `patient.restriction_carried`: a merge needs only `patients.merge`, and lifting a restriction waits for
     someone who may open restricted records. A merge with a restricted record is asked for, and approved, only by
     someone who may open it (403 `patient.restricted`); an approver who may not leaves the request waiting for one who
-    may.
+    may. A duplicate merged into a restricted record is restricted too, wherever the guard decides
+    (`PatientAccessGuard`), judged by the record kept at the end of the merge links: Diagnostics keeps a duplicate's
+    tubes, results and reports under its own id, so a result held there is entered or verified only by one who may open
+    the record kept, or who breaks the glass on it or on the duplicate.
   - A staff endpoint that opens or changes a patient's record, by the patient's id or the record's, checks that the user
     may open it (`PatientAccessGuard`), in its handler or in an endpoint filter around it, before it answers or changes
     anything: a lab result is entered, verified, reopened or called about only by a user its result sheet opens for, and a
@@ -475,12 +480,27 @@ and grants nothing.
     by its own check, or meets the record only on the way to what it changes. The 280 endpoints that did neither when the
     test reached main (5 December 2026) were each reviewed on 6 December
     ([FIXES-2026-12-06-guard.md](../reviews/FIXES-2026-12-06-guard.md)): 82 now check, 6 show a restricted patient by the
-    initials, 11 were found not to address a record, 113 need no check, and 68 are left to the hospital (below). The
-    test does not see a patient named in the query string, and does not follow a call through an interface with several
-    implementations, such as the approvals inbox's. Known to go without the check for that reason (that report, "Still
-    open"): the list of a patient's insurance policies (`GET /api/v1/insurance/policies?patientId=`), which shows a
-    restricted patient's policies to billing and the insurance desk, and the approval of a lab report's correction or of
-    a discharge, which makes the change without the check that asking for it has.
+    initials, 11 were found not to address a record, 113 need no check, and 68 are left to the hospital (below). Since
+    9 December 2026 the test also sees a patient or a record named by id in the query string (`?patientId=`), which it
+    did not before (that report, "Still open"). Of the 28 pages it then found, the day's narcotic account (Form 3H) now
+    shows a restricted patient by the initials on screen, as the registers beside it do; 23 need no check; and four are
+    left to the hospital (below): the list of a patient's insurance policies, and the exports of the pharmacy's three
+    statutory registers. A search by a number that is not an id, as by an insurance policy's number, is still out of its
+    reach.
+  - A change asked for at an endpoint and made when a second person approves it in the approvals inbox checks, when it is
+    made, that the approver may open the record, as asking checked the one who asked: a lab report's correction, a
+    discharge as absconded or as expired pending post-mortem, a medico-legal flag cleared, a charge cancelled, a credit
+    note, write-off or debit note, a bill's or stay's package, a visit's or stay's payer changed, a receipt or refund
+    reversed, a return's credit, an insurance write-off or pre-authorised amount, an ambulance charge waived, DNR lifted,
+    an allergy taken out of the prescribing checks, another doctor's amendment, a positive dialysis infection status
+    taken off, an implant record corrected, a patient's identity changed, death marked at the desk or sensitive category
+    taken off, a pharmacy invoice cancelled or taken back. An approver the record refuses gets 403 `patient.restricted`,
+    nothing changes, and the request waits for one who may (or for the approver to break the glass, where they may).
+    `PatientAccessGuardTests` reads each approval's action as it reads an endpoint, and fails one that reads or changes
+    a patient's record without the check, unless `ApprovalsNeedNoCheck` lists it with why it need not. Until 9 December
+    2026 these 28 kinds made the change without the check (FIXES-2026-12-06-guard.md, "Still open"). Two of the seven
+    listed, lowering a transfusion reaction and cancelling a visit the doctor has started, are asked from endpoints left
+    to the hospital (below), and wait on the same decision.
   - **Left to the hospital.** Each endpoint below acts for a restricted patient, or names them, without the check, for
     staff who work on every patient from a list or a search, which mostly shows such a patient by the initials (the
     token, bed, UHID and safety flags stay, so the patient is still seen to). Serving such a patient there may be by
@@ -558,12 +578,21 @@ and grants nothing.
       way too.
     - Dialysis: booking a session from the board's list of patients due, which shows "Restricted patient", or from the
       patient search (`POST /api/v1/dialysis/sessions`). The dialysis technician may not break the glass.
-    - Insurance, worked by billing and the insurance desk from the policies page, which lists the policies of a patient
-      picked in the patient search without a check: revealing a policy's full number
-      (`GET /api/v1/insurance/policies/{id:guid}/policy-number`); recording, changing and verifying a policy
-      (`POST /api/v1/insurance/policies/`, `PUT /api/v1/insurance/policies/{id:guid}`,
-      `POST /api/v1/insurance/policies/{id:guid}/verify`). Only the hospital administrator, of the roles that hold
-      `insurance.policies.manage`, may open a restricted record.
+    - Insurance, worked by billing and the insurance desk from the policies page, which opens a patient picked in the
+      patient search, or found by the number on their card: listing the patient's policies, with the payer, member id,
+      holder's name, validity, sum insured and verification notes, the number masked
+      (`GET /api/v1/insurance/policies/`), which the front office, the cashiers and the accountant may read too; revealing
+      a policy's full number (`GET /api/v1/insurance/policies/{id:guid}/policy-number`); recording, changing and verifying
+      a policy (`POST /api/v1/insurance/policies/`, `PUT /api/v1/insurance/policies/{id:guid}`,
+      `POST /api/v1/insurance/policies/{id:guid}/verify`). Only the hospital administrator, of the roles that read or
+      manage policies, may open a restricted record, so a check on the list would stop the others from seeing such a
+      patient's policies at all. The search by the number on the card finds the same policies, and goes with the list.
+    - The pharmacy, worked by the pharmacists, who may neither open a restricted record nor break the glass: exporting
+      the statutory registers as the drug inspector is given them, which name every patient in full (the controlled-drug
+      and Schedule H registers with the address the law asks for), though on screen the registers and the day's narcotic
+      account show a restricted patient by the initials (`GET /api/v1/pharmacy/registers/controlled/export`,
+      `GET /api/v1/pharmacy/registers/schedule-h/export`, `GET /api/v1/pharmacy/ndps/daily/export`). A check would stop
+      them from exporting a register at all.
     - Video consultations, worked by the front desk from the patient search and the consultation list, which shows
       "Restricted patient": booking, calling off and sending the link again (`POST /api/v1/telehealth/sessions`,
       `POST /api/v1/telehealth/sessions/{id:guid}/cancel`, `POST /api/v1/telehealth/sessions/{id:guid}/resend-link`); and
@@ -1461,6 +1490,12 @@ and grants nothing.
   - Tokens limited to a mandatory step (MFA enrolment, password change) may follow nothing and join no consultation.
   - An events connection lasts only as long as the token it opened with; a signed-out or revoked session cannot
     reconnect. (Video-consultation connections stay until the call ends.)
+  - The video-consultation hub takes connections from anyone, as guests do not sign in. So each of its methods checks
+    its caller itself (the link, the seat a join gave the connection, a signed-in caller's own permissions), and says
+    that anyone may call it (`[AllowAnonymousHubCall]`, a policy that lets through hub calls and no HTTP request). From
+    .NET 11 SignalR checks a hub method that says nothing against the fallback policy (sign-in), and it never reads
+    `[AllowAnonymous]` on a method. `HubMethodAuthorizationTests` fails for a method of such a hub that says nothing,
+    and keeps the methods open to anyone as a reviewed list. CI runs the hub journeys on .NET 10 and .NET 11.
 
 ### Personal data (DPDP Act 2023)
 The Privacy module ([privacy.md](../modules/privacy.md)) carries the hospital's duties under the Digital Personal Data
@@ -2219,14 +2254,18 @@ CI runs these checks on every pull request and on main. A pull request cannot me
       only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
       reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
     - ws at 8.23.0 under wrangler 4.156.2 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x; miniflare pins 8.21.0).
-  - Moderate and low ones wait for the tool's next update. On 1 December 2026 these were four moderate advisories
-    under cdxgen 12.9.0, all through glob 13 and minimatch 10, whose fixes are in their next major versions:
+  - Moderate and low ones wait for the tool's next update. On 9 December 2026 these were five moderate advisories
+    under cdxgen 12.9.0, all through glob 13.0.6 and minimatch 10 (four since 1 December, and GHSA-c6wh-w8c3-cv3g
+    since 5 December):
     - a glob that keeps walking after its AbortSignal fires (GHSA-3g3m-2fjr-6pw4);
     - glob's `ignore` patterns without the brace-expansion limit (GHSA-qxr8-q827-836c);
+    - glob's absolute `ignore` pattern skipped when the `root` or `cwd` path contains braces (GHSA-c6wh-w8c3-cv3g);
     - pattern amplification in minimatch (GHSA-g3hv-75wg-m249);
     - minimatch's `escape()` matching more or less than its input (GHSA-c859-jr93-m5j4).
 
     The release build gives cdxgen the repository's own lockfile and patterns, so none is reachable with outside input.
+    cdxgen pins glob at exactly 13.0.6, and so does 12.9.3, its newest release on 9 December 2026. glob 13.0.7 fixes
+    the first of them; the other four are fixed only in the next major versions of glob and minimatch.
 - **Dependabot** proposes updates every Monday: NuGet packages, the web packages, the .NET SDK (the server and HC360
   Desktop ship the runtime that comes with it) and the CI actions.
   - Minor and patch updates come grouped, and CI tests them like any change.

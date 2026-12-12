@@ -25,6 +25,7 @@ import {
 } from '@/modules/blood-bank/api';
 import { RequestStatusBadge, UrgencyBadge } from '@/modules/blood-bank/BloodBadges';
 import { componentShort, groupLabel, requestStatusLabel } from '@/modules/blood-bank/labels';
+import { isRequestOpen } from '@/modules/blood-bank/rules';
 import { NoAccess } from '@/modules/ot/shared/feedback';
 import { useFacilityId, useLiveInvalidation, useNow } from '@/modules/ot/shared/hooks';
 
@@ -112,7 +113,7 @@ function BloodRequestsPage() {
             <Switch
               checked={Boolean(filters.closed)}
               onChange={(_, d) => set({ closed: d.checked || undefined })}
-              label="Include issued and cancelled"
+              label="Include issued, closed and cancelled"
             />
             <Switch
               checked={Boolean(filters.oneOfficer)}
@@ -172,7 +173,7 @@ function BloodRequestsPage() {
                 r.requiredBy ? (
                   <Text
                     style={
-                      Date.parse(r.requiredBy) < now && r.status !== 'Issued'
+                      Date.parse(r.requiredBy) < now && isRequestOpen(r.status)
                         ? { color: tokens.colorPaletteRedForeground1, fontWeight: 600 }
                         : undefined
                     }

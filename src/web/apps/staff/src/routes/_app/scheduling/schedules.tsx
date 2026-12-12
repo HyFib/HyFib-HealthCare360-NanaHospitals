@@ -75,10 +75,13 @@ const useStyles = makeStyles({
     fontWeight: tokens.fontWeightSemibold,
   },
   session: {
+    position: 'relative',
     display: 'flex',
     alignItems: 'flex-start',
     gap: '2px',
-    padding: '6px 4px 6px 8px',
+    // 10 px below, not 6: the bookings button (24 px) fits in the last line's height (14 px) and this padding, clear of
+    // the line above.
+    padding: '6px 8px 10px',
     borderRadius: tokens.borderRadiusMedium,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     borderLeft: `3px solid ${tokens.colorBrandStroke1}`,
@@ -108,7 +111,13 @@ const useStyles = makeStyles({
     cursor: 'pointer',
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}`, outlineOffset: '2px' },
   },
-  sessionAction: { flexShrink: 0 },
+  // The bookings button sits over the card's bottom corner, not in the text's column: beside the text it took 28 px of a
+  // card that is 99 px wide, and the time and the room wrapped (visual regression test of 4 December 2026, regression 3).
+  sessionAction: { position: 'absolute', insetInlineEnd: '4px', insetBlockEnd: 0 },
+  // The card's last line, whichever it is, ends with a blank as wide as the part of the button inside the text's column.
+  // The blank goes to a line of its own only when the last line has no room left, so the button never covers text: on a
+  // card without badges the room ran 6 px under it at 1366 and 1536 px.
+  clearCorner: { '& > :last-child::after': { content: '""', display: 'inline-block', width: '22px' } },
   inactive: { opacity: 0.55, borderLeft: `3px solid ${tokens.colorNeutralStroke1}` },
   empty: { color: tokens.colorNeutralForeground4, fontSize: tokens.fontSizeBase200 },
   muted: { color: tokens.colorNeutralForeground3 },
@@ -355,6 +364,10 @@ function SchedulesPage() {
                           <span className={styles.empty}>—</span>
                         ) : (
                           sessions.map((s) => {
+                            // The badge line is drawn only when it has something to show: an empty one would be the
+                            // card's last line, and the room above it would run under the bookings button.
+                            const hasBadges =
+                              s.mode !== 'InPerson' || !s.isActive || !!s.effectiveTo || s.effectiveFrom > today;
                             const content = (
                               <>
                                 <Text weight="semibold" size={200}>
@@ -365,30 +378,32 @@ function SchedulesPage() {
                                   {s.capacityPerSlot > 1 ? ` · ${s.capacityPerSlot}/slot` : ''}
                                   {s.room ? ` · ${s.room}` : ''}
                                 </span>
-                                <span>
-                                  {s.mode !== 'InPerson' && (
-                                    <Badge size="small" appearance="tint" color="brand" icon={<VideoRegular />}>
-                                      {s.mode === 'Both' ? 'Video too' : 'Video only'}
-                                    </Badge>
-                                  )}
-                                  {!s.isActive && (
-                                    <Badge size="small" appearance="tint">
-                                      Inactive
-                                    </Badge>
-                                  )}
-                                  {s.effectiveTo && (
-                                    <Caption1 className={styles.muted}>
-                                      {' '}
-                                      until {formatDayMedium(s.effectiveTo)}
-                                    </Caption1>
-                                  )}
-                                  {s.effectiveFrom > today && (
-                                    <Caption1 className={styles.muted}>
-                                      {' '}
-                                      from {formatDayMedium(s.effectiveFrom)}
-                                    </Caption1>
-                                  )}
-                                </span>
+                                {hasBadges && (
+                                  <span>
+                                    {s.mode !== 'InPerson' && (
+                                      <Badge size="small" appearance="tint" color="brand" icon={<VideoRegular />}>
+                                        {s.mode === 'Both' ? 'Video too' : 'Video only'}
+                                      </Badge>
+                                    )}
+                                    {!s.isActive && (
+                                      <Badge size="small" appearance="tint">
+                                        Inactive
+                                      </Badge>
+                                    )}
+                                    {s.effectiveTo && (
+                                      <Caption1 className={styles.muted}>
+                                        {' '}
+                                        until {formatDayMedium(s.effectiveTo)}
+                                      </Caption1>
+                                    )}
+                                    {s.effectiveFrom > today && (
+                                      <Caption1 className={styles.muted}>
+                                        {' '}
+                                        from {formatDayMedium(s.effectiveFrom)}
+                                      </Caption1>
+                                    )}
+                                  </span>
+                                )}
                               </>
                             );
                             const label = `${s.practitionerName}, ${s.weekday} ${formatClock(s.startTime)} to ${formatClock(s.endTime)}`;
@@ -404,14 +419,25 @@ function SchedulesPage() {
                                 {canManage ? (
                                   <button
                                     type="button"
-                                    className={mergeClasses(styles.sessionBody, styles.sessionButton)}
+                                    className={mergeClasses(
+                                      styles.sessionBody,
+                                      styles.sessionButton,
+                                      canSeeSessionBookings && styles.clearCorner,
+                                    )}
                                     onClick={() => setEditing({ schedule: s })}
                                     aria-label={`${label}. Edit.`}
                                   >
                                     {content}
                                   </button>
                                 ) : (
-                                  <div className={styles.sessionBody}>{content}</div>
+                                  <div
+                                    className={mergeClasses(
+                                      styles.sessionBody,
+                                      canSeeSessionBookings && styles.clearCorner,
+                                    )}
+                                  >
+                                    {content}
+                                  </div>
                                 )}
                                 {canSeeSessionBookings && (
                                   <Button

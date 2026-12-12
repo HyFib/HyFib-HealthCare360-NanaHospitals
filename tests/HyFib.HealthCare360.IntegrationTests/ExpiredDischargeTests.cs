@@ -1,4 +1,5 @@
 using System.Net;
+using HyFib.HealthCare360.Modules.Clinical;
 using HyFib.HealthCare360.Modules.Clinical.Features.VitalRegistration;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
@@ -96,6 +97,29 @@ public sealed class ExpiredDischargeTests(HospitalServer server)
         var audit = await AuditAsync(server, patient.Id, "discharge.expired_pending_postmortem");
         audit.ShouldContain("asked for by");
         audit.ShouldContain("approved by");
+        await CleanBedAsync(nurse, stay.Id);
+    }
+
+    /// <summary>
+    /// EHR-07: a medico-legal death pending post-mortem asked for before the patient's record was restricted (VIP) closes the
+    /// stay only when a doctor who may open the record approves it. One who may not is refused, and the patient stays
+    /// admitted; once they break the glass, their approval closes the stay.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_death_pending_post_mortem_is_closed_only_by_a_doctor_who_may_open_it()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (patient, stay) = await AdmitAsync(server, frontOffice, doctor, mlc: true);
+        var asked = await AcceptedAsync(doctor, HttpMethod.Post, Complete(stay.Id), new CompleteDischargeRequest(DischargeType.Expired, null,
+            "Brought in after a fall; police informed; body sent for post-mortem", NotifyPatient: false, CertificatePendingPostMortem: true));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var second = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "deaths", ClinicalPermissions.DeathsConfirm);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, second, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await nurse.GetAsync<AdmissionDetail>($"{Admissions}/{stay.Id}")).Status.ShouldBe(AdmissionStatus.Expired);
         await CleanBedAsync(nurse, stay.Id);
     }
 }

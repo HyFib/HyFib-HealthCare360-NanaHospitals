@@ -252,12 +252,12 @@ public static class PlatformServiceCollectionExtensions
 
         // Deny by default: a request whose endpoint states no authorization of its own requires a signed-in user. Every
         // endpoint states it (checked by EndpointAuthorizationTests), so this only guards against one that forgets. From
-        // ASP.NET Core 11 SignalR may hold a hub method that names no policy to it as well (AnyCallerAttribute says when),
-        // so a hub method guests call names the any-caller policy, which every caller meets, and checks the caller itself.
+        // .NET 11 SignalR applies it to a hub method too, so a method a guest may call states a policy of its own, which
+        // lets through hub calls and nothing else (AllowAnonymousHubCallAttribute, HubMethodAuthorizationTests).
         services.AddAuthorization(authorization =>
         {
             authorization.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
-            authorization.AddPolicy(AnyCallerAttribute.PolicyName, policy => policy.RequireAssertion(static _ => true));
+            authorization.AddPolicy(AllowAnonymousHubCallAttribute.PolicyName, AllowAnonymousHubCallAttribute.CallPolicy);
         });
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddSingleton<PermissionGate>();
@@ -325,6 +325,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<SettingChanges>();
         services.AddScoped<IApprovalAction, SettingChangeApproval>();
         services.AddScoped<IFeatureFlags, FeatureFlags>();
+        services.AddScoped<FeatureSwitches>();
         services.AddScoped<IIntegrationLogger, IntegrationLogger>();
         services.AddScoped<IntegrationTrace>();
 
@@ -448,6 +449,7 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<IPortalAccountResolver, NullPortalAccountResolver>();
         services.TryAddScoped<IVerifiedCodingSource, NullVerifiedCodingSource>();
         services.TryAddScoped<IProcedureCatalogue, NullProcedureCatalogue>();
+        services.TryAddScoped<IDiagnosisCatalogue, NullDiagnosisCatalogue>();
         services.TryAddScoped<IPatientLanguageSource, NullPatientLanguageSource>();
         services.TryAddScoped<IRegistrationStanding, NullRegistrationStanding>();
         services.TryAddScoped<IDoctorDutySource, NullDoctorDutySource>();

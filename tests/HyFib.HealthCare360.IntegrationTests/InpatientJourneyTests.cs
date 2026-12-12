@@ -164,7 +164,7 @@ public sealed class InpatientJourneyTests(HospitalServer server)
             .ShouldBe("BED-SEMI", "billing follows the transfer to price later services by the new room category");
 
         // Doctor: his ward round lists him in the new bed, on day 3 of the stay, not yet seen today.
-        var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == admission.Id);
+        var onRound = await RoundReader.PatientAsync(doctor, admission.Id);
         onRound.WardName.ShouldBe(semiPrivateWard.Name);
         onRound.IsPrimaryConsultant.ShouldBeTrue();
         onRound.DayOfStay.ShouldBe(3);
@@ -179,7 +179,7 @@ public sealed class InpatientJourneyTests(HospitalServer server)
         visit.PractitionerId.ShouldBe(consultantId);
         visit.ServiceCode.ShouldBe("VISIT-DR");
         visit.IsCharged.ShouldBeTrue(visit.ChargeError);
-        (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == admission.Id)
+        (await RoundReader.PatientAsync(doctor, admission.Id))
             .SeenToday.ShouldBeTrue("the recorded visit shows on the round");
 
         // The billing counter can see admissions, but not the round's clinical picture.
@@ -455,7 +455,7 @@ public sealed class InpatientJourneyTests(HospitalServer server)
         var escalation = (await nurse.GetAsync<List<EscalationDto>>($"/api/v1/nursing/admissions/{admission.Id}/escalations")).ShouldHaveSingleItem();
         escalation.Level.ShouldBe(EscalationLevel.Emergency);
         (await BedOnBoardAsync(nurse, generalWard.Id, firstBedId)).Alerts.ShouldContain(BedAlert.EscalationOpen);
-        var round = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == admission.Id);
+        var round = await RoundReader.PatientAsync(doctor, admission.Id);
         (round.News2Score, round.HasOpenEscalation).ShouldBe((10, true));
 
         // Doctor: sees him (a charged ward-round visit) and records the response to the escalation.

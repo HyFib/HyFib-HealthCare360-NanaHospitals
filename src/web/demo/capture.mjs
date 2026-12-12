@@ -5,7 +5,8 @@
 //   HC360_DEMO_PASSWORD=… HC360_DEMO_DB=postgresql://… node demo/capture.mjs <out-dir> [role,role,…]
 //
 // CHROMIUM_PATH points at a Chromium other than the one this Playwright version downloads. DEMO_PARALLEL roles (3)
-// record at a time, each for at most DEMO_MAX_MINUTES (40).
+// record at a time, each for at most DEMO_MAX_MINUTES (75). The administrator's walk, the longest, took 40 minutes on
+// four cores on 9 December; a walk cut short leaves the screens after it unrecorded.
 //
 // The role "patient" is the patient personas.ts names, on the patient portal (HC360_PORTAL, the server's patients'
 // port). Patients sign in with a code sent by SMS; the demo server has no SMS gateway, so the code is read from the
@@ -37,7 +38,7 @@ export const ROLES = [
 ];
 const roles = (process.argv[3] ?? ROLES.join(',')).split(',');
 const PARALLEL = Number(process.env.DEMO_PARALLEL ?? 3);
-const MAX_MINUTES = Number(process.env.DEMO_MAX_MINUTES ?? 40);
+const MAX_MINUTES = Number(process.env.DEMO_MAX_MINUTES ?? 75);
 /** Where the server serves the patient portal: its own port, which a hospital opens to the internet. */
 const PORTAL = process.env.HC360_PORTAL ?? 'https://localhost:7361';
 
