@@ -895,6 +895,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 
 **Rules and checks.**
 - **Package fee already on a finalised bill.** Cancelling, or marking "did not come", is refused until billing cancels that bill or issues a credit note.
+- **A booking made at another facility.** Cancelled, or marked "did not come", from this desk, its tests are cancelled in the laboratory, radiology and cardiology of the facility that booked it. A test whose results that laboratory has begun to verify stays, and its pathologists are told to review it.
 - **Billing refusals at check-in** are explained on screen, for example:
   - the package has no billing item;
   - the UHID was merged: "Book and check in the checkup on the surviving patient record."
