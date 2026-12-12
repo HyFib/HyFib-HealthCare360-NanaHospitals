@@ -82,7 +82,7 @@ https://hc360.hyfib.com serves `site/`: a built folder that `verify.mjs` checked
 serves it, as the Worker `hc360-demo` with static assets only (no Worker script runs). The _Demo site_ workflow
 (`.github/workflows/demo-site.yml`) deploys it with Wrangler when it changes on `main`, and can be run by hand.
 
-- **What it deploys.** `site/` as committed, with the headers in `.github/demo-site/_headers`: HTTPS only, no type
+- **What it deploys.** `site/` as committed, with the headers in `tools/demo-site/_headers`: HTTPS only, no type
   sniffing, no referrer, and no framing by other sites.
 - **What it checks.** After a deploy it fetches each file from the live site and fails if one is not the file
   committed. It also fails if a header is missing or Cloudflare is not in front.

@@ -2235,12 +2235,12 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     the portal also get one each (`HC360-Staff-…`, `HC360-Portal-…`).
   - The .NET SBOMs come from the CycloneDX .NET tool (`.config/dotnet-tools.json`), with the .NET runtime packs a
     self-contained package carries added. The web ones come from cdxgen reading `src/web/pnpm-lock.yaml`
-    (`.github/sbom/package-lock.json`), without development-only packages. Both tools are pinned, and Dependabot
+    (`tools/sbom/package-lock.json`), without development-only packages. Both tools are pinned, and Dependabot
     updates them. `.github/scripts/sbom.mjs` makes the files and checks each against the CycloneDX schema.
   - HC360 ships no container images, so there is no image to scan. `deploy/docker/compose.dev.yml` is for developers
     only.
-- **Tools that do not ship**: the SBOM tool (cdxgen, `.github/sbom`), which runs inside the release build, and the
-  demo site's deploy tool (wrangler, `.github/demo-site`) each pin their whole tree in a lockfile of their own.
+- **Tools that do not ship**: the SBOM tool (cdxgen, `tools/sbom`), which runs inside the release build, and the
+  demo site's deploy tool (wrangler, `tools/demo-site`) each pin their whole tree in a lockfile of their own.
   - CI and the daily Security audit fail on a high or critical advisory against either (`npm audit --audit-level=high`).
     The patch windows (SEC-11) cover only what HC360 ships, so these are not recorded in
     `.github/security-advisories.json`.
@@ -2264,7 +2264,7 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     - minimatch's `escape()` matching more or less than its input (GHSA-c859-jr93-m5j4).
 
     The release build gives cdxgen the repository's own lockfile and patterns, so none is reachable with outside input.
-    cdxgen pins glob at exactly 13.0.6, and so does 12.9.3, its newest release on 9 December 2026. glob 13.0.7 fixes
+    cdxgen pins glob at exactly 13.0.6, and so does 12.9.3, its newest release on 12 December 2026. glob 13.0.7 fixes
     the first of them; the other four are fixed only in the next major versions of glob and minimatch.
 
     Three, since 10 December, are through css-what 6.2.2, which cdxgen reaches through cheerio 1.2.0 and

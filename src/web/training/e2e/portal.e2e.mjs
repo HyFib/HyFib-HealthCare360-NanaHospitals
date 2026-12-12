@@ -5,7 +5,7 @@
 // play H.264, so the test posts what was "watched" to the API itself, no faster than the portal allows (double speed):
 // the run takes about six minutes.
 //
-//   npm ci --prefix .github/demo-site --ignore-scripts --no-audit --no-fund     (Wrangler, once)
+//   npm ci --prefix tools/demo-site --ignore-scripts --no-audit --no-fund     (Wrangler, once)
 //   node --test src/web/training/e2e/portal.e2e.mjs
 
 import assert from 'node:assert/strict';
@@ -26,7 +26,7 @@ const { chromium } = require('playwright');
 
 const PORTAL = fileURLToPath(new URL('..', import.meta.url));
 const ROOT = join(PORTAL, '../../..');
-const WRANGLER = process.env.WRANGLER ?? join(ROOT, '.github/demo-site/node_modules/.bin/wrangler');
+const WRANGLER = process.env.WRANGLER ?? join(ROOT, 'tools/demo-site/node_modules/.bin/wrangler');
 const CONFIG = join(PORTAL, 'wrangler.local.jsonc');
 const SITE = join(ROOT, 'src/web/demo/site');
 const QUIZ = JSON.parse(readFileSync(join(PORTAL, 'content/quiz.json'), 'utf8'));
@@ -176,7 +176,7 @@ before(
   async () => {
     assert.ok(
       existsSync(WRANGLER),
-      'Wrangler is not installed: npm ci --prefix .github/demo-site --ignore-scripts --no-audit --no-fund',
+      'Wrangler is not installed: npm ci --prefix tools/demo-site --ignore-scripts --no-audit --no-fund',
     );
     assert.ok(ROLES.LabTechnician.optional.includes(OPTIONAL), `${OPTIONAL} is optional for the lab technician`);
     assert.ok(!ROLES.LabTechnician.required.includes(OTHER) && !ROLES.LabTechnician.optional.includes(OTHER));
@@ -186,7 +186,7 @@ before(
     // dist/: the demo and the portal's pages, as the Demo site workflow puts them together.
     rmSync(join(PORTAL, 'dist'), { recursive: true, force: true });
     cpSync(SITE, join(PORTAL, 'dist'), { recursive: true });
-    cpSync(join(ROOT, '.github/demo-site/_headers'), join(PORTAL, 'dist/_headers'));
+    cpSync(join(ROOT, 'tools/demo-site/_headers'), join(PORTAL, 'dist/_headers'));
     cpSync(join(PORTAL, 'ui'), join(PORTAL, 'dist/training/static'), { recursive: true });
 
     // The accounts, from a roster, as HR makes them.

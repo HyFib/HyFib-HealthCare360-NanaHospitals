@@ -1,0 +1,11 @@
+{
+  "name": "hc360-demo-site",
+  "private": true,
+  "description": "Wrangler, which the Demo site workflow runs to deploy the demo to Cloudflare, pinned with its whole tree in package-lock.json. ws is held at 8.23.0, past GHSA-37g9-w4hg-h9qr (8.0.0 to 8.22.x), until miniflare takes the fix itself (it pins 8.21.0). Install with: npm ci --prefix tools/demo-site --ignore-scripts --no-audit --no-fund",
+  "dependencies": {
+    "wrangler": "4.156.2"
+  },
+  "overrides": {
+    "ws": "8.23.0"
+  }
+}

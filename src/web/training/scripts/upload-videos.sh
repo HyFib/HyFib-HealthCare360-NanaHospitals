@@ -7,7 +7,7 @@
 # videos/<id>.mp4. It is looked for in the folder and up to two folders down: training/out holds each video in an <id>/
 # folder, and the unzipped package (training/pipeline/package.mjs) in a folder for each wave. Wrangler needs a
 # Cloudflare login (wrangler login) or CLOUDFLARE_API_TOKEN (with R2 edit) and CLOUDFLARE_ACCOUNT_ID. It is the
-# repository's pinned Wrangler (npm ci --prefix .github/demo-site --ignore-scripts --no-audit --no-fund), or WRANGLER.
+# repository's pinned Wrangler (npm ci --prefix tools/demo-site --ignore-scripts --no-audit --no-fund), or WRANGLER.
 #
 # Options after the folder take the place of --remote: the tests upload to a local R2 with
 # "--local --persist-to <dir> --config src/web/training/wrangler.local.jsonc".
@@ -28,9 +28,9 @@ if [ ${#target[@]} -eq 0 ]; then
   target=(--remote)
 fi
 
-wrangler=${WRANGLER:-$root/.github/demo-site/node_modules/.bin/wrangler}
+wrangler=${WRANGLER:-$root/tools/demo-site/node_modules/.bin/wrangler}
 if [ ! -x "$wrangler" ]; then
-  echo "Wrangler is not installed: npm ci --prefix .github/demo-site --ignore-scripts --no-audit --no-fund" >&2
+  echo "Wrangler is not installed: npm ci --prefix tools/demo-site --ignore-scripts --no-audit --no-fund" >&2
   exit 2
 fi
 export WRANGLER_SEND_METRICS=${WRANGLER_SEND_METRICS:-false}

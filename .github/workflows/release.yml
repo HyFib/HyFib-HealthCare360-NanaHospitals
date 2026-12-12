@@ -138,7 +138,7 @@ jobs:
         run: |
           dotnet tool restore
           if ($LASTEXITCODE -ne 0) { throw 'The CycloneDX .NET tool could not be installed.' }
-          npm ci --prefix .github/sbom --ignore-scripts --omit=optional --no-audit --no-fund
+          npm ci --prefix tools/sbom --ignore-scripts --omit=optional --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { throw 'cdxgen could not be installed.' }
           node .github/scripts/sbom.mjs --output artifacts
           if ($LASTEXITCODE -ne 0) { throw 'The SBOMs could not be made.' }
