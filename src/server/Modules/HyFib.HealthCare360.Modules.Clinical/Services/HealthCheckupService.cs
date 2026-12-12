@@ -286,7 +286,7 @@ public sealed class HealthCheckupService(
     {
         // A visit opened here takes its number in the check-in's transaction, so a refused check-in leaves no trace.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var checkedIn = await ChangeAsync(id, async b =>
+        var checkedIn = await ChangeAsync(id, anyFacility: false, async b =>
         {
             if (visitId is { } vid && !await VisitBelongsToAsync(vid, b.PatientId, ct))
             {
@@ -334,7 +334,7 @@ public sealed class HealthCheckupService(
     }
 
     public Task<Result<BookingDto>> CompleteStopAsync(Guid id, Guid itemId, string? notes, CancellationToken ct) =>
-        ChangeAsync(id, b => Task.FromResult(b.CompleteStop(itemId, currentUser.UserId, notes, time.GetUtcNow())), ct);
+        ChangeAsync(id, anyFacility: true, b => Task.FromResult(b.CompleteStop(itemId, currentUser.UserId, notes, time.GetUtcNow())), ct);
 
     /// <summary>
     /// Marks a stop not done, and cancels the tests the check-up's order has for it that are not done yet, with the desk's
@@ -344,7 +344,7 @@ public sealed class HealthCheckupService(
     public async Task<Result<BookingDto>> SkipStopAsync(Guid id, Guid itemId, string reason, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var skipped = await ChangeAsync(id, async b =>
+        var skipped = await ChangeAsync(id, anyFacility: false, async b =>
         {
             var result = b.SkipStop(itemId, currentUser.UserId, reason, time.GetUtcNow());
             if (result.IsSuccess)
@@ -363,7 +363,7 @@ public sealed class HealthCheckupService(
     }
 
     public Task<Result<BookingDto>> RecordSummaryAsync(Guid id, CheckupSummaryRequest request, CancellationToken ct) =>
-        ChangeAsync(id, b =>
+        ChangeAsync(id, anyFacility: true, b =>
         {
             db.SetExpectedVersion(b, request.Version);
             return Task.FromResult(currentUser.PractitionerId is { } practitionerId
@@ -373,7 +373,7 @@ public sealed class HealthCheckupService(
 
     /// <summary>Completes the check-up, and the health check-up visit its check-in opened for the company.</summary>
     public Task<Result<BookingDto>> CompleteAsync(Guid id, CancellationToken ct) =>
-        ChangeAsync(id, async b =>
+        ChangeAsync(id, anyFacility: true, async b =>
         {
             var completed = b.Complete(time.GetUtcNow());
             if (completed.IsSuccess && await OwnVisitAsync(b, ct) is { } visit)
@@ -386,7 +386,7 @@ public sealed class HealthCheckupService(
 
     /// <summary>Marks a no-show, cancelling any package charge and the ordered tests.</summary>
     public Task<Result<BookingDto>> NoShowAsync(Guid id, CancellationToken ct) =>
-        ChangeAsync(id, async b =>
+        ChangeAsync(id, anyFacility: false, async b =>
         {
             var result = await billing.NoShowAsync(b, time.GetUtcNow(), ct);
             if (result.IsSuccess)
@@ -407,7 +407,7 @@ public sealed class HealthCheckupService(
     public async Task<Result<BookingDto>> CancelAsync(Guid id, string reason, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var cancelled = await ChangeAsync(id, async b =>
+        var cancelled = await ChangeAsync(id, anyFacility: false, async b =>
         {
             var result = await billing.CancelAsync(b, reason, time.GetUtcNow(), ct);
             if (result.IsSuccess)
@@ -436,7 +436,9 @@ public sealed class HealthCheckupService(
     /// finalised bill: that check-up then stays as it was, its tests with it, since the patient has paid for them, and the
     /// health check-up desk is told to cancel the bill or issue a credit note before cancelling it. Runs in the visit's
     /// cancellation, under the visit's lock (<see cref="EncounterLocks"/>), so a check-up being booked on the visit at the
-    /// same moment is either found here or finds the visit cancelled.
+    /// same moment is either found here or finds the visit cancelled. A visit is cancelled at its own branch, and the
+    /// check-ups on it are that branch's, as a check-up is checked in only at its own (<see cref="ChangeAsync"/>): the
+    /// departments find their tests here.
     /// </summary>
     internal async Task CancelForVisitAsync(Guid visitId, string visitNumber, string reason, CancellationToken ct)
     {
@@ -489,6 +491,10 @@ public sealed class HealthCheckupService(
             order is null ? null : await orders.ToDtoAsync(order, ct));
     }
 
+    /// <summary>
+    /// Bookings at every facility: a booking is read from any branch, as the EMR shows a patient's check-ups from every
+    /// facility, and changed from another only as <see cref="ChangeAsync"/> allows.
+    /// </summary>
     public IQueryable<PackageBooking> Bookings() => db.Set<PackageBooking>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]);
 
     public async Task<BookingDto> ToDtoAsync(PackageBooking b, CancellationToken ct)
@@ -820,8 +826,8 @@ public sealed class HealthCheckupService(
     }
 
     /// <summary>
-    /// The health check-up visit open at <paramref name="visitId"/>, at any facility: a booking is completed or cancelled
-    /// from whichever facility its doctor or desk works at (<see cref="Bookings"/>), and its visit closes with it.
+    /// The health check-up visit open at <paramref name="visitId"/>, at any facility: a booking may be completed from
+    /// another branch, where its doctor works (<see cref="ChangeAsync"/>), and its visit closes with it.
     /// </summary>
     internal static IQueryable<Visit> OpenVisit(HospitalDbContext db, Guid visitId) =>
         db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
@@ -887,12 +893,27 @@ public sealed class HealthCheckupService(
         }
     }
 
-    private async Task<Result<BookingDto>> ChangeAsync(Guid id, Func<PackageBooking, Task<Result>> change, CancellationToken ct)
+    /// <summary>
+    /// Changes a booking found at any facility (<see cref="Bookings"/>), for a user who may open the patient's chart. Its
+    /// doctor may review it from another branch (<paramref name="anyFacility"/>): a stop marked done, the summary, the
+    /// completion. What cancels its tests or charges its package is done at its own branch, where the tests are: the
+    /// check-in, a stop marked not done, the no-show, the cancellation. The departments find a test under the branch the user
+    /// is signed in to, so from another branch these would cancel the order's lines and leave the tests on the worklists; they
+    /// are refused there (403 <c>booking.other_facility</c>), as Scheduling refuses another branch's entry, and nothing changes.
+    /// A user signed in to no facility changes any booking: the facility filter is off for them, as for the departments.
+    /// </summary>
+    private async Task<Result<BookingDto>> ChangeAsync(Guid id, bool anyFacility, Func<PackageBooking, Task<Result>> change, CancellationToken ct)
     {
         var booking = await Bookings().Include(b => b.Itinerary).FirstOrDefaultAsync(b => b.Id == id, ct);
         if (booking is null)
         {
             return Error.NotFound(nameof(PackageBooking), id);
+        }
+
+        if (!anyFacility && currentUser.FacilityId is { } facilityId && booking.FacilityId != facilityId)
+        {
+            return Error.Forbidden("booking.other_facility",
+                $"Health checkup {booking.BookingNumber} belongs to another branch, where its tests are done. Switch facility to change it.");
         }
 
         var allowed = await access.EnsureCanOpenAsync(booking.PatientId, ct);
