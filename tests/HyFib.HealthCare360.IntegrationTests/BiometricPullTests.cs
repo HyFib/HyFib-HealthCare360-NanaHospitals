@@ -42,7 +42,7 @@ public sealed class BiometricPullTests(HospitalServer server)
         registered.ApiKey.ShouldBeNull();
         (await server.Anonymous().Http.GetAsync($"/iclock/cdata?SN={serial}&options=all", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        var pins = new[] { Pin(), Pin() };
+        var pins = new[] { HrReviewSteps.Pin(), HrReviewSteps.Pin() };
         foreach (var pin in pins)
         {
             await hr.PostAsync($"/api/v1/hr/biometric-devices/{registered.DeviceId}/training-punch", new TrainingPunchRequest(pin));
@@ -100,7 +100,7 @@ public sealed class BiometricPullTests(HospitalServer server)
         await using var reading = await ReadingAsync(new JsonObject { ["enabled"] = true, ["provider"] = "simulator" });
         var hr = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var registered = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(Serial(), BiometricConnection.Pull, "10.20.30.41"));
-        var (known, unknown) = (Pin(), Pin());
+        var (known, unknown) = (HrReviewSteps.Pin(), HrReviewSteps.Pin());
         var employee = await hr.PostAsync<EmployeeCreated>($"{HrReviewSteps.Employees}/", HrReviewSteps.Employee("Enrolled", exempt: false) with { BiometricPin = known });
         var missing = await hr.PostAsync<EmployeeCreated>($"{HrReviewSteps.Employees}/", HrReviewSteps.Employee("Not enrolled", exempt: false));
         foreach (var pin in new[] { known, unknown })
@@ -222,7 +222,7 @@ public sealed class BiometricPullTests(HospitalServer server)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/hr/attendance/device-punches")
         {
-            Content = JsonContent.Create(new DevicePunchBatch(punches.Length > 0 ? punches : [new DevicePunchInput(Pin(), DateTimeOffset.UtcNow.AddMinutes(-1), null, null)])),
+            Content = JsonContent.Create(new DevicePunchBatch(punches.Length > 0 ? punches : [new DevicePunchInput(HrReviewSteps.Pin(), DateTimeOffset.UtcNow.AddMinutes(-1), null, null)])),
         };
         request.Headers.Add("X-Device-Serial", serial);
         request.Headers.Add("X-Device-Key", key);
@@ -237,12 +237,8 @@ public sealed class BiometricPullTests(HospitalServer server)
         var pushing = await hr.PostAsync<DeviceKeyIssued>("/api/v1/hr/biometric-devices", Terminal(serial, BiometricConnection.Push, null, HospitalServer.OwnAddress));
 
         // Someone punches with a PIN no employee was given, twice, and someone else once: an enrolment typo to fix.
-        var twice = Pin();
-        var once = Pin();
-        while (once == twice)
-        {
-            once = Pin();
-        }
+        var twice = HrReviewSteps.Pin();
+        var once = HrReviewSteps.Pin();
 
         var now = DateTimeOffset.UtcNow;
         using (var pushed = await PushAsync(server.Anonymous(ownAddress: true).Http, serial, pushing.ApiKey!,
@@ -356,8 +352,6 @@ public sealed class BiometricPullTests(HospitalServer server)
             connection, address, null, BiometricDevice.MaxPullMinutes);
 
     private static string Serial() => "TST" + Random.Shared.NextInt64(1_000_000_000, 9_999_999_999).ToString(CultureInfo.InvariantCulture);
-
-    private static string Pin() => Random.Shared.Next(100_000, 999_999).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Sets <c>integrations.biometric</c> for all facilities, and puts it back afterwards.</summary>
     private async Task<IAsyncDisposable> ReadingAsync(JsonObject value)

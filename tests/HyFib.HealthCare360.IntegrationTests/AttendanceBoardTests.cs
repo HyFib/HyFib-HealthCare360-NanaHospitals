@@ -117,6 +117,4 @@ public sealed class AttendanceBoardTests(MidnightInIndiaServer midnight)
             [.. punches.Select(p => new PunchCandidate(p.Pin, HrClock.ToUtc(p.Local), PunchDirection.Unknown, 0, 1, null))], PunchSource.Adms, Ct);
         result.Accepted.ShouldBe(punches.Length);
     }
-
-    private static string Pin() => Random.Shared.Next(100_000, 999_999).ToString(CultureInfo.InvariantCulture);
 }
