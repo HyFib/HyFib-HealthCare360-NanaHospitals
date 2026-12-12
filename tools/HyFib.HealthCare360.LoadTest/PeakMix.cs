@@ -424,6 +424,8 @@ internal static class PeakMix
             ? Post("api/v1/billing/bills", new { patientId = patient })
             : Get("api/v1/billing/bills?pageSize=25");
 
+    // A walk-in, registered as the desk registers one: every out-patient visit says how the patient came (SRS OPW-01), and
+    // while the out-patient steps are mandatory, as they ship, the server refuses one that does not (400).
     private static HttpRequestMessage OpdVisitFor(OperationContext c, Guid patient) => Post("api/v1/visits", new
     {
         patientId = patient,
@@ -442,6 +444,7 @@ internal static class PeakMix
         priority = "Normal",
         issueToken = true,
         notifyPatient = false,
+        origin = "WalkIn",
     });
 
     private static void OnBillStarted(OperationContext c, JsonElement bill)

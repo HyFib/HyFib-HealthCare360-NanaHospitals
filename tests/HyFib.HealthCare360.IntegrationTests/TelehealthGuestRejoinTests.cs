@@ -25,7 +25,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// the same browser joining again while it waits keeps its one entry, which the connection it left behind never takes out
 /// of the waiting room, and goes into the call with its credential when the doctor admits the entry at that moment. Failed
 /// joins with the link are counted for the link, not for the connection, so trying from new connections soon locks it,
-/// until a new link is sent.
+/// until a new link is sent. The link gives a guest the calls a guest's page makes and nothing more: once he has joined, the
+/// hub still refuses him the joins for staff and portal users, admitting and declining.
 /// </summary>
 public sealed class TelehealthGuestRejoinTests(HospitalServer server)
 {
@@ -657,6 +658,62 @@ public sealed class TelehealthGuestRejoinTests(HospitalServer server)
         {
             await using var guesser = await LongPollingHub.ConnectAsync(server.AnonymousFrom(OtherAddress(attempt)), TelehealthHub.Path);
             (await guesser.InvokeAsync("JoinAsGuest", sessionId, JoinTokens.NewToken(), null, "Guess")).ShouldNotBeNull().ShouldContain("link is not valid");
+        }
+    }
+
+    [Fact]
+    public async Task A_guest_who_joined_with_the_link_is_refused_the_calls_of_staff_and_portal_users_and_may_make_every_call_of_the_guest_page()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var (sessionId, token) = await VideoConsultationNowAsync(frontOffice, doctor);
+        await using var doctorHub = await LongPollingHub.ConnectAsync(doctor, TelehealthHub.Path);
+        var doctorSeat = (await doctorHub.InvokeForResultAsync("JoinAsClinician", sessionId)).GetProperty("participantId").GetGuid();
+
+        // Waiting with the link's seat, he may not join as the doctor or as a portal patient, nor admit or turn anyone away.
+        // Any caller reaches these methods, so each refuses him itself (TelehealthHubAuthorizationTests does so before a
+        // join), whichever runtime runs it.
+        await using var guest = await LongPollingHub.ConnectAsync(server.AnonymousOnPortal(ownAddress: true), TelehealthHub.Path);
+        var seat = (await guest.InvokeForResultAsync("JoinAsGuest", sessionId, token, null, "Ravi")).GetProperty("participantId").GetGuid();
+        await ShouldBeRefusedByTheHubAsync(guest, sessionId, seat, doctorSeat);
+        (await doctorHub.InvokeForResultAsync("Refresh", sessionId)).GetProperty("waiting").EnumerateArray()
+            .Select(w => w.GetProperty("participantId").GetGuid()).ShouldBe([seat], "he is still waiting: none of his calls changed anything");
+
+        // Admitted, he may make every call the guest's page makes, and send an offer, which a patient-side connection may.
+        (await doctorHub.InvokeAsync("Admit", sessionId, seat)).ShouldBeNull();
+        (await guest.InvokeForResultAsync("Refresh", sessionId)).GetProperty("admitted").GetBoolean().ShouldBeTrue();
+        (await guest.InvokeAsync("SendChat", sessionId, "Hello doctor")).ShouldBeNull();
+        (await guest.InvokeAsync("SendOffer", sessionId, "v=0 his offer")).ShouldBeNull();
+        (await guest.InvokeAsync("SendAnswer", sessionId, "v=0 his answer")).ShouldBeNull();
+        (await guest.InvokeAsync("SendIceCandidate", sessionId, """{"candidate":"candidate:1 1 udp 1 192.0.2.20 50000 typ host"}""")).ShouldBeNull();
+        (await guest.InvokeAsync("ChangeMediaMode", sessionId, true)).ShouldBeNull();
+        (await guest.InvokeAsync("ReportQuality", sessionId, new ConnectionQualitySample(180, 1.5m, 600, AudioOnly: false))).ShouldBeNull();
+        (await guest.InvokeAsync("Leave", sessionId)).ShouldBeNull();
+
+        await doctor.PostAsync<TelehealthSessionDetail>($"/api/v1/telehealth/sessions/{sessionId}/end", new EndTelehealthSessionRequest(QualityNotes: null));
+    }
+
+    /// <summary>
+    /// The hub's own refusal of each call that is not a guest's, to a <paramref name="guest"/> waiting with
+    /// <paramref name="seat"/>: the joins for staff and portal users check the caller's sign-in and permissions, and
+    /// admitting and declining check that the caller's seat is the doctor's.
+    /// </summary>
+    private static async Task ShouldBeRefusedByTheHubAsync(LongPollingHub guest, Guid sessionId, Guid seat, Guid doctorSeat)
+    {
+        const string OnlyTheDoctor = "Only the doctor can do this.";
+        (string Method, object?[] Arguments, string Refusal)[] notForAGuest =
+        [
+            ("JoinAsClinician", [sessionId], "You are not allowed to run video consultations."),
+            ("JoinAsPatient", [sessionId], "Please sign in to the patient portal first."),
+            ("Admit", [sessionId, seat], OnlyTheDoctor),
+            ("Admit", [sessionId, null], OnlyTheDoctor),
+            ("Decline", [sessionId, seat, false], OnlyTheDoctor),
+            ("Decline", [sessionId, doctorSeat, true], OnlyTheDoctor),
+        ];
+        foreach (var (method, arguments, refusal) in notForAGuest)
+        {
+            (await guest.InvokeAsync(method, arguments))
+                .ShouldBe($"An unexpected error occurred invoking '{method}' on the server. HubException: {refusal}", $"{method} is not a guest's call");
         }
     }
 
