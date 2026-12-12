@@ -1637,8 +1637,10 @@ itself is not built into the JSON. These are old bills: new cancellations of a b
   of work; re-posting returns the existing charge id. A unique index settles concurrent retries.
 * Works without a signed-in user or facility (Inpatient bed-day job, SupportServices meal-plan job): facility, tariff and
   bed class come from the admission's IP account, else the visit (both looked up across facilities); a charge with
-  neither falls back to the signed-in user's facility, then the patient's registration facility, at the self-pay tariff,
-  and is billed on a patient-level OP bill (`POST /bills` with `patientId`).
+  neither is billed at the facility the request names (`ChargeRequest.FacilityId`: a health check-up's package names the
+  facility that booked it, whichever facility's desk checks the patient in), else the signed-in user's facility, then the
+  patient's registration facility, at that facility's self-pay tariff, and is billed on a patient-level OP bill
+  (`POST /bills` with `patientId`).
 * Price: the payer's tariff plan price (bed-class multiplier for procedures, surgery, nursing and doctor visits),
   else the service's base price; `UnitPriceOverride` wins (MRP, implant invoice price). GST comes from the service item.
 * **A device** (`ChargeRequest.Device`, a `DeviceDetails`): the OT and the IP pharmacy send, for an implant or another
