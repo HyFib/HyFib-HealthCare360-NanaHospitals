@@ -895,6 +895,9 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 
 **Rules and checks.**
 - **Package fee already on a finalised bill.** Cancelling, or marking "did not come", is refused until billing cancels that bill or issues a credit note.
+- **Another branch's check-up.** It opens and prints from any branch, and from there its stations can be closed as done, the doctor's review written and the check-up completed.
+  - **Check in**, **Not done**, **Did not come** and **Cancel** work only at its own branch, where its tests are done: "Health checkup *number* belongs to another branch, where its tests are done. Switch facility to change it."
+  - Switch with **Facility** in the user menu (→ see 00-getting-around.md, User menu).
 - **Billing refusals at check-in** are explained on screen, for example:
   - the package has no billing item;
   - the UHID was merged: "Book and check in the checkup on the surviving patient record."
