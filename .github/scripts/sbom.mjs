@@ -11,12 +11,12 @@
 // .NET: each project is restored for win-x64, self-contained, as Publish-HC360.ps1 publishes it, and the CycloneDX .NET
 // tool (.config/dotnet-tools.json) lists the NuGet packages of that restore. The tool leaves out the .NET runtime that a
 // self-contained package carries, so the runtime packs the restore downloaded for the shared frameworks the project uses
-// are added. Web: cdxgen (.github/sbom/package-lock.json) reads src/web/pnpm-lock.yaml, and each app gets the packages
+// are added. Web: cdxgen (tools/sbom/package-lock.json) reads src/web/pnpm-lock.yaml, and each app gets the packages
 // it reaches that cdxgen does not mark as for development only. cdxgen's validator then checks each file: the CycloneDX
 // 1.6 schema, and its references and purls.
 //
 //   dotnet tool restore
-//   npm ci --prefix .github/sbom --ignore-scripts --omit=optional --no-audit --no-fund
+//   npm ci --prefix tools/sbom --ignore-scripts --omit=optional --no-audit --no-fund
 //   node .github/scripts/sbom.mjs [--version <version>] [--output <folder>]
 //
 // The version is Directory.Build.props's unless given, as in the names of the packages; the folder is artifacts.
@@ -31,7 +31,7 @@ import { parseArgs } from 'node:util';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const runtime = 'win-x64';
 const specVersion = '1.6';
-const cdxgenBin = join(repo, '.github', 'sbom', 'node_modules', '@cyclonedx', 'cdxgen', 'bin');
+const cdxgenBin = join(repo, 'tools', 'sbom', 'node_modules', '@cyclonedx', 'cdxgen', 'bin');
 // Who makes HC360, and where to report a vulnerability in it (docs/security/SECURITY.md, "Reporting a vulnerability").
 const hyfib = { name: 'HyFib', contact: [{ name: 'HyFib security', email: 'security@hyfib.com' }] };
 
@@ -271,7 +271,7 @@ function main() {
   const version = values.version ?? /<Version>([^<]+)<\/Version>/.exec(readFileSync(join(repo, 'Directory.Build.props'), 'utf8'))?.[1];
   if (!version) throw new Error('No --version, and no <Version> in Directory.Build.props.');
   const output = resolve(values.output ?? join(repo, 'artifacts'));
-  if (!existsSync(join(cdxgenBin, 'cdxgen.js'))) throw new Error('cdxgen is not installed: npm ci --prefix .github/sbom --ignore-scripts --omit=optional');
+  if (!existsSync(join(cdxgenBin, 'cdxgen.js'))) throw new Error('cdxgen is not installed: npm ci --prefix tools/sbom --ignore-scripts --omit=optional');
   mkdirSync(output, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), 'hc360-sbom-'));
   try {
