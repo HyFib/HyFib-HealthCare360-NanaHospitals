@@ -885,8 +885,13 @@ Two lessons came from the pull request of #377:
 ### 3.3 Checks that run on a schedule
 
 - **Security audit**, every day at 06:00 IST. Run #29 on `31eb025f`, 18 November, passed.
-- **Load test**, every Monday at 02:00 IST. Run #41 on 16 November, on `381fa7c3`, passed. It runs on a shared runner
-  with front-office accounts only, so its timings are only reported. They decide nothing about the hospital's machine.
+- **Load test**, every Monday at 02:00 IST. Run #41 on 16 November, on `381fa7c3`, passed, as did runs #45 and #47
+  (23 and 30 November). Run #48 on 7 December, on `86ebf7e3`, failed: the server refused 686 of the 690 OPD visits
+  of the run (400), as they did not say how the patient came, which the out-patient steps ask since `9fabd273`
+  (5 December). The fault was the load tool's, not the server's: its visits say the patient walked in from `f9e19433`
+  (#492), and the peak mix's test takes its steps with the out-patient steps on, as they ship. Run #51, on #489 at
+  `e3acf800`, passed. It runs on a shared runner with front-office accounts only, so its timings are only reported.
+  They decide nothing about the hospital's machine.
 - **CodeQL** runs on every change, with the `security-extended` queries. Until 11 December default setup was on as
   well (R10), so GitHub refused these results and the jobs checked them themselves, listing them in their summaries.
   On the candidate (run #1138):
@@ -1192,7 +1197,10 @@ From GitHub, on 18 November 2026:
     at 18:47 UTC.
   - Run 44154024477 on `0a01ec87`: the .NET tests passed, with the end-to-end tests taking 35 min.
 - Security audit: run #29 (44262097984), 18 November, on `31eb025f`, passed. Load test: run #41 (43778619774), 16
-  November, on `381fa7c3`, passed.
+  November, on `381fa7c3`, passed. Run #47 (46338724113), 30 November, on `a9c22859`, passed: "OPD visit and token"
+  687 requests, none failed. Run #48 (47732401653), 7 December, on `86ebf7e3`, failed: 690 requests, 686 failed,
+  "Failed requests by status: 400: 686". Run #49 (48920362530), 12 December, on #489 at `0f1ecac2`: 293, 290 failed,
+  all 400. Run #51 (48930848747), 12 December, on #489 at `e3acf800`, with `f9e19433`: 264, none failed.
 - CodeQL on the candidate: run #1138 (44242861427). Its jobs' summaries: C# (134594674102) 12 findings, 0 high or
   critical, 1 suppressed; TypeScript (134594673897) 4 findings, 0 high or critical, 2 suppressed; Actions
   (134594674049) none. Each says "The results are not uploaded to code scanning".
