@@ -130,7 +130,10 @@ internal sealed class LabWorkflow(HospitalDbContext db)
         }
     }
 
-    /// <summary>Recomputes item, tube, accession and report status for the given accessions (tracked, same unit of work).</summary>
+    /// <summary>
+    /// Recomputes item, tube, accession and report status for the given accessions (tracked, same unit of work), at whichever
+    /// facility they were made: a test cancelled from another facility's desk is refreshed with the rest of its accession.
+    /// </summary>
     public async Task RefreshAsync(IReadOnlyCollection<Guid> orderIds, DateTimeOffset now, CancellationToken ct)
     {
         var ids = orderIds.Distinct().ToList();
@@ -139,10 +142,10 @@ internal sealed class LabWorkflow(HospitalDbContext db)
             return;
         }
 
-        await db.Set<LabOrder>().Where(o => ids.Contains(o.Id)).Include(o => o.Items).LoadAsync(ct);
-        await db.Set<LabResult>().Where(r => ids.Contains(r.LabOrderId)).LoadAsync(ct);
-        await db.Set<LabSample>().Where(s => ids.Contains(s.LabOrderId)).LoadAsync(ct);
-        await db.Set<LabReport>().Where(r => ids.Contains(r.LabOrderId)).LoadAsync(ct);
+        await db.Set<LabOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(o => ids.Contains(o.Id)).Include(o => o.Items).LoadAsync(ct);
+        await db.Set<LabResult>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(r => ids.Contains(r.LabOrderId)).LoadAsync(ct);
+        await db.Set<LabSample>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(s => ids.Contains(s.LabOrderId)).LoadAsync(ct);
+        await db.Set<LabReport>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(r => ids.Contains(r.LabOrderId)).LoadAsync(ct);
 
         // The Local views include changes and additions made earlier in this unit of work, and exclude removed rows.
         var results = db.Set<LabResult>().Local.Where(r => ids.Contains(r.LabOrderId)).ToList();
