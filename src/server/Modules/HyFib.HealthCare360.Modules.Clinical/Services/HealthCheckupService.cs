@@ -278,9 +278,10 @@ public sealed class HealthCheckupService(
 
     /// <summary>
     /// Checks the patient in and charges the package in the same unit of work. If Billing refuses the charge (package no
-    /// longer offered, merged UHID…) the check-in is refused and the booking stays as it was. A check-up a company pays
-    /// for is charged on a visit billed to the company: the visit the desk links, which must be billed to it, or else a
-    /// health check-up visit opened with the check-in.
+    /// longer offered, merged UHID…) the check-in is refused and the booking stays as it was. The package is billed at the
+    /// facility that booked the check-up, whichever facility's desk checks the patient in, so a visit the desk links must be
+    /// that facility's. A check-up a company pays for is charged on a visit billed to the company: the visit the desk links,
+    /// which must be billed to it, or else a health check-up visit opened with the check-in at the facility that booked it.
     /// </summary>
     public async Task<Result<BookingDto>> CheckInAsync(Guid id, Guid? visitId, CancellationToken ct)
     {
@@ -291,6 +292,11 @@ public sealed class HealthCheckupService(
             if (visitId is { } vid && !await VisitBelongsToAsync(vid, b.PatientId, ct))
             {
                 return Error.Field("visitId", "This visit does not belong to the patient.");
+            }
+
+            if (visitId is { } atFacility && await OtherFacilitysVisitAsync(b, atFacility, ct) is { } elsewhere)
+            {
+                return elsewhere;
             }
 
             if (visitId is { } linked && await ClosedVisitAsync(linked, ct) is { } closed)
@@ -755,6 +761,28 @@ public sealed class HealthCheckupService(
     /// <summary>Billing takes the facility and tariff from the visit, so a visit of another patient must never be used.</summary>
     private Task<bool> VisitBelongsToAsync(Guid visitId, Guid patientId, CancellationToken ct) =>
         db.Set<Visit>().AnyAsync(v => v.Id == visitId && v.PatientId == patientId, ct);
+
+    /// <summary>
+    /// Why the check-up cannot be checked in on this visit, one of another facility than the one that booked it, or null
+    /// when the visit is that facility's. The package is billed with the visit it is checked in on, at the visit's facility,
+    /// and a check-up is billed at the facility that booked it, whose departments do its tests (<see cref="PackageBilling"/>):
+    /// the desk of another facility, whose own visits are the only ones it links, checks the patient in on no visit.
+    /// </summary>
+    private async Task<Error?> OtherFacilitysVisitAsync(PackageBooking booking, Guid visitId, CancellationToken ct)
+    {
+        var visit = await db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(v => v.Id == visitId)
+            .Select(v => new { v.FacilityId, v.VisitNumber }).FirstAsync(ct);
+        if (visit.FacilityId == booking.FacilityId)
+        {
+            return null;
+        }
+
+        var names = await db.Set<Facility>().AsNoTracking().IgnoreQueryFilters()
+            .Where(f => f.Id == visit.FacilityId || f.Id == booking.FacilityId).ToDictionaryAsync(f => f.Id, f => f.Name, ct);
+        var booked = names[booking.FacilityId];
+        return Error.Field("visitId", $"Visit {visit.VisitNumber} is at {names[visit.FacilityId]}, and this check-up is billed at {booked}, where it was "
+                                     + $"booked. Check in without linking a visit: the package is billed at {booked}.");
+    }
 
     /// <summary>
     /// Why a check-up cannot be booked or checked in on this visit, or null while the visit is open. The package is charged

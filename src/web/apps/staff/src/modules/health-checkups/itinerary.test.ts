@@ -74,13 +74,22 @@ describe('checkupProblem', () => {
     expect(checkupProblem({ code: 'billing.unavailable' }, 'check-in').title).toBe('Billing is not available');
   });
 
-  it('explains a visit of another patient', () => {
+  it('explains a visit the check-up cannot be linked to in the server’s words', () => {
     expect(
       checkupProblem(
         { status: 400, fieldErrors: { visitId: ['This visit does not belong to the patient.'] } },
         'check-in',
-      ).title,
-    ).toBe('That visit belongs to another patient');
+      ),
+    ).toEqual({
+      title: 'That visit cannot be linked to this check-up',
+      message: 'This visit does not belong to the patient.',
+    });
+    const otherFacility =
+      'Visit OP-104 is at Nana Hospitals Annexe, and this check-up is billed at Nana Hospitals, where it was booked. ' +
+      'Check in without linking a visit: the package is billed at Nana Hospitals.';
+    expect(checkupProblem({ status: 400, fieldErrors: { visitId: [otherFacility] } }, 'check-in').message).toBe(
+      otherFacility,
+    );
   });
 
   it('falls back to the server message with an action title', () => {

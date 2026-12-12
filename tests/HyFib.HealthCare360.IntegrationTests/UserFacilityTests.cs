@@ -292,7 +292,7 @@ public sealed class UserFacilityTests(HospitalServer server)
     /// A new facility of the hospital, in use, so staff can sign in to it. The test takes it out of use when it ends: a
     /// facility in use is every facility's user's to work in.
     /// </summary>
-    private static async Task<Guid> AnnexeInUseAsync(ApiClient admin)
+    internal static async Task<Guid> AnnexeInUseAsync(ApiClient admin)
     {
         var code = string.Concat(Enumerable.Range(0, 6).Select(_ => (char)('A' + Random.Shared.Next(26))));
         return (await admin.PostAsync<Created>("/api/v1/masters/facilities", new SaveFacilityRequest(
@@ -301,7 +301,7 @@ public sealed class UserFacilityTests(HospitalServer server)
     }
 
     /// <summary>Takes the facility out of use from Administration › Masters, as an administrator signed in elsewhere does.</summary>
-    private static async Task TakeOutOfUseAsync(ApiClient admin, Guid facilityId)
+    internal static async Task TakeOutOfUseAsync(ApiClient admin, Guid facilityId)
     {
         var f = await admin.GetAsync<FacilityDto>($"/api/v1/masters/facilities/{facilityId}");
         if (f.IsActive)

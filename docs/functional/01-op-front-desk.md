@@ -877,6 +877,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 - **Check in** (Booked only) opens "Check in for the health check-up".
   - **Link to today's visit** is optional: "The bill follows the visit's payer (self, insurance or corporate)."
   - Checking in puts the package fee on the patient's bill. A corporate batch's check-up is billed to the company instead.
+  - The fee is billed at the facility that booked the check-up, where its tests are done, whichever facility's desk checks the patient in.
   - Then "Send the patient to the first station."
 - **Close each station** (Front office, Doctor, Nurse):
   - **Done**, with an optional note for the doctor;
@@ -899,6 +900,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 - **Billing refusals at check-in** are explained on screen, for example:
   - the package has no billing item;
   - the UHID was merged: "Book and check in the checkup on the surviving patient record."
+- **Checking in a booking made at another facility.** **Link to today's visit** is refused: "Visit *number* is at *this facility*, and this check-up is billed at *booking facility*, where it was booked. Check in without linking a visit: the package is billed at *booking facility*." Checked in without a visit, the package fee goes on the bill of the facility that booked the check-up.
 
 ### 23. Health packages
 **Where:** Health check-ups › **Packages** · **Route:** `/health-checkups/packages` · **Used by:** Front office (`healthcheck.manage`)
