@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@fluentui/react-components": "9.75.3",
-    "@fluentui/react-icons": "2.0.346",
+    "@fluentui/react-icons": "2.0.347",
     "bwip-js": "4.11.4",
     "react-hook-form": "7.92.0"
   },
@@ -25,16 +25,16 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
+    "@axe-core/playwright": "4.14.1",
     "@hc360/core": "workspace:*",
-    "@playwright/test": "1.65.1",
-    "@types/react": "19.3.0",
+    "@playwright/test": "1.65.2",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "axe-core": "4.14.0",
+    "axe-core": "4.14.1",
     "jsdom": "31.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "6.0.3",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }
