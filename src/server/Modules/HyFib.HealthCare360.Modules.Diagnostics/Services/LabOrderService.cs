@@ -63,11 +63,17 @@ internal sealed class LabOrderService(
         realtime.PublishAfterCommit(order.FacilityId, "lab.order.created", new { order.Id, order.AccessionNumber });
     }
 
-    /// <summary>A clinician cancelled an ordered item. Returns false when the item is not a lab item.</summary>
+    /// <summary>
+    /// A clinician cancelled an ordered item. Returns false when the item is not a lab item. The test is found at whichever
+    /// facility it was ordered, as dialysis, surgery, physiotherapy and the blood bank find their work: a health check-up
+    /// booked at one facility is cancelled, or marked a no-show, from the desk of another, and the cancelled line is the
+    /// authority here. The alert and the worklist push go to the test's facility.
+    /// </summary>
     public async Task<bool> HandleClinicalCancelAsync(ServiceOrderCancelled cancelled, CancellationToken ct)
     {
         var item = db.Set<LabOrderItem>().Local.FirstOrDefault(i => i.SourceOrderItemId == cancelled.OrderItemId)
-                   ?? await db.Set<LabOrderItem>().FirstOrDefaultAsync(i => i.SourceOrderItemId == cancelled.OrderItemId, ct);
+                   ?? await db.Set<LabOrderItem>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+                       .FirstOrDefaultAsync(i => i.SourceOrderItemId == cancelled.OrderItemId, ct);
         if (item is null)
         {
             return false;
@@ -314,9 +320,15 @@ internal sealed class LabOrderService(
 
     // ------------------------------------------------------------------ shared building blocks
 
+    /// <summary>
+    /// Cancels the test, unless some of its results are verified, with its tube once nothing on the tube is wanted. Its
+    /// results, its tube and the tube's other tests are read at the test's facility, which may not be the user's: a
+    /// cancellation from another facility's desk (<see cref="HandleClinicalCancelAsync"/>) or a visit closed there
+    /// (<see cref="WithdrawUncollectedAsync"/>) must not miss a verified result and cancel the test over it.
+    /// </summary>
     private async Task<Result> CancelItemCoreAsync(LabOrderItem item, string reason, CancellationToken ct)
     {
-        await db.Set<LabResult>().Where(r => r.LabOrderItemId == item.Id).LoadAsync(ct);
+        await db.Set<LabResult>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(r => r.LabOrderItemId == item.Id).LoadAsync(ct);
         var results = db.Set<LabResult>().Local.Where(r => r.LabOrderItemId == item.Id).ToList();
         if (results.Any(r => r.Status == LabResultStatus.Verified))
         {
@@ -338,11 +350,11 @@ internal sealed class LabOrderService(
 
         if (item.SampleId is { } sampleId)
         {
-            await db.Set<LabOrderItem>().Where(i => i.SampleId == sampleId).LoadAsync(ct);
+            await db.Set<LabOrderItem>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(i => i.SampleId == sampleId).LoadAsync(ct);
             if (db.Set<LabOrderItem>().Local.Where(i => i.SampleId == sampleId).All(i => !i.IsActive))
             {
                 var tube = db.Set<LabSample>().Local.FirstOrDefault(s => s.Id == sampleId)
-                           ?? await db.Set<LabSample>().FirstOrDefaultAsync(s => s.Id == sampleId, ct);
+                           ?? await db.Set<LabSample>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).FirstOrDefaultAsync(s => s.Id == sampleId, ct);
                 tube?.Cancel();
             }
         }
