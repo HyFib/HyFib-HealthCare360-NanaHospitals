@@ -97,7 +97,7 @@ by the weights of their steps:
 
 | Role (option) | Steps measured |
 |---|---|
-| Registration (`--accounts`) | the desk's steps above, and **OPD visit and token** (a visit in a department with its queue token) |
+| Registration (`--accounts`) | the desk's steps above, and **OPD visit and token** (a walk-in's visit in a department, with its queue token) |
 | Billing (`--billing-accounts`) | find a bill; start a bill, add a service, finalise it, and the **billing receipt** (cash), in that order for each clerk |
 | Pharmacy (`--pharmacy-accounts`) | stock lookup; the **pharmacy counter sale** of one medicine that needs no prescription |
 | Laboratory (`--lab-accounts`) | worklist; **lab order** (walk-in); open a result sheet and **lab result entry** on a sample awaiting results |
