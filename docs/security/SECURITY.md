@@ -2240,7 +2240,7 @@ CI runs these checks on every pull request and on main. A pull request cannot me
   - HC360 ships no container images, so there is no image to scan. `deploy/docker/compose.dev.yml` is for developers
     only.
 - **Tools that do not ship**: the SBOM tool (cdxgen, `tools/sbom`), which runs inside the release build, and the
-  demo site's deploy tool (wrangler, `.github/demo-site`) each pin their whole tree in a lockfile of their own.
+  demo site's deploy tool (wrangler, `tools/demo-site`) each pin their whole tree in a lockfile of their own.
   - CI and the daily Security audit fail on a high or critical advisory against either (`npm audit --audit-level=high`).
     The patch windows (SEC-11) cover only what HC360 ships, so these are not recorded in
     `.github/security-advisories.json`.

@@ -48,9 +48,10 @@ updates:
       sbom-tools:
         patterns: ["*"]
 
-  # Wrangler, which deploys the demo to Cloudflare (.github/workflows/demo-site.yml), with its lockfile.
+  # Wrangler, which deploys the demo to Cloudflare (.github/workflows/demo-site.yml), with its lockfile. Its folder left
+  # .github/ with the SBOM tool's, for the same reason.
   - package-ecosystem: npm
-    directory: /.github/demo-site
+    directory: /tools/demo-site
     schedule:
       interval: weekly
       day: monday

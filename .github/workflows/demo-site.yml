@@ -2,7 +2,7 @@ name: Demo site
 
 # Publishes the demo (src/web/demo/README.md) at https://hc360.hyfib.com from Cloudflare: the Worker hc360-demo, with
 # static assets only. What it publishes is src/web/demo/site, the built folder verify.mjs checked, as it is, with the
-# headers in .github/demo-site/_headers. It runs when either changes on main, and by hand. The first deploy creates the
+# headers in tools/demo-site/_headers. It runs when either changes on main, and by hand. The first deploy creates the
 # Worker and its Custom Domain. The deploy token is set up once (src/web/demo/README.md); until it is in place, a run
 # says what is missing and deploys nothing. After a deploy, the live site is checked: each file as committed, each
 # header, and Cloudflare in front. Run by hand with "check only", it deploys nothing and checks the live site.
@@ -24,7 +24,7 @@ on:
     paths:
       - src/web/demo/site/**
       - src/web/training/**
-      - .github/demo-site/**
+      - tools/demo-site/**
       - .github/scripts/demo-site-check.sh
       - .github/workflows/demo-site.yml
   workflow_dispatch:
@@ -45,7 +45,7 @@ concurrency:
 env:
   DOMAIN: hc360.hyfib.com
   SITE: src/web/demo/site
-  DEPLOY: .github/demo-site
+  DEPLOY: tools/demo-site
 
 jobs:
   publish:
@@ -90,7 +90,7 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ env.DEPLOY }}/package-lock.json
 
-      # Wrangler from .github/demo-site/package-lock.json, at its pinned version; no install script runs.
+      # Wrangler from tools/demo-site/package-lock.json, at its pinned version; no install script runs.
       - name: Install Wrangler
         if: steps.credentials.outputs.ready == 'true'
         run: npm ci --prefix "$DEPLOY" --ignore-scripts --no-audit --no-fund

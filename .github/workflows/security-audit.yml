@@ -77,7 +77,7 @@ jobs:
         working-directory: .
         run: |
           npm audit --prefix tools/sbom --package-lock-only --audit-level=high
-          npm audit --prefix .github/demo-site --package-lock-only --audit-level=high
+          npm audit --prefix tools/demo-site --package-lock-only --audit-level=high
 
       # For the patch-windows job below. pnpm audit exits 1 when it finds an advisory; the script reads the file.
       - name: Audit packages for the patch windows

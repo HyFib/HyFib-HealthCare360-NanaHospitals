@@ -605,7 +605,7 @@ jobs:
       - name: Audit the SBOM tool and the demo site's deploy tool
         run: |
           npm audit --prefix tools/sbom --package-lock-only --audit-level=high
-          npm audit --prefix .github/demo-site --package-lock-only --audit-level=high
+          npm audit --prefix tools/demo-site --package-lock-only --audit-level=high
 
       - name: Make the SBOMs
         run: node .github/scripts/sbom.mjs --output "$RUNNER_TEMP/sbom"

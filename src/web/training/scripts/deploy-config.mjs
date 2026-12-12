@@ -1,7 +1,7 @@
 // Writes the Wrangler configuration that deploys the demo with the training portal (src/web/training/README.md). The
 // Demo site workflow runs it when the repository variable TRAINING_D1_ID is set:
 //
-//   node src/web/training/scripts/deploy-config.mjs .github/demo-site/wrangler.jsonc <D1 database id> <out.json>
+//   node src/web/training/scripts/deploy-config.mjs tools/demo-site/wrangler.jsonc <D1 database id> <out.json>
 //
 // It starts from the demo's own configuration (the Worker hc360-demo, its domain, its assets in dist/) and adds the
 // portal: its script (worker.mjs), run first for /training and /training/* only, the assets as the binding ASSETS, the
