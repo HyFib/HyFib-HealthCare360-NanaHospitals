@@ -10,7 +10,8 @@
     start where PowerShell transcription or module logging is on by policy. Then signs a package like the release's
     (its HC360Desktop.exe is a copy of a Windows program, so it has a product version) with that key given as the
     workflow gives its secret: in the environment. Checks the manifest and the signature, that a changed manifest no longer verifies, that the key
-    appears in no output, and that without the key the release is built unsigned and says so. Each run of the script is
+    appears in no output, and that without the key the release is built unsigned and says so. Checks the oldest server
+    each kind of release names, so that a release candidate's own Server Node offers its package. Each run of the script is
     a process of its own, as in the workflow. SigningScriptTests (Desktop.Tests) checks that HC360's own code verifies
     what it signs. Exit code 1 when a check fails.
 #>
