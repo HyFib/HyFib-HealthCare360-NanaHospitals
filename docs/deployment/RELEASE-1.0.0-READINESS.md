@@ -4,15 +4,15 @@
 `main` after #456. Its CI run on `main` (#1656) passed all six jobs. The update of 25 November was for `71468cc5`,
 `main` after #401. The assessment below was made on 18 November, for `31eb025f`, `main` after #377.
 
-**The branch of 9 December.** The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. It fixes
-the findings in the code that *What the fixes left open* lists, builds the department switches' first phase, and
-does the housekeeping that *Where the blockers stand* asks for. CI passed on it at `2b5455f0`, in pull request #460;
-no person has reviewed it yet. It was then built as the release candidate, `1.0.0-rc.1`, and tested: that found a
-defect that would have kept the candidate's HC360 Desktop package off its own server, fixed in `40e0da24` (and on
-`main`, separately, in `b6f46302`). On 11 December `main` was merged into the branch for #460 (`efdba15b`), and the
-commits after `2b5455f0` were merged with that on `hyfib/optimistic-fermi-g3akja-followup`.
-*What the branch of 9 December changes* lists each change with its commits, how it was checked, and what it leaves
-open.
+**The branch of 9 December.** The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. It fixes the findings
+in the code that *What the fixes left open* lists, builds the department switches' first phase, and does the
+housekeeping that *Where the blockers stand* asks for. CI passed on it at `2b5455f0`, in pull request #460. It was then
+built as the release candidate, `1.0.0-rc.1`, and tested: that found a defect that would have kept the candidate's HC360
+Desktop package off its own server, fixed in `40e0da24` (and on `main`, separately, in `b6f46302`). On 11 December
+`main` was merged into the branch (`efdba15b`), and #460 was merged into `main` at that head (`ee2a504c`), with no
+approving review. The commits after `2b5455f0` were merged with it on `hyfib/optimistic-fermi-g3akja-followup`, for a
+pull request of their own. *What the branch of 9 December changes* lists each change with its commits, how it was
+checked, and what it leaves open.
 
 **The update of 9 December.** It records the reviews of 4 December, the fixes of what they found, and the other pull
 requests merged from 4 to 7 December (#446 to #456). They are in *What changed since 25 November*, *Where the blockers stand*, and
@@ -106,10 +106,12 @@ after it, one department at a time.
 
 ## What the branch of 9 December changes
 
-Written on 9 December 2026. The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. Claude agents made
-them, with no person. It is not merged. CI passed on it at `2b5455f0`, in pull request #460. The commits after it come
-from the signed release's rehearsal, and CI has not run on them yet. The tests named under *How it was checked* ran on
-the branch in a container. Each fix's commit message and report name the test that fails without the fix.
+Written on 9 December 2026. The branch `hyfib/optimistic-fermi-g3akja` starts from `86afd995`. Claude agents made them,
+with no person. CI passed on it at `2b5455f0`, in pull request #460, which was merged on 11 December at `efdba15b`
+(`ee2a504c`). The commits after `2b5455f0` come from the signed release's rehearsal; they follow in a pull request of
+their own, from `hyfib/optimistic-fermi-g3akja-followup`, whose CI runs on them. The tests named under *How it was
+checked* ran on the branch in a container. Each fix's commit message and report name the test that fails without the
+fix.
 
 ### Fixed in the code
 
