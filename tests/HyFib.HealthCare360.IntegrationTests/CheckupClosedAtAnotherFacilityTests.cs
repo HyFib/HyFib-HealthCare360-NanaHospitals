@@ -27,7 +27,7 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// A health check-up booked at the main hospital and closed from the desk of another facility of the group, over the real
 /// API and database: a booking is completed or cancelled from whichever facility its doctor or desk works at. Cancelled, or
 /// marked a no-show, it cancels its tests in the main hospital's laboratory, radiology and cardiology, as it does from the
-/// main hospital's own desk. Before, each of those departments looked for its work at the desk's facility, found none and
+/// main hospital's own desk, and a stop marked not done there cancels the stop's own. Before, each of those departments looked for its work at the desk's facility, found none and
 /// left it on the main hospital's worklists: a blood sample still to be drawn, an X-ray and an ECG still to be taken, for a
 /// check-up that had been cancelled. A test whose results the main hospital's laboratory has begun to verify stays, with its
 /// results, and the main hospital's pathologists are told to review it; a tube still holding a released test is not cancelled
@@ -123,6 +123,50 @@ public sealed class CheckupClosedAtAnotherFacilityTests(HospitalServer server)
             i => i.CancelReason.ShouldBe("Health checkup no-show"));
         accession.Status.ShouldBe(LabOrderStatus.Cancelled);
         (await EcgAsync(lines[Ecg])).ShouldBe((main, CardiologyStudyStatus.Cancelled, "Health checkup no-show"));
+    }
+
+    [Fact]
+    public async Task A_stop_marked_not_done_at_another_facilitys_desk_cancels_its_tests_where_it_was_booked()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var main = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull();
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+
+        // Checked in at the main hospital: the fasting sugar is drawn at the sample collection, and the chest X-ray is taken
+        // at radiology's stop.
+        var booking = await BookAsync(frontOffice, doctor, patient.Id, Sugar, ChestXray);
+        var checkedIn = await frontOffice.PostAsync<BookingDto>($"{Bookings}/{booking.Id}/check-in", new CheckInCheckupRequest(null));
+        checkedIn.Status.ShouldBe(BookingStatus.CheckedIn);
+        var samples = checkedIn.Itinerary.Single(i => i.Description.StartsWith("Sample collection: ", StringComparison.Ordinal));
+        var lines = await LineIdsAsync(doctor, booking.OrderId.ShouldNotBeNull());
+
+        // The patient has not fasted, and the helpline's desk at the annexe marks the sample collection not done.
+        var annexe = await AnnexeInUseAsync(admin);
+        try
+        {
+            var desk = await DeskAtAsync(annexe);
+            (await desk.PostAsync<BookingDto>($"{Bookings}/{booking.Id}/itinerary/{samples.Id}/skip", new SkipStopRequest("Not fasting")))
+                .Itinerary.Single(i => i.Id == samples.Id).Status.ShouldBe(ItineraryStatus.Skipped);
+        }
+        finally
+        {
+            await TakeOutOfUseAsync(admin, annexe);
+        }
+
+        // The main hospital's laboratory has nothing left to draw: the test, its tube and the accession are cancelled, with
+        // the desk's reason. Its radiology still has the X-ray, of a stop not marked, to take.
+        const string reason = "Health checkup stop skipped: Not fasting";
+        (await LinesAsync(doctor, booking.OrderId.Value))[Sugar].ShouldBe((OrderItemStatus.Cancelled, reason));
+        var accession = await AccessionAsync(lab, patient.Id);
+        accession.Items.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            i => i.Status.ShouldBe(LabOrderItemStatus.Cancelled),
+            i => i.CancelReason.ShouldBe(reason));
+        accession.Samples.ShouldHaveSingleItem().Status.ShouldBe(SampleStatus.Cancelled);
+        accession.Status.ShouldBe(LabOrderStatus.Cancelled);
+        (await XrayAsync(lines[ChestXray])).ShouldBe((main, ImagingStudyStatus.Ordered, null));
     }
 
     [Fact]
