@@ -130,14 +130,17 @@ set up on the test server before the run.
 |---|---|---|---|---|
 | Registration and OPD (`--accounts`) | Front Office: made by `loadtest accounts` | `loadtest01` to `loadtest08` | The synthetic patients (step 5); an active department (demonstration data has them) | Step 5 |
 | Billing (`--billing-accounts`) | **Billing** (opens a counter shift, starts, finalises and receipts bills) | 2 (`bill01`, `bill02`) | An active service with a price above 0 in Masters › Services (demonstration data has them); patients registered during the run | Administration › Users |
-| Pharmacy (`--pharmacy-accounts`) | **Pharmacist** | 2 (`pharm01`, `pharm02`) | Medicines in stock that need no prescription, with an MRP: demonstration data stocks every store. If the accounts may not list the stores, give `--pharmacy-store <id>` | Administration › Users |
+| Pharmacy (`--pharmacy-accounts`) | **Pharmacist** | 4 (`pharm01` to `pharm04`: R2 uses two, R3 all four) | Medicines in stock that need no prescription, with an MRP: demonstration data stocks every store. If the accounts may not list the stores, give `--pharmacy-store <id>` | Administration › Users |
 | Laboratory (`--lab-accounts`) | **Lab Technician** | 2 (`lab01`, `lab02`) | Orderable tests (demonstration data); and **samples received and awaiting results**: none are seeded. Order and receive about 300 before each run, since result entry uses them up | Lab › Orders, then collect and receive |
 | Ward (`--ward-accounts`) | **Nurse** | 1 (`ward01`) | **Admitted patients with doses due within 4 hours**: none are seeded. Admit 20 synthetic patients to one demonstration ward and chart a scheduled medicine every 4 to 6 hours for each, as a doctor. Give the ward with `--ward <id>`. Doses that need a witness are left alone | Admissions, then a Doctor account |
 | Patient portal (`--portal-tokens`, `--portal-server`) | none: a patient's own sign-in | 10 tokens | The portal on (Hospital setup › Features; it is on unless switched off), 10 test patients with a mobile number, each signed in to the portal just before the run; their access tokens one to a line in a file. **They last 15 minutes or less**: keep each portal round to a 1-minute ramp and 10 minutes measured | The portal, at `https://DESKTOP-RMI9PCM:7361/portal/` |
 
-On the test server the administrator is shown each new account's password (a training or test server, with
-demonstration data, still shows it), and a grant may wait for a second administrator's approval. Give every account
-the T6 password: the load test signs in all roles with the one in `HC360_LOADTEST_PASSWORD`.
+Every account made in Administration › Users starts with a temporary password that must be changed at first sign-in,
+and the load test refuses an account in that state (it stops with `restriction: ...` before any load). So make each one
+with a temporary password other than T6, sign in to it once in the staff app, and change the password to T6: the load
+test signs in all roles with the one in `HC360_LOADTEST_PASSWORD`. Do it on the day of the runs, since a temporary
+password expires after a few hours. On the test server the administrator is shown each new account's temporary password
+(a test server with demonstration data still shows it), and a grant may wait for a second administrator's approval.
 
 **The first peak run is a dress rehearsal.** Make it at 10 users for 2 minutes with every part on. Read *Not run* and
 *Failed requests by status*: a 403 is a permission the role lacks, a 404 or 409 a fixture missing or used up, a 400 a
