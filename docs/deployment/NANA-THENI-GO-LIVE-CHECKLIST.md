@@ -324,7 +324,9 @@ winget installs it, and needs the internet. The guided installer runs D1 to D4 (
 ## E. Prove the machine with a test server (wave 0, no patient data)
 
 Uses the package of D1. The test server never holds patient data, and E6 removes it. The guided installer's
-`-Mode TestServer` runs E1.
+`-Mode TestServer` runs E1. [NANA-THENI-TEST-RELEASE.md](NANA-THENI-TEST-RELEASE.md) works this phase out in full: the
+bundle, every part of the load test with the accounts and data it needs, the runs, what to record on the server, and
+what the load test does not cover.
 
 - [ ] **E1. Install the test server** (LOAD-TESTS.md, *Running it against a test Server Node*, step 1). Pass
   `-NoSecondaryBackup` rather than setting the machine environment variable, so every test setting stays in the data
