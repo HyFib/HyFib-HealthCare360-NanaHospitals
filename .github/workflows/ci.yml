@@ -62,7 +62,9 @@ jobs:
         run: dotnet build HyFib.HealthCare360.slnx --no-restore -c Release
 
       # The end-to-end journeys (IntegrationTests) need PostgreSQL. Windows runners cannot run Linux containers, but they
-      # come with PostgreSQL installed (service stopped): start it and give the tests a server to create databases on.
+      # come with PostgreSQL installed (service stopped): start it and give the tests a server to create databases on. The
+      # Test step makes a server of the same PostgreSQL for each part of the journeys instead; this one is for the Windows
+      # sign-in test, the hub journeys on .NET 11 and the checks after the tests.
       - name: Start PostgreSQL for the end-to-end journeys
         shell: pwsh
         run: |
@@ -83,12 +85,14 @@ jobs:
         shell: pwsh
         run: tests/deploy/Enable-TestWindowsSignIn.ps1
 
-      # A hung run fails in 90 minutes instead of the runner's six hours. The whole run takes as long as the integration
-      # tests, which run one at a time: 53 to 55 minutes on a hosted Windows runner on 6 December 2026, for some 2,100 tests,
-      # and up to 7 more when it crosses midnight in India, where no journey starts (AwayFromMidnightInIndiaAttribute). Each
-      # test assembly also writes a JUnit report.
+      # The end-to-end journeys share one server within a process and run one at a time: they took 54 of the 55 minutes
+      # this step took in December 2026. So they run in three parts at once, each with a PostgreSQL server of its own,
+      # beside the other test assemblies (tests/Invoke-DotNetTests.ps1). Each `dotnet test` fails a hung run in 90
+      # minutes instead of the runner's six hours. A run that crosses midnight in India waits up to 7 minutes more, where no
+      # journey starts (AwayFromMidnightInIndiaAttribute). Each test assembly, and each part, writes a JUnit report.
       - name: Test
-        run: dotnet test --solution HyFib.HealthCare360.slnx --no-build -c Release --timeout 90m --report-xunit-junit --results-directory "${{ runner.temp }}/test-results"
+        shell: pwsh
+        run: tests/Invoke-DotNetTests.ps1 -Results "${{ runner.temp }}/test-results" -Parts 3 -Timeout 90m -NewDatabaseServers
 
       # The journeys that use a hub, again on .NET 11, the SDK's own runtime. From .NET 11 SignalR checks a hub method
       # against the fallback policy (sign-in) unless the method states a policy of its own, so video consultation guests
