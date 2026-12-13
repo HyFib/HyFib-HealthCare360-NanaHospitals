@@ -1,6 +1,6 @@
 # Nana Hospitals, Theni: the test release and the load test, end to end
 
-**Status: to use from 9 December 2026.** Written from `main` at `86afd995`, with the load test fix `fd5fcac9`.
+**Status: to use from 13 December 2026.** Written from `main` at `86afd995` and brought up to date with `main` at `b883c9bb`.
 
 This is wave 0 of the rollout: HC360 installed on the hospital's own server machine as a **test server**, with no
 patient data, loaded the way a busy hour loads it, measured against SRS §7.3, and then removed. It is phase E of the
@@ -12,18 +12,18 @@ Where this document and a script disagree, the script decides. Where it and the 
 checklist decides: tell HyFib. The detail of each command stays in [LOAD-TESTS.md](../testing/LOAD-TESTS.md) and
 [DEPLOYMENT.md](DEPLOYMENT.md); this document puts it in order and adds what they leave open.
 
-## 1. Where things stand on 9 December 2026
+## 1. Where things stand on 13 December 2026
 
 Read from the repository and its GitHub Actions runs on that date, not from the site.
 
 | | State | What it means for the test release |
 |---|---|---|
-| **The load test on `main`** | **Failing since 5 December.** The weekly run of 7 December ([run 47732401653](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/actions/runs/47732401653)) had 686 of its 690 *OPD visit and token* requests refused with 400, 9.2% of all requests, against a limit of 1%. Every other step met its target. The cause: since `9fabd273` an out-patient visit must say how the patient came (an appointment or a walk-in), and the load test sent nothing. CI missed it because the integration tests run with that rule off, while HC360 ships with it on | **Fixed by `fd5fcac9`** (the load test sends `origin: WalkIn`), with an integration test that runs the step with the rule on: 400 without the fix, a visit with its token with it. Until it is merged, run the load test from this branch. Without it, step 6 fails on any hardware |
-| An installable test bundle | **Exists.** The Release workflow run by hand on 8 December ([run 47964451319](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/actions/runs/47964451319)) built `HC360-Hospital-1.0.0-win-x64-unsigned-86afd99511` from `86afd995`, today's `main`. The artifact expires on **22 December 2026** | Use it for the test server. The fix changes only the load test, which runs from the laptop and is not in the bundle, so the bundle needs no rebuild. If it expires first, run Release by hand again (Actions › Release › Run workflow, on `main`). Its `docs\` folder predates this document: print this one from the repository, or take a bundle built after it merged |
+| **The load test on `main`** | **Failing since 5 December.** The weekly run of 7 December ([run 47732401653](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/actions/runs/47732401653)) had 686 of its 690 *OPD visit and token* requests refused with 400, 9.2% of all requests, against a limit of 1%. Every other step met its target. The cause: since `9fabd273` an out-patient visit must say how the patient came (an appointment or a walk-in), and the load test sent nothing. CI missed it because the integration tests run with that rule off, while HC360 ships with it on | **Fixed on `main` by `f9e19433`** (12 December): the load test sends `origin: WalkIn`, and the integration tests run every peak step with the rule on. The load test passes in CI from that commit. Run the load test from `main` at or after it: from an older checkout, step 6 fails on any hardware |
+| An installable test bundle | **Exists.** The Release workflow run by hand on 12 December ([run 48977032446](https://github.com/HyFib/HyFib-HealthCare360-NanaHospitals/actions/runs/48977032446)) built `HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2` from `a91b0eaf`, which includes the fix. The artifact expires on **26 December 2026**. It is unsigned: `ReleaseKeys.Trusted` is still empty (see RELEASE-1.0.0-SIGNING-PLAN.md) | Use it for the test server. If it expires first, run Release by hand again (Actions › Release › Run workflow, on `main`). Its `docs\` folder predates this document: print this one from the repository, or take a bundle built after it merged |
 | A signed release | **None.** `ReleaseKeys.Trusted` is empty (R2) | Irrelevant to the test server: the guided installer installs a test server from an unsigned bundle and refuses a live one. It blocks phase F, not this |
 | The install on a new Windows machine | The *Install test* workflow passed on 5 December | Evidence that the bundle installs and the test server comes off cleanly, before the hospital's own run |
 | The load test over a million patients | Met PERF-01, PERF-02 and PERF-05 on a 4-core development VM in October (LOAD-TESTS.md) | Says the code has room. **It is not the go-live evidence:** only a run on the hospital's machine, over its network, is |
-| The peak mix (billing, pharmacy, lab, ward, portal) | **Never run against a live server.** Checked against the API's contracts in unit tests only | Expect the first peak run to stop on a missing permission or fixture. Section 5 lists each, so the first run can be the one that counts |
+| The peak mix (billing, pharmacy, lab, ward, portal) | **Run against the whole server in the integration tests**, every step of every role, with the out-patient journey rule on. Never yet run against a real installation | The first peak run may still stop on a permission or fixture the hospital's own setup lacks. Section 5 lists each, so the first run can be the one that counts |
 
 ## 2. The items to take care of
 
@@ -31,8 +31,8 @@ Every item, in the order it is needed. *Evidence* is what to keep on the go-live
 
 | # | Item | Owner | Evidence |
 |---|---|---|---|
-| T1 | Merge `fd5fcac9`, or check out this branch on the load-test laptop | HyFib | The commit on `main`, or the laptop's `git log -1` |
-| T2 | Download the bundle `HC360-Hospital-1.0.0-win-x64-unsigned-86afd99511` before 22 December, and send its SHA-256 to the hospital IT officer by a second channel (e-mail from a known HyFib address, or read out by phone) | HyFib | The SHA-256, sent and received |
+| T1 | Check out `main` at `f9e19433` or later on the load-test laptop | HyFib | The laptop's `git log -1`, which contains `f9e19433` (`git merge-base --is-ancestor f9e19433 HEAD` exits 0) |
+| T2 | Download the bundle `HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2` before 26 December, and send its SHA-256 to the hospital IT officer by a second channel (e-mail from a known HyFib address, or read out by phone) | HyFib | The SHA-256, sent and received |
 | T3 | The server machine prepared: go-live checklist phase C done, Gate C signed (UPS on USB, 1 Gbps cable, Private network, Windows activated and updated, IST time zone) | Hospital IT | Two preflight JSON reports (C2, C6) |
 | T4 | A **load-test laptop** on the hospital LAN, not the server: .NET SDK 11.0.100, the .NET 10 runtime (ASP.NET Core 10.0.15 or later), the source at T1's commit | Hospital IT with HyFib | `dotnet --list-sdks` and `dotnet --list-runtimes` |
 | T5 | A **second workstation** for the real-time stopwatch test (PERF-04) and the staff app's load time (PERF-03): a ward PC on the hospital's WiFi | Hospital IT | Its name and connection |
@@ -48,7 +48,7 @@ Phase E of the go-live checklist, with the bundle of T2. Everything here is remo
 1. **Check and extract the bundle** on the server (checklist D1). In the download folder, as Administrator:
 
    ```powershell
-   (Get-FileHash .\HC360-Hospital-1.0.0-win-x64-unsigned-86afd99511.zip -Algorithm SHA256).Hash
+   (Get-FileHash .\HC360-Hospital-1.0.0-win-x64-unsigned-a91b0eafc2.zip -Algorithm SHA256).Hash
    ```
 
    *Pass:* the value HyFib sent at T2. Then `Unblock-File` the zip, extract it, and follow its `START-HERE.txt`.
@@ -69,16 +69,29 @@ Phase E of the go-live checklist, with the bundle of T2. Everything here is remo
    429 in a run is a real finding, since staff meet the same limit. Sign-in allows 10 a minute from one address, and
    the load test signs every account in from one laptop: it waits when it must, so a run with 17 accounts takes about
    two minutes longer to start.
-5. **Synthetic patients and the registration accounts** (checklist E2), as Administrator on the server:
+5. **Synthetic patients and the registration accounts** (checklist E2), as Administrator on the server. The database
+   lets in only the service's account, so the first four lines let yours in for this step and the last three put
+   `pg_ident.conf` back. Without them the commands stop with `28000: SSPI authentication failed for user "hc360_app"`:
 
    ```powershell
+   $pg = "$env:ProgramFiles\PostgreSQL\17"
+   Copy-Item "$pg\data\pg_ident.conf" "$pg\data\pg_ident.conf.before-loadtest"
+   Add-Content "$pg\data\pg_ident.conf" '', "hc360   `"$env:USERNAME@$env:USERDOMAIN`"   hc360_app"
+   & "$pg\bin\pg_ctl.exe" reload -D "$pg\data"
+
    $server = "$env:ProgramFiles\HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe"
    & $server loadtest patients --count 1000000
    $env:HC360_LOADTEST_PASSWORD = Read-Host 'The load test accounts password (T6)'
    & $server loadtest accounts --count 8
+
+   [IO.File]::WriteAllBytes("$pg\data\pg_ident.conf", [IO.File]::ReadAllBytes("$pg\data\pg_ident.conf.before-loadtest"))
+   Remove-Item "$pg\data\pg_ident.conf.before-loadtest"
+   & "$pg\bin\pg_ctl.exe" reload -D "$pg\data"
    ```
 
-   About 25 minutes for a million patients on a CI runner. Run in parts if needed: each run adds after the last.
+   *Pass:* `there are 1,000,000 now`, `loadtest01` to `loadtest08`, and
+   `Select-String -SimpleMatch "$env:USERNAME@" "$pg\data\pg_ident.conf"` prints nothing. Deceased patients are left
+   out of the load test's patient pool. About 25 minutes for a million patients on a CI runner. Run in parts if needed: each run adds after the last.
 6. **The hospital CA on the laptop, checked** (checklist E3):
 
    ```powershell
