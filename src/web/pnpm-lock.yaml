@@ -8,6 +8,11 @@ overrides:
   minimatch@<11.0.10: 11.0.10
   cross-spawn@>=7.0.0 <7.1.0: 7.1.2
 
+patchedDependencies:
+  '@fluentui/react-message-bar':
+    hash: 3bd51e4cea9a22abbc85431d44aabb24ba503e12812f44041c55cb8248db53e3
+    path: patches/@fluentui__react-message-bar.patch
+
 importers:
 
   .:
@@ -3301,7 +3306,7 @@ snapshots:
       '@fluentui/react-link': 9.8.7(@types/react@19.3.0)(react@19.3.1)
       '@fluentui/react-list': 9.7.1(@types/react@19.3.0)(react@19.3.1)(scheduler@0.28.0)
       '@fluentui/react-menu': 9.25.10(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(scheduler@0.28.0)
-      '@fluentui/react-message-bar': 9.7.10(@types/react@19.3.0)(react@19.3.1)
+      '@fluentui/react-message-bar': 9.7.10(patch_hash=3bd51e4cea9a22abbc85431d44aabb24ba503e12812f44041c55cb8248db53e3)(@types/react@19.3.0)(react@19.3.1)
       '@fluentui/react-motion': 9.16.6(@types/react@19.3.0)(react@19.3.1)
       '@fluentui/react-nav': 9.4.11(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(scheduler@0.28.0)
       '@fluentui/react-overflow': 9.9.6(@types/react@19.3.0)(react@19.3.1)
@@ -3638,7 +3643,7 @@ snapshots:
       - react-dom
       - scheduler
 
-  '@fluentui/react-message-bar@9.7.10(@types/react@19.3.0)(react@19.3.1)':
+  '@fluentui/react-message-bar@9.7.10(patch_hash=3bd51e4cea9a22abbc85431d44aabb24ba503e12812f44041c55cb8248db53e3)(@types/react@19.3.0)(react@19.3.1)':
     dependencies:
       '@fluentui/react-button': 9.11.4(@types/react@19.3.0)(react@19.3.1)
       '@fluentui/react-icons': 2.0.346(react@19.3.1)

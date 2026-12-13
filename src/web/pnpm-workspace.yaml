@@ -16,3 +16,13 @@ onlyBuiltDependencies:
 overrides:
   "minimatch@<11.0.10": 11.0.10
   "cross-spawn@>=7.0.0 <7.1.0": 7.1.2
+
+# Fluent's MessageBar always points aria-labelledby at its MessageBarTitle's id, so a bar without a title (443 of the
+# staff app's 921) points it at no element. axe-core reports that (aria-valid-attr-value, critical), which fails the
+# accessibility checks of every screen that shows such a bar. Browsers already skip the broken reference, so the patch
+# changes no name a screen reader reads: a bar takes the title's id only while it shows a title
+# (packages/ui/src/feedback/messageBar.test.tsx). Keyed by name, so a Fluent update keeps it and the install fails if it
+# no longer applies: then see whether Fluent names the bar this way itself (9.7.10, the latest on 13 December 2026, does
+# not), and remove the patch or remake it with pnpm patch.
+patchedDependencies:
+  "@fluentui/react-message-bar": patches/@fluentui__react-message-bar.patch
