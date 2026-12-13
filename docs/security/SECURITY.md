@@ -2252,7 +2252,7 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     - body-parser at 2.4.0 under cdxgen 12.9.3 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
       run, is where it is used);
     - tar at 8.1.2 under cdxgen 12.9.3, the one hold outside its major version: every 7.x has high advisories
-      (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and fifteen others), fixed
+      (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and others), fixed
       only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
       reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
     - ws at 8.23.0 under wrangler 4.171.0 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x). miniflare pinned 8.21.0, but the
