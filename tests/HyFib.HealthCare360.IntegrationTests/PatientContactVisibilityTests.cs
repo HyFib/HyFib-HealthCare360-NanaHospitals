@@ -308,6 +308,12 @@ public sealed class PatientContactVisibilityTests(HospitalServer server)
             {
                 return string.Empty;
             }
+            catch (HttpRequestException) when (timeout.IsCancellationRequested && !Ct.IsCancellationRequested)
+            {
+                // The 15 seconds ran out while the body was being read: the test host reports that as "the client aborted
+                // the request", not as a cancellation.
+                return string.Empty;
+            }
         }
     }
 

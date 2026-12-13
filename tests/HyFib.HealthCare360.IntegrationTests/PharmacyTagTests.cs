@@ -16,7 +16,8 @@ public sealed class PharmacyTagTests(HospitalServer server)
     {
         var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
         var store = (await pharmacist.GetAsync<List<StoreDto>>("/api/v1/inventory/stores?type=Pharmacy")).Single(s => s.Code == "OPPH");
-        var medicine = (await StockAsync(pharmacist, store.Id, "paracetamol")).First(r => r.Available > 0);
+        // In stock only: other journeys add paracetamol items of their own and empty them, and those can fill the two rows.
+        var medicine = (await StockAsync(pharmacist, store.Id, "paracetamol", inStockOnly: true)).First(r => r.Available > 0);
         var batches = await pharmacist.GetAsync<List<BatchStock>>($"/api/v1/pharmacy/stock/batches?storeId={store.Id}&itemId={medicine.ItemId}");
         var tagged = batches.Where(b => b.Available > 0 && !b.IsExpired && !b.IsBlocked).OrderByDescending(b => b.ExpiryDate).First();
         medicine.Scanned.ShouldBeNull("An ordinary search names no batch.");
@@ -38,6 +39,7 @@ public sealed class PharmacyTagTests(HospitalServer server)
         unknown.Scanned.ShouldBe(new ScannedBatch("NOSUCH9", null, null, null, 0, "Batch NOSUCH9 is not in this store."));
     }
 
-    private static Task<List<PharmacyStockRow>> StockAsync(ApiClient pharmacist, Guid storeId, string search) =>
-        pharmacist.GetAsync<List<PharmacyStockRow>>($"/api/v1/pharmacy/stock?storeId={storeId}&search={Uri.EscapeDataString(search)}&take=2");
+    private static Task<List<PharmacyStockRow>> StockAsync(ApiClient pharmacist, Guid storeId, string search, bool inStockOnly = false) =>
+        pharmacist.GetAsync<List<PharmacyStockRow>>(
+            $"/api/v1/pharmacy/stock?storeId={storeId}&search={Uri.EscapeDataString(search)}&take=2{(inStockOnly ? "&inStockOnly=true" : "")}");
 }
