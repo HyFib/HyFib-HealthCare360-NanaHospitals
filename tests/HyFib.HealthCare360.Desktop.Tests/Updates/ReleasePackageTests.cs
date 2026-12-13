@@ -212,6 +212,21 @@ public sealed class ReleasePackageTests
         ReleaseKeys.Trusted.Select(k => k.Id).ShouldBeUnique();
     }
 
+    /// <summary>
+    /// The ids of the release keys HyFib made, as <c>Sign-HC360Release.ps1 -NewKey</c> printed them. A key added to
+    /// <see cref="ReleaseKeys"/> is added here too, so that a wrong paste, or a key nobody made, fails CI.
+    /// </summary>
+    private static readonly string[] ReleaseKeyIdsHyFibMade =
+    [
+        // "0123456789abcdef", // the id printed with the public key
+    ];
+
+    [Fact]
+    public void The_built_in_release_keys_are_the_ones_HyFib_made()
+    {
+        ReleaseKeys.Trusted.Select(k => k.Id).ShouldBe(ReleaseKeyIdsHyFibMade);
+    }
+
     private static byte[] SubjectPublicKeyInfo(TestSigningKey key)
     {
         using var ecdsa = System.Security.Cryptography.ECDsa.Create();
