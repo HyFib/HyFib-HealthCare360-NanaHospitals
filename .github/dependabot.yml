@@ -31,6 +31,16 @@ updates:
     groups:
       npm:
         update-types: [minor, patch]
+    # axe-core 4.14.1 changed how it stacks fixed and sticky elements: text under a sticky footer, the portal's bottom
+    # navigation or an open sheet now comes back as "overlapped by another element" (bgOverlap), which the browser
+    # checks (pnpm test:a11y) count as failures: 13 checks failed on 13 December 2026. Only that release is skipped, so
+    # the next one is offered: then see whether the checks pass with it, or teach secondLook in
+    # packages/ui/src/testing/browser.ts to look again at text a sticky bar covers.
+    ignore:
+      - dependency-name: axe-core
+        versions: ["4.14.1"]
+      - dependency-name: "@axe-core/playwright"
+        versions: ["4.14.1"]
 
   # cdxgen, which makes the web apps' SBOMs (.github/scripts/sbom.mjs), with its lockfile. The CycloneDX .NET tool is in
   # .config/dotnet-tools.json, which the nuget entry above updates. Its folder was under .github/ until December 2026,
