@@ -177,7 +177,9 @@ of the contribution period (April–September, October–March) once covered in 
   overtime settled at the same moment by a payroll's approval refuses it too (409 `settlement.overtime_settled`: work it
   out again). Once it is settled, the statement is the one settled, whatever the terms sent (`settled`: when, by whom,
   the last working day, the net, `asSettled`), and overtime is neither asked for the employee nor finally approved
-  (`overtime.settled_on_leaving`). Audited `settlement.settled` at Warning, with the overtime paid.
+  (`overtime.settled_on_leaving`). Settled or not, the statement is shown only to the employee's own facility (404
+  `employee.not_found` from another); the record is read from every facility only to tell whether they are settled.
+  Audited `settlement.settled` at Warning, with the overtime paid.
 * **Settlements made before the record** (migration `FullAndFinalSettlementRecords`): the upgrade records each employee
   settled before it, once. It takes the audit trail's first `settlement.settled` for the employee, with its last working
   day, net and settler; a second, which the release before allowed for a settlement that paid out neither leave nor
