@@ -500,11 +500,13 @@ public sealed class HealthCheckupService(
     public async Task<BookingDto> ToDtoAsync(PackageBooking b, CancellationToken ct)
     {
         var patient = await db.Set<Patient>().Where(p => p.Id == b.PatientId).Select(p => new { p.Uhid, p.FullName }).FirstOrDefaultAsync(ct);
-        return ToDto(b, patient?.Uhid, patient?.FullName);
+        var facility = await db.Set<Facility>().Where(f => f.Id == b.FacilityId).Select(f => f.Name).FirstOrDefaultAsync(ct);
+        return ToDto(b, facility, patient?.Uhid, patient?.FullName);
     }
 
-    public static BookingDto ToDto(PackageBooking b, string? uhid, string? patientName) => new(
-        b.Id, b.BookingNumber, b.PatientId, uhid, patientName, b.PackageId, b.PackageCode, b.PackageName, b.ScheduledDate, b.Status, b.VisitId, b.OrderId,
+    public static BookingDto ToDto(PackageBooking b, string? facilityName, string? uhid, string? patientName) => new(
+        b.Id, b.BookingNumber, b.FacilityId, facilityName, b.PatientId, uhid, patientName, b.PackageId, b.PackageCode, b.PackageName, b.ScheduledDate, b.Status,
+        b.VisitId, b.OrderId,
         b.CorporateBatchId, b.CorporateName, b.CorporatePayerId, b.Notes, b.CheckedInAt, b.Summary, b.Recommendations, b.ReviewedByPractitionerId, b.ReviewedAt,
         b.CompletedAt, b.CancelReason,
         b.Itinerary.OrderBy(i => i.Sequence)
@@ -517,9 +519,9 @@ public sealed class HealthCheckupService(
     /// recommendations or the notes of the booking and its stops (<see cref="ListPrivacy"/>). The package, the stops and the
     /// UHID stay, so the desk still checks the patient in and walks them through the day.
     /// </summary>
-    public static BookingDto ToListDto(PackageBooking b, string? uhid, string? patientName, IReadOnlyDictionary<Guid, ChartWithholding> withheld)
+    public static BookingDto ToListDto(PackageBooking b, string? facilityName, string? uhid, string? patientName, IReadOnlyDictionary<Guid, ChartWithholding> withheld)
     {
-        var booking = ToDto(b, uhid, ListPrivacy.Name(withheld, b.PatientId, patientName));
+        var booking = ToDto(b, facilityName, uhid, ListPrivacy.Name(withheld, b.PatientId, patientName));
         return withheld.ContainsKey(b.PatientId)
             ? booking with
             {

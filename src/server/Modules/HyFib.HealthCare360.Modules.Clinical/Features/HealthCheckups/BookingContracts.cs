@@ -44,9 +44,16 @@ public sealed record ItineraryItemDto(
     DateTimeOffset? CompletedAt,
     string? Notes);
 
+/// <summary>
+/// A health check-up booking. <see cref="FacilityId"/> is the facility that booked it, which bills it and whose departments
+/// do its tests, whichever facility's desk checks the patient in; <see cref="FacilityName"/> is its name, or null for a
+/// facility no longer on record.
+/// </summary>
 public sealed record BookingDto(
     Guid Id,
     string BookingNumber,
+    Guid FacilityId,
+    string? FacilityName,
     Guid PatientId,
     string? Uhid,
     string? PatientName,

@@ -85,6 +85,13 @@ export interface ItineraryItemDto {
 export interface BookingDto {
   id: string;
   bookingNumber: string;
+  /**
+   * The facility that booked the check-up. It bills the package and its departments do the tests, whichever facility's desk
+   * checks the patient in, so only a visit of that facility can be linked at check-in.
+   */
+  facilityId: string;
+  /** Null for a facility no longer on record. */
+  facilityName: string | null;
   patientId: string;
   uhid: string | null;
   patientName: string | null;
