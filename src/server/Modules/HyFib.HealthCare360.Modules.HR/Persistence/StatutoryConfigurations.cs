@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
+using Npgsql;
 
 namespace HyFib.HealthCare360.Modules.HR.Persistence;
 
@@ -54,5 +55,25 @@ internal sealed class TdsChallanConfiguration : IEntityTypeConfiguration<TdsChal
         b.Property(x => x.MinorHead).HasMaxLength(3);
         b.HasIndex(x => new { x.FacilityId, x.Form, x.Year, x.Month });
         b.HasIndex(x => new { x.FacilityId, x.BsrCode, x.DepositedOn, x.ChallanSerial }).IsUnique().HasFilter(HrSchema.NotDeleted);
+    }
+}
+
+internal sealed class FullAndFinalSettlementRecordConfiguration : IEntityTypeConfiguration<FullAndFinalSettlementRecord>
+{
+    /// <summary>Name of the one-settlement-per-employee index: a second settlement of the same employee fails on it.</summary>
+    public const string OnePerEmployeeIndex = "ux_full_and_final_settlements_employee";
+
+    /// <summary>Whether saving failed because the employee's settlement was settled first, at the same moment.</summary>
+    public static bool AlreadySettled(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: OnePerEmployeeIndex };
+
+    public void Configure(EntityTypeBuilder<FullAndFinalSettlementRecord> b)
+    {
+        b.ToTable("full_and_final_settlements", HrSchema.Name);
+        b.Property(x => x.Statement).HasColumnType("jsonb");
+        b.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+
+        // One settlement per employee, whatever it paid out; filtered on the rows not deleted, as the module's unique indexes are.
+        b.HasIndex(x => x.EmployeeId).IsUnique().HasFilter(HrSchema.NotDeleted).HasDatabaseName(OnePerEmployeeIndex);
     }
 }

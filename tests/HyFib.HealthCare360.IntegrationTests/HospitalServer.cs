@@ -488,7 +488,10 @@ public sealed class HospitalServer : IAsyncLifetime
 
     /// <summary>
     /// A caller signed in as one of the staff accounts in <see cref="Users"/>, with that role's real permissions.
-    /// Each account signs in once per run: sign-in is rate-limited, and every test-server request has the same address.
+    /// Each account signs in once per run, from an address of its own (<see cref="AddressOfAccount"/>), as staff sign in
+    /// at their own computers: sign-in is limited per address, and the other requests of the test server share one, where
+    /// ten first sign-ins in a minute anywhere in the run held up the next for the rest of the minute. Once signed in, the
+    /// caller calls from the shared address, as before.
     /// </summary>
     public async Task<ApiClient> SignInAsync(string userName)
     {
@@ -497,10 +500,12 @@ public sealed class HospitalServer : IAsyncLifetime
             return client;
         }
 
-        var http = CreateHttpClient();
+        using var signIn = CreateHttpClient();
+        signIn.DefaultRequestHeaders.Add(ClientAddressHeader, AddressOfAccount(userName));
         var token = RolesCreatedOnFirstUse.TryGetValue(userName, out var role) && _created.TryAdd(userName, 0)
-            ? await CreateAccountAsync(http, userName, role)
-            : FullAccess(userName, await LogInAsync(http, userName, _password));
+            ? await CreateAccountAsync(signIn, userName, role)
+            : FullAccess(userName, await LogInAsync(signIn, userName, _password));
+        var http = CreateHttpClient();
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return _signedIn.GetOrAdd(userName, new ApiClient(http));
     }
@@ -1702,6 +1707,14 @@ public sealed class HospitalServer : IAsyncLifetime
         var test = TestContext.Current.Test?.UniqueID ?? throw new InvalidOperationException("No test is running.");
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(test));
         return $"10.{hash[0]}.{hash[1]}.{hash[2]}";
+    }
+
+    // A private address the account signs in from (SignInAsync), the same for the whole run: in 172.16.0.0/12, so never a
+    // test's own (in 10.0.0.0/8), and so the account's sign-ins count against no one else's.
+    private static string AddressOfAccount(string userName)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(userName));
+        return $"172.{16 + (hash[0] & 0x0F)}.{hash[1]}.{hash[2]}";
     }
 
     /// <summary>The staff accounts: one per role the demonstration seed creates, and those created on first use.</summary>

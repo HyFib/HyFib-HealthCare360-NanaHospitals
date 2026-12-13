@@ -1014,15 +1014,18 @@ public sealed class OvertimeEndToEndTests(OvertimeServer ot)
         (await TheatreCases.RefusalAsync(ot.Checker, HttpMethod.Post, $"{settlement}/settle", terms))
             .ShouldBe((HttpStatusCode.Forbidden, StatutoryService.MakerCheckerCode));
 
-        // Settled, it pays the overtime once: the request reads as paid in the settlement, and a statement worked out again has none.
+        // Settled, it pays the overtime once: the request reads as paid in the settlement, the statement read again is the one settled,
+        // paying it as it did, and settling again is refused, paying nothing more.
         var settled = await admin.PostAsync<FullAndFinalDto>($"{settlement}/settle", terms);
         settled.Statement.Earnings.ShouldContain(e => e.Code == "OVERTIME" && e.Amount == 400m);
         (await RequestAsync(admin, employee.Id, id)).PaidIn.ShouldBe(new OvertimePaidInDto(null, 2026, 11));
         (await SettlementsAsync(id)).ShouldBe(1);
         (await admin.PostAsync<FullAndFinalDto>(settlement, terms)).ShouldSatisfyAllConditions(
-            s => s.Overtime.ShouldBeEmpty(),
-            s => s.Statement.Earnings.ShouldNotContain(e => e.Code == "OVERTIME"));
-        (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, $"{settlement}/settle", terms)).ShouldBe((HttpStatusCode.Conflict, "settlement.already_settled"));
+            s => s.Settled.ShouldNotBeNull().AsSettled.ShouldBeTrue(),
+            s => s.Overtime.ShouldHaveSingleItem().RequestId.ShouldBe(id),
+            s => s.Statement.Earnings.ShouldContain(e => e.Code == "OVERTIME" && e.Amount == 400m));
+        (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, $"{settlement}/settle", terms)).ShouldBe((HttpStatusCode.Conflict, StatutoryService.AlreadySettledCode));
+        (await SettlementsAsync(id)).ShouldBe(1);
 
         // Nor is more asked for: overtime of a day the employee worked would now be paid by nothing.
         (await TheatreCases.RefusalAsync(manager, HttpMethod.Post, "/api/v1/hr/overtime", OnBehalf(employee.Id, Monday, SixPm, EightPm)))

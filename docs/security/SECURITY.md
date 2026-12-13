@@ -1143,8 +1143,9 @@ and grants nothing.
       `hr.payroll.process`, approved by someone else who holds `hr.payroll.approve`, never the employee (`hr.pay_own`);
       checked against the leave policy when asked and again when approved; approved, the balance is debited and the amount
       posted to the month's payroll inputs, audited `leave.encashed` with both names. Settling a full and final statement
-      (`…/full-and-final/settle`, `hr.payroll.approve`, never one's own) debits the leave it pays out, once
-      (`settlement.already_settled`);
+      (`…/full-and-final/settle`, `hr.payroll.approve`, never one's own) records it, once per employee whatever it paid
+      out (`hr.full_and_final_settlements`, a unique index; `settlement.already_settled`), and debits the leave it pays
+      out;
   - overtime (MAKER-CHECKER.md, slice 17). A request (`POST /api/v1/hr/me/overtime`, or HR's on an employee's behalf)
     is approved twice, on the request itself rather than in the approvals inbox: first by an Operations Department
     manager (`hr.overtime.operations`), then by HR (`hr.overtime.approve`). The two approvers are two different people

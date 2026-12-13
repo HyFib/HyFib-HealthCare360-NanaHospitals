@@ -28,3 +28,21 @@ HTMLBodyElement.prototype.getBoundingClientRect = function getBoundingClientRect
   const box = { x: 0, y: 0, top: 0, left: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
   return { ...box, toJSON: () => box } as DOMRect;
 };
+
+// jsdom moves focus into an iframe without the focus and focusin events a browser fires on it: it takes the frame's own
+// document as the new focus and passes over the iframe element. Tabster learns where focus went only from focusin, so a
+// dialog whose first focusable element is an iframe (a print preview, a document viewer) would be entered without its
+// knowing. The modal under it, such as the drawer that opened it, would stay the active one, and its aria-hidden pass
+// would hide the dialog just opened, sooner or later as the machine is loaded. So focus moving into an iframe fires
+// both events on it, as in a browser. This is patched before Fluent starts, so Keyborg's wrapper, added then, still
+// marks the focus as programmatic, as it would be.
+const focusWithoutFrameEvents = HTMLElement.prototype.focus;
+HTMLElement.prototype.focus = function focus(this: HTMLElement, options?: FocusOptions) {
+  const { activeElement: previous, body } = this.ownerDocument;
+  focusWithoutFrameEvents.call(this, options);
+  if (this instanceof HTMLIFrameElement && previous !== this && this.ownerDocument.activeElement === this) {
+    const init = { composed: true, relatedTarget: previous === body ? null : previous };
+    this.dispatchEvent(new FocusEvent('focus', init));
+    this.dispatchEvent(new FocusEvent('focusin', { ...init, bubbles: true }));
+  }
+};

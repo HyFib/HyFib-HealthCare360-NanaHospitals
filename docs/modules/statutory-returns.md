@@ -23,8 +23,8 @@ accounts are made when asked for, never stored, and each export is written to th
 | Tax declaration (Form 12BB) | `GET/PUT …/employees/{id}/tax-declarations/{fy}` (PUT: payroll.process); `GET/PUT /api/v1/hr/me/tax-declarations/{fy}` (hr.self) | entered |
 | Gratuity | `GET …/employees/{id}/gratuity?asOf` (process or approve) | service and the current structure |
 | Bonus register | `GET …/bonus/{fy}?ratePercent&minimumWage` (process or approve) | the year's payslips |
-| Full and final statement | `POST …/employees/{id}/full-and-final` (payroll.process) | structure, leave balance, payslips, approved overtime no payroll paid, the recoveries given |
-| Full and final settled | `POST …/employees/{id}/full-and-final/settle` (payroll.approve, not one's own) | as the statement; debits the leave it pays out and settles the overtime it pays, once |
+| Full and final statement | `POST …/employees/{id}/full-and-final` (payroll.process) | structure, leave balance, payslips, approved overtime no payroll paid, the recoveries given; once settled, the statement as settled |
+| Full and final settled | `POST …/employees/{id}/full-and-final/settle` (payroll.approve, not one's own) | as the statement; records it (one per employee), debits the leave it pays out and settles the overtime it pays |
 | Employer and deductor details | `GET/PUT …/profile` (PUT: payroll.approve) | entered once per facility |
 | TDS challans (ITNS 281) | `GET/POST …/challans`, `DELETE …/challans/{id}` (POST/DELETE: payroll.approve) | entered after each deposit |
 | Form 26Q (FVU input) | `GET /api/v1/doctor-fees/tds/26q/{fy}/{quarter}/file`, check without `/file` (doctorfees.payouts.manage) | approved doctor payouts and the 26Q challans |
@@ -157,25 +157,35 @@ of the contribution period (April–September, October–March) once covered in 
   whose attendance is never worked out (the employee is exempt from attendance, or was not on the rolls that day): it
   proves nothing, is not paid, and the settlement does not wait for it. A day of a closed month never worked out is final,
   and left out as payroll leaves it.
-* **Settling it:** `…/full-and-final/settle` works the same statement out and debits the leave days it pays out from
-  the employee's encashable balances of the last working day's year, type by type in code order
-  (`LeaveBalance.Encashed`), recording each as a separation encashment (`hr.leave_encashments`), so the balance no longer
-  shows days already paid. It settles each overtime request it pays (`hr.overtime_settlements` with no payroll, the month
-  that of the last working day), so no payroll pays it again, and sends a processed payroll with the employee's payslip
-  back to draft to be processed without it. Only for an employee with a leaving date (`settlement.not_leaving`), on that date: a
-  request that names another `lastWorkingDay` is refused (`settlement.last_day_differs`, 422), while the same date or none settles on
-  the recorded one (the statement without `/settle` can still be worked out on another day, to preview it); once
-  (`settlement.already_settled`, 409: it paid out leave or overtime; one that paid out neither may be settled again, and
-  pays what was approved since), with no in-service encashment waiting (`settlement.encashment_waiting`), no overtime
+* **Settling it:** `…/full-and-final/settle` works the same statement out and records it as settled
+  (`hr.full_and_final_settlements`: the last working day, when and by whom, the net and the statement as settled), one
+  per employee, which a unique index holds. It debits the leave days it pays out from the employee's encashable balances
+  of the last working day's year, type by type in code order (`LeaveBalance.Encashed`), recording each as a separation
+  encashment (`hr.leave_encashments`), so the balance no longer shows days already paid. It settles each overtime request
+  it pays (`hr.overtime_settlements` with no payroll, the month that of the last working day), so no payroll pays it
+  again, and sends a processed payroll with the employee's payslip back to draft to be processed without it. Only for an
+  employee with a leaving date (`settlement.not_leaving`), on that date: a request that names another `lastWorkingDay`
+  is refused (`settlement.last_day_differs`, 422), while the same date or none settles on the recorded one (the
+  statement without `/settle` can still be worked out on another day, to preview it); once, whatever it paid out
+  (`settlement.already_settled`, 409), with no in-service encashment waiting (`settlement.encashment_waiting`), no overtime
   request waiting for an approval (`settlement.overtime_waiting`: approved after the settlement, nothing would pay it),
   no approved overtime read on a day whose attendance can still be worked out and is not
   (`settlement.overtime_not_worked_out`), and by someone who approves payroll, is not the employee (`hr.pay_own`) and did
   not ask for overtime it pays (403 `settlement.maker_checker`, as `payroll.maker_checker` for a payroll paying it).
-  Days given above the encashable balance are refused (`settlement.leave_over_balance`). Overtime settled at the same
-  moment, by a payroll's approval or by the settlement settled twice, refuses it, saving nothing (409
-  `settlement.overtime_settled`: work it out again). Once it is
-  settled, overtime is neither asked for the employee nor finally approved (`overtime.settled_on_leaving`). Audited
-  `settlement.settled` at Warning, with the overtime paid.
+  Days given above the encashable balance are refused (`settlement.leave_over_balance`). Settled twice at the same
+  moment, the second runs into the first's record and is refused, saving nothing (409 `settlement.already_settled`);
+  overtime settled at the same moment by a payroll's approval refuses it too (409 `settlement.overtime_settled`: work it
+  out again). Once it is settled, the statement is the one settled, whatever the terms sent (`settled`: when, by whom,
+  the last working day, the net, `asSettled`), and overtime is neither asked for the employee nor finally approved
+  (`overtime.settled_on_leaving`). Settled or not, the statement is shown only to the employee's own facility (404
+  `employee.not_found` from another); the record is read from every facility only to tell whether they are settled.
+  Audited `settlement.settled` at Warning, with the overtime paid.
+* **Settlements made before the record** (migration `FullAndFinalSettlementRecords`): the upgrade records each employee
+  settled before it, once. It takes the audit trail's first `settlement.settled` for the employee, with its last working
+  day, net and settler; a second, which the release before allowed for a settlement that paid out neither leave nor
+  overtime, records nothing more. Where the trail no longer holds it, the separation encashment or the overtime the
+  settlement paid shows it, with no net. Their statements were not kept: one is worked out again, saying so and giving
+  the net it paid, and is not settled again.
 
 ## Bank files
 

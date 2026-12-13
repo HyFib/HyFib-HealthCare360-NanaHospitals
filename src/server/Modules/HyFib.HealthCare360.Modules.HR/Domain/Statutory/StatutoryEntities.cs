@@ -114,3 +114,37 @@ public sealed class TdsChallan : AuditableEntity, IFacilityScoped
     /// <summary>200: tax deducted by the deductor; 400: on a demand raised by the department.</summary>
     public string MinorHead { get; set; } = "200";
 }
+
+/// <summary>
+/// That an employee's full and final settlement was settled: to which last working day, when and by whom, the net it paid, and
+/// the statement as it was settled. One per employee (a unique index on <see cref="EmployeeId"/>), so the settlement is settled
+/// once whatever it paid out, leave, overtime or neither: settling it again is refused (<c>settlement.already_settled</c>), and so
+/// is a second settlement at the same moment, which the index stops. The upgrade that added it recorded each settlement made
+/// before it from the audit trail (<c>settlement.settled</c>), or, where the trail no longer holds it, from the leave or overtime
+/// it paid out; those keep no statement.
+/// </summary>
+public sealed class FullAndFinalSettlementRecord : AuditableEntity, IFacilityScoped
+{
+    public Guid FacilityId { get; set; }
+    public Guid EmployeeId { get; set; }
+
+    /// <summary>The last working day the statement was worked out to.</summary>
+    public DateOnly LastWorkingDay { get; set; }
+
+    public DateTimeOffset SettledAt { get; set; }
+
+    /// <summary>Who settled it; none when that is not known.</summary>
+    public Guid? SettledBy { get; set; }
+
+    /// <summary>
+    /// The net the statement paid; none for a settlement made before the record was kept and found only from the leave or
+    /// overtime it paid out.
+    /// </summary>
+    public decimal? NetPayable { get; set; }
+
+    /// <summary>
+    /// The statement as it was settled (JSON), shown as it was whatever changes later: worked out again, it would no longer find
+    /// the leave it paid out in the balance. None for a settlement made before the record was kept.
+    /// </summary>
+    public string? Statement { get; set; }
+}

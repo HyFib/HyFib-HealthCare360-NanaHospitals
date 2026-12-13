@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Domain.Statutory;
 using HyFib.HealthCare360.Modules.HR.Features.Statutory;
@@ -28,7 +29,10 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// <summary>Refused: approved overtime is read on a day whose attendance is still to be worked out, so it proves nothing yet.</summary>
     public const string OvertimeNotWorkedOutCode = "settlement.overtime_not_worked_out";
 
-    /// <summary>Refused: overtime the settlement pays was settled at the same moment, by a payroll's approval or by the settlement settled twice.</summary>
+    /// <summary>Refused: the employee's full and final settlement has been settled (<see cref="FullAndFinalSettlementRecord"/>), before or at the same moment.</summary>
+    public const string AlreadySettledCode = "settlement.already_settled";
+
+    /// <summary>Refused: overtime the settlement pays was settled at the same moment, by a payroll's approval.</summary>
     public const string OvertimeSettledCode = "settlement.overtime_settled";
 
     /// <summary>Refused: the user asked for overtime the settlement pays, so someone else settles it (as <c>payroll.maker_checker</c>).</summary>
@@ -518,11 +522,53 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         return wages;
     }
 
+    /// <summary>
+    /// The employee's full and final statement on the terms given; once settled, the statement as it was settled, whatever the
+    /// terms. Worked out again, a settled statement would no longer find the leave it paid out in the balance, and could differ
+    /// in every figure from what was paid. One settled before statements were kept is worked out again, and says so. Settled or
+    /// not, only for an employee of the user's own facility: the record is read from any facility, so that each employee is
+    /// settled once (<see cref="SettlementOfAsync"/>), but the statement it keeps holds the employee's pay.
+    /// </summary>
     public async Task<Result<FullAndFinalDto>> FullAndFinalAsync(Guid employeeId, FullAndFinalRequest r, CancellationToken ct)
     {
+        if (!await db.Set<Employee>().AsNoTracking().AnyAsync(e => e.Id == employeeId, ct))
+        {
+            return Error.NotFound(nameof(Employee), employeeId);
+        }
+
+        var settled = await SettlementOfAsync(db, employeeId, ct);
+        if (settled?.Statement is { } saved)
+        {
+            return JsonSerializer.Deserialize<FullAndFinalDto>(saved, JsonColumn.Options)! with { Settled = SettledOf(settled, asSettled: true) };
+        }
+
         var worked = await WorkOutFullAndFinalAsync(employeeId, r, ct);
-        return worked.IsFailure ? worked.Error! : worked.Value.Statement;
+        if (worked.IsFailure)
+        {
+            return worked.Error!;
+        }
+
+        var statement = worked.Value.Statement;
+        if (settled is null)
+        {
+            return statement;
+        }
+
+        var paid = settled.NetPayable is { } net ? $" It paid a net ₹{Money.FormatInr(net)}." : string.Empty;
+        return statement with
+        {
+            Settled = SettledOf(settled, asSettled: false),
+            Warnings =
+            [
+                string.Create(CultureInfo.InvariantCulture,
+                    $"This settlement was settled to {settled.LastWorkingDay:dd MMM yyyy} before statements were kept, so this one is worked out again and may differ from what was paid.{paid}"),
+                .. statement.Warnings,
+            ],
+        };
     }
+
+    private static FullAndFinalSettledDto SettledOf(FullAndFinalSettlementRecord settled, bool asSettled) =>
+        new(settled.SettledAt, settled.SettledBy, settled.LastWorkingDay, settled.NetPayable, asSettled);
 
     /// <summary>
     /// The full and final statement (<see cref="FullAndFinalAsync"/>), and the days the employee's approved overtime is read on whose
@@ -636,26 +682,33 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     }
 
     /// <summary>
-    /// Whether the employee's full and final settlement has been settled, so it is not settled again: it paid out leave
-    /// (<see cref="LeaveEncashmentKind.Separation"/>) or overtime (an <see cref="OvertimeSettlement"/> with no payroll). One that paid
-    /// out neither leaves no mark, and settling it again pays what was approved since. Read from any facility.
+    /// Whether the employee's full and final settlement has been settled (<see cref="FullAndFinalSettlementRecord"/>), whatever it
+    /// paid out: it is not settled again, and nothing is asked or approved for the employee that only it could have paid. Read from
+    /// any facility.
     /// </summary>
-    internal static async Task<bool> FullAndFinalSettledAsync(HospitalDbContext db, Guid employeeId, CancellationToken ct) =>
-        await db.Set<LeaveEncashmentRecord>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .AnyAsync(e => e.EmployeeId == employeeId && e.Kind == LeaveEncashmentKind.Separation, ct)
-        || await db.Set<OvertimeSettlement>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
-            .AnyAsync(o => o.EmployeeId == employeeId && o.PayrollRunId == null, ct);
+    internal static Task<bool> FullAndFinalSettledAsync(HospitalDbContext db, Guid employeeId, CancellationToken ct) =>
+        db.Set<FullAndFinalSettlementRecord>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AnyAsync(s => s.EmployeeId == employeeId, ct);
+
+    /// <summary>The employee's settled full and final settlement, if it has been settled; read from any facility.</summary>
+    private static Task<FullAndFinalSettlementRecord?> SettlementOfAsync(HospitalDbContext db, Guid employeeId, CancellationToken ct) =>
+        db.Set<FullAndFinalSettlementRecord>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .FirstOrDefaultAsync(s => s.EmployeeId == employeeId, ct);
+
+    private static Error AlreadySettled(Employee employee, FullAndFinalSettlementRecord settled) =>
+        Error.Conflict(AlreadySettledCode, string.Create(CultureInfo.InvariantCulture,
+            $"The full and final settlement of {employee.FullName} has already been settled, to {settled.LastWorkingDay:dd MMM yyyy}: it is settled once."));
 
     /// <summary>
     /// Settles the full and final statement worked out as <see cref="FullAndFinalAsync"/> does: the leave days it pays out
     /// are debited from the employee's encashable balances of the last working day's year (<see cref="LeaveBalance.Encashed"/>,
     /// type by type) and recorded as a separation encashment, so the balance no longer shows days already paid; the overtime it
     /// pays is settled (<see cref="OvertimeSettlement"/>, with no payroll), so no payroll pays it again, and a processed payroll
-    /// that holds the employee is sent back to be processed without it. Only for an employee who is leaving, on the leaving date
-    /// recorded (a request that names another last working day is refused, <see cref="LastDayDiffersCode"/>), once
-    /// (<c>settlement.already_settled</c>), with no in-service encashment and no overtime waiting for an approval, no approved
-    /// overtime read on a day still to be worked out, never by the employee themself, and never by whoever asked for overtime it
-    /// pays.
+    /// that holds the employee is sent back to be processed without it. The settlement itself is recorded with the statement as
+    /// settled (<see cref="FullAndFinalSettlementRecord"/>), whatever it paid out. Only for an employee who is leaving, on the
+    /// leaving date recorded (a request that names another last working day is refused, <see cref="LastDayDiffersCode"/>), once
+    /// (<c>settlement.already_settled</c>, even at the same moment: the record's unique index stops the second), with no
+    /// in-service encashment and no overtime waiting for an approval, no approved overtime read on a day still to be worked out,
+    /// never by the employee themself, and never by whoever asked for overtime it pays.
     /// </summary>
     public async Task<Result<FullAndFinalDto>> SettleFullAndFinalAsync(Guid employeeId, FullAndFinalRequest r, CancellationToken ct)
     {
@@ -684,9 +737,9 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
                     $"The settlement is made on the recorded leaving date {leavingDate:dd MMM yyyy}, not on {asked:dd MMM yyyy}. Leave the last working day out, or use the recorded one."));
         }
 
-        if (await FullAndFinalSettledAsync(db, employeeId, ct))
+        if (await SettlementOfAsync(db, employeeId, ct) is { } already)
         {
-            return Error.Conflict("settlement.already_settled", $"The full and final settlement of {employee.FullName} has already been settled and what it paid out recorded.");
+            return AlreadySettled(employee, already);
         }
 
         if ((await LeaveEncashmentService.WaitingAsync(db, employeeId, time.GetUtcNow(), ct)).Count > 0)
@@ -769,10 +822,22 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
             paid.Add($"{days:0.#} {type.Code}");
         }
 
+        // The settlement is recorded, once for the employee, with the statement as it is settled.
+        var settledAt = time.GetUtcNow();
+        db.Add(new FullAndFinalSettlementRecord
+        {
+            FacilityId = employee.FacilityId,
+            EmployeeId = employeeId,
+            LastWorkingDay = statement.LastWorkingDay,
+            SettledAt = settledAt,
+            SettledBy = currentUser.UserId,
+            NetPayable = statement.Statement.NetPayable,
+            Statement = JsonSerializer.Serialize(statement, JsonColumn.Options),
+        });
+
         // The overtime it pays is settled with it, so no payroll pays it again; a processed payroll holding the employee is sent back
         // to be processed without it.
         var overtime = statement.Overtime.Where(i => i.PaidMinutes > 0).ToList();
-        var settledAt = time.GetUtcNow();
         foreach (var item in overtime)
         {
             db.Add(new OvertimeSettlement
@@ -819,16 +884,28 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (OvertimeSettlementConfiguration.AlreadySettled(ex))
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException
+            || FullAndFinalSettlementRecordConfiguration.AlreadySettled(ex) || OvertimeSettlementConfiguration.AlreadySettled(ex))
         {
-            // A payroll approved at the same moment paid some of the overtime: nothing of the settlement is saved, and nothing saved
-            // later in the request saves it.
+            // Saved at the same moment as another settlement of the employee (whose record, leave debit or overtime this one ran into,
+            // whichever came first), or as a payroll's approval paying some of the overtime: nothing of this one is saved, and nothing
+            // saved later in the request saves it. The other settlement, committed by now, is the one that stands.
             db.ChangeTracker.Clear();
-            return Error.Conflict(OvertimeSettledCode,
-                "Overtime this settlement pays was settled at the same moment, by a payroll's approval or by this settlement settled twice. Work the settlement out again: it pays only the overtime still unpaid.");
+            if (await SettlementOfAsync(db, employeeId, ct) is { } first)
+            {
+                return AlreadySettled(employee, first);
+            }
+
+            if (OvertimeSettlementConfiguration.AlreadySettled(ex))
+            {
+                return Error.Conflict(OvertimeSettledCode,
+                    "Overtime this settlement pays was settled at the same moment by a payroll's approval. Work the settlement out again: it pays only the overtime still unpaid.");
+            }
+
+            throw;
         }
 
-        return statement;
+        return statement with { Settled = new FullAndFinalSettledDto(settledAt, currentUser.UserId, statement.LastWorkingDay, statement.Statement.NetPayable, AsSettled: true) };
     }
 
     // ---- Bank upload files ------------------------------------------------------------------------------------------
