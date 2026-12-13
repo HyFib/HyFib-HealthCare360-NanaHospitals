@@ -153,6 +153,46 @@ public sealed class ImagingStudyTests
         ct.Cancel("Patient declined contrast", Now).IsSuccess.ShouldBeTrue();
     }
 
+    [Fact]
+    public void Cancelling_a_study_a_doctor_ordered_withdraws_its_order_line_with_the_reason()
+    {
+        var study = Study(ImagingStudyStatus.Acquired);
+
+        study.Cancel("Wrong side imaged", Now).IsSuccess.ShouldBeTrue();
+
+        var withdrawn = study.DomainEvents.ShouldHaveSingleItem().ShouldBeOfType<ServiceOrderWithdrawn>();
+        (withdrawn.OrderItemId, withdrawn.PatientId, withdrawn.Reason)
+            .ShouldBe((study.SourceOrderItemId!.Value, study.PatientId, "Imaging study cancelled: Wrong side imaged"));
+
+        study.Cancel("Again", Now.AddMinutes(1)).IsSuccess.ShouldBeTrue();
+        study.DomainEvents.Count.ShouldBe(1, "a study already cancelled tells the EMR nothing more");
+    }
+
+    [Fact]
+    public void A_study_whose_cancellation_is_refused_leaves_its_order_line_as_it_is()
+    {
+        var reported = Study(ImagingStudyStatus.Reported);
+        reported.Cancel("Order withdrawn", Now).Error!.Code.ShouldBe("imaging.reported");
+        reported.DomainEvents.ShouldBeEmpty();
+
+        var scanned = Study(ImagingStudyStatus.Arrived);
+        scanned.RequiresFormF = true;
+        scanned.Start(UserId, Now).IsSuccess.ShouldBeTrue();
+        scanned.Cancel("Abandoned", Now).Error!.Code.ShouldBe("form_f.scan_performed");
+        scanned.DomainEvents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_study_not_made_from_an_emr_order_tells_the_emr_nothing()
+    {
+        var study = Study(ImagingStudyStatus.Scheduled);
+        study.SourceOrderItemId = null;
+
+        study.Cancel("Booked twice", Now).IsSuccess.ShouldBeTrue();
+
+        study.DomainEvents.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData(ImagingStudyStatus.Acquired, true)]
     [InlineData(ImagingStudyStatus.Reported, true)]

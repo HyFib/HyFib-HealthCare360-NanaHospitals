@@ -156,6 +156,45 @@ public sealed class PrnPrescribingTests
     public void An_outpatient_prescription_takes_it_as_the_directions_say() =>
         Draft(inpatient: false, PrescriptionService.ToItem(Paracetamol(minIntervalHours: null, quantity: 10m))).Sign(Signature, Now).IsSuccess.ShouldBeTrue();
 
+    [Fact]
+    public void An_inpatient_prescription_as_directed_is_not_signed_without_a_limit()
+    {
+        var refused = Draft(inpatient: true, AsDirected(minIntervalHours: null, dosesPerDay: null)).Sign(Signature, Now);
+
+        refused.Error!.Code.ShouldBe("prescription.as_directed_limits_missing");
+        refused.Error.Message.ShouldContain("Paracetamol 650 mg Tablet");
+    }
+
+    [Theory]
+    [InlineData(6, null)]
+    [InlineData(null, 3)]
+    [InlineData(6, 3)]
+    public void An_inpatient_prescription_as_directed_with_a_limit_is_signed(int? hours, int? most) =>
+        Draft(inpatient: true, AsDirected(hours, most)).Sign(Signature, Now).IsSuccess.ShouldBeTrue();
+
+    [Fact]
+    public void An_outpatient_prescription_as_directed_is_signed_as_before() =>
+        Draft(inpatient: false, AsDirected(minIntervalHours: null, dosesPerDay: null)).Sign(Signature, Now).IsSuccess.ShouldBeTrue();
+
+    [Fact]
+    public void A_medicine_as_directed_is_counted_at_the_most_its_limits_allow()
+    {
+        DoseCalculator.IsAsDirected(DoseFrequency.Custom, "As directed").ShouldBeTrue();
+        DoseCalculator.IsAsDirected(DoseFrequency.Custom, " as-directed ").ShouldBeTrue();
+        DoseCalculator.IsAsDirected(DoseFrequency.SOS, "As directed").ShouldBeFalse();
+        DoseCalculator.IsAsDirected(DoseFrequency.Custom, "1-0-1").ShouldBeFalse();
+        DoseCalculator.DosesPerDay(DoseFrequency.Custom, "As directed", null, 6m).ShouldBe(4m);
+        DoseCalculator.DosesPerDay(DoseFrequency.Custom, "As directed", 3m, 6m).ShouldBe(3m);
+        DoseCalculator.DosesPerDay(DoseFrequency.Custom, "As directed", null).ShouldBeNull();
+    }
+
+    private static PrescriptionItem AsDirected(int? minIntervalHours, int? dosesPerDay) => PrescriptionService.ToItem(Paracetamol(minIntervalHours, quantity: 10m) with
+    {
+        Frequency = DoseFrequency.Custom,
+        CustomFrequency = "As directed",
+        DosesPerDay = dosesPerDay,
+    });
+
     /// <summary>Tab. Paracetamol 650 mg, 1 tablet when required for fever, for 3 days.</summary>
     private static PrescriptionItemRequest Paracetamol(decimal? minIntervalHours, decimal? quantity = null) => new(
         null, "Paracetamol 650 mg Tablet", "Paracetamol", "650 mg", "Tablet", "Oral", "1 tab", DoseFrequency.SOS, CustomFrequency: null,

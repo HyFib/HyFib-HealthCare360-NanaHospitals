@@ -56,6 +56,17 @@ describe('DocumentButtons', () => {
     expect(print.mutate).not.toHaveBeenCalled();
   });
 
+  it('prints and downloads the document with its own query, such as what a provisional bill is for', async () => {
+    renderButtons({ path: '/api/v1/billing/ip-accounts/a1/provisional-bill', query: { purpose: 'Enhancement' } });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+
+    const request = { path: '/api/v1/billing/ip-accounts/a1/provisional-bill', query: { purpose: 'Enhancement' } };
+    expect(print.mutate).toHaveBeenCalledWith(request);
+    expect(downloadPdf.mutate).toHaveBeenCalledWith(request);
+  });
+
   it('can be switched off, for example while there are unsaved changes', () => {
     renderButtons({ printLabel: 'Print (A4)', disabled: true });
 

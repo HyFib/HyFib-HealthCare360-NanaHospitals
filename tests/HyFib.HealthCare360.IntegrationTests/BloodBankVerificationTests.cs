@@ -671,7 +671,7 @@ public sealed class BloodBankVerificationTests(HospitalServer server)
     }
 
     /// <summary>A donor screened and bled, one <paramref name="component"/> separated, and all five markers entered non-reactive by <paramref name="officer"/>.</summary>
-    private static async Task<(Guid DonationId, Guid UnitId)> CollectAndEnterAsync(ApiClient officer, BloodGroup group, BloodComponentType component)
+    internal static async Task<(Guid DonationId, Guid UnitId)> CollectAndEnterAsync(ApiClient officer, BloodGroup group, BloodComponentType component)
     {
         var donor = await officer.PostAsync<Created>($"{Bank}/donors", new SaveDonorRequest(
             FirstName: "Mahesh", LastName: "Donor" + Letters(8), Gender: Gender.Male, DateOfBirth: new DateOnly(1985, 1, 1).AddDays(Random.Shared.Next(3650)),

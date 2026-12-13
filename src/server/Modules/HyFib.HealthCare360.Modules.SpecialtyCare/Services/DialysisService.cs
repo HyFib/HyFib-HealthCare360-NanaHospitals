@@ -15,6 +15,33 @@ public static class DialysisServiceCodes
     public const string Dialyzer = "DIA-DIALYZER";
 }
 
+/// <summary>The unit charges a new dialyzer by itself, at its first use (<see cref="DialysisService"/>): no doctor orders one.</summary>
+internal sealed class DialysisChargeOnlyServices : IChargeOnlyServices
+{
+    public IReadOnlyDictionary<string, string> Codes { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [DialysisServiceCodes.Dialyzer] = "the dialysis unit charges a new dialyzer at its first use",
+    };
+}
+
+/// <summary>
+/// Keeps a doctor's dialysis order still while its sessions are counted. A booking for the order, the start or the completion
+/// of one of its sessions, and the cancellation of its line in the EMR each lock the order's row (FOR UPDATE) before they read
+/// the order, and hold the lock to their commit. So they are made one after the other, each seeing those before it: two
+/// bookings cannot both take its last session, a session booked as the line is cancelled is either cancelled with it or
+/// refused, and of two of its sessions completed at the same moment the second counts the first, so the order is completed.
+/// </summary>
+internal static class DialysisOrderLocks
+{
+    /// <summary>Locks the order <paramref name="orderId"/>. Call it in the transaction that reads or changes it: the lock lasts as long as that transaction.</summary>
+    public static Task LockAsync(HospitalDbContext db, Guid orderId, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"SELECT 1 FROM specialtycare.dialysis_orders WHERE id = {orderId} FOR UPDATE", ct);
+
+    /// <summary>Locks the order made for the EMR order line <paramref name="orderItemId"/>, if there is one, as <see cref="LockAsync"/> does.</summary>
+    public static Task LockForLineAsync(HospitalDbContext db, Guid orderItemId, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"SELECT 1 FROM specialtycare.dialysis_orders WHERE order_item_id = {orderItemId} FOR UPDATE", ct);
+}
+
 /// <summary>
 /// Dialysis enrolment, scheduling and sessions (DIA-01..05). Sero-segregation, machine disinfection and dialyzer
 /// ownership are checked by the domain on the exact machine and dialyzer being connected; double booking of a
@@ -218,6 +245,11 @@ public sealed class DialysisService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (request.OrderId is { } orderId && await BookForOrderAsync(session, orderId, ct) is { IsFailure: true } forOrder)
+        {
+            return forOrder.Error!;
+        }
+
         session.SessionNumber = await numbers.NextAsync(SpecialtyCareNumberSeries.DialysisSession, facilityId, ct);
         db.Add(session);
         AuditRescreening(session, profile.Value, "scheduled");
@@ -326,7 +358,11 @@ public sealed class DialysisService(
         }
 
         AuditRescreening(session, profile.Value, "started");
-        return await SaveAsync(session, ct);
+        return await SaveWithOrderAsync(session, order =>
+        {
+            order.SessionStarted(session.StartedAt ?? time.GetUtcNow());
+            return Task.CompletedTask;
+        }, ct);
     }
 
     public async Task<Result> AddReadingsAsync(Guid sessionId, AddDialysisReadingsRequest request, CancellationToken ct)
@@ -380,7 +416,13 @@ public sealed class DialysisService(
 
         var outcome = await PostChargesAsync(session, ct);
         session.RecordCharges(outcome.Status, outcome.Error);
-        return await SaveAsync(session, ct);
+        return await SaveWithOrderAsync(session, async order =>
+        {
+            // This session is not saved as completed yet: it is counted with those that are.
+            var done = await db.Set<DialysisSession>()
+                .CountAsync(s => s.OrderId == order.Id && s.Id != session.Id && s.Status == DialysisSessionStatus.Completed, ct);
+            order.SessionCompleted(done + 1, session.SessionNumber, session.EndedAt ?? time.GetUtcNow());
+        }, ct);
     }
 
     public async Task<Result> CancelAsync(Guid sessionId, CancelDialysisRequest request, CancellationToken ct)
@@ -488,6 +530,57 @@ public sealed class DialysisService(
         }
 
         return session.AssignMachine(machine, seroStatus);
+    }
+
+    /// <summary>
+    /// Books the session for the doctor's order: the patient's, open, with a session still to book. The order is locked while
+    /// its sessions are counted (<see cref="DialysisOrderLocks"/>), so two bookings at the same moment cannot both take its last
+    /// session, and a booking made as the line is cancelled in the EMR waits for the cancellation, then is refused. Runs inside
+    /// the booking's transaction.
+    /// </summary>
+    private async Task<Result> BookForOrderAsync(DialysisSession session, Guid orderId, CancellationToken ct)
+    {
+        await DialysisOrderLocks.LockAsync(db, orderId, ct);
+        var order = await db.Set<DialysisOrder>().AsNoTracking().FirstOrDefaultAsync(o => o.Id == orderId, ct);
+        if (order is null || order.PatientId != session.PatientId)
+        {
+            return Error.Field("orderId", "Choose one of this patient's dialysis orders.");
+        }
+
+        var booked = await db.Set<DialysisSession>().CountAsync(s => s.OrderId == orderId && ActiveStatuses.Contains(s.Status), ct);
+        var bookable = order.CanBook(booked);
+        if (bookable.IsFailure)
+        {
+            return bookable;
+        }
+
+        session.OrderId = orderId;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Saves a session's start or completion. For a session booked for a doctor's order, <paramref name="progress"/> tells the
+    /// order how far its sessions have got, the order locked to the commit (<see cref="DialysisOrderLocks"/>): of two of its
+    /// sessions completed at the same moment, the second counts the first.
+    /// </summary>
+    private async Task<Result> SaveWithOrderAsync(DialysisSession session, Func<DialysisOrder, Task> progress, CancellationToken ct)
+    {
+        if (session.OrderId is not { } orderId)
+        {
+            return await SaveAsync(session, ct);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await DialysisOrderLocks.LockAsync(db, orderId, ct);
+        if (await db.Set<DialysisOrder>().FirstOrDefaultAsync(o => o.Id == orderId, ct) is { } order)
+        {
+            await progress(order);
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        await PublishAsync(session.FacilityId, session.ScheduledDate, ct);
+        return Result.Success();
     }
 
     private Task<bool> MachineBookedAsync(Guid machineId, DialysisSession session, CancellationToken ct) =>

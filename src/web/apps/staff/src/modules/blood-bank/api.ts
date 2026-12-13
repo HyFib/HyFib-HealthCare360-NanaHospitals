@@ -29,7 +29,16 @@ export type DonorEligibilityOutcome = 'Eligible' | 'TemporarilyDeferred' | 'Perm
 export const URGENCIES = ['Routine', 'Urgent', 'Emergency'] as const;
 export type BloodRequestUrgency = (typeof URGENCIES)[number];
 
-export const REQUEST_STATUSES = ['Pending', 'InProcess', 'Ready', 'PartiallyIssued', 'Issued', 'Cancelled'] as const;
+/** Closed: part of it issued, and the rest no longer to come. */
+export const REQUEST_STATUSES = [
+  'Pending',
+  'InProcess',
+  'Ready',
+  'PartiallyIssued',
+  'Issued',
+  'Closed',
+  'Cancelled',
+] as const;
 export type BloodRequestStatus = (typeof REQUEST_STATUSES)[number];
 
 export const CROSSMATCH_METHODS = ['ImmediateSpin', 'AntiHumanGlobulin', 'GelCard', 'Electronic'] as const;
@@ -770,6 +779,8 @@ export const bloodApi = {
   createRequest: (request: CreateBloodRequestRequest) =>
     api.post<{ id: string; requestNumber: string }>('/api/v1/blood-bank/requests', request),
   cancelRequest: (id: string, reason: string) => api.post<void>(`/api/v1/blood-bank/requests/${id}/cancel`, { reason }),
+  /** The blood bank closes a request with part of it issued: no more is, and the units reserved go back to stock. */
+  closeRequest: (id: string, reason: string) => api.post<void>(`/api/v1/blood-bank/requests/${id}/close`, { reason }),
   /** The sample's group, when it was drawn (ISO instant) and who drew it; `newSample` for a new or second sample. */
   groupPatient: (id: string, bloodGroup: BloodGroup, draw: SampleDraw, newSample = false) =>
     api.post<void>(`/api/v1/blood-bank/requests/${id}/grouping`, {

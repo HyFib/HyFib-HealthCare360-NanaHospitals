@@ -162,12 +162,16 @@ export const orderQueries = {
       queryFn: ({ signal }) => api.get<ServiceItemDto>(`/api/v1/masters/services/${id}`, { signal }),
       staleTime: 10 * 60_000,
     }),
+  /**
+   * The services a doctor may order: `orderable` leaves out those a department charges by itself as it gives them (a new
+   * dialyzer, which the dialysis unit charges at its first use), which the server would refuse on the order.
+   */
   services: (category: ServiceCategory | null, search: string) =>
     queryOptions({
       queryKey: orderKeys.services(category, search),
       queryFn: ({ signal }) =>
         api.get<ServiceItemDto[]>('/api/v1/masters/lookups/services', {
-          query: { category: category ?? undefined, search: search || undefined },
+          query: { category: category ?? undefined, search: search || undefined, orderable: true },
           signal,
         }),
       staleTime: 10 * 60_000,

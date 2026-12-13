@@ -85,6 +85,9 @@ public static class PatientQueries
 /// <c>patients.restricted.read</c> permission or after an audited, time-boxed break-the-glass request.
 /// Higher modules (EMR, billing, lab) should call <see cref="EnsureCanOpenAsync"/> before showing PHI. A break-the-glass
 /// grant is a row in <c>patients.break_glass_grants</c>, so it holds on whichever API node answers (SCAL-01).
+/// Whether a patient is restricted is decided in one place (<see cref="RestrictedAsync"/>) for every check and list here:
+/// a duplicate merged into a restricted record is restricted too, judged by the record kept at the end of the merge chain,
+/// and break-the-glass on the duplicate or on the record kept opens it.
 /// </summary>
 public sealed class PatientAccessGuard(
     HospitalDbContext db,
@@ -98,17 +101,20 @@ public sealed class PatientAccessGuard(
 
     /// <summary>
     /// Whether the user may serve the patient: see their details, bills, orders, results in the departments. Only a
-    /// restricted (VIP) record is closed here; sensitive categories close the clinical record (<see cref="EnsureCanOpenChartAsync"/>).
+    /// restricted (VIP) record is closed here, and a duplicate merged into one (<see cref="RestrictedAsync"/>); sensitive
+    /// categories close the clinical record (<see cref="EnsureCanOpenChartAsync"/>).
     /// </summary>
     public async Task<Result> EnsureCanOpenAsync(Guid patientId, CancellationToken ct)
     {
-        var isVip = await db.Set<Patient>().Where(p => p.Id == patientId).Select(p => (bool?)p.IsVip).FirstOrDefaultAsync(ct);
-        return isVip switch
+        var patient = (await StandingsAsync([patientId], ct)).SingleOrDefault();
+        if (patient is null)
         {
-            null => Error.NotFound(nameof(Patient), patientId),
-            false => Result.Success(),
-            true => await CheckRestrictedAsync(patientId, ct),
-        };
+            return Error.NotFound(nameof(Patient), patientId);
+        }
+
+        return (await RestrictedAsync([patient], ct)).TryGetValue(patientId, out var recordKept)
+            ? await CheckRestrictedAsync(patientId, recordKept, ct)
+            : Result.Success();
     }
 
     /// <summary>
@@ -120,28 +126,28 @@ public sealed class PatientAccessGuard(
     /// </summary>
     public async Task<Result> EnsureCanOpenChartAsync(Guid patientId, CancellationToken ct)
     {
-        var patient = await db.Set<Patient>().Where(p => p.Id == patientId).Select(p => new { p.IsVip, p.SensitiveCategories }).FirstOrDefaultAsync(ct);
+        var patient = (await StandingsAsync([patientId], ct)).SingleOrDefault();
         if (patient is null)
         {
             return Error.NotFound(nameof(Patient), patientId);
         }
 
-        if (patient.IsVip)
+        if ((await RestrictedAsync([patient], ct)).TryGetValue(patientId, out var recordKept))
         {
-            return await CheckRestrictedAsync(patientId, ct);
+            return await CheckRestrictedAsync(patientId, recordKept, ct);
         }
 
-        if (patient.SensitiveCategories == SensitiveCategory.None)
-        {
-            return Result.Success();
-        }
-
-        if (currentUser.UserId is { } userId && await HoldsCategoriesAsync(userId, patient.SensitiveCategories, ct))
+        if (patient.Categories == SensitiveCategory.None)
         {
             return Result.Success();
         }
 
-        var restricted = await CheckRestrictedAsync(patientId, ct);
+        if (currentUser.UserId is { } userId && await HoldsCategoriesAsync(userId, patient.Categories, ct))
+        {
+            return Result.Success();
+        }
+
+        var restricted = await CheckRestrictedAsync(patientId, patientId, ct);
         return restricted.IsSuccess
             ? restricted
             : new Error("patient.restricted", ChartRefusal, ErrorType.Forbidden)
@@ -260,9 +266,9 @@ public sealed class PatientAccessGuard(
     /// </summary>
     public async Task<IReadOnlySet<Guid>> HiddenNamesAsync(IEnumerable<Guid> patientIds, CancellationToken ct)
     {
-        var restricted = await RestrictedAsync(patientIds, ct);
-        var openable = await OpenableAsync([.. restricted.Select(r => r.Judge).Distinct()], ct);
-        return restricted.Where(r => !openable.Contains(r.Judge)).Select(r => r.Id).ToHashSet();
+        var restricted = await RestrictedAsync(await StandingsAsync(patientIds, ct), ct);
+        var opened = await OpenedAsync(restricted, ct);
+        return restricted.Keys.Where(id => !opened.Contains(id)).ToHashSet();
     }
 
     /// <summary>
@@ -270,25 +276,74 @@ public sealed class PatientAccessGuard(
     /// and read later by others (an approval's details), which must not carry the name (see <see cref="PatientNames.Restricted"/>).
     /// </summary>
     public async Task<IReadOnlySet<Guid>> RestrictedPatientsAsync(IEnumerable<Guid> patientIds, CancellationToken ct) =>
-        (await RestrictedAsync(patientIds, ct)).Select(r => r.Id).ToHashSet();
+        (await RestrictedAsync(await StandingsAsync(patientIds, ct), ct)).Keys.ToHashSet();
 
-    private async Task<List<(Guid Id, Guid Judge)>> RestrictedAsync(IEnumerable<Guid> patientIds, CancellationToken ct)
+    /// <summary>What the guard reads of a patient: its own restriction (VIP), the record it was merged into, its categories.</summary>
+    private sealed record Standing(Guid Id, bool IsVip, Guid? MergedInto, SensitiveCategory Categories);
+
+    /// <summary>The <see cref="Standing"/> of each of these patients that is found.</summary>
+    private async Task<List<Standing>> StandingsAsync(IEnumerable<Guid> patientIds, CancellationToken ct)
     {
         var ids = patientIds.Distinct().ToList();
-        if (ids.Count == 0)
+        return ids.Count == 0
+            ? []
+            : await db.Set<Patient>().AsNoTracking().Where(p => ids.Contains(p.Id))
+                .Select(p => new Standing(p.Id, p.IsVip, p.MergedIntoPatientId, p.SensitiveCategories)).ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Which of these patients are restricted: the one place that decides it, for every check and list of the guard. A
+    /// patient is restricted when its own record is (VIP), or when the record it was merged into is, following the merge
+    /// chain to the record kept (<see cref="RecordsKeptAsync"/>): a module may keep a duplicate's records under its id after
+    /// the merge (Diagnostics keeps its tubes, results and reports so), and the record kept takes the duplicate's restriction
+    /// (<see cref="MergeCarryOver"/>) or may be restricted later. Each restricted patient comes with its record kept (itself
+    /// when it was not merged), on which break-the-glass opens it too (<see cref="OpenedAsync"/>). Patients not restricted
+    /// are not in the answer.
+    /// </summary>
+    private async Task<Dictionary<Guid, Guid>> RestrictedAsync(IReadOnlyCollection<Standing> patients, CancellationToken ct)
+    {
+        var merged = patients.Where(p => p.MergedInto is not null).Select(p => p.Id).ToList();
+        var keptOf = merged.Count == 0 ? new Dictionary<Guid, Guid>() : await RecordsKeptAsync(merged, ct);
+        var kept = keptOf.Values.Distinct().ToList();
+        var restrictedKept = kept.Count == 0
+            ? new HashSet<Guid>()
+            : (await db.Set<Patient>().AsNoTracking().Where(p => kept.Contains(p.Id) && p.IsVip).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+
+        var restricted = new Dictionary<Guid, Guid>();
+        foreach (var patient in patients)
         {
-            return [];
+            var recordKept = keptOf.GetValueOrDefault(patient.Id, patient.Id);
+            if (patient.IsVip || restrictedKept.Contains(recordKept))
+            {
+                restricted[patient.Id] = recordKept;
+            }
         }
 
-        var keptOf = await RecordsKeptAsync(ids, ct);
-        var all = ids.Concat(keptOf.Values).Distinct().ToList();
-        var vip = await db.Set<Patient>().AsNoTracking().Where(p => all.Contains(p.Id))
-            .Select(p => new { p.Id, p.IsVip }).ToDictionaryAsync(p => p.Id, p => p.IsVip, ct);
+        return restricted;
+    }
 
-        // (the patient, the record that decides: the record kept for a merged one)
-        return [.. ids
-            .Where(id => vip.GetValueOrDefault(id) || (keptOf.TryGetValue(id, out var k) && vip.GetValueOrDefault(k)))
-            .Select(id => (id, keptOf.GetValueOrDefault(id, id)))];
+    /// <summary>
+    /// Which of these closed patients the user may open: all of them with the restricted-read permission, otherwise those
+    /// with break-the-glass running on the patient or on the record given with it (its record kept, for a restricted one:
+    /// <see cref="RestrictedAsync"/>). None when nobody is signed in.
+    /// </summary>
+    private async Task<HashSet<Guid>> OpenedAsync(IReadOnlyDictionary<Guid, Guid> closed, CancellationToken ct)
+    {
+        if (closed.Count == 0 || currentUser.UserId is not { } userId)
+        {
+            return new HashSet<Guid>();
+        }
+
+        if (await permissions.HasPermissionAsync(userId, PatientsPermissions.ReadRestricted, ct))
+        {
+            return closed.Keys.ToHashSet();
+        }
+
+        var now = time.GetUtcNow();
+        var records = closed.Keys.Concat(closed.Values).Distinct().ToList();
+        var granted = (await db.Set<BreakGlassAccess>().AsNoTracking().Where(g => g.UserId == userId && g.ExpiresAt > now && records.Contains(g.PatientId))
+            .Select(g => g.PatientId).ToListAsync(ct)).ToHashSet();
+        return closed.Where(r => granted.Contains(r.Key) || granted.Contains(r.Value)).Select(r => r.Key).ToHashSet();
     }
 
     /// <summary>
@@ -410,11 +465,11 @@ public sealed class PatientAccessGuard(
     }
 
     /// <summary>
-    /// Which of these patients' clinical records the user may not open now, and why: a restricted (VIP) record
-    /// (<see cref="ChartWithholding.Restricted"/>) or one in a sensitive category the user does not hold every permission of
-    /// (<see cref="ChartWithholding.Confidential"/>, R-4). A record the user may open, or opened by break-the-glass that
-    /// is still running, is not listed. Work lists (the doctor's worklist, the ward round) use it to leave out the clinical
-    /// text of the records listed, as the chart would refuse to show it.
+    /// Which of these patients' clinical records the user may not open now, and why: a restricted (VIP) record, or one
+    /// merged into a restricted record (<see cref="ChartWithholding.Restricted"/>), or one in a sensitive category the user
+    /// does not hold every permission of (<see cref="ChartWithholding.Confidential"/>, R-4). A record the user may open, or
+    /// opened by break-the-glass that is still running, is not listed. Work lists (the doctor's worklist, the ward round)
+    /// use it to leave out the clinical text of the records listed, as the chart would refuse to show it.
     /// </summary>
     public async Task<IReadOnlyDictionary<Guid, ChartWithholding>> WithheldChartsAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken ct)
     {
@@ -424,53 +479,53 @@ public sealed class PatientAccessGuard(
         }
 
         var guarded = await db.Set<Patient>().AsNoTracking()
-            .Where(p => patientIds.Contains(p.Id) && (p.IsVip || p.SensitiveCategories != SensitiveCategory.None))
-            .Select(p => new { p.Id, p.IsVip, p.SensitiveCategories })
+            .Where(p => patientIds.Contains(p.Id) && (p.IsVip || p.MergedIntoPatientId != null || p.SensitiveCategories != SensitiveCategory.None))
+            .Select(p => new Standing(p.Id, p.IsVip, p.MergedIntoPatientId, p.SensitiveCategories))
             .ToListAsync(ct);
         if (guarded.Count == 0)
         {
             return new Dictionary<Guid, ChartWithholding>();
         }
 
-        if (currentUser.UserId is not { } userId)
-        {
-            return guarded.ToDictionary(p => p.Id, p => p.IsVip ? ChartWithholding.Restricted : ChartWithholding.Confidential);
-        }
-
-        // Whoever opens restricted records opens these too (as CheckRestrictedAsync has it).
-        if (await permissions.HasPermissionAsync(userId, PatientsPermissions.ReadRestricted, ct))
+        // As the chart has it: the restricted-read permission opens both; break-the-glass opens a restricted record when it
+        // runs on the record or on its record kept, and one in a sensitive category when it runs on the record.
+        var restricted = await RestrictedAsync(guarded, ct);
+        var closed = guarded.Where(p => restricted.ContainsKey(p.Id) || p.Categories != SensitiveCategory.None).ToList();
+        var opened = await OpenedAsync(closed.ToDictionary(p => p.Id, p => restricted.GetValueOrDefault(p.Id, p.Id)), ct);
+        if (opened.Count == closed.Count)
         {
             return new Dictionary<Guid, ChartWithholding>();
         }
 
         var held = SensitiveCategory.None;
-        foreach (var (category, permission) in CategoryPermissions)
+        if (currentUser.UserId is { } userId)
         {
-            if (await permissions.HasPermissionAsync(userId, permission, ct))
+            foreach (var (category, permission) in CategoryPermissions)
             {
-                held |= category;
+                if (await permissions.HasPermissionAsync(userId, permission, ct))
+                {
+                    held |= category;
+                }
             }
         }
 
-        var now = time.GetUtcNow();
-        var ids = guarded.Select(p => p.Id).ToList();
-        var opened = (await db.Set<BreakGlassAccess>().AsNoTracking().Where(g => g.UserId == userId && g.ExpiresAt > now && ids.Contains(g.PatientId))
-            .Select(g => g.PatientId).ToListAsync(ct)).ToHashSet();
-        return guarded
-            .Where(p => !opened.Contains(p.Id) && (p.IsVip || (p.SensitiveCategories & ~held) != SensitiveCategory.None))
-            .ToDictionary(p => p.Id, p => p.IsVip ? ChartWithholding.Restricted : ChartWithholding.Confidential);
+        return closed
+            .Where(p => !opened.Contains(p.Id) && (restricted.ContainsKey(p.Id) || (p.Categories & ~held) != SensitiveCategory.None))
+            .ToDictionary(p => p.Id, p => restricted.ContainsKey(p.Id) ? ChartWithholding.Restricted : ChartWithholding.Confidential);
     }
 
-    private async Task<Result> CheckRestrictedAsync(Guid patientId, CancellationToken ct)
+    /// <summary>
+    /// Refuses the patient unless the user may open it (<see cref="OpenedAsync"/>): with the restricted-read permission, or
+    /// break-the-glass running on the patient or on <paramref name="recordKept"/>.
+    /// </summary>
+    private async Task<Result> CheckRestrictedAsync(Guid patientId, Guid recordKept, CancellationToken ct)
     {
-        if (currentUser.UserId is not { } userId)
+        if (currentUser.UserId is null)
         {
             return Error.Forbidden("auth.required", "Sign in first.");
         }
 
-        var now = time.GetUtcNow();
-        if (await permissions.HasPermissionAsync(userId, PatientsPermissions.ReadRestricted, ct)
-            || await db.Set<BreakGlassAccess>().AnyAsync(g => g.PatientId == patientId && g.UserId == userId && g.ExpiresAt > now, ct))
+        if ((await OpenedAsync(new Dictionary<Guid, Guid> { [patientId] = recordKept }, ct)).Contains(patientId))
         {
             return Result.Success();
         }

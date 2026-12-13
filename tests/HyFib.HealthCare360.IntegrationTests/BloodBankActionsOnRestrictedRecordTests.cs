@@ -16,12 +16,13 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// Acting on a restricted (VIP) patient's blood opens their record, as opening it does (EHR-07): starting a transfusion at the
 /// bedside, recording its observations, ending it (it answers with the vitals), grouping the patient's sample, recording a
-/// cross-match, the doctor's one-sample authorisation and cancelling the request are refused to a user who may not open the
-/// record, and nothing of the patient's changes; a break-the-glass grant, or the restricted-read permission, lets them through.
-/// Their siblings (the request, the ward's list of the patient's units) already checked; these seven did not when the check
-/// reached main (PatientAccessGuardTests, the baseline). The requests, the doctor's emergency release, the issue, a
-/// reaction and taking an issued unit back are not here: the doctor and the blood bank act on a restricted patient without
-/// opening the record (SpecialtyCareListPrivacyTests, BloodCrossMatchWindowAndReactionHoldTests).
+/// cross-match, the doctor's one-sample authorisation, cancelling the request and closing one partly issued are refused to a
+/// user who may not open the record, and nothing of the patient's changes; a break-the-glass grant, or the restricted-read
+/// permission, lets them through. Their siblings (the request, the ward's list of the patient's units) already checked; these
+/// did not when the check reached main (PatientAccessGuardTests, the baseline), all but the closing, which came later. The
+/// requests, the doctor's emergency release, the issue, a reaction and taking an issued unit back are not here: the doctor and
+/// the blood bank act on a restricted patient without opening the record (SpecialtyCareListPrivacyTests,
+/// BloodCrossMatchWindowAndReactionHoldTests).
 /// </summary>
 public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer server)
 {
@@ -32,7 +33,7 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static TheoryData<string> Actions => ["start", "observations", "end", "grouping", "crossmatches", "single-sample-override", "cancel"];
+    public static TheoryData<string> Actions => ["start", "observations", "end", "grouping", "crossmatches", "single-sample-override", "cancel", "close"];
 
     [Theory]
     [MemberData(nameof(Actions))]
@@ -63,6 +64,7 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
         "start" or "observations" or "end" => SpecialtyCarePermissions.BloodBankTransfuse,
         "grouping" or "crossmatches" => SpecialtyCarePermissions.BloodBankCrossmatch,
         "single-sample-override" or "cancel" => SpecialtyCarePermissions.BloodBankRequests,
+        "close" => SpecialtyCarePermissions.BloodBankIssue,
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 
@@ -75,6 +77,7 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
         "crossmatches" => $"{Bank}/requests/{record.Id}/crossmatches",
         "single-sample-override" => $"{Bank}/requests/{record.Id}/single-sample-override",
         "cancel" => $"{Bank}/requests/{record.Id}/cancel",
+        "close" => $"{Bank}/requests/{record.Id}/close",
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 
@@ -100,6 +103,8 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
                 return new SingleSampleOverrideRequest(OverrideReason);
             case "cancel":
                 return new BloodReasonRequest("Transfusion no longer needed after the haemoglobin recovered");
+            case "close":
+                return new BloodReasonRequest("Bleeding stopped after the first unit: the second is not needed");
             default:
                 throw new ArgumentOutOfRangeException(nameof(action), action, null);
         }
@@ -131,6 +136,9 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
             case "cancel":
                 (await db.Set<BloodRequest>().AsNoTracking().SingleAsync(r => r.Id == record.Id, Ct)).Status.ShouldBe(BloodRequestStatus.Cancelled);
                 break;
+            case "close":
+                (await db.Set<BloodRequest>().AsNoTracking().SingleAsync(r => r.Id == record.Id, Ct)).Status.ShouldBe(BloodRequestStatus.Closed);
+                break;
             case "single-sample-override":
                 (await db.Set<BloodRequest>().AsNoTracking().SingleAsync(r => r.Id == record.Id, Ct)).SingleSampleOverrideAt.ShouldNotBeNull();
                 break;
@@ -142,7 +150,8 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
     /// <summary>
     /// A patient with the blood the action works on, made restricted (VIP) after the blood was written: a unit issued to the
     /// ward (the start), a transfusion running (observations, the end), a request waiting for its grouping, a
-    /// request grouped and a unit to cross-match, or an emergency request grouped on its first sample.
+    /// request grouped and a unit to cross-match, an emergency request grouped on its first sample, or one of two units with
+    /// the first issued (the closing).
     /// </summary>
     private async Task<Record> RestrictedRecordAsync(string action)
     {
@@ -181,6 +190,14 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
                 var emergency = await AskAsync(doctor, patient.Id, BloodRequestUrgency.Emergency);
                 await (await BloodBankOfficerAsync()).PostAsync($"{Bank}/requests/{emergency.Id}/grouping", HospitalServer.BloodSample(BloodGroup.APositive));
                 record = new Record(patient.Id, emergency.Id, patient.Uhid, string.Empty);
+                break;
+            case "close":
+                var partly = await AskAsync(doctor, patient.Id, BloodRequestUrgency.Emergency, units: 2);
+                await server.AuthoriseEmergencyReleaseAsync(partly.Id, "Haemorrhagic shock, no time to group and cross-match");
+                var issuer = await BloodBankOfficerAsync();
+                await issuer.PostAsync<BloodIssueDto>($"{Bank}/requests/{partly.Id}/issues",
+                    new IssueBloodRequest(await SpecialtyCareStayTests.UnitAsync(server, issuer, BloodGroup.ONegative), "Staff nurse Asha"));
+                record = new Record(patient.Id, partly.Id, patient.Uhid, string.Empty);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action), action, null);
@@ -233,9 +250,9 @@ public sealed class BloodBankActionsOnRestrictedRecordTests(HospitalServer serve
         return server.FromOwnAddress((await server.SignInNewSessionAsync(me.UserName)).Client);
     }
 
-    private static Task<Created> AskAsync(ApiClient doctor, Guid patientId, BloodRequestUrgency urgency) =>
+    private static Task<Created> AskAsync(ApiClient doctor, Guid patientId, BloodRequestUrgency urgency, int units = 1) =>
         doctor.PostAsync<Created>($"{Bank}/requests", new CreateBloodRequestRequest(
-            patientId, AdmissionId: null, VisitId: null, BloodComponentType.PRBC, Units: 1, urgency, "Symptomatic anaemia, Hb 6.8 g/dl",
+            patientId, AdmissionId: null, VisitId: null, BloodComponentType.PRBC, units, urgency, "Symptomatic anaemia, Hb 6.8 g/dl",
             RequiredBy: null, HaemoglobinGdl: 6.8m, PlateletCount: null));
 
     // The blood bank officer who readies the test's two records: one account for both, made only where the action needs one.

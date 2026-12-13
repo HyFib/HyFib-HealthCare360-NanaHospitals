@@ -75,6 +75,7 @@ const useStyles = makeStyles({
   seen: { display: 'inline-flex', gap: '4px', alignItems: 'center', color: tokens.colorPaletteGreenForeground1 },
   notSeen: { display: 'inline-flex', gap: '4px', alignItems: 'center', color: tokens.colorPaletteMarigoldForeground1 },
   message: { margin: '0 16px 8px' },
+  more: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', padding: '12px 16px' },
 });
 
 /**
@@ -92,6 +93,9 @@ export function WardRoundList({
   canRecordVisit,
   practitioner,
   onOpenChart,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }: {
   round: WardRound | undefined;
   loading: boolean;
@@ -104,6 +108,10 @@ export function WardRoundList({
   /** The doctor whose round this is, offered first when recording a visit. */
   practitioner: LookupItem | null;
   onOpenChart: (patientId: string) => void;
+  /** More of the round's patients are on the server than the pages loaded so far. */
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }) {
   const styles = useStyles();
   const queryClient = useQueryClient();
@@ -235,6 +243,17 @@ export function WardRoundList({
             : 'Patients admitted under you, and patients you have seen during their stay, appear here.'
         }
       />
+      {round && hasMore && (
+        <div className={styles.more}>
+          <Text role="status">
+            Showing {round.patients.length} of {round.total} in-patients, the first admitted first. The counts above are
+            of those shown.
+          </Text>
+          <Button appearance="primary" disabled={loadingMore} onClick={onLoadMore}>
+            {loadingMore ? 'Loading…' : 'Show more patients'}
+          </Button>
+        </div>
+      )}
       {recording && (
         <RecordVisitDialog
           admissionId={recording.admissionId}

@@ -229,8 +229,11 @@ public sealed class DesktopUpdateTests : IDisposable
         return zip;
     }
 
-    private ReleaseFiles Package(string version, ECDsa? key = null, string product = ReleasePackages.DesktopProduct, string? minimumServerVersion = "1.0.0", string extra = "")
+    // By default for this server's version or later, as the release signs its own package (Sign-HC360Release.ps1), so the
+    // tests hold for whatever version is built: 1.0.0, or 1.0.0-rc.1, which comes before 1.0.0, for a release candidate.
+    private ReleaseFiles Package(string version, ECDsa? key = null, string product = ReleasePackages.DesktopProduct, string? minimumServerVersion = null, string extra = "")
     {
+        minimumServerVersion ??= SystemHealthService.ProductVersion;
         using var buffer = new MemoryStream();
         using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {

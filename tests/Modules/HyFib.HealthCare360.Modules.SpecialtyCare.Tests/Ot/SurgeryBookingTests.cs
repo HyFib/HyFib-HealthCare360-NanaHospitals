@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Support;
+using HyFib.HealthCare360.Platform.Contracts;
 
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Ot;
 
@@ -85,6 +86,41 @@ public sealed class SurgeryBookingTests
         booking.CancelReason.ShouldBe("Patient withdrew consent");
         booking.ToSlot().ShouldNotBeNull("the old slot is kept for the record, but a cancelled booking no longer blocks it");
         SurgeryScheduling.IsBlocking(booking.Status).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Cancelling_a_booking_made_from_an_emr_order_withdraws_its_line_with_the_reason()
+    {
+        var booking = TestData.Scheduled();
+        booking.OrderItemId = Guid.CreateVersion7();
+
+        // Put off, the surgery is still to come: the line stays as it is.
+        booking.Postpone("Patient febrile").IsSuccess.ShouldBeTrue();
+        booking.DomainEvents.OfType<ServiceOrderWithdrawn>().ShouldBeEmpty();
+
+        booking.Cancel(" Patient withdrew consent ").IsSuccess.ShouldBeTrue();
+
+        var withdrawn = booking.DomainEvents.OfType<ServiceOrderWithdrawn>().ShouldHaveSingleItem();
+        (withdrawn.OrderItemId, withdrawn.PatientId, withdrawn.Reason)
+            .ShouldBe((booking.OrderItemId.Value, booking.PatientId, "Surgery cancelled: Patient withdrew consent"));
+
+        // Cancelled already, or started: refused, and the EMR is told nothing.
+        booking.Cancel("Again").IsFailure.ShouldBeTrue();
+        booking.DomainEvents.OfType<ServiceOrderWithdrawn>().Count().ShouldBe(1);
+        var started = TestData.InProgress();
+        started.OrderItemId = Guid.CreateVersion7();
+        started.Cancel("Changed mind").IsFailure.ShouldBeTrue();
+        started.DomainEvents.OfType<ServiceOrderWithdrawn>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Cancelling_a_booking_made_at_the_theatre_desk_tells_the_emr_nothing()
+    {
+        var booking = TestData.Scheduled();
+
+        booking.Cancel("Surgeon unavailable").IsSuccess.ShouldBeTrue();
+
+        booking.DomainEvents.OfType<ServiceOrderWithdrawn>().ShouldBeEmpty();
     }
 
     [Fact]

@@ -66,6 +66,12 @@
       settings (its role, the shared folder, the database) must be in place before it first starts: running the installer
       again without -NoStart then starts it, has it start with Windows, and changes the database sign-in if it must
       (docs/deployment/DEPLOYMENT.md, section 10).
+    - With -RolloutProfile (and -CreateDatabase), a hospital database made in this run starts with only the feature
+      switches the rollout profile lists on, every other one off (rollout\<site>\wave-<N>.json in the release's deploy
+      folder; docs/deployment/MODULE-ROLLOUT-PLAN.md, section 3.5). This version checks the profile before anything
+      changes, and the server applies it once it is ready, before the service changes how it signs in to the database;
+      each switch it changes is audited (feature.changed). A database that was there already (an upgrade, a training or
+      a test server) keeps its switches as they are: Hospital setup > Features changes them.
 
     With -Standby it installs HC360 on a warm standby Server Node (SRS DED-20), whose PostgreSQL New-HC360Standby.ps1 made
     a read-only copy of the primary's: everything above, but the service is registered disabled and never started, so
@@ -77,6 +83,10 @@
 
 .EXAMPLE
     .\Install-HC360Server.ps1 -CreateDatabase -SecondaryBackupDir '\\NAS\HC360-Backups' -PostgresSuperuserPassword (Read-Host -AsSecureString "postgres password")
+
+.EXAMPLE
+    # A new hospital whose database starts with the first wave's switches only (docs/deployment/MODULE-ROLLOUT-PLAN.md)
+    .\Install-HC360Server.ps1 -CreateDatabase -RolloutProfile .\rollout\nana-theni\wave-0.json -SecondaryBackupDir '\\NAS\HC360-Backups'
 
 .EXAMPLE
     # The backups' second copy in the hospital's OneDrive, which the lab PC syncs and witnesses (docs/deployment/DEPLOYMENT.md, section 8)
@@ -136,7 +146,10 @@ param(
     [string] $HospitalCaFile,
     [securestring] $HospitalCaPassword,
     # The HC360 Desktop package to offer to workstations, when it is not beside the server package.
-    [string] $DesktopPackage
+    [string] $DesktopPackage,
+    # A rollout profile (rollout\<site>\wave-<N>.json): a database made in this run (-CreateDatabase) starts with only the
+    # feature switches it lists on. A database that was there already keeps its switches.
+    [string] $RolloutProfile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -1193,6 +1206,35 @@ function Get-StandbyProblem([bool] $Standby, [bool] $CreateDatabase, [bool] $Dat
     return $null
 }
 
+# Why -RolloutProfile cannot be used, checked before anything changes, or $null when it can (or none was given).
+# $ProfileFound: there is a file at $RolloutProfile.
+function Get-RolloutProfileProblem([string] $RolloutProfile, [bool] $CreateDatabase, [bool] $Standby, [bool] $NoStart, [bool] $ProfileFound) {
+    if (-not $RolloutProfile) { return $null }
+    if ($Standby) {
+        return "-RolloutProfile cannot be given with -Standby: a standby's database is the copy of the primary's, its feature switches with it."
+    }
+    if (-not $CreateDatabase) {
+        return "-RolloutProfile needs -CreateDatabase: a rollout profile is for a hospital database the installer makes. The feature switches of a database HC360 runs on already are changed in Hospital setup > Features."
+    }
+    if ($NoStart) {
+        return "-RolloutProfile cannot be given with -NoStart: the profile is applied once the server has started on the new database. Run the installer without -NoStart, or without -RolloutProfile and set the switches in Hospital setup > Features once the node runs."
+    }
+    if (-not $ProfileFound) {
+        return "There is no rollout profile at $($RolloutProfile): give one of the release's, rollout\<site>\wave-<N>.json in its deploy folder."
+    }
+    return $null
+}
+
+# What becomes of the rollout profile once the service has started: 'none' without one; 'keep' when the database was
+# there already, which keeps its feature switches (MODULE-ROLLOUT-PLAN.md, section 3.2); 'apply' for a database made in
+# this run, once the server is ready; 'not-ready' when it is not.
+function Get-RolloutProfileStep([bool] $HasProfile, [bool] $DatabaseCreated, [bool] $Ready) {
+    if (-not $HasProfile) { return 'none' }
+    if (-not $DatabaseCreated) { return 'keep' }
+    if (-not $Ready) { return 'not-ready' }
+    return 'apply'
+}
+
 # Runs one statement as the PostgreSQL superuser.
 # ---------------------------------------------------------------- the two database accounts
 # hc360_owner owns the schema (start-up's migrations and the audit trail's triggers run as it); hc360_app is the account the
@@ -1312,6 +1354,15 @@ $standbyProblem = Get-StandbyProblem $Standby.IsPresent $CreateDatabase.IsPresen
     $(if ($installedService) { "$($installedService.StartType)" } else { $null }) (Test-Path -LiteralPath (Join-Path $DataDir 'keys\field-master.key'))
 if ($standbyProblem) { throw $standbyProblem }
 if ($HospitalCaFile -and -not (Test-Path -LiteralPath $HospitalCaFile)) { throw "There is no file at $($HospitalCaFile): give the CA exported with 'certificates export-ca'." }
+# A rollout profile is for a database made in this run, and this version must know every switch it names: the package's
+# own server checks it before anything changes (features check reads the file alone, without the database).
+$rolloutProblem = Get-RolloutProfileProblem $RolloutProfile $CreateDatabase.IsPresent $Standby.IsPresent $NoStart.IsPresent ([bool] $RolloutProfile -and (Test-Path -LiteralPath $RolloutProfile -PathType Leaf))
+if ($rolloutProblem) { throw $rolloutProblem }
+if ($RolloutProfile) {
+    $RolloutProfile = (Resolve-Path -LiteralPath $RolloutProfile).Path
+    & (Join-Path $PackagePath $ExeName) features check --profile $RolloutProfile | ForEach-Object { Write-Host "    $_" }
+    if ($LASTEXITCODE -ne 0) { throw "The rollout profile $RolloutProfile cannot be used with this version of HC360: the reasons are above." }
+}
 
 # Checked before anything changes: settings that cannot be read, or written back as they are, stop the installer while
 # the installed version runs. They are read again once the service has stopped.
@@ -1405,6 +1456,8 @@ $settingsBefore = ConvertTo-SettingTable $settings
 
 $connectionString = $null
 $ownerConnectionString = $null
+# Only a database made in this run takes the rollout profile: one that was there already keeps its feature switches.
+$databaseCreated = $false
 if ($CreateDatabase) {
     if (-not $pgBin) { throw 'PostgreSQL client tools (psql.exe) were not found.' }
     if (-not $PostgresSuperuserPassword) { $PostgresSuperuserPassword = Read-Host -AsSecureString "Password for PostgreSQL user '$PostgresSuperuser'" }
@@ -1422,6 +1475,7 @@ if ($CreateDatabase) {
         if ($exists -ne '1') {
             & $psql -h $PostgresHost -p $PostgresPort -U $PostgresSuperuser -d postgres -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE $DatabaseName OWNER $OwnerRole ENCODING 'UTF8'"
             if ($LASTEXITCODE -ne 0) { throw 'Creating the database failed.' }
+            $databaseCreated = $true
         }
         # The accounts' rights: the owner owns everything (a database hc360_app owned before the split included), hc360_app
         # reads and writes rows (hc360-database-roles.sql).
@@ -1625,6 +1679,28 @@ else {
     $ready = Wait-ServerReady -Port $HttpsPort
     if (-not $ready) {
         Write-Warning "The service was not ready, up and reaching the database, within 3 minutes. Check $DataDir\logs and the Windows Application event log."
+    }
+}
+
+# ---------------------------------------------------------------- the rollout profile (MODULE-ROLLOUT-PLAN.md, section 3.5)
+# A database made in this run starts with the profile's feature switches only. They are set once the server has made its
+# tables, and before the service changes how it signs in to the database: the command signs in as the settings say now.
+$rolloutWarning = $null
+switch (Get-RolloutProfileStep ([bool] $RolloutProfile) $databaseCreated $ready) {
+    'apply' {
+        Write-Step "Setting the feature switches as the rollout profile $(Split-Path -Leaf $RolloutProfile) has them"
+        & $exe features apply --profile $RolloutProfile | ForEach-Object { Write-Host "    $_" }
+        if ($LASTEXITCODE -ne 0) {
+            $rolloutWarning = "The rollout profile was not applied (exit code $LASTEXITCODE, the reason is above): every feature switch is at its default, on. Before anyone uses HC360, turn off in Hospital setup > Features what $(Split-Path -Leaf $RolloutProfile) does not list."
+            Write-Warning $rolloutWarning
+        }
+    }
+    'not-ready' {
+        $rolloutWarning = "The server was not ready, so the rollout profile was not applied: every feature switch is at its default, on. Once HC360 runs, turn off in Hospital setup > Features what $(Split-Path -Leaf $RolloutProfile) does not list."
+        Write-Warning $rolloutWarning
+    }
+    'keep' {
+        Write-Warning "The database $DatabaseName was there already, so it keeps its feature switches: the rollout profile was not applied. Hospital setup > Features changes them."
     }
 }
 
@@ -1890,6 +1966,8 @@ if (Test-Path $initialPassword) {
     Write-Host "    Sign in once, set a new password, then delete: $initialPassword" -ForegroundColor Yellow
 }
 
+# The warnings once more, where the operator reads the result: the missing second copy's last, just above it.
+if ($rolloutWarning) { Write-Warning $rolloutWarning }
 if ($secondary.GoingWithout) { Write-NoSecondaryBackupWarning }
 Write-Host ''
 if ($Standby) {

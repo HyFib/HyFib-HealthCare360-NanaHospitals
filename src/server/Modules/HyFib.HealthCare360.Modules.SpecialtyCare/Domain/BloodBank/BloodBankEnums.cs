@@ -102,6 +102,9 @@ public enum BloodRequestStatus
     PartiallyIssued,
     Issued,
     Cancelled,
+
+    /// <summary>Ended with some of the units requested issued and the rest not to come (<see cref="BloodRequest.Close"/>).</summary>
+    Closed,
 }
 
 public enum CrossmatchMethod

@@ -125,6 +125,44 @@ public sealed class LeaveEncashmentTests(HospitalServer server)
             .ShouldBe((HttpStatusCode.Conflict, "settlement.already_settled"));
     }
 
+    [Fact]
+    public async Task Settling_is_on_the_recorded_leaving_date_and_a_requested_day_that_differs_is_refused_though_the_statement_can_be_worked_out_on_it()
+    {
+        var hr = await server.SignInAsync(Users.HospitalAdmin);
+        var (type, code) = await LeaveTypeAsync(hr);
+        var leaving = new DateOnly(2026, 10, 31);
+        var other = await EmployeeAsync(hr, type, credit: 30);
+        var version = (await hr.GetAsync<EmployeeDetail>($"{Employees}/{other.Id}")).Version;
+        await hr.PostAsync($"{Employees}/{other.Id}/separate", new SeparateEmployeeRequest(leaving, SeparationReason.Resignation, null, version));
+        var request = new FullAndFinalRequest(leaving, 30, 30, false, false, 0, null, 30, 8.33m, 0, null);
+        var path = $"/api/v1/hr/statutory/employees/{other.Id}/full-and-final";
+
+        // The statement can still be worked out on another day, to see what a day would come to.
+        (await hr.PostAsync<FullAndFinalDto>(path, request with { LastWorkingDay = leaving.AddDays(30) })).LastWorkingDay.ShouldBe(leaving.AddDays(30));
+
+        // Settling on a later or an earlier day is refused, and nothing is paid out or debited.
+        foreach (var day in new[] { leaving.AddDays(1), leaving.AddDays(-1) })
+        {
+            (await TheatreCases.RefusalAsync(hr, HttpMethod.Post, $"{path}/settle", request with { LastWorkingDay = day }))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, "settlement.last_day_differs"));
+        }
+
+        (await BalanceAsync(hr, other.Id, code)).ShouldSatisfyAllConditions(b => b.Closing.ShouldBe(30m), b => b.Encashed.ShouldBe(0m));
+        (await hr.GetAsync<List<LeaveEncashmentDto>>($"{Leave}/encashments?employeeId={other.Id}")).ShouldBeEmpty();
+
+        // The recorded day itself settles, and so does no day at all.
+        var same = await hr.PostAsync<FullAndFinalDto>($"{path}/settle", request);
+        same.LastWorkingDay.ShouldBe(leaving);
+        (await hr.GetAsync<List<LeaveEncashmentDto>>($"{Leave}/encashments?employeeId={other.Id}")).ShouldHaveSingleItem().LastWorkingDay.ShouldBe(leaving);
+
+        var without = await EmployeeAsync(hr, type, credit: 12);
+        version = (await hr.GetAsync<EmployeeDetail>($"{Employees}/{without.Id}")).Version;
+        await hr.PostAsync($"{Employees}/{without.Id}/separate", new SeparateEmployeeRequest(leaving, SeparationReason.Resignation, null, version));
+        var none = await hr.PostAsync<FullAndFinalDto>($"/api/v1/hr/statutory/employees/{without.Id}/full-and-final/settle", request with { LastWorkingDay = null });
+        none.LastWorkingDay.ShouldBe(leaving);
+        (await hr.GetAsync<List<LeaveEncashmentDto>>($"{Leave}/encashments?employeeId={without.Id}")).ShouldHaveSingleItem().LastWorkingDay.ShouldBe(leaving);
+    }
+
     /// <summary>A leave type of this test's own: encashable, at most 10 days a year in service, 15 kept.</summary>
     private static async Task<(Guid Id, string Code)> LeaveTypeAsync(ApiClient hr)
     {

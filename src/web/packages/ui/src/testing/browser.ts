@@ -584,3 +584,63 @@ export async function expectAccessibleScreen(
     throw new Error(report);
   }
 }
+
+/** An element whose text runs over more than one line. */
+export interface WrappedText {
+  text: string;
+  lines: number;
+}
+
+/**
+ * The elements matching `selector` whose text wraps onto a second line: a flag "↑ H" falling to "↑" and "H" when its
+ * badge is too narrow, a session's time cut at "1:00 / pm". Axe and the focus walk do not see a wrap, and jsdom has no
+ * line boxes. Lines are counted from the text's own boxes, so hidden text (the screen-reader-only words some badges
+ * carry) and icons do not count.
+ */
+export async function wrappedText(page: Page, selector: string): Promise<WrappedText[]> {
+  return page.evaluate((query) => {
+    const found: { text: string; lines: number }[] = [];
+    for (const element of document.querySelectorAll(query)) {
+      const boxes: DOMRect[] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) {
+          continue;
+        }
+        // Text a screen reader alone gets is clipped to a pixel.
+        let hidden = false;
+        for (let at = node.parentElement; at && at !== element; at = at.parentElement) {
+          const box = at.getBoundingClientRect();
+          hidden ||= box.width <= 1 || box.height <= 1;
+        }
+        if (hidden) {
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        boxes.push(...Array.from(range.getClientRects()).filter((box) => box.width > 0 && box.height > 0));
+      }
+      boxes.sort((a, b) => a.top - b.top);
+      // Boxes on one line overlap vertically; a wrapped line starts where the one above ends.
+      let lines = 0;
+      let bottom = -Infinity;
+      for (const box of boxes) {
+        if (box.top >= bottom - 1) {
+          lines += 1;
+          bottom = box.bottom;
+        } else {
+          bottom = Math.max(bottom, box.bottom);
+        }
+      }
+      if (lines > 1) {
+        found.push({ text: (element.textContent ?? '').trim(), lines });
+      }
+    }
+    return found;
+  }, selector);
+}
+
+/** The badges, chips and counters inside `scope` whose text wraps onto a second line (see `wrappedText`). */
+export async function wrappedBadges(page: Page, scope = 'body'): Promise<WrappedText[]> {
+  return wrappedText(page, `${scope} .fui-Badge, ${scope} .fui-CounterBadge`);
+}

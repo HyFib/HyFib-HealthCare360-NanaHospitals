@@ -18,7 +18,7 @@ using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// The second doctor's opinion on a termination from 20 weeks (maker-checker, slice 9; MTP Act s.3(2)(b) as amended in
+/// The second doctor's opinion on a termination over 20 weeks (maker-checker, slice 9; MTP Act s.3(2)(b) as amended in
 /// 2021), over the real API and PostgreSQL: it is never typed on the case; the second registered medical practitioner
 /// records it from their own sign-in, or confirms it at the first doctor's screen with their own user name and password
 /// (ADR-014). Their name and registration come from their own practitioner record; they are not the doctor who certified

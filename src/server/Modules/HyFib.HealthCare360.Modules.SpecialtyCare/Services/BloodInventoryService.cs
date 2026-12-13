@@ -41,7 +41,7 @@ public sealed class BloodInventoryService(HospitalDbContext db, INotificationSer
             .ToListAsync(ct);
 
         var openRequests = db.Set<BloodRequest>().AsNoTracking()
-            .Where(r => r.Status != BloodRequestStatus.Issued && r.Status != BloodRequestStatus.Cancelled);
+            .Where(r => r.Status != BloodRequestStatus.Issued && r.Status != BloodRequestStatus.Cancelled && r.Status != BloodRequestStatus.Closed);
         return new BloodInventoryDashboard(
             now,
             cells.OrderBy(c => c.Component).ThenBy(c => c.BloodGroup).ToList(),

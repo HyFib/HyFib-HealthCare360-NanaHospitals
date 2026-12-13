@@ -1,8 +1,11 @@
 using System.IO.Compression;
+using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.LoadTest;
 using HyFib.HealthCare360.Modules.Patients.Seed;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Server;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,9 +64,8 @@ public sealed class LoadTestTests(HospitalServer server)
         var ct = TestContext.Current.CancellationToken;
         await EnsureAccountsAsync(1);
         var frontOffice = await server.SignInAsync(account);
-        // As the load test does, not VIPs, whose records open only through break-glass (other tests make some).
-        var patients = (await frontOffice.GetAsync<JsonElement>("/api/v1/patients?pageSize=50"))
-            .GetProperty("items").EnumerateArray().Where(p => !p.GetProperty("isVip").GetBoolean()).Select(p => p.GetProperty("id").GetGuid()).ToList();
+        // As the load test picks them: no VIPs, whose records open only through break-glass (other tests make some), and no deceased patients.
+        var patients = LoadRunner.PatientsToPick(await frontOffice.GetAsync<JsonElement>("/api/v1/patients?pageSize=50"));
         var context = new OperationContext(patients, new Random(5), () => Random.Shared.NextInt64(1, 999_999_999));
 
         foreach (var operation in Operations.All)
@@ -81,45 +83,34 @@ public sealed class LoadTestTests(HospitalServer server)
     }
 
     /// <summary>
-    /// The peak mix's OPD visit, as a load test account takes it: a patient registered by the load test, then a visit in the
-    /// first department the desk can read, with a queue token. The weekly load test of 7 December 2026 had every such
-    /// visit refused (400) once out-patient visits had to say how the patient came, a rule on as HC360 ships and off in
-    /// this run's other tests; this holds the step to the server's contract on every pull request, with the rule on.
+    /// A deceased patient is in the patient list, as the front office looks them up, but the lab refuses a walk-in order for
+    /// them: the peak mix's lab order for such a patient failed a full run of this suite on 9 December. The load test leaves
+    /// them out of the patients its steps pick, read from the list as the server sends it.
     /// </summary>
     [Fact]
-    public async Task The_peak_mix_OPD_visit_is_accepted_with_a_queue_token()
+    public async Task The_load_test_picks_no_deceased_patient_as_the_lab_refuses_their_orders()
     {
         var ct = TestContext.Current.CancellationToken;
-        await EnsureAccountsAsync(1);
-        var desk = await server.SignInAsync("loadtest01");
-        var departments = await desk.GetAsync<JsonElement>("/api/v1/masters/lookups/departments");
-        var fixtures = new Fixtures
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        var (patient, _) = await FrontOfficeTestKit.RegisterAsync(frontOffice, TestPatients.FirstName("Kannan"));
+        await using (var scope = server.Services.CreateAsyncScope())
         {
-            DepartmentId = Answer.Rows(departments).Select(r => Answer.Id(r)).FirstOrDefault(id => id is not null),
-        };
-        fixtures.DepartmentId.ShouldNotBeNull("the registration desk reads the department list");
-        var context = new OperationContext([], new Random(7), () => Random.Shared.NextInt64(1, 999_999_999), fixtures);
+            await scope.ServiceProvider.GetRequiredService<PatientDeaths>().MarkDeceasedAsync(patient.Id, DateTimeOffset.UtcNow.AddHours(-1), "a death certificate", ct);
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().SaveChangesAsync(ct);
+        }
 
-        // The out-patient steps mandatory, as HC360 ships and as the weekly load test runs it: this run turns them off.
-        await using var mandatory = await OutpatientJourneyGateTests.StepsMandatoryAsync(server, desk);
-        var register = Operations.All.Single(o => o.Name == "Register a patient");
-        await SendAsync(desk, register, context, ct);
-        fixtures.NewPatients.Count.ShouldBe(1, "the registered patient waits for an OPD visit");
+        var fixtures = new Fixtures { LabTestIds = FixtureDiscovery.OrderableTests(await lab.GetAsync<JsonElement>("/api/v1/lab/tests?pageSize=50&orderable=true")) };
+        fixtures.LabTestIds.ShouldNotBeEmpty("the lab has tests to order");
+        using var order = PeakMix.Extra().Single(o => o.Name == PeakMix.LabOrder).Request(new OperationContext([patient.Id], new Random(1), () => 1, fixtures));
+        using var refused = await lab.Http.SendAsync(order, ct);
+        var problem = await refused.Content.ReadAsStringAsync(ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, problem);
+        JsonDocument.Parse(problem).RootElement.GetProperty("code").GetString().ShouldBe("patient.inactive");
 
-        var visit = await SendAsync(desk, PeakMix.Extra().Single(o => o.Name == PeakMix.OpdVisit), context, ct);
-        visit.GetProperty("origin").GetString().ShouldBe("WalkIn");
-        visit.GetProperty("token").ValueKind.ShouldBe(JsonValueKind.Object, visit.ToString());
-    }
-
-    private static async Task<JsonElement> SendAsync(ApiClient client, Operation operation, OperationContext context, CancellationToken ct)
-    {
-        using var request = operation.Request(context);
-        using var response = await client.Http.SendAsync(request, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
-        response.IsSuccessStatusCode.ShouldBeTrue($"{operation.Name}: {(int)response.StatusCode} {body}");
-        var answer = JsonDocument.Parse(body).RootElement.Clone();
-        operation.OnSuccess?.Invoke(context, answer);
-        return answer;
+        var page = await frontOffice.GetAsync<JsonElement>($"/api/v1/patients?search={patient.Uhid}");
+        page.GetProperty("items").EnumerateArray().ShouldHaveSingleItem().GetProperty("isDeceased").GetBoolean().ShouldBeTrue("the list shows deceased patients");
+        LoadRunner.PatientsToPick(page).ShouldBeEmpty();
     }
 
     [Fact]

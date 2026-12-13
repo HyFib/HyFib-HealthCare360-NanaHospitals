@@ -148,6 +148,7 @@ public sealed class PatientRecordApprovals(
     IAuditLogger audit,
     IApprovals approvals,
     IEnumerable<IDeathCertificateLookup> deathCertificates,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     public const string IdentityKind = "patients.identity";
@@ -452,6 +453,10 @@ public sealed class PatientRecordApprovals(
         return $"taken out of {SensitiveCategories.Describe(asked.Remove)}";
     }
 
+    /// <summary>
+    /// The record a change approved here is made on, tracked; refused when it is gone or merged away, and when the approver may
+    /// not open it (a restricted record, as asking from the record was: EHR-07), which leaves the request waiting for one who may.
+    /// </summary>
     private async Task<Result<Patient>> PatientAsync(Guid id, CancellationToken ct)
     {
         var patient = await db.Set<Patient>().FirstOrDefaultAsync(p => p.Id == id, ct);
@@ -460,9 +465,13 @@ public sealed class PatientRecordApprovals(
             return Error.Rule("patient.gone", "The patient no longer exists, so nothing was changed.");
         }
 
-        return patient.MergedIntoPatientId is null
-            ? patient
-            : Error.Rule("patient.merged", $"{patient.Uhid} was merged into another record after this was asked for, so nothing was changed.");
+        if (patient.MergedIntoPatientId is not null)
+        {
+            return Error.Rule("patient.merged", $"{patient.Uhid} was merged into another record after this was asked for, so nothing was changed.");
+        }
+
+        var open = await guard.EnsureCanOpenAsync(patient.Id, ct);
+        return open.IsFailure ? open.Error! : patient;
     }
 
     private void Audited(ApprovalRequest request, Patient patient, string action, string summary, object details) =>

@@ -40,6 +40,9 @@ public static class WardFrequency
         ["ONCEAWEEK"] = DoseFrequency.Weekly,
     };
 
+    /// <summary>Every frequency word the ward writes and the prescription reads, as <see cref="Parse"/> compacts them (upper case, no spaces).</summary>
+    public static IReadOnlyDictionary<string, DoseFrequency> Words => Known;
+
     /// <summary>The prescription's frequency for <paramref name="text"/>, and the text itself when it is a custom one.</summary>
     public static (DoseFrequency Frequency, string? Custom) Parse(string? text)
     {

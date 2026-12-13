@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Insurance;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Settings;
@@ -12,18 +13,21 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// payer balance, which drives the receivable ageing. What the hospital gives up on a claim (the insurer's deductions, or
 /// the whole unpaid claim when it is rejected) is written off at once only while the claim's write-offs together stay
 /// within the facility's threshold; a write-off that takes them above it waits for someone else who approves insurance
-/// write-offs (MAKER-CHECKER.md, slice 12). A bill has one live claim.
+/// write-offs (MAKER-CHECKER.md, slice 12). A bill has one live claim. The codes the desk types on a claim are checked
+/// against the hospital's catalogues as Medical records' coding checks its own (<see cref="InsuranceCodeCheck"/>).
 /// </summary>
 public sealed class ClaimService(
     HospitalDbContext db,
     INumberSeries numbers,
     ReceiptService receipts,
     IVerifiedCodingSource verifiedCoding,
+    InsuranceCodeCheck codes,
     IApprovals approvals,
     ISettingsService settings,
     ICurrentUser currentUser,
     IAuditLogger audit,
-    TimeProvider time)
+    TimeProvider time,
+    PatientAccessGuard guard)
 {
     /// <summary>An insurance write-off above the threshold, waiting for a second person.</summary>
     public const string WriteOffKind = "insurance.claim_writeoff";
@@ -105,6 +109,13 @@ public sealed class ClaimService(
         var verified = await VerifiedCodingAsync(bill.PatientId, bill.AdmissionId, bill.VisitId, ct);
         var (diagnosisCodes, procedureCodes) = InitialCoding(verified, preAuth);
 
+        // Codes the desk typed are checked; those the claim would take untyped pass as they are, as on a claim saved later.
+        var coded = await CheckCodesAsync(request.DiagnosisCodes, request.ProcedureCodes, diagnosisCodes, procedureCodes, verified, ct);
+        if (coded.IsFailure)
+        {
+            return coded.Error!;
+        }
+
         await using var transaction = await db.BeginOwnedTransactionAsync(ct);
 
         // Two desks raising a claim on the bill at once both passed the check above. The bill's claim lock takes them one
@@ -174,6 +185,14 @@ public sealed class ClaimService(
         if (claim.IsClosed)
         {
             return Error.Rule("insurance.claim_closed", "Settled and rejected claims cannot be changed.");
+        }
+
+        var episode = await db.Set<Bill>().AsNoTracking().Where(b => b.Id == claim.BillId).Select(b => new { b.AdmissionId, b.VisitId }).FirstOrDefaultAsync(ct);
+        var verified = await VerifiedCodingAsync(claim.PatientId, episode?.AdmissionId, episode?.VisitId, ct);
+        var coded = await CheckCodesAsync(request.DiagnosisCodes, request.ProcedureCodes, claim.DiagnosisCodes, claim.ProcedureCodes, verified, ct);
+        if (coded.IsFailure)
+        {
+            return coded;
         }
 
         db.SetExpectedVersion(claim, request.Version);
@@ -313,6 +332,14 @@ public sealed class ClaimService(
         if (claim is null)
         {
             return Error.NotFound(nameof(InsuranceClaim), asked.ClaimId);
+        }
+
+        // The write-off changes the patient's claim and bill: made only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(claim.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (claim.Version != request.SubjectVersion)
@@ -514,6 +541,18 @@ public sealed class ClaimService(
         verified is not null
             ? (verified.DiagnosisCodes, verified.ProcedureCodes)
             : (preAuth?.DiagnosisCodes, preAuth?.ProcedureText(InsuranceClaim.CodesMaxLength));
+
+    /// <summary>
+    /// The diagnosis and procedure codes a claim is saved with, checked against the codes it carries
+    /// (<paramref name="savedDiagnoses"/>, <paramref name="savedProcedures"/>) and Medical records' verified coding of its
+    /// episode, whose codes pass as they are.
+    /// </summary>
+    private async Task<Result> CheckCodesAsync(
+        string? diagnoses, string? procedures, string? savedDiagnoses, string? savedProcedures, VerifiedClaimCoding? verified, CancellationToken ct)
+    {
+        var diagnosed = await codes.DiagnosesAsync(diagnoses, savedDiagnoses, verified?.DiagnosisCodes, ct);
+        return diagnosed.IsFailure ? diagnosed : await codes.ProceduresAsync(procedures, savedProcedures, verified?.ProcedureCodes, ct);
+    }
 
     private Task<InsuranceClaim?> LoadAsync(Guid id, CancellationToken ct) =>
         db.Set<InsuranceClaim>().Include(c => c.Settlements).Include(c => c.Deductions).FirstOrDefaultAsync(c => c.Id == id, ct);

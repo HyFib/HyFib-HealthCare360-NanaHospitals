@@ -32,6 +32,7 @@ public sealed class OtClinicalService(
     IIncidentRegister incidents,
     IApprovals approvals,
     IAuditLogger audit,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     /// <summary>Stock ledger reference module for OT material issues.</summary>
@@ -677,6 +678,14 @@ public sealed class OtClinicalService(
         if (material is null || booking is null)
         {
             return Error.Rule("surgery.material_gone", "The line no longer exists, so nothing was changed.");
+        }
+
+        // The line is the patient's surgical record: corrected only by an approver who may open the chart, as asking was (a
+        // restricted record, a sensitive category: EHR-07). A refusal leaves the request waiting for one who may.
+        var open = await guard.EnsureCanOpenChartAsync(booking.PatientId, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
         }
 
         if (material.IsSuperseded || MaterialFacts.Of(material) != payload.Before)

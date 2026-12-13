@@ -141,6 +141,14 @@ public sealed class InfectionStatusService(
             return Error.NotFound("Dialysis profile", asked.PatientId);
         }
 
+        // The status is the patient's chart: changed only by an approver who may open it, as asking was (a restricted record,
+        // a sensitive category: EHR-07). A refusal leaves the request waiting for one who may.
+        var open = await guard.EnsureCanOpenChartAsync(profile.PatientId, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
+        }
+
         if (profile.Version != approval.SubjectVersion || profile.SeroStatus != asked.From)
         {
             return Error.Rule("approval.stale", "The patient's dialysis profile changed after this was asked for, so nothing was changed. Ask again.");

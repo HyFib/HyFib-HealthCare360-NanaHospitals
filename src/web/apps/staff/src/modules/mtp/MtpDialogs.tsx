@@ -333,7 +333,7 @@ export function CaseDialog({ existing, onClose }: { existing: MtpCaseDto | null;
                 label={needed === 1 ? 'Doctor who formed the opinion' : 'Doctor who formed the first opinion'}
                 hint={
                   needed > 1
-                    ? 'From 20 weeks the second doctor records their own opinion once the case is saved: from their own sign-in, or confirming at this screen with their own user name and password.'
+                    ? 'Over 20 weeks the second doctor records their own opinion once the case is saved: from their own sign-in, or confirming at this screen with their own user name and password.'
                     : undefined
                 }
                 required
@@ -576,7 +576,7 @@ export function TerminationDialog({ mtp, onClose }: { mtp: MtpCaseDto; onClose: 
 }
 
 /**
- * The second registered medical practitioner's opinion, from 20 weeks (MTP Act s.3(2)(b); maker-checker, slice 9). It is
+ * The second registered medical practitioner's opinion, over 20 weeks (MTP Act s.3(2)(b); maker-checker, slice 9). It is
  * never typed by the first doctor: the second doctor records it signed in as themselves, or confirms it here with their own
  * user name and password. Their name and registration number come from their own practitioner record.
  */
@@ -651,7 +651,7 @@ export function SecondOpinionDialog({ mtp, onClose }: { mtp: MtpCaseDto; onClose
                 </MessageBar>
               )}
               <Text>
-                From 20 weeks the opinion of two registered medical practitioners is needed. The first is{' '}
+                Over 20 weeks the opinion of two registered medical practitioners is needed. The first is{' '}
                 {first.map((o) => `${o.doctorName} (${o.registrationNumber})`).join('; ')}. The second is another doctor
                 the place&apos;s approval names, never the doctor who certified the case; their name and registration
                 number are taken from their own record.

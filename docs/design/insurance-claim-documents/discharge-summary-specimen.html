@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discharge summary — specimen</title><style>
+@page { size: A4; margin: 11mm 11mm 12mm; }
+* { box-sizing: border-box; }
+body { font-family: "Noto Sans", "Segoe UI", Roboto, Arial, sans-serif; font-size: 8.6pt; color: #111; margin: 0; line-height: 1.32; }
+.sheet { max-width: 188mm; margin: 0 auto; }
+.specimen { border: 1.5px solid #b00020; color: #b00020; padding: 4px 8px; font-weight: 700; font-size: 8.4pt; margin-bottom: 6px; }
+.specimen span { font-weight: 400; color: #333; }
+.wm { position: fixed; top: 42%; left: 0; right: 0; text-align: center; transform: rotate(-28deg); font-size: 96pt; font-weight: 800;
+      color: rgba(176, 0, 32, 0.07); letter-spacing: 6px; pointer-events: none; z-index: 0; }
+header.lh { display: flex; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 5px; gap: 12px; }
+header.lh .name { font-size: 13pt; font-weight: 800; }
+header.lh .ids { text-align: right; font-size: 7.8pt; color: #333; }
+h1 { font-size: 12pt; margin: 7px 0 2px; letter-spacing: .3px; }
+.sub { color: #333; font-size: 8pt; margin-bottom: 4px; }
+section { margin-top: 7px; position: relative; z-index: 1; }
+h2 { font-size: 9pt; margin: 0 0 3px; padding: 2px 0; border-bottom: 1px solid #999; display: flex; gap: 6px; align-items: baseline; }
+h2 .k { background: #111; color: #fff; font-size: 7.5pt; padding: 0 4px; border-radius: 2px; min-width: 14px; text-align: center; }
+h2 .src { margin-left: auto; font-weight: 400; color: #666; font-size: 7pt; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #bbb; padding: 2px 4px; vertical-align: top; text-align: left; }
+th { background: #f1f1f1; font-weight: 600; font-size: 7.6pt; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kv { display: grid; grid-template-columns: max-content 1fr max-content 1fr max-content 1fr; gap: 1px 8px; }
+.kv .l { color: #555; }
+.kv .v { font-weight: 600; }
+.small { font-size: 7.5pt; color: #444; }
+.muted { color: #777; }
+.gap { display: inline-block; border: 1px solid #8a5a00; color: #8a5a00; background: #fff7e6; font-size: 6.8pt; font-weight: 700;
+       padding: 0 3px; border-radius: 2px; margin-left: 3px; vertical-align: 1px; }
+.head-row td { background: #fafafa; font-weight: 700; }
+.sub-row td { font-weight: 600; background: #f6f6f6; }
+.np { color: #8a0000; font-weight: 700; }
+.tot td { font-weight: 700; }
+.box { border: 1px solid #999; padding: 5px 7px; }
+.checks { border: 1.5px dashed #555; padding: 5px 7px; margin-top: 10px; }
+.pass { color: #0a6b2d; font-weight: 700; }
+.sig { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 4px; }
+.sig div { border-top: 1px solid #555; padding-top: 2px; min-height: 30px; }
+.na { color: #777; font-style: italic; }
+ul { margin: 2px 0 0 16px; padding: 0; }
+li { margin: 0; }
+.legend { margin-top: 8px; font-size: 7.4pt; color: #444; border-top: 1px solid #ccc; padding-top: 4px; }
+.page-break { break-before: page; }
+</style></head><body><div class="sheet"><div class="wm">SPECIMEN</div><div class="specimen">SPECIMEN — dummy data, not a patient. <span>The discharge summary of an insured stay: one document, the same one the patient receives. Proposed in docs/design/insurance-claim-documents.md. Fields marked G1… are not yet recorded in HC360.</span></div><header class="lh"><div><div class="name">[Hospital name]</div><div>[Address], Tamil Nadu · [Phone] · Emergency (24 hours): [Phone]</div></div>
+<div class="ids">NABH [accreditation no.] · HFR ID [HFR ID]<br>ROHINI ID [13-digit ID] <span class="gap" title="ROHINI ID is not on the facility record">G1</span><br>
+Clinical establishment reg. [reg. no.]</div></header><h1>DISCHARGE SUMMARY</h1><div class="sub">Signed 06 Dec 2026 08:55 by Dr [Orthopaedic surgeon] · IP no. HSPIP26000123 ·
+    title follows the discharge type (normal discharge)</div><section><h2><span class="k">B</span>Patient and stay<span class="src">admission · IP account · bed history</span></h2>
+<div class="kv">
+<span class="l">Name</span><span class="v">SPECIMEN PATIENT</span><span class="l">UHID</span><span class="v">HSP26004512</span><span class="l">IP no.</span><span class="v">HSPIP26000123</span>
+<span class="l">Age / sex</span><span class="v">64 years / F</span><span class="l">Admitted</span><span class="v">01 Dec 2026 10:20 · Elective, from OPD</span><span class="l">Discharged</span><span class="v">06 Dec 2026 · Normal (home)</span>
+<span class="l">Length of stay</span><span class="v">5 days (midnight census), ICU 1 day</span><span class="l">Consultant</span><span class="v">Dr [Orthopaedic surgeon], MS (Orth), reg. [TNMC reg. no.]</span><span class="l">Referred by</span><span class="v">Self (OPD)</span>
+</div>
+<table style="margin-top:3px"><thead><tr><th>From</th><th>To</th><th>Ward · bed</th><th>Category</th><th>Critical care</th><th>Reason</th></tr></thead><tbody><tr><td>01 Dec 2026 10:20</td><td>02 Dec 2026 11:30</td><td>DLX · DLX-402</td><td>Deluxe suite</td><td>No</td><td>Elective admission</td></tr><tr><td>02 Dec 2026 11:30</td><td>03 Dec 2026 10:00</td><td>ICU · ICU-03</td><td>ICU</td><td>Yes</td><td>Post-operative monitoring</td></tr><tr><td>03 Dec 2026 10:00</td><td>Discharge</td><td>DLX · DLX-402</td><td>Deluxe suite</td><td>No</td><td>Back from ICU</td></tr></tbody></table></section><section><h2><span class="k">C</span>Insurance and medico-legal<span class="src">prints for a payer or an MLC · IP account · policy · pre-auth · MLC record</span></h2>
+<div class="kv">
+<span class="l">Insurer</span><span class="v">[Insurer]</span><span class="l">TPA</span><span class="v">[TPA]</span><span class="l">Policy</span><span class="v">•••• •••• 1234 · member [Member ID]</span>
+<span class="l">Pre-auth</span><span class="v">HSPPA26000245</span><span class="l">MLC</span><span class="v">No</span><span class="l">Injury / RTA</span><span class="v">No (elective admission)</span>
+<span class="l">Alcohol / substance</span><span class="v">Not applicable (no injury)</span><span class="l">FIR</span><span class="v">Not applicable <span class="gap" title="FIR number is not on the MLC record">G9</span></span><span></span><span></span>
+</div></section><section><h2><span class="k">D</span>Diagnosis<span class="src">admission · diagnoses · MRD coding</span></h2>
+<table><thead><tr><th>Type</th><th>Diagnosis</th><th>WHO ICD-10</th></tr></thead><tbody>
+<tr><td>Provisional, at admission</td><td>Primary osteoarthritis, right knee</td><td>M17.1</td></tr>
+<tr><td><b>Final, primary</b></td><td><b>Primary osteoarthritis of the right knee (Kellgren–Lawrence grade 4, varus)</b></td><td><b>M17.1</b></td></tr>
+<tr><td>Co-morbidity</td><td>Type 2 diabetes mellitus without complications</td><td>E11.9</td></tr>
+<tr><td>Co-morbidity</td><td>Essential (primary) hypertension</td><td>I10</td></tr>
+</tbody></table><div class="small">Coding: MRD coded and verified by a second coder, 06 Dec 2026 08:40.</div></section><section><h2><span class="k">E</span>Presenting complaints<span class="src">encounter</span></h2>
+<table><thead><tr><th>Complaint</th><th>Duration <span class="gap" title="durations are free text today">G6</span></th></tr></thead><tbody>
+<tr><td>Pain in the right knee, worse on walking and on stairs</td><td>3 years, worse for 6 months</td></tr>
+<tr><td>Difficulty walking more than 200 m</td><td>6 months</td></tr>
+<tr><td>Bowing of the right knee</td><td>1 year</td></tr></tbody></table></section><section><h2><span class="k">F</span>History<span class="src">problem list · allergies · admission assessment</span></h2>
+<table><thead><tr><th>Chronic illness <span class="gap" title="doctor-confirmed checklist with since-when">G5</span></th><th>Yes / no</th><th>Since when, treatment</th></tr></thead><tbody><tr><td>Diabetes mellitus</td><td><b>Yes</b></td><td>since 2015, on metformin</td></tr><tr><td>Hypertension</td><td><b>Yes</b></td><td>since 2017, on amlodipine</td></tr><tr><td>Heart disease</td><td><b>No</b></td><td></td></tr><tr><td>Hyperlipidaemia</td><td><b>No</b></td><td></td></tr><tr><td>Osteoarthritis</td><td><b>Yes</b></td><td>right knee, since 2023</td></tr><tr><td>Asthma, COPD, bronchitis</td><td><b>No</b></td><td></td></tr><tr><td>Cancer</td><td><b>No</b></td><td></td></tr><tr><td>Alcohol or drug abuse</td><td><b>No</b></td><td></td></tr><tr><td>HIV or STD</td><td><b>No</b></td><td></td></tr><tr><td>Any other</td><td><b>No</b></td><td></td></tr></tbody></table>
+<div class="small" style="margin-top:2px">Previous surgery: none. Allergies: no known drug allergy. Personal history: never smoked, no alcohol, no tobacco or other substance <span class="gap" title="personal history is not structured">G4</span>. Family history: not contributory.</div></section><section><h2><span class="k">G</span>Examination at admission<span class="src">vitals · encounter</span></h2>
+<div>Temperature 98.4 °F · pulse 82/min · BP 148/88 mmHg · respiratory rate 16/min · SpO₂ 98% on room air · weight 72 kg · height 156 cm · BMI 29.6.</div>
+<div>Right knee: varus about 10°, movement 10°–95°, crepitus, no effusion; circulation and sensation in the foot normal. Heart, lungs and abdomen: no abnormality found.</div></section><section><h2><span class="k">H</span>Significant investigations<span class="src">lab results flagged Low / High / Critical / Abnormal · reports</span></h2>
+<table><thead><tr><th>Date</th><th>Test</th><th class="n">Result</th><th>Flag</th><th>Reference</th></tr></thead><tbody><tr><td>01 Dec</td><td>Glycated haemoglobin (HbA1c)</td><td class='n'>7.4 %</td><td>High</td><td>below 5.7</td></tr><tr><td>01 Dec</td><td>Glucose, fasting</td><td class='n'>142 mg/dL</td><td>High</td><td>70–100</td></tr><tr><td>01 Dec</td><td>Haemoglobin (CBC)</td><td class='n'>11.2 g/dL</td><td>Low</td><td>12.0–15.0</td></tr><tr><td>03 Dec</td><td>Haemoglobin (CBC)</td><td class='n'>9.8 g/dL</td><td>Low</td><td>12.0–15.0</td></tr><tr><td>05 Dec</td><td>Haemoglobin (CBC)</td><td class='n'>10.1 g/dL</td><td>Low</td><td>12.0–15.0</td></tr></tbody></table>
+<div class="small" style="margin-top:2px">ECG (01 Dec): sinus rhythm, 80/min, no acute ST–T change. 2D echo (01 Dec): LVEF 60%, grade I diastolic dysfunction, no regional wall-motion abnormality.
+X-ray chest (01 Dec): normal. X-ray right knee (03 Dec, after surgery): components in satisfactory position. HIV, HBsAg, anti-HCV: non-reactive.
+Kidney function, electrolytes, coagulation, urine: within reference ranges. Full reports: section Q.</div></section><section><h2><span class="k">I</span>Course in hospital and treatment<span class="src">signed text · ICU reason from the bed transfer</span></h2>
+<div>Admitted electively for right total knee replacement. Physician review on 01 Dec for blood sugar around surgery: metformin withheld on the day of surgery, insulin by sliding scale. Pre-anaesthetic check: fit for spinal anaesthesia (ASA II).
+Right total knee replacement under spinal anaesthesia on 02 Dec (section J).
+<b>ICU 1 day (post-operative monitoring):</b> 64 years, diabetic, blood loss about 450 mL; haemoglobin 9.8 g/dL on the first day after surgery; blood pressure and pulse stable throughout; no transfusion needed. Moved back to the room on 03 Dec 10:00.
+Physiotherapy from the first day after surgery; walking with a walker from the second; drain removed on the second day; wound healthy. Blood sugar 118–164 mg/dL on oral medicines from 03 Dec.</div></section><section><h2><span class="k">J</span>Procedures and implants<span class="src">surgery booking · operation note (signed) · OT materials · MRD coding</span></h2>
+<div class="kv">
+<span class="l">Date and time</span><span class="v">02 Dec 2026, 09:00–11:15 (135 min), Main OT 2 (Orthopaedics)</span><span class="l">Procedure</span><span class="v">Total knee replacement, right, cemented</span><span class="l">ICD-10-PCS</span><span class="v">0SRC0J9</span>
+<span class="l">Surgeon</span><span class="v">Dr [Orthopaedic surgeon]</span><span class="l">Assistant</span><span class="v">Dr [Assistant surgeon]</span><span class="l">Anaesthetist</span><span class="v">Dr [Anaesthetist]</span>
+<span class="l">Anaesthesia</span><span class="v">Spinal (subarachnoid block)</span><span class="l">Blood loss</span><span class="v">About 450 mL</span><span class="l">Complications</span><span class="v">None</span>
+</div>
+<div class="small">Findings: Tricompartmental osteoarthritis with severe medial wear; varus 10°; collateral ligaments intact. Drains: One closed suction drain (removed 04 Dec). Specimens to histopathology: None.</div>
+<table style="margin-top:3px"><thead><tr><th>Implant</th><th>Brand / manufacturer</th><th>Size / specification</th><th>Lot</th><th>Serial</th></tr></thead><tbody><tr><td>Femoral component, cemented (CoCr)</td><td>[Brand] / [Manufacturer]</td><td>Size 3, right</td><td>FA2611-23</td><td>FC7730041</td></tr><tr><td>Tibial tray, cemented (CoCr)</td><td>[Brand] / [Manufacturer]</td><td>Size 3</td><td>TB2610-98</td><td>TT5510392</td></tr><tr><td>Tibial insert, fixed bearing (UHMWPE)</td><td>[Brand] / [Manufacturer]</td><td>Size 3, 10 mm</td><td>TI2611-07</td><td>TI8820117</td></tr></tbody></table>
+<div class="small">Other material: bone cement with gentamicin, 40 g × 2 (lot BC2609-15).</div></section><section><h2><span class="k">K</span>Condition at discharge<span class="src">signed text · vitals</span></h2>
+<div>Afebrile; pulse 78/min, BP 132/80 mmHg. Wound healthy, staples in place. Walking with a walker; knee bends 0°–90°. Fasting blood sugar 118 mg/dL.</div></section><section><h2><span class="k">L</span>Medicines at discharge<span class="src">signed prescription</span></h2>
+<table><thead><tr><th>Medicine</th><th>Dose</th><th>When</th><th>For</th></tr></thead><tbody><tr><td>Tab. Paracetamol 650 mg</td><td>1 tablet</td><td>three times a day, after food</td><td>5 days</td></tr><tr><td>Tab. Rivaroxaban 10 mg</td><td>1 tablet</td><td>once a day</td><td>14 days, to prevent clots in the legs</td></tr><tr><td>Tab. Pantoprazole 40 mg</td><td>1 tablet</td><td>once a day, before breakfast</td><td>14 days</td></tr><tr><td>Tab. Metformin 500 mg</td><td>1 tablet</td><td>twice a day, after food</td><td>continue</td></tr><tr><td>Tab. Amlodipine 5 mg</td><td>1 tablet</td><td>once a day</td><td>continue</td></tr><tr><td>Tab. Calcium carbonate 500 mg + vitamin D3 250 IU</td><td>1 tablet</td><td>once a day, after lunch</td><td>30 days</td></tr></tbody></table></section><section><h2><span class="k">M</span>Advice, urgent care and follow-up<span class="src">summary · follow-up</span></h2>
+<div><b>At home:</b> do the exercises the physiotherapist taught, three times a day. Walk with the walker for 3 weeks. Keep the wound dry and put nothing on it. Diabetic diet; check fasting sugar twice a week.</div>
+<div><b>Come to Emergency at once (open 24 hours, [phone]) if there is:</b> fever above 100.4 °F; redness, swelling or discharge from the wound; pain or swelling in the calf; breathlessness or chest pain; bleeding; a sudden increase in knee pain.</div>
+<div><b>Follow-up:</b> 16 Dec 2026, 10:00, Orthopaedics OPD, Dr [Orthopaedic surgeon]: staples removed and review. Physician OPD in 2 weeks: sugar and blood pressure.</div>
+<div class="small">Explained to the patient and her daughter in Tamil.</div></section><section><h2><span class="k">N</span>Death, LAMA / DAMA, referral, absconding<span class="src">vital registration · against-advice record · IP account</span></h2><div class="na">Not applicable: discharged home. Prints the cause of death (with intervals) and MCCD, the LAMA/DAMA record, the referral or the absconding record when one applies.</div></section><section><h2><span class="k">O</span>Maternity<span class="src">obstetrics · birth register</span></h2><div class="na">Not applicable.</div></section><section><h2><span class="k">P</span>Signatures<span class="src">summary signing</span></h2>
+<div class="sig"><div>Dr [Orthopaedic surgeon], MS (Orth)<br><span class="small">Reg. [TNMC reg. no.] · signed 06 Dec 2026 08:55</span></div>
+<div>Prepared by Dr [Resident], MBBS</div>
+<div>Received and explained: patient / attendant<br><span class="small">Name, relationship, signature</span></div></div></section><section><h2><span class="k">Q</span>Reports attached<span class="src">documents</span></h2>
+<div class="small">Complete blood count (01, 03, 05 Dec); kidney function (01, 03 Dec); electrolytes, HbA1c, fasting and post-prandial glucose, coagulation, blood group, HIV, HBsAg, anti-HCV, urine (01 Dec);
+ECG and 2D echo (01 Dec); X-ray chest (01 Dec); X-ray right knee (03 Dec); operation note (02 Dec).</div></section><div class="legend">Section A is the letterhead. <b>G1, G4, G5, G6, G9</b> mark data HC360 does not record yet (spec section 7).
+Everything else here is already recorded in HC360; printing it is gap G10. No amounts appear on a discharge summary.</div></div></body></html>

@@ -32,7 +32,8 @@ public sealed class IpBillingService(
     IPayerDirectory payers,
     IOutbox outbox,
     TimeProvider time,
-    ILogger<IpBillingService> logger)
+    ILogger<IpBillingService> logger,
+    PatientAccessGuard guard)
 {
     private const string WaitingCode = "approval.already_requested";
 
@@ -562,6 +563,14 @@ public sealed class IpBillingService(
         if (account is null)
         {
             return Error.Rule("billing.ip_account_gone", "The in-patient account no longer exists, so nothing was set.");
+        }
+
+        // The stay's package prices the patient's account: set only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(account.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (!account.IsActive)

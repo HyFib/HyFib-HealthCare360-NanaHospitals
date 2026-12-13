@@ -88,6 +88,42 @@ public sealed class CardiologyStudyTests
         study.CancelReason.ShouldBe("Patient did not come");
     }
 
+    [Fact]
+    public void Cancelling_a_study_a_doctor_ordered_withdraws_its_order_line_with_the_reason()
+    {
+        var study = Study(CardiologyStudyStatus.Scheduled);
+
+        study.Cancel("Patient did not come", Now).IsSuccess.ShouldBeTrue();
+
+        var withdrawn = study.DomainEvents.ShouldHaveSingleItem().ShouldBeOfType<ServiceOrderWithdrawn>();
+        (withdrawn.OrderItemId, withdrawn.PatientId, withdrawn.Reason)
+            .ShouldBe((study.SourceOrderItemId!.Value, study.PatientId, "Cardiology study cancelled: Patient did not come"));
+
+        study.Cancel("Again", Now.AddMinutes(1)).IsSuccess.ShouldBeTrue();
+        (study.CancelReason, study.DomainEvents.Count).ShouldBe(("Patient did not come", 1), "a study already cancelled tells the EMR nothing more");
+    }
+
+    [Fact]
+    public void A_study_whose_cancellation_is_refused_leaves_its_order_line_as_it_is()
+    {
+        var study = Study(CardiologyStudyStatus.Reported);
+
+        study.Cancel("Not needed", Now).Error!.Code.ShouldBe("cardiology.reported");
+
+        study.DomainEvents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_study_not_made_from_an_emr_order_tells_the_emr_nothing()
+    {
+        var study = Study();
+        study.SourceOrderItemId = null;
+
+        study.Cancel("Booked twice", Now).IsSuccess.ShouldBeTrue();
+
+        study.DomainEvents.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData(CardiologyStudyStatus.Acquired, true)]
     [InlineData(CardiologyStudyStatus.Reported, true)]

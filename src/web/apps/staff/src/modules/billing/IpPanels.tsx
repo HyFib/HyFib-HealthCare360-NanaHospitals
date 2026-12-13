@@ -63,6 +63,7 @@ import { ipApi, ipKeys, ipQueries, type IpAccountDetail, type SettlementResult }
 import { BILL_TYPE_LABEL, modeSummaryLabel, PAYER_TYPE_LABEL, PAYER_TYPES, REFUND_PURPOSE_LABEL } from './labels';
 import { mastersQueries } from './mastersApi';
 import { amountInputText, formatPercent, fromPaise, maxBig, parseRupees, toPaise } from './money';
+import { ProvisionalBillPanel } from './ProvisionalBillPanel';
 import { RequestRefundDialog } from './RefundDialogs';
 import {
   ActionError,
@@ -517,6 +518,7 @@ export function IpPayerPanel({ account }: { account: IpAccountDetail }) {
           />
         </Section>
       )}
+      {THIRD_PARTY.includes(account.payerType) && <ProvisionalBillPanel account={account} />}
       {editing && <IpPayerDialog account={account} onClose={() => setEditing(false)} />}
     </div>
   );

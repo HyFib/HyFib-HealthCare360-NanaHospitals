@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Clinical;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Clinical.Features.Emr;
 using HyFib.HealthCare360.Modules.Clinical.Features.Flags;
@@ -124,6 +125,49 @@ public sealed class ClinicalFlagApprovalTests(HospitalServer server)
         (await RefusalAsync(secondDoctor, HttpMethod.Post, $"{Approvals}/{asked.Id}/approve", new ApproveRequest(null, request.Version)))
             .ShouldBe((HttpStatusCode.UnprocessableEntity, "approval.stale"));
         (await doctor.GetAsync<List<AllergyDto>>($"/api/v1/emr/patients/{patient.Id}/allergies")).Single().Severity.ShouldBe(AllergySeverity.Anaphylaxis);
+    }
+
+    /// <summary>
+    /// EHR-07: taking DNR off, asked for before the patient's record was restricted (VIP), is agreed only by a doctor who may
+    /// open the record. One who may not is refused, and the banner keeps the order; once they break the glass, their
+    /// agreement takes it off.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_dnr_is_taken_off_only_by_a_doctor_who_may_open_it()
+    {
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        var order = await doctor.PostAsync<PatientAlertDto>($"/api/v1/emr/patients/{patient.Id}/alerts",
+            new RaiseAlertRequest(PatientAlertType.Dnr, null, "Discussed with the son; consent form 14", null, null));
+        var asked = await AcceptedAsync(doctor, HttpMethod.Post, $"/api/v1/emr/alerts/{order.Id}/deactivate", new DeactivateAlertRequest("Family changed their mind"));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var second = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "DNR decisions", ClinicalPermissions.EncountersSign);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, second, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await doctor.GetAsync<List<PatientAlertDto>>($"/api/v1/emr/patients/{patient.Id}/alerts")).ShouldNotContain(a => a.Id == order.Id);
+    }
+
+    /// <summary>
+    /// EHR-07: an allergy taken out of the checks, asked for before the patient's record was restricted (VIP), is agreed
+    /// only by a prescriber who may open the record. One who may not is refused, and the allergy stays in every check; once
+    /// they break the glass, their agreement takes it out.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_an_allergy_is_taken_out_of_the_checks_only_by_a_prescriber_who_may_open_it()
+    {
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        var peanuts = await nurse.PostAsync<AllergyDto>($"/api/v1/emr/patients/{patient.Id}/allergies",
+            new RecordAllergyRequest("Peanuts", AllergyType.Food, "Hives", AllergySeverity.Moderate, null, null));
+        var asked = await AcceptedAsync(nurse, HttpMethod.Put, $"/api/v1/emr/allergies/{peanuts.Id}",
+            new UpdateAllergyRequest("Hives", AllergySeverity.Moderate, AllergyStatus.EnteredInError, "Recorded on the wrong patient", null, peanuts.Version));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var prescriber = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "allergy changes", ClinicalPermissions.PrescriptionsSign);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, prescriber, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await nurse.GetAsync<List<AllergyDto>>($"/api/v1/emr/patients/{patient.Id}/allergies")).ShouldBeEmpty();
     }
 
     private async Task<string> AuditAsync(Guid patientId, string action)

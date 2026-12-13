@@ -14,6 +14,8 @@ interface DocumentButtonsProps {
   documentType?: string;
   /** What the document is, for the pickers' accessible names ("lab report"). */
   documentName?: string;
+  /** The query the document itself takes, such as what a provisional bill is for (`{ purpose: 'Enhancement' }`). */
+  query?: Record<string, string>;
   printLabel?: string;
   /** What the document contains, shown as the print button's tooltip. */
   printHint?: string;
@@ -26,24 +28,25 @@ interface DocumentButtonsProps {
  * screen offers them side by side where it used to have only a print button. With the document's type, the template
  * and copy pickers come first (TPL-04).
  */
-export function DocumentButtons({ documentType, documentName, ...props }: DocumentButtonsProps) {
+export function DocumentButtons({ documentType, documentName, query, ...props }: DocumentButtonsProps) {
   return documentType ? (
-    <ChoosingDocumentButtons documentType={documentType} documentName={documentName} {...props} />
+    <ChoosingDocumentButtons documentType={documentType} documentName={documentName} query={query} {...props} />
   ) : (
-    <Buttons request={props.path} {...props} />
+    <Buttons request={query ? { path: props.path, query } : props.path} {...props} />
   );
 }
 
 function ChoosingDocumentButtons({
   documentType,
   documentName,
+  query,
   ...props
 }: DocumentButtonsProps & { documentType: string }) {
   const state = useDocumentChoice(documentType);
   return (
     <>
       <DocumentChoicePickers state={state} documentName={documentName} disabled={props.disabled} />
-      <Buttons request={{ path: props.path, choice: state.choice }} {...props} />
+      <Buttons request={{ path: props.path, choice: state.choice, query }} {...props} />
     </>
   );
 }
@@ -54,7 +57,7 @@ function Buttons({
   printHint,
   printAppearance = 'secondary',
   disabled = false,
-}: Omit<DocumentButtonsProps, 'documentType' | 'documentName'> & { request: DocumentRequest }) {
+}: Omit<DocumentButtonsProps, 'documentType' | 'documentName' | 'query'> & { request: DocumentRequest }) {
   const { print, downloadPdf } = useServerDocuments();
   // While its request runs, each button stays focusable (aria-disabled) and ignores clicks: a disabled button drops
   // keyboard focus to the page, or out of an open dialog.

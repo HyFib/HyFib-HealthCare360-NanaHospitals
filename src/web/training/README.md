@@ -165,7 +165,7 @@ reaching it through a Cloudflare Tunnel, follow [node/README.md](node/README.md)
 The portal needs the demo's deploy to work first ([src/web/demo/README.md](../demo/README.md), "Publishing at
 hc360.hyfib.com"). Until the variable in step 4 is set, the workflow deploys the demo alone and says so in its summary.
 
-The commands use the repository's pinned Wrangler (`npm ci --prefix .github/demo-site --ignore-scripts --no-audit
+The commands use the repository's pinned Wrangler (`npm ci --prefix tools/demo-site --ignore-scripts --no-audit
 --no-fund`) as `wrangler`, signed in to the account with `wrangler login` (or with `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` set).
 
@@ -283,11 +283,11 @@ nothing was watched. The list is HR's reminder of who still needs their slip or 
 ## Running it locally
 
 ```bash
-npm ci --prefix .github/demo-site --ignore-scripts --no-audit --no-fund
+npm ci --prefix tools/demo-site --ignore-scripts --no-audit --no-fund
 cd src/web/training
 rm -rf dist && cp -R ../../demo/site dist && mkdir dist/training && cp -R ui dist/training/static
-cp ../../../.github/demo-site/_headers dist/
-W=../../../.github/demo-site/node_modules/.bin/wrangler
+cp ../../../tools/demo-site/_headers dist/
+W=../../../tools/demo-site/node_modules/.bin/wrangler
 $W d1 migrations apply hc360-training --local --config wrangler.local.jsonc
 node scripts/roster.mjs my-test-roster.csv /tmp/hc360-accounts      # a made-up list
 $W d1 execute hc360-training --local --config wrangler.local.jsonc --file /tmp/hc360-accounts/users.sql

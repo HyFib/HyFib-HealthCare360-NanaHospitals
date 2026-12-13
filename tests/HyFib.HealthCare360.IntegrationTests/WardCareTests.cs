@@ -103,7 +103,7 @@ public sealed class WardCareTests(HospitalServer server)
             .ShouldBe((EarlyWarningChart.News2, "NEWS2", 16));
         bed.Alerts.ShouldContain(BedAlert.News2Emergency);
         bed.Alerts.ShouldContain(BedAlert.EscalationOpen);
-        var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == admission.Id);
+        var onRound = await RoundReader.PatientAsync(doctor, admission.Id);
         (onRound.News2Score, onRound.News2Response, onRound.HasOpenEscalation).ShouldBe((16, News2Response.Emergency, true));
         onRound.EarlyWarning.ShouldNotBeNull().Chart.ShouldBe(EarlyWarningChart.News2);
 
@@ -179,7 +179,7 @@ public sealed class WardCareTests(HospitalServer server)
         bed.Alerts.ShouldContain(BedAlert.PewsUrgent);
         bed.Alerts.ShouldContain(BedAlert.EscalationOpen);
         bed.Alerts.ShouldNotContain(BedAlert.News2Urgent);
-        var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == child.Id);
+        var onRound = await RoundReader.PatientAsync(doctor, child.Id);
         (onRound.News2Score, onRound.EarlyWarning.ShouldNotBeNull().Summary, onRound.HasOpenEscalation).ShouldBe((null, "PEWS 9 (high)", true));
         var sheet = (await nurse.GetAsync<DowntimeWardPack>($"/api/v1/inpatient/downtime-print?wardId={child.WardId}"))
             .Wards.ShouldHaveSingleItem().Patients.Single(p => p.AdmissionId == child.Id);
@@ -215,7 +215,7 @@ public sealed class WardCareTests(HospitalServer server)
         (kept.Score, kept.Call, afterFever.Occupant.EarlyWarningNote).ShouldBe((22, EarlyWarningCall.Emergency, why));
         kept.RecordedAt.ShouldBe(worse.RecordedAt, TimeSpan.FromMilliseconds(1), "shown with the time of the set that scored it");
         afterFever.Alerts.ShouldContain(BedAlert.PewsEmergency);
-        var roundAfterFever = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == child.Id);
+        var roundAfterFever = await RoundReader.PatientAsync(doctor, child.Id);
         (roundAfterFever.EarlyWarning.ShouldNotBeNull().Score, roundAfterFever.EarlyWarningNote).ShouldBe((22, why));
         roundAfterFever.VitalsAt.ShouldNotBeNull().ShouldBe(fever.RecordedAt, TimeSpan.FromMilliseconds(1), "the fever check is the latest set of the stay");
         var sheetAfterFever = (await nurse.GetAsync<DowntimeWardPack>($"/api/v1/inpatient/downtime-print?wardId={child.WardId}"))
@@ -248,7 +248,7 @@ public sealed class WardCareTests(HospitalServer server)
         (bed.Occupant!.EarlyWarning, bed.Occupant.News2Score, bed.Occupant.EarlyWarningNote).ShouldBe((null, null, EarlyWarning.PewsNotSwitchedOn));
         bed.Alerts.ShouldNotContain(BedAlert.PewsEmergency);
         bed.Alerts.ShouldNotContain(BedAlert.EscalationOpen);
-        var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == child.Id);
+        var onRound = await RoundReader.PatientAsync(doctor, child.Id);
         (onRound.EarlyWarning, onRound.EarlyWarningNote, onRound.HasOpenEscalation).ShouldBe((null, EarlyWarning.PewsNotSwitchedOn, false));
         onRound.VitalsAt.ShouldNotBeNull("the observations are there; only their score is not");
         var sheet = (await nurse.GetAsync<DowntimeWardPack>($"/api/v1/inpatient/downtime-print?wardId={child.WardId}"))
@@ -704,7 +704,7 @@ public sealed class WardCareTests(HospitalServer server)
             observations.EarlyWarning.ShouldNotBeNull().Summary.ShouldBe(observations.News2.ShouldNotBeNull().Summary);
             observations.News2.Summary.ShouldContain("scored 3");
 
-            var onRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == stay.Id);
+            var onRound = await RoundReader.PatientAsync(doctor, stay.Id);
             onRound.IsRestricted.ShouldBeTrue();
             var roundScore = onRound.EarlyWarning.ShouldNotBeNull();
             (roundScore.Chart, roundScore.Name, roundScore.Score, roundScore.Level, roundScore.Call, roundScore.Summary)
@@ -725,7 +725,7 @@ public sealed class WardCareTests(HospitalServer server)
             // observations held goes only to whoever may open the record.
             var weighed = await bedside.PostAsync<VitalsDto>($"/api/v1/emr/patients/{stay.PatientId}/vitals", Measured(weightKg: 61.5m));
             weighed.EarlyWarningNote.ShouldBe("None of the NEWS2 parameters were taken");
-            var withheldRound = (await doctor.GetAsync<WardRound>("/api/v1/inpatient/rounds")).Patients.Single(p => p.AdmissionId == stay.Id);
+            var withheldRound = await RoundReader.PatientAsync(doctor, stay.Id);
             (withheldRound.EarlyWarning.ShouldNotBeNull().Score, withheldRound.EarlyWarning.Summary, withheldRound.EarlyWarningNote).ShouldBe((3, null, null));
             var withheldBed = await BoardBedAsync(nurse, stay);
             (withheldBed.Occupant!.EarlyWarning.ShouldNotBeNull().Score, withheldBed.Occupant.EarlyWarningNote).ShouldBe((3, null));

@@ -311,12 +311,13 @@ public sealed class PrescriptionItemRequestValidator : AbstractValidator<Prescri
         RuleFor(x => x.CustomFrequency).Must(text => !DoseCalculator.MentionsWhenRequired(text)).When(x => x.Frequency == DoseFrequency.Custom)
             .WithMessage("For a medicine given only when required, choose SOS and give the least time between doses.");
         RuleFor(x => x.DosesPerDay).GreaterThan(0).LessThanOrEqualTo(24).When(x => x.DosesPerDay is not null);
-        RuleFor(x => x.DosesPerDay).Must(n => n % 1 == 0).When(x => x.DosesPerDay is not null && DoseCalculator.IsWhenRequired(x.Frequency, x.CustomFrequency))
+        RuleFor(x => x.DosesPerDay).Must(n => n % 1 == 0)
+            .When(x => x.DosesPerDay is not null && (DoseCalculator.IsWhenRequired(x.Frequency, x.CustomFrequency) || DoseCalculator.IsAsDirected(x.Frequency, x.CustomFrequency)))
             .WithMessage("Give the most doses in 24 hours as a whole number.");
         RuleFor(x => x.MinIntervalHours).InclusiveBetween(0.5m, 72m).When(x => x.MinIntervalHours is not null)
             .WithMessage("The least time between doses is from 30 minutes to 72 hours.");
-        RuleFor(x => x.MinIntervalHours).Null().When(x => !DoseCalculator.IsWhenRequired(x.Frequency, x.CustomFrequency))
-            .WithMessage("Only a medicine given when required (SOS) has a least time between doses.");
+        RuleFor(x => x.MinIntervalHours).Null().When(x => !DoseCalculator.IsWhenRequired(x.Frequency, x.CustomFrequency) && !DoseCalculator.IsAsDirected(x.Frequency, x.CustomFrequency))
+            .WithMessage("Only a medicine given when required (SOS) or as directed has a least time between doses.");
         RuleFor(x => x.DurationDays).InclusiveBetween(1, 365);
         RuleFor(x => x.Quantity).GreaterThanOrEqualTo(0).LessThanOrEqualTo(10000).When(x => x.Quantity is not null);
         RuleFor(x => x.Instructions).SafeText(500);

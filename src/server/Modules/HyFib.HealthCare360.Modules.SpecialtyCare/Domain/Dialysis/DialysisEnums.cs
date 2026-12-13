@@ -78,3 +78,16 @@ public enum DialysisComplication
     Hypoglycaemia,
     Other,
 }
+
+/// <summary>Where a doctor's EMR order for dialysis stands (<see cref="DialysisOrder"/>). Stored by name.</summary>
+public enum DialysisOrderStatus
+{
+    /// <summary>Sessions are still to be booked or given.</summary>
+    Open = 0,
+
+    /// <summary>The sessions ordered were all given; the order line is completed.</summary>
+    Completed,
+
+    /// <summary>The order line was cancelled in the EMR.</summary>
+    Cancelled,
+}

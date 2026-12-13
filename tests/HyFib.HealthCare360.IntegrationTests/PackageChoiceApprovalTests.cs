@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using HyFib.HealthCare360.Modules.Billing;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
@@ -135,6 +136,55 @@ public sealed class PackageChoiceApprovalTests(HospitalServer server)
         var final = await billing.GetAsync<BillDetail>($"{Bills}/{draft.Id}");
         using var discarded = await billing.SendRawAsync(HttpMethod.Delete, $"{Bills}/{final.Id}?version={final.Version}");
         discarded.IsSuccessStatusCode.ShouldBeTrue(await discarded.Content.ReadAsStringAsync(Ct));
+    }
+
+    /// <summary>
+    /// EHR-07: a package asked for on an out-patient bill before the patient's record was restricted (VIP) is approved only
+    /// by someone who may open the record. One who may not is refused, and the bill keeps its own prices; once they break the
+    /// glass, their approval bills it at the package.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_bills_package_is_approved_only_by_one_who_may_open_it()
+    {
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var dressing = await BillingStay.ServiceAsync(server, "Burn dressing (restricted package test)", 600m);
+        var package = await PackageAsync("Burn dressing course", PackageUse.OutPatient, 500m, dressing.Id);
+        var patient = await VisitAndQueuePrivacyTests.RegisterAsync(frontOffice, "Kavya", "Package" + BillingStay.Letters(8), isVip: false);
+        var draft = await billing.PostAsync<BillDetail>(Bills, new CreateBillRequest(null, patient.Id, null));
+        draft = await billing.PostAsync<BillDetail>($"{Bills}/{draft.Id}/lines", new AddBillLineRequest(dressing.Id, 1m, null, null, null, null, draft.Version));
+        var asked = await DischargeStays.AcceptedAsync(billing, HttpMethod.Put, $"{Bills}/{draft.Id}/package",
+            new SetBillPackageRequest(package.Id, draft.Version, "Burn dressing course agreed at the clinic"));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "packages", BillingPermissions.DiscountsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await billing.GetAsync<BillDetail>($"{Bills}/{draft.Id}")).Package.ShouldNotBeNull().PackageId.ShouldBe(package.Id);
+    }
+
+    /// <summary>
+    /// EHR-07: a package asked for on a stay before the patient's record was restricted (VIP) is approved only by someone who
+    /// may open the record. One who may not is refused, and the stay keeps billing each service at its price; once they break
+    /// the glass, their approval puts the stay at the package.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_stays_package_is_approved_only_by_one_who_may_open_it()
+    {
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        var surgery = await BillingStay.ServiceAsync(server, "Hernia repair (restricted package test)", 30_000m);
+        var package = await PackageAsync("Hernia repair package", PackageUse.InPatient, 22_000m, surgery.Id);
+        await using var stay = await BillingStay.AdmitAsync(server);
+        await stay.ChargeAsync(billing, surgery.Id);
+        var account = await stay.AccountAsync(billing);
+        var asked = await DischargeStays.AcceptedAsync(billing, HttpMethod.Put, $"{Accounts}/{account.Id}/package",
+            new AssignPackageRequest(package.Id, account.Version, "Hernia repair at the package price"));
+        await RestrictedRecords.MakeVipAsync(server, stay.PatientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "packages", BillingPermissions.DiscountsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, stay.PatientId);
+        await RestrictedRecords.MakeVipAsync(server, stay.PatientId, vip: false);
+        (await billing.GetAsync<IpAccountDetail>($"{Accounts}/{account.Id}")).PackageId.ShouldBe(package.Id);
     }
 
     /// <summary>A package in use (its terms approved by the other administrator) that covers the service in full.</summary>

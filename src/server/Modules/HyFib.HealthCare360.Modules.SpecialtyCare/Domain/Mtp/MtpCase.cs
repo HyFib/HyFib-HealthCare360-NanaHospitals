@@ -80,7 +80,7 @@ public enum MtpConsentBy
 
 /// <summary>
 /// One registered medical practitioner who formed the opinion of Form I. <paramref name="UserId"/>: the doctor's own
-/// account, for an opinion the doctor recorded in HC360 (the second opinion from 20 weeks), never for one typed on the
+/// account, for an opinion the doctor recorded in HC360 (the second opinion over 20 weeks), never for one typed on the
 /// case; <paramref name="RecordedBy"/>: the signed-in user who recorded it, the doctor themselves or the colleague at
 /// whose screen they confirmed it with their own credentials.
 /// </summary>
@@ -91,7 +91,7 @@ public sealed record MtpOpinion(string DoctorName, string RegistrationNumber, Da
 }
 
 /// <summary>
-/// The second registered medical practitioner's opinion, from 20 weeks (s.3(2)(b)): the doctor, as their account and
+/// The second registered medical practitioner's opinion, over 20 weeks (s.3(2)(b)): the doctor, as their account and
 /// practitioner record name them, and who recorded it (<see cref="MtpOpinion.RecordedBy"/>).
 /// </summary>
 public sealed record MtpSecondOpinion(Guid DoctorUserId, string DoctorName, string RegistrationNumber, DateOnly OpinionOn, Guid RecordedBy);
@@ -117,7 +117,7 @@ public sealed record MtpTermination(DateOnly TerminatedOn, MtpMethod Method, str
 /// <summary>
 /// A termination of pregnancy under the MTP Act 1971 (as amended in 2021) and the MTP Regulations 2003. Before it is done:
 /// the woman's written consent (Form C), or her guardian's when she is under 18 or mentally ill, and the opinion, formed
-/// in good faith, of the doctors the length of the pregnancy calls for (Form I): one up to 20 weeks; two from 20 to 24
+/// in good faith, of the doctors the length of the pregnancy calls for (Form I): one up to 20 weeks; two from 21 to 24
 /// weeks, for a woman in a rule 3B category; and beyond 24 weeks only for a substantial foetal abnormality the State
 /// Medical Board has diagnosed. Once done it is entered in the admission register (Form III), whose serial number is the
 /// case's, and counted in the month's report to the Chief Medical Officer (Form II). Under s.5A the woman's name and
@@ -187,7 +187,7 @@ public sealed class MtpCase : AuditableEntity, IFacilityScoped
     public MtpOpinion? SecondOpinion => Opinions.FirstOrDefault(o => o.Confirmed);
 
     /// <summary>
-    /// From 20 weeks the opinion of two doctors is needed, and the second records their own (maker-checker, slice 9): until
+    /// Over 20 weeks the opinion of two doctors is needed, and the second records their own (maker-checker, slice 9): until
     /// then the termination waits.
     /// </summary>
     public bool AwaitingSecondOpinion => Status == MtpCaseStatus.Certified && OpinionsNeeded(WeeksOfGestation) > 1 && SecondOpinion is null;
@@ -228,7 +228,7 @@ public sealed class MtpCase : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>
-    /// Records the second registered medical practitioner's opinion, from 20 weeks (MTP Act s.3(2)(b), as amended in 2021),
+    /// Records the second registered medical practitioner's opinion, over 20 weeks (MTP Act s.3(2)(b), as amended in 2021),
     /// as that doctor gives it from their own sign-in or confirms it with their own credentials: never the doctor who
     /// certified the case, nor the doctor of the first opinion (maker-checker, slice 9).
     /// </summary>
@@ -277,7 +277,7 @@ public sealed class MtpCase : AuditableEntity, IFacilityScoped
         if (AwaitingSecondOpinion)
         {
             return Error.Rule("mtp.second_opinion_required",
-                "From 20 weeks the termination waits for the second doctor's opinion, recorded by that doctor from their own sign-in or confirmed here with their own credentials.");
+                "Over 20 weeks the termination waits for the second doctor's opinion, recorded by that doctor from their own sign-in or confirmed here with their own credentials.");
         }
 
         if (string.IsNullOrWhiteSpace(t.PerformedBy))
@@ -378,7 +378,7 @@ public sealed class MtpCase : AuditableEntity, IFacilityScoped
 
         if (c.WeeksOfGestation > OneOpinionWeeks && c.WeeksOfGestation <= TwoOpinionsWeeks && c.Category is null)
         {
-            return Error.Field("category", "From 20 to 24 weeks the woman must be in a category of rule 3B. Choose it.");
+            return Error.Field("category", "From 21 to 24 weeks the woman must be in a category of rule 3B. Choose it.");
         }
 
         if (c.WeeksOfGestation > TwoOpinionsWeeks)
@@ -405,11 +405,11 @@ public sealed class MtpCase : AuditableEntity, IFacilityScoped
             return Error.Field("opinions", "Enter the doctor who formed the opinion.");
         }
 
-        // From 20 weeks the second doctor's opinion is that doctor's to record, never typed on the case (slice 9).
+        // Over 20 weeks the second doctor's opinion is that doctor's to record, never typed on the case (slice 9).
         if (OpinionsNeeded(c.WeeksOfGestation) > 1 && opinions.Count > 1)
         {
             return Error.Rule("mtp.second_opinion_typed",
-                "From 20 weeks the second doctor records their own opinion, from their own sign-in or confirming with their own credentials: enter only the first doctor's opinion here.");
+                "Over 20 weeks the second doctor records their own opinion, from their own sign-in or confirming with their own credentials: enter only the first doctor's opinion here.");
         }
 
         if (opinions.Select(o => o.RegistrationNumber.Trim().ToUpperInvariant()).Distinct().Count() != opinions.Count)

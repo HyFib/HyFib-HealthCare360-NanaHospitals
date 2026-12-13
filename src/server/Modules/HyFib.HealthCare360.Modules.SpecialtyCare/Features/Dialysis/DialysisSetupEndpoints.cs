@@ -14,7 +14,7 @@ internal static class DialysisSetupEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/dialysis").WithTags("Dialysis");
+        var group = app.MapGroup("/api/v1/dialysis").WithTags("Dialysis").RequireFeature(FeatureKeys.Dialysis);
 
         group.MapGet("/machines", ListMachines).RequirePermission(SpecialtyCarePermissions.DialysisRead);
         group.MapPost("/machines", (SaveDialysisMachineRequest r, HospitalDbContext db, ICurrentUser u, CancellationToken ct) => SaveMachine(null, r, db, u, ct))

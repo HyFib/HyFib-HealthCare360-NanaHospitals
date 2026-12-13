@@ -52,6 +52,23 @@ internal sealed class DialyzerConfiguration : IEntityTypeConfiguration<Dialyzer>
     }
 }
 
+internal sealed class DialysisOrderConfiguration : IEntityTypeConfiguration<DialysisOrder>
+{
+    public void Configure(EntityTypeBuilder<DialysisOrder> b)
+    {
+        b.ToTable("dialysis_orders", SpecialtyCareSchema.Name);
+        b.Property(x => x.OrderNumber).HasMaxLength(32);
+        b.Property(x => x.ServiceName).HasMaxLength(SpecialtyCareSchema.Name200);
+        b.Property(x => x.Notes).HasMaxLength(DialysisOrder.MaxNotes);
+        b.Property(x => x.CancelReason).HasMaxLength(DialysisOrder.MaxCancelReason);
+        b.Ignore(x => x.IsOpen);
+        b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.OrderItemId).IsUnique();
+        b.HasIndex(x => new { x.Status, x.OrderedAt });
+        b.HasIndex(x => x.PatientId);
+    }
+}
+
 internal sealed class DialysisSessionConfiguration : IEntityTypeConfiguration<DialysisSession>
 {
     /// <summary>Sessions that occupy a machine/patient slot (cancelled and missed ones free it).</summary>
@@ -74,6 +91,7 @@ internal sealed class DialysisSessionConfiguration : IEntityTypeConfiguration<Di
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<DialysisMachine>().WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Dialyzer>().WithMany().HasForeignKey(x => x.DialyzerId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<DialysisOrder>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.Restrict);
 
         b.HasIndex(x => x.SessionNumber).IsUnique();
         b.HasIndex(x => new { x.ScheduledDate, x.Shift });

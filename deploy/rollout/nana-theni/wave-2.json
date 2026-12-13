@@ -1,0 +1,13 @@
+{
+  "site": "nana-theni",
+  "wave": 2,
+  "needsVersion": "1.0.0",
+  "on": [
+    "stores",
+    "pharmacy",
+    "frontOffice",
+    "appointments",
+    "billing",
+    "doctorFees"
+  ]
+}

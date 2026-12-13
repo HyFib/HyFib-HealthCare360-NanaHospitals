@@ -1,4 +1,5 @@
 using System.Net;
+using HyFib.HealthCare360.Modules.Inpatient;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Beds;
@@ -7,7 +8,12 @@ using HyFib.HealthCare360.Modules.Inpatient.Features.Mar;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Nursing;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Transfers;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Platform.Identity;
+using HyFib.HealthCare360.Platform.Notifications;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -18,7 +24,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// initials, as the patient search shows them), and the clinical text the chart would refuse (a handover's SBAR, a dose's
 /// medicine, a restraint's method, a transfer's summary, a consultant's visit notes) is left out, for a patient in a
 /// sensitive category the user does not hold too; the bed and what needs doing stay. Views of a stay other than the
-/// admission itself need the same access as the admission. Reading a list is audited with the patients it listed.
+/// admission itself need the same access as the admission. Reading a list is audited with the patients it listed. The
+/// message that tells every nurse in charge of a transfer leaves out what the transfer list leaves out for them.
 /// </summary>
 public sealed class WardListPrivacyTests(HospitalServer server)
 {
@@ -137,5 +144,76 @@ public sealed class WardListPrivacyTests(HospitalServer server)
             .Handover.Situation.ShouldBe("Day two after the procedure, bleeding settled");
         (await nurse.GetAsync<List<ConsultantVisitDto>>($"{DischargeStays.Admissions}/{stay.Id}/consultant-visits"))
             .ShouldHaveSingleItem().Notes.ShouldBe("Bleeding settled after the evacuation; continue observation");
+    }
+
+    [Fact]
+    public async Task The_nurses_in_charge_are_told_of_a_transfer_without_the_reason_the_transfer_list_leaves_out_for_them()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (patient, stay) = await DischargeStays.AdmitAsync(server, frontOffice, doctor);
+        var sideRoom = await TestBeds.AddAsync(server, "SPW");
+
+        // A nurse in charge as the hospital names one: told of every transfer asked for in the facility, and holding neither
+        // the restricted-read permission nor a sensitive category's.
+        var inCharge = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "transfer notices", InpatientPermissions.NursingInCharge);
+        var inChargeId = (await inCharge.GetAsync<AuthUser>("/api/v1/auth/me")).Id;
+        try
+        {
+            // A restricted record: the ward's nurse breaks the glass to ask. The message keeps the UHID, the wards and the bed,
+            // and leaves the reason out, as the transfer list does for the nurse in charge.
+            await RestrictedRecords.MakeVipAsync(server, patient.Id);
+            await RestrictedRecordActors.BreakGlassAsync(nurse, patient.Id);
+            var restricted = await AskTransferAsync(nurse, stay.Id, sideRoom.BedId, "Needs barrier nursing in a side room");
+            (await TransferNoticeAsync(inChargeId, restricted))
+                .ShouldBe($"{patient.Uhid} from {restricted.FromWardName} to {restricted.ToWardName} bed {restricted.ToBedLabel}.");
+            (await ListedForAsync(inCharge, restricted)).Reason.ShouldBeEmpty();
+            await CancelTransferAsync(nurse, restricted);
+
+            // A record in a sensitive category, which not every nurse in charge holds: the same.
+            await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+            await RestrictedRecords.PutInCategoryAsync(server, patient.Id, SensitiveCategory.MentalHealth);
+            var confidential = await AskTransferAsync(nurse, stay.Id, sideRoom.BedId, "Psychiatry review on the closed ward");
+            (await TransferNoticeAsync(inChargeId, confidential))
+                .ShouldBe($"{patient.Uhid} from {confidential.FromWardName} to {confidential.ToWardName} bed {confidential.ToBedLabel}.");
+            (await ListedForAsync(inCharge, confidential)).Reason.ShouldBeEmpty();
+            await CancelTransferAsync(nurse, confidential);
+
+            // Any other record: the reason too, as the list shows it.
+            await RestrictedRecords.PutInCategoryAsync(server, patient.Id, SensitiveCategory.None);
+            var ordinary = await AskTransferAsync(nurse, stay.Id, sideRoom.BedId, "Family asked for a semi-private room");
+            (await TransferNoticeAsync(inChargeId, ordinary))
+                .ShouldBe($"{patient.Uhid} from {ordinary.FromWardName} to {ordinary.ToWardName} bed {ordinary.ToBedLabel}: Family asked for a semi-private room");
+            (await ListedForAsync(inCharge, ordinary)).Reason.ShouldBe("Family asked for a semi-private room");
+            await CancelTransferAsync(nurse, ordinary);
+        }
+        finally
+        {
+            await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+            await RestrictedRecords.PutInCategoryAsync(server, patient.Id, SensitiveCategory.None);
+        }
+    }
+
+    private static Task<TransferRequestDto> AskTransferAsync(ApiClient nurse, Guid admissionId, Guid bedId, string reason) =>
+        nurse.PostAsync<TransferRequestDto>($"{DischargeStays.Admissions}/{admissionId}/transfer-requests",
+            new RequestTransferRequest(bedId, reason, "Stable; observations and medicines as charted.", null, null, false));
+
+    private static Task<TransferRequestDto> CancelTransferAsync(ApiClient nurse, TransferRequestDto transfer) =>
+        nurse.PostAsync<TransferRequestDto>($"/api/v1/inpatient/transfer-requests/{transfer.Id}/cancel", new DecideTransferRequest("Not needed now", transfer.Version));
+
+    private static async Task<TransferRequestDto> ListedForAsync(ApiClient user, TransferRequestDto transfer) =>
+        (await user.GetAsync<List<TransferRequestDto>>("/api/v1/inpatient/transfer-requests")).Single(t => t.Id == transfer.Id);
+
+    /// <summary>The body of the one message that told the user of the transfer.</summary>
+    private async Task<string?> TransferNoticeAsync(Guid userId, TransferRequestDto transfer)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var told = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<UserNotification>().AsNoTracking()
+            .Where(n => n.UserId == userId && n.Link == "/inpatient/transfers" && n.CreatedAt >= transfer.RequestedAt)
+            .ToListAsync(Ct);
+        var notice = told.ShouldHaveSingleItem();
+        notice.Title.ShouldBe($"Transfer requested to {transfer.ToWardName}");
+        return notice.Body;
     }
 }

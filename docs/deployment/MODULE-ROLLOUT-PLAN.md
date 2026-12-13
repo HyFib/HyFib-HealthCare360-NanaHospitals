@@ -1,7 +1,10 @@
 # Going live one department at a time
 
 **Status: proposed, not decided.** Of the work in section 9, items 7 and 8 are built: the start-up guard against a
-newer database, and the way back from an upgrade. The switches, the profile and their tests are not. This plan is
+newer database, and the way back from an upgrade. Item 1 is built too: the switch catalogue, the rollout profiles and
+the commands that apply them ([features.md](../modules/features.md)). Item 2 is begun: the test that names every
+route group without a switch, its baseline, and dialysis and the blood bank under their switches. Item 5 is begun for
+those two departments only. Items 3, 4 and 6 are not. This plan is
 written from the code as it stands on 10 November 2026 (commit `ad5acb37`). Every figure in section 2 was
 counted from the source, and the appendix gives the command for each. What could not be checked is marked
 **to confirm**.
@@ -62,14 +65,16 @@ department. Section 3 extends that mechanism. It does not add a second one.
 ### Not there
 
 1. **No switch for a department.** Of the 43 screen groups in the staff app, 2 name a switch. Nothing turns pharmacy,
-   the laboratory or billing off.
+   the laboratory or billing off. *Built since (section 9, item 1):* a switch for each department, with what it needs,
+   recorded and audited; the server enforces each one once its endpoints are under it (item 2).
 2. **A live module hands work to one that is not live.** A doctor's order makes the lab's accession item in the same
    save (`ServiceOrderPlacedHandler`, Diagnostics). A signed prescription lands in the pharmacy queue. A check-in
    charges the consultation. With the laboratory still on paper, HC360 would fill a worklist nobody opens.
 3. **Background work runs whatever is in use.** The modules register 29 background services, none of them tied to
    a switch: appointment and refill reminders, campaigns, bed-day charges, attendance.
 4. **The state of a rollout is written nowhere.** "Wave 2" would be a set of clicks on one screen. It could not be
-   reviewed, applied to the training server, or tested.
+   reviewed, applied to the training server, or tested. *Built since (section 9, item 1):* a profile for each wave in
+   `deploy/rollout`, applied with `features apply` and compared with `features show`.
 5. **Only "everything on" is tested**, apart from the three switches' own tests. A department that is off is a
    product configuration of its own, and it has no test.
 6. **An older version started on a newer database.** Start-up applied the changes that were pending and returned
@@ -331,11 +336,11 @@ that the hospital owns and reviews at each go or no-go. England's NHS asks this 
 
 | # | Work | Size, counted from the code | Done when |
 |---|---|---|---|
-| 1 | The switch catalogue: needs, sections, defaults; the Features screen in sections; `features apply` and `features show`; `-RolloutProfile` | About 38 new switches beside the three | Turning one on without what it needs is refused; a new database has only its profile |
-| 2 | Every route group under its switch | 225 groups, 1,661 endpoints | The architecture test names no endpoint without a switch or a reviewed reason |
+| 1 | The switch catalogue: needs, sections, defaults; the Features screen in sections; `features apply` and `features show`; `-RolloutProfile` | About 38 new switches beside the three | Turning one on without what it needs is refused; a new database has only its profile. **Built**: 38 department switches beside the three (`FeatureCatalog`, `FeatureRules`, `FeatureSwitches`, `RolloutProfile`), `features show`, `check` and `apply`, `-RolloutProfile`, profiles in `deploy/rollout`; proved by `FeatureRulesTests`, `RolloutProfileTests`, `FeatureNeedsTests` and `Test-InstallerRolloutProfile.ps1` |
+| 2 | Every route group under its switch | 225 groups, 1,661 endpoints | The architecture test names no endpoint without a switch or a reviewed reason. **Begun**: `.RequireFeature(FeatureKeys.X)` on a `MapGroup` puts the group under its switch; `DepartmentSwitchTests` reads 349 groups (280 groups, a group inside another counted as one of its own, and 69 endpoints mapped outside any group) and fails for one neither under a switch nor listed. At the start 26 were under a switch, 78 are listed as always on with why, and 245 wait for their switch, each with the switch named (the baseline, which only gets shorter). Dialysis and the blood bank are under theirs (their 6 groups), so 239 wait; `DepartmentSwitchTests` in the integration tests proves both refused while off, working again when on, and the departments beside them unaffected |
 | 3 | Staff app and portal | 43 manifests | A user with every permission sees only what is on |
 | 4 | Background services | 29 | None runs for a department that is off |
-| 5 | Seams: events and direct calls | 41 kinds of event; 28 contracts, 18 with no stand-in | Each handler is declared work or book-keeping; each caller is tested against a receiver that is off |
+| 5 | Seams: events and direct calls | 41 kinds of event; 28 contracts, 18 with no stand-in | Each handler is declared work or book-keeping; each caller is tested against a receiver that is off. **Begun for dialysis and the blood bank**: an EMR blood order makes no request while the blood bank is off (work, skipped); cancelling an order, admissions, discharges and merges still run (book-keeping), and a unit being transfused still holds the discharge. `DepartmentSwitchTests` (integration) proves the order, its cancellation, the admission and the hold while off. The declaration and the test that checks it are not built |
 | 6 | Profiles in CI | One run for each wave | Section 8, rows 2 and 3 |
 | 7 | The start-up guard against a newer database | One check | An older build stops, and names the changes it does not know. **Built**: `DatabaseInitializer.RefuseNewerDatabaseAsync`, proved by `NewerDatabaseTests` and `UnknownMigrationsTests` |
 | 8 | The way back, written into DEPLOYMENT.md section 7 | One section; one drill | A person who has not done it before completes the drill from the page. **Written** (*Going back*); the drill is still to run |

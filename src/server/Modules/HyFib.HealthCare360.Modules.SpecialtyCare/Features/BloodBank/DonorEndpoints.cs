@@ -16,7 +16,7 @@ internal static class DonorEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/blood-bank").WithTags("Blood Bank");
+        var group = app.MapGroup("/api/v1/blood-bank").WithTags("Blood Bank").RequireFeature(FeatureKeys.BloodBank);
 
         group.MapGet("/donor-questions", () => TypedResults.Ok(DonorEligibility.Questions
                 .Select(q => new DonorQuestionDto(q.Key, q.Text, q.OnlyFor, q.DeferralDays, q.DeferralDays is null)).ToList()))

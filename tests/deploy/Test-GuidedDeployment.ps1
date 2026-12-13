@@ -17,6 +17,8 @@
     - the test server's settings: demonstration data on, two-step verification off, the rest kept;
     - the workstation kit's commands, which parse and use only the installers' own parameters;
     - the scripts it runs, called with parameters they have;
+    - the rollout profile a live server's new database starts with: the first wave's, beside it in the release or in
+      the repository, unless one is named; none for the load test's server;
     - that it removes nothing, and records no transcript (the installer's output shows the first administrator password).
     Exit code 1 when a check fails.
 #>
@@ -50,7 +52,7 @@ $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', '
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady', 'Get-ComputerNameChangeProblem',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
     'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem', 'Get-FinalPath', 'Initialize-NativeCalls', 'Get-LongPath', 'Test-UnsplitAdministrator', 'Get-GivenFolderProblem',
-    'Get-SecondCopyParameters', 'Get-SecondCopyProblem')
+    'Get-SecondCopyParameters', 'Get-SecondCopyProblem', 'Get-RolloutProfileParameters')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
 . ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
 
@@ -446,6 +448,33 @@ Assert ($null -ne (Get-SecondCopyProblem $true 'E:\HC360-Backups' @('BackupStagi
 Assert ($null -ne (Get-SecondCopyProblem $true 'E:\HC360-Backups' @('OneDriveAccount') 'D:\OneDrive - Nana Hospitals\HC360-Backups')) 'a USB disk with OneDrive''s account is refused'
 Assert ($null -ne (Get-SecondCopyProblem $true '' @() 'D:\OneDrive - Nana Hospitals\HC360-Backups')) 'an empty -SecondaryBackupDir is refused'
 Assert ($null -ne (Get-SecondCopyProblem $false '' @('SyncedBackupDir') '')) 'an empty -SyncedBackupDir, with no USB disk or NAS share, is refused'
+
+Write-Host 'The rollout profile: the first wave''s for a live server''s new database, none for the load test''s server'
+$rolloutRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-rollout-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    $released = Join-Path $rolloutRoot 'release\deploy'
+    $repository = Join-Path $rolloutRoot 'repository\deploy'
+    $empty = Join-Path $rolloutRoot 'empty\deploy'
+    foreach ($folder in @((Join-Path $released 'rollout\nana-theni'), (Join-Path $repository 'rollout\nana-theni'), (Join-Path $repository 'windows'), $empty)) {
+        New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    }
+    Set-Content -LiteralPath (Join-Path $released 'rollout\nana-theni\wave-0.json') -Value '{}' -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $repository 'rollout\nana-theni\wave-0.json') -Value '{}' -Encoding ASCII
+    $fromRelease = Get-RolloutProfileParameters 'Live' $false '' $released
+    Assert ($null -ne $fromRelease -and $fromRelease['RolloutProfile'] -eq [System.IO.Path]::GetFullPath((Join-Path $released 'rollout\nana-theni\wave-0.json'))) 'a live server: the first wave''s, beside it in the release''s deploy folder'
+    $fromRepository = Get-RolloutProfileParameters 'Live' $false '' (Join-Path $repository 'windows')
+    Assert ($null -ne $fromRepository -and $fromRepository['RolloutProfile'] -eq [System.IO.Path]::GetFullPath((Join-Path $repository 'rollout\nana-theni\wave-0.json'))) 'or in the repository''s deploy\rollout'
+    Assert ($null -eq (Get-RolloutProfileParameters 'Live' $false '' $empty)) 'none there: the install step stops, rather than start a live server with every department on'
+    $named = Get-RolloutProfileParameters 'Live' $true 'E:\wave-1.json' $released
+    Assert ($named.Count -eq 1 -and $named['RolloutProfile'] -eq 'E:\wave-1.json') 'the one named, when one is'
+    Assert ((Get-RolloutProfileParameters 'Live' $true '' $released).Count -eq 0) '-RolloutProfile '''' names none: every switch at its default'
+    Assert ((Get-RolloutProfileParameters 'TestServer' $false '' $released).Count -eq 0) 'none for the load test''s server, whose journeys need every department'
+    $unknownRollout = @(@($fromRelease.Keys) | Where-Object { $installerParameters -notcontains $_ })
+    Assert ($unknownRollout.Count -eq 0) "Install-HC360Server.ps1 has it (unknown: $($unknownRollout -join ', '))"
+}
+finally {
+    Remove-Item -LiteralPath $rolloutRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 Write-Host 'It removes nothing, and records no transcript'
 $text = $guided.Extent.Text

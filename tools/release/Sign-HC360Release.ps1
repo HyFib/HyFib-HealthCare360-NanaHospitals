@@ -46,7 +46,9 @@ param(
     [Parameter(ParameterSetName = 'Sign')] [string] $SummaryPath = $env:GITHUB_STEP_SUMMARY,
     [Parameter(ParameterSetName = 'Sign')] [string] $OutputPath = $env:GITHUB_OUTPUT,
     # The oldest server the package works with. By default the release's major and minor version, patch 0: a patch
-    # release of HC360 Desktop works with every server of its minor version.
+    # release of HC360 Desktop works with every server of its minor version. A release candidate of a new minor version
+    # (1.0.0-rc.1) comes before that version's own release, so by default it needs its own server, not 1.0.0, which its
+    # server is not yet (Get-MinimumServerVersion).
     [Parameter(ParameterSetName = 'Sign')] [string] $MinimumServerVersion,
     [Parameter(ParameterSetName = 'NewKey', Mandatory)] [switch] $NewKey,
     # The repository whose release workflow signs with the key, the environment its signing job runs in, and the
@@ -121,6 +123,20 @@ function Write-Summary([string[]] $Lines) {
 
 function Write-Outputs([hashtable] $Values) {
     if ($OutputPath) { [System.IO.File]::AppendAllText($OutputPath, ((($Values.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join "`n") + "`n"), $Utf8) }
+}
+
+# The oldest server a package of $Version works with, by default: its major and minor version, patch 0, so that a patch
+# release works with every server of its minor version. A pre-release of that .0 version itself (1.0.0-rc.1) needs its
+# own server instead: HC360 orders 1.0.0-rc.1 before 1.0.0 (ReleaseVersion), so "1.0.0 or later" would make the release
+# candidate's own server refuse its HC360 Desktop package (ReleasePackages.CheckServer). A pre-release of a patch
+# (1.0.1-rc.1) still works with every server of its minor version.
+function Get-MinimumServerVersion([string] $Version) {
+    $parts = $Version -split '-', 2
+    $numbers = $parts[0] -split '\.'
+    $minimum = "$($numbers[0]).$($numbers[1]).0"
+    $isDotZero = ($numbers.Count -lt 3 -or [int] $numbers[2] -eq 0) -and ($numbers.Count -lt 4 -or [int] $numbers[3] -eq 0)
+    if ($parts.Count -eq 2 -and $isDotZero) { return "$minimum-$($parts[1])" }
+    return $minimum
 }
 
 # The version HC360Desktop.exe in the package reports (its product version, without build metadata).
@@ -361,8 +377,7 @@ $pem = $null
 try {
     $spki = Get-SubjectPublicKeyInfo $key
     $keyId = Get-KeyId $spki
-    $numbers = ($version -split '-')[0] -split '\.'
-    if (-not $MinimumServerVersion) { $MinimumServerVersion = "$($numbers[0]).$($numbers[1]).0" }
+    if (-not $MinimumServerVersion) { $MinimumServerVersion = Get-MinimumServerVersion $version }
 
     $stream = [System.IO.File]::OpenRead($package.FullName)
     try {

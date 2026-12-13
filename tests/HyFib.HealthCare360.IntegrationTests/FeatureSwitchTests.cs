@@ -177,9 +177,20 @@ public sealed class FeatureSwitchTests(HospitalServer server)
 
         var features = await admin.GetAsync<List<FeatureDto>>("/api/v1/admin/features");
 
-        features.Select(f => f.Key).ShouldBe([FeatureKeys.PatientPortal, FeatureKeys.Telehealth, FeatureKeys.Abdm]);
-        features.ShouldAllBe(f => f.Name.Length > 0 && f.WhenOff.Length > 0);
+        // Every switch of the catalogue, the departments of MODULE-ROLLOUT-PLAN.md section 3.2 as well as the three that
+        // came first, section by section, each with what it needs and what needs it.
+        features.Select(f => f.Key).ShouldBe(FeatureCatalog.All.Select(f => f.Key));
+        features.ShouldAllBe(f => f.Name.Length > 0 && f.WhenOff.Length > 0 && f.SectionName.Length > 0);
         features.Where(f => f.Key != FeatureKeys.Abdm).ShouldAllBe(f => f.Enabled && f.DefaultEnabled);
+        features.Single(f => f.Key == FeatureKeys.Wards).ShouldSatisfyAllConditions(
+            f => f.Section.ShouldBe("inpatient"),
+            f => f.SectionName.ShouldBe("In-patient"),
+            f => f.Needs.ShouldBe(["billing"]),
+            f => f.NeededBy.ShouldBe(["dietary"]));
+        features.Single(f => f.Key == FeatureKeys.Telehealth).ShouldSatisfyAllConditions(
+            f => f.Section.ShouldBe("outsideTheHospital"),
+            f => f.Needs.ShouldBe(["appointments"]),
+            f => f.Endpoints.ShouldBeGreaterThan(0, "The server refuses video consultations while they are off."));
 
         // ABDM health records are new and send records outside the hospital: off until an administrator turns them on.
         features.Single(f => f.Key == FeatureKeys.Abdm).ShouldSatisfyAllConditions(

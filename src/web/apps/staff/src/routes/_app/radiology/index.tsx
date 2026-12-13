@@ -91,6 +91,8 @@ function ImagingWorklistPage() {
   const notify = useNotify();
   const queryClient = useQueryClient();
   const canWork = usePermission(RADIOLOGY_PERMISSIONS.worklist);
+  // The images are for those who may see them (doctors, radiographers, radiologists); a nurse reads the report.
+  const canSeeImages = usePermission(RADIOLOGY_PERMISSIONS.images);
   const [term, setTerm] = useSearchText(search.search, (text) =>
     navigate({ search: (prev) => ({ ...prev, search: text, page: undefined }), replace: true }),
   );
@@ -310,9 +312,11 @@ function ImagingWorklistPage() {
                       <MenuItem icon={<DocumentEditRegular />} onClick={() => actions.run('report', ref)}>
                         Open study and report
                       </MenuItem>
-                      <MenuItem icon={<ImageMultipleRegular />} onClick={() => void actions.openImages(study.id)}>
-                        View images
-                      </MenuItem>
+                      {canSeeImages && (
+                        <MenuItem icon={<ImageMultipleRegular />} onClick={() => void actions.openImages(study.id)}>
+                          View images
+                        </MenuItem>
+                      )}
                       {others.map((action) => (
                         <MenuItem key={action} onClick={() => actions.run(action, ref)}>
                           {studyActionLabel[action]}

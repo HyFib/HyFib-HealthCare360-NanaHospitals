@@ -200,8 +200,8 @@ public sealed class MarService(
             StartAt = start,
             EndAt = request.DurationDays is > 0 ? start.AddDays(request.DurationDays.Value) : null,
             Instructions = Clean(request.Instructions),
-            MinIntervalHours = DoseSchedule.IsWhenRequired(request.Frequency) ? request.MinIntervalHours : null,
-            MaxDosesPer24Hours = DoseSchedule.IsWhenRequired(request.Frequency) ? request.MaxDosesPer24Hours : null,
+            MinIntervalHours = DoseSchedule.IsAsNeeded(request.Frequency) ? request.MinIntervalHours : null,
+            MaxDosesPer24Hours = DoseSchedule.IsAsNeeded(request.Frequency) ? request.MaxDosesPer24Hours : null,
             IsControlledDrug = request.IsControlledDrug || drug.Controlled,
             IsHighAlert = request.IsHighAlert || drug.HighAlert,
             Source = MedicationOrderSource.Manual,
@@ -604,8 +604,9 @@ public sealed class MarService(
                 return stewardshipCheck.Error!;
             }
 
-            // A medicine given only when required goes no sooner after another, and no more often in 24 hours, than its order says.
-            if (order is not null && await PrnRefusalAsync(order, entry.Id, request.AdministeredAt ?? now, ct) is { } prn)
+            // A medicine given only when required goes no sooner after another, and no more often in 24 hours, than its order says;
+            // so does an extra dose of an order the round schedules (a slot's own dose keeps to its grace period, above).
+            if (order is not null && await PrnRefusalAsync(order, entry.Id, request.AdministeredAt ?? now, entry.IsAdHoc, grace, ct) is { } prn)
             {
                 return prn;
             }
@@ -664,14 +665,16 @@ public sealed class MarService(
     }
 
     /// <summary>
-    /// Why a dose of a medicine given only when required, or of one given less often than daily, may not be charted as given at
-    /// <paramref name="at"/> (<see cref="PrnLimits"/>), or null. It runs in the dose's own transaction, under the order's lock
+    /// Why a dose of a medicine given only when required or as directed, of one given less often than daily, or an extra dose
+    /// (<paramref name="extraDose"/>) of one the round schedules, may not be charted as given at <paramref name="at"/>
+    /// (<see cref="PrnLimits"/>), or null. It runs in the dose's own transaction, under the order's lock
     /// (<see cref="PrnDoseLocks"/>) held to its commit, so two nurses charting a dose of it at once are judged one after the
     /// other: the second sees the first.
     /// </summary>
-    private async Task<Error?> PrnRefusalAsync(MedicationOrder order, Guid? entryId, DateTimeOffset at, CancellationToken ct)
+    private async Task<Error?> PrnRefusalAsync(
+        MedicationOrder order, Guid? entryId, DateTimeOffset at, bool extraDose, TimeSpan grace, CancellationToken ct)
     {
-        if (!PrnLimits.Applies(order))
+        if (!PrnLimits.Applies(order, extraDose))
         {
             return null;
         }
@@ -684,7 +687,7 @@ public sealed class MarService(
                         && m.AdministeredAt != null && m.AdministeredAt > from && m.AdministeredAt < to)
             .Select(m => m.AdministeredAt!.Value)
             .ToListAsync(ct);
-        return PrnLimits.Refusal(order, given, at);
+        return PrnLimits.Refusal(order, given, at, extraDose, grace);
     }
 
     /// <summary>
@@ -797,8 +800,11 @@ public sealed class MarService(
             }
 
             // A dose given when required goes no sooner after another, and no more often in 24 hours, than its order says; a dose of
-            // an order given less often than daily (weekly, alternate days) no sooner than its interval allows.
-            if (order is not null && await PrnRefusalAsync(order, null, request.ScheduledAt ?? now, ct) is { } prn)
+            // an order given less often than daily (weekly, alternate days) no sooner than its interval allows; an extra dose of an
+            // order the round schedules no nearer another than its round times are less the grace period, and no more in 24 hours
+            // than the order's doses a day.
+            if (order is not null
+                && await PrnRefusalAsync(order, null, request.ScheduledAt ?? now, true, await GraceAsync(admission.FacilityId, ct), ct) is { } prn)
             {
                 return prn;
             }
@@ -812,8 +818,16 @@ public sealed class MarService(
         var entryId = Guid.CreateVersion7();
         if (order is null)
         {
+            // Its day's total is the doses of the same medicine already charted as given in the 24 hours before it, and this one: the
+            // maximum daily dose cannot be passed a typed-in dose at a time. Two nurses at once are judged one after the other.
+            var at = request.ScheduledAt ?? now;
+            if (given is not null)
+            {
+                await PrnDoseLocks.LockAsync(db, admission.PatientId, ct);
+            }
+
             var safety = AdHocSafety(await safetyCheck.CheckAsync(admission.PatientId, new WardMedicine(entryId, null, request.DrugName!.Trim(), null, null,
-                Clean(request.Route), request.Dose.Trim(), "STAT"), null, ct));
+                Clean(request.Route), request.Dose.Trim(), "STAT"), null, ct, await GivenInDayBeforeAsync(admission.PatientId, at, ct)));
             if (safety.IsBlocked)
             {
                 return UnorderedMedicine.Refusal(safety);
@@ -869,6 +883,35 @@ public sealed class MarService(
         }
 
         return ToDto(entry, now, await GraceAsync(admission.FacilityId, ct), order);
+    }
+
+    /// <summary>
+    /// The doses charted as given to the patient in the 24 hours up to <paramref name="at"/>, each as the one dose (STAT) it was,
+    /// with the order and the prescription line it was given under. The safety check adds to the day's total of a medicine typed
+    /// in those that no current medicine it counts already carries (<see cref="IMedicationSafetyCheck"/>): it, not the order's
+    /// status here, knows what it counts, so a dose is neither counted twice nor left out.
+    /// </summary>
+    private async Task<IReadOnlyList<GivenDose>> GivenInDayBeforeAsync(Guid patientId, DateTimeOffset at, CancellationToken ct)
+    {
+        var rows = await (from m in db.Set<MedicationAdministration>().AsNoTracking()
+                          join o in db.Set<MedicationOrder>().AsNoTracking() on m.MedicationOrderId equals o.Id into orders
+                          from o in orders.DefaultIfEmpty()
+                          where m.PatientId == patientId && m.Status == MarStatus.Given && m.AdministeredAt > at - TimeSpan.FromHours(24) && m.AdministeredAt <= at
+                          select new
+                          {
+                              m.Id,
+                              m.DrugName,
+                              m.Dose,
+                              m.Route,
+                              m.MedicationOrderId,
+                              LineId = o != null ? o.PrescriptionLineId : null,
+                              ItemId = o != null ? o.DrugItemId : null,
+                              Generic = o != null ? o.GenericName : null,
+                              Strength = o != null ? o.Strength : null,
+                          })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => new GivenDose(
+            new WardMedicine(r.Id, r.ItemId, r.DrugName, r.Generic, r.Strength, r.Route, r.Dose, "STAT"), r.MedicationOrderId, r.LineId))];
     }
 
     /// <summary>
@@ -943,7 +986,7 @@ public sealed class MarService(
         foreach (var line in signed.Lines.Where(l => !charted.Contains(l.LineId)))
         {
             var order = MedicationOrder.FromPrescriptionLine(signed, line, admission.Value.FacilityId, admissionId, admission.Value.PatientId, drugs);
-            if (DoseSchedule.IsWhenRequired(order.Frequency) && limits.TryGetValue(line.LineId, out var limit))
+            if (DoseSchedule.IsAsNeeded(order.Frequency) && limits.TryGetValue(line.LineId, out var limit))
             {
                 (order.MinIntervalHours, order.MaxDosesPer24Hours) = limit;
             }
@@ -954,7 +997,7 @@ public sealed class MarService(
 
     /// <summary>
     /// The least time between doses and the most doses in 24 hours of the prescription lines given only when required
-    /// (MAR-1), by line. The prescription is being signed in this save, so its lines are read where the save holds them first.
+    /// (MAR-1) or as directed, by line. The prescription is being signed in this save, so its lines are read where the save holds them first.
     /// </summary>
     private async Task<Dictionary<Guid, (decimal? MinIntervalHours, int? MaxDosesPer24Hours)>> PrnLimitsOfLinesAsync(
         IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
@@ -965,7 +1008,7 @@ public sealed class MarService(
             ? []
             : await db.Set<PrescriptionItem>().AsNoTracking().Where(i => missing.Contains(i.Id)).ToListAsync(ct);
         return tracked.Concat(stored)
-            .Where(i => DoseCalculator.IsWhenRequired(i.Frequency, i.CustomFrequency))
+            .Where(i => DoseCalculator.IsWhenRequired(i.Frequency, i.CustomFrequency) || DoseCalculator.IsAsDirected(i.Frequency, i.CustomFrequency))
             .ToDictionary(i => i.Id, i => (
                 i.MinIntervalHours is > 0 ? i.MinIntervalHours : null,
                 i.DosesPerDay is >= 1 ? (int?)(int)Math.Floor(i.DosesPerDay.Value) : null));

@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Clinical.Domain;
+using HyFib.HealthCare360.Modules.Clinical.Domain.Emergency;
 using HyFib.HealthCare360.Modules.Clinical.Services;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 
@@ -110,7 +111,47 @@ public sealed record DischargeSummaryPrefill(
     DateOnly? FollowUpDate,
     string? FollowUpInstructions);
 
-public sealed record DischargeSummaryPrint(DischargeSummaryDto Summary, PatientSummary Patient, FacilityLetterhead? Letterhead, PrescriberInfo? Consultant);
+/// <summary>
+/// What the discharge summary prints: the summary the doctor signed, and, from the records of the stay, what an insurer's
+/// claim form and the NABH summary ask for beside it. Each record says what it holds and nothing more: a value the record
+/// lacks prints as not recorded, never as a guess.
+/// </summary>
+public sealed record DischargeSummaryPrint(DischargeSummaryDto Summary, PatientSummary Patient, FacilityLetterhead? Letterhead, PrescriberInfo? Consultant)
+{
+    /// <summary>The stay as the ward kept it: IP number, admission and discharge, the days its bill charges, the beds; null when not known.</summary>
+    public StayDetails? Stay { get; init; }
+
+    /// <summary>The insurer, corporate or scheme that pays for the stay; null for a stay the patient pays for.</summary>
+    public StayCover? Cover { get; init; }
+
+    /// <summary>The operations of the stay as the theatre recorded them, oldest first.</summary>
+    public IReadOnlyList<StayOperation> Operations { get; init; } = [];
+
+    /// <summary>The medical records department's coding of the stay; null until it has one.</summary>
+    public DischargeSummaryCoding? Coding { get; init; }
+
+    /// <summary>The medico-legal record the stay's MLC number names; null when the stay is not medico-legal or none is on record.</summary>
+    public DischargeSummaryMlc? Mlc { get; init; }
+
+    /// <summary>The patient's death in the stay, as certified (MCCD); null when none is on record.</summary>
+    public DischargeSummaryDeath? Death { get; init; }
+}
+
+/// <summary>
+/// The stay's coding by the medical records department: verified, coded and waiting for verification, or pending; its
+/// diagnoses (WHO ICD-10, the primary first) and procedures (ICD-10-PCS), as the claim carries them once verified.
+/// </summary>
+public sealed record DischargeSummaryCoding(
+    CodingStatus Status, DateTimeOffset? VerifiedAt, IReadOnlyList<CodingLine> Diagnoses, IReadOnlyList<CodingLine> Procedures);
+
+/// <summary>
+/// The medico-legal record of the stay: its number, the police station told, and the injury (cause, when it happened,
+/// whether the patient smelt of alcohol on arrival). The first information report is not recorded in HC360.
+/// </summary>
+public sealed record DischargeSummaryMlc(string Number, MlcCause Cause, DateTimeOffset? IncidentAt, bool? SmellOfAlcohol, string? PoliceStation);
+
+/// <summary>The death as the medical certificate of cause of death (MCCD) records it: when, the causes in order with their intervals, and its number.</summary>
+public sealed record DischargeSummaryDeath(DateTimeOffset DiedAt, IReadOnlyList<CauseOfDeath> Causes, string? CertificateNumber);
 
 internal static class DischargeContentRules
 {

@@ -18,7 +18,10 @@ export const template = (path) =>
     .split('?')[0]
     .replace(GUID, ':id')
     .replace(/\/\d+(?=\/|$)/g, '/:n');
-const exactly = (text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
+// A menu item's label is read as laid out (innerText) but matched against its text as written (textContent), so any
+// space between its words may be none: an item with a count badge reads "Tasks\n2" and its text is "Tasks2".
+const exactly = (text) =>
+  new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')}\\s*$`);
 
 /**
  * @param {import('@playwright/test').Page} page signed in as the role, on its home screen

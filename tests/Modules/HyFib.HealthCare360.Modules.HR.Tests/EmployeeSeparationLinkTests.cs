@@ -16,7 +16,7 @@ public sealed class EmployeeSeparationLinkTests
         var user = Guid.NewGuid();
         var employee = new Employee { EmployeeCode = "NHEMP00042", JoiningDate = new DateOnly(2020, 6, 1), PractitionerId = practitioner, UserId = user };
 
-        employee.Separate(new DateOnly(2026, 1, 31), SeparationReason.Resignation, "Moved away").IsSuccess.ShouldBeTrue();
+        employee.Separate(new DateOnly(2026, 1, 31), SeparationReason.Resignation, "Moved away", new DateOnly(2026, 12, 9)).IsSuccess.ShouldBeTrue();
 
         (employee.PractitionerId, employee.UserId).ShouldBe((null, user));
         employee.DomainEvents.OfType<EmployeeSeparated>().ShouldHaveSingleItem().UserId.ShouldBe(user);
@@ -28,7 +28,7 @@ public sealed class EmployeeSeparationLinkTests
         var practitioner = Guid.NewGuid();
         var employee = new Employee { JoiningDate = new DateOnly(2026, 6, 1), PractitionerId = practitioner };
 
-        employee.Separate(new DateOnly(2026, 5, 31), SeparationReason.Resignation, null).IsFailure.ShouldBeTrue();
+        employee.Separate(new DateOnly(2026, 5, 31), SeparationReason.Resignation, null, new DateOnly(2026, 12, 9)).IsFailure.ShouldBeTrue();
 
         employee.PractitionerId.ShouldBe(practitioner);
     }

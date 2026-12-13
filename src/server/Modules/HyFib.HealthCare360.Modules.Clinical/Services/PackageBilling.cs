@@ -5,8 +5,10 @@ namespace HyFib.HealthCare360.Modules.Clinical.Services;
 /// <summary>
 /// The health-checkup package charge (MHC ↔ Billing). A booking is billed as one line — the package's HC-* service
 /// item, quantity 1, no practitioner — posted through <see cref="IChargePoster"/> at check-in, which is when the front
-/// desk collects the package fee (a walk-in is checked in, and so charged, as it is booked). The component tests carry
-/// the booking id on <c>ServiceOrderPlaced</c> and are never priced on their own. Cancelling the booking or marking it a
+/// desk collects the package fee (a walk-in is checked in, and so charged, as it is booked). It is billed at the facility
+/// that booked the check-up, whose departments do its tests, whichever facility's desk checks the patient in: on the visit
+/// it is checked in on, which is that facility's, or else at that facility on its tariff. The component tests carry the
+/// booking id on <c>ServiceOrderPlaced</c> and are never priced on their own. Cancelling the booking or marking it a
 /// no-show cancels the charge.
 /// <para>
 /// Billing is always asked before the booking changes, so any refusal leaves the booking exactly as it was: a charge
@@ -48,6 +50,7 @@ internal sealed class PackageBilling(IChargePoster charges)
         {
             PatientId = booking.PatientId,
             VisitId = visitId ?? booking.VisitId,
+            FacilityId = booking.FacilityId,
             ServiceItemId = serviceItemId,
             Quantity = 1,
             Description = Clip($"{booking.PackageName} ({booking.BookingNumber})"),

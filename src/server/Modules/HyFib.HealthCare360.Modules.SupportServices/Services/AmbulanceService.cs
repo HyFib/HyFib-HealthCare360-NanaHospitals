@@ -39,7 +39,7 @@ public static class AmbulanceCharges
 /// </summary>
 internal sealed class AmbulanceService(
     HospitalDbContext db, INumberSeries numbers, ICurrentUser currentUser, IChargePoster charges, IApprovals approvals, ISettingsService settings,
-    IAuditLogger audit, TimeProvider time)
+    IAuditLogger audit, TimeProvider time, PatientAccessGuard guard)
 {
     /// <summary>The approval kind of a trip charge's waiver.</summary>
     public const string WaiverKind = "ambulance.charge_waiver";
@@ -313,6 +313,13 @@ internal sealed class AmbulanceService(
         if (trip is null)
         {
             return Error.NotFound("Trip", asked.TripId);
+        }
+
+        // The waiver changes the patient's account: approved only by one who may open the record, as asking was (EHR-07). A
+        // refusal leaves the request waiting for one who may.
+        if (trip.PatientId is { } patientId && await guard.EnsureCanOpenAsync(patientId, ct) is { IsFailure: true } refused)
+        {
+            return refused.Error!;
         }
 
         if (trip.Version != approval.SubjectVersion || trip.CanWaive() is { IsFailure: true })

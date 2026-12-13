@@ -118,7 +118,7 @@ public sealed class SameInsurerPreAuthTests(HospitalServer server)
     private static async Task<Guid> PreAuthorisedAsync(ApiClient desk, ApiClient checker, Guid policyId, Guid admissionId, decimal amount)
     {
         var id = (await desk.PostAsync<JsonElement>(PreAuths, new SavePreAuthRequest(
-            policyId, admissionId, null, amount, "L03.115", null, "Cellulitis of the right leg; IV antibiotics and debridement.", 4, null, null)))
+            policyId, admissionId, null, amount, "L03.1 Cellulitis of other parts of limb (right leg)", null, "Cellulitis of the right leg; IV antibiotics and debridement.", 4, null, null)))
             .GetProperty("id").GetGuid();
         await desk.PostAsync($"{PreAuths}/{id}/submit");
         var submitted = await desk.GetAsync<PreAuthDetail>($"{PreAuths}/{id}");

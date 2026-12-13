@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Localization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Security;
@@ -29,12 +30,14 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 /// hospital, and SECURITY.md names each (<see cref="Each_endpoint_left_to_the_hospital_is_named_in_the_security_policy"/>).
 /// <para>
 /// An endpoint addresses a patient's record when its route names the patient (<c>{patientId}</c>), or names a record by its
-/// id, or (a change) its request names records by id, and its code reads or changes a record that is a patient's: the
-/// registration (<see cref="Patient"/>) or a module's record that carries a <c>PatientId</c>. A page opened by an id whose
-/// code withholds restricted patients (the guard's <c>WithheldChartsAsync</c>, <c>RestrictedPatientsAsync</c>,
-/// <c>HiddenNamesAsync</c> or <c>OpenableAsync</c>) lists what that id holds, a ward's patients or a bench's tubes, and keeps
-/// the lists' rule instead (SECURITY.md, Restricted records); a change made by an id addresses the record all the same. The
-/// portal's and the anonymous endpoints are not staff endpoints: they answer the patient, or no one, by rules of their own.
+/// id, or its query string names a patient or a record by id (<c>?patientId=</c>, <c>?admissionId=</c>:
+/// <see cref="QueryIds"/>), or (a change) its request names records by id, and its code reads or changes a record that is a
+/// patient's: the registration (<see cref="Patient"/>) or a module's record that carries a <c>PatientId</c>. A page opened
+/// by an id whose code withholds restricted patients (the guard's <c>WithheldChartsAsync</c>,
+/// <c>RestrictedPatientsAsync</c>, <c>HiddenNamesAsync</c> or <c>OpenableAsync</c>) lists what that id holds, a ward's
+/// patients or a bench's tubes, and keeps the lists' rule instead (SECURITY.md, Restricted records); a change made by an id
+/// addresses the record all the same. The portal's and the anonymous endpoints are not staff endpoints: they answer the
+/// patient, or no one, by rules of their own.
 /// </para>
 /// <para>
 /// What an endpoint's code reads, and whether it checks, is read from the compiled code, as <see cref="PortalMessageTests"/>
@@ -50,15 +53,44 @@ namespace HyFib.HealthCare360.ArchitectureTests;
 /// Out of its reach, and held by tests of their own: a list that names restricted patients without withholding them
 /// (authz-privacy-01, the pharmacy's recall trace: StoreControlsTests), and texts sent outside an endpoint's answer
 /// (diagnostics-01 and diagnostics-02, the critical-value alerts: CriticalValueNotifierTests). See
-/// docs/reviews/FIXES-2026-12-05.md. Out of its reach and held by no test yet: a patient named in the query string (the
-/// list of a patient's insurance policies, <c>GET /api/v1/insurance/policies?patientId=</c>), and a change applied through
-/// an interface with several implementations (a lab report's correction, applied when its approval is given). See
-/// docs/reviews/FIXES-2026-12-06-guard.md, Still open.
+/// docs/reviews/FIXES-2026-12-05.md. Until 9 December 2026 it did not see ids in the query string either, and 28 pages read
+/// a record named that way without the check or a list's withholding, the list of a patient's insurance policies
+/// (<c>GET /api/v1/insurance/policies?patientId=</c>) among them; each was then decided
+/// (docs/reviews/FIXES-2026-12-06-guard.md, Still open). A search by a number that is not an id (a policy's number) is
+/// still out of its reach.
+/// </para>
+/// <para>
+/// A change asked for at an endpoint and made when a second person approves it in the approvals inbox is made by the
+/// approval's action (<see cref="IApprovalAction.ApplyAsync"/>), where the approver, not the one who asked, meets the record.
+/// Each action is read as an endpoint's handler is. One that reads or changes a patient's record checks that the approver
+/// may open it, as asking checked the one who asked, or is listed with why it need not (<see cref="ApprovalsNeedNoCheck"/>).
+/// Until 9 December 2026, 28 kinds of approval did not check, approving a lab report's correction and a discharge among them,
+/// and changed a restricted patient's record for an approver the record refuses (FIXES-2026-12-06-guard.md, Still open). A
+/// refusal leaves the request waiting for one who may (ApprovalService.ApproveAsync).
 /// </para>
 /// </summary>
 public sealed partial class PatientAccessGuardTests
 {
     private static readonly Lazy<IReadOnlyList<Addressing>> Endpoints = new(() => Read(backwards: false));
+
+    private static readonly Lazy<IReadOnlyList<Applying>> Approvals = new(ReadApprovals);
+
+    [Fact]
+    public void Every_approval_that_changes_a_patients_record_checks_that_the_approver_may_open_it()
+    {
+        // The approvals inbox makes a change asked for elsewhere when a second person approves it (IApprovalAction.ApplyAsync).
+        // Asking checked that the maker may open the record; the action checks again that the approver may, and a refusal
+        // leaves the request waiting for one who may (ApprovalService.ApproveAsync).
+        var unchecked_ = Approvals.Value.Where(a => a.AddressesARecord && !a.Checks).Select(a => a.Kind).ToHashSet(StringComparer.Ordinal);
+        var listed = ApprovalsNeedNoCheck.Keys.ToList();
+
+        var notListed = unchecked_.Where(kind => !listed.Contains(kind, StringComparer.Ordinal)).Order(StringComparer.Ordinal).ToList();
+        notListed.ShouldBeEmpty(
+            "Approving these changes a patient's record, and does not check that the approver may open it. Check it with PatientAccessGuard "
+            + "where the change is made (as approving a merge does), or add the kind to ApprovalsNeedNoCheck with why it need not:\n" + string.Join('\n', notListed));
+        var stale = listed.Where(kind => !unchecked_.Contains(kind)).Order(StringComparer.Ordinal).ToList();
+        stale.ShouldBeEmpty("Listed, but approving them now checks, no longer changes a record, or is gone; take them off the list:\n" + string.Join('\n', stale));
+    }
 
     [Fact]
     public void Every_staff_endpoint_that_addresses_a_patients_record_checks_that_the_user_may_open_it()
@@ -119,6 +151,22 @@ public sealed partial class PatientAccessGuardTests
     }
 
     [Fact]
+    public void The_check_finds_the_guard_where_approving_a_merge_or_a_death_certificate_checks()
+    {
+        // Approving a merge and a death certificate checked before this test was written; a lab report's correction checks
+        // since. Were the walk to miss the actions' records or their checks, the approvals' test above would check nothing.
+        foreach (var kind in (string[])["patients.merge", "mrd.death_certificate", "clinical.er_absconded", "diagnostics.lab_amendment"])
+        {
+            var approval = Approvals.Value.First(a => a.Kind == kind);
+            (approval.AddressesARecord, approval.Checks).ShouldBe((true, true), kind);
+        }
+
+        // A setting changed with a second administrator's approval is nobody's record.
+        Approvals.Value.First(a => a.Kind == "settings.change").AddressesARecord.ShouldBeFalse();
+        Approvals.Value.Count(a => a.AddressesARecord && a.Checks).ShouldBeGreaterThan(30, "the guard was not found where it is");
+    }
+
+    [Fact]
     public void The_check_finds_a_guard_in_a_filter_around_the_handler()
     {
         // The privacy requests' actions check in a filter, ForThoseWhoMayOpen (authz-privacy-03, review of 4 December 2026),
@@ -175,7 +223,38 @@ public sealed partial class PatientAccessGuardTests
             "read differently when the endpoints are read the other way round");
     }
 
+    [Fact]
+    public void The_check_sees_a_patient_or_a_record_named_by_id_in_the_query_string()
+    {
+        // Until 9 December 2026 the walk saw a record named in the route or in a change's body, not in the query string, so the
+        // list of a patient's policies (?patientId=) went unseen (FIXES-2026-12-06-guard.md, Still open). An id the query string
+        // gives, alone, in an array or in an [AsParameters] object, names a record; one the route or a header gives does not,
+        // nor does a number that is not an id.
+        using var app = WebApplication.CreateSlimBuilder().Build();
+        app.MapGet("/one", (Guid patientId, string? search) => Results.NoContent());
+        app.MapGet("/many", (Guid[] admissionIds, Guid? wardId) => Results.NoContent());
+        app.MapGet("/object", ([AsParameters] ByVisit query) => Results.NoContent());
+        app.MapGet("/route/{id:guid}", (Guid id, [Microsoft.AspNetCore.Mvc.FromHeader(Name = "X-Key")] Guid key) => Results.NoContent());
+        app.MapGet("/number", (string policyNumber, int page) => Results.NoContent());
+        var found = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToDictionary(
+            endpoint => endpoint.RoutePattern.RawText!,
+            endpoint => QueryIds(endpoint.Metadata.GetMetadata<MethodInfo>()!, endpoint.RoutePattern.Parameters.Select(p => p.Name)));
+        found["/one"].ShouldBe(["patientId"]);
+        found["/many"].ShouldBe(["admissionIds", "wardId"]);
+        found["/object"].ShouldBe(["VisitId"]);
+        found["/route/{id:guid}"].ShouldBeEmpty();
+        found["/number"].ShouldBeEmpty();
+
+        // In the app: the list of a patient's policies addresses the patient; the pharmacy's issues to the wards, opened by
+        // ?patientId= too, withhold restricted patients and keep the lists' rule.
+        Endpoints.Value.Single(e => e.Key == "GET /api/v1/insurance/policies/").AddressesARecord.ShouldBeTrue();
+        var issues = Endpoints.Value.Single(e => e.Key == "GET /api/v1/pharmacy/ip-issues");
+        (issues.AddressesARecord, issues.Withholds).ShouldBe((false, true));
+    }
+
     private static IResult Open(Guid id) => Results.NoContent();
+
+    private sealed record ByVisit(Guid VisitId, string? Search);
 
     /// <summary>An endpoint as SECURITY.md names it, in code: <c>`POST /api/v1/visits/`</c>.</summary>
     [GeneratedRegex(@"`((?:GET|POST|PUT|PATCH|DELETE) /api/[^`\s]+)`")]
@@ -226,22 +305,47 @@ public sealed partial class PatientAccessGuardTests
     /// <summary>An endpoint (one HTTP method of it), whether it addresses a patient's record, checks, or withholds.</summary>
     private sealed record Addressing(string Key, bool AddressesARecord, bool Checks, bool Withholds);
 
+    /// <summary>An approval's kind of change, whether making it addresses a patient's record, and whether it checks.</summary>
+    private sealed record Applying(string Kind, bool AddressesARecord, bool Checks);
+
+    /// <summary>The types of a patient's record: the registration (<see cref="Patient"/>) and a module's record that carries a <c>PatientId</c>.</summary>
+    private static HashSet<Type> Records(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        return
+        [
+            .. scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Model.GetEntityTypes()
+                .Where(e => e.ClrType == typeof(Patient) || (e.FindProperty("PatientId") is not null && Code.IsModule(e.ClrType)))
+                .Select(e => e.ClrType),
+        ];
+    }
+
+    /// <summary>
+    /// Each approval action's change, read from its <see cref="IApprovalAction.ApplyAsync"/> as an endpoint's handler is read. A
+    /// request names its record by id (in its payload and its subject), so a change that reads a patient's record addresses it.
+    /// </summary>
+    private static IReadOnlyList<Applying> ReadApprovals()
+    {
+        var app = EndpointAuthorizationTests.App.Value;
+        var code = new Code(Records(app.Services), Code.IsOurs);
+        var apply = typeof(IApprovalAction).GetMethod(nameof(IApprovalAction.ApplyAsync))!;
+        var found = new List<Applying>();
+        using var scope = app.Services.CreateScope();
+        foreach (var action in scope.ServiceProvider.GetServices<IApprovalAction>())
+        {
+            var map = action.GetType().GetInterfaceMap(typeof(IApprovalAction));
+            var reach = code.Reach(map.TargetMethods[Array.IndexOf(map.InterfaceMethods, apply)]);
+            found.Add(new Applying(action.Kind, reach.Reads, reach.Checks));
+        }
+
+        return found;
+    }
+
     /// <param name="backwards">Read the endpoints in the reverse order: what is found must not depend on it.</param>
     private static IReadOnlyList<Addressing> Read(bool backwards)
     {
         var app = EndpointAuthorizationTests.App.Value;
-        HashSet<Type> records;
-        using (var scope = app.Services.CreateScope())
-        {
-            records =
-            [
-                .. scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Model.GetEntityTypes()
-                    .Where(e => e.ClrType == typeof(Patient) || (e.FindProperty("PatientId") is not null && Code.IsModule(e.ClrType)))
-                    .Select(e => e.ClrType),
-            ];
-        }
-
-        var code = new Code(records, Code.IsOurs);
+        var code = new Code(Records(app.Services), Code.IsOurs);
         var portalPolicy = PermissionPolicyProvider.Prefix + PatientsPermissions.Portal;
         var found = new List<Addressing>();
         using var filters = app.Services.CreateScope();
@@ -267,7 +371,8 @@ public sealed partial class PatientAccessGuardTests
             var guids = handler.GetParameters().Where(p => (Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType) == typeof(Guid))
                 .Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var namesPatient = endpoint.RoutePattern.Parameters.Any(p => p.Name.Equals("patientId", StringComparison.OrdinalIgnoreCase));
-            var namesRecord = endpoint.RoutePattern.Parameters.Any(p => guids.Contains(p.Name) || p.ParameterPolicies.Any(policy => policy.Content == "guid"));
+            var namesRecord = endpoint.RoutePattern.Parameters.Any(p => guids.Contains(p.Name) || p.ParameterPolicies.Any(policy => policy.Content == "guid"))
+                || QueryIds(handler, endpoint.RoutePattern.Parameters.Select(p => p.Name)).Count > 0;
             var body = endpoint.Metadata.GetMetadata<IAcceptsMetadata>()?.RequestType;
             var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is { Count: > 0 } named ? named : ["ANY"];
             foreach (var method in methods)
@@ -381,6 +486,46 @@ public sealed partial class PatientAccessGuardTests
                 $"The filter made for each request around {handler.DeclaringType}.{handler.Name} could not be made, so whether it checks is unknown.",
                 e.InnerException ?? e);
         }
+    }
+
+    /// <summary>
+    /// The ids <paramref name="handler"/> takes from the query string, by name: each <see cref="Guid"/>, or array of them, that
+    /// the route does not name and nothing else gives (a body, a form, a header, the services), as minimal APIs bind such a
+    /// parameter from the query string; and those of an <c>[AsParameters]</c> object alike. A patient's id there
+    /// (<c>?patientId=</c>) names the patient as a record's id names the record: a page that withholds restricted patients
+    /// keeps the lists' rule, as one opened by an id in its route does.
+    /// </summary>
+    private static List<string> QueryIds(MethodInfo handler, IEnumerable<string> route)
+    {
+        var named = route.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var found = new List<string>();
+        foreach (var parameter in handler.GetParameters())
+        {
+            if (parameter.IsDefined(typeof(AsParametersAttribute), inherit: false))
+            {
+                found.AddRange(parameter.ParameterType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .Where(property => IsQueryId(property.Name, property.PropertyType, property, named)).Select(property => property.Name));
+            }
+            else if (parameter.Name is { } name && IsQueryId(name, parameter.ParameterType, parameter, named))
+            {
+                found.Add(name);
+            }
+        }
+
+        return found;
+    }
+
+    private static bool IsQueryId(string name, Type type, ICustomAttributeProvider member, HashSet<string> route)
+    {
+        var value = Nullable.GetUnderlyingType(type) ?? type;
+        if (value.IsArray)
+        {
+            value = value.GetElementType()!;
+            value = Nullable.GetUnderlyingType(value) ?? value;
+        }
+
+        return value == typeof(Guid) && !route.Contains(name) && !member.GetCustomAttributes(inherit: true).Any(attribute =>
+            attribute is IFromRouteMetadata or IFromBodyMetadata or IFromFormMetadata or IFromHeaderMetadata or IFromServiceMetadata or FromKeyedServicesAttribute);
     }
 
     /// <summary>Whether a request names records by id: a <see cref="Guid"/> "…Id", a list of "…Ids", or items that do.</summary>

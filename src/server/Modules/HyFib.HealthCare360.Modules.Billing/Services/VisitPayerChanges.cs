@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 
 namespace HyFib.HealthCare360.Modules.Billing.Services;
@@ -60,6 +61,7 @@ public sealed class VisitPayerChanges(
     ICurrentUser current,
     IAuditLogger audit,
     IApprovals approvals,
+    PatientAccessGuard guard,
     TimeProvider time)
 {
     public const string Kind = "billing.visit_payer";
@@ -184,6 +186,14 @@ public sealed class VisitPayerChanges(
         if (visit is null)
         {
             return Error.Rule("billing.visit_gone", "The visit no longer exists, so nothing was set.");
+        }
+
+        // Who pays for the visit is the patient's account: changed only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(visit.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (VisitPayerTerms.Of(visit) != asked.Replaced)

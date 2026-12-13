@@ -102,12 +102,9 @@ internal static class BillQueries
             .FirstOrDefaultAsync(ct);
 
         var package = await PackageSummaryAsync(db, bill, ct);
-        var lines = bill.Lines.OrderBy(l => l.SortOrder).Select(l => new BillLineDto(
-            l.Id, l.ChargeId, l.ServiceItemId, l.ServiceCode, l.Description, l.Category, l.SacCode, l.Quantity, l.UnitPrice, l.GrossAmount,
-            l.PackageCoveredAmount, l.TariffDiscountAmount, l.LineDiscountAmount, l.BillDiscountShare, l.TaxRate, l.TaxableAmount, l.CgstAmount,
-            l.SgstAmount, l.IgstAmount, l.NetAmount, l.IsDiscountAllowed, l.IsPayerPayable, l.PractitionerId,
-            l.PractitionerId is { } pid ? practitioners.GetValueOrDefault(pid) : null, l.DepartmentId, l.ServiceDate, IsReturn: l.GrossAmount < 0,
-            l.Device)).ToList();
+        var lines = bill.Lines.OrderBy(l => l.SortOrder)
+            .Select(l => LineDto(l, l.PractitionerId is { } pid ? practitioners.GetValueOrDefault(pid) : null))
+            .ToList();
 
         var einvoice = await einvoices.PrintAsync(BillEInvoiceSource.Key, bill.Id, ct);
         return new BillDetail(
@@ -152,8 +149,18 @@ internal static class BillQueries
             .ToList(),
         irn is null ? null : EInvoiceService.Stamp(irn));
 
-    /// <summary>The package pricing a bill: the OP bill's own, or the IP account's on a final bill.</summary>
-    private static async Task<BillPackageSummary?> PackageSummaryAsync(HospitalDbContext db, Bill bill, CancellationToken ct)
+    /// <summary>A bill's line as the screens and every print of it see it, its doctor named.</summary>
+    internal static BillLineDto LineDto(BillLine l, string? practitionerName) => new(
+        l.Id, l.ChargeId, l.ServiceItemId, l.ServiceCode, l.Description, l.Category, l.SacCode, l.Quantity, l.UnitPrice, l.GrossAmount,
+        l.PackageCoveredAmount, l.TariffDiscountAmount, l.LineDiscountAmount, l.BillDiscountShare, l.TaxRate, l.TaxableAmount, l.CgstAmount,
+        l.SgstAmount, l.IgstAmount, l.NetAmount, l.IsDiscountAllowed, l.IsPayerPayable, l.PractitionerId, practitionerName, l.DepartmentId,
+        l.ServiceDate, IsReturn: l.GrossAmount < 0, l.Device);
+
+    /// <summary>
+    /// The package a bill is priced at, compared with the services' actual charges: its own package, or the IP account's on a
+    /// final bill. Reads the bill's lines as they are, so a final bill staged and not saved is summed as it stands.
+    /// </summary>
+    internal static async Task<BillPackageSummary?> PackageSummaryAsync(HospitalDbContext db, Bill bill, CancellationToken ct)
     {
         var packageId = bill.PackageId;
         if (packageId is null && bill.IsFinalBill && bill.IpAccountId is { } accountId)

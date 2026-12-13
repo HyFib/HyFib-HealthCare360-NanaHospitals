@@ -141,6 +141,9 @@ try {
     Get-ChildItem $PSScriptRoot -Filter '*.ps1' | Where-Object Name -ne 'Publish-HC360.ps1' | Copy-Item -Destination $deployOut
     # The SQL the installer and Restore-HC360.ps1 run (the two database accounts).
     Get-ChildItem $PSScriptRoot -Filter '*.sql' | Copy-Item -Destination $deployOut
+    # The rollout profiles (docs/deployment/MODULE-ROLLOUT-PLAN.md, section 3.5), as deploy\rollout\<site>\wave-<N>.json:
+    # the guided installer starts a new live server's database with the first wave's.
+    Copy-Item (Join-Path $repo 'deploy\rollout') (Join-Path $deployOut 'rollout') -Recurse
     Copy-Item (Join-Path $repo 'docs\deployment\DEPLOYMENT.md') $deployOut -ErrorAction SilentlyContinue
     # The documents the installation follows, at their paths in the repository so that their links work offline: the
     # go-live checklist that Invoke-HC360Deployment.ps1 points to (docs\deployment\NANA-THENI-GO-LIVE-CHECKLIST.md),

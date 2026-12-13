@@ -124,6 +124,38 @@ public sealed class OvertimeSettlementTests : IDisposable
     }
 
     [Fact]
+    public void A_leavers_payroll_does_not_select_overtime_worked_after_their_leaving_date_as_the_settlement_does_not_pay_it()
+    {
+        // Leaves on Monday 16 November, the payroll's month's end being the 30th.
+        _employee.LeavingDate = new DateOnly(2026, 11, 16);
+        var onTheDay = Overtime(new DateOnly(2026, 11, 16));
+        var before = Overtime(new DateOnly(2026, 11, 13));
+        // The morning after the last night (read on the 16th's attendance) starts on the 17th: selected, and its attendance day decides.
+        var nextMorning = Overtime(new DateOnly(2026, 11, 17));
+        var later = Overtime(new DateOnly(2026, 11, 18));
+        var laterStill = Overtime(new DateOnly(2026, 11, 25));
+
+        Selected(November, onTheDay, before, nextMorning, later, laterStill).ShouldBe([onTheDay, before, nextMorning]);
+
+        // Another employee, still employed, is not bounded by it, and neither is one who has not left.
+        _employee.LeavingDate = null;
+        Selected(November, later, laterStill).ShouldBe([later, laterStill]);
+    }
+
+    [Fact]
+    public void A_payroll_pays_a_request_read_on_a_day_up_to_the_leaving_date_only()
+    {
+        var left = new DateOnly(2026, 11, 16);
+        var night = new ApprovedOvertime(Guid.CreateVersion7(), new DateOnly(2026, 11, 17), new TimeOnly(6, 30), 120, AttendanceDate: left);
+        var onTheDay = new ApprovedOvertime(Guid.CreateVersion7(), left, new TimeOnly(18, 0), 120);
+        var after = new ApprovedOvertime(Guid.CreateVersion7(), new DateOnly(2026, 11, 17), new TimeOnly(18, 0), 120);
+        var lateAttendance = new ApprovedOvertime(Guid.CreateVersion7(), new DateOnly(2026, 11, 18), new TimeOnly(1, 0), 60, AttendanceDate: new DateOnly(2026, 11, 17));
+
+        OvertimeSelection.ReadUpTo([night, onTheDay, after, lateAttendance], left).ShouldBe([night, onTheDay]);
+        OvertimeSelection.ReadUpTo([night, onTheDay, after, lateAttendance], null).ShouldBe([night, onTheDay, after, lateAttendance]);
+    }
+
+    [Fact]
     public void Overtime_the_full_and_final_settlement_paid_is_paid_by_no_payroll()
     {
         // Worked on 28 November, approved on 3 December, after the employee left and November's payroll was approved without it.
@@ -169,6 +201,7 @@ public sealed class OvertimeSettlementTests : IDisposable
         sql.ShouldContain("'Approved'", Case.Sensitive, "Statuses are compared as their stored text.");
         sql.ShouldContain("work_date <= @periodEnd", Case.Sensitive);
         sql.ShouldContain("work_date >= e.joining_date", Case.Sensitive, "Not overtime from before the employee joined.");
+        sql.ShouldContain("e.leaving_date IS NULL OR", Case.Sensitive, "Nor overtime from after the employee left, in the database.");
         sql.ShouldContain("NOT EXISTS (", Case.Sensitive, "Settled requests are left out in the database, not after reading them.");
         sql.ShouldContain("payroll_run_id <> @payrollRunId", Case.Sensitive, "Only another payroll's settlement keeps a request out.");
         sql.ShouldContain("payroll_run_id IS NULL", Case.Sensitive, "And the full and final settlement's, which has no payroll.");

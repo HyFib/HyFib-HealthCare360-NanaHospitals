@@ -238,6 +238,7 @@ public static class PrintTemplateCatalog
     public const string OpBill = "bill.op";
     public const string IpBill = "bill.ip";
     public const string InterimBill = "bill.interim";
+    public const string ProvisionalBill = "bill.provisional";
     public const string CreditNote = "credit-note";
     public const string PaymentReceipt = "receipt.payment";
     public const string RefundVoucher = "receipt.refund";
@@ -387,6 +388,10 @@ public static class PrintTemplateCatalog
         new(InterimBill, "IP interim and running bills", "Billing", "Inpatient interim bills, and the running bill (an interim statement) the staff app prints.")
         {
             Kind = Bill, Papers = Office, Sections = InvoiceSections, StatutoryCopies = StatutoryCopies.Services, Registered = true,
+        },
+        new(ProvisionalBill, "IP provisional bills", "Billing", "The statement of a stay's charges sent to its insurer or TPA for an enhancement or final authorisation: not a bill.")
+        {
+            Kind = Bill, Papers = Office,
         },
         new(CreditNote, "Credit notes and sales returns", "Billing", "Credit notes against bills, with their IRN once registered.")
         {

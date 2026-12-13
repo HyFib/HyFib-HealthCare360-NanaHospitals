@@ -132,7 +132,7 @@ function SessionView({ session: s }: { session: DialysisSessionDetail }) {
       <PageHeader
         title={`Haemodialysis · ${formatDateOnly(s.scheduledDate)}`}
         icon={<DesktopPulseRegular />}
-        subtitle={`${shiftLabel[s.shift]} shift · session ${s.sessionNumber} · machine ${s.machineCode ?? 'not assigned'}${s.dryWeightKg !== null ? ` · dry weight ${s.dryWeightKg} kg` : ''}`}
+        subtitle={`${shiftLabel[s.shift]} shift · session ${s.sessionNumber} · machine ${s.machineCode ?? 'not assigned'}${s.dryWeightKg !== null ? ` · dry weight ${s.dryWeightKg} kg` : ''}${s.orderNumber ? ` · for the doctor’s order ${s.orderNumber}` : ''}`}
         breadcrumbs={[
           {
             label: 'Dialysis board',

@@ -1,0 +1,19 @@
+{
+  "site": "nana-theni",
+  "wave": 4,
+  "needsVersion": "1.0.0",
+  "on": [
+    "stores",
+    "pharmacy",
+    "frontOffice",
+    "appointments",
+    "billing",
+    "doctorFees",
+    "emr",
+    "emergency",
+    "laboratory",
+    "radiology",
+    "cardiology",
+    "healthCheckups"
+  ]
+}

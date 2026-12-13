@@ -36,7 +36,10 @@ public sealed class PreAuthorization : AuditableEntity, IFacilityScoped
     public Guid? TpaId { get; set; }
     public decimal RequestedAmount { get; set; }
 
-    /// <summary>ICD-10 diagnosis codes with descriptions, as entered for the claim (MB-03).</summary>
+    /// <summary>
+    /// ICD-10 diagnosis codes with descriptions, as entered for the claim (MB-03): "K35.8 Acute appendicitis; I10 ...". Codes
+    /// added are of the hospital's ICD catalogue (<see cref="Services.InsuranceCodeCheck"/>); one saved before that check is kept.
+    /// </summary>
     public string? DiagnosisCodes { get; set; }
 
     /// <summary>

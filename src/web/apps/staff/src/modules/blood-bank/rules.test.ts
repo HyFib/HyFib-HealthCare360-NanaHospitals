@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { REQUEST_STATUSES } from './api';
 import {
   compatibilityText,
   haemovigilanceReportable,
@@ -9,6 +10,7 @@ import {
   expiryUrgency,
   freshSampleProblem,
   isCompatible,
+  isRequestOpen,
   issueCheck,
   ownChecksReason,
   plasmaCompatible,
@@ -415,6 +417,12 @@ describe('components, shelf life and screening', () => {
     expect(stockLevel('PRBC', 0)).toBe('out');
     expect(stockLevel('PRBC', 2)).toBe('low');
     expect(stockLevel('PRBC', 6)).toBe('ok');
+  });
+});
+
+describe('isRequestOpen', () => {
+  it('is over once every unit is issued, or the request is closed or cancelled', () => {
+    expect(REQUEST_STATUSES.filter(isRequestOpen)).toEqual(['Pending', 'InProcess', 'Ready', 'PartiallyIssued']);
   });
 });
 

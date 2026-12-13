@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using HyFib.HealthCare360.Modules.Billing;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
@@ -150,6 +151,31 @@ public sealed class VisitPayerChangeTests(HospitalServer server)
         var asked = await AskedAsync(billing, visitId, new ChangeVisitPayerRequest(PayerType.Corporate, dear, "Employer pays", view.Version));
         asked.Kind.ShouldBe("billing.visit_payer");
         await billing.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}/withdraw", new WithdrawApprovalRequest(asked.Version));
+    }
+
+    /// <summary>
+    /// EHR-07: a visit's payer change asked for before the patient's record was restricted (VIP) is approved only by someone
+    /// who may open the record. One who may not is refused, and the visit keeps its payer; once they break the glass, their
+    /// approval changes it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_visits_payer_is_changed_only_by_an_approver_who_may_open_it()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var billing = await server.SignInAsync(Users.Billing);
+        var patient = await LabVerificationTests.RegisterPatientAsync(server);
+        var visit = await frontOffice.PostAsync<VisitDetail>("/api/v1/visits", new CreateVisitRequest(
+            patient.Id, VisitType.HealthCheckup, null, null, null, PayerType.Self, null, ReferralSource.Self,
+            null, null, false, null, null, TokenPriority.Normal, IssueToken: false, NotifyPatient: false));
+        var view = await billing.GetAsync<VisitPayerView>(PayerPath(visit.Id));
+        var asked = await DischargeStays.AcceptedAsync(billing, HttpMethod.Post, PayerPath(visit.Id),
+            new ChangeVisitPayerRequest(PayerType.Charity, null, "Treated free by the hospital's trust", view.Version));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "visit payers", BillingPermissions.DiscountsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await billing.GetAsync<VisitPayerView>(PayerPath(visit.Id))).Terms.PayerType.ShouldBe(PayerType.Charity);
     }
 
     private static async Task OpenShiftAsync(ApiClient cashier)

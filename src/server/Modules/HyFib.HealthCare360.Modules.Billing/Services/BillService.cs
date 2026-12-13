@@ -30,7 +30,8 @@ public sealed class BillService(
     TimeProvider time,
     DowntimeNumberService downtimeNumbers,
     LateEntryQueue lateEntries,
-    PackageChoiceApprovals packageChoices)
+    PackageChoiceApprovals packageChoices,
+    PatientAccessGuard guard)
 {
     public async Task<Result<Guid>> CreateOpDraftAsync(CreateBillRequest request, CancellationToken ct)
     {
@@ -228,6 +229,14 @@ public sealed class BillService(
         if (bill is null)
         {
             return Error.Rule("billing.bill_gone", "The draft bill was discarded, so nothing was set.");
+        }
+
+        // The bill's package prices the patient's account: set only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(bill.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (bill.Status != BillStatus.Draft)

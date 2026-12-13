@@ -256,6 +256,8 @@ describe('WardRoundList', () => {
     practitionerId: 'd1',
     departmentId: null,
     patients,
+    total: patients.length,
+    nextCursor: null,
   });
 
   it('shows who needs the doctor and can bring the most urgent first', async () => {

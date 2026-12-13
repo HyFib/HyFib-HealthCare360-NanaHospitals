@@ -90,6 +90,24 @@ jobs:
       - name: Test
         run: dotnet test --solution HyFib.HealthCare360.slnx --no-build -c Release --timeout 90m --report-xunit-junit --results-directory "${{ runner.temp }}/test-results"
 
+      # The journeys that use a hub, again on .NET 11, the SDK's own runtime. From .NET 11 SignalR checks a hub method
+      # against the fallback policy (sign-in) unless the method states a policy of its own, so video consultation guests
+      # were refused there and not on .NET 10 (AllowAnonymousHubCallAttribute). DOTNET_ROLL_FORWARD runs the net10.0 tests
+      # on the newest runtime; the runner's first line names it, and the step fails unless it is .NET 11.
+      - name: Run the hub journeys on .NET 11
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+        run: |
+          $journeys = 'tests/HyFib.HealthCare360.IntegrationTests/bin/Release/net10.0/HyFib.HealthCare360.IntegrationTests.exe'
+          $classes = 'Telehealth*', 'PortalRealtimeTopicTests', 'RealtimeLatencyTests', 'SessionHygieneTests', 'FeatureSwitchTests', 'PortalOriginTests'
+          $filters = $classes | ForEach-Object { '-class'; "HyFib.HealthCare360.IntegrationTests.$_" }
+          $results = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'test-results')
+          & $journeys -noColor @filters -result-junit (Join-Path $results 'hub-journeys-net11.junit.xml') | Tee-Object -Variable output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($output -match '\(64-bit \.NET 11\.')) { throw 'The hub journeys did not run on .NET 11.' }
+
       # A failed journey's report is followed by everything the server under test logged meanwhile, tens of thousands of
       # lines that bury the test's name and message. They are here again, alone, as the job's last lines.
       - name: List the tests that failed
@@ -245,6 +263,15 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-InstallerNoStart.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # A rollout profile is for a database the installer makes: one that was there already keeps its feature switches.
+      - name: Test the installer's rollout profile
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-InstallerRolloutProfile.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in Windows PowerShell 5.1.' }
+          pwsh -NoProfile -File tests/deploy/Test-InstallerRolloutProfile.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
       # Windows Update's active hours on the Server Node (SRS DED-15), written to throwaway keys.
       - name: Test the installer's Windows Update active hours
         shell: pwsh
@@ -332,6 +359,14 @@ jobs:
           pwsh -NoProfile -File tests/deploy/Test-ReleaseSigning.ps1
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
+      # The release workflow's check of what it attaches: SHA256SUMS.txt and HC360 Desktop's signed manifest. PowerShell 7
+      # only, as the release workflow runs it.
+      - name: Test the release's check of the files it attaches
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File tests/deploy/Test-ReleaseFiles.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
+
       # The release workflow's first step: the version in Directory.Build.props, and the tag that names it.
       - name: Test the release's check of its version and tag
         shell: pwsh
@@ -401,7 +436,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
       # The staff training portal on a computer of HyFib's own (src/web/training/node/README.md) runs under Node.js.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -433,7 +468,7 @@ jobs:
         with:
           package_json_file: src/web/package.json
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -548,29 +583,29 @@ jobs:
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: .github/sbom/package-lock.json
+          cache-dependency-path: tools/sbom/package-lock.json
 
       - name: Test the SBOM script
         run: node --test .github/scripts/sbom.test.mjs
 
-      # The CycloneDX .NET tool from .config/dotnet-tools.json, and cdxgen from .github/sbom/package-lock.json, both at
+      # The CycloneDX .NET tool from .config/dotnet-tools.json, and cdxgen from tools/sbom/package-lock.json, both at
       # pinned versions; no install script runs.
       - name: Install the SBOM tools
         run: |
           dotnet tool restore
-          npm ci --prefix .github/sbom --ignore-scripts --omit=optional --no-audit --no-fund
+          npm ci --prefix tools/sbom --ignore-scripts --omit=optional --no-audit --no-fund
 
       # The SBOM tool runs inside the release build, and the demo site's tool deploys the demo. Neither ships, so the patch
       # windows (SEC-11) do not cover them, but a high or critical advisory against either fails here. Moderate and low
       # ones wait for Dependabot's next update of the tool (docs/security/SECURITY.md, "Tools that do not ship").
       - name: Audit the SBOM tool and the demo site's deploy tool
         run: |
-          npm audit --prefix .github/sbom --package-lock-only --audit-level=high
-          npm audit --prefix .github/demo-site --package-lock-only --audit-level=high
+          npm audit --prefix tools/sbom --package-lock-only --audit-level=high
+          npm audit --prefix tools/demo-site --package-lock-only --audit-level=high
 
       - name: Make the SBOMs
         run: node .github/scripts/sbom.mjs --output "$RUNNER_TEMP/sbom"
@@ -623,7 +658,7 @@ jobs:
         with:
           package_json_file: src/web/package.json
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm

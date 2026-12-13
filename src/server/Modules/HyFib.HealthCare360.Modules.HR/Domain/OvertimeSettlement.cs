@@ -46,7 +46,8 @@ public static class OvertimeSelection
 {
     /// <summary>
     /// The approved requests of <paramref name="employees"/> that the payroll <paramref name="payrollRunId"/> pays: worked on or
-    /// before the month's end and on or after the employee joined, and not settled by another payroll nor by the employee's full
+    /// before the month's end, on or after the employee joined and no later than the day after they left (the morning after their
+    /// last night, which <see cref="ReadUpTo"/> then settles on its attendance day, as the settlement does), and not settled by another payroll nor by the employee's full
     /// and final settlement. A request approved after its month's payroll was approved is therefore paid by the next payroll, with
     /// nothing else to remember it. This payroll's own settlements do not count, so the payroll worked out again when it is
     /// approved still pays what it settles.
@@ -63,8 +64,17 @@ public static class OvertimeSelection
         DateOnly periodEnd) =>
         requests.Where(r => r.Status == OvertimeStatus.Approved
                             && r.WorkDate <= periodEnd
-                            && employees.Any(e => e.Id == r.EmployeeId && r.WorkDate >= e.JoiningDate)
+                            && employees.Any(e => e.Id == r.EmployeeId && r.WorkDate >= e.JoiningDate
+                                                  && (e.LeavingDate == null || r.WorkDate <= e.LeavingDate.Value.AddDays(1)))
                             && !settlements.Any(s => s.OvertimeRequestId == r.Id && (s.PayrollRunId == null || s.PayrollRunId != payrollRunId) && !s.IsDeleted));
+
+    /// <summary>
+    /// The requests a payroll pays of an employee who left on <paramref name="leavingDate"/>: those read on an attendance day
+    /// (<see cref="ApprovedOvertime.Day"/>) up to it, as the full and final settlement reads them. Overtime read on a later day is not
+    /// paid by the payroll, as the settlement does not pay it; the morning after the last night is read on the night's day, so it is.
+    /// </summary>
+    public static IEnumerable<ApprovedOvertime> ReadUpTo(IEnumerable<ApprovedOvertime> requests, DateOnly? leavingDate) =>
+        leavingDate is { } left ? requests.Where(r => r.Day <= left) : requests;
 
     /// <summary>
     /// The approved requests of <paramref name="employeeId"/> that their full and final settlement may pay: worked on or after the

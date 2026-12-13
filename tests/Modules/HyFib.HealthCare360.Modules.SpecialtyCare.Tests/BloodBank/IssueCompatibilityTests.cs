@@ -99,10 +99,10 @@ public sealed class IssueCompatibilityTests
         request.OnUnitReserved();
         request.Status.ShouldBe(BloodRequestStatus.Ready);
 
-        request.OnUnitIssued(wasReserved: true);
+        request.OnUnitIssued(wasReserved: true, TestData.Now);
         request.Status.ShouldBe(BloodRequestStatus.PartiallyIssued);
 
-        request.OnUnitIssued(wasReserved: true);
+        request.OnUnitIssued(wasReserved: true, TestData.Now);
         request.Status.ShouldBe(BloodRequestStatus.Issued);
         request.IsOpen.ShouldBeFalse();
 
@@ -134,7 +134,7 @@ public sealed class IssueCompatibilityTests
     public void Request_with_issued_units_cannot_be_cancelled()
     {
         var request = new BloodRequest { UnitsRequested = 2 };
-        request.OnUnitIssued(wasReserved: false);
+        request.OnUnitIssued(wasReserved: false, TestData.Now);
 
         request.Cancel("No longer needed", TestData.Now).Error!.Code.ShouldBe("bloodbank.request_partly_issued");
     }

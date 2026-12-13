@@ -646,7 +646,7 @@ function BookingView({ booking: b }: { booking: BookingDto }) {
         }
         description={
           pending?.kind === 'skip'
-            ? 'The station is closed without being done. The reason appears on the report.'
+            ? 'The station is closed without being done, and its tests not done yet are cancelled. The reason appears on the report.'
             : 'Add a note for the doctor (for example a reading or an observation).'
         }
         label={pending?.kind === 'skip' ? 'Reason' : 'Note'}

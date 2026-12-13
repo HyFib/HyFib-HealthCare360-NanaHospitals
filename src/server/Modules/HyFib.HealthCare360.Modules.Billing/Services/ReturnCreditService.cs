@@ -1,6 +1,7 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
+using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Numbering;
 
@@ -27,7 +28,8 @@ public sealed class ReturnCreditService(
     IAuditLogger audit,
     ICurrentUser currentUser,
     TimeProvider time,
-    DoctorFeeService fees)
+    DoctorFeeService fees,
+    PatientAccessGuard guard)
 {
     /// <summary>
     /// The returns waiting to be credited on <paramref name="bill"/>: credits of its stay (a final bill) or its visit (an
@@ -462,6 +464,14 @@ public sealed class ReturnCreditService(
         if (bill is null)
         {
             return Error.NotFound(nameof(Bill), asked.BillId);
+        }
+
+        // The credit changes the patient's account: issued only by an approver who may open the record, as asking was
+        // (EHR-07). A refusal leaves the request waiting for one who may.
+        var access = await guard.EnsureCanOpenAsync(bill.PatientId, ct);
+        if (access.IsFailure)
+        {
+            return access.Error!;
         }
 
         if (bill.Version != approval.SubjectVersion)

@@ -287,6 +287,13 @@ A training or test server (`HealthCare360:SeedDemoData`; on a fresh install, bef
 environment variable `HC360_HealthCare360__SeedDemoData` to `true`, or pass `-NoSecondaryBackup`) needs none. The standby is installed with the
 same `-SecondaryBackupDir` as the primary (section 9).
 
+A new hospital database goes live one department at a time ([MODULE-ROLLOUT-PLAN.md](MODULE-ROLLOUT-PLAN.md)): add
+`-RolloutProfile .\rollout\nana-theni\wave-0.json` to `-CreateDatabase`, and the database starts with only the
+department switches that profile lists on (wave 0: none). The installer checks the profile before it changes anything
+and applies it when HC360 first starts, before the service changes to the Windows sign-in. A database that was there
+already keeps its switches, and an upgrade never changes them. Each wave's go-live then turns on, on the Features
+screen, the switches its profile lists ([features.md](../modules/features.md#rollout-profiles)).
+
 The installer:
 - Creates a least-privilege database account. Once HC360 has started, the service signs in to it with its Windows
   account instead of a password (see "How the server signs in to the database" below).

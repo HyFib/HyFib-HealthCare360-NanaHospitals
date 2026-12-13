@@ -11,6 +11,8 @@ const P = {
   verify: 'lab.results.verify',
   qc: 'lab.qc.manage',
   masters: 'lab.masters.manage',
+  radiologyRead: 'radiology.studies.read',
+  cardiologyRead: 'cardiology.studies.read',
 } as const;
 
 const manifest: ModuleManifest = {
@@ -82,9 +84,11 @@ const manifest: ModuleManifest = {
       keywords: ['tat', 'turnaround', 'rejection rate', 'nabh'],
     },
     {
+      // The register lists the radiology and cardiology critical calls too, so their readers open it, as the server
+      // lets them (`LabOrderEndpoints`: lab, radiology or cardiology readers).
       label: 'Critical call register',
       to: '/lab/critical-calls',
-      permission: P.read,
+      permission: [P.read, P.radiologyRead, P.cardiologyRead],
       keywords: ['critical value', 'panic value', 'nabh'],
     },
     {

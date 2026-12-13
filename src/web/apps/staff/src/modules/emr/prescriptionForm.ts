@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
   DOSE_FREQUENCIES,
   dosesPerDay,
+  hasDoseLimits,
+  isAsDirected,
   isWhenRequired,
   mentionsWhenRequired,
   mostDosesIn24Hours,
@@ -88,7 +90,7 @@ export function isBlankLine(line: Pick<RxLineValues, 'drugName' | 'dose'>): bool
 export function whenRequiredPerDay(
   line: Pick<RxLineValues, 'frequency' | 'customFrequency' | 'minIntervalHours' | 'maxPer24Hours'>,
 ): number | null {
-  return isWhenRequired(line.frequency, line.customFrequency)
+  return hasDoseLimits(line.frequency, line.customFrequency)
     ? dosesPerDay(line.frequency, line.customFrequency, line.maxPer24Hours, line.minIntervalHours)
     : null;
 }
@@ -191,6 +193,18 @@ export const inpatientRxFormSchema = rxFormSchema.superRefine((values, ctx) => {
         message: 'Enter the least hours between doses: the ward gives the next dose no sooner.',
       });
     }
+    // "As directed" names one limit at least: the ward keeps to the limits it is given (SRS revision 2.7).
+    if (
+      isAsDirected(line.frequency, line.customFrequency) &&
+      line.minIntervalHours === null &&
+      line.maxPer24Hours === null
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['lines', index, 'minIntervalHours'],
+        message: 'Enter the least hours between doses or the most doses in 24 hours: the ward keeps to the limits.',
+      });
+    }
   });
 });
 
@@ -216,7 +230,7 @@ export interface ItemRequest {
 const text = (value: string) => value.trim() || null;
 
 export function toItemRequest(line: RxLineValues): ItemRequest {
-  const whenRequired = isWhenRequired(line.frequency, line.customFrequency);
+  const whenRequired = hasDoseLimits(line.frequency, line.customFrequency);
   return {
     drugItemId: line.drugItemId,
     drugName: line.drugName.trim(),
@@ -285,7 +299,7 @@ export interface SavedItem {
  * does a most doses in 24 hours that is only what the least time between doses allows.
  */
 export function fromSavedItem(item: SavedItem): RxLineValues {
-  const whenRequired = isWhenRequired(item.frequency, item.customFrequency);
+  const whenRequired = hasDoseLimits(item.frequency, item.customFrequency);
   const minIntervalHours = whenRequired ? (item.minIntervalHours ?? null) : null;
   const most = whenRequired ? (item.dosesPerDay ?? null) : null;
   const allowed = minIntervalHours !== null ? mostDosesIn24Hours(minIntervalHours) : null;

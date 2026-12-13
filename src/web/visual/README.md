@@ -4,8 +4,8 @@ Compares how two builds of the staff app and the patient portal look, screen by 
 builds replay the same recorded morning as the public demo (`demo/README.md`). The data is the same, so a difference
 in the pictures comes from the apps' code, their styles or their dependencies, and never from the data.
 
-- **Reference:** the published demo, `demo/site`, built from `b8425c91`. `build.mjs` on that commit reproduces it
-  byte for byte.
+- **Reference:** the published demo, `demo/site`, built from `7e19d3d7`. `build.mjs` on that commit reproduces it
+  byte for byte from the same recordings.
 - **Candidate:** this checkout's apps, built by `build.mjs` around the same `demo/site/data`.
 
 ## Steps
@@ -39,7 +39,7 @@ side-by-side picture (reference left, candidate right, regions boxed) and a full
 
 | Set       | Screens                                                                                                                                                                                                                         | Variants                                                                                                                                             |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screens` | Every screen the walk reaches for each of the 12 roles (1,440 with the 9 November recording)                                                                                                                                    | 1366×768, the SRS's minimum workstation                                                                                                              |
+| `screens` | Every screen the walk reaches for each of the 12 roles (1,711 with the 9 December recording)                                                                                                                                    | 1366×768, the SRS's minimum workstation                                                                                                              |
 | `places`  | The 30 guided places of `demo/app/personas.ts`                                                                                                                                                                                  | 1366×768, 1920×1080 (recommended), dark, Windows high contrast (forced colours), a 768 px tablet; the portal on a 390 px phone instead of the tablet |
 | `fold`    | The same screens' further pages: the screen's own scroll region (`#main` in the staff app) moved down 90% of its height at a time, up to 3 times (1,052 pages with the 9 November recording). Recorded as `<path>#page2` and on | 1366×768                                                                                                                                             |
 

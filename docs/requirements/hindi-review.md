@@ -421,6 +421,44 @@ Points we would most like checked:
 | 165 | `message.idempotency.unreadable_answer_title` | This request was already processed | यह अनुरोध पहले ही पूरा हो चुका है | |
 | 166 | `message.idempotency.unreadable_answer_detail` | Reload the screen to see the result. | नतीजा देखने के लिए पेज दोबारा खोलें। | |
 | 167 | `message.appointment.portal_limit` | You already have {count} upcoming appointments booked online, the most one account may hold. Attend or cancel one first, or call the hospital. | आपकी पहले से {count} आने वाली ऑनलाइन बुकिंग हैं, जो एक खाते की अधिकतम सीमा है। पहले किसी एक में आएँ या उसे रद्द करें, या अस्पताल को फ़ोन करें। | |
+| 168 | `message.feature.front_office_off_title` | Front office is turned off | फ़्रंट ऑफ़िस बंद है | |
+| 169 | `message.feature.appointments_off_title` | Appointments are turned off | अपॉइंटमेंट की सुविधा बंद है | |
+| 170 | `message.feature.health_checkups_off_title` | Health check-ups are turned off | स्वास्थ्य जाँच की सुविधा बंद है | |
+| 171 | `message.feature.stores_off_title` | Stores and purchase are turned off | स्टोर और ख़रीद की सुविधा बंद है | |
+| 172 | `message.feature.pharmacy_off_title` | The pharmacy is turned off | फ़ार्मेसी बंद है | |
+| 173 | `message.feature.assets_off_title` | Equipment and assets are turned off | उपकरण और संपत्ति की सुविधा बंद है | |
+| 174 | `message.feature.billing_off_title` | Billing is turned off | बिलिंग बंद है | |
+| 175 | `message.feature.insurance_off_title` | Insurance and TPA are turned off | बीमा और TPA की सुविधा बंद है | |
+| 176 | `message.feature.doctor_fees_off_title` | Doctor fees are turned off | डॉक्टर शुल्क की सुविधा बंद है | |
+| 177 | `message.feature.emr_off_title` | EMR and e-prescribing are turned off | EMR और ई-प्रिस्क्रिप्शन की सुविधा बंद है | |
+| 178 | `message.feature.emergency_off_title` | Emergency is turned off | आपातकालीन विभाग की सुविधा बंद है | |
+| 179 | `message.feature.mrd_off_title` | Medical records are turned off | मेडिकल रिकॉर्ड की सुविधा बंद है | |
+| 180 | `message.feature.ams_off_title` | Antimicrobial stewardship is turned off | एंटीमाइक्रोबियल स्टीवर्डशिप की सुविधा बंद है | |
+| 181 | `message.feature.laboratory_off_title` | The laboratory is turned off | प्रयोगशाला की सुविधा बंद है | |
+| 182 | `message.feature.radiology_off_title` | Radiology is turned off | रेडियोलॉजी की सुविधा बंद है | |
+| 183 | `message.feature.cardiology_off_title` | Cardiology is turned off | कार्डियोलॉजी की सुविधा बंद है | |
+| 184 | `message.feature.blood_bank_off_title` | The blood bank is turned off | ब्लड बैंक की सुविधा बंद है | |
+| 185 | `message.feature.wards_off_title` | Wards, beds and nursing are turned off | वार्ड, बिस्तर और नर्सिंग की सुविधा बंद है | |
+| 186 | `message.feature.operation_theatre_off_title` | The operation theatre is turned off | ऑपरेशन थिएटर की सुविधा बंद है | |
+| 187 | `message.feature.dialysis_off_title` | Dialysis is turned off | डायलिसिस की सुविधा बंद है | |
+| 188 | `message.feature.physiotherapy_off_title` | Physiotherapy is turned off | फ़िज़ियोथेरेपी की सुविधा बंद है | |
+| 189 | `message.feature.mtp_off_title` | The MTP register is turned off | MTP रजिस्टर बंद है | |
+| 190 | `message.feature.cssd_off_title` | CSSD is turned off | CSSD की सुविधा बंद है | |
+| 191 | `message.feature.dietary_off_title` | Dietary is turned off | आहार विभाग की सुविधा बंद है | |
+| 192 | `message.feature.canteen_off_title` | The canteen is turned off | कैंटीन की सुविधा बंद है | |
+| 193 | `message.feature.linen_off_title` | Linen is turned off | लिनन की सुविधा बंद है | |
+| 194 | `message.feature.housekeeping_off_title` | Housekeeping is turned off | हाउसकीपिंग की सुविधा बंद है | |
+| 195 | `message.feature.biomedical_waste_off_title` | Bio-medical waste is turned off | बायो-मेडिकल कचरा प्रबंधन की सुविधा बंद है | |
+| 196 | `message.feature.mortuary_off_title` | The mortuary is turned off | शवगृह की सुविधा बंद है | |
+| 197 | `message.feature.ambulance_off_title` | Ambulance is turned off | एम्बुलेंस की सुविधा बंद है | |
+| 198 | `message.feature.crm_off_title` | CRM is turned off | CRM की सुविधा बंद है | |
+| 199 | `message.feature.feedback_off_title` | Feedback is turned off | फ़ीडबैक की सुविधा बंद है | |
+| 200 | `message.feature.quality_off_title` | Quality (IRMS) is turned off | गुणवत्ता (IRMS) की सुविधा बंद है | |
+| 201 | `message.feature.hr_off_title` | HR, attendance and payroll are turned off | HR, उपस्थिति और वेतन की सुविधा बंद है | |
+| 202 | `message.feature.mis_off_title` | MIS and BI are turned off | MIS और BI की सुविधा बंद है | |
+| 203 | `message.feature.ai_assistant_off_title` | The AI assistant is turned off | AI सहायक बंद है | |
+| 204 | `message.feature.remote_monitoring_off_title` | Remote monitoring is turned off | रिमोट मॉनिटरिंग की सुविधा बंद है | |
+| 205 | `message.feature.fhir_api_off_title` | The FHIR API is turned off | FHIR API बंद है | |
 
 ## Portal text for confirming records on a number
 

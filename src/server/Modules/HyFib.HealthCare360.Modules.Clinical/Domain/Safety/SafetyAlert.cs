@@ -67,13 +67,16 @@ public sealed record SafetyDrug(
     string? DosageForm = null,
     string? ControlledSchedule = null,
     bool IsDispensed = false,
-    decimal? MinIntervalHours = null)
+    decimal? MinIntervalHours = null,
+    bool IsGiven = false)
 {
     public IReadOnlyList<string> Components { get; } = DrugNames.Components(GenericName, DrugName);
 
-    public string Label => IsCurrentMedication
-        ? $"{DrugName} (already {(IsDispensed ? "dispensed" : "prescribed")}{(PrescriptionNumber is null ? string.Empty : $" on {PrescriptionNumber}")})"
-        : DrugName;
+    public string Label => IsGiven
+        ? $"{DrugName} (a dose already given, {Dose})"
+        : IsCurrentMedication
+            ? $"{DrugName} (already {(IsDispensed ? "dispensed" : "prescribed")}{(PrescriptionNumber is null ? string.Empty : $" on {PrescriptionNumber}")})"
+            : DrugName;
 }
 
 public sealed record SafetyAllergy(string Allergen, AllergyType Type, AllergySeverity Severity, string? Reaction);
@@ -95,7 +98,8 @@ public sealed record SafetyCheckInput(
     IReadOnlyList<SafetyAllergy> Allergies,
     IReadOnlyList<SafetyInteractionRule> Interactions,
     IReadOnlyList<SafetyDoseLimit> DoseLimits,
-    PatientWeight? Weight = null);
+    PatientWeight? Weight = null,
+    IReadOnlyList<SafetyDrug>? GivenDoses = null);
 
 public sealed record SafetyCheckResult(IReadOnlyList<SafetyAlert> Alerts)
 {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HyFib.HealthCare360.Modules.Billing;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
@@ -279,6 +280,56 @@ public sealed class ReceiptReversalTests(HospitalServer server)
         again.Details.ShouldContain(new ApprovalDetail("What changes", $"Bill {bill.BillNumber} owes ₹500.00"));
         await MakerChecker.ApproveAsync(accountant, again);
         (await BillAsync(billing, bill.Id)).DueAmount.ShouldBe(500m);
+    }
+
+    /// <summary>
+    /// EHR-07: a receipt's reversal asked for before the patient's record was restricted (VIP) is approved only by someone
+    /// who may open the record. One who may not is refused, and the payment stays on the bill; once they break the glass,
+    /// their approval reverses it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_receipt_is_reversed_only_by_an_approver_who_may_open_it()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        await OpenShiftAsync(billing);
+        var bill = await MakerCheckerTests.FinalizedBillAsync(frontOffice, billing);
+        var receipt = await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new CollectPaymentRequest(bill.Id, [Cheque(600m, server.Today)], null));
+        var asked = await AskAsync(billing, receipt, [receipt.Payments.ShouldHaveSingleItem().Id], ReversalReason.ChequeReturned, "Returned by the bank: funds insufficient.");
+        await RestrictedRecords.MakeVipAsync(server, bill.PatientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "reversals", BillingPermissions.RefundsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, bill.PatientId);
+        await RestrictedRecords.MakeVipAsync(server, bill.PatientId, vip: false);
+        (await BillAsync(billing, bill.Id)).DueAmount.ShouldBe(600m);
+    }
+
+    /// <summary>
+    /// EHR-07: a refund recorded as not paid out, asked for before the patient's record was restricted (VIP), is approved only
+    /// by someone who may open the record. One who may not is refused, and the refund stays paid; once they break the glass,
+    /// their approval records it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_refund_is_recorded_as_not_paid_out_only_by_an_approver_who_may_open_it()
+    {
+        var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        var accountant = await server.SignInAsync(HospitalServer.Users.Accountant);
+        var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        await OpenShiftAsync(billing);
+        var bill = await MakerCheckerTests.FinalizedBillAsync(frontOffice, billing);
+        await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new CollectPaymentRequest(bill.Id, [Cheque(600m, server.Today)], null));
+        bill = await BillAsync(billing, bill.Id);
+        bill = await hospitalAdmin.PostAsync<BillDetail>($"/api/v1/billing/bills/{bill.Id}/cancel", new CancelBillRequest("Billed to the wrong patient", bill.Version));
+        var refund = await PayRefundAsync(billing, accountant, bill.Refunds.ShouldHaveSingleItem().Id);
+        var asked = await DischargeStays.AcceptedAsync(billing, HttpMethod.Post, $"/api/v1/billing/refunds/{refund.Id}/not-paid",
+            new ReverseRefundRequest(ReversalReason.NotSettled, "The bank returned the transfer: the account is closed."));
+        await RestrictedRecords.MakeVipAsync(server, bill.PatientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "reversals", BillingPermissions.RefundsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, bill.PatientId);
+        await RestrictedRecords.MakeVipAsync(server, bill.PatientId, vip: false);
+        (await billing.GetAsync<RefundDto>($"/api/v1/billing/refunds/{refund.Id}")).NotPaidOut.ShouldNotBeNull();
     }
 
     [Fact]

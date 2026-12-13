@@ -351,6 +351,14 @@ public sealed class EncounterService(
             return Error.Rule("encounter.gone", "The encounter no longer exists, so nothing was changed.");
         }
 
+        // The note is the patient's chart: amended only by an approver who may open it, as asking was (a restricted record, a
+        // sensitive category: EHR-07). A refusal leaves the request waiting for one who may.
+        var open = await access.EnsureCanOpenAsync(encounter.PatientId, ct);
+        if (open.IsFailure)
+        {
+            return open.Error!;
+        }
+
         if (!await MayApproveAmendAsync(encounter, ct))
         {
             return Error.Forbidden("encounter.amend_approver",

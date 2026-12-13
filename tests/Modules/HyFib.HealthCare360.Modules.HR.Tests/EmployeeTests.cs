@@ -1,9 +1,12 @@
 using HyFib.HealthCare360.Modules.HR.Domain;
+using HyFib.HealthCare360.SharedKernel;
 
 namespace HyFib.HealthCare360.Modules.HR.Tests;
 
 public sealed class EmployeeTests
 {
+    private static readonly DateOnly Today = new(2026, 12, 9);
+
     private static Employee NewEmployee() => new() { EmployeeCode = "NHEMP00007", JoiningDate = new DateOnly(2024, 4, 1) };
 
     [Fact]
@@ -35,19 +38,48 @@ public sealed class EmployeeTests
     {
         var employee = NewEmployee();
 
-        employee.Separate(new DateOnly(2026, 9, 30), SeparationReason.Resignation, " Higher studies ").IsSuccess.ShouldBeTrue();
+        employee.Separate(new DateOnly(2026, 9, 30), SeparationReason.Resignation, " Higher studies ", Today).IsSuccess.ShouldBeTrue();
 
         employee.Status.ShouldBe(EmployeeStatus.Separated);
         employee.LeavingDate.ShouldBe(new DateOnly(2026, 9, 30));
         employee.SeparationNote.ShouldBe("Higher studies");
         employee.DomainEvents.OfType<EmployeeSeparated>().ShouldHaveSingleItem().Reason.ShouldBe(SeparationReason.Resignation);
-        employee.Separate(new DateOnly(2026, 10, 30), SeparationReason.Other, null).Error!.Code.ShouldBe("employee.already_separated");
+        employee.Separate(new DateOnly(2026, 10, 30), SeparationReason.Other, null, Today).Error!.Code.ShouldBe("employee.already_separated");
     }
 
     [Fact]
     public void Separation_cannot_predate_joining()
     {
-        NewEmployee().Separate(new DateOnly(2024, 3, 1), SeparationReason.Termination, null).IsFailure.ShouldBeTrue();
+        NewEmployee().Separate(new DateOnly(2024, 3, 1), SeparationReason.Termination, null, Today).IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Separation_cannot_be_ahead_of_today_and_leaves_the_record_as_it_was()
+    {
+        var employee = NewEmployee();
+        employee.PractitionerId = Guid.NewGuid();
+
+        var refused = employee.Separate(Today.AddDays(1), SeparationReason.Resignation, "Notice served", Today);
+
+        refused.Error!.Type.ShouldBe(ErrorType.Validation);
+        refused.Error.Fields!.ShouldContainKey("lastWorkingDay");
+        refused.Error.Message.ShouldContain("still to come");
+        employee.Status.ShouldNotBe(EmployeeStatus.Separated);
+        employee.LeavingDate.ShouldBeNull();
+        employee.PractitionerId.ShouldNotBeNull();
+        employee.DomainEvents.OfType<EmployeeSeparated>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Separation_is_recorded_for_today_and_for_the_joining_day()
+    {
+        var today = NewEmployee();
+        today.Separate(Today, SeparationReason.Resignation, null, Today).IsSuccess.ShouldBeTrue();
+        today.LeavingDate.ShouldBe(Today);
+
+        var joiningDay = NewEmployee();
+        joiningDay.Separate(new DateOnly(2024, 4, 1), SeparationReason.Termination, null, Today).IsSuccess.ShouldBeTrue();
+        joiningDay.LeavingDate.ShouldBe(new DateOnly(2024, 4, 1));
     }
 
     [Fact]

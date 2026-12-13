@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Tests;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre;
+using HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 using HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Support;
 
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Tests.Ot;
@@ -24,6 +25,24 @@ public sealed class OtTariffTests
     [InlineData(TheatreType.Ortho, OtServiceCodes.MajorTheatreHour)]
     [InlineData(TheatreType.Emergency, OtServiceCodes.MajorTheatreHour)]
     public void Minor_theatres_bill_the_minor_rate(TheatreType type, string code) => OtTariff.HourlyChargeCode(type).ShouldBe(code);
+
+    [Theory]
+    [InlineData(OtServiceCodes.MajorTheatreHour)]
+    [InlineData(OtServiceCodes.MinorTheatreHour)]
+    [InlineData(OtServiceCodes.SurgeonFee)]
+    [InlineData(OtServiceCodes.AnaesthetistFee)]
+    [InlineData(OtServiceCodes.Implant)]
+    [InlineData(OtServiceCodes.Consumable)]
+    public void The_theatres_own_tariff_is_not_an_operations_procedure(string code) =>
+        SurgeryService.NotAProcedure(code, "The charge").ShouldNotBeNull().ShouldStartWith("The charge is not an operation: the operation theatre charges ");
+
+    [Fact]
+    public void An_operation_from_the_catalogue_is_a_procedure_and_a_charge_is_refused_with_why()
+    {
+        SurgeryService.NotAProcedure("PROC-HERNIA", "Inguinal hernia repair").ShouldBeNull();
+        SurgeryService.NotAProcedure(OtServiceCodes.SurgeonFee, "Surgeon fee")
+            .ShouldBe("Surgeon fee is not an operation: the operation theatre charges it with each operation, for the surgeon who operates.");
+    }
 
     [Fact]
     public void Implant_without_lot_or_serial_is_refused_for_traceability()

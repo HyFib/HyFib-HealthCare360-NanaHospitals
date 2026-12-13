@@ -67,7 +67,7 @@ function BackupsPage() {
     <Page>
       <PageHeader
         title="Backups"
-        subtitle="Encrypted copies of the database. Keep a copy on a second disk or NAS and one off site, and the recovery key offline with two people."
+        subtitle="Encrypted copies of the database, on a second disk or NAS and off site. The recovery key stays offline."
         actions={
           <>
             <Button icon={<KeyRegular />} onClick={() => setKeyOpen(true)}>

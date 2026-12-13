@@ -276,6 +276,15 @@ export const IP_ACCOUNT_STATUS_LABEL: Record<IpAccountStatus, string> = {
   Cancelled: 'Admission cancelled',
 };
 
+/** What a stay's provisional bill is sent to the insurer or TPA for (G11). */
+export const PROVISIONAL_BILL_PURPOSES = ['Enhancement', 'FinalAuthorisation', 'QueryReply'] as const;
+export type ProvisionalBillPurpose = (typeof PROVISIONAL_BILL_PURPOSES)[number];
+export const PROVISIONAL_BILL_PURPOSE_LABEL: Record<ProvisionalBillPurpose, string> = {
+  Enhancement: 'Enhancement',
+  FinalAuthorisation: 'Final authorisation',
+  QueryReply: 'Reply to a query',
+};
+
 export const TARIFF_TYPES = ['General', 'Corporate', 'Insurance', 'GovernmentScheme', 'Staff'] as const;
 export type TariffType = (typeof TARIFF_TYPES)[number];
 export const TARIFF_TYPE_LABEL: Record<TariffType, string> = {

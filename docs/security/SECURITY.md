@@ -319,7 +319,7 @@ What they all share:
 | **Verifying a patient's registered number** (staff, at the desk, "Verify mobile") | Not a sign-in, but it decides what the number's portal account sees and whether documents go to the number. A 6-digit code goes to the number on the record (SMS, and WhatsApp once its template is switched on), entered by staff who edit patients as the patient reads it out; the record keeps its number, marked verified | As a number change's code, and sharing its 3 codes per number in 15 minutes |
 | **Confirming records in the portal** (the account signed in with the number) | The patient's date of birth (as given, not one worked out from an age) or UHID, for each record on the number nobody has verified; a match shows the record and verifies its number | 5 wrong answers per number in 24 hours, counted under a lock on the number, then every try is refused until the oldest is a day old (`portal.confirm_throttled` with `retryAfterSeconds`); each try audited, nothing typed kept |
 | **Changing a patient's registered number** (staff, at the desk) | Not a sign-in, but it decides where the portal's sign-in code goes. A new number becomes the patient's only with a 6-digit code sent by SMS to that number and entered by staff who edit patients (`patients.register` and `patients.contact.read`), as the patient reads it out; valid 10 minutes, stored salted and hashed. Nothing goes to the old number | 5 tries per code, judged one at a time; 3 codes per number in 15 minutes (`patient.phone_code_throttled` with `retryAfterSeconds`); made only while the record still has the number it had when the code was sent |
-| **Video consultation guests** | The 256-bit token in the link sent to the patient, valid until 2 hours after the consultation's scheduled end. The link works for whoever it reaches (a forwarded SMS, a shared phone), so it only lets a person ask to join: every guest gives their own name (never filled in with the patient's) and waits until the doctor admits them, and the doctor sees each join as a person of their own, by that name and the time they joined, to admit or decline one by one; "Admit everyone" names each person first, and the warning that whoever waits joined separately comes from the server's list of who is admitted, so it stays when the patient's connection drops. Admit and Decline change a person only while they still wait, so the two never both apply, and each admission is audited with who admitted whom, by the name they gave (a warning). A guest admitted by mistake can set up video only with the doctor, never with the patient's browser: a patient-side connection's offers, answers and ICE candidates go only to the doctor's connections, and the patient's page takes signalling only from a clinician. Such a guest can be removed from the call: every connection of theirs leaves it and their credential stops working (audited, as declining is); one removed just as their browser comes back, or as their screen catches up, is told they are out of the call and given none of its chat. A patient-side connection is checked at every chat or signalling call, so one declined or removed can send nothing even if its client ignores being told, and the doctor's screen closes its video link to a guest it removes at once; with several servers and Redis away at that moment (SCAL-02), a removed connection the removal could not reach may still receive the room's chat until it catches up or disconnects. A guest whose connection dropped goes straight back into the running call only with the re-join credential its browser was given: 256 random bits, in the answer to its join, kept by the guest page for that tab and never in the link, stored as its SHA-256 for that consultation, and working only once the doctor has admitted that guest and while the call is in progress. A second person with the link, or the patient in a new tab, waits. The link reveals nothing of the patient: a guest sees only the name they gave | Too large to guess; 5 failed joins per link and 20 per client address, counted across connections and servers (the cluster store, which keeps neither the address nor the link), refuse every new guest join of that link, or from that address, for 15 minutes, logged without patient details or the address; a guest already admitted, coming back with its credential, is never refused by it (the credential is checked first, and the token only once it matched). A new link has a count of its own, but resending does not stop someone who holds the session id, which stays in the address bar and history of every forwarded link, from locking it again; the admitted patient is not kept out by that. A connection refused 5 times is closed |
+| **Video consultation guests** | The 256-bit token in the link sent to the patient, valid until 2 hours after the consultation's scheduled end. The link works for whoever it reaches (a forwarded SMS, a shared phone), so it only lets a person ask to join: every guest gives their own name (never filled in with the patient's) and waits until the doctor admits them, and the doctor sees each join as a person of their own, by that name and the time they joined, to admit or decline one by one; "Admit everyone" names each person first, and the warning that whoever waits joined separately comes from the server's list of who is admitted, so it stays when the patient's connection drops. Admit and Decline change a person only while they still wait, so the two never both apply, and each admission is audited with who admitted whom, by the name they gave (a warning). A guest admitted by mistake can set up video only with the doctor, never with the patient's browser: a patient-side connection's offers, answers and ICE candidates go only to the doctor's connections, and the patient's page takes signalling only from a clinician. Such a guest can be removed from the call: every connection of theirs leaves it and their credential stops working (audited, as declining is); one removed just as their browser comes back, or as their screen catches up, is told they are out of the call and given none of its chat. A patient-side connection is checked at every chat or signalling call, so one declined or removed can send nothing even if its client ignores being told, and the doctor's screen closes its video link to a guest it removes at once; with several servers and Redis away at that moment (SCAL-02), a removed connection the removal could not reach may still receive the room's chat until it catches up or disconnects. A guest whose connection dropped goes straight back into the running call only with the re-join credential its browser was given: 256 random bits, in the answer to its join, kept by the guest page for that tab and never in the link, stored as its SHA-256 for that consultation, and working only once the doctor has admitted that guest and while the call is in progress. A second person with the link, or the patient in a new tab, waits. The link reveals nothing of the patient: a guest sees only the name they gave. The link opens only the calls a guest's page makes: the joins for staff and portal users check the caller's sign-in and permissions, and admitting and declining check for the doctor's seat, so a guest is refused them whether or not they have joined (each hub method checks its caller itself: Authorisation and privacy, Live updates) | Too large to guess; 5 failed joins per link and 20 per client address, counted across connections and servers (the cluster store, which keeps neither the address nor the link), refuse every new guest join of that link, or from that address, for 15 minutes, logged without patient details or the address; a guest already admitted, coming back with its credential, is never refused by it (the credential is checked first, and the token only once it matched). A new link has a count of its own, but resending does not stop someone who holds the session id, which stays in the address bar and history of every forwarded link, from locking it again; the admitted patient is not kept out by that. A connection refused 5 times is closed |
 | **Enrolling a workstation or lab PC** | A code an administrator makes: 8 characters from 31 (about 40 bits), good for one device, for 30 minutes by default (5 minutes to 24 hours) | Too many to try in its lifetime at 60 a minute per address |
 | **HC360 Desktop and lab agents** | The device's id and its 256-bit secret, kept with DPAPI. Lab agents never sign anyone in, and relay only their own analysers. HC360 Desktop asks for and downloads its update with the same credential; what it gets is HyFib's signed package, which it checks itself (Release signing key, below). Revoking the device stops it | Too large to guess; the update allows 30 requests in 15 minutes per device |
 | **Attendance terminals, JSON punch API** | The serial number and a 256-bit device key | Too large to guess |
@@ -433,7 +433,9 @@ and grants nothing.
     The bed board, the doctor's worklist and the ward round show "Restricted patient". The worklist and the OPD queue
     also leave out the complaint (the worklist the booking reason, note title, result name and deficiency too), and the
     round leaves out the diagnosis and vital-sign details. The token, bed, UHID and safety flags stay, so the patient is
-    still seen to.
+    still seen to. The message that tells every nurse in charge of a transfer asked for leaves out the reason for a
+    restricted record, and for one in a sensitive category, as the transfer list leaves it out for those who may not open
+    it; the UHID, the wards and the bed stay.
   - Their stored files (documents, photos, reports) follow the same rules: opening a file, or its details, by its id
     is refused (403 `patient.restricted`) until the user may open the record, so knowing a file's id is not a way in.
     So do a visit opened by its id, and the patient's visit history and payer: each opening is also recorded as access
@@ -463,7 +465,10 @@ and grants nothing.
     audited as `patient.restriction_carried`: a merge needs only `patients.merge`, and lifting a restriction waits for
     someone who may open restricted records. A merge with a restricted record is asked for, and approved, only by
     someone who may open it (403 `patient.restricted`); an approver who may not leaves the request waiting for one who
-    may.
+    may. A duplicate merged into a restricted record is restricted too, wherever the guard decides
+    (`PatientAccessGuard`), judged by the record kept at the end of the merge links: Diagnostics keeps a duplicate's
+    tubes, results and reports under its own id, so a result held there is entered or verified only by one who may open
+    the record kept, or who breaks the glass on it or on the duplicate.
   - A staff endpoint that opens or changes a patient's record, by the patient's id or the record's, checks that the user
     may open it (`PatientAccessGuard`), in its handler or in an endpoint filter around it, before it answers or changes
     anything: a lab result is entered, verified, reopened or called about only by a user its result sheet opens for, and a
@@ -475,12 +480,27 @@ and grants nothing.
     by its own check, or meets the record only on the way to what it changes. The 280 endpoints that did neither when the
     test reached main (5 December 2026) were each reviewed on 6 December
     ([FIXES-2026-12-06-guard.md](../reviews/FIXES-2026-12-06-guard.md)): 82 now check, 6 show a restricted patient by the
-    initials, 11 were found not to address a record, 113 need no check, and 68 are left to the hospital (below). The
-    test does not see a patient named in the query string, and does not follow a call through an interface with several
-    implementations, such as the approvals inbox's. Known to go without the check for that reason (that report, "Still
-    open"): the list of a patient's insurance policies (`GET /api/v1/insurance/policies?patientId=`), which shows a
-    restricted patient's policies to billing and the insurance desk, and the approval of a lab report's correction or of
-    a discharge, which makes the change without the check that asking for it has.
+    initials, 11 were found not to address a record, 113 need no check, and 68 are left to the hospital (below). Since
+    9 December 2026 the test also sees a patient or a record named by id in the query string (`?patientId=`), which it
+    did not before (that report, "Still open"). Of the 28 pages it then found, the day's narcotic account (Form 3H) now
+    shows a restricted patient by the initials on screen, as the registers beside it do; 23 need no check; and four are
+    left to the hospital (below): the list of a patient's insurance policies, and the exports of the pharmacy's three
+    statutory registers. A search by a number that is not an id, as by an insurance policy's number, is still out of its
+    reach.
+  - A change asked for at an endpoint and made when a second person approves it in the approvals inbox checks, when it is
+    made, that the approver may open the record, as asking checked the one who asked: a lab report's correction, a
+    discharge as absconded or as expired pending post-mortem, a medico-legal flag cleared, a charge cancelled, a credit
+    note, write-off or debit note, a bill's or stay's package, a visit's or stay's payer changed, a receipt or refund
+    reversed, a return's credit, an insurance write-off or pre-authorised amount, an ambulance charge waived, DNR lifted,
+    an allergy taken out of the prescribing checks, another doctor's amendment, a positive dialysis infection status
+    taken off, an implant record corrected, a patient's identity changed, death marked at the desk or sensitive category
+    taken off, a pharmacy invoice cancelled or taken back. An approver the record refuses gets 403 `patient.restricted`,
+    nothing changes, and the request waits for one who may (or for the approver to break the glass, where they may).
+    `PatientAccessGuardTests` reads each approval's action as it reads an endpoint, and fails one that reads or changes
+    a patient's record without the check, unless `ApprovalsNeedNoCheck` lists it with why it need not. Until 9 December
+    2026 these 28 kinds made the change without the check (FIXES-2026-12-06-guard.md, "Still open"). Two of the seven
+    listed, lowering a transfusion reaction and cancelling a visit the doctor has started, are asked from endpoints left
+    to the hospital (below), and wait on the same decision.
   - **Left to the hospital.** Each endpoint below acts for a restricted patient, or names them, without the check, for
     staff who work on every patient from a list or a search, which mostly shows such a patient by the initials (the
     token, bed, UHID and safety flags stay, so the patient is still seen to). Serving such a patient there may be by
@@ -558,12 +578,21 @@ and grants nothing.
       way too.
     - Dialysis: booking a session from the board's list of patients due, which shows "Restricted patient", or from the
       patient search (`POST /api/v1/dialysis/sessions`). The dialysis technician may not break the glass.
-    - Insurance, worked by billing and the insurance desk from the policies page, which lists the policies of a patient
-      picked in the patient search without a check: revealing a policy's full number
-      (`GET /api/v1/insurance/policies/{id:guid}/policy-number`); recording, changing and verifying a policy
-      (`POST /api/v1/insurance/policies/`, `PUT /api/v1/insurance/policies/{id:guid}`,
-      `POST /api/v1/insurance/policies/{id:guid}/verify`). Only the hospital administrator, of the roles that hold
-      `insurance.policies.manage`, may open a restricted record.
+    - Insurance, worked by billing and the insurance desk from the policies page, which opens a patient picked in the
+      patient search, or found by the number on their card: listing the patient's policies, with the payer, member id,
+      holder's name, validity, sum insured and verification notes, the number masked
+      (`GET /api/v1/insurance/policies/`), which the front office, the cashiers and the accountant may read too; revealing
+      a policy's full number (`GET /api/v1/insurance/policies/{id:guid}/policy-number`); recording, changing and verifying
+      a policy (`POST /api/v1/insurance/policies/`, `PUT /api/v1/insurance/policies/{id:guid}`,
+      `POST /api/v1/insurance/policies/{id:guid}/verify`). Only the hospital administrator, of the roles that read or
+      manage policies, may open a restricted record, so a check on the list would stop the others from seeing such a
+      patient's policies at all. The search by the number on the card finds the same policies, and goes with the list.
+    - The pharmacy, worked by the pharmacists, who may neither open a restricted record nor break the glass: exporting
+      the statutory registers as the drug inspector is given them, which name every patient in full (the controlled-drug
+      and Schedule H registers with the address the law asks for), though on screen the registers and the day's narcotic
+      account show a restricted patient by the initials (`GET /api/v1/pharmacy/registers/controlled/export`,
+      `GET /api/v1/pharmacy/registers/schedule-h/export`, `GET /api/v1/pharmacy/ndps/daily/export`). A check would stop
+      them from exporting a register at all.
     - Video consultations, worked by the front desk from the patient search and the consultation list, which shows
       "Restricted patient": booking, calling off and sending the link again (`POST /api/v1/telehealth/sessions`,
       `POST /api/v1/telehealth/sessions/{id:guid}/cancel`, `POST /api/v1/telehealth/sessions/{id:guid}/resend-link`); and
@@ -1136,7 +1165,7 @@ and grants nothing.
       closed as cancelled only for a scan never done. The clinician withdrawing the order after the scan leaves the study
       and the form as they are and tells the radiologists. Each refusal is audited at Warning (`form_f.cancel_refused`).
       A completed Form F still cannot change, for anyone (`form_f.completed`): no correction path is offered;
-    - from 20 weeks the **second registered medical practitioner's opinion** (MTP Act s.3(2)(b), as amended in 2021) is
+    - over 20 weeks the **second registered medical practitioner's opinion** (MTP Act s.3(2)(b), as amended in 2021) is
       not typed on the case (`mtp.second_opinion_typed`): the second doctor records it
       (`POST /api/v1/mtp/cases/{id}/second-opinion`) signed in as themselves, or confirms it at the first doctor's screen
       with their own user name and password (ADR-014, purpose `mtp.second_opinion`, `mtp.certify`). Their name and
@@ -1273,7 +1302,7 @@ and grants nothing.
     high-alert, so typing a name instead of picking the drug clears nothing.
   - a patient leaving against medical advice (LAMA, DAMA, and LAMA from the emergency department) is witnessed in the
     same way by a different member of staff, never the doctor who explained the risks (see Maker-checker, slice 8);
-  - the second doctor's opinion on a termination from 20 weeks is that doctor's own, never the certifying doctor's, and a
+  - the second doctor's opinion on a termination over 20 weeks is that doctor's own, never the certifying doctor's, and a
     body released from the mortuary on the police's clearance is witnessed by a second member of staff (see
     Maker-checker, slice 9);
   - in the blood bank, grouping, cross-match and issue are not all one person: grouping and cross-match record the
@@ -1461,6 +1490,12 @@ and grants nothing.
   - Tokens limited to a mandatory step (MFA enrolment, password change) may follow nothing and join no consultation.
   - An events connection lasts only as long as the token it opened with; a signed-out or revoked session cannot
     reconnect. (Video-consultation connections stay until the call ends.)
+  - The video-consultation hub takes connections from anyone, as guests do not sign in. So each of its methods checks
+    its caller itself (the link, the seat a join gave the connection, a signed-in caller's own permissions), and says
+    that anyone may call it (`[AllowAnonymousHubCall]`, a policy that lets through hub calls and no HTTP request). From
+    .NET 11 SignalR checks a hub method that says nothing against the fallback policy (sign-in), and it never reads
+    `[AllowAnonymous]` on a method. `HubMethodAuthorizationTests` fails for a method of such a hub that says nothing,
+    and keeps the methods open to anyone as a reviewed list. CI runs the hub journeys on .NET 10 and .NET 11.
 
 ### Personal data (DPDP Act 2023)
 The Privacy module ([privacy.md](../modules/privacy.md)) carries the hospital's duties under the Digital Personal Data
@@ -2162,11 +2197,13 @@ pass through any log, transcript or shared machine.
 
 **Rotating it** (every few years, at once if it may be exposed, or when someone who held it leaves): make a new pair as
 above with `-SecretName HC360_RELEASE_SIGNING_KEY_NEXT`, so that the current key still signs; add the new public key
-beside the old one and release that version signed with the old key; then replace the `HC360_RELEASE_SIGNING_KEY`
-secret with the new key, typed in from its copy (Settings › Secrets and variables › Actions), delete
-`HC360_RELEASE_SIGNING_KEY_NEXT`, and remove the old public key a release or two later, once every workstation runs a version
-that trusts the new one. A key that was exposed is removed from `ReleaseKeys.Trusted` in the next release; until a
-workstation has that release it still trusts the old key, so tell hospitals to upgrade.
+beside the old one and release that version signed with the old key; then replace the `release-signing` environment's
+`HC360_RELEASE_SIGNING_KEY` secret with the new key, typed in from its copy (Settings › Environments ›
+`release-signing` › Environment secrets, never the repository's Settings › Secrets and variables › Actions, which a
+branch's workflow run could read), delete the environment's `HC360_RELEASE_SIGNING_KEY_NEXT`, and remove the old public
+key a release or two later, once every workstation runs a version that trusts the new one. A key that was exposed is
+removed from `ReleaseKeys.Trusted` in the next release; until a workstation has that release it still trusts the old
+key, so tell hospitals to upgrade.
 
 ### Dependencies, secrets and code scanning
 CI runs these checks on every pull request and on main. A pull request cannot merge while one fails.
@@ -2200,33 +2237,51 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     the portal also get one each (`HC360-Staff-…`, `HC360-Portal-…`).
   - The .NET SBOMs come from the CycloneDX .NET tool (`.config/dotnet-tools.json`), with the .NET runtime packs a
     self-contained package carries added. The web ones come from cdxgen reading `src/web/pnpm-lock.yaml`
-    (`.github/sbom/package-lock.json`), without development-only packages. Both tools are pinned, and Dependabot
+    (`tools/sbom/package-lock.json`), without development-only packages. Both tools are pinned, and Dependabot
     updates them. `.github/scripts/sbom.mjs` makes the files and checks each against the CycloneDX schema.
   - HC360 ships no container images, so there is no image to scan. `deploy/docker/compose.dev.yml` is for developers
     only.
-- **Tools that do not ship**: the SBOM tool (cdxgen, `.github/sbom`), which runs inside the release build, and the
-  demo site's deploy tool (wrangler, `.github/demo-site`) each pin their whole tree in a lockfile of their own.
+- **Tools that do not ship**: the SBOM tool (cdxgen, `tools/sbom`), which runs inside the release build, and the
+  demo site's deploy tool (wrangler, `tools/demo-site`) each pin their whole tree in a lockfile of their own.
   - CI and the daily Security audit fail on a high or critical advisory against either (`npm audit --audit-level=high`).
     The patch windows (SEC-11) cover only what HC360 ships, so these are not recorded in
     `.github/security-advisories.json`.
   - Fix one by updating the tool, past Dependabot's 7-day wait. Where no release of the tool has the fix yet, hold the
     package at a fixed version in the tool's `overrides`, within the same major version, and say why in its
     `package.json`. Held now:
-    - body-parser at 2.4.0 under cdxgen 12.9.0 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
+    - body-parser at 2.4.0 under cdxgen 12.9.3 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
       run, is where it is used);
-    - tar at 8.1.2 under cdxgen 12.9.0, the one hold outside its major version: every 7.x has high advisories
+    - tar at 8.1.2 under cdxgen 12.9.3, the one hold outside its major version: every 7.x has high advisories
       (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and fifteen others), fixed
       only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
       reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
-    - ws at 8.23.0 under wrangler 4.156.2 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x; miniflare pins 8.21.0).
-  - Moderate and low ones wait for the tool's next update. On 1 December 2026 these were four moderate advisories
-    under cdxgen 12.9.0, all through glob 13 and minimatch 10, whose fixes are in their next major versions:
+    - ws at 8.23.0 under wrangler 4.171.0 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x). miniflare pinned 8.21.0, but the
+      one wrangler 4.171.0 brings, 5.20261201.0-beta, asks for 8.23.1 itself, so this hold is no longer needed: it keeps
+      ws one patch behind what miniflare asks for.
+  - Moderate and low ones wait for the tool's next update. On 12 December 2026 these were eight moderate advisories
+    under cdxgen 12.9.3. Five are through glob 13.0.6 and minimatch 10 (four since 1 December, and
+    GHSA-c6wh-w8c3-cv3g since 5 December):
     - a glob that keeps walking after its AbortSignal fires (GHSA-3g3m-2fjr-6pw4);
     - glob's `ignore` patterns without the brace-expansion limit (GHSA-qxr8-q827-836c);
+    - glob's absolute `ignore` pattern skipped when the `root` or `cwd` path contains braces (GHSA-c6wh-w8c3-cv3g);
     - pattern amplification in minimatch (GHSA-g3hv-75wg-m249);
     - minimatch's `escape()` matching more or less than its input (GHSA-c859-jr93-m5j4).
 
     The release build gives cdxgen the repository's own lockfile and patterns, so none is reachable with outside input.
+    cdxgen 12.9.3, its newest release on 12 December 2026, pins glob at exactly 13.0.6. glob 13.0.7 fixes the first of
+    them; the other four are fixed only in the next major versions of glob and minimatch.
+
+    Three, since 10 December, are through css-what 6.2.2, which cdxgen reaches through cheerio 1.2.0 and
+    cheerio-select 2.1.0:
+    - css-what's `parse()` overflowing the call stack on a deeply nested selector (GHSA-2xp8-p559-r942);
+    - its `stringify()` doing the same on a deeply nested selector's tree (GHSA-9j36-46c5-8qff);
+    - names that keep raw CSS delimiters, or lose their escapes in `stringify()`, so that a selector written into a
+      stylesheet can change rules outside its scope (GHSA-4x64-245j-54h4).
+
+    cdxgen uses cheerio, and so css-what, only to read two go.dev pages about a Go package, with four selectors of its
+    own, and it writes no stylesheet. The release build runs it for JavaScript only (`--type js`), and the repository
+    has no Go module, so that code does not run. css-what 8.1.0 fixes all three, but the newest cheerio-select on
+    12 December 2026, 2.1.0, still asks for css-what 6, so no release of cdxgen can take the fix yet.
 - **Dependabot** proposes updates every Monday: NuGet packages, the web packages, the .NET SDK (the server and HC360
   Desktop ship the runtime that comes with it) and the CI actions.
   - Minor and patch updates come grouped, and CI tests them like any change.
@@ -2306,6 +2361,7 @@ CI runs these checks on every pull request and on main. A pull request cannot me
 | Log entries created from user input (medium) | `ErrorHandling` (request path, correlation id), `FhirEndpoints`, `MealPlanService`, `GatewayWebhookLog` | False positive: each value is cleaned or checked before it is logged (masked path, correlation id and event id checked against a pattern, route template and printable resource type, internal error codes). With Code Security on, dismiss as "false positive" |
 | Log entries created from user input (medium) | `KeyRotationService.RetireDataKeyAsync` (Platform, retiring a data key), twice | False positive: the key's id comes from the request's path, but is logged only once it has matched a key in the ring, whose ids are 16 hexadecimal digits. Any other id, one carrying a forged log line among them, is refused as not found before anything is logged (`KeyRotationTests.A_key_id_not_in_the_ring_is_refused_before_it_is_logged`). Only an administrator allowed to manage the system, who has given their password again, gets that far. With Code Security on, dismiss as "false positive" |
 | Network data written to file (medium) | `src/web/demo/capture.mjs`, the demo's recording tool | False positive: writing the server's answers to files is what the tool is for. It records what HyFib's demo server answers each demo role, one file per role, in a folder the developer names. A developer runs it by hand (`src/web/demo/README.md`); no workflow runs it, and nothing in `src/web/demo` reaches a hospital (`Publish-HC360.ps1` builds only `src/web/apps`). With Code Security on, dismiss as "false positive" |
+| File data in outbound network request (medium) | `src/web/e2e/lib/stack.mjs` `get`, the end-to-end stack's health check | False positive: the file is the instance's own record, `instance.json`, which the stack writes when it makes the instance and reads back (`readInstance`). The only part of it that reaches the request is the record's `staff` address, `https://localhost:` and the instance's port, as the URL, and the request has no body: it asks the test instance on the same machine whether it is ready. The hospital CA certificate read just before it, passed as `ca` to check the server's certificate, is not what was flagged: the query looks only at a request's URL and what is written to it (CodeQL's `NodeJSLib.qll`, `NodeHttpUrlRequest`), and the same finding was raised before that code was added. Only the user running the stack can change the record (`instancesFolder` refuses an `E2E_ROOT` others could write to). A developer runs it by hand (`src/web/e2e/README.md`); no workflow runs it, and nothing in `src/web/e2e` reaches a hospital (`Publish-HC360.ps1` builds only `src/web/apps`). With Code Security on, dismiss as "false positive" |
 | Missing origin verification in `postMessage` handler (medium) | Portal `lib/proofOfWork/solver.worker.ts` | False positive: the handler is a dedicated Web Worker's, not a window's. A dedicated worker receives messages only from the page that started it, through its `Worker` object (`lib/proofOfWork/index.ts`; MDN, *DedicatedWorkerGlobalScope: message event*), so there is no other origin to check. It solves the proof-of-work challenge it is given and posts back the answer. With Code Security on, dismiss as "false positive" |
 
 | Rule | Where | Why it is accepted |

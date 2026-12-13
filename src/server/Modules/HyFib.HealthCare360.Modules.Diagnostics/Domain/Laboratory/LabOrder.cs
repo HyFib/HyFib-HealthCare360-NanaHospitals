@@ -143,8 +143,12 @@ public sealed class LabOrderItem : AuditableEntity, IFacilityScoped
 
     public bool IsPackageComponent => PackageBookingId is not null;
 
-    /// <summary>Verified or released results cannot disappear through cancellation; the report is amended instead.</summary>
-    public Result Cancel(string reason, DateTimeOffset now)
+    /// <summary>
+    /// Verified or released results cannot disappear through cancellation; the report is amended instead. Cancelling the test
+    /// again changes nothing. For a test made from an EMR order line, the line is cancelled too, with the reason.
+    /// </summary>
+    /// <param name="patientId">The patient of the test's accession, whose order it was.</param>
+    public Result Cancel(Guid patientId, string reason, DateTimeOffset now)
     {
         if (Status == LabOrderItemStatus.Cancelled)
         {
@@ -159,6 +163,11 @@ public sealed class LabOrderItem : AuditableEntity, IFacilityScoped
         Status = LabOrderItemStatus.Cancelled;
         CancelReason = reason;
         CancelledAt = now;
+        if (SourceOrderItemId is { } line)
+        {
+            Raise(new ServiceOrderWithdrawn(line, patientId, $"Lab test cancelled: {reason}"));
+        }
+
         return Result.Success();
     }
 

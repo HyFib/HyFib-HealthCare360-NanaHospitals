@@ -162,7 +162,9 @@ of the contribution period (April–September, October–March) once covered in 
   (`LeaveBalance.Encashed`), recording each as a separation encashment (`hr.leave_encashments`), so the balance no longer
   shows days already paid. It settles each overtime request it pays (`hr.overtime_settlements` with no payroll, the month
   that of the last working day), so no payroll pays it again, and sends a processed payroll with the employee's payslip
-  back to draft to be processed without it. Only for an employee with a leaving date (`settlement.not_leaving`), once
+  back to draft to be processed without it. Only for an employee with a leaving date (`settlement.not_leaving`), on that date: a
+  request that names another `lastWorkingDay` is refused (`settlement.last_day_differs`, 422), while the same date or none settles on
+  the recorded one (the statement without `/settle` can still be worked out on another day, to preview it); once
   (`settlement.already_settled`, 409: it paid out leave or overtime; one that paid out neither may be settled again, and
   pays what was approved since), with no in-service encashment waiting (`settlement.encashment_waiting`), no overtime
   request waiting for an approval (`settlement.overtime_waiting`: approved after the settlement, nothing would pay it),

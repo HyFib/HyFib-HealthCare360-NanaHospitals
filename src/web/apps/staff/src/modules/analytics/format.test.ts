@@ -35,6 +35,19 @@ describe('report values', () => {
     expect(formatValue('n/a', 'Integer')).toBe('n/a');
   });
 
+  it("shows a totals row's label as written, whatever its column's type", () => {
+    // The stock transaction report's first column is a date and time, and its totals row says "Total" there: the
+    // whole page failed to draw (RangeError: Invalid time value).
+    expect(formatValue('Total', 'DateTime')).toBe('Total');
+    expect(formatValue('Total', 'Date')).toBe('Total');
+    expect(formatValue('Total for the period', 'Date')).toBe('Total for the period');
+    expect(formatValue('2026-09-01T00:00:00', 'Date')).toMatch(/^01 Sept? 2026$/);
+    expect(formatValue('Total', 'Month')).toBe('Total');
+    expect(formatValue('Total', 'Integer')).toBe('Total');
+    expect(formatCategory('Total', 'DateTime')).toBe('Total');
+    expect(formatValue('2026-12-09T05:40:00Z', 'DateTime')).toMatch(/^09 Dec 2026, 11:10\s?am$/i);
+  });
+
   it('reads calendar dates and months without shifting the day', () => {
     expect(formatValue('2026-09-01', 'Date')).toMatch(/^01 Sept? 2026$/);
     expect(formatMonth('2026-09-01')).toMatch(/^Sept? 2026$/);

@@ -94,6 +94,7 @@ public sealed class InpatientModule : IModule
         services.AddScoped<HyFib.HealthCare360.Modules.Clinical.Services.IStayCareTeams, StayCareTeams>();
         services.Replace(ServiceDescriptor.Scoped<IRoomClassDirectory, RoomClassDirectory>());
         services.Replace(ServiceDescriptor.Scoped<IAdmissionDirectory, AdmissionDirectory>());
+        services.Replace(ServiceDescriptor.Scoped<IStayDetailsSource, StayDetailsSource>());
         services.AddScoped<MarService>();
         services.AddScoped<IMarChartAhead>(sp => sp.GetRequiredService<MarService>());
         services.AddScoped<IWardMedicines, WardMedicines>();

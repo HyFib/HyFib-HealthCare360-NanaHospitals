@@ -1,4 +1,5 @@
 using System.Net;
+using HyFib.HealthCare360.Modules.Inpatient;
 using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Discharge;
@@ -83,5 +84,28 @@ public sealed class AbscondedDischargeTests(HospitalServer server)
         var back = await nurse.GetAsync<AdmissionDetail>($"{Admissions}/{stay.Id}");
         (back.Status, back.PendingDischarge).ShouldBe((AdmissionStatus.Admitted, null));
         await CancelAsync(frontOffice, nurse, stay.Id);
+    }
+
+    /// <summary>
+    /// EHR-07: a stay asked to be closed as absconded before the patient's record was restricted (VIP) is closed only by a
+    /// nurse in charge who may open the record. One who may not is refused when they approve it, and the patient stays
+    /// admitted; once they break the glass, their approval closes the stay.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_the_stay_is_closed_only_by_a_nurse_in_charge_who_may_open_it()
+    {
+        var frontOffice = await server.SignInAsync(Users.FrontOffice);
+        var doctor = await server.SignInAsync(Users.Doctor);
+        var nurse = await server.SignInAsync(Users.Nurse);
+        var (patient, stay) = await AdmitAsync(server, frontOffice, doctor);
+        var asked = await AcceptedAsync(nurse, HttpMethod.Post, Complete(stay.Id),
+            new CompleteDischargeRequest(DischargeType.Absconded, null, "Not in the ward at the 6 pm round", NotifyPatient: false, Absconded: Report()));
+        await RestrictedRecords.MakeVipAsync(server, patient.Id);
+        var inCharge = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "nursing in charge", InpatientPermissions.NursingInCharge);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, inCharge, asked, patient.Id);
+        await RestrictedRecords.MakeVipAsync(server, patient.Id, vip: false);
+        (await nurse.GetAsync<AdmissionDetail>($"{Admissions}/{stay.Id}")).Status.ShouldBe(AdmissionStatus.Absconded);
+        await CleanBedAsync(nurse, stay.Id);
     }
 }

@@ -378,7 +378,8 @@ function NoteForm({ booking, note }: { booking: SurgeryDetail; note: OperationNo
 
         <div className={styles.footer}>
           <Caption1 className={styles.muted}>
-            Signing locks the note. The ward sees the post-op orders as soon as it is saved.
+            Signing locks the note. The post-op orders are not sent to the nursing station: recovery and the ward read
+            them on this record or the printed note.
           </Caption1>
           <Button
             icon={save.isPending ? <Spinner size="tiny" aria-hidden /> : <SaveRegular />}

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using HyFib.HealthCare360.Modules.Billing;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
 using HyFib.HealthCare360.Modules.Billing.Features.Charges;
@@ -222,6 +223,28 @@ public sealed class BillingDeskApprovalTests(HospitalServer server)
         var audited = await AuditAsync("billing.charge.cancelled", sutured.Id);
         audited.UserId.ShouldBe(await UserIdAsync(accountant));
         audited.Summary.ShouldNotBeNull().ShouldContain($"asked for by {asked.RequestedByName}");
+    }
+
+    /// <summary>
+    /// EHR-07: a charge's cancellation asked for before the patient's record was restricted (VIP) is approved only by someone
+    /// who may open the record. One who may not is refused, and the charge stands; once they break the glass, their approval
+    /// cancels it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_charge_is_cancelled_only_by_an_approver_who_may_open_it()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var billing = await server.SignInAsync(Users.Billing);
+        var patientId = await PatientAsync();
+        var procedure = await ServiceAsync(admin, "Incision and drainage", ServiceCategory.Procedure, 400m);
+        var charge = await ChargeAsync(billing, patientId, procedure);
+        var asked = await AskCancelAsync(billing, charge.Id, "Not done, the abscess settled");
+        await RestrictedRecords.MakeVipAsync(server, patientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "charge cancellations", BillingPermissions.DiscountsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patientId);
+        await RestrictedRecords.MakeVipAsync(server, patientId, vip: false);
+        (await ChargeAsync(billing, charge.Id)).Status.ShouldBe(ChargeStatus.Cancelled);
     }
 
     [Fact]

@@ -395,6 +395,12 @@ and the medicine is issued against it. A warning does not stop the issue and is 
 chart was checked when it went on it. The check runs when the medicine is issued, not when the indent is raised; the
 issue screen shows the alerts, says to ask the doctor for the order, and offers no way over them.
 
+**What the ward charts after the issue** (SRS revision 2.7). The ward keeps the chart's own limits whatever the pharmacy issued:
+an extra dose of an order the round schedules is kept to its doses a day and the spacing of its round times, a new order "as
+directed" carries its least time between doses or its most doses in 24 hours, and a medicine typed in with no order adds the
+same medicine given in the 24 hours before to its maximum daily dose (inpatient.md). The "As directed" chart line the IP pharmacy
+makes for a medicine it issues with no prescription has no limits and is not judged.
+
 **A batch that lasts** (review finding PH-3). FEFO, or a batch named, with a minimum shelf life sized to what the issue
 supplies: an issue against an indent, daily or STAT, and a direct issue supply the doses due now and last to the end of
 tomorrow; an issue against the in-patient prescription lasts the days its quantity covers of the line's course (the
@@ -480,7 +486,7 @@ Schedule H, H1 or X (supplychain.md).
 | Method | Path | Permission | Request → Response |
 |---|---|---|---|
 | GET | `/ndps/stores` | `pharmacy.ndps.count` or `pharmacy.registers` | → the stores that have held an NDPS drug |
-| GET | `/ndps/daily?storeId&date` · `/ndps/daily/export` | `pharmacy.registers` | → `NdpsDailyAccount` (Form 3H): per drug the opening stock, received, dispensed with each patient's UHID, other movements, closing stock, and `balanced` (the closing stock agrees with the register's balance) / CSV. Both audited |
+| GET | `/ndps/daily?storeId&date` · `/ndps/daily/export` | `pharmacy.registers` | → `NdpsDailyAccount` (Form 3H): per drug the opening stock, received, dispensed with each patient's name and UHID, other movements, closing stock, and `balanced` (the closing stock agrees with the register's balance) / CSV. Both audited. On screen a restricted patient the reader may not open is named by the initials, as in the registers; the CSV, Form 3H as the inspector is given it, names every patient in full (left to the hospital, SECURITY.md) |
 | GET | `/ndps/patients/{patientId}` | `pharmacy.registers` | → `NdpsPatientRecord` (Form 3E): the NDPS drugs dispensed to the patient, with the prescriber; restricted records refused (VIP guard), the read audited |
 | GET | `/ndps/annual?year` · `/ndps/annual/export` | `pharmacy.registers` | → `NdpsAnnualReturn`: January to December, all stores together (transfers between them cancel out): opening, received, consumed (less patients' returns), written off, closing, `balanced`, and next year's estimate (Form 3J: consumption plus 10%, in whole units) / CSV |
 | GET | `/ndps/counts?storeId` | `pharmacy.ndps.count` or `pharmacy.registers` | → the last 50 counts with their lines |
@@ -576,7 +582,8 @@ Refill rules. Authorised on the original OP prescription only, at most 12 refill
 ### Restricted patients in the pharmacy's lists
 The lists follow the restricted-record rules (SECURITY.md, Restricted records; review finding IP-1), as patient search and
 the OPD queue do (`PharmacyPrivacy`, over `PatientAccessGuard.HiddenNamesAsync`). The prescription queue, the ward indents,
-the issues to the wards, the staff refill requests and the invoices name a restricted (VIP) patient by the initials,
+the issues to the wards, the staff refill requests, the invoices, the statutory registers and the day's narcotic account
+(Form 3H) on screen name a restricted (VIP) patient by the initials,
 "R. K. S. (restricted)", to a reader who may not open the record (the pharmacist, by default), and in full to one who may
 (`patients.restricted.read`, or break-the-glass running for that patient); the UHID and the prescription, indent, issue,
 request and invoice numbers stay, so the patient is still served. Opening any of them goes through the patient guard. A

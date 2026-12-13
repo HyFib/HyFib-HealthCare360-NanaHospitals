@@ -33,9 +33,10 @@ updates:
         update-types: [minor, patch]
 
   # cdxgen, which makes the web apps' SBOMs (.github/scripts/sbom.mjs), with its lockfile. The CycloneDX .NET tool is in
-  # .config/dotnet-tools.json, which the nuget entry above updates.
+  # .config/dotnet-tools.json, which the nuget entry above updates. Its folder was under .github/ until December 2026,
+  # where every weekly run failed to open its pull request ("The request contains invalid or unauthorized changes").
   - package-ecosystem: npm
-    directory: /.github/sbom
+    directory: /tools/sbom
     schedule:
       interval: weekly
       day: monday
@@ -47,9 +48,10 @@ updates:
       sbom-tools:
         patterns: ["*"]
 
-  # Wrangler, which deploys the demo to Cloudflare (.github/workflows/demo-site.yml), with its lockfile.
+  # Wrangler, which deploys the demo to Cloudflare (.github/workflows/demo-site.yml), with its lockfile. Its folder left
+  # .github/ with the SBOM tool's, for the same reason.
   - package-ecosystem: npm
-    directory: /.github/demo-site
+    directory: /tools/demo-site
     schedule:
       interval: weekly
       day: monday

@@ -2,7 +2,7 @@ import { isApiError, type Gender, type PagedResult } from '@hc360/core';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
-import type { ChargeOutcome, ChargeStatus, Weekday } from '@/modules/ot/shared/types';
+import type { ChargeOutcome, ChargeStatus, OrderPriority, Weekday } from '@/modules/ot/shared/types';
 
 // ---------------------------------------------------------------- enums (JSON strings)
 
@@ -170,6 +170,8 @@ export interface ScheduleDialysisRequest {
   admissionId: string | null;
   /** The nephrologist's or dialysis medical officer's clinical reason (10+ characters) to book on an overdue re-screening. */
   rescreeningReason?: string | null;
+  /** The doctor's EMR order (one of the patient's open dialysis orders) the session is booked for; none for the unit's own schedule. */
+  orderId?: string | null;
 }
 
 export interface PreDialysisRequest {
@@ -282,6 +284,8 @@ export interface DialysisSessionDetail {
   /** The patient's re-screening is overdue today: booking or starting needs a doctor's reason. */
   seroRescreeningOverdueNow?: boolean;
   seroTestedOn?: string | null;
+  /** The number of the doctor's EMR order the session was booked for; none for a session of the unit's own schedule. */
+  orderNumber?: string | null;
 }
 
 export interface DialysisBoardMachine {
@@ -311,6 +315,31 @@ export interface DialysisBoard {
   dueNotScheduled: DialysisDuePatient[];
 }
 
+/**
+ * A doctor's EMR order for dialysis with a session still to book. `sessionsBooked` are booked or running, `sessionsDone`
+ * given; the order's line in the EMR is completed once the sessions ordered are given. `enrolled`: the patient has an
+ * active dialysis enrolment, which a booking needs. For a chart the user may not open, the service is withheld and the
+ * doctor's notes left out.
+ */
+export interface DialysisOrderListItem {
+  id: string;
+  orderNumber: string;
+  patientId: string;
+  uhid: string;
+  patientName: string;
+  serviceName: string;
+  priority: OrderPriority;
+  sessionsOrdered: number;
+  sessionsBooked: number;
+  sessionsDone: number;
+  sessionsToBook: number;
+  orderedByPractitionerId: string | null;
+  orderedByName: string | null;
+  orderedAt: string;
+  notes: string | null;
+  enrolled: boolean;
+}
+
 // ---------------------------------------------------------------- queries
 
 export interface SessionFilters {
@@ -334,6 +363,8 @@ export const dialysisKeys = {
   machines: (includeInactive: boolean) => ['dialysis', 'machines', includeInactive] as const,
   boards: ['dialysis', 'board'] as const,
   board: (date: string, shift?: DialysisShift) => ['dialysis', 'board', date, shift ?? 'all'] as const,
+  orderLists: ['dialysis', 'orders'] as const,
+  orders: (patientId?: string) => ['dialysis', 'orders', patientId ?? 'all'] as const,
   sessionLists: ['dialysis', 'sessions'] as const,
   sessions: (filters: SessionFilters) => ['dialysis', 'sessions', filters] as const,
   session: (id: string) => ['dialysis', 'session', id] as const,
@@ -363,6 +394,14 @@ export const dialysisQueries = {
       queryKey: dialysisKeys.board(date, shift),
       queryFn: ({ signal }) => api.get<DialysisBoard>('/api/v1/dialysis/board', { query: { date, shift }, signal }),
       placeholderData: keepPreviousData,
+      refetchInterval: 60_000,
+    }),
+  /** The doctors' EMR orders with a session still to book, stat and urgent first; one patient's alone with `patientId`. */
+  orders: (patientId?: string) =>
+    queryOptions({
+      queryKey: dialysisKeys.orders(patientId),
+      queryFn: ({ signal }) =>
+        api.get<DialysisOrderListItem[]>('/api/v1/dialysis/orders', { query: { patientId }, signal }),
       refetchInterval: 60_000,
     }),
   sessions: (filters: SessionFilters) =>

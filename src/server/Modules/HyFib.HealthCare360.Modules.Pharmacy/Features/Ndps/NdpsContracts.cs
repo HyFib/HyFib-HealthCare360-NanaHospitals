@@ -15,7 +15,8 @@ public sealed record NdpsMovement(
     string? PatientName,
     string? PrescriberName,
     string? PrescriptionNumber,
-    string? Remarks);
+    string? Remarks,
+    Guid? PatientId = null);
 
 /// <summary>
 /// A drug's day in a store (Form 3H): the opening stock, what came in, what was dispensed to patients and what else

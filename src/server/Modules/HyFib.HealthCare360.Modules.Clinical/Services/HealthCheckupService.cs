@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Messaging;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Numbering;
 
@@ -27,6 +28,7 @@ public sealed class HealthCheckupService(
     PatientContactAccess contacts,
     INotificationService notifications,
     ServicePrices prices,
+    IOutbox outbox,
     TimeProvider time)
 {
     private readonly PackageBilling billing = new(charges);
@@ -276,9 +278,10 @@ public sealed class HealthCheckupService(
 
     /// <summary>
     /// Checks the patient in and charges the package in the same unit of work. If Billing refuses the charge (package no
-    /// longer offered, merged UHID…) the check-in is refused and the booking stays as it was. A check-up a company pays
-    /// for is charged on a visit billed to the company: the visit the desk links, which must be billed to it, or else a
-    /// health check-up visit opened with the check-in.
+    /// longer offered, merged UHID…) the check-in is refused and the booking stays as it was. The package is billed at the
+    /// facility that booked the check-up, whichever facility's desk checks the patient in, so a visit the desk links must be
+    /// that facility's. A check-up a company pays for is charged on a visit billed to the company: the visit the desk links,
+    /// which must be billed to it, or else a health check-up visit opened with the check-in at the facility that booked it.
     /// </summary>
     public async Task<Result<BookingDto>> CheckInAsync(Guid id, Guid? visitId, CancellationToken ct)
     {
@@ -289,6 +292,11 @@ public sealed class HealthCheckupService(
             if (visitId is { } vid && !await VisitBelongsToAsync(vid, b.PatientId, ct))
             {
                 return Error.Field("visitId", "This visit does not belong to the patient.");
+            }
+
+            if (visitId is { } atFacility && await OtherFacilitysVisitAsync(b, atFacility, ct) is { } elsewhere)
+            {
+                return elsewhere;
             }
 
             if (visitId is { } linked && await ClosedVisitAsync(linked, ct) is { } closed)
@@ -334,8 +342,31 @@ public sealed class HealthCheckupService(
     public Task<Result<BookingDto>> CompleteStopAsync(Guid id, Guid itemId, string? notes, CancellationToken ct) =>
         ChangeAsync(id, b => Task.FromResult(b.CompleteStop(itemId, currentUser.UserId, notes, time.GetUtcNow())), ct);
 
-    public Task<Result<BookingDto>> SkipStopAsync(Guid id, Guid itemId, string reason, CancellationToken ct) =>
-        ChangeAsync(id, b => Task.FromResult(b.SkipStop(itemId, currentUser.UserId, reason, time.GetUtcNow())), ct);
+    /// <summary>
+    /// Marks a stop not done, and cancels the tests the check-up's order has for it that are not done yet, with the desk's
+    /// reason (<see cref="CancelStopTestsAsync"/>), so they leave the departments' worklists and the EMR. In a transaction, as
+    /// a doctor's cancellation is saved: the departments' handlers lock their work until it commits.
+    /// </summary>
+    public async Task<Result<BookingDto>> SkipStopAsync(Guid id, Guid itemId, string reason, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var skipped = await ChangeAsync(id, async b =>
+        {
+            var result = b.SkipStop(itemId, currentUser.UserId, reason, time.GetUtcNow());
+            if (result.IsSuccess)
+            {
+                await CancelStopTestsAsync(b, b.Itinerary.First(i => i.Id == itemId), reason, ct);
+            }
+
+            return result;
+        }, ct);
+        if (skipped.IsSuccess)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
+        return skipped;
+    }
 
     public Task<Result<BookingDto>> RecordSummaryAsync(Guid id, CheckupSummaryRequest request, CancellationToken ct) =>
         ChangeAsync(id, b =>
@@ -567,7 +598,6 @@ public sealed class HealthCheckupService(
             CorporatePayerId = batch?.PayerId,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
         };
-        booking.PlanItinerary(await PlanStopsAsync(applicable, ct));
         if (visitId is not null)
         {
             // A walk-in is checked in as it is booked, so its package is charged now, exactly as at a later check-in.
@@ -578,8 +608,8 @@ public sealed class HealthCheckupService(
             }
         }
 
-        var diagnosticIds = applicable.Where(i => i.Kind == PackageItemKind.Investigation && i.ServiceItemId is not null && DiagnosticCategories.Contains(i.Category))
-            .Select(i => i.ServiceItemId!.Value).Distinct().ToList();
+        var diagnosticIds = applicable.Where(IsOrdered).Select(i => i.ServiceItemId!.Value).Distinct().ToList();
+        ClinicalOrder? placed = null;
         if (diagnosticIds.Count > 0)
         {
             var services = await db.Set<ServiceItem>().AsNoTracking().Where(s => diagnosticIds.Contains(s.Id) && s.IsActive).ToListAsync(ct);
@@ -593,18 +623,29 @@ public sealed class HealthCheckupService(
                 return order.Error!;
             }
 
+            // The EMRs open on the patient are told once the booking commits, the desk's or the batch's. Queued after all that
+            // can refuse the booking: rolling a batch's booking back to its savepoint would leave the push in the unit of work.
             booking.OrderId = order.Value.Id;
+            ClinicalOrderRealtime.PlacedAfterCommit(outbox, order.Value);
+            placed = order.Value;
         }
 
+        // Planned once the order is placed, so that each stop keeps the lines of its own tests.
+        booking.PlanItinerary(await PlanStopsAsync(applicable, placed?.Items ?? [], ct));
         db.Add(booking);
         return booking;
     }
 
+    /// <summary>A test of the package that the booking's order is placed for: a diagnostic investigation, by its service.</summary>
+    private static bool IsOrdered(HealthPackageItem item) =>
+        item.Kind == PackageItemKind.Investigation && item.ServiceItemId is not null && DiagnosticCategories.Contains(item.Category);
+
     /// <summary>
     /// One stop per department: fasting samples first, then cardiac tests, imaging, other services and consultations last
-    /// (the doctor reviews once results are available).
+    /// (the doctor reviews once results are available). Each keeps the lines of <paramref name="lines"/>, the booking's order,
+    /// for the tests done at it.
     /// </summary>
-    private async Task<List<ItineraryStop>> PlanStopsAsync(IReadOnlyList<HealthPackageItem> items, CancellationToken ct)
+    private async Task<List<ItineraryStop>> PlanStopsAsync(IReadOnlyList<HealthPackageItem> items, IReadOnlyCollection<ClinicalOrderItem> lines, CancellationToken ct)
     {
         var serviceIds = items.Where(i => i.ServiceItemId is not null).Select(i => i.ServiceItemId!.Value).ToList();
         var serviceDepartments = await db.Set<ServiceItem>().AsNoTracking().Where(s => serviceIds.Contains(s.Id))
@@ -630,13 +671,21 @@ public sealed class HealthCheckupService(
             _ => 5,
         };
 
+        // The order has a line for each test it was placed for, by its service (none for a service out of use).
+        List<Guid> LinesOf(IEnumerable<HealthPackageItem> stop)
+        {
+            var services = stop.Where(IsOrdered).Select(i => i.ServiceItemId!.Value).ToHashSet();
+            return lines.Where(l => services.Contains(l.ServiceItemId)).Select(l => l.Id).ToList();
+        }
+
         return items
             .Select(i => (Item: i, Department: Resolve(i)))
             .GroupBy(x => (x.Department.Id, x.Department.Name, IsConsultation: x.Item.Kind == PackageItemKind.Consultation))
             .OrderBy(g => g.Min(x => Rank(x.Item)))
             .Select(g => new ItineraryStop(g.Key.Id, g.Key.Name, g.Key.IsConsultation
                 ? $"Consultation — {g.Key.Name}"
-                : (g.First().Item.Category == ServiceCategory.Laboratory ? "Sample collection: " : string.Empty) + string.Join(", ", g.Select(x => x.Item.Name))))
+                : (g.First().Item.Category == ServiceCategory.Laboratory ? "Sample collection: " : string.Empty) + string.Join(", ", g.Select(x => x.Item.Name)),
+                LinesOf(g.Select(x => x.Item))))
             .ToList();
     }
 
@@ -714,6 +763,28 @@ public sealed class HealthCheckupService(
         db.Set<Visit>().AnyAsync(v => v.Id == visitId && v.PatientId == patientId, ct);
 
     /// <summary>
+    /// Why the check-up cannot be checked in on this visit, one of another facility than the one that booked it, or null
+    /// when the visit is that facility's. The package is billed with the visit it is checked in on, at the visit's facility,
+    /// and a check-up is billed at the facility that booked it, whose departments do its tests (<see cref="PackageBilling"/>):
+    /// the desk of another facility, whose own visits are the only ones it links, checks the patient in on no visit.
+    /// </summary>
+    private async Task<Error?> OtherFacilitysVisitAsync(PackageBooking booking, Guid visitId, CancellationToken ct)
+    {
+        var visit = await db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(v => v.Id == visitId)
+            .Select(v => new { v.FacilityId, v.VisitNumber }).FirstAsync(ct);
+        if (visit.FacilityId == booking.FacilityId)
+        {
+            return null;
+        }
+
+        var names = await db.Set<Facility>().AsNoTracking().IgnoreQueryFilters()
+            .Where(f => f.Id == visit.FacilityId || f.Id == booking.FacilityId).ToDictionaryAsync(f => f.Id, f => f.Name, ct);
+        var booked = names[booking.FacilityId];
+        return Error.Field("visitId", $"Visit {visit.VisitNumber} is at {names[visit.FacilityId]}, and this check-up is billed at {booked}, where it was "
+                                     + $"booked. Check in without linking a visit: the package is billed at {booked}.");
+    }
+
+    /// <summary>
     /// Why a check-up cannot be booked or checked in on this visit, or null while the visit is open. The package is charged
     /// on the visit and its tests ordered on it, so neither may land on a visit closed at the desk or cancelled, nor on one
     /// closing at this moment: asked under the visit's lock, in the caller's transaction, as an order asks it
@@ -788,6 +859,11 @@ public sealed class HealthCheckupService(
     private async Task<Visit?> OwnVisitAsync(PackageBooking booking, CancellationToken ct) =>
         booking is { VisitOpenedForCheckup: true, VisitId: { } visitId } ? await OpenVisit(db, visitId).FirstOrDefaultAsync(ct) : null;
 
+    /// <summary>
+    /// Cancels the check-up's tests not done (<see cref="ServiceOrderCancelled"/> for each), in the caller's unit of work:
+    /// the no-show's, the desk's cancellation or the visit's. The EMRs open on the patient are told once that commits
+    /// (<see cref="ClinicalOrderRealtime"/>), and not at all when nothing was left to cancel.
+    /// </summary>
     private async Task CancelOrderAsync(PackageBooking booking, string reason, CancellationToken ct)
     {
         if (booking.OrderId is not { } orderId)
@@ -796,9 +872,46 @@ public sealed class HealthCheckupService(
         }
 
         var order = await db.Set<ClinicalOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == orderId, ct);
-        if (order is not null && order.Items.Any(i => i.IsOpen))
+        if (order is not null && order.Items.Any(i => i.IsOpen) && order.Cancel(reason, time.GetUtcNow()).IsSuccess)
         {
-            order.Cancel(reason, time.GetUtcNow());
+            ClinicalOrderRealtime.ChangedAfterCommit(db, outbox, order);
+        }
+    }
+
+    /// <summary>
+    /// Cancels the tests of a stop marked not done that are not done yet, as a doctor cancels a line
+    /// (<see cref="ServiceOrderCancelled"/> for each): the department cancels its work, or keeps it and tells its staff when it
+    /// is too far along. The package charge stands, since a check-up's tests are charged once, as the package. Only the stop's
+    /// own lines (<see cref="ItineraryItem.OrderItemIds"/>): a consultation stop cancels nothing, and a stop planned before
+    /// stops kept them leaves its tests to their departments. The EMRs open on the patient are told once the skip commits
+    /// (<see cref="ClinicalOrderRealtime"/>), and not at all when nothing was left to cancel.
+    /// </summary>
+    private async Task CancelStopTestsAsync(PackageBooking booking, ItineraryItem stop, string reason, CancellationToken ct)
+    {
+        if (booking.OrderId is not { } orderId || stop.OrderItemIds is not { Count: > 0 } lines)
+        {
+            return;
+        }
+
+        var order = await db.Set<ClinicalOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == orderId, ct);
+        if (order is null)
+        {
+            return;
+        }
+
+        // A line keeps 300 characters of reason, as many as the desk may give before the prefix.
+        var why = $"Health checkup stop skipped: {reason.Trim()}";
+        why = why.Length <= ClinicalOrderService.MaxCancelReason ? why : why[..ClinicalOrderService.MaxCancelReason];
+        var now = time.GetUtcNow();
+        var cancelled = false;
+        foreach (var line in order.Items.Where(i => i.IsOpen && lines.Contains(i.Id)).ToList())
+        {
+            cancelled |= order.CancelItem(line.Id, why, now).IsSuccess;
+        }
+
+        if (cancelled)
+        {
+            ClinicalOrderRealtime.ChangedAfterCommit(db, outbox, order);
         }
     }
 

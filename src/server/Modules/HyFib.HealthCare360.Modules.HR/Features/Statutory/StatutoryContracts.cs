@@ -52,7 +52,10 @@ public sealed record BonusRegisterDto(
 
 public sealed record SettlementRecoveryInput(string Code, string Description, decimal Amount);
 
-/// <param name="LastWorkingDay">None takes the employee's recorded last working day (or today).</param>
+/// <param name="LastWorkingDay">
+/// None takes the employee's recorded last working day (or today, for a statement worked out before a separation). Settling takes
+/// the recorded one and refuses another day.
+/// </param>
 /// <param name="UnpaidSalary">Salary for days worked that no payroll month has paid.</param>
 /// <param name="MinimumWage">The minimum wage the bonus ceiling uses; none takes the one set up for payroll (the employee's state and category).</param>
 /// <param name="BonusDisqualified">Dismissed for fraud, violence or theft (Payment of Bonus Act s.9): no bonus.</param>

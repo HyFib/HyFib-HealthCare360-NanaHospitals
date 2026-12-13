@@ -18,6 +18,7 @@ internal sealed class SpecialtyCarePatientMergeMap : IPatientMergeMap
             .Moves<BloodIssue>(nameof(BloodIssue.PatientId), typeof(PatientMergeHandler))
             .Moves<BloodRequest>(nameof(BloodRequest.PatientId), typeof(PatientMergeHandler))
             .Moves<CrossMatch>(nameof(CrossMatch.PatientId), typeof(PatientMergeHandler))
+            .Moves<DialysisOrder>(nameof(DialysisOrder.PatientId), typeof(PatientMergeHandler))
             .Moves<DialysisPatientProfile>(nameof(DialysisPatientProfile.PatientId), typeof(PatientMergeHandler))
             .Moves<DialysisSession>(nameof(DialysisSession.PatientId), typeof(PatientMergeHandler))
             .Moves<Dialyzer>(nameof(Dialyzer.PatientId), typeof(PatientMergeHandler))

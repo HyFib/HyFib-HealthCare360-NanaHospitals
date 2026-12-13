@@ -7,6 +7,24 @@ using HyFib.HealthCare360.Platform.Realtime;
 namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 
 /// <summary>
+/// Keeps a physiotherapy referral still while its sessions are counted. Recording a session as given, completing or cancelling
+/// the referral, and cancelling its line in the EMR each lock the referral's row (FOR UPDATE) before they read it, and hold the
+/// lock to their commit. So they are made one after the other, each seeing those before it: of two sessions recorded at the same
+/// moment the second counts the first, so the EMR is told once that the treatment has begun, and a session is not recorded on a
+/// referral completed or cancelled at that moment.
+/// </summary>
+internal static class PhysioReferralLocks
+{
+    /// <summary>Locks the referral <paramref name="referralId"/>. Call it in the transaction that reads or changes it: the lock lasts as long as that transaction.</summary>
+    public static Task LockAsync(HospitalDbContext db, Guid referralId, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"SELECT 1 FROM specialtycare.physio_referrals WHERE id = {referralId} FOR UPDATE", ct);
+
+    /// <summary>Locks the referral made for the EMR order line <paramref name="orderItemId"/>, if there is one, as <see cref="LockAsync"/> does.</summary>
+    public static Task LockForLineAsync(HospitalDbContext db, Guid orderItemId, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"SELECT 1 FROM specialtycare.physio_referrals WHERE order_item_id = {orderItemId} FOR UPDATE", ct);
+}
+
+/// <summary>
 /// Physiotherapy workflow (PHY-01..04): referral → assessment → treatment plan → scheduled sessions → attendance,
 /// progress notes and per-session charges. Sessions cannot exceed the plan, and treatment needs an assessment first.
 /// </summary>
@@ -256,27 +274,48 @@ public sealed class PhysioService(
     public Task<Result> CloseSessionAsync(Guid sessionId, ClosePhysioSessionRequest request, CancellationToken ct) =>
         ChangeSessionAsync(sessionId, s => Task.FromResult(s.Close(request.Missed ? PhysioSessionStatus.Missed : PhysioSessionStatus.Cancelled, request.Reason)), ct);
 
-    /// <summary>Records the session and bills it per modality (PHY-04).</summary>
-    public Task<Result> AttendAsync(Guid sessionId, AttendPhysioSessionRequest request, CancellationToken ct) =>
-        ChangeSessionAsync(sessionId, async session =>
+    /// <summary>
+    /// Records the session and bills it per modality (PHY-04). The referral is locked first and the session read under the lock
+    /// (<see cref="PhysioReferralLocks"/>): the first session given of a referral made from an EMR order puts its line In
+    /// progress, and a session is not recorded on a referral completed or cancelled at the same moment.
+    /// </summary>
+    public async Task<Result> AttendAsync(Guid sessionId, AttendPhysioSessionRequest request, CancellationToken ct)
+    {
+        var referralId = await db.Set<PhysioSession>().Where(s => s.Id == sessionId).Select(s => (Guid?)s.ReferralId).FirstOrDefaultAsync(ct);
+        if (referralId is null)
         {
-            var referral = await db.Set<PhysioReferral>().AsNoTracking().FirstAsync(r => r.Id == session.ReferralId, ct);
-            var open = referral.EnsureOpen();
-            if (open.IsFailure)
-            {
-                return open;
-            }
+            return Error.NotFound(nameof(PhysioSession), sessionId);
+        }
 
-            var result = session.Attend(request.Modalities, request.ProgressNote, request.PainBefore, request.PainAfter, request.DurationMinutes,
-                currentUser.Stamp(time.GetUtcNow()));
-            if (result.IsSuccess)
-            {
-                var outcome = await PostChargesAsync(session, referral, ct);
-                session.RecordCharges(outcome.Status, outcome.Error);
-            }
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await PhysioReferralLocks.LockAsync(db, referralId.Value, ct);
+        var session = await db.Set<PhysioSession>().FirstAsync(s => s.Id == sessionId, ct);
+        var referral = await db.Set<PhysioReferral>().FirstAsync(r => r.Id == session.ReferralId, ct);
+        var open = referral.EnsureOpen();
+        if (open.IsFailure)
+        {
+            return open;
+        }
 
+        var by = currentUser.Stamp(time.GetUtcNow());
+        var result = session.Attend(request.Modalities, request.ProgressNote, request.PainBefore, request.PainAfter, request.DurationMinutes, by);
+        if (result.IsFailure)
+        {
             return result;
-        }, ct);
+        }
+
+        var outcome = await PostChargesAsync(session, referral, ct);
+        session.RecordCharges(outcome.Status, outcome.Error);
+
+        // This session is not saved as given yet: it is counted with those that are.
+        var given = await db.Set<PhysioSession>()
+            .CountAsync(s => s.ReferralId == referral.Id && s.Id != session.Id && s.Status == PhysioSessionStatus.Attended, ct);
+        referral.SessionGiven(given + 1, by.At);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        await PublishAsync(session.FacilityId, ct);
+        return Result.Success();
+    }
 
     public async Task<Result<ChargeOutcome>> RetryChargesAsync(Guid sessionId, CancellationToken ct)
     {
@@ -328,6 +367,11 @@ public sealed class PhysioService(
             return access;
         }
 
+        // Locked to the commit, and read again under the lock (PhysioReferralLocks): a session recorded at the same moment is
+        // either seen here (a cancellation is refused once treatment was given), or waits and is refused once the referral is closed.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await PhysioReferralLocks.LockAsync(db, referralId, ct);
+        await db.Entry(referral).ReloadAsync(ct);
         var result = await change(referral);
         if (result.IsFailure)
         {
@@ -335,6 +379,7 @@ public sealed class PhysioService(
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await PublishAsync(referral.FacilityId, ct);
         return Result.Success();
     }

@@ -100,16 +100,20 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         // The lab draws the CRP's tube (the counter waives payment here: this test is about the visit); the blood count's
         // tube is not drawn, nor the X-ray taken, when the patient leaves and the desk cancels the visit.
         var accession = await AccessionAsync(lab, patientId);
-        await WithoutPaymentGateAsync(() => lab.PostAsync<List<SampleLabel>>($"/api/v1/lab/orders/{accession.Id}/collect",
+        await WithoutPaymentGateAsync(server, () => lab.PostAsync<List<SampleLabel>>($"/api/v1/lab/orders/{accession.Id}/collect",
             new CollectSamplesRequest([TubeOf(accession, Crp)], null, "Left arm")));
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         await VisitCancellation.CancelAsync(server, frontOffice, visit.Id, "Patient left before the tests");
         const string reason = "Visit cancelled: Patient left before the tests";
 
-        // The doctor's order shows the blood count and the X-ray withdrawn, with the reason; the CRP goes on.
+        // The doctor, with the patient's orders open in the EMR, is told of the order, once for both lines withdrawn, and
+        // finds the blood count and the X-ray withdrawn, with the reason; the CRP goes on.
+        (await emr.HearAsync(order.Id)).PatientId.ShouldBe(patientId);
         var lines = (await doctor.GetAsync<OrderDto>($"{Orders}/{order.Id}")).Items.ToDictionary(i => i.ServiceCode);
         (lines[Cbc].Status, lines[Cbc].CancelReason).ShouldBe((OrderItemStatus.Cancelled, reason));
         (lines[ChestXray].Status, lines[ChestXray].CancelReason).ShouldBe((OrderItemStatus.Cancelled, reason));
         lines[Crp].Status.ShouldBe(OrderItemStatus.Ordered);
+        (await emr.AllHeardAsync(order.Id)).Count.ShouldBe(1);
 
         // So does the lab: the blood count is cancelled and off the collection list, the CRP's tube is in its hands.
         accession = await lab.GetAsync<LabOrderDetail>($"/api/v1/lab/orders/{accession.Id}");
@@ -210,8 +214,10 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         var visit = await CheckInAsync(frontOffice, doctor, patientId);
         var booking = await frontOffice.PostAsync<BookingDto>(Bookings, new BookCheckupRequest(patientId, package.Id, Today(), visit.Id, null));
         booking.Status.ShouldBe(BookingStatus.CheckedIn);
+        var orderId = booking.OrderId.ShouldNotBeNull();
 
         // The patient leaves before the blood is drawn, and the desk cancels the visit.
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         await VisitCancellation.CancelAsync(server, frontOffice, visit.Id, "Patient left before the check-up");
 
         // The check-up goes with it, as its own cancellation does: the booking, the package charge and the blood count.
@@ -219,6 +225,13 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         (cancelled.Status, cancelled.CancelReason).ShouldBe((BookingStatus.Cancelled, "Visit cancelled: Patient left before the check-up"));
         (await PackageChargeAsync(billing, visit.Id, package)).Status.ShouldBe(ChargeStatus.Cancelled);
         (await AccessionAsync(lab, patientId)).Items.Single(i => i.TestCode == Cbc).Status.ShouldBe(LabOrderItemStatus.Cancelled);
+
+        // The doctor, with the patient's orders open in the EMR, is told of the check-up's order, once, and finds the blood
+        // count cancelled with the check-up.
+        (await emr.HearAsync(orderId)).PatientId.ShouldBe(patientId);
+        var line = (await doctor.GetAsync<OrderDto>($"{Orders}/{orderId}")).Items.ShouldHaveSingleItem();
+        (line.Status, line.CancelReason).ShouldBe((OrderItemStatus.Cancelled, "Health checkup cancelled: Visit cancelled: Patient left before the check-up"));
+        (await emr.AllHeardAsync(orderId)).Count.ShouldBe(1);
     }
 
     [Fact]
@@ -237,12 +250,16 @@ public sealed class ClosedEncounterTests(HospitalServer server)
         // The package is billed and the bill finalised before the desk cancels the visit.
         var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(visit.Id, null, null));
         await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
+        await using var emr = await LiveOrders.OpenAsync(server, doctor);
         await VisitCancellation.CancelAsync(server, frontOffice, visit.Id, "Visit opened twice");
 
         // The patient has paid for the check-up: it stays, and so does its blood count, until billing refunds the package.
         (await frontOffice.GetAsync<BookingDto>($"{Bookings}/{booking.Id}")).Status.ShouldBe(BookingStatus.CheckedIn);
         (await PackageChargeAsync(billing, visit.Id, package)).Status.ShouldBe(ChargeStatus.Billed);
         (await AccessionAsync(lab, patientId)).Items.Single(i => i.TestCode == Cbc).Status.ShouldBe(LabOrderItemStatus.Ordered);
+        var orderId = booking.OrderId.ShouldNotBeNull();
+        (await doctor.GetAsync<OrderDto>($"{Orders}/{orderId}")).Items.ShouldHaveSingleItem().Status.ShouldBe(OrderItemStatus.Ordered);
+        (await emr.AllHeardAsync(orderId)).ShouldBeEmpty("nothing on the check-up's order changed");
 
         // The check-up desk is told what to do.
         var notice = (await admin.GetAsync<PagedResult<UserNotificationDto>>("/api/v1/notifications?pageSize=200")).Items
@@ -427,7 +444,7 @@ public sealed class ClosedEncounterTests(HospitalServer server)
     /// Runs <paramref name="collect"/> with the lab's payment gate off in the administrator's facility, as the counter waives
     /// it, and puts it back.
     /// </summary>
-    private async Task WithoutPaymentGateAsync(Func<Task> collect)
+    internal static async Task WithoutPaymentGateAsync(HospitalServer server, Func<Task> collect)
     {
         var admin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var facilityId = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId

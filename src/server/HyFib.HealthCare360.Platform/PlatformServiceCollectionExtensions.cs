@@ -251,9 +251,14 @@ public static class PlatformServiceCollectionExtensions
             .Configure<SigningKeyStore>((jwt, keys) => jwt.TokenValidationParameters.IssuerSigningKeyResolver = (_, _, keyId, _) => keys.ValidationKeys(keyId));
 
         // Deny by default: a request whose endpoint states no authorization of its own requires a signed-in user. Every
-        // endpoint states it (checked by EndpointAuthorizationTests), so this only guards against one that forgets.
+        // endpoint states it (checked by EndpointAuthorizationTests), so this only guards against one that forgets. From
+        // .NET 11 SignalR applies it to a hub method too, so a method a guest may call states a policy of its own, which
+        // lets through hub calls and nothing else (AllowAnonymousHubCallAttribute, HubMethodAuthorizationTests).
         services.AddAuthorization(authorization =>
-            authorization.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        {
+            authorization.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+            authorization.AddPolicy(AllowAnonymousHubCallAttribute.PolicyName, AllowAnonymousHubCallAttribute.CallPolicy);
+        });
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddSingleton<PermissionGate>();
         services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
@@ -320,6 +325,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<SettingChanges>();
         services.AddScoped<IApprovalAction, SettingChangeApproval>();
         services.AddScoped<IFeatureFlags, FeatureFlags>();
+        services.AddScoped<FeatureSwitches>();
         services.AddScoped<IIntegrationLogger, IntegrationLogger>();
         services.AddScoped<IntegrationTrace>();
 
@@ -360,6 +366,9 @@ public static class PlatformServiceCollectionExtensions
         // A service's price changes only when two people agree.
         services.AddScoped<ServicePrices>();
         services.AddScoped<ServiceChargeSources>();
+
+        // Services a department charges by itself (a new dialyzer at its first use) are not ordered in the EMR.
+        services.AddScoped<ChargeOnlyServices>();
 
         // A doctor with work ahead (appointments, admissions, surgeries) is taken out of use only once it is named.
         services.AddScoped<PractitionerWorkSources>();
@@ -429,6 +438,9 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<ICounterTerminal, NullCounterTerminal>();
         services.TryAddScoped<IRoomClassDirectory, NullRoomClassDirectory>();
         services.TryAddScoped<IAdmissionDirectory, NullAdmissionDirectory>();
+        services.TryAddScoped<IStayDetailsSource, NullStayDetailsSource>();
+        services.TryAddScoped<IStayOperationsSource, NullStayOperationsSource>();
+        services.TryAddScoped<IStayCoverSource, NullStayCoverSource>();
         services.TryAddScoped<IIncidentRegister, NullIncidentRegister>();
         services.TryAddScoped<ISurgeryAndTransfusionFacts, NullSurgeryAndTransfusionFacts>();
         services.TryAddScoped<IBillingStatusProvider, NullBillingStatusProvider>();
@@ -437,6 +449,7 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddScoped<IPortalAccountResolver, NullPortalAccountResolver>();
         services.TryAddScoped<IVerifiedCodingSource, NullVerifiedCodingSource>();
         services.TryAddScoped<IProcedureCatalogue, NullProcedureCatalogue>();
+        services.TryAddScoped<IDiagnosisCatalogue, NullDiagnosisCatalogue>();
         services.TryAddScoped<IPatientLanguageSource, NullPatientLanguageSource>();
         services.TryAddScoped<IRegistrationStanding, NullRegistrationStanding>();
         services.TryAddScoped<IDoctorDutySource, NullDoctorDutySource>();

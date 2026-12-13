@@ -97,6 +97,7 @@ internal sealed class PatientMergeHandler(HospitalDbContext db, IAuditLogger aud
         await RepointAsync<SurgeryMaterial>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<Dialyzer>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<DialysisSession>(x => x.PatientId, source, target, moved, ct);
+        await RepointAsync<DialysisOrder>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<PhysioReferral>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<PhysioAssessment>(x => x.PatientId, source, target, moved, ct);
         await RepointAsync<TreatmentPlan>(x => x.PatientId, source, target, moved, ct);

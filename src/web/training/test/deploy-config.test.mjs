@@ -8,7 +8,7 @@ import proxy from '../proxy.mjs';
 import { parseJsonc, portalConfig, proxyConfig } from '../scripts/deploy-config.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
-const BASE = join(ROOT, '.github/demo-site/wrangler.jsonc');
+const BASE = join(ROOT, 'tools/demo-site/wrangler.jsonc');
 
 test('reads JSON with comments and trailing commas, leaving strings alone', () => {
   assert.deepEqual(parseJsonc('{\n // a comment\n "a": "x // not a comment", /* block */ "b": [1, 2,],\n}'), {
@@ -22,7 +22,7 @@ test('the demo’s Worker, domain and assets, with the portal run first for /tra
   const config = portalConfig(
     base,
     BASE,
-    join(ROOT, '.github/demo-site/wrangler.portal.json'),
+    join(ROOT, 'tools/demo-site/wrangler.portal.json'),
     '01234567-89ab-cdef-0123-456789abcdef',
   );
   assert.equal(config.name, base.name);
@@ -58,7 +58,7 @@ test('the demo with /training sent to a tunnel: the proxy run first, no D1 or R2
   const config = proxyConfig(
     base,
     BASE,
-    join(ROOT, '.github/demo-site/wrangler.portal.json'),
+    join(ROOT, 'tools/demo-site/wrangler.portal.json'),
     'https://training-origin.hyfib.com',
   );
   assert.deepEqual(config.routes, base.routes);

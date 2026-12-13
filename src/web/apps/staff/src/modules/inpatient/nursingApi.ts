@@ -217,6 +217,7 @@ export const COMMON_FREQUENCIES: { value: string; label: string }[] = [
   { value: 'Q8H', label: 'Q8H — every 8 hours' },
   { value: 'STAT', label: 'STAT — one dose now' },
   { value: 'SOS', label: 'SOS — only when needed' },
+  { value: 'As directed', label: 'As directed — within the limits you give' },
 ];
 
 export const COMMON_ROUTES = [
@@ -339,7 +340,8 @@ export interface AddMedicationOrderRequest {
   overrideReason?: string | null;
   /**
    * Given only when required (SOS, PRN): the least hours between doses (required) and the most doses in 24 hours; no
-   * dose is charted as given beyond them. Sent for no other medicine.
+   * dose is charted as given beyond them. An order "as directed" gives at least one of the two, and is kept to them in the
+   * same way. Sent for no other medicine.
    */
   minIntervalHours?: number | null;
   maxDosesPer24Hours?: number | null;
@@ -350,6 +352,14 @@ const WHEN_REQUIRED = new Set(['SOS', 'PRN', 'ASNEEDED', 'ASREQUIRED']);
 /** A frequency of a medicine given only when required (SOS, PRN, as needed), as the server reads it: not "as directed". */
 export function isWhenRequired(frequency: string): boolean {
   return WHEN_REQUIRED.has(frequency.replace(/[\s._-]/g, '').toUpperCase());
+}
+
+/**
+ * A frequency of "as directed", as the server reads it: no schedule of its own, so a new order gives the least hours between
+ * doses or the most doses in 24 hours, and the chart keeps to them (SRS revision 2.7).
+ */
+export function isAsDirected(frequency: string): boolean {
+  return frequency.replace(/[\s._-]/g, '').toUpperCase() === 'ASDIRECTED';
 }
 
 /** A medicine of the drug master for the ward's order form (`GET /api/v1/nursing/drugs`). */

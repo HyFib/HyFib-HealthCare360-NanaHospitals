@@ -79,6 +79,7 @@ public sealed class ClinicalModule : IModule
         services.AddScoped<CodingService>();
         services.AddScoped<IVerifiedCodingSource, VerifiedCodingSource>();
         services.AddScoped<IProcedureCatalogue, ProcedureCatalogue>();
+        services.AddScoped<IDiagnosisCatalogue, DiagnosisCatalogue>();
         services.AddScoped<MedicalRecordService>();
         services.AddScoped<RecordCopyService>();
         services.AddScoped<HealthCheckupService>();

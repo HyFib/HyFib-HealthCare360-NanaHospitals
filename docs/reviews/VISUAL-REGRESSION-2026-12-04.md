@@ -192,3 +192,59 @@ build. The pictures, about 290 MB per build, and the side-by-side comparisons we
    the CI runner.
 4. Add a layout check for text that wraps inside a badge: none of the current checks caught regressions 1 and 2. For
    example, assert that each flag chip on the result sheet has one line box.
+
+## Addendum, 9 December 2026: the screens compared on a new recording
+
+Next step 2, done. The demo was recorded again on 9 December from the branch `hyfib/optimistic-fermi-g3akja`: its server
+and apps as at `1171f46f`, its story and walk at `f3f077d0`. On that recording, the published demo's apps (`b8425c91`)
+and the branch's apps (`7e19d3d7`) were compared on every screen of *Data artifacts*, for each role that reaches it:
+
+- 23 screens at 1366×768, for admin, hospital admin, doctor, nurse, front office and pharmacist;
+- the 27 pages below them;
+- the two guided places among them, Nursing station and System health, in all five variants.
+
+The harness and `a11y/fonts.conf` are unchanged, so the pictures are painted in Inter, as before. Next step 1 is done on
+the same branch (`5e8b1434`, `38916e3e`, `888f89bc`, `cd70af2a`, `354b9075`).
+
+**Every data artifact is gone.** No screen asked for anything the recording lacks, in either build, and none showed a
+browser error. Every picture held still.
+
+| Screen | 4 December | 9 December, the branch |
+|---|---|---|
+| `/nursing` | "Restrained patients" said "Not part of the demo recording" | No patient on the ward is restrained, so the panel draws nothing, as it should |
+| `/cssd/loads` | The sterilizers were not recorded | Recorded. The demo has none, so no bar for one out of use can show |
+| `/scheduling/schedules` | The bookings to move were not recorded | Recorded. There are none, so the section does not show |
+| `/pharmacy/queue/:id` | "The allergy and interaction check could not be run now", in the Dispense button's place | The check answers with no alert, and "Dispense and bill" shows as in the published demo |
+| `/admin/roles` | Every role read "Off", its switch disabled | Every role reads "On", its switch enabled |
+| `/hr/employees/:id` | Disability read "No", the code's default | "No", from the record (`hasDisability: false`) |
+| `/admin/system` | Expired unsent read 0, the code's default | 0, from the server (`expiredLast24Hours: 0`) |
+
+**No regression.** Each difference is one that *Intended changes* lists, or one made since:
+
+- Every staff menu has a "Tasks" item at the top of Patient services, and the items under it move down a row
+  (`dfdce93f`, 5 December, after this review).
+- Nursing station's "NEWS2 escalations" heading reads "Early-warning escalations" (`d2e45bf5`). The 9 November morning
+  had no escalation waiting, so neither build showed that panel then.
+- Doctor schedules: regression 3 is fixed (`888f89bc`). Each card keeps one line per row, with the bookings button in
+  its bottom corner over no text. The cards are 5 px taller, so the nurse's schedule takes a fourth page below the fold.
+  ([picture](visual-2026-12-09/schedules-bookings-corner.png))
+- Roles' "In use" column, System health's "Expired unsent (24 h)" row and the employee's Disability field, as above.
+
+**The layout checks flag 20 new overlaps on Doctor schedules**, for admin, hospital admin and front office. Each is a
+card's bookings button, 20 × 14 px, over the card's own button. Fix 3 puts it there, and the pictures show no text under
+it. The nurse's cards are not buttons, and the doctor's screen has neither button, so no overlap is counted for them.
+
+**Not new, in both builds: the dispensing screen's medicine column.** At 1366×768 the table gives the Prescribed column
+112 px, but the medicine's lines are at least 220 px wide (`minWidth: '220px'`,
+`routes/_app/pharmacy/queue/$entryId.tsx:191`). They run under the Left to give column, and its "15 in stock" is drawn
+over the strength, form and dose. The style sets that width, not the font, so Segoe UI shows it too. The batch also
+wraps inside its chip, which may depend on the font. The layout checks do not catch text drawn over text.
+([picture](visual-2026-12-09/dispensing-drug-overlap.png))
+
+**Still unseen.** This morning's data shows the new parts only empty: no patient is restrained, no sterilizer is out of
+use, no session has moved with bookings, and no medicine needs an alert. To see them filled, the story needs each.
+
+**The recording also found a fault the comparison was not looking for.** Three pharmacy reports came to `main` on
+5 December, after the published recording: Stock transaction, Stock update history and the Schedule H register. When
+they had rows, the "Total" of their totals row sat in a date-and-time column. Formatting it threw, and the page said
+"This page could not be shown". `7e19d3d7` fixes it.

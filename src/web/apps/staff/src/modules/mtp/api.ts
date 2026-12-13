@@ -18,7 +18,7 @@ export const MTP_GROUNDS = [
 ] as const;
 export type MtpGround = (typeof MTP_GROUNDS)[number];
 
-/** The women for whom a termination from 20 to 24 weeks may be done (MTP Rules, rule 3B; server `MtpRule3BCategory`). */
+/** The women for whom a termination from 21 to 24 weeks may be done (MTP Rules, rule 3B; server `MtpRule3BCategory`). */
 export const MTP_CATEGORIES = [
   'SexualAssaultRapeOrIncest',
   'Minor',
@@ -86,7 +86,7 @@ export interface MtpOpinion {
   registrationNumber: string;
   opinionOn: string;
   /**
-   * The doctor's own account, for an opinion they recorded in HC360 (the second opinion from 20 weeks, maker-checker
+   * The doctor's own account, for an opinion they recorded in HC360 (the second opinion over 20 weeks, maker-checker
    * slice 9); absent or null for one typed on the case.
    */
   userId?: string | null;
@@ -130,7 +130,7 @@ export interface MtpCaseDto {
   remarks: string | null;
   cancelReason: string | null;
   version: number;
-  /** From 20 weeks the second doctor records their own opinion; until then the termination waits. */
+  /** Over 20 weeks the second doctor records their own opinion; until then the termination waits. */
   awaitingSecondOpinion: boolean;
 }
 
@@ -293,7 +293,7 @@ export const mtpApi = {
     api.post<MtpCaseDto>(`${mtpCase(id)}/termination`, request),
   cancel: (id: string, reason: string, version: number) =>
     api.post<MtpCaseDto>(`${mtpCase(id)}/cancel`, { reason, version }),
-  /** The second doctor's opinion, from 20 weeks: their own sign-in, or their confirmation at this screen. */
+  /** The second doctor's opinion, over 20 weeks: their own sign-in, or their confirmation at this screen. */
   secondOpinion: (id: string, request: RecordSecondOpinionRequest) =>
     api.post<MtpCaseDto>(`${mtpCase(id)}/second-opinion`, request),
   /** The month's admission register (Form III) as CSV (the download is audited). */

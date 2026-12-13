@@ -8,7 +8,7 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// Turns an EMR surgery order into a surgery request on the OT list (OT-01), with the ordering doctor as surgeon.
 /// The OT coordinator then confirms the team and anaesthesia and gives it a theatre slot. Cancelling the order
 /// cancels the booking as long as surgery has not started. Ordered while the patient is in a bed, from whatever visit,
-/// the surgery belongs to the stay.
+/// the surgery belongs to the stay. The theatre's own charges are not operations: they book nothing.
 /// </summary>
 internal sealed class SurgeryOrderHandler(HospitalDbContext db, INumberSeries numbers) :
     IDomainEventHandler<ServiceOrderPlaced>,
@@ -16,7 +16,7 @@ internal sealed class SurgeryOrderHandler(HospitalDbContext db, INumberSeries nu
 {
     public async Task HandleAsync(ServiceOrderPlaced domainEvent, CancellationToken cancellationToken)
     {
-        if (domainEvent.Category != ServiceCategory.Surgery
+        if (!Books(domainEvent)
             || await db.Set<SurgeryBooking>().IgnoreQueryFilters().AnyAsync(b => b.OrderItemId == domainEvent.OrderItemId, cancellationToken))
         {
             return;
@@ -46,6 +46,14 @@ internal sealed class SurgeryOrderHandler(HospitalDbContext db, INumberSeries nu
             Status = SurgeryStatus.Requested,
         });
     }
+
+    /// <summary>
+    /// An operation the doctor ordered, which goes on the OT list. The theatre's own charges (its time, the surgeon's and the
+    /// anaesthetist's fees, implants and consumables) are charged by the theatre with each operation, not ordered (the EMR
+    /// refuses them, <see cref="OtChargeOnlyServices"/>): there is no operation to book for one.
+    /// </summary>
+    internal static bool Books(ServiceOrderPlaced order) =>
+        order.Category == ServiceCategory.Surgery && !OtChargeOnlyServices.Reasons.ContainsKey(order.ServiceCode);
 
     /// <summary>
     /// Cancels the booking of a cancelled order. A case in pre-op with implants or consumables already recorded is left to the

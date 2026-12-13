@@ -89,7 +89,11 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 function PatientProfilePage() {
   const { patientId } = Route.useParams();
-  const { tab = 'overview' } = Route.useSearch();
+  const { tab: asked = 'overview' } = Route.useSearch();
+  // Portal access only while the patient portal is on: switched off, patients cannot sign in to it at all.
+  const portalOn = useFeatureOn('patientPortal');
+  // A tab that is not offered, its feature switched off, opens the overview.
+  const tab = asked === 'portal' && !portalOn ? 'overview' : asked;
   const navigate = useNavigate({ from: Route.fullPath });
   const notify = useNotify();
   const facilityName = useSession((s) => s.user?.facilityName) ?? 'Nana Hospitals';
@@ -261,7 +265,7 @@ function PatientProfilePage() {
             <Tab value="visits">Visits</Tab>
             <Tab value="consents">Consents</Tab>
             <Tab value="identity">Identity</Tab>
-            <Tab value="portal">Portal access</Tab>
+            {portalOn && <Tab value="portal">Portal access</Tab>}
             <Tab value="documents">Documents</Tab>
             {showAbdm && <Tab value="abdm">ABDM records</Tab>}
           </TabList>

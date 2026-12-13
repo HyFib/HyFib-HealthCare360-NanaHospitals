@@ -9,13 +9,16 @@ public sealed class HealthCheckupTests
 
     private static HealthPackage WomensPackage() => new() { Code = "HC-WOMEN", Name = "Women's Wellness", Gender = PackageGender.Female, MinAgeYears = 18 };
 
+    // The order's lines for the blood count and the fasting sugar, the tests of the laboratory's stop.
+    private static readonly Guid[] LabLines = [Guid.CreateVersion7(), Guid.CreateVersion7()];
+
     private static PackageBooking Booking()
     {
         var booking = new PackageBooking { BookingNumber = "NHHC26000001", PatientId = Guid.CreateVersion7(), PackageCode = "HC-BASIC", PackageName = "Basic" };
         booking.PlanItinerary(
         [
-            new ItineraryStop(null, "Laboratory", "Sample collection: Complete blood count, Fasting blood sugar"),
-            new ItineraryStop(null, "General Medicine", "Consultation — General Medicine"),
+            new ItineraryStop(null, "Laboratory", "Sample collection: Complete blood count, Fasting blood sugar", LabLines),
+            new ItineraryStop(null, "General Medicine", "Consultation — General Medicine", []),
         ]);
         return booking;
     }
@@ -56,6 +59,15 @@ public sealed class HealthCheckupTests
 
         booking.Itinerary.Select(i => i.Sequence).ShouldBe([1, 2]);
         booking.Itinerary.ShouldAllBe(i => i.Status == ItineraryStatus.Pending && i.BookingId == booking.Id);
+    }
+
+    [Fact]
+    public void Each_stop_keeps_the_order_lines_of_its_own_tests_and_a_consultation_none()
+    {
+        var booking = Booking();
+
+        booking.Itinerary[0].OrderItemIds.ShouldBe(LabLines);
+        booking.Itinerary[1].OrderItemIds.ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Fact]

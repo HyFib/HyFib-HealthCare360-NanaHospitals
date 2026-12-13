@@ -202,6 +202,8 @@ public static class PersonalDataCatalogue
                 new("specialtycare.donations", "Blood donated for you", Counted: false, Column: "replacement_for_patient_id"),
                 new("specialtycare.dialysis_profiles", "Dialysis plan", Counted: false),
                 new("specialtycare.dialysis_sessions", "Dialysis sessions"),
+                // Not counted: each comes from a line of the orders for tests and treatment, counted there.
+                new("specialtycare.dialysis_orders", "Dialysis ordered by your doctor", Counted: false),
                 new("specialtycare.dialyzers", "Dialysers", Counted: false),
                 new("specialtycare.physio_referrals", "Physiotherapy referrals"),
                 new("specialtycare.physio_assessments", "Physiotherapy assessments", Counted: false),

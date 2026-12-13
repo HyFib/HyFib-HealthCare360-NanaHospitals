@@ -12,6 +12,8 @@ import {
   isSeroCompatible,
   rescreeningBlocksSession,
   nextUseLabel,
+  orderToBook,
+  sessionsToBookLabel,
   sessionStage,
   suggestedUfMl,
   suggestMachine,
@@ -260,5 +262,35 @@ describe('an overdue re-screening', () => {
     expect(rescreeningBlocksSession('Negative', '2026-07-01', '2026-09-26')).toBe(false);
     expect(rescreeningBlocksSession('HBsAg', '2025-01-01', '2026-09-26')).toBe(false);
     expect(rescreeningBlocksSession('AwaitingSerology', null, '2026-09-26')).toBe(false);
+  });
+});
+
+describe('orderToBook', () => {
+  const orders = [{ id: 'urgent' }, { id: 'routine' }];
+
+  it('books for the order the nurse chose, else the one the booking was opened from, else the first', () => {
+    expect(orderToBook(orders, 'routine', 'urgent')).toBe('routine');
+    expect(orderToBook(orders, undefined, 'routine')).toBe('routine');
+    expect(orderToBook(orders, undefined)).toBe('urgent');
+  });
+
+  it('books for no order when the nurse says so, or when the patient has none open', () => {
+    expect(orderToBook(orders, null, 'routine')).toBeNull();
+    expect(orderToBook([], undefined, 'routine')).toBeNull();
+  });
+
+  it('passes over an order that is not one of the patient’s open orders', () => {
+    expect(orderToBook(orders, 'fully-booked', 'another-patients')).toBe('urgent');
+  });
+});
+
+describe('sessionsToBookLabel', () => {
+  it('says how many sessions are still to book, and how many are booked and given', () => {
+    expect(sessionsToBookLabel({ sessionsOrdered: 1, sessionsBooked: 0, sessionsDone: 0, sessionsToBook: 1 })).toBe(
+      '1 of 1 session to book',
+    );
+    expect(sessionsToBookLabel({ sessionsOrdered: 6, sessionsBooked: 2, sessionsDone: 3, sessionsToBook: 1 })).toBe(
+      '1 of 6 sessions to book · 2 booked · 3 given',
+    );
   });
 });

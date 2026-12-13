@@ -130,6 +130,7 @@ export const requestStatusLabel: Record<BloodRequestStatus, string> = {
   Ready: 'Ready to issue',
   PartiallyIssued: 'Partly issued',
   Issued: 'Issued',
+  Closed: 'Closed',
   Cancelled: 'Cancelled',
 };
 
@@ -139,6 +140,7 @@ export const requestStatusTone: Record<BloodRequestStatus, StatusTone> = {
   Ready: 'success',
   PartiallyIssued: 'brand',
   Issued: 'subtle',
+  Closed: 'subtle',
   Cancelled: 'subtle',
 };
 

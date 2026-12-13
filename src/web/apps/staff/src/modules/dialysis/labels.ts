@@ -1,5 +1,5 @@
 import type { StatusTone } from '@hc360/ui';
-import type { Weekday } from '@/modules/ot/shared/types';
+import type { OrderPriority, Weekday } from '@/modules/ot/shared/types';
 import type {
   DialysisComplication,
   DialysisMachineStatus,
@@ -126,3 +126,16 @@ export const DISINFECTION_METHODS = [
   'Chemical (sodium hypochlorite)',
   'Surface wipe-down and hot rinse',
 ] as const;
+
+/** A doctor's EMR order's priority, as on the order. */
+export const orderPriorityLabel: Record<OrderPriority, string> = {
+  Routine: 'Routine',
+  Urgent: 'Urgent',
+  Stat: 'Immediate (stat)',
+};
+
+export const orderPriorityTone: Record<OrderPriority, StatusTone> = {
+  Routine: 'subtle',
+  Urgent: 'warning',
+  Stat: 'danger',
+};

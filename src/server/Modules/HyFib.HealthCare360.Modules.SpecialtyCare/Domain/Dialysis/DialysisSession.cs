@@ -32,6 +32,10 @@ public sealed class DialysisSession : AuditableEntity, IFacilityScoped
     public Guid? ProfileId { get; set; }
     public Guid? VisitId { get; set; }
     public Guid? AdmissionId { get; set; }
+
+    /// <summary>The doctor's EMR order the session was booked for (<see cref="DialysisOrder"/>); none for a session of the unit's own schedule.</summary>
+    public Guid? OrderId { get; set; }
+
     public DateOnly ScheduledDate { get; set; }
     public DialysisShift Shift { get; set; }
     public DialysisSessionStatus Status { get; set; }

@@ -64,35 +64,63 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task A_last_working_day_still_to_come_is_refused_and_today_or_an_earlier_day_is_recorded()
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var coming = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Ahead"));
+        var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{coming.Id}")).Version;
+
+        // Tomorrow, the hospital's tomorrow: a separation records an exit that has happened, so the employee is put on notice
+        // until that day and nothing of theirs (duty, roster, sign-in link to the practitioner) changes meanwhile.
+        (await TheatreCases.RefusalAsync(admin, HttpMethod.Post, $"{Employees}/{coming.Id}/separate",
+                new SeparateEmployeeRequest(Today.AddDays(1), SeparationReason.Resignation, null, version)))
+            .ShouldBe((HttpStatusCode.BadRequest, "validation"));
+        var record = await admin.GetAsync<EmployeeDetail>($"{Employees}/{coming.Id}");
+        record.Status.ShouldBe(EmployeeStatus.Active);
+        record.LeavingDate.ShouldBeNull();
+
+        // Today is recorded (the last day worked is the day the separation is made), and so is an earlier day after joining.
+        await admin.PostAsync($"{Employees}/{coming.Id}/separate", new SeparateEmployeeRequest(Today, SeparationReason.Resignation, null, record.Version));
+        (await admin.GetAsync<EmployeeDetail>($"{Employees}/{coming.Id}")).ShouldSatisfyAllConditions(
+            e => e.Status.ShouldBe(EmployeeStatus.Separated),
+            e => e.LeavingDate.ShouldBe(Today));
+
+        var earlier = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Earlier"));
+        version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{earlier.Id}")).Version;
+        await admin.PostAsync($"{Employees}/{earlier.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2026, 1, 15), SeparationReason.Resignation, null, version));
+        (await admin.GetAsync<EmployeeDetail>($"{Employees}/{earlier.Id}")).LeavingDate.ShouldBe(new DateOnly(2026, 1, 15));
+    }
+
+    [Fact]
     public async Task Separation_ends_approved_leave_at_the_last_working_day_and_gives_the_days_after_it_back()
     {
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var manager = await server.SignInAsync(Users.HrManager);
         var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Leaving"));
         var earned = await LeaveTypeAsync(admin, "EL");
-        await CreditAsync(admin, employee.Id, earned, 2099, 10);
+        await CreditAsync(admin, employee.Id, earned, 2026, 10);
 
-        // Five days from Monday 2 March 2099 and three from Monday 16 March, both approved: 2 of the 10 days left.
-        var running = await ApplyAsync(admin, employee.Id, earned, new DateOnly(2099, 3, 2), new DateOnly(2099, 3, 6));
-        var later = await ApplyAsync(admin, employee.Id, earned, new DateOnly(2099, 3, 16), new DateOnly(2099, 3, 18));
+        // Five days from Monday 2 March 2026 and three from Monday 16 March, both approved: 2 of the 10 days left.
+        var running = await ApplyAsync(admin, employee.Id, earned, new DateOnly(2026, 3, 2), new DateOnly(2026, 3, 6));
+        var later = await ApplyAsync(admin, employee.Id, earned, new DateOnly(2026, 3, 16), new DateOnly(2026, 3, 18));
         foreach (var leave in new[] { running, later })
         {
             await manager.PostAsync($"{Leave}/requests/{leave}/approve", new DecisionRequest("Approved"));
         }
 
-        (await ClosingAsync(admin, employee.Id, 2099)).ShouldBe(2m);
+        (await ClosingAsync(admin, employee.Id, 2026)).ShouldBe(2m);
 
         // The last working day is Wednesday 4 March: the first leave ends with it (three days), the second is cancelled, and the five
         // days after the last working day go back to the balance the full and final settlement pays out.
         var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
-        await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2099, 3, 4), SeparationReason.Resignation, null, version));
+        await admin.PostAsync($"{Employees}/{employee.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2026, 3, 4), SeparationReason.Resignation, null, version));
         var requests = (await admin.GetAsync<PagedResult<LeaveRequestDto>>($"{Leave}/requests?employeeId={employee.Id}")).Items;
         requests.Single(r => r.Id == running).ShouldSatisfyAllConditions(
             r => r.Status.ShouldBe(Modules.HR.Domain.ApprovalStatus.Approved),
-            r => r.ToDate.ShouldBe(new DateOnly(2099, 3, 4)),
+            r => r.ToDate.ShouldBe(new DateOnly(2026, 3, 4)),
             r => r.Days.ShouldBe(3m));
         requests.Single(r => r.Id == later).Status.ShouldBe(Modules.HR.Domain.ApprovalStatus.Cancelled);
-        (await ClosingAsync(admin, employee.Id, 2099)).ShouldBe(7m);
+        (await ClosingAsync(admin, employee.Id, 2026)).ShouldBe(7m);
     }
 
     [Fact]
@@ -208,13 +236,13 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
         var manager = await server.SignInAsync(Users.HrManager);
         var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Paidleave"));
         var earned = await LeaveTypeAsync(admin, "EL");
-        await CreditAsync(admin, employee.Id, earned, 2098, 10);
-        // Monday 17 to Wednesday 19 March 2098.
-        var leave = await ApplyAsync(admin, employee.Id, earned, new DateOnly(2098, 3, 17), new DateOnly(2098, 3, 19));
+        await CreditAsync(admin, employee.Id, earned, 2026, 10);
+        // Tuesday 17 to Thursday 19 March 2026.
+        var leave = await ApplyAsync(admin, employee.Id, earned, new DateOnly(2026, 3, 17), new DateOnly(2026, 3, 19));
         await manager.PostAsync($"{Leave}/requests/{leave}/approve", new DecisionRequest("Approved"));
 
-        // March 2098's payroll is approved: it paid those three days as leave.
-        var run = new PayrollRun { Year = 2098, Month = 3, Status = PayrollRunStatus.Approved };
+        // March 2026's payroll is approved: it paid those three days as leave.
+        var run = new PayrollRun { Year = 2026, Month = 3, Status = PayrollRunStatus.Approved };
         await using (var scope = server.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
@@ -225,19 +253,19 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
 
         try
         {
-            // Leaving on Monday 10 March, before the leave: the separation is recorded as it happened. The leave is cancelled and its
+            // Leaving on Tuesday 10 March, before the leave: the separation is recorded as it happened. The leave is cancelled and its
             // three days go back to the balance, as the leave register now says, for the full and final settlement to pay out. The
             // payroll paid them with March, after the last working day: HR are told to recover their pay with the rest of March's.
             var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
             var outcome = await admin.PostAsync<SeparationOutcome>($"{Employees}/{employee.Id}/separate",
-                new SeparateEmployeeRequest(new DateOnly(2098, 3, 10), SeparationReason.Resignation, null, version));
+                new SeparateEmployeeRequest(new DateOnly(2026, 3, 10), SeparationReason.Resignation, null, version));
             (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Status.ShouldBe(EmployeeStatus.Separated);
             (await admin.GetAsync<PagedResult<LeaveRequestDto>>($"{Leave}/requests?employeeId={employee.Id}")).Items.Single(r => r.Id == leave)
                 .Status.ShouldBe(Modules.HR.Domain.ApprovalStatus.Cancelled);
-            (await ClosingAsync(admin, employee.Id, 2098)).ShouldBe(10m);
+            (await ClosingAsync(admin, employee.Id, 2026)).ShouldBe(10m);
             outcome.Warnings.Count.ShouldBe(2);
-            outcome.Warnings.ShouldContain(w => w.StartsWith("The payroll of March 2098 is already approved", StringComparison.Ordinal));
-            outcome.Warnings.ShouldContain(w => w.StartsWith("3 day(s) of Earned Leave from 17 Mar to 19 Mar 2098", StringComparison.Ordinal)
+            outcome.Warnings.ShouldContain(w => w.StartsWith("The payroll of March 2026 is already approved", StringComparison.Ordinal));
+            outcome.Warnings.ShouldContain(w => w.StartsWith("3 day(s) of Earned Leave from 17 Mar to 19 Mar 2026", StringComparison.Ordinal)
                                                 && w.Contains("They are back in the balance, which the full and final settlement pays out. Recover their pay", StringComparison.Ordinal));
             (await AuditAsync("leave.separation_paid_days", leave)).Severity.ShouldBe(AuditSeverity.Warning);
         }
@@ -255,8 +283,8 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var employee = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Monthend"));
 
-        // March and April 2097's payrolls are approved.
-        PayrollRun[] runs = [new() { Year = 2097, Month = 3, Status = PayrollRunStatus.Approved }, new() { Year = 2097, Month = 4, Status = PayrollRunStatus.Approved }];
+        // March and April 2026's payrolls are approved.
+        PayrollRun[] runs = [new() { Year = 2026, Month = 3, Status = PayrollRunStatus.Approved }, new() { Year = 2026, Month = 4, Status = PayrollRunStatus.Approved }];
         await using (var scope = server.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
@@ -275,8 +303,8 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
             // Leaving on 31 March: March paid no day after the last working day, so only April, paid in full, is left to recover.
             var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{employee.Id}")).Version;
             var outcome = await admin.PostAsync<SeparationOutcome>($"{Employees}/{employee.Id}/separate",
-                new SeparateEmployeeRequest(new DateOnly(2097, 3, 31), SeparationReason.Resignation, null, version));
-            outcome.Warnings.ShouldHaveSingleItem().ShouldStartWith("The payroll of April 2097 is already approved");
+                new SeparateEmployeeRequest(new DateOnly(2026, 3, 31), SeparationReason.Resignation, null, version));
+            outcome.Warnings.ShouldHaveSingleItem().ShouldStartWith("The payroll of April 2026 is already approved");
         }
         finally
         {
@@ -368,20 +396,20 @@ public sealed class EmployeeRecordReviewTests(HospitalServer server)
             await RemoveRunAsync(server, run);
         }
 
-        // On leaving: ten days of earned leave in 2093, all carried into 2094; the full and final settlement pays them out, and
+        // On leaving: ten days of earned leave in 2025, all carried into 2026; the full and final settlement pays them out, and
         // none is carried any more.
         var leaving = await admin.PostAsync<EmployeeCreated>($"{Employees}/", Employee("Settles") with { JoiningDate = new DateOnly(2025, 1, 1) });
         await StructureAsync(server, admin, leaving.Id, 20_000, new DateOnly(2025, 1, 1));
         var earned = await LeaveTypeAsync(admin, "EL");
-        await CreditAsync(admin, leaving.Id, earned, 2093, 10);
-        await admin.PostAsync<CreditLeaveResult>($"{Leave}/balances/credit", new CreditLeaveRequest(2094));
-        (await OpeningAsync(admin, leaving.Id, 2094)).ShouldBe(10m);
+        await CreditAsync(admin, leaving.Id, earned, 2025, 10);
+        await admin.PostAsync<CreditLeaveResult>($"{Leave}/balances/credit", new CreditLeaveRequest(2026));
+        (await OpeningAsync(admin, leaving.Id, 2026)).ShouldBe(10m);
         var version = (await admin.GetAsync<EmployeeDetail>($"{Employees}/{leaving.Id}")).Version;
-        await admin.PostAsync($"{Employees}/{leaving.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2093, 6, 30), SeparationReason.Resignation, null, version));
+        await admin.PostAsync($"{Employees}/{leaving.Id}/separate", new SeparateEmployeeRequest(new DateOnly(2025, 6, 30), SeparationReason.Resignation, null, version));
         var settled = await manager.PostAsync<FullAndFinalDto>($"/api/v1/hr/statutory/employees/{leaving.Id}/full-and-final/settle",
             new FullAndFinalRequest(null, 0, 0, false, false, 0, null, 30, StatutoryBonus.MinimumRate, null, null));
         settled.LeaveEncashment.Days.ShouldBe(10m);
-        (await OpeningAsync(admin, leaving.Id, 2094)).ShouldBe(0m);
+        (await OpeningAsync(admin, leaving.Id, 2026)).ShouldBe(0m);
     }
 
     private async Task<LapsedRegistration?> LapsedAsync(Guid practitionerId)

@@ -2,7 +2,10 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Domain.Physiotherapy;
 
 /// <summary>
 /// A request for physiotherapy (PHY-01): created automatically from an EMR physiotherapy order
-/// (<c>ServiceOrderPlaced</c>) or manually by a doctor/physiotherapist. Anchors assessments, the plan and sessions.
+/// (<c>ServiceOrderPlaced</c>) or manually by a doctor/physiotherapist. Anchors assessments, the plan and sessions. A
+/// referral made from an EMR order line tells the EMR how far it has got: the line goes In progress when the first session is
+/// given (<see cref="SessionGiven"/>), is completed when the physiotherapist completes the referral (<see cref="Complete"/>), and
+/// is cancelled when they cancel it (<see cref="Cancel"/>).
 /// </summary>
 public sealed class PhysioReferral : AuditableEntity, IFacilityScoped
 {
@@ -62,6 +65,22 @@ public sealed class PhysioReferral : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>
+    /// One of its sessions was given, <paramref name="sessionsGiven"/> with it: the first tells the EMR that the treatment of the
+    /// order line has begun. Nothing for a referral not made from an EMR order, or one already closed.
+    /// </summary>
+    public void SessionGiven(int sessionsGiven, DateTimeOffset at)
+    {
+        if (OrderItemId is { } line && IsOpen && sessionsGiven == 1)
+        {
+            Raise(new ServiceOrderStarted(line, PatientId, at));
+        }
+    }
+
+    /// <summary>
+    /// The physiotherapist closes the referral with the discharge summary. For a referral made from an EMR order line, the line is
+    /// complete too, with the referral's id as its reference: the EMR opens the referral, and its summary, from it.
+    /// </summary>
     public Result Complete(string summary, DateTimeOffset now)
     {
         if (Status is not (PhysioReferralStatus.Assessed or PhysioReferralStatus.InTreatment))
@@ -72,10 +91,18 @@ public sealed class PhysioReferral : AuditableEntity, IFacilityScoped
         Status = PhysioReferralStatus.Completed;
         DischargeSummary = summary.Trim();
         ClosedAt = now;
+        if (OrderItemId is { } line)
+        {
+            Raise(new ServiceOrderCompleted(line, PatientId, now, Id.ToString()));
+        }
+
         return Result.Success();
     }
 
-    /// <summary>Cancelling is refused once any session was given (the referral must then be completed instead).</summary>
+    /// <summary>
+    /// Cancelling is refused once any session was given (the referral must then be completed instead). For a referral made from an
+    /// EMR order line, the line is cancelled too, with the reason.
+    /// </summary>
     public Result Cancel(string reason, bool hasAttendedSessions, DateTimeOffset now)
     {
         var open = EnsureOpen();
@@ -92,6 +119,11 @@ public sealed class PhysioReferral : AuditableEntity, IFacilityScoped
         Status = PhysioReferralStatus.Cancelled;
         CancelReason = reason.Trim();
         ClosedAt = now;
+        if (OrderItemId is { } line)
+        {
+            Raise(new ServiceOrderWithdrawn(line, PatientId, $"Physiotherapy referral cancelled: {CancelReason}"));
+        }
+
         return Result.Success();
     }
 }

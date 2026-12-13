@@ -58,9 +58,8 @@ public sealed class AuditTriggerTests(HospitalServer server)
         // Once the start is done, or waits for a lock (it waited for last year's month), another node writes an audit event.
         (await SecondNode.EventuallyAsync(async () => start.IsCompleted || await IsWaitingForLockAsync(database.ConnectionString), TimeSpan.FromSeconds(30), Ct))
             .ShouldBeTrue();
-        var writing = Stopwatch.StartNew();
-        await ExecuteAsync(database.ConnectionString, "INSERT INTO audit.audit_events (occurred_at, category, action, severity) VALUES (now(), 'security', 'it.meanwhile', 'Info')");
-        writing.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2), "an audit event written while a node starts should not wait for the start");
+        (await WriteAuditEventAsync(database.ConnectionString))
+            .ShouldBeLessThan(TimeSpan.FromSeconds(2), "an audit event written while a node starts should not wait for the start");
 
         await start;
         starting.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5), "the start should not wait for the report");
@@ -153,9 +152,8 @@ public sealed class AuditTriggerTests(HospitalServer server)
         var start = StartNodeAsync(connectionString);
         (await SecondNode.EventuallyAsync(async () => start.IsCompleted || await IsWaitingForLockAsync(connectionString), TimeSpan.FromSeconds(30), Ct))
             .ShouldBeTrue();
-        var writing = Stopwatch.StartNew();
-        await ExecuteAsync(connectionString, "INSERT INTO audit.audit_events (occurred_at, category, action, severity) VALUES (now(), 'security', 'it.meanwhile', 'Info')");
-        writing.Elapsed.ShouldBeLessThan(PlatformSql.LockTimeout + TimeSpan.FromSeconds(2), "an audit write should wait no longer than the start's lock timeout");
+        (await WriteAuditEventAsync(connectionString))
+            .ShouldBeLessThan(PlatformSql.LockTimeout + TimeSpan.FromSeconds(2), "an audit write should wait no longer than the start's lock timeout");
 
         var stopped = await Should.ThrowAsync<DatabaseUpgradeException>(() => start);
         starting.Elapsed.ShouldBeLessThan(PlatformSql.LockTimeout + TimeSpan.FromSeconds(4));
@@ -287,6 +285,22 @@ public sealed class AuditTriggerTests(HospitalServer server)
         await using var provider = services.BuildServiceProvider();
         await new DatabaseInitializer(provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(new PlatformOptions()), NullLogger<DatabaseInitializer>.Instance)
             .InitializeAsync(Ct);
+    }
+
+    /// <summary>
+    /// Writes an audit event as another node would, and returns how long PostgreSQL took over it by its own clock: from
+    /// the statement's arrival to the row written, any wait for a lock included. Opening the connection, committing and how
+    /// soon this process hears back are left out: none of them waits for a start.
+    /// </summary>
+    private static async Task<TimeSpan> WriteAuditEventAsync(string connectionString)
+    {
+        await using var connection = await OpenAsync(connectionString);
+
+        // The statement is a transaction of its own, so now() is when it arrived; clock_timestamp() is when the row is written.
+        await using var command = new NpgsqlCommand(
+            "INSERT INTO audit.audit_events (occurred_at, category, action, severity) VALUES (now(), 'security', 'it.meanwhile', 'Info') RETURNING clock_timestamp() - now()",
+            connection);
+        return (TimeSpan)(await command.ExecuteScalarAsync(Ct))!;
     }
 
     /// <summary>Every trigger of the audit trail and its partitions, a line each: where, which, whether on, and what.</summary>

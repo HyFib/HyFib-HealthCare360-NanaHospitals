@@ -27,7 +27,9 @@
                      removes nothing: a test server is removed as LOAD-TESTS.md, "Removing the test server", says (E6).
       install        Runs Install-HC360Server.ps1 -CreateDatabase, with the second copy of the backups in the hospital's
                      OneDrive folder (or -SecondaryBackupDir's USB disk or NAS share), and records the hospital CA
-                     fingerprint (F1).
+                     fingerprint (F1). The new database starts with the feature switches of the first wave's rollout
+                     profile only (rollout\nana-theni\wave-0.json beside this script, or -RolloutProfile;
+                     docs/deployment/MODULE-ROLLOUT-PLAN.md).
       verify         Checks that HC360 answers /health/ready (waiting up to 10 minutes: its first start migrates the
                      database), the service, the firewall rules, the .NET runtime the server carries, and the variable (F2).
       restart        Restarts Windows, which the network cards' power setting waits for (F3).
@@ -38,8 +40,9 @@
       handover       Lists what is done by hand next: the first sign-in, the alerts, the backups and the rest (G to L).
 
     For the load test's server (-Mode TestServer; LOAD-TESTS.md, checklist E1): the same steps up to install, which
-    passes -NoSecondaryBackup, then switches demonstration data on and two-step verification off in the settings file and
-    restarts HC360; then verify, and a handover with the load test's steps and the removal that follows them.
+    passes -NoSecondaryBackup and no rollout profile (the load test needs every department), then switches
+    demonstration data on and two-step verification off in the settings file and restarts HC360; then verify, and a
+    handover with the load test's steps and the removal that follows them.
 
     The record (-RecordDir) holds deployment-state.json, with each step's result, when, and who ran it, and in evidence\
     the checksum results, the preflight reports, pg_test_fsync's figures, the checks and the CA fingerprint. It holds no
@@ -86,6 +89,10 @@ param(
     [string] $SyncedBackupDir = 'D:\OneDrive - Nana Hospitals\HC360-Backups',
     [string] $BackupStagingDir = 'D:\HC360-Staging',
     [string] $OneDriveAccount = "$env:COMPUTERNAME\hc360backup",
+    # The rollout profile a live server's new database starts with (docs/deployment/MODULE-ROLLOUT-PLAN.md, section 3.5):
+    # by default the first wave's, rollout\nana-theni\wave-0.json beside this script; '' for none, every feature switch at
+    # its default. The load test's server takes none unless one is given.
+    [string] $RolloutProfile,
     [ValidateSet('16', '17', '18')] [string] $PostgresVersion = '17',
     # The oldest .NET runtime the server may carry: the security release of 10 November 2026.
     [version] $MinimumRuntime = '10.0.15',
@@ -105,6 +112,8 @@ Set-StrictMode -Version Latest
 
 # Whether the record and the kit were given a folder of their own (-RecordDir, -KitDir), before the defaults below.
 $recordDirGiven = [bool] $RecordDir
+# Whether a rollout profile was named, '' (none) included, before the default below.
+$rolloutProfileGiven = $PSBoundParameters.ContainsKey('RolloutProfile')
 $kitDirGiven = [bool] $KitDir
 # Here, not as the parameters' defaults: Windows PowerShell leaves $PSScriptRoot empty while it reads the parameters of a
 # script run with -File, as HC360-Setup.exe runs this one.
@@ -137,6 +146,22 @@ function Get-SecondCopyParameters([string] $SecondaryBackupDir, [string] $Synced
     if ($BackupStagingDir) { $parameters['BackupStagingDir'] = $BackupStagingDir }
     if ($OneDriveAccount) { $parameters['OneDriveAccount'] = $OneDriveAccount }
     return $parameters
+}
+
+# What gives Install-HC360Server.ps1 its rollout profile: the one named ('' for none); otherwise, for a live server, the
+# first wave's, beside this script (the release's deploy folder) or in the repository's deploy\rollout. $null when a
+# live server's is not there. The load test's server takes none unless one is named: its journeys need every department.
+function Get-RolloutProfileParameters([string] $Mode, [bool] $Given, [string] $RolloutProfile, [string] $ScriptRoot) {
+    if ($Given) {
+        if ($RolloutProfile) { return @{ RolloutProfile = $RolloutProfile } }
+        return @{}
+    }
+    if ($Mode -ne 'Live') { return @{} }
+    foreach ($folder in @((Join-Path $ScriptRoot 'rollout'), (Join-Path $ScriptRoot '..\rollout'))) {
+        $firstWave = Join-Path $folder 'nana-theni\wave-0.json'
+        if (Test-Path -LiteralPath $firstWave -PathType Leaf) { return @{ RolloutProfile = [System.IO.Path]::GetFullPath($firstWave) } }
+    }
+    return $null
 }
 
 # Why the second copy's parameters do not go together; $null when they do. $OneDriveGiven names the OneDrive folder's
@@ -754,16 +779,20 @@ function Invoke-GuardStep {
 }
 
 function Invoke-InstallStep {
+    $rollout = Get-RolloutProfileParameters $Mode $rolloutProfileGiven $RolloutProfile $PSScriptRoot
+    if ($null -eq $rollout) {
+        return (New-StepResult 'failed' "This release has no rollout profile for the first wave (rollout\nana-theni\wave-0.json beside this script). Give -RolloutProfile <file>, or -RolloutProfile '' to start with every feature switch at its default.")
+    }
     $password = Get-PostgresPassword
     Write-Host '    The installer''s own output follows. It shows the first administrator password: put that in the hospital''s password safe, never on the go-live record. This record does not keep it.' -ForegroundColor Yellow
     if ($Mode -eq 'Live') {
         $secondCopy = Get-SecondCopyParameters $SecondaryBackupDir $SyncedBackupDir $BackupStagingDir $OneDriveAccount
         & (Join-Path $PSScriptRoot 'Install-HC360Server.ps1') -CreateDatabase -FacilityCode $FacilityCode -FacilityName $FacilityName `
-            @secondCopy -PostgresSuperuserPassword $password | Out-Host
+            @secondCopy @rollout -PostgresSuperuserPassword $password | Out-Host
     }
     else {
         & (Join-Path $PSScriptRoot 'Install-HC360Server.ps1') -CreateDatabase -FacilityCode $FacilityCode -FacilityName $FacilityName `
-            -NoSecondaryBackup -PostgresSuperuserPassword $password | Out-Host
+            -NoSecondaryBackup @rollout -PostgresSuperuserPassword $password | Out-Host
         Set-TestServerSettings (Join-Path $DataDir 'config\hc360.settings.json')
         Write-Step 'Restarting HC360 with demonstration data on and two-step verification off (the load test''s server)'
         Restart-Service -Name $ServiceName
@@ -775,7 +804,8 @@ function Invoke-InstallStep {
     Set-Content -LiteralPath (Join-Path $EvidenceDir 'ca-fingerprint.txt') -Value (Format-Fingerprint $fingerprint) -Encoding ASCII
     Write-Host ''
     Write-Host "    Hospital CA fingerprint, for the go-live record: $(Format-Fingerprint $fingerprint)" -ForegroundColor Green
-    return (New-StepResult 'done' "Installed ($Mode). Hospital CA fingerprint $(Format-Fingerprint $fingerprint).")
+    $switches = if ($rollout.Count -gt 0) { "feature switches as $(Split-Path -Leaf $rollout['RolloutProfile']) has them" } else { 'every feature switch at its default' }
+    return (New-StepResult 'done' "Installed ($Mode), with $switches. Hospital CA fingerprint $(Format-Fingerprint $fingerprint).")
 }
 
 function Invoke-VerifyStep {
@@ -1039,7 +1069,9 @@ function Invoke-HandoverStep {
             '  G9-G12  Prove the second copy of the backups, the cable alarm and the alert drill; read System health.',
             '  H       The off-site copy, the lab PC''s part in the backups (with -SyncedBackupDir), and a restore drill on another PC.',
             '  I       The other wave 1 workstations, their printers, and the certificate probe from IT''s machine.',
-            '  J, K    Wave 1''s data and decisions, go or no-go, and the parallel run.'
+            '  J, K    Wave 1''s data and decisions, go or no-go, and the parallel run.',
+            '  Each wave''s go-live turns on, on the Features screen, the switches its rollout profile lists',
+            '  (docs/deployment/MODULE-ROLLOUT-PLAN.md, section 6; docs/modules/features.md).'
         )
     }
     else {

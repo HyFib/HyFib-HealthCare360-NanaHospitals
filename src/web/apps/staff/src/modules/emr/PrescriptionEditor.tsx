@@ -50,7 +50,7 @@ import {
   directionsText,
   frequencyOptionLabel,
   INSTRUCTION_PRESETS,
-  isWhenRequired,
+  hasDoseLimits,
   quantityUnit,
   ROUTES,
   type DoseFrequency,
@@ -277,8 +277,9 @@ function LineRow({
               )}
             />
           )}
-          {isWhenRequired(line.frequency, line.customFrequency) && (
-            // Given only when required: how soon the next dose may go, and how many at most in 24 hours (review MAR-1).
+          {hasDoseLimits(line.frequency, line.customFrequency) && (
+            // Given only when required, or as directed: how soon the next dose may go, and how many at most in 24 hours (review
+            // MAR-1; SRS revision 2.7).
             <>
               <Controller
                 control={control}

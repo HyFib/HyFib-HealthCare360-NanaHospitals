@@ -194,7 +194,7 @@ internal static class ServerCli
 
     public static bool IsCommand(string argument) =>
         argument is "backup" or "audit" or "catalogue" or "settings" or "database" or "certificates" or "loadtest" or "desktop" or "documents"
-            or "help" or "--help" or "-h";
+            or "features" or "help" or "--help" or "-h";
 
     public static async Task<int> RunAsync(string[] args)
     {
@@ -220,6 +220,9 @@ internal static class ServerCli
                     await PointInTimeCli.DecryptWalAsync(options["in"], options["out"], () => ReadRecoveryKey(options)),
                 ["audit", "verify-export", ..] when options.ContainsKey("in") => AuditCli.VerifyExport(options["in"], options.GetValueOrDefault("anchors")),
                 ["catalogue", "import", ..] when options.ContainsKey("file") => await CatalogueCli.ImportAsync(options["file"], dryRun),
+                ["features", "show", ..] => await FeaturesCli.ShowAsync(options.GetValueOrDefault("profile")),
+                ["features", "check", ..] when options.ContainsKey("profile") => await FeaturesCli.CheckAsync(options["profile"]),
+                ["features", "apply", ..] when options.ContainsKey("profile") => await FeaturesCli.ApplyAsync(options["profile"], dryRun),
                 ["loadtest", "patients", ..] when options.ContainsKey("count") => await LoadTestCli.AddPatientsAsync(options["count"]),
                 ["loadtest", "accounts", ..] when options.ContainsKey("count") => await LoadTestCli.AddAccountsAsync(options["count"]),
                 ["settings", "protect", ..] => ProtectSettings(options),
@@ -270,6 +273,8 @@ internal static class ServerCli
     private static int PrintUsage(string[] args)
     {
         Console.WriteLine(Usage);
+        Console.WriteLine();
+        Console.WriteLine(FeaturesCli.Usage);
         Console.WriteLine();
         Console.WriteLine(DesktopCli.Usage);
         return args.Length == 0 || args[0] is "help" or "--help" or "-h" ? 0 : 2;

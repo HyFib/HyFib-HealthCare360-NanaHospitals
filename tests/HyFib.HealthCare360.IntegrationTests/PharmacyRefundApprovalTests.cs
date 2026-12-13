@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Inpatient.Features.Admissions;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
+using HyFib.HealthCare360.Modules.Pharmacy;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
@@ -312,6 +313,37 @@ public sealed class PharmacyRefundApprovalTests(HospitalServer server)
         register.ShouldAllBe(r => r.RecordedByUserId == secondId && r.PatientId == patientId);
         register.ShouldAllBe(r => r.Remarks != null && r.Remarks.Contains($"asked for by {asked.RequestedByName}, approved by {approved.DecidedByName}"));
         (await AuditAsync("pharmacy.ward_return_written_off", issued.Id)).UserId.ShouldBe(secondId);
+    }
+
+    /// <summary>
+    /// EHR-07: a registered patient's invoice, its cancellation or return asked for before the patient's record was restricted
+    /// (VIP), is cancelled or taken back only by an approver who may open the record. One who may not is refused, and nothing
+    /// moves; once they break the glass, their approval makes it.
+    /// </summary>
+    [Theory]
+    [InlineData("pharmacy.sale_cancel")]
+    [InlineData("pharmacy.sale_return")]
+    public async Task On_a_restricted_record_an_invoice_is_cancelled_or_taken_back_only_by_an_approver_who_may_open_it(string kind)
+    {
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var second = await server.SignInAsync(HospitalServer.Users.SecondPharmacist);
+        var patientId = await RegisterPatientAsync(await server.SignInAsync(HospitalServer.Users.FrontOffice));
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist);
+        var sold = await pharmacist.PostAsync<PharmacySaleCreated>("/api/v1/pharmacy/sales/counter", new CounterSaleRequest(
+            medicine.StoreId, patientId, null, null, null, [new CounterSaleLine(medicine.ItemId, 2m, medicine.Batch.BatchId)], 0m,
+            [new SalePayment(PaymentMode.Card, Math.Round(medicine.Batch.Mrp * 2m, MidpointRounding.AwayFromZero), Digits(12))], false));
+        var line = (await pharmacist.GetAsync<PharmacySaleDetail>(Sale(sold.Id))).Items.Single();
+        var asked = kind == "pharmacy.sale_cancel"
+            ? await DischargeStays.AcceptedAsync(second, HttpMethod.Post, Cancel(sold.Id), new PharmacyReasonRequest("Billed to the wrong patient"))
+            : await DischargeStays.AcceptedAsync(second, HttpMethod.Post, Returns(sold.Id), new SaleReturnRequest([new SaleReturnLine(line.Id, 1m, true)], "Doctor stopped the course"));
+        asked.Kind.ShouldBe(kind);
+        await RestrictedRecords.MakeVipAsync(server, patientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "pharmacy refunds", PharmacyPermissions.RefundsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, patientId);
+        await RestrictedRecords.MakeVipAsync(server, patientId, vip: false);
+        var after = await second.GetAsync<PharmacySaleDetail>(Sale(sold.Id));
+        (after.Status == SaleStatus.Cancelled, after.ReturnedAmount > 0).ShouldBe((kind == "pharmacy.sale_cancel", kind == "pharmacy.sale_return"));
     }
 
     private static string Sale(Guid id) => $"/api/v1/pharmacy/sales/{id}";

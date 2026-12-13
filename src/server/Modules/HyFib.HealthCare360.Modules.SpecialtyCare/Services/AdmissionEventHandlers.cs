@@ -11,6 +11,10 @@ namespace HyFib.HealthCare360.Modules.SpecialtyCare.Services;
 /// land on the running IP bill, brings the patient's work booked before the stay into it (waiting surgeries, open blood
 /// requests and units still on the ward, dialysis sessions still to come), and tidies up work that cannot continue once
 /// the admission ends (discharge or cancellation).
+/// <para>
+/// It keeps a copy in step (MODULE-ROLLOUT-PLAN.md, section 3.4), so it runs whether or not the theatre, dialysis or the
+/// blood bank is on: a copy with holes could not be mended when they are turned on.
+/// </para>
 /// </summary>
 internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider time) :
     IDomainEventHandler<PatientAdmitted>,
@@ -53,7 +57,7 @@ internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider 
         var requests = await db.Set<BloodRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(r => r.PatientId == domainEvent.PatientId && r.FacilityId == domainEvent.FacilityId && r.AdmissionId == null
                         && r.Status != BloodRequestStatus.Cancelled
-                        && (r.Status != BloodRequestStatus.Issued
+                        && ((r.Status != BloodRequestStatus.Issued && r.Status != BloodRequestStatus.Closed)
                             || issues.Any(i => i.RequestId == r.Id && i.ReturnedAt == null
                                                && !transfusions.Any(t => t.IssueId == i.Id && t.Status != TransfusionStatus.InProgress))))
             .ToListAsync(cancellationToken);
@@ -119,7 +123,7 @@ internal sealed class AdmissionEventHandlers(HospitalDbContext db, TimeProvider 
         var askedBefore = requests.Where(r => BookedBefore(r.CreatedAt, admission)).ToList();
         askedBefore.ForEach(r => r.AdmissionId = null);
         var cancelled = requests.Except(askedBefore)
-            .Where(r => r.UnitsIssued == 0 && r.Status != BloodRequestStatus.Issued)
+            .Where(r => r.UnitsIssued == 0 && r.IsOpen)
             .ToList();
         if (cancelled.Count > 0)
         {

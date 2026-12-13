@@ -58,6 +58,19 @@ export function formatShortDate(value: string | null | undefined): string {
   return day === null ? (value ?? '—') : shortDateFmt.format(day);
 }
 
+// A totals row has its label ("Total", "Total for the period") in its first column, whatever that column's type: text
+// that is not a date is shown as written, as formatMonth and formatShortDate show it.
+
+/** A calendar date ("2026-09-14", or the day of "2026-09-14T00:00:00") as "14 Sept 2026". */
+function formatCalendarDate(value: string): string {
+  return ISO_DATE.test(value) ? formatDateOnly(value.slice(0, 10)) : value;
+}
+
+/** An instant as "09 Dec 2026, 11:10 am" in IST. */
+function formatInstant(value: string): string {
+  return Number.isNaN(Date.parse(value)) ? value : formatDateTime(value);
+}
+
 /** "01 Sept 2026 – 15 Sept 2026", or one date when the range is a single day. */
 export function describeRange(from: string | null | undefined, to: string | null | undefined): string {
   if (!from || !to) {
@@ -119,9 +132,9 @@ export function formatValue(
   }
   switch (type) {
     case 'Date':
-      return typeof value === 'string' ? formatDateOnly(value.slice(0, 10)) : String(value);
+      return typeof value === 'string' ? formatCalendarDate(value) : String(value);
     case 'DateTime':
-      return typeof value === 'string' ? formatDateTime(value) : String(value);
+      return typeof value === 'string' ? formatInstant(value) : String(value);
     case 'Month':
       return typeof value === 'string' ? formatMonth(value) : String(value);
     case 'Text':
@@ -178,7 +191,7 @@ export function formatCategory(value: string, type: ReportValueType): string {
     case 'Month':
       return formatMonth(value);
     case 'DateTime':
-      return formatDateTime(value);
+      return formatInstant(value);
     default:
       return value;
   }

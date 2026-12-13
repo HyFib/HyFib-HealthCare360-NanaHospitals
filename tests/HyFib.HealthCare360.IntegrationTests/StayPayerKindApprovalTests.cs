@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using HyFib.HealthCare360.Modules.Billing;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Billing.Features.Tariffs;
@@ -93,6 +94,27 @@ public sealed class StayPayerKindApprovalTests(HospitalServer server)
         asked.Details.Single(d => d.Label == "Why it waits").Value.ShouldBe("The payer changes kind (self-pay → charity)");
         (await billing.GetAsync<IpAccountDetail>($"{Accounts}/{account.Id}")).PayerType.ShouldBe(PayerType.Self);
         await billing.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}/withdraw", new WithdrawApprovalRequest(asked.Version));
+    }
+
+    /// <summary>
+    /// EHR-07: a stay's payer change asked for before the patient's record was restricted (VIP) is approved only by someone
+    /// who may open the record. One who may not is refused, and the stay keeps its payer; once they break the glass, their
+    /// approval moves it.
+    /// </summary>
+    [Fact]
+    public async Task On_a_restricted_record_a_stays_payer_is_changed_only_by_an_approver_who_may_open_it()
+    {
+        var billing = await server.SignInAsync(HospitalServer.Users.Billing);
+        await using var stay = await BillingStay.AdmitAsync(server);
+        var account = await stay.AccountAsync(billing);
+        var asked = await DischargeStays.AcceptedAsync(billing, HttpMethod.Put, $"{Accounts}/{account.Id}", new UpdateIpAccountRequest(
+            account.EstimatedAmount, PayerType.Charity, null, null, null, RepriceUnbilledCharges: false, Notes: null, account.Version));
+        await RestrictedRecords.MakeVipAsync(server, stay.PatientId);
+        var approver = await RestrictedRecordActors.WhoMayNotOpenAsync(server, "stay payers", BillingPermissions.DiscountsApprove);
+
+        await RestrictedRecordActors.ApprovedOnceTheGlassIsBrokenAsync(server, approver, asked, stay.PatientId);
+        await RestrictedRecords.MakeVipAsync(server, stay.PatientId, vip: false);
+        (await billing.GetAsync<IpAccountDetail>($"{Accounts}/{account.Id}")).PayerType.ShouldBe(PayerType.Charity);
     }
 
     /// <summary>What the stay's unbilled lines of the service come to on its running bill.</summary>

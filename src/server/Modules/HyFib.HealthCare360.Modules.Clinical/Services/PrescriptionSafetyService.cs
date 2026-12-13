@@ -135,7 +135,7 @@ public sealed class PrescriptionSafetyService(
     public static SafetyDrug ToSafetyDrug(WardMedicine m, bool isCurrent = false, string? genericName = null, string? dosageForm = null)
     {
         var (frequency, custom) = WardFrequency.Parse(m.Frequency);
-        var whenRequired = DoseCalculator.IsWhenRequired(frequency, custom);
+        var whenRequired = DoseCalculator.IsWhenRequired(frequency, custom) || DoseCalculator.IsAsDirected(frequency, custom);
         return new SafetyDrug(m.Id, m.DrugName, string.IsNullOrWhiteSpace(genericName) ? m.GenericName : genericName.Trim(), m.Strength, m.Route, m.Dose,
             frequency, custom, whenRequired && m.MaxDosesPer24Hours is > 0 ? m.MaxDosesPer24Hours : null, IsControlledDrug: false,
             IsCurrentMedication: isCurrent, PrescriptionNumber: isCurrent ? WardChart : null,

@@ -17,7 +17,14 @@ import { EmptyState, ErrorState, FilterBar, Page, PageHeader, Pagination, Sectio
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
-import { LAB_SECTIONS, labQueries, type LabSection, type PendingCollectionItem } from '@/modules/lab/api';
+import { Can } from '@/lib/permissions';
+import {
+  LAB_PERMISSIONS,
+  LAB_SECTIONS,
+  labQueries,
+  type LabSection,
+  type PendingCollectionItem,
+} from '@/modules/lab/api';
 import { PatientClassBadge, PriorityBadge, TubeChip } from '@/modules/lab/badges';
 import { CollectDialog, type CollectTarget } from '@/modules/lab/CollectDialog';
 import { RecordPrivacyBadge } from '@/modules/lab/common/RecordPrivacyBadge';
@@ -180,9 +187,12 @@ function CollectionPage() {
         title="Sample collection"
         subtitle="Scan the UHID wristband, order slip or tube barcode and press Enter. F2 returns to the scan box."
         actions={
-          <Button icon={<DropRegular />} onClick={() => void navigate({ to: '/lab/orders/new' })}>
-            New walk-in order
-          </Button>
+          // Registering an order is the lab counter's (`lab.orders.create`): collecting samples alone does not include it.
+          <Can permission={LAB_PERMISSIONS.create}>
+            <Button icon={<DropRegular />} onClick={() => void navigate({ to: '/lab/orders/new' })}>
+              New walk-in order
+            </Button>
+          </Can>
         }
       />
 

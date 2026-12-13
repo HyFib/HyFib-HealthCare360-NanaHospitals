@@ -321,3 +321,30 @@ export const DEVICES_ANSWERS: FakeAnswers = {
   // The administrator's own codes for another workstation, waiting for a second administrator or ready to show.
   'GET /api/v1/admin/devices/enrollment-codes/requests': [],
 };
+
+/** The backups screen with no backup taken yet: its header and the recovery key's status are what show. */
+export const BACKUPS_ANSWERS: FakeAnswers = {
+  'GET /api/v1/admin/backups': [],
+  'GET /api/v1/admin/backups/recovery-key': {
+    keyId: 'rk-2026-01',
+    original: true,
+    since: null,
+    by: null,
+    originalShown: true,
+    originalKeyId: 'rk-2026-01',
+    custodians: null,
+  },
+  // No synced folder, no lab PC witness and no off-site settings yet.
+  'GET /api/v1/admin/backups/synced': {
+    folder: null,
+    stagingFolder: null,
+    retentionDaily: 7,
+    retentionWeekly: 4,
+    retentionMonthly: 3,
+    latestManifest: null,
+    cloud: { configured: false, path: null, backupId: null, confirmedAt: null, checkedAt: null, problem: null },
+    witnesses: [],
+    findings: [],
+  },
+  'GET /api/v1/admin/settings': [],
+};

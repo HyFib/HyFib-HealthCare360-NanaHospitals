@@ -10,7 +10,9 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Ndps;
 /// /api/v1/pharmacy/ndps — the NDPS accounts of the narcotic and psychotropic drugs (<see cref="NdpsDrugs"/>): the day's
 /// account of a store (Form 3H),
 /// a patient's record (Form 3E), the year's return with next year's estimate (Form 3J), and the two-person count at a
-/// change of shift. Reads that name patients, and every export, are audited.
+/// change of shift. Reads that name patients, and every export, are audited. On screen the day's account names a
+/// restricted (VIP) patient the reader may not open by the initials, as the registers on screen do
+/// (<see cref="RegisterEndpoints"/>); its export, Form 3H as the inspector is given it, names every patient in full.
 /// </summary>
 internal static class NdpsEndpoints
 {
@@ -32,17 +34,31 @@ internal static class NdpsEndpoints
             .WithValidation<WitnessNarcoticCountRequest>();
     }
 
-    private static async Task<IResult> Daily(Guid storeId, DateOnly? date, NdpsService ndps, IAuditLogger audit, TimeProvider time, CancellationToken ct)
+    /// <summary>
+    /// The day's account on screen: a restricted (VIP) patient the reader may not open is named by the initials, the UHID
+    /// kept, as the registers on screen name them (<see cref="PharmacyPrivacy"/>).
+    /// </summary>
+    private static async Task<IResult> Daily(
+        Guid storeId, DateOnly? date, NdpsService ndps, PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, CancellationToken ct)
     {
         var day = date ?? HospitalClock.Today(time);
         var account = await ndps.DailyAsync(storeId, day, ct);
-        if (account.IsSuccess)
+        if (account.IsFailure)
         {
-            await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "pharmacy.ndps.daily.viewed",
-                $"Viewed the narcotic account (Form 3H) of {account.Value.StoreName} for {day:yyyy-MM-dd}"), ct);
+            return account.Error!.ToProblem();
         }
 
-        return account.ToOk();
+        var a = account.Value;
+        await audit.WriteAsync(new AuditEntry(AuditCategories.PhiAccess, "pharmacy.ndps.daily.viewed",
+            $"Viewed the narcotic account (Form 3H) of {a.StoreName} for {day:yyyy-MM-dd}"), ct);
+        var hidden = await PharmacyPrivacy.HiddenAsync(guard, a.Drugs.SelectMany(d => d.Movements).Select(m => m.PatientId), ct);
+        return TypedResults.Ok(a with
+        {
+            Drugs = [.. a.Drugs.Select(d => d with
+            {
+                Movements = [.. d.Movements.Select(m => m with { PatientName = PharmacyPrivacy.OptionalName(m.PatientName, m.PatientId, hidden) })],
+            })],
+        });
     }
 
     private static async Task<IResult> DailyExport(Guid storeId, DateOnly? date, NdpsService ndps, IAuditLogger audit, TimeProvider time, CancellationToken ct)

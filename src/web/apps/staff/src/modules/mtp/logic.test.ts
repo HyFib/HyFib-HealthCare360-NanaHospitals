@@ -49,7 +49,7 @@ describe('the MTP case form', () => {
     expect(opinionsNeeded(21)).toBe(2);
     expect(problemsOf(draft({ weeksOfGestation: 22 }))).toEqual({
       grounds: 'The failure of a contraceptive is a ground up to 20 weeks only.',
-      category: 'From 20 to 24 weeks the woman must be in a category of rule 3B. Choose it.',
+      category: 'From 21 to 24 weeks the woman must be in a category of rule 3B. Choose it.',
     });
     // The second opinion is the second doctor's to record (maker-checker, slice 9): only the first is typed.
     expect(typedOpinionsAllowed(22)).toBe(1);
@@ -63,7 +63,7 @@ describe('the MTP case form', () => {
           opinions: [draft().opinions[0]!, second],
         }),
       ).opinions,
-    ).toContain('the second doctor records their own opinion');
+    ).toMatch(/^Over 20 weeks the second doctor records their own opinion/);
     expect(
       problemsOf(draft({ weeksOfGestation: 22, grounds: ['Rape'], category: 'SexualAssaultRapeOrIncest' })),
     ).toEqual({});

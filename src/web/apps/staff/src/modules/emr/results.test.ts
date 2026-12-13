@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OrderItemDto } from './ordersApi';
-import { orderLineResult, RESULT_READERS, timelineResult } from './results';
+import { orderLineRecord, orderLineResult, RESULT_READERS, timelineResult } from './results';
 import type { TimelineEntry } from './timeline';
 
 const REPORT = '0192c0de-0000-7000-8000-00000000a001';
@@ -74,6 +74,28 @@ describe('orderLineResult', () => {
     expect(orderLineResult(line({ category: 'Procedure' }))).toBeNull();
     expect(orderLineResult(line({ resultReference: 'Lab register page 12' }))).toBeNull();
     expect(orderLineResult(line({ resultReference: null }))).toBeNull();
+  });
+});
+
+describe('orderLineRecord', () => {
+  const referral = (partial: Partial<OrderItemDto>) =>
+    line({ serviceCode: 'PHY-SESSION', serviceName: 'Physiotherapy session', category: 'Physiotherapy', ...partial });
+
+  it('opens the referral or the blood request a department completed the line with', () => {
+    expect(orderLineRecord(referral({}))).toEqual({ kind: 'Physiotherapy', id: REPORT });
+    expect(orderLineRecord(line({ category: 'BloodBank', resultReference: ` ${REPORT.toUpperCase()} ` }))).toEqual({
+      kind: 'BloodBank',
+      id: REPORT,
+    });
+  });
+
+  it('opens nothing for a line still open, a report, or a reference that is not a record', () => {
+    expect(orderLineRecord(referral({ status: 'InProgress' }))).toBeNull();
+    expect(orderLineRecord(referral({ status: 'Cancelled' }))).toBeNull();
+    expect(orderLineRecord(line({}))).toBeNull();
+    expect(orderLineRecord(line({ category: 'Dialysis', resultReference: 'NHDS260000012' }))).toBeNull();
+    expect(orderLineRecord(referral({ resultReference: 'Referral closed at the front desk' }))).toBeNull();
+    expect(orderLineRecord(referral({ resultReference: null }))).toBeNull();
   });
 });
 

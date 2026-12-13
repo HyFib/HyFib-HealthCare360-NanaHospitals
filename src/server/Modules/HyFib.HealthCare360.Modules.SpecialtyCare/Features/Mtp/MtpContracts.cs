@@ -66,7 +66,7 @@ public sealed record RecordMtpTerminationRequest(
 public sealed record CancelMtpCaseRequest(string Reason, uint Version);
 
 /// <summary>
-/// The second registered medical practitioner's opinion, from 20 weeks (maker-checker, slice 9): given by the doctor signed
+/// The second registered medical practitioner's opinion, over 20 weeks (maker-checker, slice 9): given by the doctor signed
 /// in, or, with <paramref name="DoctorConfirmationId"/>, by the doctor who confirmed at this screen with their own user name
 /// and password (<c>POST /api/v1/auth/witness</c>, purpose <c>mtp.second_opinion</c>). Their name and registration number
 /// come from their own practitioner record, never typed.

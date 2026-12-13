@@ -94,4 +94,21 @@ public sealed class WardRoundQueryTests : IDisposable
         sql.ShouldContain("is_deleted", Case.Sensitive, "only the facility filter is lifted");
         sql.ShouldNotContain("facility_id", Case.Sensitive, "a stay at any of the hospital's facilities counts");
     }
+
+    [Fact]
+    public void A_pages_cursor_reads_back_as_the_admission_it_names()
+    {
+        var cursor = new RoundCursor(new DateTimeOffset(2026, 12, 9, 4, 30, 15, 123, TimeSpan.Zero).AddTicks(4560), Guid.CreateVersion7());
+
+        RoundCursor.TryParse(cursor.ToString(), out var read).ShouldBeTrue();
+        read.ShouldBe(cursor);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-page")]
+    [InlineData("12_34")]
+    [InlineData("-1_00000000000000000000000000000000")]
+    [InlineData("99999999999999999999_00000000000000000000000000000000")]
+    public void A_cursor_the_server_did_not_give_is_not_read(string text) => RoundCursor.TryParse(text, out _).ShouldBeFalse();
 }

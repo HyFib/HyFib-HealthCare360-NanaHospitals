@@ -26,10 +26,19 @@ import { ConfirmDialog, Section, useNotify } from '@hc360/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { usePermission } from '@/lib/permissions';
-import { otApi, otKeys, type SafetyPhase, type SurgeryDetail } from './api';
+import { otApi, otKeys, otQueries, type SafetyPhase, type SurgeryDetail } from './api';
 import { PreOpChecklistPanel, SafetyPhasePanel } from './ChecklistPanels';
 import { SurgicalConsentPanel } from './ConsentPanel';
-import { completeGate, receiveGate, scheduleGate, startGate, surgerySteps, type StepId, type StepState } from './logic';
+import {
+  completeGate,
+  completionNotice,
+  receiveGate,
+  scheduleGate,
+  startGate,
+  surgerySteps,
+  type StepId,
+  type StepState,
+} from './logic';
 import { formatDuration, minutesBetween } from './shared/datetime';
 import { ActionError, Detail, DetailGrid } from './shared/feedback';
 import { useNow } from './shared/hooks';
@@ -363,13 +372,20 @@ function CompleteStep({ booking, onDone }: { booking: SurgeryDetail; onDone: () 
   const notify = useNotify();
   const queryClient = useQueryClient();
   const canPerform = usePermission('ot.surgery.perform');
+  const canRetryBilling = usePermission('ot.bookings.manage');
   const gate = completeGate(booking);
   const [confirming, setConfirming] = useState(false);
   const complete = useMutation({
-    mutationFn: () => otApi.complete(booking.id),
-    onSuccess: () => {
+    mutationFn: async () => {
+      await otApi.complete(booking.id);
+      // The surgery is completed whatever billing answers (server `SurgeryService.CompleteAsync`): the booking, read
+      // again, says whether the OT charges were posted. A failed read leaves the completion as it is.
+      return queryClient.fetchQuery({ ...otQueries.booking(booking.id), staleTime: 0 }).catch(() => null);
+    },
+    onSuccess: (after) => {
       setConfirming(false);
-      notify.success('Surgery completed', 'OT charges were posted to the bill.');
+      const notice = completionNotice(after, canRetryBilling);
+      notify[notice.intent](notice.title, notice.body);
       void queryClient.invalidateQueries({ queryKey: otKeys.all });
       onDone();
     },

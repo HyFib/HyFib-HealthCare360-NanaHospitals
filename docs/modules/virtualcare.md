@@ -117,8 +117,18 @@ Telehealth video consultations (WebRTC signalling, waiting room, chat) and Remot
 
 ### Signalling hub — `/hubs/telehealth`
 
-The hub accepts anonymous connections (guests have no JWT) and authorises every method. SignalR sends the JWT as
-`access_token` for staff and portal users. The token is checked when the connection opens, and a WebSocket outlives the
+The hub accepts anonymous connections (guests have no JWT) and authorises every call itself. Each method says that any
+caller may reach it (`[AllowAnonymousHubCall]`, a policy that lets through hub calls and no HTTP request) and checks its
+caller: by the link's token or the browser's re-join credential, by the seat the connection joined with, or by a
+signed-in caller's own permissions. So a call is refused in words the apps act on, never by SignalR itself: the portal
+asks a patient whose sign-in has lapsed to sign in again ("Please sign in to the patient portal first."), and a guest who
+calls the joins for staff and portal users, `Admit` or `Decline` is refused them, whether or not they have joined. SignalR
+reads only a method's own attributes (the hub's `[AllowAnonymous]` lets a caller connect), and from ASP.NET Core 11 holds
+an async method that states nothing to the fallback policy (signed-in users only), which is why each method states it.
+`HubMethodAuthorizationTests` (ArchitectureTests) fails for a method that states nothing, and `TelehealthHubAuthorizationTests`
+calls every method without signing in; CI runs the hub journeys on .NET 10 and on .NET 11.
+SignalR sends the JWT as `access_token` for staff and portal users. The token is checked when the connection opens, and
+a WebSocket outlives the
 session it was opened in, so every call of a staff or portal connection checks that session again (`TelehealthSessionGate`,
 a hub filter, with the API's `ISessionValidator`; review ID-5). A session that ended (signed out, revoked, expired) may
 call only `Leave`: anything else is refused, "Your session has ended. Sign in again." A locked screen may take no new
