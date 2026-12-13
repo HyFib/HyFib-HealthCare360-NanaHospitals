@@ -211,8 +211,11 @@ public sealed class EndpointAuthorizationTests
 
         // Approvals (maker-checker), staff only: patients are refused. A caller sees the requests they asked for and those
         // of the kinds they hold the approving permission for; a decision checks that permission again and refuses the
-        // person who asked, and only the person who asked may withdraw.
+        // person who asked, and only the person who asked may withdraw. On-desktop is a count only: of the requests waiting
+        // for the caller's decision that only an enrolled HC360 Desktop lets them decide, of the kinds they hold the
+        // approving permission for, none of their own.
         "GET /api/v1/approvals/",
+        "GET /api/v1/approvals/on-desktop",
         "GET /api/v1/approvals/{id:guid}",
         "POST /api/v1/approvals/{id:guid}/approve",
         "POST /api/v1/approvals/{id:guid}/reject",
