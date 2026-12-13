@@ -39,7 +39,8 @@ using BillPaymentRequest = HyFib.HealthCare360.Modules.Billing.Features.Payments
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// The lab journey end to end, with the lab asking for a second pathologist: a doctor orders a fasting sugar → the OP bill
+/// The lab journey end to end, with the lab asking for a second pathologist: a doctor (one of the test's own, whose results
+/// list holds only this report: <see cref="HospitalServer.CreateOwnDoctorAsync"/>) orders a fasting sugar → the OP bill
 /// carries the test and is paid → the sample is drawn and received → the chemistry analyser sends a critical result (the
 /// training analyser, which builds the analyser's own message) → a pathologist verifies it, the call to the doctor
 /// documented → the report is released → the doctor acknowledges the critical result (another doctor may not without
@@ -57,7 +58,7 @@ public sealed class LabJourneyTests(HospitalServer server)
     public async Task A_doctors_order_is_paid_drawn_measured_verified_by_a_pathologist_released_acknowledged_and_read_on_the_portal()
     {
         var frontOffice = await server.SignInAsync(HospitalServer.Users.FrontOffice);
-        var doctor = await server.SignInAsync(HospitalServer.Users.Doctor);
+        var doctor = await server.CreateOwnDoctorAsync();
         var otherDoctor = await server.SignInAsync(HospitalServer.Users.SecondDoctor);
         var lab = await server.SignInAsync(HospitalServer.Users.Lab);
         var pathologist = await server.SignInAsync(HospitalServer.Users.Pathologist);
