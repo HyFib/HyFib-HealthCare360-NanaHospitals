@@ -10,6 +10,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Payroll;
 using HyFib.HealthCare360.Modules.HR.Features.Statutory;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Approvals;
+using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,8 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// overtime, which the release before let settle again, is refused a second time too; its statement stays as it was settled,
 /// whatever is asked later; and overtime is no longer asked for the employee. A second settlement at the same moment runs into
 /// the record's unique index and is refused, saving nothing. One the upgrade recorded, with no statement kept, is worked out again
-/// and says so, and is not settled again either.
+/// and says so, and is not settled again either. The statement a record keeps is shown only to the employee's own facility, as one
+/// worked out is.
 /// </summary>
 /// <remarks>
 /// Each test makes its own employee, attendance exempt, on ₹20,000 basic and 40% house rent from October 2026, a month no other
@@ -121,6 +123,31 @@ public sealed class FullAndFinalSettlementRecordTests(HospitalServer server)
         (await TheatreCases.RefusalAsync(hr, HttpMethod.Post, $"{statement}/settle", Terms(October31)))
             .ShouldBe((HttpStatusCode.Conflict, StatutoryService.AlreadySettledCode));
         (await RecordsAsync(employee.Id)).ShouldHaveSingleItem().Statement.ShouldBeNull("refused, it keeps no statement it did not pay");
+    }
+
+    [Fact]
+    public async Task A_settled_statement_is_shown_only_to_the_employees_own_facility_as_one_worked_out_is()
+    {
+        var hr = await server.SignInAsync(Users.HospitalAdmin);
+        var lastDay = server.Today.AddDays(-3);
+        var employee = await LeavingEmployeeAsync(hr, lastDay);
+        var statement = $"/api/v1/hr/statutory/employees/{employee.Id}/full-and-final";
+        await hr.PostAsync<FullAndFinalDto>($"{statement}/settle", Terms(lastDay));
+
+        // The employee is now another facility's of the group, and the administrator works at the main hospital. The record is read
+        // from any facility, so that each employee is settled once; the statement it keeps (the employee's pay and what they were
+        // paid) is not, as a statement worked out is not: the employee is not found here.
+        var annexe = await AnnexeAsync(hr);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Employee>().IgnoreQueryFilters()
+                .Where(e => e.Id == employee.Id).ExecuteUpdateAsync(s => s.SetProperty(e => e.FacilityId, annexe), Ct);
+        }
+
+        (await TheatreCases.RefusalAsync(hr, HttpMethod.Post, statement, Terms(lastDay)))
+            .ShouldBe((HttpStatusCode.NotFound, "employee.not_found"));
+        (await TheatreCases.RefusalAsync(hr, HttpMethod.Post, $"{statement}/settle", Terms(lastDay)))
+            .ShouldBe((HttpStatusCode.NotFound, "employee.not_found"));
     }
 
     /// <summary>The terms of the statement; no leave paid out unless the test asks for the balance (<c>LeaveDays</c> none).</summary>
@@ -221,6 +248,12 @@ public sealed class FullAndFinalSettlementRecordTests(HospitalServer server)
 
     private static async Task<LeaveBalanceDto> BalanceAsync(ApiClient hr, Guid employeeId, string code) =>
         (await hr.GetAsync<List<LeaveBalanceDto>>($"{Leave}/balances?employeeId={employeeId}&year=2026")).Single(b => b.LeaveTypeCode == code);
+
+    /// <summary>Another facility of the group, added by the administrator.</summary>
+    private static async Task<Guid> AnnexeAsync(ApiClient admin) =>
+        (await admin.PostAsync<JsonElement>("/api/v1/masters/facilities", new SaveFacilityRequest(
+            Letters(6).ToUpperInvariant(), "Nana Hospitals Annexe " + Letters(4), null, new Address { City = "Chennai", PinCode = "600002" },
+            null, null, null, null, null, null, null, null, null, null, IsActive: false, null))).GetProperty("id").GetGuid();
 
     private static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 }

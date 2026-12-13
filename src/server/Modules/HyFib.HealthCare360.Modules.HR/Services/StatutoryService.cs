@@ -525,10 +525,17 @@ public sealed class StatutoryService(HospitalDbContext db, ICurrentUser currentU
     /// <summary>
     /// The employee's full and final statement on the terms given; once settled, the statement as it was settled, whatever the
     /// terms. Worked out again, a settled statement would no longer find the leave it paid out in the balance, and could differ
-    /// in every figure from what was paid. One settled before statements were kept is worked out again, and says so.
+    /// in every figure from what was paid. One settled before statements were kept is worked out again, and says so. Settled or
+    /// not, only for an employee of the user's own facility: the record is read from any facility, so that each employee is
+    /// settled once (<see cref="SettlementOfAsync"/>), but the statement it keeps holds the employee's pay.
     /// </summary>
     public async Task<Result<FullAndFinalDto>> FullAndFinalAsync(Guid employeeId, FullAndFinalRequest r, CancellationToken ct)
     {
+        if (!await db.Set<Employee>().AsNoTracking().AnyAsync(e => e.Id == employeeId, ct))
+        {
+            return Error.NotFound(nameof(Employee), employeeId);
+        }
+
         var settled = await SettlementOfAsync(db, employeeId, ct);
         if (settled?.Statement is { } saved)
         {
