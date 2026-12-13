@@ -2249,15 +2249,17 @@ CI runs these checks on every pull request and on main. A pull request cannot me
   - Fix one by updating the tool, past Dependabot's 7-day wait. Where no release of the tool has the fix yet, hold the
     package at a fixed version in the tool's `overrides`, within the same major version, and say why in its
     `package.json`. Held now:
-    - body-parser at 2.4.0 under cdxgen 12.9.0 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
+    - body-parser at 2.4.0 under cdxgen 12.9.3 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
       run, is where it is used);
-    - tar at 8.1.2 under cdxgen 12.9.0, the one hold outside its major version: every 7.x has high advisories
-      (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and fifteen others), fixed
+    - tar at 8.1.2 under cdxgen 12.9.3, the one hold outside its major version: every 7.x has high advisories
+      (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and others), fixed
       only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
       reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
-    - ws at 8.23.0 under wrangler 4.156.2 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x; miniflare pins 8.21.0).
+    - ws at 8.23.0 under wrangler 4.171.0 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x). miniflare pinned 8.21.0, but the
+      one wrangler 4.171.0 brings, 5.20261201.0-beta, asks for 8.23.1 itself, so this hold is no longer needed: it keeps
+      ws one patch behind what miniflare asks for.
   - Moderate and low ones wait for the tool's next update. On 12 December 2026 these were eight moderate advisories
-    under cdxgen 12.9.0. Five are through glob 13.0.6 and minimatch 10 (four since 1 December, and
+    under cdxgen 12.9.3. Five are through glob 13.0.6 and minimatch 10 (four since 1 December, and
     GHSA-c6wh-w8c3-cv3g since 5 December):
     - a glob that keeps walking after its AbortSignal fires (GHSA-3g3m-2fjr-6pw4);
     - glob's `ignore` patterns without the brace-expansion limit (GHSA-qxr8-q827-836c);
@@ -2266,8 +2268,8 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     - minimatch's `escape()` matching more or less than its input (GHSA-c859-jr93-m5j4).
 
     The release build gives cdxgen the repository's own lockfile and patterns, so none is reachable with outside input.
-    cdxgen pins glob at exactly 13.0.6, and so does 12.9.3, its newest release on 12 December 2026. glob 13.0.7 fixes
-    the first of them; the other four are fixed only in the next major versions of glob and minimatch.
+    cdxgen 12.9.3, its newest release on 12 December 2026, pins glob at exactly 13.0.6. glob 13.0.7 fixes the first of
+    them; the other four are fixed only in the next major versions of glob and minimatch.
 
     Three, since 10 December, are through css-what 6.2.2, which cdxgen reaches through cheerio 1.2.0 and
     cheerio-select 2.1.0:
@@ -2359,6 +2361,7 @@ CI runs these checks on every pull request and on main. A pull request cannot me
 | Log entries created from user input (medium) | `ErrorHandling` (request path, correlation id), `FhirEndpoints`, `MealPlanService`, `GatewayWebhookLog` | False positive: each value is cleaned or checked before it is logged (masked path, correlation id and event id checked against a pattern, route template and printable resource type, internal error codes). With Code Security on, dismiss as "false positive" |
 | Log entries created from user input (medium) | `KeyRotationService.RetireDataKeyAsync` (Platform, retiring a data key), twice | False positive: the key's id comes from the request's path, but is logged only once it has matched a key in the ring, whose ids are 16 hexadecimal digits. Any other id, one carrying a forged log line among them, is refused as not found before anything is logged (`KeyRotationTests.A_key_id_not_in_the_ring_is_refused_before_it_is_logged`). Only an administrator allowed to manage the system, who has given their password again, gets that far. With Code Security on, dismiss as "false positive" |
 | Network data written to file (medium) | `src/web/demo/capture.mjs`, the demo's recording tool | False positive: writing the server's answers to files is what the tool is for. It records what HyFib's demo server answers each demo role, one file per role, in a folder the developer names. A developer runs it by hand (`src/web/demo/README.md`); no workflow runs it, and nothing in `src/web/demo` reaches a hospital (`Publish-HC360.ps1` builds only `src/web/apps`). With Code Security on, dismiss as "false positive" |
+| File data in outbound network request (medium) | `src/web/e2e/lib/stack.mjs` `get`, the end-to-end stack's health check | False positive: the file is the instance's own record, `instance.json`, which the stack writes when it makes the instance and reads back (`readInstance`). The only part of it that reaches the request is the record's `staff` address, `https://localhost:` and the instance's port, as the URL, and the request has no body: it asks the test instance on the same machine whether it is ready. The hospital CA certificate read just before it, passed as `ca` to check the server's certificate, is not what was flagged: the query looks only at a request's URL and what is written to it (CodeQL's `NodeJSLib.qll`, `NodeHttpUrlRequest`), and the same finding was raised before that code was added. Only the user running the stack can change the record (`instancesFolder` refuses an `E2E_ROOT` others could write to). A developer runs it by hand (`src/web/e2e/README.md`); no workflow runs it, and nothing in `src/web/e2e` reaches a hospital (`Publish-HC360.ps1` builds only `src/web/apps`). With Code Security on, dismiss as "false positive" |
 | Missing origin verification in `postMessage` handler (medium) | Portal `lib/proofOfWork/solver.worker.ts` | False positive: the handler is a dedicated Web Worker's, not a window's. A dedicated worker receives messages only from the page that started it, through its `Worker` object (`lib/proofOfWork/index.ts`; MDN, *DedicatedWorkerGlobalScope: message event*), so there is no other origin to check. It solves the proof-of-work challenge it is given and posts back the answer. With Code Security on, dismiss as "false positive" |
 
 | Rule | Where | Why it is accepted |

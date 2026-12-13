@@ -26,7 +26,7 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// </summary>
 public sealed class FormFTests(HospitalServer server)
 {
-    private const string Registration = "PNDT/TN/2026/0042";
+    internal const string Registration = "PNDT/TN/2026/0042";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -183,7 +183,7 @@ public sealed class FormFTests(HospitalServer server)
             .ShouldHaveSingleItem().Id;
     }
 
-    private static SaveFormFDeclarationRequest Declaration(bool womanDeclared) => new(
+    internal static SaveFormFDeclarationRequest Declaration(bool womanDeclared) => new(
         AgeYears: 27, HusbandOrFatherName: "Suresh Kumar", Address: "12, Gandhi Street, Madurai 625001", Phone: "9876543210",
         LivingSons: 0, LivingDaughters: 1, LastMenstrualPeriod: null, WeeksOfPregnancy: 10, FormFReferral.Doctor,
         ReferringDoctorName: "Dr. Kavitha Raman", ReferringDoctorAddress: "Raman Clinic, Anna Nagar, Madurai",
@@ -197,7 +197,7 @@ public sealed class FormFTests(HospitalServer server)
         return (await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json, Ct)).GetProperty("code").GetString();
     }
 
-    private static Task<PatientCreated> RegisterWomanAsync(ApiClient api) =>
+    internal static Task<PatientCreated> RegisterWomanAsync(ApiClient api) =>
         TestPatients.RegisterAsync(api, new RegisterPatientRequest(
             Title: "Mrs.", FirstName: TestPatients.FirstName("Priya"), MiddleName: null,
             LastName: "Scan" + string.Concat(Enumerable.Range(0, 8).Select(_ => (char)('a' + Random.Shared.Next(26)))), Gender: Gender.Female,

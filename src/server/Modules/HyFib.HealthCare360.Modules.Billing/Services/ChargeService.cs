@@ -376,8 +376,9 @@ public sealed class ChargeService(
 
     /// <summary>
     /// Validates, prices and stages a charge without saving. Returns the existing charge when the source line was
-    /// already posted (idempotency). <paramref name="facilityHint"/> is the facility an event reported, used when the
-    /// charge has no admission or visit to take it from.
+    /// already posted (idempotency). A charge with no admission or visit to take its facility from is billed at the facility
+    /// the request names (<see cref="ChargeRequest.FacilityId"/>), else at <paramref name="facilityHint"/>, the facility an
+    /// event reported, else at the user's facility, else at the patient's registration facility.
     /// </summary>
     internal async Task<Result<Charge>> StageAsync(ChargeRequest request, bool isFreeFollowUp, CancellationToken ct, Guid? facilityHint = null)
     {
@@ -414,7 +415,7 @@ public sealed class ChargeService(
             return Error.Rule("billing.service_inactive", $"{item.Name} is no longer offered.");
         }
 
-        var context = await ResolveContextAsync(request, facilityHint ?? currentUser.FacilityId ?? patient.RegisteredFacilityId, ct);
+        var context = await ResolveContextAsync(request, request.FacilityId ?? facilityHint ?? currentUser.FacilityId ?? patient.RegisteredFacilityId, ct);
         if (context.FacilityId == Guid.Empty)
         {
             return BillingDb.FacilityRequired;

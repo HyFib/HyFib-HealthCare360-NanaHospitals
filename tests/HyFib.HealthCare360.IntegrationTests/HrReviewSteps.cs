@@ -28,6 +28,8 @@ internal static class HrReviewSteps
     public const string Leave = "/api/v1/hr/leave";
     public const string Attendance = "/api/v1/hr/attendance";
 
+    private static int _lastPin = Random.Shared.Next(100_000, 900_000);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
@@ -164,7 +166,13 @@ internal static class HrReviewSteps
         await db.SaveChangesAsync(Ct);
     }
 
-    public static string Pin() => Random.Shared.Next(100_000, 999_999).ToString(CultureInfo.InvariantCulture);
+    /// <summary>
+    /// A terminal PIN no other employee of the run has, and no punch of the run has used. A facility's PINs are unique
+    /// (<c>employee.pin_in_use</c>) and a run's tests share the server's database, so a PIN drawn at random is one day one
+    /// another test already gave out. These count up from a random start instead: six digits, which the seeded staff's
+    /// four-digit PINs never meet.
+    /// </summary>
+    public static string Pin() => Interlocked.Increment(ref _lastPin).ToString(CultureInfo.InvariantCulture);
 
     public static string Letters(int count) => string.Concat(Enumerable.Range(0, count).Select(_ => (char)('a' + Random.Shared.Next(26))));
 }

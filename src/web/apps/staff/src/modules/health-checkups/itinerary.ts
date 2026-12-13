@@ -105,11 +105,13 @@ export function checkupProblem(
   action: 'check-in' | 'cancel' | 'no-show' | 'complete' | 'book',
 ): Wording {
   const server = problem.userMessage?.trim() ?? '';
+  // The server says why the visit cannot carry the check-up, and what to do instead: it is another patient's, a visit of
+  // another facility than the one that booked the check-up, or not billed to the company that pays for it.
   const visitError = problem.fieldErrors?.visitId?.[0];
   if (visitError) {
     return {
-      title: 'That visit belongs to another patient',
-      message: 'Choose one of this patient’s visits, or check in without linking a visit.',
+      title: 'That visit cannot be linked to this check-up',
+      message: visitError,
     };
   }
   switch (problem.code) {
