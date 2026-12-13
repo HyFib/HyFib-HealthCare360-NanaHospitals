@@ -1,7 +1,8 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-    Runs every .NET test as CI does, the end-to-end journeys in parts at the same time.
+    Runs every .NET test as CI does, the end-to-end journeys in parts at the same time, then says how long each part took
+    and which tests were slowest, and warns well before the time limit when a part comes near it.
 
 .DESCRIPTION
     The end-to-end journeys (tests/HyFib.HealthCare360.IntegrationTests) share one server within a process and run one at a
@@ -18,7 +19,9 @@
     takes HC360_TEST_DATABASE_<part> when they are set, or else starts a Docker container of its own (TestDatabase.cs).
 
     Before any test runs, xUnit lists the journeys whole and part by part, and the run stops unless the parts hold every
-    journey exactly once.
+    journey exactly once. Afterwards the JUnit reports give each part's time and the slowest tests: in the run's summary on
+    GitHub (GITHUB_STEP_SUMMARY), on the console elsewhere. A part that took longer than -WarnAfterMinutes adds a warning to
+    the run, while there is still time before -Timeout stops one.
 
 .PARAMETER Results
     The folder for the JUnit reports, one for each test assembly and each part, and the parts' output.
@@ -28,6 +31,9 @@
 
 .PARAMETER Timeout
     How long each `dotnet test` may run before it is stopped as hung (Microsoft.Testing.Platform's --timeout).
+
+.PARAMETER WarnAfterMinutes
+    A part that runs longer than this warns in the run's summary.
 
 .PARAMETER NewDatabaseServers
     Make a PostgreSQL server for each part from the runner's own (Windows only, PGBIN): a Windows service under the same
@@ -41,6 +47,7 @@ param(
     [Parameter(Mandatory)] [string] $Results,
     [ValidateRange(1, 8)] [int] $Parts = 3,
     [string] $Timeout = '60m',
+    [ValidateRange(1, 1440)] [int] $WarnAfterMinutes = 40,
     [switch] $NewDatabaseServers,
     [string] $Configuration = 'Release',
     [string] $Solution = 'HyFib.HealthCare360.slnx',
@@ -52,6 +59,7 @@ Set-StrictMode -Version Latest
 
 $Results = [System.IO.Path]::GetFullPath($Results)
 New-Item -ItemType Directory -Force -Path $Results | Out-Null
+$invariant = [System.Globalization.CultureInfo]::InvariantCulture
 
 # The journeys' test methods as xUnit's own runner in the test app lists them, for one part ("2/3") or all (""): no test runs.
 function Get-Journeys([string] $Part) {
@@ -149,6 +157,76 @@ function Get-Databases {
     return [string[]]@(foreach ($part in 1..$Parts) { $env:HC360_TEST_DATABASE ?? '' })
 }
 
+function Format-Minutes([TimeSpan] $Time) { '{0}m {1:00}s' -f [int][Math]::Floor($Time.TotalMinutes), $Time.Seconds }
+
+function Read-Seconds([System.Xml.XmlElement] $Element) {
+    $time = $Element.GetAttribute('time')
+    if ($time) { [double]::Parse($time, $invariant) } else { 0.0 }
+}
+
+# The JUnit reports' suites (one for each test assembly and part) and test cases, with their times in seconds.
+function Read-Reports {
+    $suites = [System.Collections.Generic.List[object]]::new()
+    $cases = [System.Collections.Generic.List[object]]::new()
+    foreach ($file in Get-ChildItem -LiteralPath $Results -Recurse -Filter '*.junit.xml') {
+        $report = [xml](Get-Content -LiteralPath $file.FullName -Raw)
+        foreach ($suite in $report.SelectNodes('//testsuite')) {
+            $suites.Add([pscustomobject]@{
+                    # The suite is named by the test assembly's path.
+                    Name    = [System.IO.Path]::GetFileNameWithoutExtension($suite.GetAttribute('name'))
+                    Folder  = Split-Path -Leaf $file.DirectoryName
+                    Tests   = [int]$suite.GetAttribute('tests')
+                    Failed  = [int]$suite.GetAttribute('failures') + [int]$suite.GetAttribute('errors')
+                    Seconds = Read-Seconds $suite
+                })
+            foreach ($case in $suite.SelectNodes('testcase')) {
+                $cases.Add([pscustomobject]@{
+                        Name    = $case.GetAttribute('name')
+                        Seconds = Read-Seconds $case
+                    })
+            }
+        }
+    }
+    return [pscustomobject]@{ Suites = $suites; Cases = $cases }
+}
+
+# How long each part and each test assembly took and the slowest tests, for the run's summary; and a warning while a part
+# still has time in hand before the limit stops it.
+function Write-TimeReport($Runs) {
+    $reports = Read-Reports
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add('## Time the .NET tests took')
+    $lines.Add('')
+    $lines.Add("Each ``dotnet test`` below is stopped as hung after $Timeout, and warns after $WarnAfterMinutes minutes.")
+    $lines.Add('')
+    $lines.Add('| Run | Took | Result |')
+    $lines.Add('|---|---|---|')
+    foreach ($run in $Runs) { $lines.Add("| $($run.Name) | $(Format-Minutes $run.Took) | $(if ($run.ExitCode -eq 0) { 'passed' } else { "failed (exit code $($run.ExitCode))" }) |") }
+    $lines.Add('')
+    $lines.Add('| Test assembly | Tests | Failed | Took |')
+    $lines.Add('|---|---:|---:|---|')
+    $journeysName = [System.IO.Path]::GetFileName($Journeys.TrimEnd('/', '\'))
+    foreach ($suite in $reports.Suites | Sort-Object Seconds -Descending) {
+        # Part 1 of the journeys reports with the other test assemblies, in the results folder itself.
+        $part = if ($suite.Folder -like 'journeys-*') { $suite.Folder } elseif ($suite.Name -eq $journeysName -and $Parts -gt 1) { 'journeys-1' }
+        $name = $suite.Name -replace '^HyFib\.HealthCare360\.', ''
+        $lines.Add("| $name$(if ($part) { " ($part)" }) | $($suite.Tests) | $($suite.Failed) | $(Format-Minutes ([TimeSpan]::FromSeconds($suite.Seconds))) |")
+    }
+    $lines.Add('')
+    $lines.Add('| Slowest tests | Seconds |')
+    $lines.Add('|---|---:|')
+    foreach ($case in $reports.Cases | Sort-Object Seconds -Descending | Select-Object -First 20) {
+        $lines.Add("| $($case.Name -replace '^HyFib\.HealthCare360\.', '' -replace '\|', '\|') | $($case.Seconds.ToString('0.0', $invariant)) |")
+    }
+    if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $lines }
+    else { $lines | Write-Host }
+
+    $longest = $Runs | Sort-Object Took -Descending | Select-Object -First 1
+    if ($longest.Took.TotalMinutes -gt $WarnAfterMinutes) {
+        Write-Host ("::warning title=The .NET tests are nearing their time limit::{0} took {1} of the {2} after which a run is stopped as hung (warned after {3} minutes). Add a part (-Parts in ci.yml) or speed up the slowest journeys: the run's summary lists them." -f $longest.Name, (Format-Minutes $longest.Took), $Timeout, $WarnAfterMinutes)
+    }
+}
+
 $common = @('--no-build', '-c', $Configuration, '--timeout', $Timeout, '--report-xunit-junit')
 $runs = [System.Collections.Generic.List[object]]::new()
 try {
@@ -156,6 +234,7 @@ try {
     # @(): PowerShell hands back a list of one as the string in it, and [0] of a string is its first letter.
     $databases = @(Get-Databases)
 
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $background = [System.Collections.Generic.List[object]]::new()
     foreach ($part in @(if ($Parts -ge 2) { 2..$Parts })) {
         $folder = Join-Path $Results "journeys-$part"
@@ -165,18 +244,21 @@ try {
         $process = Start-Process -FilePath 'dotnet' -ArgumentList $arguments -NoNewWindow -PassThru `
             -RedirectStandardOutput "$folder.log" -RedirectStandardError "$folder.errors.log"
         $null = $process.Handle # Kept, so that its exit code can be read once it ends.
-        $background.Add([pscustomobject]@{ Part = $part; Process = $process; Log = "$folder.log"; Errors = "$folder.errors.log" })
+        # Its start, from here: once a process has ended, Linux no longer tells when it started.
+        $background.Add([pscustomobject]@{ Part = $part; Process = $process; Started = [DateTime]::Now; Log = "$folder.log"; Errors = "$folder.errors.log" })
         Write-Host "Journeys, part $part of $Parts, started beside the rest (its output follows once it ends)."
     }
 
     $env:HC360_TEST_SHARD = "1/$Parts"
     $env:HC360_TEST_DATABASE = $databases[0]
     dotnet test --solution $Solution @common --results-directory $Results
-    $runs.Add([pscustomobject]@{ Name = "Every test assembly, with part 1 of $Parts of the journeys"; ExitCode = $LASTEXITCODE })
+    $runs.Add([pscustomobject]@{ Name = "Every test assembly, with part 1 of $Parts of the journeys"; Took = $clock.Elapsed; ExitCode = $LASTEXITCODE })
 
     foreach ($run in $background) {
         $run.Process.WaitForExit()
-        $runs.Add([pscustomobject]@{ Name = "Journeys, part $($run.Part) of $Parts"; ExitCode = $run.Process.ExitCode })
+        $ended = try { $run.Process.ExitTime } catch { $null }
+        if ($ended -isnot [DateTime]) { $ended = [DateTime]::Now }
+        $runs.Add([pscustomobject]@{ Name = "Journeys, part $($run.Part) of $Parts"; Took = $ended - $run.Started; ExitCode = $run.Process.ExitCode })
         Write-Host "::group::Journeys, part $($run.Part) of ${Parts}: exit code $($run.Process.ExitCode)"
         Get-Content -LiteralPath $run.Log, $run.Errors | Write-Host
         Write-Host '::endgroup::'
@@ -187,6 +269,7 @@ finally {
     Remove-DatabaseServers
 }
 
+Write-TimeReport $runs
 $failed = @($runs | Where-Object ExitCode -NE 0)
 if ($failed.Count -gt 0) {
     Write-Host "Failed: $(($failed | ForEach-Object Name) -join '; '). The step after this one lists the failed tests."

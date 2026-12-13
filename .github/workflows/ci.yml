@@ -88,11 +88,12 @@ jobs:
       # The end-to-end journeys share one server within a process and run one at a time: they took 54 of the 55 minutes
       # this step took in December 2026. So they run in three parts at once, each with a PostgreSQL server of its own,
       # beside the other test assemblies (tests/Invoke-DotNetTests.ps1). Each `dotnet test` fails a hung run in 90
-      # minutes instead of the runner's six hours. A run that crosses midnight in India waits up to 7 minutes more, where no
-      # journey starts (AwayFromMidnightInIndiaAttribute). Each test assembly, and each part, writes a JUnit report.
+      # minutes instead of the runner's six hours; one that takes over 40 warns in the run's summary, which lists the
+      # slowest tests. A run that crosses midnight in India waits up to 7 minutes more, where no journey starts
+      # (AwayFromMidnightInIndiaAttribute). Each test assembly, and each part, writes a JUnit report.
       - name: Test
         shell: pwsh
-        run: tests/Invoke-DotNetTests.ps1 -Results "${{ runner.temp }}/test-results" -Parts 3 -Timeout 90m -NewDatabaseServers
+        run: tests/Invoke-DotNetTests.ps1 -Results "${{ runner.temp }}/test-results" -Parts 3 -Timeout 90m -WarnAfterMinutes 40 -NewDatabaseServers
 
       # The journeys that use a hub, again on .NET 11, the SDK's own runtime. From .NET 11 SignalR checks a hub method
       # against the fallback policy (sign-in) unless the method states a policy of its own, so video consultation guests
@@ -136,6 +137,16 @@ jobs:
                       print(f"    {line}")
           if not failed:
               print(f"No failed test in the {len(reports)} test report(s): the run failed before its tests ended, or outside them.")
+
+      # Every test's time and output, for a look at what made a run slow or a test fail: the run's summary lists the
+      # slowest tests, and these reports hold the rest.
+      - name: Keep the test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/test-results
+          retention-days: 14
 
       # The database watchdog (SRS DED-01) against the runner's PostgreSQL service: it kills the database and checks the
       # watchdog starts it again, and that it leaves alone a PostgreSQL someone stopped. Last, after the tests that use it.
