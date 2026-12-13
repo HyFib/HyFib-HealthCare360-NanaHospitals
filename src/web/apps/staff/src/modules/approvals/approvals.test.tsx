@@ -449,3 +449,50 @@ describe('the approvals inbox', SCREEN_TESTS, () => {
     expect(posts()).toHaveLength(1);
   });
 });
+
+/**
+ * An administrator in a browser, with administration on an enrolled desktop only (SRS SEC-08): approves credit notes
+ * here, and access, accounts, settings and devices only in HC360 Desktop.
+ */
+const BROWSER_ADMIN = {
+  ...STAFF_USER,
+  roles: ['HospitalAdmin'],
+  permissions: ['billing.refunds.approve'],
+  administrationNeedsDesktop: true,
+};
+
+describe('the approvals inbox in a browser', SCREEN_TESTS, () => {
+  it('says how many requests wait for the administrator in HC360 Desktop, which this browser does not list', async () => {
+    server = fakeServer({
+      'GET /api/v1/approvals': () => paged([]),
+      'GET /api/v1/approvals/on-desktop': () => ({ waiting: 2 }),
+    });
+    openScreen('/approvals', BROWSER_ADMIN);
+
+    expect(await screen.findByText('2 requests wait for your decision in HC360 Desktop', {}, SLOW)).toBeInTheDocument();
+    expect(
+      screen.getByText(/decided only on an enrolled HC360 Desktop, so this browser does not list them/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Nothing is waiting for your decision')).toBeInTheDocument();
+  });
+
+  it('says nothing more when nothing waits in HC360 Desktop either', async () => {
+    server = fakeServer({
+      'GET /api/v1/approvals': () => paged([]),
+      'GET /api/v1/approvals/on-desktop': () => ({ waiting: 0 }),
+    });
+    openScreen('/approvals', BROWSER_ADMIN);
+
+    expect(await screen.findByText('Nothing is waiting for your decision', {}, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(server.requests.some((r) => r.path === '/api/v1/approvals/on-desktop')).toBe(true));
+    expect(screen.queryByText(/wait for your decision in HC360 Desktop/)).not.toBeInTheDocument();
+  });
+
+  it('does not ask where administration is allowed, as on an enrolled desktop', async () => {
+    serve(CREDIT_NOTE, () => CREDIT_NOTE);
+    openScreen('/approvals', ACCOUNTANT);
+
+    await screen.findByRole('row', { name: /Credit note of ₹1,200.00 on bill NHOPB2600012/ }, SLOW);
+    expect(server.requests.some((r) => r.path === '/api/v1/approvals/on-desktop')).toBe(false);
+  });
+});

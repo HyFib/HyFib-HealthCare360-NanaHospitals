@@ -99,8 +99,14 @@ public sealed class AdministrationDesktopTests(HospitalServer server)
         await RefusedAsync(browser, HttpMethod.Post, $"/api/v1/approvals/{approvalId}/reject", new RejectApprovalRequest("Decided from a browser.", version));
         (await hospitalAdmin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}")).Status.ShouldBe(ApprovalStatus.Pending);
 
+        // The browser's inbox is told that it waits in HC360 Desktop, so it does not read as empty; nobody else is.
+        (await browser.GetAsync<ApprovalsOnDesktop>("/api/v1/approvals/on-desktop")).Waiting.ShouldBeGreaterThanOrEqualTo(1);
+        var (nurseInBrowser, _) = await server.SignInFromBrowserAsync(HospitalServer.Users.Nurse);
+        (await nurseInBrowser.GetAsync<ApprovalsOnDesktop>("/api/v1/approvals/on-desktop")).Waiting.ShouldBe(0);
+
         // In HC360 Desktop on the enrolled workstation, it is theirs to decide, and approving it gives the role.
         var desktop = await server.SignInAsync(HospitalServer.Users.Admin);
+        (await desktop.GetAsync<ApprovalsOnDesktop>("/api/v1/approvals/on-desktop")).Waiting.ShouldBe(0);
         var waiting = await desktop.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}");
         waiting.CanDecide.ShouldBeTrue();
         (await desktop.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}/approve", new ApproveRequest(null, waiting.Version)))

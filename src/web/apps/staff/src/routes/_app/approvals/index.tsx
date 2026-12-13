@@ -1,6 +1,17 @@
-import { Button, Caption1, makeStyles, Tab, TabList, Text, tokens } from '@fluentui/react-components';
+import {
+  Button,
+  Caption1,
+  makeStyles,
+  MessageBar,
+  MessageBarBody,
+  MessageBarTitle,
+  Tab,
+  TabList,
+  Text,
+  tokens,
+} from '@fluentui/react-components';
 import { CheckmarkRegular, DismissRegular, PeopleCheckmarkRegular } from '@fluentui/react-icons';
-import { formatDateTime } from '@hc360/core';
+import { formatDateTime, useSession } from '@hc360/core';
 import { DataTable, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -26,11 +37,14 @@ export const Route = createFileRoute('/_app/approvals/')({
 
 const useStyles = makeStyles({
   muted: { color: tokens.colorNeutralForeground3 },
+  notice: { marginBottom: tokens.spacingVerticalM },
 });
 
 /**
  * Maker-checker: the changes that need a second person. "To decide" lists what others asked for that the user may
  * approve, oldest first; nobody sees their own requests there. "Asked by me" follows the user's own requests.
+ * In a browser, an administrator's changes to access, accounts, settings and devices are decided only on an enrolled
+ * HC360 Desktop (SRS SEC-08); the list leaves them out, so the page says how many wait there.
  */
 function ApprovalsPage() {
   const styles = useStyles();
@@ -39,6 +53,12 @@ function ApprovalsPage() {
   const view = search.view ?? 'ToDecide';
   const page = search.page ?? 1;
   const requests = useQuery(approvalQueries.list({ view, page }));
+  const administrationElsewhere = useSession((s) => s.user?.administrationNeedsDesktop === true);
+  const onDesktop = useQuery({
+    ...approvalQueries.onDesktop(),
+    enabled: administrationElsewhere && view === 'ToDecide',
+  });
+  const waitingOnDesktop = administrationElsewhere && view === 'ToDecide' ? (onDesktop.data?.waiting ?? 0) : 0;
   const [deciding, setDeciding] = useState<{ request: ApprovalRequestDto; decision: Decision } | null>(null);
 
   return (
@@ -48,6 +68,19 @@ function ApprovalsPage() {
         subtitle="Changes one person asks for and another approves; nobody approves their own"
         icon={<PeopleCheckmarkRegular />}
       />
+      {waitingOnDesktop > 0 && (
+        <MessageBar intent="info" layout="multiline" className={styles.notice}>
+          <MessageBarBody>
+            <MessageBarTitle>
+              {waitingOnDesktop === 1
+                ? '1 request waits for your decision in HC360 Desktop'
+                : `${waitingOnDesktop} requests wait for your decision in HC360 Desktop`}
+            </MessageBarTitle>
+            Changes to access, accounts, settings and devices are decided only on an enrolled HC360 Desktop, so this
+            browser does not list them. Open Approvals in HC360 Desktop to decide them.
+          </MessageBarBody>
+        </MessageBar>
+      )}
       <Section flush>
         <div style={{ padding: '0 8px' }}>
           <TabList

@@ -53,6 +53,9 @@ internal static class ApprovalEndpoints
                 ApprovalService approvals, CancellationToken ct) =>
             (await approvals.ListAsync(view ?? ApprovalView.ToDecide, status, subjectType, subjectId, query.ToRequest(), ct)).ToOk());
 
+        // What waits for this user's decision on an enrolled desktop, which the list above leaves out in a browser.
+        group.MapGet("/on-desktop", async (ApprovalService approvals, CancellationToken ct) => (await approvals.OnDesktopAsync(ct)).ToOk());
+
         group.MapGet("/{id:guid}", async (Guid id, ApprovalService approvals, CancellationToken ct) => (await approvals.GetAsync(id, ct)).ToOk());
 
         group.MapPost("/{id:guid}/approve", async (Guid id, ApproveRequest request, ApprovalService approvals, CancellationToken ct) =>

@@ -57,6 +57,13 @@ public sealed record ApprovalRequestDto(
     string SubjectType, Guid SubjectId, Guid? PatientId, Guid RequestedBy, string RequestedByName, DateTimeOffset RequestedAt, DateTimeOffset ExpiresAt,
     Guid? DecidedBy, string? DecidedByName, DateTimeOffset? DecidedAt, string? DecisionNote, string? Outcome, bool CanDecide, bool CanWithdraw, uint Version);
 
+/// <summary>
+/// The requests waiting for the signed-in user's decision that this session does not list, because only an enrolled HC360
+/// Desktop decides their kind (<see cref="AdministrationOnDesktop"/>): access given, accounts, settings, devices. The inbox
+/// says how many wait there, rather than looking empty in a browser.
+/// </summary>
+public sealed record ApprovalsOnDesktop(int Waiting);
+
 /// <summary>What a module calls to ask for a second person's approval instead of making a change at once.</summary>
 public interface IApprovals
 {
@@ -371,6 +378,30 @@ internal sealed class ApprovalService(
         return new PagedResult<ApprovalRequestDto>(paged.Items.Select(r => ToDto(r, user, kinds, now)).ToList(), paged.Page, paged.PageSize, paged.TotalCount);
     }
 
+    /// <summary>
+    /// How many requests wait for the signed-in user's decision that only an enrolled HC360 Desktop lists: the ones
+    /// <see cref="ListAsync"/> leaves out of <see cref="ApprovalView.ToDecide"/> in this session. Only a count: what they are
+    /// is opened on the desktop, as the requests themselves are.
+    /// </summary>
+    public async Task<Result<ApprovalsOnDesktop>> OnDesktopAsync(CancellationToken ct)
+    {
+        if (StaffUser() is not { } user)
+        {
+            return Error.Forbidden("approval.staff_only", "Only staff can see approval requests.");
+        }
+
+        var kinds = (await KindsAsync(PermissionVerdict.DesktopRequired, ct)).ToArray();
+        if (kinds.Length == 0)
+        {
+            return new ApprovalsOnDesktop(0);
+        }
+
+        var now = time.GetUtcNow();
+        var waiting = await db.Set<ApprovalRequest>().AsNoTracking()
+            .CountAsync(r => r.Status == ApprovalStatus.Pending && r.ExpiresAt > now && r.RequestedBy != user && kinds.Contains(r.Kind), ct);
+        return new ApprovalsOnDesktop(waiting);
+    }
+
     private async Task<Result<(ApprovalRequest Request, IApprovalAction Action, Guid Checker)>> DecisionAsync(Guid id, uint version, CancellationToken ct)
     {
         if (StaffUser() is not { } checker)
@@ -414,12 +445,15 @@ internal sealed class ApprovalService(
     }
 
     /// <summary>The kinds the signed-in user may decide here: those whose permission they may use in this session.</summary>
-    private async Task<IReadOnlySet<string>> DecidableKindsAsync(CancellationToken ct)
+    private Task<IReadOnlySet<string>> DecidableKindsAsync(CancellationToken ct) => KindsAsync(PermissionVerdict.Allowed, ct);
+
+    /// <summary>The kinds whose approving permission has <paramref name="verdict"/> for the signed-in user in this session.</summary>
+    private async Task<IReadOnlySet<string>> KindsAsync(PermissionVerdict verdict, CancellationToken ct)
     {
         var kinds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var byPermission in Actions.GroupBy(a => a.ApprovePermission, StringComparer.Ordinal))
         {
-            if (await VerdictAsync(byPermission.Key, ct) == PermissionVerdict.Allowed)
+            if (await VerdictAsync(byPermission.Key, ct) == verdict)
             {
                 kinds.UnionWith(byPermission.Select(a => a.Kind));
             }
