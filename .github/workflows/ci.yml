@@ -17,10 +17,18 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The two checks main requires, "Server and desktop (.NET)" and "Web apps (TypeScript)", are the jobs
+# server-and-desktop-result and web-result at the end. Each passes only when every job it waits for passed, and reports
+# a result even when one of them failed or was cancelled. The work behind them runs side by side on several runners: the
+# end-to-end journeys run one at a time on one server (tests/HyFib.HealthCare360.IntegrationTests/AssemblyInfo.cs), and
+# took 58 minutes on 12 December 2026, so they run in parts on runners of their own (job journeys), and so do the staff
+# app's unit tests, 36 minutes on one runner (job staff-tests). A pull request's checks take about as long as the
+# slowest part, some 20 minutes, instead of an hour.
+#
 # Actions are pinned to commits (Dependabot proposes updates), and no job keeps the checkout's token, since none pushes.
 jobs:
   server-and-desktop:
-    name: Server and desktop (.NET)
+    name: Server and desktop (.NET), build and unit tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,9 +70,7 @@ jobs:
         run: dotnet build HyFib.HealthCare360.slnx --no-restore -c Release
 
       # The end-to-end journeys (IntegrationTests) need PostgreSQL. Windows runners cannot run Linux containers, but they
-      # come with PostgreSQL installed (service stopped): start it and give the tests a server to create databases on. The
-      # Test step makes a server of the same PostgreSQL for each part of the journeys instead; this one is for the Windows
-      # sign-in test, the hub journeys on .NET 11 and the checks after the tests.
+      # come with PostgreSQL installed (service stopped): start it and give the tests a server to create databases on.
       - name: Start PostgreSQL for the end-to-end journeys
         shell: pwsh
         run: |
@@ -85,15 +91,26 @@ jobs:
         shell: pwsh
         run: tests/deploy/Enable-TestWindowsSignIn.ps1
 
-      # The end-to-end journeys share one server within a process and run one at a time: they took 54 of the 55 minutes
-      # this step took in December 2026. So they run in three parts at once, each with a PostgreSQL server of its own,
-      # beside the other test assemblies (tests/Invoke-DotNetTests.ps1). Each `dotnet test` fails a hung run in 90
-      # minutes instead of the runner's six hours; one that takes over 40 warns in the run's summary, which lists the
-      # slowest tests. A run that crosses midnight in India waits up to 7 minutes more, where no journey starts
-      # (AwayFromMidnightInIndiaAttribute). Each test assembly, and each part, writes a JUnit report.
-      - name: Test
+      # Every test project but the end-to-end journeys (IntegrationTests), which the journeys job runs in parts. One
+      # assembly per test project, or the step fails: a project whose tests were not built cannot drop out unseen. The
+      # assemblies run side by side; the slowest, Platform.Tests, took 6 minutes on 12 December 2026.
+      - name: Find the test assemblies
         shell: pwsh
-        run: tests/Invoke-DotNetTests.ps1 -Results "${{ runner.temp }}/test-results" -Parts 3 -Timeout 90m -WarnAfterMinutes 40 -NewDatabaseServers
+        run: |
+          $projects = Get-ChildItem -Path tests -Recurse -Filter '*.csproj' | Where-Object BaseName -ne 'HyFib.HealthCare360.IntegrationTests'
+          $modules = foreach ($project in $projects) {
+            $found = @(Get-ChildItem -Path (Join-Path $project.DirectoryName 'bin/Release') -Recurse -Filter "$($project.BaseName).dll" -ErrorAction SilentlyContinue)
+            if ($found.Count -ne 1) { throw "Expected one $($project.BaseName).dll under $($project.DirectoryName)\bin\Release, found $($found.Count)." }
+            [IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $found[0].FullName).Replace('\', '/')
+          }
+          Write-Host "$(@($modules).Count) test assemblies:"
+          $modules | ForEach-Object { Write-Host "  $_" }
+          "HC360_TEST_MODULES=$($modules -join ';')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # A hung run fails in 30 minutes instead of the runner's six hours. Each test assembly writes a JUnit report.
+      - name: Unit tests
+        shell: pwsh
+        run: dotnet test --test-modules "$env:HC360_TEST_MODULES" --root-directory "$env:GITHUB_WORKSPACE" --timeout 30m --report-xunit-junit --results-directory "$env:RUNNER_TEMP/test-results"
 
       # The journeys that use a hub, again on .NET 11, the SDK's own runtime. From .NET 11 SignalR checks a hub method
       # against the fallback policy (sign-in) unless the method states a policy of its own, so video consultation guests
@@ -117,36 +134,7 @@ jobs:
       # lines that bury the test's name and message. They are here again, alone, as the job's last lines.
       - name: List the tests that failed
         if: failure()
-        shell: python
-        run: |
-          import glob, os, sys, xml.etree.ElementTree as ET
-          sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-          reports = glob.glob(os.path.join(os.environ["RUNNER_TEMP"], "test-results", "**", "*.junit.xml"), recursive=True)
-          failed = 0
-          for report in sorted(reports):
-              for case in ET.parse(report).iter("testcase"):
-                  problem = case.find("failure")
-                  if problem is None:
-                      problem = case.find("error")
-                  if problem is None:
-                      continue
-                  failed += 1
-                  print(f"FAILED {case.get('name')}")
-                  print(f"  {problem.get('message', '')}")
-                  for line in (problem.text or "").splitlines()[:25]:
-                      print(f"    {line}")
-          if not failed:
-              print(f"No failed test in the {len(reports)} test report(s): the run failed before its tests ended, or outside them.")
-
-      # Every test's time and output, for a look at what made a run slow or a test fail: the run's summary lists the
-      # slowest tests, and these reports hold the rest.
-      - name: Keep the test reports
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results
-          path: ${{ runner.temp }}/test-results
-          retention-days: 14
+        run: python .github/scripts/list_failed_tests.py "${{ runner.temp }}/test-results"
 
       # The database watchdog (SRS DED-01) against the runner's PostgreSQL service: it kills the database and checks the
       # watchdog starts it again, and that it leaves alone a PostgreSQL someone stopped. Last, after the tests that use it.
@@ -180,6 +168,131 @@ jobs:
       # a publish checks, and a release cannot run in a pull request.
       - name: Publish the HC360 Desktop updater as the release does
         run: dotnet publish src/desktop/HyFib.HealthCare360.DesktopUpdater/HyFib.HealthCare360.DesktopUpdater.csproj -c Release -r win-x64 --self-contained true -o ${{ runner.temp }}/desktop-updater -p:DebugType=None -p:DebugSymbols=false
+
+  # The end-to-end journeys (IntegrationTests), in parts. They share one server and database per process, so they run
+  # one at a time; each part is a process of its own on a runner of its own, with its own PostgreSQL, and runs whole test
+  # classes. Every part lists the same classes and splits them the same way (.github/scripts/journey_shards.py), so no
+  # part needs to hear from another; server-and-desktop-result then checks that every class ran, in exactly one part.
+  # Six parts of some 10 minutes of journeys each on 12 December 2026, after a 4 minute build: change the list below to
+  # change their number. A part waits up to 7 more minutes when it crosses midnight in India, where no journey starts
+  # (AwayFromMidnightInIndiaAttribute).
+  journeys:
+    name: End-to-end journeys (.NET), part ${{ matrix.part }} of 6
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    env:
+      JOURNEYS: tests/HyFib.HealthCare360.IntegrationTests/bin/Release/net10.0/HyFib.HealthCare360.IntegrationTests.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # The journeys and what they reference, not the whole solution: the build job checks that, with the analyzers.
+      - name: Build the journeys
+        timeout-minutes: 30
+        run: dotnet build tests/HyFib.HealthCare360.IntegrationTests/HyFib.HealthCare360.IntegrationTests.csproj -c Release
+
+      # The runner's PostgreSQL, as in the build job above.
+      - name: Start PostgreSQL for the end-to-end journeys
+        shell: pwsh
+        run: |
+          $service = Get-Service -Name 'postgresql*' | Select-Object -First 1
+          Set-Service -InputObject $service -StartupType Manual
+          Start-Service -InputObject $service
+          & (Join-Path $env:PGBIN 'pg_isready.exe') -h localhost -p 5432 -t 60
+          if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL did not start.' }
+          # Which PostgreSQL the journeys ran on (the partitioned tables' migration and upkeep among them), in the log.
+          & (Join-Path $env:PGBIN 'postgres.exe') --version
+          $user = if ($env:PGUSER) { $env:PGUSER } else { 'postgres' }
+          $password = if ($env:PGPASSWORD) { $env:PGPASSWORD } else { 'root' }
+          "HC360_TEST_DATABASE=Host=localhost;Port=5432;Username=$user;Password=$password;Database=postgres" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Pick this part's test classes
+        shell: pwsh
+        run: |
+          $work = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'journeys')
+          $results = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'journeys-results')
+          $listing = Join-Path $work 'classes-listed.txt'
+          & $env:JOURNEYS -list classes/json | Out-File -FilePath $listing -Encoding utf8
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host 'The JSON listing failed; listing the classes as text.'
+            & $env:JOURNEYS -list classes | Out-File -FilePath $listing -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { throw 'The journeys could not list their test classes.' }
+          }
+          python .github/scripts/journey_shards.py plan --listing $listing --part ${{ matrix.part }} --parts ${{ strategy.job-total }} --out (Join-Path $work 'classes.txt') --manifest (Join-Path $results 'journeys-part-${{ matrix.part }}.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run this part's journeys
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          $classes = Get-Content -Path (Join-Path $env:RUNNER_TEMP 'journeys/classes.txt') | Where-Object { $_ }
+          $filters = $classes | ForEach-Object { '-class'; $_ }
+          $report = Join-Path $env:RUNNER_TEMP 'journeys-results/journeys-part-${{ matrix.part }}.junit.xml'
+          & $env:JOURNEYS -noColor @filters -result-junit $report
+          exit $LASTEXITCODE
+
+      - name: List the tests that failed
+        if: failure()
+        run: python .github/scripts/list_failed_tests.py "${{ runner.temp }}/journeys-results"
+
+      # For server-and-desktop-result: which classes this part ran, and its report.
+      - name: Keep this part's classes and report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journeys-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/journeys-results
+          retention-days: 7
+
+  # The check main requires. It runs whatever became of the jobs it waits for (always()), so a failed or cancelled part
+  # is reported as a failure, never as a skipped check, which a required check would count as passed.
+  server-and-desktop-result:
+    name: Server and desktop (.NET)
+    if: ${{ always() }}
+    needs: [server-and-desktop, journeys]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.journeys.result == 'success' }}
+        with:
+          pattern: journeys-part-*
+          path: ${{ runner.temp }}/journeys
+
+      # Every class the journeys list ran, in exactly one part, with a test of each in its part's report. The summary of
+      # the run shows each part's time and its slowest classes.
+      - name: Check every journey ran, in exactly one part
+        if: ${{ needs.journeys.result == 'success' }}
+        run: python3 .github/scripts/journey_shards.py check --dir "$RUNNER_TEMP/journeys" --summary "$GITHUB_STEP_SUMMARY" --timings-out "$RUNNER_TEMP/journey-timings.json"
+
+      # Each class's time, for balancing the parts by time (journey_shards.py plan --timings) if they drift apart.
+      - name: Keep the journeys' times
+        if: ${{ needs.journeys.result == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journey-timings
+          path: ${{ runner.temp }}/journey-timings.json
+          retention-days: 30
+
+      - name: Pass only when the build, the unit tests and every part of the journeys passed
+        env:
+          BUILD: ${{ needs.server-and-desktop.result }}
+          JOURNEYS: ${{ needs.journeys.result }}
+        run: |
+          echo "Build, unit tests and deploy checks: $BUILD. End-to-end journeys: $JOURNEYS."
+          test "$BUILD" = success && test "$JOURNEYS" = success
 
   installer:
     name: Server installer (PowerShell 5.1 and 7)
@@ -467,7 +580,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The checks failed in PowerShell 7.' }
 
   web:
-    name: Web apps (TypeScript)
+    name: Web apps (TypeScript), checks and build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -555,8 +668,9 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      # Every web package's but the staff app's, which the staff-tests job runs in parts.
       - name: Unit tests
-        run: pnpm -r test
+        run: pnpm --filter './apps/**' --filter './packages/**' --filter '!@hc360/staff' test
 
       # The shareable demo (src/web/demo/README.md): it starts the staff app and the patient portal as their main.tsx
       # do, so it is checked against each (the portal's `@/` is its own source), and the rules it answers them by.
@@ -582,6 +696,57 @@ jobs:
 
       - name: Build
         run: pnpm -r --filter './apps/**' build
+
+  # The staff app's unit tests, in parts: some 500 test files took 36 minutes on one runner on 12 December 2026, most of
+  # it starting each file's jsdom. Vitest splits the files the same way in every part (--shard). Change the list below to
+  # change their number.
+  staff-tests:
+    name: Staff app unit tests, part ${{ matrix.part }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/web/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: src/web/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit tests
+        run: pnpm --filter @hc360/staff exec vitest run --shard=${{ matrix.part }}/${{ strategy.job-total }}
+
+  # The check main requires, as server-and-desktop-result is for .NET.
+  web-result:
+    name: Web apps (TypeScript)
+    if: ${{ always() }}
+    needs: [web, staff-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pass only when the checks, the build and every part of the staff app's tests passed
+        env:
+          WEB: ${{ needs.web.result }}
+          STAFF: ${{ needs.staff-tests.result }}
+        run: |
+          echo "Checks, other unit tests and build: $WEB. Staff app unit tests: $STAFF."
+          test "$WEB" = success && test "$STAFF" = success
 
   # The SBOMs (CycloneDX) a release attaches, made from this change and kept with the run: the server package (with the
   # staff app and portal it serves), HC360 Desktop, the lab agent, and each web app on its own. How they are made is in
