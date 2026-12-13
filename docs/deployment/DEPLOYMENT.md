@@ -940,7 +940,8 @@ A record a simulator makes after the sign-off brings the warning back.
 Administration works only in HC360 Desktop on an enrolled workstation or tablet (SRS SEC-08), not on a kiosk or queue display. Until the first workstation or tablet
 is enrolled, a browser signed in as an administrator can open Administration › Devices and make its code, and nothing
 else of administration: enrol IT's own workstation first, and set up the rest of the hospital from it. Once one is
-enrolled, browsers keep everything but administration.
+enrolled, browsers keep everything but administration. That includes the approvals of administration (access, accounts,
+settings and devices): a browser's Approvals page leaves them out and says how many wait in HC360 Desktop.
 
 Once a workstation or tablet is enrolled, the code for another waits for a second administrator who may approve grants
 (Approvals): once approved, Administration › Devices shows it to the administrator who asked, once, and it works for the

@@ -56,8 +56,17 @@ export interface ApprovalFilters {
   page?: number;
 }
 
+/**
+ * What waits for this user's decision on an enrolled HC360 Desktop: changes to access, accounts, settings and devices
+ * (SRS SEC-08). The list leaves them out in a browser, so the inbox says how many there are and where to decide them.
+ */
+export interface ApprovalsOnDesktopDto {
+  waiting: number;
+}
+
 export const approvalKeys = {
   all: ['approvals'] as const,
+  onDesktop: ['approvals', 'on-desktop'] as const,
   list: (filters: ApprovalFilters) => ['approvals', 'list', filters] as const,
   detail: (id: string) => ['approvals', 'detail', id] as const,
 };
@@ -69,6 +78,11 @@ export const approvalQueries = {
       queryFn: ({ signal }) =>
         api.get<PagedResult<ApprovalRequestDto>>('/api/v1/approvals', { query: { pageSize: 25, ...filters }, signal }),
       placeholderData: keepPreviousData,
+    }),
+  onDesktop: () =>
+    queryOptions({
+      queryKey: approvalKeys.onDesktop,
+      queryFn: ({ signal }) => api.get<ApprovalsOnDesktopDto>('/api/v1/approvals/on-desktop', { signal }),
     }),
   detail: (id: string) =>
     queryOptions({

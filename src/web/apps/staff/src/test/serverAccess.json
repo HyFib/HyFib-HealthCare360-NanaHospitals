@@ -1143,6 +1143,7 @@
     "/api/v1/analytics/schedules/{id:guid}/deliveries analytics.schedules.manage",
     "/api/v1/analytics/status analytics.mis.read|analytics.finance.read|analytics.clinical.read|analytics.pharmacy.read|analytics.pharmacy.patients.read",
     "/api/v1/approvals -",
+    "/api/v1/approvals/on-desktop -",
     "/api/v1/approvals/{id:guid} -",
     "/api/v1/assets assets.read|assets.manage|assets.maintenance",
     "/api/v1/assets/by-tag/{tag} assets.read|assets.manage|assets.maintenance",
