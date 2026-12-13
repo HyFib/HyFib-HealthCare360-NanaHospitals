@@ -1,9 +1,10 @@
 # Release 1.0.0: the signing plan
 
 Written on 10 December 2026, at `main` `86afd995`. It lists what stands between `main` and a signed 1.0.0 release, who
-does each step, and the order. The hospital's own gates (go-live checklist, ASVS sign-off, each wave's acceptance) are in
-[RELEASE-1.0.0-READINESS.md](RELEASE-1.0.0-READINESS.md), section 7. This plan covers only the release itself: a tag that
-builds, signs and publishes.
+does each step, and the order. The hospital's own gates (go-live checklist, ASVS sign-off, each wave's acceptance) are
+in [RELEASE-1.0.0-READINESS.md](RELEASE-1.0.0-READINESS.md), section 7. This plan covers only the release itself: a tag
+that builds, signs and publishes. Corrected on 12 December: the release workflow does not start by itself on the pull
+request that sets the version, so step 4 starts it by hand.
 
 ## What was found
 
@@ -13,7 +14,7 @@ builds, signs and publishes.
 | 2 | **The `release-signing` environment is not known to exist.** A tag pushed before it is set up makes it with no rules: no reviewer, any branch | A repository administrator | **Open.** Step 1. It cannot be read from outside the repository's settings |
 | 3 | **A release candidate cannot be tagged as the readiness report says.** It says to tag `1.0.0-rc.1`, but `Directory.Build.props` says `1.0.0`, and `Test-ReleaseVersion.ps1` refuses a tag that does not name the version being built (checked: `v1.0.0-rc.1` fails, `v1.0.0` passes) | HyFib | **Procedure below**, step 4: the version is set to `1.0.0-rc.1` on `main` first |
 | 4 | **The candidate's own server would have refused its HC360 Desktop package.** The signing script wrote "servers 1.0.0 and later" into 1.0.0-rc.1's manifest, and HC360 orders 1.0.0-rc.1 before 1.0.0 (`ReleasePackages.CheckServer`) | — | **Fixed** (`Get-MinimumServerVersion` in `Sign-HC360Release.ps1`): a pre-release of a .0 version needs its own server. Tested in `Test-ReleaseSigning.ps1` |
-| 5 | **The signing path had never run on real packages.** The signing job runs only for a tag, so the first signature, and the first check of the real `HC360Desktop.exe`'s version against its package, would have been the production release's | — | **Fixed**: the `rehearse` job of `release.yml` signs the real package with a throwaway key on every pull request and run by hand, and keeps the signature as evidence |
+| 5 | **The signing path had never run on real packages.** The signing job runs only for a tag, so the first signature, and the first check of the real `HC360Desktop.exe`'s version against its package, would have been the production release's | — | **Fixed**: the `rehearse` job of `release.yml` signs the real package with a throwaway key in every run that is not a tag's: a run by hand, or a pull request that changes `release.yml`, `Publish-HC360.ps1` or `tools/release/`. It keeps the signature as evidence |
 | 6 | **Nothing checked that `SHA256SUMS.txt` covers what the release attaches** before attaching it. The hospital checks every file against it | — | **Fixed**: `tools/release/Test-ReleaseFiles.ps1`, in the bundle job (every run) and the rehearsal |
 | 7 | **The programs are not Authenticode-signed (S1).** Windows SmartScreen warns on `HC360-Setup.exe` | HyFib | **Accepted for 1.0.0** (readiness report, section 8): checksums go to the hospital by a second channel. A code-signing certificate is the later fix |
 
@@ -49,8 +50,12 @@ wait for CI on `main` to pass.
 
 ### 4. Make the release candidate
 
-1. A pull request sets `<Version>` and `<InformationalVersion>` in `Directory.Build.props` to `1.0.0-rc.1`. Merge it,
-   at or after step 3's commit, and wait for CI's push run on `main` to pass on the merge commit.
+1. A pull request sets `<Version>` and `<InformationalVersion>` in `Directory.Build.props` to `1.0.0-rc.1`, on a branch
+   that holds step 3's commit. The release workflow does not start by itself on this pull request: it starts for a pull
+   request only when `release.yml`, `Publish-HC360.ps1` or `tools/release/` change. Run it by hand on the pull request's
+   branch (Actions › Release › *Run workflow*): it builds and tests the candidate, rehearses its signing with a
+   throwaway key (*How to tell it worked*, below), and makes an unsigned bundle. Once that run and CI pass, merge the
+   pull request, and wait for CI's push run on `main` to pass on the merge commit.
 2. A release manager tags that merge commit and pushes the tag:
 
    ```bash
@@ -79,9 +84,10 @@ and its manifest asks for servers 1.0.0 and later.
 
 ## How to tell it worked, before a tag
 
-Every pull request that changes the release, and any run by hand (Actions › Release › *Run workflow*), now ends with the
-**Rehearse signing with a throwaway key** job. Its summary names the package, its version, the minimum server version
-and the throwaway key's id, with the output of `Test-ReleaseFiles.ps1`; its artifact
+Every run that is not a tag's now ends with the **Rehearse signing with a throwaway key** job: a run by hand (Actions ›
+Release › *Run workflow*), as step 4 starts on the version's pull request, and a pull request that changes
+`release.yml`, `Publish-HC360.ps1` or `tools/release/`, which starts one by itself. Its summary names the package, its
+version, the minimum server version and the throwaway key's id, with the output of `Test-ReleaseFiles.ps1`; its artifact
 `rehearsal-throwaway-signature-not-for-release` holds the manifest, signature, public key and `SHA256SUMS.txt`. Anyone
 can check that signature independently with OpenSSL:
 
