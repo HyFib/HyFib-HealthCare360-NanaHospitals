@@ -23,7 +23,8 @@ concurrency:
 # end-to-end journeys run one at a time on one server (tests/HyFib.HealthCare360.IntegrationTests/AssemblyInfo.cs), and
 # took 58 minutes on 12 December 2026, so they run in parts on runners of their own (job journeys), and so do the staff
 # app's unit tests, 36 minutes on one runner (job staff-tests). A pull request's checks take about as long as the
-# slowest part, some 20 minutes, instead of an hour.
+# slowest job, under 20 minutes, instead of an hour. The journeys' parts are balanced by how long each class took on
+# main (job journey-times).
 #
 # Actions are pinned to commits (Dependabot proposes updates), and no job keeps the checkout's token, since none pushes.
 jobs:
@@ -169,15 +170,62 @@ jobs:
       - name: Publish the HC360 Desktop updater as the release does
         run: dotnet publish src/desktop/HyFib.HealthCare360.DesktopUpdater/HyFib.HealthCare360.DesktopUpdater.csproj -c Release -r win-x64 --self-contained true -o ${{ runner.temp }}/desktop-updater -p:DebugType=None -p:DebugSymbols=false
 
+  # How long each journeys' class took in main's last passing run (the artifact journey-timings that
+  # server-and-desktop-result keeps), for balancing the parts below by time. One job fetches them for all the parts, so
+  # every part splits by the same times, and a re-run of a failed part reuses them. Split in name order, one part ran 12
+  # minutes of journeys and another 5 on 13 December 2026, because the slow classes fell together. When no times can be
+  # had (none kept in the last 30 days, or GitHub's API fails), the parts split in name order as before; the check after
+  # them holds either way.
+  journey-times:
+    name: Times of the journeys on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      timings: ${{ steps.times.outputs.timings }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only journeys' class names and numbers of seconds are passed on (journey_shards.py times), so a damaged file
+      # only means no times.
+      - name: Fetch the times from main's last passing run
+        id: times
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          work="$RUNNER_TEMP/journey-times"
+          mkdir -p "$work/zip"
+          echo '{}' > "$work/journey-timings.json"
+          runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=10" --jq '.workflow_runs[].id') || runs=''
+          for run in $runs; do
+            artifact=$(gh api "repos/$REPO/actions/runs/$run/artifacts?name=journey-timings" --jq '[.artifacts[] | select(.expired | not)][0].id // empty') || continue
+            [ -n "$artifact" ] || continue
+            if gh api "repos/$REPO/actions/artifacts/$artifact/zip" > "$work/times.zip" && unzip -o -q "$work/times.zip" journey-timings.json -d "$work/zip"; then
+              cp "$work/zip/journey-timings.json" "$work/journey-timings.json"
+              echo "The times of CI run $run on main."
+              break
+            fi
+          done
+          python3 .github/scripts/journey_shards.py times --input "$work/journey-timings.json" --out "$work/clean.json"
+          { echo 'timings<<END_OF_TIMINGS'; cat "$work/clean.json"; echo 'END_OF_TIMINGS'; } >> "$GITHUB_OUTPUT"
+
   # The end-to-end journeys (IntegrationTests), in parts. They share one server and database per process, so they run
   # one at a time; each part is a process of its own on a runner of its own, with its own PostgreSQL, and runs whole test
-  # classes. Every part lists the same classes and splits them the same way (.github/scripts/journey_shards.py), so no
-  # part needs to hear from another; server-and-desktop-result then checks that every class ran, in exactly one part.
-  # Six parts of some 10 minutes of journeys each on 12 December 2026, after a 4 minute build: change the list below to
-  # change their number. A part waits up to 7 more minutes when it crosses midnight in India, where no journey starts
+  # classes. Every part lists the same classes and splits them the same way by the same times (job journey-times,
+  # .github/scripts/journey_shards.py), so no part needs to hear from another; server-and-desktop-result then checks that
+  # every class ran, in exactly one part. Some 45 minutes of journeys in all on 13 December 2026, so about 7.5 in each of
+  # six parts, after a 5 minute build: change the list below to change their number. They run even when journey-times
+  # failed, split in name order. A part waits up to 7 more minutes when it crosses midnight in India, where no journey starts
   # (AwayFromMidnightInIndiaAttribute).
   journeys:
     name: End-to-end journeys (.NET), part ${{ matrix.part }} of 6
+    if: ${{ !cancelled() }}
+    needs: journey-times
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -216,9 +264,13 @@ jobs:
 
       - name: Pick this part's test classes
         shell: pwsh
+        env:
+          JOURNEY_TIMINGS: ${{ needs.journey-times.outputs.timings }}
         run: |
           $work = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'journeys')
           $results = New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'journeys-results')
+          $timings = Join-Path $work 'timings.json'
+          $(if ($env:JOURNEY_TIMINGS) { $env:JOURNEY_TIMINGS } else { '{}' }) | Out-File -FilePath $timings -Encoding utf8
           $listing = Join-Path $work 'classes-listed.txt'
           & $env:JOURNEYS -list classes/json | Out-File -FilePath $listing -Encoding utf8
           if ($LASTEXITCODE -ne 0) {
@@ -226,7 +278,7 @@ jobs:
             & $env:JOURNEYS -list classes | Out-File -FilePath $listing -Encoding utf8
             if ($LASTEXITCODE -ne 0) { throw 'The journeys could not list their test classes.' }
           }
-          python .github/scripts/journey_shards.py plan --listing $listing --part ${{ matrix.part }} --parts ${{ strategy.job-total }} --out (Join-Path $work 'classes.txt') --manifest (Join-Path $results 'journeys-part-${{ matrix.part }}.json')
+          python .github/scripts/journey_shards.py plan --listing $listing --part ${{ matrix.part }} --parts ${{ strategy.job-total }} --timings $timings --out (Join-Path $work 'classes.txt') --manifest (Join-Path $results 'journeys-part-${{ matrix.part }}.json')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Run this part's journeys
@@ -277,7 +329,7 @@ jobs:
         if: ${{ needs.journeys.result == 'success' }}
         run: python3 .github/scripts/journey_shards.py check --dir "$RUNNER_TEMP/journeys" --summary "$GITHUB_STEP_SUMMARY" --timings-out "$RUNNER_TEMP/journey-timings.json"
 
-      # Each class's time, for balancing the parts by time (journey_shards.py plan --timings) if they drift apart.
+      # Each class's time. The next pull request's journey-times takes them from main's last passing run.
       - name: Keep the journeys' times
         if: ${{ needs.journeys.result == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

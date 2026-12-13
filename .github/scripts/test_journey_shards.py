@@ -76,6 +76,22 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(js.split(classes, 6), js.split(list(reversed(classes)), 6))
 
 
+    def test_bad_times_are_left_out_and_do_not_break_the_split(self):
+        timings = {NS + "A": "slow", NS + "B": float("nan"), NS + "C": -5, NS + "D": True, NS + "E": 10 ** 400,
+                   "Other.Namespace.Thing": 60, NS + "F": 30}
+        self.assertEqual(js.clean_timings(timings), {NS + "F": 30.0})
+        self.assertEqual(js.clean_timings(["not", "an", "object"]), {})
+        parts = js.split(names("A", "B", "C", "D", "E", "F"), 2, timings)
+        self.assertEqual(sorted(c for p in parts for c in p), names("A", "B", "C", "D", "E", "F"))
+
+    def test_main_times_give_a_longest_part_near_the_mean(self):
+        # One slow class and many small ones, as on main: the longest part ends up near the mean, not near twice it.
+        timings = {NS + "Slow": 190, **{f"{NS}C{i:03}": 5 + (i % 9) for i in range(540)}}
+        parts = js.split(list(timings), 6, timings)
+        totals = [sum(timings[c] for c in p) for p in parts]
+        self.assertLess(max(totals) - min(totals), 15)
+
+
 class PlanAndCheckTests(unittest.TestCase):
     def setUp(self):
         self.work = Path(tempfile.mkdtemp())
@@ -159,6 +175,40 @@ class PlanAndCheckTests(unittest.TestCase):
         code, out = run("check", "--dir", str(self.work / "results"))
         self.assertEqual(code, 1, out)
         self.assertIn("DOCTYPE", out)
+
+    def test_every_part_balanced_by_the_same_times_and_check_passes(self):
+        timings = {NS + "Admissions": 400, NS + "Wards": 300, NS + "Pharmacy": 100, NS + "Discharge": 90}
+        (self.work / "timings.json").write_text(json.dumps(timings))
+        mine = {}
+        for part in (1, 2):
+            folder = self.work / "results" / f"journeys-part-{part}"
+            folder.mkdir(parents=True)
+            code, out = run("plan", "--listing", str(self.work / "listing.json"), "--part", str(part), "--parts", "2",
+                            "--timings", str(self.work / "timings.json"), "--out", str(self.work / f"c{part}.txt"),
+                            "--manifest", str(folder / f"journeys-part-{part}.json"))
+            self.assertEqual(code, 0, out)
+            self.assertIn("Balanced by the times of 4 of the classes", out)
+            mine[part] = (self.work / f"c{part}.txt").read_text().split()
+        self.assertEqual(sorted(mine[1] + mine[2]), self.classes)
+        self.assertIn(NS + "Admissions", mine[1])
+        self.assertNotIn(NS + "Wards", mine[1])
+        self.report_all(mine)
+        code, out = run("check", "--dir", str(self.work / "results"))
+        self.assertEqual(code, 0, out)
+
+    def test_times_cleans_the_file_and_a_broken_one_becomes_no_times(self):
+        source = self.work / "in.json"
+        source.write_text(json.dumps({NS + "Wards": 12.5, "Elsewhere.X": 3, NS + "Bad": "x"}))
+        code, out = run("times", "--input", str(source), "--out", str(self.work / "out.json"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((self.work / "out.json").read_text()), {NS + "Wards": 12.5})
+        source.write_text("<html>not json</html>")
+        code, out = run("times", "--input", str(source), "--out", str(self.work / "out.json"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((self.work / "out.json").read_text()), {})
+        code, out = run("times", "--input", str(self.work / "missing.json"), "--out", str(self.work / "out.json"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads((self.work / "out.json").read_text()), {})
 
     def test_plan_fails_on_an_empty_listing(self):
         (self.work / "listing.json").write_text("[]")

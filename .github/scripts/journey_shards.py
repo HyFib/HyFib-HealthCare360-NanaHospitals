@@ -11,14 +11,17 @@ a runner of its own with its own PostgreSQL, server and database, and each part 
   check  reads every part's manifest and JUnit report: every part must report the same list, the parts' classes must
          cover it with no class in two parts, and each part's report must hold a test of each of its classes. It writes
          each class's time, for --timings next time, and a summary of the parts.
+  times  reads such a file of times (from main's last passing run, as CI fetches it) and writes it back cleaned: only
+         journeys' classes, and only times that are numbers of seconds; an unreadable file becomes no times ({}).
 
 The parts are balanced by each class's time in --timings (a JSON object, class name to seconds; written by check) when
 one is given: the slowest classes first, each to the part with the least time so far, a class with no time counted at
 the median. Without it, the classes go to the parts in turn, in name order. Either way every part computes the same
-split from the same list, so no part needs to hear from another.
+split from the same list and the same times, so no part needs to hear from another.
 
   python3 .github/scripts/journey_shards.py plan --listing classes.json --part 2 --parts 6 --out classes.txt --manifest part-2.json
   python3 .github/scripts/journey_shards.py check --dir results/ [--summary $GITHUB_STEP_SUMMARY] [--timings-out timings.json]
+  python3 .github/scripts/journey_shards.py times --input journey-timings.json --out timings.json
 
 Exit codes: 0 done; 1 the check failed, or the listing named no class; 2 a file could not be read.
 Python 3.9 or later, standard library only. Tests: python3 -m unittest discover -s .github/scripts -p "test_*.py"
@@ -29,6 +32,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import statistics
 import sys
@@ -71,13 +75,34 @@ def classes_from_listing(text: str) -> list[str]:
     return sorted(found)
 
 
+def clean_timings(data: object) -> dict[str, float]:
+    """The times in a file of times that can be trusted to balance the parts: journeys' class names to finite seconds of
+    zero or more. Anything else in it (another shape, other names, text, NaN) is left out."""
+    if not isinstance(data, dict):
+        return {}
+    clean: dict[str, float] = {}
+    for name, seconds in data.items():
+        if not (isinstance(name, str) and name.startswith(NAMESPACE) and CLASS_NAME.match(name)):
+            continue
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+            continue
+        try:
+            value = float(seconds)
+        except OverflowError:
+            continue
+        if math.isfinite(value) and value >= 0:
+            clean[name] = value
+    return dict(sorted(clean.items()))
+
+
 def split(classes: list[str], parts: int, timings: dict[str, float] | None = None) -> list[list[str]]:
     """The classes of each part (index 0 is part 1), each class in exactly one part."""
     if parts < 1:
         raise ValueError("parts must be at least 1")
     ordered = sorted(set(classes))
     result: list[list[str]] = [[] for _ in range(parts)]
-    known = {name: float(seconds) for name, seconds in (timings or {}).items() if name in set(ordered)}
+    listed = set(ordered)
+    known = {name: seconds for name, seconds in clean_timings(timings or {}).items() if name in listed}
     if not known:
         for index, name in enumerate(ordered):
             result[index % parts].append(name)
@@ -127,7 +152,7 @@ def class_of(classname: str, name: str, known: set[str]) -> str | None:
 def plan(args: argparse.Namespace) -> int:
     try:
         text = Path(args.listing).read_text(encoding="utf-8-sig")
-        timings = json.loads(Path(args.timings).read_text(encoding="utf-8")) if args.timings and Path(args.timings).exists() else None
+        timings = json.loads(Path(args.timings).read_text(encoding="utf-8-sig")) if args.timings and Path(args.timings).exists() else None
     except (OSError, json.JSONDecodeError) as error:
         print(f"Could not read the listing or the timings: {error}")
         return 2
@@ -138,14 +163,36 @@ def plan(args: argparse.Namespace) -> int:
     if not 1 <= args.part <= args.parts:
         print(f"Part {args.part} is not one of 1 to {args.parts}.")
         return 1
-    mine = split(classes, args.parts, timings)[args.part - 1]
+    parts = split(classes, args.parts, timings)
+    mine = parts[args.part - 1]
     if not mine:
         print(f"Part {args.part} of {args.parts} has no class: there are fewer classes ({len(classes)}) than parts.")
         return 1
+    known = {name: s for name, s in clean_timings(timings or {}).items() if name in set(classes)}
     Path(args.out).write_text("\n".join(mine) + "\n", encoding="utf-8")
     manifest = {"part": args.part, "parts": args.parts, "classes": mine, "all": classes, "all_sha256": digest(classes)}
     Path(args.manifest).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     print(f"Part {args.part} of {args.parts}: {len(mine)} of {len(classes)} test classes.")
+    if known:
+        fallback = statistics.median(known.values())
+        expected = [sum(known.get(name, fallback) for name in part) / 60 for part in parts]
+        print(f"Balanced by the times of {len(known)} of the classes: this part about {expected[args.part - 1]:.1f} min, "
+              f"the longest part about {max(expected):.1f} min, the parts {sum(expected):.1f} min in all.")
+    else:
+        print("No times of the classes were given, so the classes went to the parts in turn, in name order.")
+    return 0
+
+
+def times(args: argparse.Namespace) -> int:
+    """Always succeeds: a missing or broken file of times only means the parts are not balanced by time this run."""
+    try:
+        data = json.loads(Path(args.input).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as error:
+        print(f"No usable times of the classes ({error}), so none are passed on.")
+        data = {}
+    clean = clean_timings(data)
+    Path(args.out).write_text(json.dumps(clean, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"Times of {len(clean)} test classes, {sum(clean.values()) / 60:.1f} min in all.")
     return 0
 
 
@@ -247,8 +294,11 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--dir", required=True)
     c.add_argument("--summary")
     c.add_argument("--timings-out")
+    t = commands.add_parser("times")
+    t.add_argument("--input", required=True)
+    t.add_argument("--out", required=True)
     args = parser.parse_args(argv)
-    return plan(args) if args.command == "plan" else check(args)
+    return {"plan": plan, "check": check, "times": times}[args.command](args)
 
 
 if __name__ == "__main__":
