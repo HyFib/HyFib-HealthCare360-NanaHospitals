@@ -254,6 +254,7 @@ dialog, are listed with the reason in `REVIEWED` in `packages/ui/src/testing/axe
 |---|---|
 | The check itself: what it fails on and what it leaves alone | `packages/ui/src/testing/axe.test.ts` |
 | Shared components: DataTable (rows, sorting, loading, empty, error, paging), form fields with and without errors, ConfirmDialog, badges, states, page anatomy, patient banner | `packages/ui/src/accessibility.test.tsx` |
+| Fluent's MessageBar, patched: named by its title while it shows one, and by nothing when it has none (a bar without a title no longer fails `aria-valid-attr-value`) | `packages/ui/src/feedback/messageBar.test.tsx` |
 | Staff frame: navigation (wide, and over the screen on a tablet), top bar, command palette, notifications, account menu, lock screen, sign-in | `apps/staff/src/test/accessibility/shell.test.tsx` |
 | Staff screens, whole, with canned data: patients, registration, queue, appointments, bills, OP billing (visits to bill, a draft bill), doctor's worklist and consultation, lab result entry, dispensing, bed board, nursing station, an admission | `apps/staff/src/test/accessibility/*.test.tsx`, data in `fixtures/` |
 | Staff dialogs and drawers the modules share (reason dialogs, editor drawers), open and busy | `apps/staff/src/test/accessibility/dialogs.test.tsx` |
@@ -281,6 +282,8 @@ describe('ward transfers', SCREEN_TESTS, () => {
 * `SLOW` and `SCREEN_TESTS` allow for the first screen of a file, which also loads its route's code.
 * Then open its dialogs, menus and other states as a user does (user-event), and check again.
 * Fix a problem in the component. If a rule truly cannot apply, pass `{ skip: { '<rule id>': '<why>' } }`.
+* A problem in a Fluent component itself is fixed once for every screen, with a pnpm patch: the patch file in
+  `src/web/patches`, and the reason and when to remove it in `src/web/pnpm-workspace.yaml` (as for MessageBar's title).
 
 **What needs a browser: `pnpm test:a11y`.** jsdom does no layout and paints nothing. The checks above therefore leave
 out colour contrast (axe could only say "cannot tell") and target size (every box is 0 × 0 at the same spot, so axe

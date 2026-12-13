@@ -1,0 +1,80 @@
+diff --git a/lib/components/MessageBar/useMessageBar.js b/lib/components/MessageBar/useMessageBar.js
+index 13034dec5c172f6b65fb21abe63dd6345632408b..5c268379d34bbb75a7f40b9f427d179165b8c35a 100644
+--- a/lib/components/MessageBar/useMessageBar.js
++++ b/lib/components/MessageBar/useMessageBar.js
+@@ -1,6 +1,6 @@
+ 'use client';
+ import * as React from "react";
+-import { getIntrinsicElementProps, slot, useId, useMergedRefs } from "@fluentui/react-utilities";
++import { getIntrinsicElementProps, slot, useId, useIsomorphicLayoutEffect, useMergedRefs } from "@fluentui/react-utilities";
+ import { useAnnounce } from "@fluentui/react-shared-contexts";
+ import { getIntentIcon } from "./getIntentIcon.js";
+ import { useMessageBarReflow } from "./useMessageBarReflow.js";
+@@ -23,6 +23,19 @@ import { useMotionForwardedRef } from "@fluentui/react-motion";
+     const bodyRef = React.useRef(null);
+     const { announce } = useAnnounce();
+     const titleId = useId();
++    // HC360 patch (src/web/patches, pnpm-workspace.yaml): the bar is named by its MessageBarTitle while one is rendered,
++    // and by nothing otherwise. Unpatched, aria-labelledby always holds the title's id, which points at no element in a
++    // bar without a title (axe-core aria-valid-attr-value). The title is looked up after every render, in the bar's own
++    // tree, so a title rendered by any component, or one that comes and goes, is followed.
++    const rootRef = React.useRef(null);
++    const [titleRendered, setTitleRendered] = React.useState(false);
++    useIsomorphicLayoutEffect(()=>{
++        const scope = rootRef.current?.getRootNode();
++        const rendered = typeof scope?.getElementById === 'function' && scope.getElementById(titleId) !== null;
++        if (rendered !== titleRendered) {
++            setTitleRendered(rendered);
++        }
++    });
+     React.useEffect(()=>{
+         const bodyMessage = bodyRef.current?.textContent;
+         const actionsMessage = actionsRef.current?.textContent;
+@@ -47,9 +60,9 @@ import { useMotionForwardedRef } from "@fluentui/react-motion";
+             bottomReflowSpacer: 'div'
+         },
+         root: slot.always(getIntrinsicElementProps('div', {
+-            ref: useMergedRefs(ref, reflowRef, nodeRef),
++            ref: useMergedRefs(ref, reflowRef, nodeRef, rootRef),
+             role: 'group',
+-            'aria-labelledby': titleId,
++            'aria-labelledby': titleRendered ? titleId : undefined,
+             ...props
+         }), {
+             elementType: 'div'
+diff --git a/lib-commonjs/components/MessageBar/useMessageBar.cjs b/lib-commonjs/components/MessageBar/useMessageBar.cjs
+index e42635cc55717f4921a56942d8f0ede04ad93bed..257976451b85a67c4744261ecf55214440153d65 100644
+--- a/lib-commonjs/components/MessageBar/useMessageBar.cjs
++++ b/lib-commonjs/components/MessageBar/useMessageBar.cjs
+@@ -37,6 +37,19 @@ const useMessageBarBase_unstable = (props, ref)=>{
+     const bodyRef = _react.useRef(null);
+     const { announce } = (0, _reactsharedcontexts.useAnnounce)();
+     const titleId = (0, _reactutilities.useId)();
++    // HC360 patch (src/web/patches, pnpm-workspace.yaml): the bar is named by its MessageBarTitle while one is rendered,
++    // and by nothing otherwise. Unpatched, aria-labelledby always holds the title's id, which points at no element in a
++    // bar without a title (axe-core aria-valid-attr-value). The title is looked up after every render, in the bar's own
++    // tree, so a title rendered by any component, or one that comes and goes, is followed.
++    const rootRef = _react.useRef(null);
++    const [titleRendered, setTitleRendered] = _react.useState(false);
++    (0, _reactutilities.useIsomorphicLayoutEffect)(()=>{
++        const scope = rootRef.current?.getRootNode();
++        const rendered = typeof scope?.getElementById === 'function' && scope.getElementById(titleId) !== null;
++        if (rendered !== titleRendered) {
++            setTitleRendered(rendered);
++        }
++    });
+     _react.useEffect(()=>{
+         const bodyMessage = bodyRef.current?.textContent;
+         const actionsMessage = actionsRef.current?.textContent;
+@@ -61,9 +74,9 @@ const useMessageBarBase_unstable = (props, ref)=>{
+             bottomReflowSpacer: 'div'
+         },
+         root: _reactutilities.slot.always((0, _reactutilities.getIntrinsicElementProps)('div', {
+-            ref: (0, _reactutilities.useMergedRefs)(ref, reflowRef, nodeRef),
++            ref: (0, _reactutilities.useMergedRefs)(ref, reflowRef, nodeRef, rootRef),
+             role: 'group',
+-            'aria-labelledby': titleId,
++            'aria-labelledby': titleRendered ? titleId : undefined,
+             ...props
+         }), {
+             elementType: 'div'
