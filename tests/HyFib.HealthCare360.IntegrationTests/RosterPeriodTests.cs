@@ -137,6 +137,34 @@ public sealed class RosterPeriodTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task The_month_board_lists_its_periods_newest_first_then_by_department()
+    {
+        var hr = await server.SignInAsync(HospitalServer.Users.HrManager);
+        var ward = await DepartmentAsync(server);
+        var theatre = await DepartmentAsync(server);
+
+        // The ward's first week and the week after it, and the theatre's period on the ward's first week.
+        var first = await PeriodAsync(hr, ward, days: 7);
+        var next = await hr.PostAsync<Guid>($"{Periods}/", new CreateRosterPeriodRequest(ward, first.ToDate.AddDays(1), first.ToDate.AddDays(7), null));
+        var alongside = await hr.PostAsync<Guid>($"{Periods}/", new CreateRosterPeriodRequest(theatre, first.FromDate, first.ToDate, null));
+        HashSet<Guid> ours = [first.Id, next, alongside];
+        var range = $"from={first.FromDate:yyyy-MM-dd}&to={first.ToDate.AddDays(7):yyyy-MM-dd}";
+
+        // All departments, as the board asks for a month: the later period first, then the same days by department name.
+        var all = (await hr.GetAsync<List<RosterPeriodDto>>($"{Periods}?{range}")).Where(p => ours.Contains(p.Id)).ToList();
+        all.Count.ShouldBe(3);
+        all[0].Id.ShouldBe(next);
+        var sameDays = all.Skip(1).Select(p => p.DepartmentName!).ToList();
+        sameDays.ShouldBe([.. sameDays.Order(StringComparer.Ordinal)]);
+        all.ShouldContain(p => p.Id == alongside && p.DepartmentId == theatre && p.Entries == 0);
+
+        // One department: only its own periods (and any of the whole facility), newest first.
+        var wardOnly = await hr.GetAsync<List<RosterPeriodDto>>($"{Periods}?{range}&departmentId={ward}");
+        wardOnly.Where(p => ours.Contains(p.Id)).Select(p => p.Id).ShouldBe([next, first.Id]);
+        wardOnly.ShouldAllBe(p => p.DepartmentId == ward || p.DepartmentId == null);
+    }
+
+    [Fact]
     public async Task The_board_pages_the_staff_on_the_server_and_filters_by_department_and_category()
     {
         var hr = await server.SignInAsync(HospitalServer.Users.HrManager);

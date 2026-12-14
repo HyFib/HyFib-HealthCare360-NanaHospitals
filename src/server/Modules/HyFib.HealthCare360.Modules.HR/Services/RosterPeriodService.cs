@@ -30,7 +30,7 @@ public sealed class RosterPeriodService(
         var periods = db.Set<RosterPeriod>().AsNoTracking()
             .Where(p => (from == null || p.ToDate >= from) && (to == null || p.FromDate <= to)
                         && (departmentId == null || p.DepartmentId == departmentId || p.DepartmentId == null));
-        return await Project(periods).OrderByDescending(p => p.FromDate).ThenBy(p => p.DepartmentName).Take(200).ToListAsync(ct);
+        return await Project(periods, newestFirst: true).Take(200).ToListAsync(ct);
     }
 
     public async Task<Result<RosterPeriodDto>> GetAsync(Guid id, CancellationToken ct) =>
@@ -314,12 +314,26 @@ public sealed class RosterPeriodService(
         return period;
     }
 
-    private IQueryable<RosterPeriodDto> Project(IQueryable<RosterPeriod> periods) =>
-        from p in periods
-        join d in db.Set<Department>() on p.DepartmentId equals d.Id into departments
-        from d in departments.DefaultIfEmpty()
-        select new RosterPeriodDto(p.Id, p.DepartmentId, d != null ? d.Name : null, p.FromDate, p.ToDate, p.Name, p.Status, p.PublishedAt, p.LockedAt,
-            p.RevisionCount, db.Set<RosterEntry>().Count(r => r.PeriodId == p.Id), p.Version);
+    /// <summary>
+    /// Each period with its department's name and its cell count. A list is put in order here, on the period and its
+    /// department, before the DTO is made: the database cannot sort by a property of a record built through its constructor,
+    /// so an order on the DTO failed the month board's list with a server error.
+    /// </summary>
+    private IQueryable<RosterPeriodDto> Project(IQueryable<RosterPeriod> periods, bool newestFirst = false)
+    {
+        var rows = from p in periods
+                   join d in db.Set<Department>() on p.DepartmentId equals d.Id into departments
+                   from d in departments.DefaultIfEmpty()
+                   select new { Period = p, DepartmentName = d != null ? d.Name : null };
+        if (newestFirst)
+        {
+            rows = rows.OrderByDescending(r => r.Period.FromDate).ThenBy(r => r.DepartmentName).ThenBy(r => r.Period.Id);
+        }
+
+        return rows.Select(r => new RosterPeriodDto(r.Period.Id, r.Period.DepartmentId, r.DepartmentName, r.Period.FromDate, r.Period.ToDate,
+            r.Period.Name, r.Period.Status, r.Period.PublishedAt, r.Period.LockedAt, r.Period.RevisionCount,
+            db.Set<RosterEntry>().Count(e => e.PeriodId == r.Period.Id), r.Period.Version));
+    }
 
     internal static string DefaultName(string? departmentName, DateOnly from, DateOnly to)
     {
