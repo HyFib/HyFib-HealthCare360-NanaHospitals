@@ -120,7 +120,9 @@ export const bedQueries = {
   `minWidth`, and the less important ones a `width`, in pixels or in per cent to grow with the table. Add up the widths
   for a 1366 px workstation with the menu open (about 1,060 px of table) and a 1024 px window (about 716 px): when they
   take it all, every other column is left at its minimum. Size for Segoe UI, which is wider than the fonts of a Mac or
-  a Linux desktop. A name with badges (`WorklistPatient`): a wrapping flex row, the name `<Text wrap={false} truncate
+  a Linux desktop. A cell cuts off what overflows it, and a badge ends in no ellipsis: give a status column a `width`
+  that holds the badge of its longest label (the label's width in DejaVu Sans Bold 12 px, plus 14 px), as
+  `ORDER_STATUS_WIDTH` does for purchase orders. A name with badges (`WorklistPatient`): a wrapping flex row, the name `<Text wrap={false} truncate
   title={name}>` with `minWidth: 0` so that it ends in an ellipsis, and the badges in a group that goes onto a line of
   its own when the cell is narrow.
 * Feedback: `LoadingState`, `EmptyState` (always say what to do next), `ErrorState` (never raw errors),
@@ -318,9 +320,9 @@ Playwright checks those in Chromium (`src/web/playwright.config.ts`, CI job "Acc
 
 | Checked in Chromium | Where |
 |---|---|
-| The checks themselves: contrast (and on a gradient), target size, the focus walk (no indicator, covered, the skip link), text that wraps inside a badge | `packages/ui/a11y/checks.spec.ts` |
+| The checks themselves: contrast (and on a gradient), target size, the focus walk (no indicator, covered, the skip link), text that wraps inside a badge, a badge that a box cuts off | `packages/ui/a11y/checks.spec.ts` |
 | Staff app, light, dark and high contrast at 1280 px: sign-in, a front desk's home page, patient search, registration, the patient chart, queue, appointments, the appointment calendar, the doctor's worklist, a consultation with the patient banner, OP billing (a draft bill), bills, system health; the frame (top bar and navigation), the command palette, notifications, the account menu. At 768 px: registration, queue, worklist, OP billing, the navigation opened over the screen | `apps/staff/a11y/screens.spec.ts` |
-| Text that stays on the lines it was laid out for (`wrappedText`, `wrappedBadges`): the flag chips on the lab result sheet, the session cards on Doctor schedules (the bookings button adds no line and covers no text, at 1280 to 1920 px), Backups' two buttons beside its title | `apps/staff/a11y/layout.spec.ts` |
+| Text that stays on the lines it was laid out for (`wrappedText`, `wrappedBadges`): the flag chips on the lab result sheet, the session cards on Doctor schedules (the bookings button adds no line and covers no text, at 1280 to 1920 px), Backups' two buttons beside its title. Text that is not cut off (`clippedText`, `clippedBadges`): the status badges on Purchase orders, the purchase overview and Requisitions, at 1024 and 1366 px | `apps/staff/a11y/layout.spec.ts` |
 | Portal on a phone, light, dark and forced colours: sign-in and the code step, home and its More menu, appointments, find a doctor, a doctor's page with a time chosen, booking, bills, reports, profile, messages from the hospital (preferences). On a computer: sign-in, home, appointments, a doctor's page, bills, reports | `apps/portal/a11y/pages.spec.ts` |
 
 Run it with `cd src/web && pnpm test:a11y` (a minute to build, three or four to check). The report opens by itself

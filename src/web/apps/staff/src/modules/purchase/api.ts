@@ -26,6 +26,12 @@ export const orderStatusLabel: Record<PurchaseOrderStatus, string> = {
   Closed: 'Closed',
   Cancelled: 'Cancelled',
 };
+/**
+ * Width of a list's Status column of purchase orders: the badge of its longest label, "Awaiting approval", whole in the
+ * CI runner's font (DejaVu Sans, 137 px with the badge's padding) and so in Segoe UI. A table cell cuts a badge off
+ * without an ellipsis, as it did to "Awaiting app" at a 1024 px window.
+ */
+export const ORDER_STATUS_WIDTH = 144;
 
 export const GRN_STATUSES = ['Draft', 'Posted', 'Cancelled'] as const;
 export type GoodsReceiptStatus = (typeof GRN_STATUSES)[number];

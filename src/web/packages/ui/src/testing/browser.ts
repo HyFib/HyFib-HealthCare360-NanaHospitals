@@ -644,3 +644,66 @@ export async function wrappedText(page: Page, selector: string): Promise<Wrapped
 export async function wrappedBadges(page: Page, scope = 'body'): Promise<WrappedText[]> {
   return wrappedText(page, `${scope} .fui-Badge, ${scope} .fui-CounterBadge`);
 }
+
+/** An element whose text is cut off by a box that clips it, and by how many pixels. */
+export interface ClippedText {
+  text: string;
+  hidden: number;
+}
+
+/**
+ * The elements matching `selector` whose text runs past the edge of a box that clips it: "Awaiting approval" cut to
+ * "Awaiting app" by a Status column too narrow for its badge (purchase orders, 14 December 2026). A table cell clips
+ * what overflows it, and a badge ends in no ellipsis, so the letters are simply cut; axe and `wrappedText` do not see
+ * it. Any box that does not let its content overflow counts, a box that scrolls sideways too (what is out of its view is
+ * not shown), and an ellipsis counts as cut. Text a screen reader alone gets is left out, as in `wrappedText`.
+ */
+export async function clippedText(page: Page, selector: string): Promise<ClippedText[]> {
+  return page.evaluate((query) => {
+    const found: { text: string; hidden: number }[] = [];
+    for (const element of document.querySelectorAll(query)) {
+      let hidden = 0;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent?.trim()) {
+          continue;
+        }
+        let screenReaderOnly = false;
+        for (let at = node.parentElement; at && at !== element; at = at.parentElement) {
+          const box = at.getBoundingClientRect();
+          screenReaderOnly ||= box.width <= 1 || box.height <= 1;
+        }
+        if (screenReaderOnly) {
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const boxes = Array.from(range.getClientRects()).filter((box) => box.width > 0 && box.height > 0);
+        for (let at = node.parentElement; at; at = at.parentElement) {
+          if (getComputedStyle(at).overflowX === 'visible') {
+            continue;
+          }
+          // Inside the element, a box that ends its text in an ellipsis keeps the whole text's width as its own.
+          if (element.contains(at)) {
+            hidden = Math.max(hidden, at.scrollWidth - at.clientWidth);
+          }
+          // The box's inside, without its border and its scroll bar.
+          const left = at.getBoundingClientRect().left + at.clientLeft;
+          const right = left + at.clientWidth;
+          for (const box of boxes) {
+            hidden = Math.max(hidden, box.right - right, left - box.left);
+          }
+        }
+      }
+      if (hidden > 0.5) {
+        found.push({ text: (element.textContent ?? '').trim(), hidden: Math.round(hidden) });
+      }
+    }
+    return found;
+  }, selector);
+}
+
+/** The badges, chips and counters inside `scope` whose text a box cuts off (see `clippedText`). */
+export async function clippedBadges(page: Page, scope = 'body'): Promise<ClippedText[]> {
+  return clippedText(page, `${scope} .fui-Badge, ${scope} .fui-CounterBadge`);
+}

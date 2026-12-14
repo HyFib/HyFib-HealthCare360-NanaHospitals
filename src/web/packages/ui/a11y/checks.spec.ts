@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { browserAxeViolations, focusProblems, wrappedBadges, wrappedText } from '../src/testing/browser';
+import { browserAxeViolations, clippedBadges, focusProblems, wrappedBadges, wrappedText } from '../src/testing/browser';
 
 // The browser checks themselves (src/testing/browser.ts): what they fail on and what they leave alone, on small pages
 // of their own. The apps' screens are checked with them in apps/*/a11y.
@@ -121,5 +121,52 @@ test.describe('text that wraps', () => {
     const [time] = await wrappedText(target, '.time');
     expect(time?.text).toBe('9:00 am – 1:00 pm');
     expect(time?.lines).toBeGreaterThan(1);
+  });
+});
+
+test.describe('text that is cut off', () => {
+  // A status badge in a column too narrow for it, as "Awaiting approval" was on Purchase orders at a 1024 px window.
+  const badge = (content: string, style = '') =>
+    `<span class="fui-Badge" style="display: inline-flex; font: 12px/16px sans-serif; white-space: nowrap; padding: 0 6px; ${style}">${content}</span>`;
+  const box = (width: number, content: string, style = 'overflow: hidden') =>
+    `<div style="width: ${width}px; ${style}">${content}</div>`;
+
+  test('finds a badge whose words a narrow box cuts off', async ({ page: target }) => {
+    await show(target, box(60, badge('Awaiting approval')));
+    const [cut, ...others] = await clippedBadges(target);
+    expect(others).toEqual([]);
+    expect(cut?.text).toBe('Awaiting approval');
+    expect(cut?.hidden).toBeGreaterThan(20);
+  });
+
+  test('counts a badge that ends its words in an ellipsis as cut off', async ({ page: target }) => {
+    const shortened = badge(
+      '<span style="overflow: hidden; text-overflow: ellipsis">Awaiting approval</span>',
+      'max-width: 100%; box-sizing: border-box',
+    );
+    await show(target, box(60, shortened));
+    expect((await clippedBadges(target)).map((found) => found.text)).toEqual(['Awaiting approval']);
+  });
+
+  test('finds a badge out of view in a box that scrolls sideways', async ({ page: target }) => {
+    await show(
+      target,
+      box(120, `<div style="width: 400px; padding-left: 300px">${badge('Approved')}</div>`, 'overflow-x: auto'),
+    );
+    expect((await clippedBadges(target)).map((found) => found.text)).toEqual(['Approved']);
+  });
+
+  test('leaves a badge that fits, and one in a box that lets it overflow, alone', async ({ page: target }) => {
+    await show(target, box(200, badge('Awaiting approval')) + box(60, badge('Awaiting approval'), ''));
+    expect(await clippedBadges(target)).toEqual([]);
+  });
+
+  test('does not count the words only a screen reader gets', async ({ page: target }) => {
+    const flag = badge(
+      '<span aria-hidden="true">↑ H</span>' +
+        '<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">High, above the range</span>',
+    );
+    await show(target, box(60, flag));
+    expect(await clippedBadges(target)).toEqual([]);
   });
 });
