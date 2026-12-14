@@ -18,7 +18,7 @@
     "@fluentui/react-components": "9.75.3",
     "@fluentui/react-icons": "2.0.347",
     "bwip-js": "4.11.4",
-    "react-hook-form": "7.92.0"
+    "react-hook-form": "7.93.0"
   },
   "peerDependencies": {
     "react": "19.3.1",
