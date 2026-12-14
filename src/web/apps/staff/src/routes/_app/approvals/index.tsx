@@ -3,6 +3,7 @@ import {
   Caption1,
   makeStyles,
   MessageBar,
+  MessageBarActions,
   MessageBarBody,
   MessageBarTitle,
   Tab,
@@ -16,9 +17,12 @@ import { DataTable, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { usePermission } from '@/lib/permissions';
 import { ApprovalDecisionDialog, ApprovalStatusBadge, type Decision } from '@/modules/approvals/ApprovalDecision';
 import { approvalQueries, type ApprovalRequestDto } from '@/modules/approvals/api';
 import { pageParam } from '@/modules/billing/searchParams';
+import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
+import { purchaseQueries } from '@/modules/purchase/api';
 
 type Tabbed = 'ToDecide' | 'Mine';
 
@@ -45,6 +49,8 @@ const useStyles = makeStyles({
  * approve, oldest first; nobody sees their own requests there. "Asked by me" follows the user's own requests.
  * In a browser, an administrator's changes to access, accounts, settings and devices are decided only on an enrolled
  * HC360 Desktop (SRS SEC-08); the list leaves them out, so the page says how many wait there.
+ * Purchase orders and requisitions are approved on the order or the requisition itself, never in this list, so a
+ * purchase approver is told how many wait and where.
  */
 function ApprovalsPage() {
   const styles = useStyles();
@@ -59,6 +65,15 @@ function ApprovalsPage() {
     enabled: administrationElsewhere && view === 'ToDecide',
   });
   const waitingOnDesktop = administrationElsewhere && view === 'ToDecide' ? (onDesktop.data?.waiting ?? 0) : 0;
+  const purchaseApprover = usePermission(S.purchaseApprove) && view === 'ToDecide';
+  const ordersWaiting = useQuery({ ...purchaseQueries.count('orders', 'Submitted'), enabled: purchaseApprover });
+  const requisitionsWaiting = useQuery({
+    ...purchaseQueries.count('requisitions', 'Submitted'),
+    enabled: purchaseApprover,
+  });
+  const purchaseWaiting = purchaseApprover
+    ? { orders: ordersWaiting.data ?? 0, requisitions: requisitionsWaiting.data ?? 0 }
+    : { orders: 0, requisitions: 0 };
   const [deciding, setDeciding] = useState<{ request: ApprovalRequestDto; decision: Decision } | null>(null);
 
   return (
@@ -79,6 +94,27 @@ function ApprovalsPage() {
             Changes to access, accounts, settings and devices are decided only on an enrolled HC360 Desktop, so this
             browser does not list them. Open Approvals in HC360 Desktop to decide them.
           </MessageBarBody>
+        </MessageBar>
+      )}
+      {(purchaseWaiting.orders > 0 || purchaseWaiting.requisitions > 0) && (
+        <MessageBar intent="info" layout="multiline" className={styles.notice}>
+          <MessageBarBody>
+            <MessageBarTitle>{purchaseWaitingTitle(purchaseWaiting)}</MessageBarTitle>
+            Purchase orders and requisitions are approved on the order or the requisition itself, not in this list, by a
+            purchase approver who did not raise, change or submit it.
+          </MessageBarBody>
+          <MessageBarActions>
+            {purchaseWaiting.orders > 0 && (
+              <Button onClick={() => void navigate({ to: '/purchase/orders', search: { status: 'Submitted' } })}>
+                Open purchase orders
+              </Button>
+            )}
+            {purchaseWaiting.requisitions > 0 && (
+              <Button onClick={() => void navigate({ to: '/purchase/requisitions', search: { status: 'Submitted' } })}>
+                Open requisitions
+              </Button>
+            )}
+          </MessageBarActions>
         </MessageBar>
       )}
       <Section flush>
@@ -189,4 +225,14 @@ function ApprovalsPage() {
       )}
     </Page>
   );
+}
+
+/** "2 purchase orders and 1 requisition wait for a purchase approver". */
+function purchaseWaitingTitle({ orders, requisitions }: { orders: number; requisitions: number }) {
+  const parts = [
+    orders > 0 ? (orders === 1 ? '1 purchase order' : `${orders} purchase orders`) : null,
+    requisitions > 0 ? (requisitions === 1 ? '1 requisition' : `${requisitions} requisitions`) : null,
+  ].filter((part) => part !== null);
+  const verb = orders + requisitions === 1 ? 'waits' : 'wait';
+  return `${parts.join(' and ')} ${verb} for a purchase approver`;
 }

@@ -496,3 +496,55 @@ describe('the approvals inbox in a browser', SCREEN_TESTS, () => {
     expect(server.requests.some((r) => r.path === '/api/v1/approvals/on-desktop')).toBe(false);
   });
 });
+
+/** What a purchase list answers when only its count is asked for (page size 1): `total` documents in that status. */
+const counted = (total: number) => ({ items: [], page: 1, pageSize: 1, totalCount: total, totalPages: total });
+
+/**
+ * Purchase orders and requisitions are approved on the order or the requisition itself, never in this list: whoever may
+ * approve them, the one who raised an order included, is told how many wait and where.
+ */
+describe('the approvals inbox for a purchase approver', SCREEN_TESTS, () => {
+  it('says how many purchase orders and requisitions wait, and opens the orders awaiting approval', async () => {
+    server = fakeServer({
+      'GET /api/v1/approvals': () => paged([]),
+      'GET /api/v1/purchase/orders': () => counted(2),
+      'GET /api/v1/purchase/requisitions': () => counted(1),
+    });
+    const { router } = openScreen('/approvals', PURCHASE_APPROVER);
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('2 purchase orders and 1 requisition wait for a purchase approver', {}, SLOW),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/approved on the order or the requisition itself, not in this list/)).toBeInTheDocument();
+    expect(screen.getByText('Nothing is waiting for your decision')).toBeInTheDocument();
+    const asked = server.requests.find((r) => r.path === '/api/v1/purchase/orders');
+    expect(asked?.url.searchParams.get('status')).toBe('Submitted');
+
+    await user.click(screen.getByRole('button', { name: 'Open purchase orders' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/purchase/orders'));
+    expect(router.state.location.search).toMatchObject({ status: 'Submitted' });
+  });
+
+  it('says nothing more when no purchase order or requisition waits', async () => {
+    server = fakeServer({
+      'GET /api/v1/approvals': () => paged([]),
+      'GET /api/v1/purchase/orders': () => counted(0),
+      'GET /api/v1/purchase/requisitions': () => counted(0),
+    });
+    openScreen('/approvals', PURCHASE_APPROVER);
+
+    expect(await screen.findByText('Nothing is waiting for your decision', {}, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(server.requests.some((r) => r.path === '/api/v1/purchase/orders')).toBe(true));
+    expect(screen.queryByText(/wait for a purchase approver/)).not.toBeInTheDocument();
+  });
+
+  it('does not count purchases for someone who may not approve them', async () => {
+    serve(CREDIT_NOTE, () => CREDIT_NOTE);
+    openScreen('/approvals', ACCOUNTANT);
+
+    await screen.findByRole('row', { name: /Credit note of ₹1,200.00 on bill NHOPB2600012/ }, SLOW);
+    expect(server.requests.some((r) => r.path.startsWith('/api/v1/purchase/'))).toBe(false);
+  });
+});
