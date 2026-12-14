@@ -69,18 +69,21 @@ function MlcRegisterPage() {
           size="small"
           emptyTitle="No medico-legal cases in these days"
           columns={[
-            { key: 'number', header: 'MLC no.', width: 140, render: (r) => r.number },
-            { key: 'identified', header: 'Identified', width: 160, render: (r) => formatDateTime(r.identifiedAt) },
-            { key: 'patient', header: 'Patient', render: (r) => `${r.patientName} · ${r.uhid}` },
+            { key: 'number', header: 'MLC no.', width: 120, render: (r) => r.number },
+            { key: 'identified', header: 'Identified', width: 150, render: (r) => formatDateTime(r.identifiedAt) },
+            // The patient takes what the others leave; each of the others has a width of its own, so that none of them
+            // is shared down to nothing when the register is narrower than its columns (they overlapped at 1024 px).
+            { key: 'patient', header: 'Patient', minWidth: 180, render: (r) => `${r.patientName} · ${r.uhid}` },
             {
               key: 'cause',
               header: 'Alleged cause',
+              width: 150,
               render: (r) =>
                 r.isPocso
                   ? `${CAUSE_LABELS[r.cause]} · a child (POCSO)${r.pocsoSafeguardsMissing ? ' · examined without the s.27 safeguards' : ''}`
                   : CAUSE_LABELS[r.cause],
             },
-            { key: 'station', header: 'Police station', render: (r) => r.policeStation },
+            { key: 'station', header: 'Police station', width: 140, render: (r) => r.policeStation },
             {
               key: 'intimated',
               header: 'Police informed',
@@ -111,7 +114,7 @@ function MlcRegisterPage() {
                   />
                 ) : null,
             },
-            { key: 'doctor', header: 'Doctor', render: (r) => r.doctorName },
+            { key: 'doctor', header: 'Doctor', width: 140, render: (r) => r.doctorName },
             {
               key: 'print',
               header: '',

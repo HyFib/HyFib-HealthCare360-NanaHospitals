@@ -115,10 +115,12 @@ export const bedQueries = {
   column the widest row's width, so no width is needed. To line them up at the end of the column, wrap them in a flex
   container with `justifyContent: 'flex-end'`, as the appointments list does. Cell text stays on one line unless the
   cell sets `whiteSpace: 'normal'`; let long text wrap rather than force the table wider than the screen. Columns
-  without a `width` share what the others leave equally, down to nothing: give the one that matters (the patient, the
-  service) a `minWidth`, below which the table scrolls sideways in its box, and the less important ones a `width`, in
-  pixels or in per cent to grow with the table. Size for Segoe UI, which is wider than the fonts of a Mac or a Linux
-  desktop. A name with badges (`WorklistPatient`): a wrapping flex row, the name `<Text wrap={false} truncate
+  without a `width` share what the others leave equally, down to `MIN_COLUMN_WIDTH` (64 px) each unless they name a
+  `minWidth`; below that the table scrolls sideways in its box. Give the one that matters (the patient, the service) a
+  `minWidth`, and the less important ones a `width`, in pixels or in per cent to grow with the table. Add up the widths
+  for a 1366 px workstation with the menu open (about 1,060 px of table) and a 1024 px window (about 716 px): when they
+  take it all, every other column is left at its minimum. Size for Segoe UI, which is wider than the fonts of a Mac or
+  a Linux desktop. A name with badges (`WorklistPatient`): a wrapping flex row, the name `<Text wrap={false} truncate
   title={name}>` with `minWidth: 0` so that it ends in an ellipsis, and the badges in a group that goes onto a line of
   its own when the cell is narrow.
 * Feedback: `LoadingState`, `EmptyState` (always say what to do next), `ErrorState` (never raw errors),
