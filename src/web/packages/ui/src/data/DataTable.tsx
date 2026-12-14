@@ -33,10 +33,10 @@ export interface Column<T> {
   render: (row: T) => ReactNode;
   width?: number | string;
   /**
-   * For a column without a width, in pixels: the narrowest it gets. Below that the table stops narrowing and scrolls
-   * sideways in its box instead. Columns without a width share what is left equally, so each of them is given the
-   * largest minimum among them: give the less important columns a width (in pixels, or in per cent to grow with the
-   * table), and the one that matters takes the rest.
+   * For a column without a width, in pixels: the narrowest it gets, MIN_COLUMN_WIDTH unless given. Below that the table
+   * stops narrowing and scrolls sideways in its box instead. Columns without a width share what is left equally, so
+   * each of them is given the largest minimum among them: give the less important columns a width (in pixels, or in per
+   * cent to grow with the table), and the one that matters takes the rest. 0 lets the column narrow to nothing.
    */
   minWidth?: number;
   sortable?: boolean;
@@ -126,14 +126,21 @@ function actionsColumnWidth(table: HTMLTableElement): number | undefined {
 const CELL_PADDING = 16;
 
 /**
- * The narrowest the table may get so that its columns without a width keep their minWidth, or undefined when none has
- * one. The table's layout is fixed: a column with a width in pixels keeps it, one in per cent takes that share of the
- * table, and the others share the rest equally, so each of those needs as much as the largest minimum among them.
- * Then the actions column, and every cell's padding.
+ * The narrowest a column without a width gets when it names no minWidth: about eight characters, so that its heading
+ * and an ellipsis still show. Without it, columns with a width that take more than the table has leave the others
+ * nothing, and their headings are drawn over each other (the MLC register at 1024 px, 14 Dec 2026).
+ */
+export const MIN_COLUMN_WIDTH = 64;
+
+/**
+ * The narrowest the table may get so that its columns without a width keep their minWidth (MIN_COLUMN_WIDTH unless
+ * given), or undefined when every column has a width or every minimum is 0. The table's layout is fixed: a column with
+ * a width in pixels keeps it, one in per cent takes that share of the table, and the others share the rest equally, so
+ * each of those needs as much as the largest minimum among them. Then the actions column, and every cell's padding.
  */
 function tableMinWidth<T>(columns: Column<T>[], actionsWidth: number | undefined): number | undefined {
   const shared = columns.filter((column) => column.width === undefined);
-  const share = Math.max(0, ...shared.map((column) => column.minWidth ?? 0));
+  const share = Math.max(0, ...shared.map((column) => column.minWidth ?? MIN_COLUMN_WIDTH));
   if (share === 0) {
     return undefined;
   }

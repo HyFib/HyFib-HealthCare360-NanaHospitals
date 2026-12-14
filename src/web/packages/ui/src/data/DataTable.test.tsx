@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataTable, type Column } from './DataTable';
+import { DataTable, MIN_COLUMN_WIDTH, type Column } from './DataTable';
 
 interface Row {
   id: string;
@@ -246,12 +246,32 @@ describe('DataTable width', () => {
     expect(minWidths()).toEqual(['560px', '560px']);
   });
 
-  it('lets the table narrow as before when no column has a minimum width', () => {
+  it('keeps a column without a width or a minimum at least MIN_COLUMN_WIDTH wide, so headings never overlap', () => {
+    // The MLC register's columns with a width took 740 px of a 716 px table at a 1024 px window, and the patient, the
+    // alleged cause, the police station and the doctor got nothing: their headings were drawn over each other.
     renderColumns([
-      { key: 'name', header: 'Name', render: (row) => row.name },
-      { key: 'status', header: 'Status', width: 112, render: (row) => row.name },
+      { key: 'number', header: 'MLC no.', width: 140, render: (row) => row.name },
+      { key: 'patient', header: 'Patient', render: (row) => row.name },
+      { key: 'station', header: 'Police station', render: (row) => row.name },
+      { key: 'informed', header: 'Police informed', width: 600, render: (row) => row.name },
     ]);
 
+    // 140 + 600 px, two columns of 64 px, every cell's padding (4 × 16).
+    expect(MIN_COLUMN_WIDTH).toBe(64);
+    expect(minWidths()).toEqual(['932px', '932px']);
+  });
+
+  it('lets the table narrow to nothing when every column has a width, or a minimum of 0', () => {
+    renderColumns([
+      { key: 'name', header: 'Name', width: '60%', render: (row) => row.name },
+      { key: 'status', header: 'Status', width: 112, render: (row) => row.name },
+    ]);
+    expect(minWidths()).toEqual(['', '']);
+
+    renderColumns([
+      { key: 'name', header: 'Name', minWidth: 0, render: (row) => row.name },
+      { key: 'status', header: 'Status', width: 112, render: (row) => row.name },
+    ]);
     expect(minWidths()).toEqual(['', '']);
   });
 });
