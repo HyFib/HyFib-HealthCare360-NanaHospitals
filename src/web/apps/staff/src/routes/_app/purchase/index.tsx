@@ -15,7 +15,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { usePermission } from '@/lib/permissions';
 import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
 import { DocStatus } from '@/modules/inventory/StockBits';
-import { orderStatusLabel, purchaseQueries } from '@/modules/purchase/api';
+import { ORDER_STATUS_WIDTH, orderStatusLabel, purchaseQueries } from '@/modules/purchase/api';
 
 export const Route = createFileRoute('/_app/purchase/')({
   component: PurchaseOverviewPage,
@@ -129,6 +129,7 @@ function PurchaseOverviewPage() {
             {
               key: 'status',
               header: 'Status',
+              width: ORDER_STATUS_WIDTH,
               render: (o) => <DocStatus status={o.status} label={orderStatusLabel[o.status]} />,
             },
           ]}

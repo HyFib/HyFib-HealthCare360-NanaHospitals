@@ -1,10 +1,12 @@
 import type { AuthUser } from '@hc360/core';
-import { prepareTheme, serveFakeApi, wrappedBadges, wrappedText } from '@hc360/ui/testing/browser';
+import { clippedBadges, prepareTheme, serveFakeApi, wrappedBadges, wrappedText } from '@hc360/ui/testing/browser';
 import { expect, test, type Page } from '@playwright/test';
 import { BACKUPS_ANSWERS } from '../src/test/accessibility/fixtures/admin';
 import { RESULT_SHEET_ANSWERS, SAMPLE_ID } from '../src/test/accessibility/fixtures/lab';
+import { IP_PHARMACY, OP_PHARMACY } from '../src/test/accessibility/fixtures/pharmacy';
 import { SCHEDULES_ANSWERS } from '../src/test/accessibility/fixtures/schedules';
 import { createFakeFetch, STAFF_USER, type FakeAnswers } from '../src/test/fakeApi';
+import { ANSWERS as PURCHASE_ANSWERS } from '../src/test/roleAccess/purchase';
 
 // Layout of the built staff app in Chromium, where text no longer fits after a change and wraps (visual regression
 // test of 4 December 2026, docs/reviews/VISUAL-REGRESSION-2026-12-04.md): jsdom has no line boxes, and axe and the
@@ -116,4 +118,32 @@ test.describe('text stays on the lines it was laid out for', () => {
       expect(button.y, `"${name}" starts below the title`).toBeLessThan(heading.y + heading.height);
     }
   });
+});
+
+test.describe('text is not cut off', () => {
+  // A table cell cuts off what overflows it, and a badge ends in no ellipsis: "Awaiting approval" showed as
+  // "Awaiting app" on Purchase orders in a 1024 px window (Monikasri, 14 December 2026). The lists' orders and
+  // requisitions are in each open state, so every long label is there.
+  const lists = [
+    { path: '/purchase/orders', table: 'Purchase orders', longest: 'Awaiting approval' },
+    { path: '/purchase', table: 'Latest purchase orders', longest: 'Awaiting approval' },
+    { path: '/purchase/requisitions', table: 'Requisitions', longest: 'Waiting for approval' },
+  ];
+  const answers: FakeAnswers = { ...PURCHASE_ANSWERS, 'GET /api/v1/inventory/stores': [OP_PHARMACY, IP_PHARMACY] };
+
+  for (const list of lists) {
+    test(`every status badge shows its whole label on ${list.table}`, async ({ page }) => {
+      const server = await open(page, list.path, answers);
+      const table = page.getByRole('table', { name: list.table });
+      await expect(table.locator('.fui-Badge', { hasText: list.longest }).first()).toBeVisible();
+      await settled(page, server);
+
+      // A 1024 px window, the menu open, and the SRS minimum screen.
+      for (const width of [1024, 1366]) {
+        await page.setViewportSize({ width, height: 768 });
+        await expect(table.locator('.fui-Badge', { hasText: list.longest }).first()).toBeVisible();
+        expect(await clippedBadges(page, '#main table'), `badges cut off at ${width} px`).toEqual([]);
+      }
+    });
+  }
 });

@@ -194,6 +194,8 @@ function RequisitionsPage() {
             {
               key: 'status',
               header: 'Status',
+              // The badge of "Waiting for approval", whole in CI's font (153 px) and in Segoe UI.
+              width: 160,
               render: (r) => <DocStatus status={r.status} label={STATUS_LABEL[r.status]} />,
             },
           ]}

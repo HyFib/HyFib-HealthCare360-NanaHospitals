@@ -11,6 +11,7 @@ import { DocStatus } from '@/modules/inventory/StockBits';
 import { useWorkingStore } from '@/modules/inventory/stores';
 import {
   ORDER_STATUSES,
+  ORDER_STATUS_WIDTH,
   orderStatusLabel,
   purchaseQueries,
   type OrderFilters,
@@ -127,11 +128,14 @@ function OrdersPage() {
               priority: 'low',
               render: (o) => formatDateOnly(o.expectedDeliveryDate),
             },
-            { key: 'lines', header: 'Items', align: 'end', width: 70, priority: 'low', render: (o) => o.lineCount },
+            { key: 'lines', header: 'Items', align: 'end', width: 48, priority: 'low', render: (o) => o.lineCount },
             { key: 'net', header: 'Value', align: 'end', render: (o) => formatInr(o.netAmount) },
             {
               key: 'status',
               header: 'Status',
+              // With the six columns without a width at their 64 px floor, the table still fits a 1024 px window (about
+              // 716 px) unscrolled: 6 × 64 + 48 + 144 + 8 × 16 = 704 px.
+              width: ORDER_STATUS_WIDTH,
               render: (o) => <DocStatus status={o.status} label={orderStatusLabel[o.status]} />,
             },
           ]}
