@@ -366,7 +366,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 - **New purchase order** (also from an approved requisition) — vendor, store, expected delivery, credit days, items with quantity, free quantity, rate, discount and GST rate, remarks; **Save draft** (Ctrl+S) or **Save and send for approval**. A draft returned for correction shows the reviewer's note.
 - **Approve** or **Return for correction** (with a note), **Send to vendor** ("Mark as sent and print"), **Print**, **Receive goods** (opens the receipt screen against this order), **Short-close** (vendor will not supply the balance), **Cancel order**.
 
-**Rules and checks.** Whoever created or submitted the order cannot approve it ("another purchase approver must approve it"). An expired vendor drug licence warns on the form and blocks receipt of medicines. Orders with receipts cannot be cancelled; short-close them.
+**Rules and checks.** Whoever created, changed or submitted the order cannot approve it ("another purchase approver must approve it"). Another purchase approver finds it under Purchase orders, status **Awaiting approval**, or from **Orders to approve** on the Purchase overview; orders are not listed in Approvals, which only says how many wait. An expired vendor drug licence warns on the form and blocks receipt of medicines. Orders with receipts cannot be cancelled; short-close them.
 
 ### 24. Goods receipts
 **Where:** Pharmacy & stores › Purchase › Goods receipts · **Route:** `/purchase/grns` (new `/purchase/grns/new`, detail `/purchase/grns/$grnId`) · **Used by:** Store keeper enters (`purchase.grn.receive`); Purchase officer checks and posts (`purchase.grn.approve`)

@@ -351,6 +351,7 @@ export function OrderForm({
               {
                 key: 'item',
                 header: 'Item',
+                minWidth: 200,
                 render: (p) => (
                   <span>
                     <Text weight="semibold">{p.line.itemName}</Text>
@@ -453,6 +454,7 @@ export function OrderForm({
                 key: 'amount',
                 header: 'Amount',
                 align: 'end',
+                minWidth: 120,
                 render: (p) => (
                   <span className={styles.money}>
                     <Text weight="semibold">{formatInr(p.priced.net)}</Text>

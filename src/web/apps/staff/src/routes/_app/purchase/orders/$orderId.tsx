@@ -246,7 +246,8 @@ function OrderView({ order: o }: { order: PurchaseOrderDetail }) {
       {o.status === 'Submitted' && canApprove && o.yourPart && (
         <MessageBar intent="info">
           <MessageBarBody>
-            You {o.yourPart} this order, so another purchase approver must approve it (maker-checker).
+            You {o.yourPart} this order, so another purchase approver must approve it (maker-checker). They find it
+            here, under Purchase orders awaiting approval; it is not listed on the Approvals page.
           </MessageBarBody>
         </MessageBar>
       )}
