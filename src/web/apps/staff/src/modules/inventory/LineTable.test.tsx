@@ -24,13 +24,19 @@ const ORDER_COLUMNS: LineColumn<Line>[] = [
 ];
 
 describe('the width a line table keeps', () => {
-  it("keeps the item's and the amount's room beside the inputs, with every cell's padding", () => {
-    // 200 + 100 + 100 + 120 + 90 + 130 + 120 + 44, and 16 px of padding in each of the 8 cells.
-    expect(lineTableMinWidth(ORDER_COLUMNS)).toBe(1032);
+  it("keeps the item's room beside the inputs, with every cell's padding", () => {
+    // The item and the amount share what is left equally, so each keeps the item's 200: 200 + 100 + 100 + 120 + 90 +
+    // 130 + 200 + 44, and 16 px of padding in each of the 8 cells.
+    expect(lineTableMinWidth(ORDER_COLUMNS)).toBe(1112);
   });
 
   it('leaves out the free quantity and the discount on a tablet, where they are hidden', () => {
-    expect(lineTableMinWidth(ORDER_COLUMNS, true)).toBe(1032 - (100 + 16) - (90 + 16));
+    expect(lineTableMinWidth(ORDER_COLUMNS, true)).toBe(1112 - (100 + 16) - (90 + 16));
+  });
+
+  it('gives every flexible column the largest flexible minimum, since they share the room equally', () => {
+    const columns = [{ minWidth: 200 }, { minWidth: 120 }, { width: 100 }];
+    expect(lineTableMinWidth(columns)).toBe(200 + 16 + 200 + 16 + 100 + 16);
   });
 
   it('gives a flexible column without a minimum, or a width in percent, no fixed room', () => {
@@ -53,7 +59,7 @@ describe('LineTable', () => {
     );
 
     const table = screen.getByRole('table', { name: 'Order lines' });
-    expect(table.style.getPropertyValue('--line-table-min')).toBe('1032px');
-    expect(table.style.getPropertyValue('--line-table-min-narrow')).toBe('810px');
+    expect(table.style.getPropertyValue('--line-table-min')).toBe('1112px');
+    expect(table.style.getPropertyValue('--line-table-min-narrow')).toBe('890px');
   });
 });

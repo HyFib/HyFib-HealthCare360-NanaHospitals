@@ -35,7 +35,8 @@ export interface LineColumn<T> {
   width?: number | string;
   /**
    * For a column without a width (the item's name, an amount): the room it keeps before the table scrolls sideways.
-   * Without it such a column takes only what the columns with a width leave, which can be nothing.
+   * Without it such a column takes only what the columns with a width leave, which can be nothing. The flexible
+   * columns share that room equally, so each keeps the largest of their minimums.
    */
   minWidth?: number;
   align?: 'start' | 'end' | 'center';
