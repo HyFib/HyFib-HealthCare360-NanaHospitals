@@ -1,0 +1,74 @@
+import type * as Core from '@hc360/core';
+import { screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeServer, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
+import type { MlcRegisterRow } from './api';
+
+// The Emergency MLC register, whole with the shell, against a fake server. Its columns with a width once took more than
+// the table had at a 1024 px window, and the patient, alleged cause, police station and doctor columns were left
+// nothing: their headings were drawn over each other (reported 14 Dec 2026). jsdom does no layout, so the widths the
+// table is given, and the narrowest it may get before it scrolls sideways, are checked.
+
+vi.mock('@hc360/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof Core>()),
+  RealtimeProvider: ({ children }: { children: ReactNode }) => children,
+}));
+
+const ROW: MlcRegisterRow = {
+  id: '0192a000-0000-7000-8000-00000000b001',
+  caseId: '0192a000-0000-7000-8000-00000000b101',
+  number: 'NHMLC26000001',
+  identifiedAt: '2026-12-14T04:40:00Z',
+  patientName: 'Senthil Kumar',
+  uhid: 'NH26000201',
+  cause: 'RoadTrafficAccident',
+  policeStation: 'Theni town',
+  intimatedAt: null,
+  receivedBy: null,
+  intimationOverdue: false,
+  doctorName: 'Dr. Meera Iyer',
+  isPocso: false,
+  reportDueAt: null,
+  reportForwardedAt: null,
+  reportOverdue: false,
+  pocsoSafeguardsMissing: false,
+};
+
+beforeEach(() => {
+  stubBrowserApis();
+  localStorage.clear();
+  fakeServer({ 'GET /api/v1/emergency/mlc': [ROW] });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('MLC register columns', SCREEN_TESTS, () => {
+  it('gives every column but the patient a width, so none is shared down to nothing, and scrolls sideways below that', async () => {
+    openScreen('/emergency/mlc');
+    const table = await screen.findByRole('table', { name: 'Medico-legal case register' }, SLOW);
+    expect(await within(table).findByText('Senthil Kumar · NH26000201', {}, SLOW)).toBeInTheDocument();
+
+    const headings = within(table).getAllByRole('columnheader');
+    const widths = Object.fromEntries(
+      headings.map((cell, index) => [cell.textContent || `#${index}`, cell.style.width]),
+    );
+    expect(widths).toEqual({
+      'MLC no.': '120px',
+      Identified: '150px',
+      Patient: '',
+      'Alleged cause': '150px',
+      'Police station': '140px',
+      'Police informed': '190px',
+      'Examination report': '190px',
+      Doctor: '140px',
+      '#8': '60px',
+    });
+
+    // 1,140 px of widths, the patient's 180 and nine cells' padding (9 × 16).
+    expect(table.style.getPropertyValue('--hc360-table-min-width')).toBe('1464px');
+  });
+});
