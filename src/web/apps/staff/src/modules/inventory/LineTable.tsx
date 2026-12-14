@@ -9,13 +9,20 @@ import {
   TableRow,
   tokens,
 } from '@fluentui/react-components';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { lineTableMinWidth } from './lineTableWidth';
+
+/** Below this the low-priority columns are hidden (`low`), so they take no room. */
+const NARROW = '@media (max-width: 900px)';
 
 const useStyles = makeStyles({
   wrap: { overflowX: 'auto', width: '100%' },
+  // The table keeps its columns' room and the wrapper scrolls, rather than squeezing the flexible columns to nothing
+  // (Fluent's table lays out fixed: the columns with a width take it first, the others share what is left).
+  table: { minWidth: 'var(--line-table-min)', [NARROW]: { minWidth: 'var(--line-table-min-narrow)' } },
   end: { textAlign: 'end' },
   center: { textAlign: 'center' },
-  low: { '@media (max-width: 900px)': { display: 'none' } },
+  low: { [NARROW]: { display: 'none' } },
   cell: { verticalAlign: 'top', paddingTop: '6px', paddingBottom: '6px' },
   footer: { backgroundColor: tokens.colorNeutralBackground2 },
   highlight: { backgroundColor: tokens.colorPaletteRedBackground1 },
@@ -26,6 +33,11 @@ export interface LineColumn<T> {
   header: ReactNode;
   render: (row: T, index: number) => ReactNode;
   width?: number | string;
+  /**
+   * For a column without a width (the item's name, an amount): the room it keeps before the table scrolls sideways.
+   * Without it such a column takes only what the columns with a width leave, which can be nothing.
+   */
+  minWidth?: number;
   align?: 'start' | 'end' | 'center';
   /** Hidden on tablets. */
   priority?: 'high' | 'low';
@@ -62,9 +74,13 @@ export function LineTable<T>({
       column.align === 'center' && styles.center,
       column.priority === 'low' && styles.low,
     );
+  const minWidths = {
+    '--line-table-min': `${lineTableMinWidth(columns)}px`,
+    '--line-table-min-narrow': `${lineTableMinWidth(columns, true)}px`,
+  } as CSSProperties;
   return (
     <div className={styles.wrap}>
-      <Table size="small" aria-label={ariaLabel}>
+      <Table size="small" aria-label={ariaLabel} className={styles.table} style={minWidths}>
         <TableHeader>
           <TableRow>
             {columns.map((column) => (
