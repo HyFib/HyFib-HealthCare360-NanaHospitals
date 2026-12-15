@@ -838,7 +838,20 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
         // A box of no size clips nothing of its own (a display: contents wrapper reports overflow but draws no box).
         if (width(inside) > 0 && height(inside) > 0) {
           const scrolls = ['auto', 'scroll'].includes(style.overflowX);
-          const hard = !scrolls && style.overflowX !== 'visible' ? { element, box: inside } : outer.hard;
+          // What a box that scrolls holds past its edge is the user's to scroll to, even where a box around it hides
+          // its overflow (a wide table in a Card): that box cuts it only if it also cuts the box that scrolls.
+          const within = (box: Box, around: Box) =>
+            box.left >= around.left - 1 &&
+            box.right <= around.right + 1 &&
+            box.top >= around.top - 1 &&
+            box.bottom <= around.bottom + 1;
+          const hard = !scrolls
+            ? style.overflowX !== 'visible'
+              ? { element, box: inside }
+              : outer.hard
+            : outer.hard && !within(inside, outer.hard.box)
+              ? outer.hard
+              : undefined;
           clip = { box: intersect(outer.box, inside), hard };
         }
       }

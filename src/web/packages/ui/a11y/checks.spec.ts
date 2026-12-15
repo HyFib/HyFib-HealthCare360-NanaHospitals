@@ -211,6 +211,19 @@ test.describe('how a screen fits its window', () => {
     expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
   });
 
+  test('leaves the headings of a wide table alone where it scrolls inside a card that hides its overflow', async ({
+    page: target,
+  }) => {
+    await target.setViewportSize({ width: 800, height: 600 });
+    await show(
+      target,
+      `<div style="overflow: hidden; width: 600px; ${font}"><div style="overflow-x: auto">` +
+        `<table style="width: 1400px; table-layout: fixed"><tr><th>Patient</th><th style="width: 1200px">Doctor</th>` +
+        `<th>Status</th></tr></table></div></div>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
+  });
+
   test('leaves a skip link and a count badge on its button alone', async ({ page: target }) => {
     await show(
       target,
