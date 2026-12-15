@@ -72,6 +72,12 @@ internal sealed record LoadTestOptions
 
     public string? JsonPath { get; init; }
 
+    /// <summary>
+    /// Whether each virtual user also holds a real-time connection open for the whole run (<c>--realtime</c>), as every
+    /// workstation running HC360 Desktop does (<see cref="RealtimeConnections"/>).
+    /// </summary>
+    public bool Realtime { get; init; }
+
     public const string Usage = """
         HyFib HealthCare360 load test (docs/testing/LOAD-TESTS.md)
 
@@ -80,7 +86,7 @@ internal sealed record LoadTestOptions
               [--targets enforce|report|payloads] [--report <file.md>] [--json <file.json>]
               [--billing-accounts <...>] [--pharmacy-accounts <...>] [--lab-accounts <...>] [--ward-accounts <...>]
               [--pharmacy-store <id>] [--ward <id>] [--portal-tokens <file> --portal-server <https://host:7361/>]
-              [--weights "Billing receipt=30,Lab order=0"]
+              [--weights "Billing receipt=30,Lab order=0"] [--realtime]
 
         Virtual users sign in with the staff accounts given (shared between them), search, open and register patients,
         and list visits and appointments, pausing between steps as staff do. With accounts for other roles, the hospital's
@@ -88,7 +94,8 @@ internal sealed record LoadTestOptions
         result entry, ward medication rounds (MAR), and the patient portal's record views (tokens made by signing in to the
         portal just before the run). Users divide among the roles by the weights of their steps; --weights changes any
         step's weight, 0 leaving it out. A role with no accounts, and a step the server has nothing for, is left out and
-        the report says so. Then the figures are compared with SRS 7.3:
+        the report says so. With --realtime each user also holds a real-time connection (/hubs/events) open for the whole
+        run, as each workstation running HC360 Desktop does, opening it again when the server closes it. Then the figures are compared with SRS 7.3:
         p95 of reads within 300 ms, of writes within 600 ms and of patient search within 500 ms (PERF-01, PERF-02), and
         lists paginated and compressed under 100 KB (PERF-05). It registers patients, so run it only against a test
         server, and say so with --test-server. The accounts' password is read from HC360_LOADTEST_PASSWORD.
@@ -116,7 +123,7 @@ internal sealed record LoadTestOptions
             }
 
             var name = args[i][2..];
-            if (name is "test-server")
+            if (name is "test-server" or "realtime")
             {
                 flags.Add(name);
             }
@@ -158,6 +165,7 @@ internal sealed record LoadTestOptions
             CaCertificatePath = values.GetValueOrDefault("ca"),
             ReportPath = values.GetValueOrDefault("report"),
             JsonPath = values.GetValueOrDefault("json"),
+            Realtime = flags.Contains("realtime"),
         };
 
         var roleAccounts = new Dictionary<Role, IReadOnlyList<string>>();
