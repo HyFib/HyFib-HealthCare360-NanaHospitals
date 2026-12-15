@@ -80,6 +80,22 @@ describe('the staff app frame', SCREEN_TESTS, () => {
     await expectNoAxeViolations();
   });
 
+  it('command palette for a role that may not search patients', async () => {
+    // A pharmacy login whose role lacks "Search and view patient demographics" used to see "No matches", which reads
+    // as "this patient is not registered". The box now says that no patient was looked for, and why.
+    openScreen('/patients', { ...STAFF_USER, roles: ['Pharmacist'], permissions: ['pharmacy.sales'] });
+    expect(await screen.findByText('NH26000123', {}, SLOW)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Search patients or screens/ }));
+    const palette = await screen.findByRole('dialog', { name: 'Search' }, SLOW);
+    await userEvent.type(within(palette).getByRole('combobox'), 'asha');
+    expect(
+      await within(palette).findByText(/Your role cannot search patients, so no patient was looked for/, {}, SLOW),
+    ).toBeInTheDocument();
+    expect(within(palette).queryByText(/No matches/)).not.toBeInTheDocument();
+    expect(within(palette).queryByText('Asha Devi')).not.toBeInTheDocument();
+    await expectNoAxeViolations();
+  });
+
   it('notifications', async () => {
     await openPatients();
     await userEvent.click(screen.getByRole('button', { name: 'Notifications, 2 unread' }));

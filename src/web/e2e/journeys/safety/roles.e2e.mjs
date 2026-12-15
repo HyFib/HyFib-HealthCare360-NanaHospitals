@@ -1,5 +1,5 @@
 import { evidence, expect, test } from '../../lib/fixtures.mjs';
-import { openConsultation } from './helpers.mjs';
+import { openConsultation, registerPatient } from './helpers.mjs';
 
 // Role refusals: a role that does not hold a permission has no menu item, is refused on the direct address by the screen,
 // and gets 403 from the API. Home pages make no refused call of their own.
@@ -94,6 +94,28 @@ test('role refusal: the API answers 403 to roles that do not hold the permission
   }
   await evidence('api-refusals.json', seen);
   expect(seen.filter((s) => s.status !== 403)).toEqual([]);
+});
+
+// Every role that meets patients finds them in the top bar's search box. A pharmacy login that found "no patients"
+// while the front office found them was a role without "Search and view patient demographics" (patients.read).
+const patientFacing = ['frontoffice', 'doctor', 'nurse', 'lab', 'pharmacist', 'billing'];
+test('role search: each patient-facing role finds a registered patient in the main search box', async ({
+  api,
+  staff,
+}) => {
+  const patient = await registerPatient(await api('frontoffice'));
+  const found = [];
+  for (const role of patientFacing) {
+    const page = await staff(role);
+    await page.getByRole('button', { name: /Search patients or screens/ }).click();
+    const palette = page.getByRole('dialog', { name: 'Search' });
+    await palette.getByRole('combobox').fill(patient.lastName);
+    const option = palette.getByRole('option', { name: new RegExp(patient.uhid) });
+    await expect(option, `${role} finds ${patient.uhid}`).toBeVisible();
+    found.push(role);
+    await page.keyboard.press('Escape');
+  }
+  await evidence('patient-search.json', { uhid: patient.uhid, found });
 });
 
 // Two kinds of refused call on a home page are the product's design, not a widget asking for what its role lacks:

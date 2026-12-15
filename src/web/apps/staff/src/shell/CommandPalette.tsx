@@ -69,7 +69,18 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground3,
   },
   empty: { padding: '24px', textAlign: 'center', color: tokens.colorNeutralForeground3 },
+  note: {
+    margin: 0,
+    padding: '8px 14px',
+    borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
+    color: tokens.colorNeutralForeground2,
+  },
 });
+
+/** What the box says to someone whose role may not search patients, naming the permission as Administration › Roles
+ * shows it. */
+const NO_PATIENT_SEARCH =
+  'Your role cannot search patients, so no patient was looked for. Ask your administrator to add "Search and view patient demographics" to your role.';
 
 function matches(link: NavLink & { module: string }, term: string): boolean {
   const haystack = [link.label, link.module, ...(link.keywords ?? [])].join(' ').toLowerCase();
@@ -159,6 +170,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     }
   };
 
+  // Someone whose role may not search the patient register still types names into the box. Say that no patient was
+  // looked for, rather than "No matches", which reads as "this patient is not registered".
+  const patientSearchRefused = !canSearchPatients && debounced.length >= 3;
   const optionId = (index: number) => `${listId}-option-${index}`;
   const firstScreen = items.findIndex((item) => item.kind === 'screen');
 
@@ -197,7 +211,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           <p className={styles.empty} role="status">
             {debounced.length >= 3 && patients.isFetching
               ? 'Searching…'
-              : 'No matches. Try a UHID, a 10-digit mobile number, an ABHA number or part of a name.'}
+              : patientSearchRefused
+                ? NO_PATIENT_SEARCH
+                : 'No matches. Try a UHID, a 10-digit mobile number, an ABHA number or part of a name.'}
           </p>
         ) : (
           <ul className={styles.list} id={listId} role="listbox" aria-label="Results">
@@ -238,6 +254,12 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               </li>
             ))}
           </ul>
+        )}
+        {/* Screens matched, but no patient was looked for: say why, or "no patient" reads as "none exists". */}
+        {items.length > 0 && patientSearchRefused && (
+          <p className={styles.note} role="status">
+            {NO_PATIENT_SEARCH}
+          </p>
         )}
         <div className={styles.footer}>
           <Caption1>↑ ↓ to move</Caption1>
