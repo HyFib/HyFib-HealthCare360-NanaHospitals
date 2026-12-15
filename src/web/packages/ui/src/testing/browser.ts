@@ -906,6 +906,8 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       range.selectNodeContents(node);
       for (const rect of range.getClientRects()) {
         if (rect.width < 1 || rect.height < 1) continue;
+        // Placed wholly above or left of the page, as a skip link is until it has focus: hidden by design.
+        if (rect.right <= 0 || rect.bottom <= 0) continue;
         const line: Box = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
         const seen = intersect(line, clip.box);
         // 3. Cut off: a box that hides its overflow cuts the line, whether or not a box that scrolls also does.
@@ -969,12 +971,18 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       const wa = wrapper(a);
       return !!wa && wa === wrapper(b);
     };
+    // A count badge pinned over the corner of its button (unread notifications) sits there by design.
+    const pinnedBadge = (element: Element) => {
+      const badge = element.closest('.fui-Badge, .fui-CounterBadge');
+      return !!badge && ['absolute', 'fixed'].includes(getComputedStyle(badge).position);
+    };
     for (const list of cells.values()) {
       for (let i = 0; i < list.length; i++) {
         for (let j = i + 1; j < list.length; j++) {
           const a = items[list[i]!]!;
           const b = items[list[j]!]!;
           if (a.owner === b.owner || related(a.owner, b.owner) || sameControl(a.owner, b.owner)) continue;
+          if (pinnedBadge(a.owner) || pinnedBadge(b.owner)) continue;
           const over = intersect(a.box, b.box);
           if (width(over) < 3 || height(over) < 3) continue;
           const first = describe(a.owner);

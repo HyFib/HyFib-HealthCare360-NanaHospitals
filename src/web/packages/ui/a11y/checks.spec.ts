@@ -211,6 +211,16 @@ test.describe('how a screen fits its window', () => {
     expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
   });
 
+  test('leaves a skip link and a count badge on its button alone', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="overflow: hidden; ${font}"><a href="#main" style="position: absolute; left: -9999px">Skip to main content</a>` +
+        `<span style="position: relative; display: inline-block"><button type="button" aria-label="Notifications" style="width: 32px; height: 32px"></button>` +
+        `<span class="fui-CounterBadge" style="position: absolute; top: 2px; right: 2px; ${font}">2</span></span></div>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
+  });
+
   test('finds headings drawn over each other', async ({ page: target }) => {
     // Three columns at the same place, as Patient, Alleged cause and Police station were on the MLC register.
     const heading = (text: string) => `<span style="position: absolute; left: 10px; top: 0; ${font}">${text}</span>`;

@@ -27,6 +27,13 @@ if (screens.length > 0) {
     ([state, list]) => `${state} ${list.length}`,
   );
   lines.push('', `Screens by what they showed: ${states.join(', ')}.`, '');
+  const unchecked = screens.filter((screen) => screen.state !== 'with-data');
+  if (unchecked.length > 0) {
+    lines.push(
+      `Screens without their data: ${unchecked.map((screen) => `${screen.path} (${screen.state})`).join(', ')}.`,
+      '',
+    );
+  }
   const failing = screens.filter((screen) => screen.results.some((result) => result.problems.length > 0));
   if (failing.length > 0) {
     lines.push('| Screen | Windows that do not fit | First problems |', '| --- | --- | --- |');
@@ -41,5 +48,6 @@ if (screens.length > 0) {
   }
 }
 const text = lines.join('\n') + '\n';
+// Also in the job's log, where it can be read without the run's summary page.
 if (output) appendFileSync(output, text);
-else process.stdout.write(text);
+process.stdout.write(text);
