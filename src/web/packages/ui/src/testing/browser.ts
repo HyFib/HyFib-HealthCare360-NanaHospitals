@@ -976,13 +976,28 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       const badge = element.closest('.fui-Badge, .fui-CounterBadge');
       return !!badge && ['absolute', 'fixed'].includes(getComputedStyle(badge).position);
     };
+    // A bar that stays in place while the page scrolls under it (a form's Save bar, a sticky side panel) is drawn over
+    // what scrolls by design: only what is in the same layer is compared.
+    const layerCache = new Map<Element, Element | null>();
+    const layerOf = (element: Element): Element | null => {
+      if (layerCache.has(element)) return layerCache.get(element)!;
+      const position = getComputedStyle(element).position;
+      const layer =
+        position === 'sticky' || position === 'fixed'
+          ? element
+          : element === root || !element.parentElement
+            ? null
+            : layerOf(element.parentElement);
+      layerCache.set(element, layer);
+      return layer;
+    };
     for (const list of cells.values()) {
       for (let i = 0; i < list.length; i++) {
         for (let j = i + 1; j < list.length; j++) {
           const a = items[list[i]!]!;
           const b = items[list[j]!]!;
           if (a.owner === b.owner || related(a.owner, b.owner) || sameControl(a.owner, b.owner)) continue;
-          if (pinnedBadge(a.owner) || pinnedBadge(b.owner)) continue;
+          if (pinnedBadge(a.owner) || pinnedBadge(b.owner) || layerOf(a.owner) !== layerOf(b.owner)) continue;
           const over = intersect(a.box, b.box);
           if (width(over) < 3 || height(over) < 3) continue;
           const first = describe(a.owner);

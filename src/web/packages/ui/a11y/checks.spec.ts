@@ -221,6 +221,17 @@ test.describe('how a screen fits its window', () => {
     expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
   });
 
+  test('leaves a Save bar that stays in place over the form scrolling under it alone', async ({ page: target }) => {
+    await target.setViewportSize({ width: 800, height: 300 });
+    await show(
+      target,
+      `<main style="height: 300px; overflow-y: auto; ${font}"><label style="display: block; height: 260px">Address</label>` +
+        `<label style="display: block">Pin code <input></label>` +
+        `<div style="position: sticky; bottom: 0; background: white"><button type="button">Save</button></div></main>`,
+    );
+    expect((await fitProblems(target)).problems.filter((problem) => problem.kind === 'overlap')).toEqual([]);
+  });
+
   test('finds headings drawn over each other', async ({ page: target }) => {
     // Three columns at the same place, as Patient, Alleged cause and Police station were on the MLC register.
     const heading = (text: string) => `<span style="position: absolute; left: 10px; top: 0; ${font}">${text}</span>`;

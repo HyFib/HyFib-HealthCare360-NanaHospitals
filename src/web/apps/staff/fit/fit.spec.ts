@@ -87,10 +87,15 @@ const ANSWERS: FakeAnswers = {
 const SIGNED_OUT = new Set(['/login']);
 
 /**
- * What a screen does not fit on purpose, by path and the problem's start ("overlap: span: Patient"), with the reason.
+ * What a screen does not fit on purpose, by path and a part of the problem ("over button: Bookings"), with the reason.
  * Each entry must still be needed: one that matches nothing fails the screen too.
  */
-const ALLOWED: Record<string, Record<string, string>> = {};
+const ALLOWED: Record<string, Record<string, string>> = {
+  '/scheduling/schedules': {
+    'button: Bookings the session':
+      "The bookings button sits over the bottom corner of its session's card, and the card's last line keeps clear of it.",
+  },
+};
 
 const REPORT = join(here, '../../../fit-report');
 
@@ -169,7 +174,7 @@ for (const [index, path] of paths.entries()) {
       await redraw(page);
       const report = await fitProblems(page, '#root');
       const problems = report.problems.map(describeProblem).filter((problem) => {
-        const reason = Object.keys(allowed).find((start) => problem.startsWith(start));
+        const reason = Object.keys(allowed).find((part) => problem.includes(part));
         if (reason) used.add(reason);
         return !reason;
       });
@@ -197,7 +202,7 @@ for (const [index, path] of paths.entries()) {
       `${path} at the windows where it does not fit`,
     ).toEqual([]);
     expect(
-      Object.keys(allowed).filter((start) => !used.has(start)),
+      Object.keys(allowed).filter((part) => !used.has(part)),
       'allowed problems no longer found',
     ).toEqual([]);
   });
