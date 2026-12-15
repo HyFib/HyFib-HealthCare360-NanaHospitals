@@ -139,7 +139,8 @@ jobs:
                 '-DurationMinutes', ([int] $env:MINUTES + 20), '-StopFile', $stop, '-LoadEndFile', $loadEnd, '-OutputFolder', $memory, '-Users', $env:USERS)
             Start-Sleep -Seconds 60
 
-            $realtime = if ($env:REALTIME -eq 'true') { @('--realtime') } else { @() }
+            # Always an array: a lone string would be splatted one character at a time.
+            $realtime = @(if ($env:REALTIME -eq 'true') { '--realtime' })
             $report = Join-Path $env:RUNNER_TEMP 'load-test.md'
             & 'tools/HyFib.HealthCare360.LoadTest/bin/Release/net10.0/HyFib.HealthCare360.LoadTest.exe' run `
               --server https://localhost:7360/ --ca $ca `
