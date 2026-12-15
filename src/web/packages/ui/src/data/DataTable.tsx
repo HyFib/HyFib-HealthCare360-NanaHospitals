@@ -180,13 +180,44 @@ function badgeColumnWidths(table: HTMLTableElement, keys: readonly string[]): Re
   return widths;
 }
 
+/**
+ * The width each heading needs to show whole, by column key: its label and sort icon at their natural width. A heading
+ * ends in no ellipsis, so a column narrower than its heading cuts it ("Status" on Bills, "Registration no." on Deaths
+ * at a 1024 px window, 15 Dec 2026). Headings hidden on a narrow screen are not measured.
+ */
+function headingColumnWidths(table: HTMLTableElement, keys: readonly string[]): Record<string, number> {
+  const widths: Record<string, number> = {};
+  const row = table.querySelector<HTMLTableRowElement>(':scope > thead > tr');
+  Array.from(row?.cells ?? []).forEach((cell, index) => {
+    const key = keys[index];
+    const content = cell.firstElementChild;
+    if (!key || !(content instanceof HTMLElement) || cell.offsetParent === null) {
+      return;
+    }
+    const before = content.style.width;
+    content.style.width = 'max-content';
+    widths[key] = Math.ceil(content.getBoundingClientRect().width);
+    content.style.width = before;
+  });
+  return widths;
+}
+
+/** The larger of two needs for each column. */
+function widest(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const widths = { ...a };
+  for (const [key, width] of Object.entries(b)) {
+    widths[key] = Math.max(widths[key] ?? 0, width);
+  }
+  return widths;
+}
+
 const sameWidths = (a: Record<string, number>, b: Record<string, number>) =>
   Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, width]) => b[key] === width);
 
 /**
  * The table takes its column widths from the header row (fixed layout), whatever the cells hold, so the actions
- * header is given the width that the row buttons need, and a column with badges the width its badges need
- * (badgeColumnWidths). Both are measured when the rows or their buttons change, and when the table is resized or comes
+ * header is given the width that the row buttons need, and every column at least the width its heading and its badges
+ * need (headingColumnWidths, badgeColumnWidths). Both are measured when the rows or their buttons change, and when the table is resized or comes
  * into view.
  */
 function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly string[]) {
@@ -194,12 +225,12 @@ function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly st
   const keyList = keys.join('\u0000');
   const keysRef = useRef<readonly string[]>([]);
   const [width, setWidth] = useState<number>();
-  const [badges, setBadges] = useState<Record<string, number>>({});
+  const [needs, setNeeds] = useState<Record<string, number>>({});
 
   const measure = useCallback((table: HTMLTableElement) => {
     setWidth(actionsColumnWidth(table));
-    const measured = badgeColumnWidths(table, keysRef.current);
-    setBadges((known) => (sameWidths(known, measured) ? known : measured));
+    const measured = widest(badgeColumnWidths(table, keysRef.current), headingColumnWidths(table, keysRef.current));
+    setNeeds((known) => (sameWidths(known, measured) ? known : measured));
   }, []);
 
   useLayoutEffect(() => {
@@ -225,20 +256,24 @@ function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly st
     [measure],
   );
 
-  return [ref, width, badges] as const;
+  return [ref, width, needs] as const;
 }
 
 /**
- * The columns as laid out: a column whose badges need more than it is given (badgeColumnWidths) gets what they need, a
- * column without a width becoming one with a width in pixels. A width in per cent is left as it is.
+ * The columns as laid out, each at least as wide as its heading and badges need: a column with a width in pixels is
+ * widened to that, and a column without a width gets it as its minWidth, so that it still shares what the table has
+ * with the others and the table scrolls sideways before it is cut. A width in per cent is left as it is.
  */
-function withBadgeWidths<T>(columns: Column<T>[], badges: Record<string, number>): Column<T>[] {
+function withNeededWidths<T>(columns: Column<T>[], needs: Record<string, number>): Column<T>[] {
   return columns.map((column) => {
-    const needed = badges[column.key];
+    const needed = needs[column.key];
     if (!needed || (typeof column.width === 'string' && column.width.endsWith('%'))) {
       return column;
     }
-    const given = typeof column.width === 'number' ? column.width : parseFloat(column.width ?? '') || 0;
+    if (column.width === undefined) {
+      return needed > (column.minWidth ?? MIN_COLUMN_WIDTH) ? { ...column, minWidth: needed } : column;
+    }
+    const given = typeof column.width === 'number' ? column.width : parseFloat(column.width) || 0;
     return needed > given ? { ...column, width: needed } : column;
   });
 }
@@ -251,12 +286,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const styles = useStyles();
   const navigation = useArrowNavigationGroup({ axis: 'grid' });
   const { rows, loading, error } = props;
-  const [tableRef, actionsWidth, badgeWidths] = useMeasuredWidths(
+  const [tableRef, actionsWidth, neededWidths] = useMeasuredWidths(
     props.rows,
     props.rowActions,
     props.columns.map((column) => column.key),
   );
-  const columns = withBadgeWidths(props.columns, badgeWidths);
+  const columns = withNeededWidths(props.columns, neededWidths);
 
   if (error && !rows) {
     return <ErrorState error={error} onRetry={props.onRetry} />;
