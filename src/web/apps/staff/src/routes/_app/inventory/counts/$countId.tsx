@@ -433,7 +433,12 @@ function CountSheet({ count }: { count: CountDetail }) {
           getRowId={(p) => p.line.id}
           isFlagged={(p) => p.counted !== null && p.counted < 0}
           columns={[
-            { key: 'item', header: 'Item', render: (p) => <Text weight="semibold">{p.line.itemName}</Text> },
+            {
+              key: 'item',
+              header: 'Item',
+              minWidth: 200,
+              render: (p) => <Text weight="semibold">{p.line.itemName}</Text>,
+            },
             {
               key: 'batch',
               header: 'Batch',
