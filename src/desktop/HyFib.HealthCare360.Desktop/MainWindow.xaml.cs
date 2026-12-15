@@ -92,6 +92,10 @@ public partial class MainWindow : Window
             Topmost = true;
             ChangeServerButton.Visibility = Visibility.Collapsed;
         }
+        else
+        {
+            WindowFit.KeepOnScreen(this);
+        }
 
         Loaded += async (_, _) => await InitializeAsync();
     }
