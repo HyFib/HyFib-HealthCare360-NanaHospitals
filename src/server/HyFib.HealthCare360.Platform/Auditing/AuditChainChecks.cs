@@ -75,12 +75,17 @@ internal sealed class AuditChainCheckJob(IServiceScopeFactory scopeFactory, IOpt
                 try
                 {
                     await using var scope = scopeFactory.CreateAsyncScope();
+                    var started = time.GetTimestamp();
                     var result = await AuditChainChecks.VerifyAndRecordAsync(
                         scope.ServiceProvider.GetRequiredService<AuditChainService>(), scope.ServiceProvider.GetRequiredService<IAuditLogger>(), stoppingToken);
                     if (!result.Valid)
                     {
                         logger.LogCritical("The audit trail failed its daily check: {Message}", result.Message);
                     }
+
+                    var committed = HandBackMemory();
+                    logger.LogInformation("The audit trail's daily check read {Records} records in {Seconds:N1} s; the server holds {CommittedMB} MB after it",
+                        result.CheckedCount, time.GetElapsedTime(started).TotalSeconds, committed / (1024 * 1024));
 
                     heartbeats.Beat(nameof(AuditChainCheckJob));
                 }
@@ -95,5 +100,18 @@ internal sealed class AuditChainCheckJob(IServiceScopeFactory scopeFactory, IOpt
         {
             // Shutting down.
         }
+    }
+
+    /// <summary>
+    /// Hands back to Windows the memory the check made garbage of, and gives what the server then holds. The check hashes
+    /// every record of the chain, so it makes a great many short-lived strings at once; the server's garbage
+    /// collector grows its heaps for them and, with no pressure on the machine, keeps them for hours, which on a 20-user
+    /// load test raised the server's committed memory by 100 to 330 MB an hour after start-up. One full, compacting
+    /// collection once a day, a short pause while it runs, returns it; the log line after the check gives what is left.
+    /// </summary>
+    internal static long HandBackMemory()
+    {
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        return GC.GetGCMemoryInfo().TotalCommittedBytes;
     }
 }

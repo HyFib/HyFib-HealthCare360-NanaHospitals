@@ -28,7 +28,11 @@ public sealed class AuditChainService(HospitalDbContext db, AuditSealKey key, Au
     /// <summary>The sealer's lock: while another transaction holds it, nothing is sealed (<see cref="AuditRestores"/> takes it).</summary>
     internal const long AdvisoryLockKey = 4_247_360;
     private const int SealBatchSize = 500;
-    private const int VerifyBatchSize = 5000;
+    /// <summary>
+    /// The records a check reads at a time: a thousand keeps what it holds at once small, since a year's chain runs to millions
+    /// and each record is hashed as it is read, and a read by chain position costs little.
+    /// </summary>
+    private const int VerifyBatchSize = 1000;
 
     /// <summary>Seals unsealed events in insertion order. A PostgreSQL advisory lock keeps a single sealer across nodes.</summary>
     public async Task<int> SealPendingAsync(CancellationToken cancellationToken)
