@@ -25,7 +25,7 @@ import {
 } from '@fluentui/react-components';
 import { ArrowClockwiseRegular, DocumentSearchRegular } from '@fluentui/react-icons';
 import { humanize, isApiError, isFeatureDisabled } from '@hc360/core';
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { statusTone, type StatusTone } from './status';
 
 const useStyles = makeStyles({
@@ -42,6 +42,9 @@ const useStyles = makeStyles({
   loading: { display: 'flex', justifyContent: 'center', padding: '40px 16px' },
   kpi: { display: 'flex', flexDirection: 'column', gap: '4px', padding: '14px 16px', minWidth: '160px' },
   kpiValue: {
+    display: 'block',
+    minWidth: 0,
+    whiteSpace: 'nowrap',
     fontSize: tokens.fontSizeHero700,
     fontWeight: tokens.fontWeightSemibold,
     lineHeight: tokens.lineHeightHero700,
@@ -129,6 +132,46 @@ export function StatusBadge({
   );
 }
 
+/** The smallest a figure is drawn to fit its card, in pixels. */
+const KPI_SMALLEST = 16;
+
+/**
+ * Draws a figure smaller when it is wider than its card, down to KPI_SMALLEST: a card is as wide as its column, and a
+ * large amount was cut off at its edge ("₹3,72,750.00" on Insurance ageing at every window size, 15 Dec 2026).
+ * Measured again whenever the card's width changes.
+ */
+function useFitFigure() {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    const figure = ref.current;
+    if (!figure) {
+      return;
+    }
+    const fit = () => {
+      figure.style.fontSize = '';
+      const full = parseFloat(getComputedStyle(figure).fontSize) || 28;
+      if (figure.scrollWidth > figure.clientWidth + 1 && figure.clientWidth > 0) {
+        const size = Math.max(KPI_SMALLEST, Math.floor((full * figure.clientWidth) / figure.scrollWidth));
+        figure.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    let width = figure.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (figure.clientWidth !== width) {
+        width = figure.clientWidth;
+        fit();
+      }
+    });
+    observer.observe(figure);
+    return () => observer.disconnect();
+  });
+  return ref;
+}
+
 export function KpiCard({
   label,
   value,
@@ -143,6 +186,7 @@ export function KpiCard({
   onClick?: () => void;
 }) {
   const styles = useStyles();
+  const figure = useFitFigure();
   return (
     <Card
       className={styles.kpi}
@@ -155,7 +199,9 @@ export function KpiCard({
         <Text className={styles.kpiLabel}>{label}</Text>
         {icon && <span className={styles.kpiIcon}>{icon}</span>}
       </div>
-      <span className={styles.kpiValue}>{value}</span>
+      <span ref={figure} className={styles.kpiValue}>
+        {value}
+      </span>
       {hint && <Caption1 className={styles.kpiLabel}>{hint}</Caption1>}
     </Card>
   );
