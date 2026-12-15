@@ -6,6 +6,8 @@ name: Load test
 # The size of a list's largest page (PERF-05) is the same on any machine, so it is held to its 100 KB here. The job also
 # fails when requests fail or the load test itself breaks. The timings that decide go-live come from a run against a
 # test Server Node on the hospital's hardware.
+# Every run also records the server's and PostgreSQL's memory (deploy/windows/Measure-HC360Memory.ps1) with each user
+# holding a real-time connection, as each workstation does: a run of 30 minutes or more says whether memory stays level.
 on:
   workflow_dispatch:
     inputs:
@@ -16,8 +18,12 @@ on:
         description: Virtual users
         default: "75"
       minutes:
-        description: Minutes to measure, after a minute of starting users
+        description: Minutes to measure, after a minute of starting users (30 or more to judge whether memory stays level)
         default: "5"
+      realtime:
+        description: Each user holds a real-time connection, as HC360 Desktop does
+        type: boolean
+        default: true
   schedule:
     # Mondays at 02:00 IST, so a change that slows the server shows within a week.
     - cron: "30 20 * * 0"
@@ -28,6 +34,7 @@ on:
       - src/server/Modules/HyFib.HealthCare360.Modules.Patients/Seed/LoadTestPatients.cs
       - src/server/HyFib.HealthCare360.Server/LoadTestCli.cs
       - .github/workflows/load.yml
+      - deploy/windows/Measure-HC360Memory.ps1
 
 permissions:
   contents: read
@@ -40,11 +47,13 @@ jobs:
   load:
     name: Load test (page sizes enforced, timings reported)
     runs-on: windows-latest
-    timeout-minutes: 75
+    # A memory run of an hour, with the build and the synthetic patients before it.
+    timeout-minutes: 150
     env:
       PATIENTS: ${{ inputs.patients || (github.event_name == 'schedule' && '100000' || '20000') }}
       USERS: ${{ inputs.users || '75' }}
       MINUTES: ${{ inputs.minutes || (github.event_name == 'schedule' && '5' || '2') }}
+      REALTIME: ${{ github.event_name != 'workflow_dispatch' || inputs.realtime }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,21 +126,53 @@ jobs:
             # Front Office accounts the virtual users share, about ten users to one, as each may make 200 requests in 10 s.
             $accounts = (& $server loadtest accounts --count 8 | Select-Object -Last 1)
             if ($LASTEXITCODE -ne 0) { throw "Making the load test's accounts failed (exit code $LASTEXITCODE)." }
+            # The server's and PostgreSQL's memory, from a minute at rest to the end of the run, read from Windows' process
+            # counters only. Its own process, so it records while the load test runs.
+            $memory = Join-Path $env:RUNNER_TEMP 'memory'
+            New-Item -ItemType Directory -Path $memory -Force | Out-Null
+            $stop = Join-Path $memory 'stop'
+            $sampler = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru `
+              -RedirectStandardOutput (Join-Path $memory 'sampler.log') -RedirectStandardError (Join-Path $memory 'sampler.err') `
+              -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Resolve-Path 'deploy/windows/Measure-HC360Memory.ps1').Path,
+                '-DurationMinutes', ([int] $env:MINUTES + 20), '-StopFile', $stop, '-OutputFolder', $memory, '-Users', $env:USERS)
+            Start-Sleep -Seconds 60
+
+            $realtime = if ($env:REALTIME -eq 'true') { @('--realtime') } else { @() }
             $report = Join-Path $env:RUNNER_TEMP 'load-test.md'
             & 'tools/HyFib.HealthCare360.LoadTest/bin/Release/net10.0/HyFib.HealthCare360.LoadTest.exe' run `
               --server https://localhost:7360/ --ca $ca `
-              --accounts $accounts --test-server `
+              --accounts $accounts --test-server @realtime `
               --users $env:USERS --ramp 1m --duration "$($env:MINUTES)m" --targets payloads --report $report
             $code = $LASTEXITCODE
+
+            # A minute after the users stop, to see what the server gives back.
+            Start-Sleep -Seconds 60
+            New-Item -ItemType File -Path $stop -Force | Out-Null
+            if (-not $sampler.WaitForExit(120000)) { Stop-Process -Id $sampler.Id -Force }
+            $summary = Get-ChildItem -Path $memory -Filter 'hc360-memory-*.md' | Select-Object -First 1
             if (Test-Path $report) {
               Get-Content $report | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
               "_$env:PATIENTS synthetic patients; GitHub runner: timings for comparison between runs, not the hospital's targets; page sizes held to 100 KB._" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+            if ($summary) {
+              Get-Content $summary.FullName | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            } else {
+              'The memory record is missing:' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+              Get-Content (Join-Path $memory 'sampler.err') -ErrorAction SilentlyContinue | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
             if ($code -ne 0) { throw "The load test failed (exit code $code)." }
           }
           finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
+
+      - name: Keep the memory record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: memory-${{ github.run_id }}
+          path: ${{ runner.temp }}/memory/
+          if-no-files-found: ignore
 
       - name: Show the server's log
         if: failure()
