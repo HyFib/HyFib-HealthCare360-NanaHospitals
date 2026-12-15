@@ -5,7 +5,6 @@ using HyFib.HealthCare360.Integrations.Tests.TestSupport;
 using HyFib.HealthCare360.Platform.Integrations;
 using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.Platform.Settings;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -22,7 +21,7 @@ public sealed class IcdLookupRouterTests : IDisposable
     private readonly ISettingsService _settings = Substitute.For<ISettingsService>();
     private readonly FakeHttpHandler _http = new();
     private readonly Tracing _tracing = new();
-    private readonly MemoryCache _cache = new(new MemoryCacheOptions());
+    private readonly IcdSearchCache _cache = new();
     private readonly IcdTokenCache _tokens = new(TimeProvider.System);
 
     public IcdLookupRouterTests()

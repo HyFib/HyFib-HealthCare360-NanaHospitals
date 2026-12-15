@@ -155,6 +155,7 @@ internal static class IntegrationsServiceCollectionExtensions
         services.AddModalityWorklist();
 
         services.AddSingleton<IcdTokenCache>();
+        services.AddSingleton<IcdSearchCache>();
         services.AddIntegrationHttpClient<WhoIcdApiClient>(CloudAttempt, CloudTotal);
         services.AddScoped<IIcdLookup, IcdLookupRouter>();
 
