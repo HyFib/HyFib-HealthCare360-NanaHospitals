@@ -743,7 +743,9 @@ public sealed class IpBillingService(
             return Error.NotFound(nameof(IpAccount), id);
         }
 
-        if (account.Status == IpAccountStatus.Closed)
+        // A closed stay takes no new services; but medicine returned from the ward after its final bill was settled is still
+        // the patient's to get back, and would otherwise wait for a bill for ever: its supplementary bill of returns is prepared.
+        if (account.Status == IpAccountStatus.Closed && !await OnlyLateReturnsAsync(account, ct))
         {
             return Error.Rule("billing.ip_account_closed", "This in-patient account is closed.");
         }
@@ -807,6 +809,21 @@ public sealed class IpBillingService(
 
         await db.SaveChangesAsync(ct);
         return bill.Id;
+    }
+
+    /// <summary>
+    /// Whether all a closed stay has left to bill is returns that came back after its final bill was finalized: no services,
+    /// only credits, which go on a supplementary bill and are refunded there.
+    /// </summary>
+    private async Task<bool> OnlyLateReturnsAsync(IpAccount account, CancellationToken ct)
+    {
+        if (!await HasFinalizedFinalBillAsync(account.AdmissionId, ct))
+        {
+            return false;
+        }
+
+        var available = await AvailableChargesAsync(account.AdmissionId, null, ct);
+        return available.Count > 0 && available.All(c => c.IsCredit);
     }
 
     /// <summary>
