@@ -45,6 +45,7 @@ const useStyles = makeStyles({
     display: 'block',
     minWidth: 0,
     whiteSpace: 'nowrap',
+    overflowWrap: 'anywhere',
     fontSize: tokens.fontSizeHero700,
     fontWeight: tokens.fontWeightSemibold,
     lineHeight: tokens.lineHeightHero700,
@@ -149,13 +150,21 @@ function useFitFigure() {
     }
     const fit = () => {
       figure.style.fontSize = '';
+      figure.style.whiteSpace = '';
       const full = parseFloat(getComputedStyle(figure).fontSize) || 28;
       if (figure.scrollWidth > figure.clientWidth + 1 && figure.clientWidth > 0) {
         const size = Math.max(KPI_SMALLEST, Math.floor((full * figure.clientWidth) / figure.scrollWidth));
         figure.style.fontSize = `${size}px`;
+        // Words too long for the card even at the smallest size ("Reporting replica", a date and time) go on to a
+        // second line rather than being cut.
+        if (figure.scrollWidth > figure.clientWidth + 1) {
+          figure.style.whiteSpace = 'normal';
+        }
       }
     };
     fit();
+    // The width of the figure changes once the page's font has loaded.
+    void document.fonts?.ready.then(fit);
     if (typeof ResizeObserver === 'undefined') {
       return;
     }
