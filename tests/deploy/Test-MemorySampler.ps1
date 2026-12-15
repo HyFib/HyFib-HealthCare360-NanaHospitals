@@ -119,6 +119,10 @@ $windowedReport = Format-MemoryReport $dropping 1 11 20 'HC360-SRV' 61
 Assert ($windowedReport -match 'to minute 61, when the users stopped') 'says where the judging stopped'
 Assert ($windowedReport -match '\| 350 \|') 'shows the server after the users left'
 
+Write-Host 'A run whose users stop before the warm-up ends'
+$early = Format-MemoryReport $level 1 11 20 'HC360-SRV' 4
+Assert ($early -match 'Not judged: the users stopped at minute 4, before the warm-up ended at minute 11') 'says it is too short, not "from minute 11 to minute 4"'
+
 if ($script:failures -gt 0) {
     Write-Host "$script:failures check(s) failed." -ForegroundColor Red
     exit 1

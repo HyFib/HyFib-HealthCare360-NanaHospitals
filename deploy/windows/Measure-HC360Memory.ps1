@@ -195,7 +195,8 @@ function Format-MemoryReport([object[]] $Samples, [double] $RestUntil, [double] 
         $lines.Add('')
     }
     $until = if ([double]::IsPositiveInfinity($JudgeUntil)) { 'the end' } else { "minute $([math]::Round($JudgeUntil, 1)), when the users stopped" }
-    $lines.Add("Judged from minute $($JudgeFrom) to $($until): the first $RestUntil minute(s) are the server at rest, the next $($JudgeFrom - $RestUntil) the users starting and the caches filling. $($Samples.Count) samples.")
+    $judged = if ($JudgeUntil -le $JudgeFrom) { "Not judged: the users stopped at minute $([math]::Round($JudgeUntil, 1)), before the warm-up ended at minute $($JudgeFrom)" } else { "Judged from minute $($JudgeFrom) to $($until)" }
+    $lines.Add("$($judged): the first $RestUntil minute(s) are the server at rest, the next $($JudgeFrom - $RestUntil) the users starting and the caches filling. $($Samples.Count) samples.")
     return ($lines -join [Environment]::NewLine)
 }
 
