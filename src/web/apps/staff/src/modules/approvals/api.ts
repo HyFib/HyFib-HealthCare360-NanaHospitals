@@ -114,7 +114,7 @@ export const APPROVAL_STATUS_LABEL: Record<ApprovalStatus, string> = {
  * (IApprovalAction): credit notes and write-offs, money not received and refunds not paid out, patient merges, lab
  * report corrections, death certificates a second doctor confirms, goods receipts posted into stock or priced above their
  * purchase order, the pharmacy's
- * cancellations, returns and ward returns not restocked, the masters, access and plans approved only here, and changes
+ * cancellations, returns, ward returns not restocked and cash refunds of paid ward returns, the masters, access and plans approved only here, and changes
  * to accounts and administration desktops, the drug-safety tables loosened, the billing desk's discount limits raised,
  * charges cancelled, cash shortages and doctors' consultation fees, and the patient's record: its identity, a VIP
  * restriction lifted, the deceased status, a sensitive category, DNR, an allergy and a stay's MLC flag; discharge and
@@ -155,9 +155,11 @@ export const APPROVAL_PERMISSIONS = [
   // another who may change settings approves.
   'admin.settings.manage',
   // A pharmacist asks for a cancellation or a return paying money out (someone who approves refunds decides, above), and
-  // withdraws it; a ward return not restocked is asked for by one pharmacist who issues to the wards and approved by another.
+  // withdraws it; a ward return not restocked is asked for by one pharmacist who issues to the wards and approved by another,
+  // and so is a cash refund at the IP pharmacy counter of medicine the patient paid for and the ward sent back.
   'pharmacy.returns',
   'pharmacy.ip.issue',
+  'pharmacy.ip.refund',
   // A drug interaction switched off or made less severe, or a maximum dose raised or switched off: whoever keeps the
   // drug-safety tables asks (and may withdraw it), the pharmacy and therapeutics committee approves.
   'clinical.templates.manage',

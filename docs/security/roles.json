@@ -3,9 +3,9 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 301,
-    "guardedEndpoints": 1884,
-    "approvalKinds": 95
+    "permissions": 302,
+    "guardedEndpoints": 1885,
+    "approvalKinds": 96
   },
   "security": {
     "enforceMfa": true,
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1884,
+      "endpoints": 1885,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -198,6 +198,7 @@
         "pharmacy.dispense",
         "pharmacy.ip.indent",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
         "pharmacy.queue.read",
         "pharmacy.refills",
         "pharmacy.registers",
@@ -249,7 +250,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1371,
+      "endpoints": 1372,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -629,6 +630,7 @@
         "pharmacy.dispense",
         "pharmacy.ip.indent",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
         "pharmacy.ndps.count",
         "pharmacy.queue.read",
         "pharmacy.refills",
@@ -641,7 +643,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 253,
+      "endpoints": 254,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -4137,6 +4139,17 @@
       "endpoints": 13
     },
     {
+      "name": "pharmacy.ip.refund",
+      "area": "Pharmacy",
+      "description": "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward, and approve and pay another pharmacist's request",
+      "defaultRoles": [
+        "HospitalAdmin",
+        "Pharmacist"
+      ],
+      "administrative": false,
+      "endpoints": 1
+    },
+    {
       "name": "pharmacy.ndps.count",
       "area": "Pharmacy",
       "description": "Count the narcotic drugs at a change of shift, and witness another's count",
@@ -5408,6 +5421,11 @@
       "kind": "patients.visit_cancel",
       "title": "Visit cancelled after the doctor started it",
       "approvePermission": "visits.cancel.approve"
+    },
+    {
+      "kind": "pharmacy.ip_return_refund",
+      "title": "Cash refund of returned IP medicine",
+      "approvePermission": "pharmacy.ip.refund"
     },
     {
       "kind": "pharmacy.sale_cancel",
