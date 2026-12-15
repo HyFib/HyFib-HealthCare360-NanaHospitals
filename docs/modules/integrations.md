@@ -1431,6 +1431,36 @@ HC360 Desktop keeps each workstation's printers for every Windows account on it,
 * **Test print.** For a ZPL or TSPL printer the screen prints the server's test label; for any other printer a test page
   in the role's paper size.
 
+#### Printers at terminals
+
+On a computer that serves several terminals at once (vCloudPoint zero clients, thin clients of a Remote Desktop, Citrix
+or MultiPoint server, VMware Horizon desktops) HC360 Desktop runs in each terminal's session, and keeps printers for
+each terminal beside the computer's own (`Bridge/TerminalSession.cs`, `Bridge/PrinterNames.cs`, `Bridge/PrinterSetup.cs`).
+The screen becomes Printers on this terminal.
+
+* **Which terminal.** Read from Windows at every `printer.getSetup` and `printer.saveSetup`, as a session can be taken
+  up again at another terminal: a session is a terminal's when it is remote (Remote Desktop, vCloudPoint, Citrix) or is
+  not the session on the computer's own screen, and on a Horizon desktop (`ViewClient_Machine_Name`). The terminal is known by its
+  client name (`WTSClientName`), else by the Windows account, or always by account with `"terminals": { "identifyBy":
+  "account" }` in the machine policy. `printer.getSetup` answers it as `terminal { name, identifiedBy, nameShared }`;
+  null on the computer's own screen.
+* **Kept apart.** Each terminal's printers are in `Workstation\Terminals\<kind>-<name>-<hash>.json` (the hash, of the
+  name in capitals, keeps names apart that differ only in characters a file name cannot hold). A terminal with nothing
+  set shows the print dialog: never the computer's printers or another terminal's. HC360 refuses a junction or link
+  in the `Terminals` folder's place, which any user could make there.
+* **Same name, two terminals.** When another session in use has the same name (`nameShared`), HC360 cannot tell the
+  terminals apart: it answers no printers (the print dialog) and refuses saves (`terminal_shared`).
+* **Moved terminal.** The staff app sends the terminal it showed with `printer.saveSetup` (`terminal`, null for the
+  computer's own screen); a session on another one now is refused with `terminal_changed`, and nothing is recorded.
+* **Printers the terminal brings.** Remote Desktop names a redirected printer `Name (redirected 3)` and Citrix
+  `Name (from CLIENT) in session 3`, after the session. A saved one is found again by its name without that part among
+  the printers of this session only, and `printer.getSetup` answers it as Windows names it now.
+* **Fixed by IT.** `terminals.printers` in the machine policy, by terminal name, locks those terminals' printers; the
+  `printers` entry is the computer's own screen's. The audit trail and the test print name the place
+  `<terminal> on <computer>`.
+* **No serial scanner.** At a terminal HC360 Desktop does not listen to the computer's COM-port scanner (its scans could
+  reach another person's screen) and refuses `scanner.saveSetup`; keyboard-mode scanners work in each session.
+
 #### Serial barcode scanners
 
 A scanner that types like a keyboard (USB HID, the usual kind) needs no setup: it types the code and presses Enter in

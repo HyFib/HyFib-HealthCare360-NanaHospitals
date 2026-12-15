@@ -593,6 +593,9 @@ only from the signed release (A2).
   computer's name, with its `Test-NetConnection` result.
 - [ ] **I2. Its printers** (DEPLOYMENT.md section 6): in HC360 Desktop, user menu › Printers on this computer, a printer
   for each kind of print and a test print of each. To stop users changing them, a `printers` entry in `policy.json`.
+  At the vCloud terminals (section 6, *Terminals*), the same at each terminal, on Printers on this terminal: its own
+  name there, different at every terminal, and the printers beside it (or a `terminals` entry in `policy.json`).
+  *Pass:* each terminal's test prints come out beside it.
 - [ ] **I3. Leave Windows Hello off** (`ui.biometricUnlock`) wherever staff share a Windows login (section 5).
 - [ ] **I4. Run the certificate probe from IT's machine every day**, so that a server that is off, or serves the wrong
   certificate, is noticed from outside it ([CA-ROLLOVER.md](CA-ROLLOVER.md), *The certificate probe*).

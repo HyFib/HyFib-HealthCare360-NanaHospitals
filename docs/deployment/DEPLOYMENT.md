@@ -968,6 +968,12 @@ On first start HC360 Desktop:
 
 Without `-ServerUrl` / `-CaFingerprint`, it finds the server on the hospital network and shows the fingerprint for staff
 to compare.
+
+Where staff work at terminals served by one computer (vCloudPoint zero clients, thin clients of a Remote Desktop,
+Citrix or MultiPoint server), install HC360 Desktop on that computer (the host), not on the terminals; with VMware
+Horizon, in the virtual desktops or their image. HC360 Desktop keeps its settings for each Windows account, so each
+account that uses it there enrols on its first start, as on a workstation, and is a device of its own in
+Administration › Devices. The printers are kept for each terminal (section 6, *Terminals*).
 On an all-in-one machine (server and Desktop on one computer), setup also lists "This computer" when the server
 listens on port 7360 there, because the network search does not always find the computer it runs on.
 
@@ -1045,8 +1051,8 @@ enrolled as kiosks or display boards never use it, and HC360 Desktop in kiosk mo
 ## 6. Printers and devices
 
 - Receipt and token printers (80 mm), label printers, wristband printers and A4/A5 printers are ordinary Windows
-  printers on each workstation. In HC360 Desktop, open **Printers on this computer** (user menu) to choose the printer
-  for each kind of print and print a test. HC360 then prints silently to that printer; a kind with no printer shows
+  printers on each workstation. In HC360 Desktop, open **Printers on this computer** (user menu; **Printers on this
+  terminal** at a terminal, see *Terminals* below) to choose the printer for each kind of print and print a test. HC360 then prints silently to that printer; a kind with no printer shows
   the print dialog, never the Windows default. Changing the printers needs the "set up printers" permission
   (`integrations.printers.setup`, Hospital Admin by default), and each change is in the audit trail.
 - For Zebra (ZPL) and TSC (TSPL) label and wristband printers, choose the language, resolution (203 or 300 dpi) and
@@ -1088,6 +1094,64 @@ enrolled as kiosks or display boards never use it, and HC360 Desktop in kiosk mo
 - PACS, the modality worklist, biometric attendance devices, Tally and payment terminals are configured in
   **Administration › Integrations**. See `docs/modules/integrations.md`.
 - Lab analysers, radiology and BI tools such as Power BI: see below.
+
+### Terminals: vCloudPoint, Remote Desktop, Citrix and Horizon
+
+Where staff work at terminals of one computer (vCloudPoint zero clients on a host PC, thin clients of a Remote Desktop,
+Citrix or MultiPoint server, VMware Horizon desktops), HC360 Desktop runs on the host, in each person's own Windows
+session (section 5), and keeps **printers for each terminal**. At a terminal the user menu's Printers on this computer
+opens **Printers on this terminal**, which names the terminal; the printers chosen there are used at that terminal
+only.
+
+- **How HC360 knows the terminal.** By the name the terminal gives Windows for its session (its client name); a
+  terminal that gives none, by the Windows account signed in at it. To tell the terminals apart by account even where
+  they give names (terminals that all give the same one), add `"terminals": { "identifyBy": "account" }` to
+  `policy.json`, and sign in to Windows with an account of its own at each terminal. A VMware Horizon desktop is known
+  by the client it was opened from. The host's own screen and keyboard keep the computer's printers, as a workstation
+  does.
+- **A name of its own for each terminal.** When two terminals in use at the same time give the same name, HC360 cannot
+  tell them apart: both show the print dialog for every print, and Printers on this terminal says so and lets nobody
+  set their printers until each has a name (or account) of its own. Before go-live, check at each terminal the name
+  Printers on this terminal shows.
+- **No printer means the print dialog.** A terminal with no printers of its own shows the print dialog: it never prints
+  on the computer's printers or another terminal's, so nothing comes out at the wrong counter. Once HC360 Desktop with
+  terminals is installed on a host whose terminals used it before, set the printers at each terminal.
+- **The terminals' printers in Windows.**
+  - *vCloudPoint:* a printer plugged into a zero client is installed on the host like any printer, and every session
+    sees every terminal's printers. Install each printer's Windows driver on the host, name each printer for where it
+    is (`Counter 3 Receipt`, `Ward 2 Zebra`), and at each terminal choose the printers beside it.
+  - *Remote Desktop and Citrix:* let the connection bring the terminal's printers (printer redirection). They appear in
+    the session as `Name (redirected 3)` (Citrix: `Name (from CLIENT) in session 3`), 3 being the session's number.
+    HC360 finds them again at the terminal's next sign-in, whatever the number, and never uses a printer another
+    session brought. A printer brought in through the Remote Desktop Easy Print driver may not pass the ZPL or TSPL
+    commands of label and wristband printers: install the printer's own driver on the host, or print to it through its
+    Windows driver (language **Windows driver**), and make a test print at the terminal.
+  - *Network printers* are added on the host once and chosen at each terminal near them.
+- **Where they are kept.** In `%ProgramData%\HyFib\HC360Desktop\Workstation\Terminals`, a file for each terminal. IT
+  fixes a terminal's printers in `policy.json` under the name Printers on this terminal shows: HC360 then shows them
+  there and refuses changes, while the terminals not listed are set on Printers on this terminal. The `printers` entry
+  above is for the host's own screen only.
+
+  ```json
+  {
+    "terminals": {
+      "identifyBy": "client",
+      "printers": {
+        "VCP-COUNTER3": {
+          "receipts": { "printer": "Counter 3 Receipt" },
+          "labels": { "printer": "Counter 3 Zebra", "language": "zpl", "dpi": 203, "widthMm": 50, "heightMm": 25 }
+        }
+      }
+    }
+  }
+  ```
+
+- **Barcode scanners at terminals** work in their keyboard mode (USB HID): each scan types into the session of the
+  terminal it is plugged into. HC360 does not read a scanner on a COM port at a terminal, whose port would be the
+  host's and shared by every session, and Printers on this terminal has no scanner setting.
+- **Remote Desktop to a workstation** is a terminal too: someone who connects to a workstation from another computer
+  gets the printers set for that other computer (none at first, so the print dialog), and the workstation's own screen
+  keeps its printers.
 
 ### Lab analysers
 

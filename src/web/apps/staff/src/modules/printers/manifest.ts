@@ -4,7 +4,7 @@ import type { ModuleManifest } from '@/lib/modules';
 import { PRINTERS_SETUP } from './form';
 
 /**
- * Printers on this computer: only inside HC360 Desktop, which keeps them. Staff who set up printers find it in the
+ * Printers on this computer (at a terminal, the terminal's): only inside HC360 Desktop, which keeps them. Staff who set up printers find it in the
  * menu and the command palette; everyone else opens it from their user menu to see the printers and print a test.
  */
 const manifest: ModuleManifest = {
@@ -34,6 +34,13 @@ const manifest: ModuleManifest = {
             'barcode scanner',
             'serial scanner',
             'com port',
+            'terminal',
+            'vcloud',
+            'vcloudpoint',
+            'zero client',
+            'thin client',
+            'remote desktop',
+            'citrix',
           ],
         },
       ]

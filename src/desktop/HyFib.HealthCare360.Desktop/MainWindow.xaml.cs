@@ -10,6 +10,7 @@ using HyFib.HealthCare360.Desktop.Bridge;
 using HyFib.HealthCare360.Desktop.Services;
 using HyFib.HealthCare360.WindowsInterop.Trust;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 using Serilog;
 
 namespace HyFib.HealthCare360.Desktop;
@@ -134,7 +135,8 @@ public partial class MainWindow : Window
 
         CreateBridge(core, new WindowInteropHelper(this).Handle).Attach();
         _network.Start();
-        _scanner.Use(ScannerSetupStore.ForThisComputer().Load().Setup);
+        UseScanner();
+        SystemEvents.SessionSwitch += OnSessionSwitch;
         _ = HeartbeatLoopAsync(_lifetime.Token);
         _ = UpdateLoopAsync(_lifetime.Token);
         _ = FollowCaLoopAsync(_lifetime.Token);
@@ -170,6 +172,23 @@ public partial class MainWindow : Window
         core.NewWindowRequested += OnNewWindowRequested;
         core.PermissionRequested += OnPermissionRequested;
         core.DownloadStarting += OnDownloadStarting;
+    }
+
+    /// <summary>
+    /// Listens to the computer's serial barcode scanner on the computer's own screen only. At a terminal the computer
+    /// serves (<see cref="TerminalSession"/>) the scanner's port is the computer's, which every terminal's session shares,
+    /// so its scans could reach the wrong person's screen: staff there use scanners that type like a keyboard.
+    /// </summary>
+    private void UseScanner() =>
+        _scanner.Use(TerminalSession.Current(null) is null ? ScannerSetupStore.ForThisComputer().Load().Setup : new WorkstationScanner());
+
+    // A session can be taken up again at another terminal, or at the computer's own screen.
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
+        {
+            Dispatcher.InvokeAsync(UseScanner);
+        }
     }
 
     /// <summary>
@@ -789,6 +808,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         CloseWindows();
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
         _trust.CertificateRejected -= OnCertificateRejected;
         _lifetime.Cancel();
         _retry.Stop();
