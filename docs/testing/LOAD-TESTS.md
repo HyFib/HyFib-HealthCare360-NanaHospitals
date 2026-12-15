@@ -180,6 +180,35 @@ PostgreSQL stays installed with its settings, so `Install-PostgreSQL.ps1` is not
 and a new enrolment code, any HC360 Desktop or lab agent that was set up against the test server (DEPLOYMENT.md
 section 5).
 
+## Memory with every user connected
+
+Each workstation running HC360 Desktop holds a real-time connection to the server (`/hubs/events`) for as long as the
+app is open, and a busy day keeps them open for hours. `--realtime` has each virtual user hold one too, the whole run:
+it opens with the user's token, sends SignalR's ping every 15 s, and opens again when the server closes it (when the
+token it opened with expires, every 10 minutes). The report counts the connections opened, opened again, failed and
+open at the end.
+
+`deploy/windows/Measure-HC360Memory.ps1` records, on the Server Node, the server's private working set (Task Manager's
+Memory column) and committed memory, PostgreSQL's processes (one for each database connection) and their private
+memory, handles and the machine's available memory, every 15 s. It only reads Windows' process counters. Start it a
+minute before the users: the first minute is the server at rest, the next 10 minutes are the warm-up (users starting,
+caches filling) and are left out, and over the rest a line through the readings says how fast memory grows. It is
+**level** when it grows by less than 20 MB, or 5% of what the server holds, in an hour; a judgement needs at least 20
+minutes after the warm-up. PostgreSQL's shared buffers are a cache of a fixed size (a quarter of the machine's memory,
+set by `Install-PostgreSQL.ps1`) and are not in its processes' private memory.
+
+```powershell
+# On the server, a minute before the run:
+.\deploy\windows\Measure-HC360Memory.ps1 -DurationMinutes 75 -Users 20 -OutputFolder C:\HC360-LoadEvidence
+# From the laptop:
+dotnet run --project tools/HyFib.HealthCare360.LoadTest -c Release -- run --server https://hc360-srv:7360/ --ca .\hc360-hospital-ca.crt `
+  --accounts loadtest01,loadtest02,loadtest03,loadtest04,loadtest05,loadtest06,loadtest07,loadtest08 --test-server `
+  --users 20 --realtime --ramp 1m --duration 60m --report memory-run.md
+```
+
+The summary (`hc360-memory-<machine>-<date>.md`) gives each reading at rest, after the warm-up, steady (the median of
+the last quarter), at its peak and its growth an hour, and what each user adds to the server and to PostgreSQL.
+
 ## In CI
 
 `.github/workflows/load.yml` runs the same steps on a GitHub runner: it starts PostgreSQL and the server with
@@ -188,7 +217,10 @@ demonstration data, as in production, adds synthetic patients and eight load tes
 the load test (20,000 patients, 2 minutes). The runner is a shared machine that also runs the server and the database,
 so its timings only compare runs with each other: they are reported in the run's summary, not enforced. The lists'
 sizes are enforced (`--targets payloads`): a list whose largest page is over 100 KB as sent fails the run, as do failed
-requests.
+requests. Every run holds a real-time connection for each user (`--realtime`; a run by hand can turn it off) and
+records memory around the load test, a minute at rest before it and a minute after: the summary is in the run's
+summary and the readings in its `memory-…` artifact. For a verdict on memory, run it by hand with 20 users and 60
+minutes: a pull request's 2 minutes are too short to judge.
 
 `tests/HyFib.HealthCare360.IntegrationTests/LoadTestTests.cs` checks on every pull request that each step of the load
 test works against the whole server, for a load test account and the front office, and that a short run has no failed
