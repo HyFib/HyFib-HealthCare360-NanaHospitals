@@ -20,6 +20,13 @@ import { SaleDrawer } from '@/modules/pharmacy/SaleDrawer';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * The statuses the Status filter offers. The pharmacy team asked (Dec 2026) not to filter by Part paid. Part-paid
+ * invoices still exist (part on credit, or a balance partly collected): they show under All, with their badge, and
+ * under "Only with balance due" with the credit ones. An old link that filters by Part paid opens on All.
+ */
+const FILTER_STATUSES: readonly SaleStatus[] = SALE_STATUSES.filter((s) => s !== 'PartiallyPaid');
+
 interface SalesSearch extends SaleFilters {
   id?: string;
 }
@@ -28,7 +35,7 @@ export const Route = createFileRoute('/_app/pharmacy/sales')({
   validateSearch: (s: Record<string, unknown>): SalesSearch => ({
     from: typeof s.from === 'string' && DATE.test(s.from) ? s.from : undefined,
     to: typeof s.to === 'string' && DATE.test(s.to) ? s.to : undefined,
-    status: SALE_STATUSES.includes(s.status as SaleStatus) ? (s.status as SaleStatus) : undefined,
+    status: FILTER_STATUSES.includes(s.status as SaleStatus) ? (s.status as SaleStatus) : undefined,
     type: s.type === 'Prescription' || s.type === 'Counter' ? (s.type as SaleType) : undefined,
     storeId: typeof s.storeId === 'string' && s.storeId ? s.storeId : undefined,
     withDues: s.withDues === true || s.withDues === 'true' ? true : undefined,
@@ -129,7 +136,7 @@ function SalesPage() {
                 onChange={(_, d) => set({ status: (d.value || undefined) as SaleStatus | undefined })}
               >
                 <option value="">All</option>
-                {SALE_STATUSES.map((s) => (
+                {FILTER_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {STATUS_LABEL[s]}
                   </option>
