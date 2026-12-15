@@ -184,9 +184,9 @@ jobs:
               Get-ChildItem -Path $memory -Filter 'hc360-memory-*.csv' | Select-Object -First 1 | ForEach-Object { Get-Content $_.FullName | Write-Host }
               Write-Host '::endgroup::'
             }
-            # What the server did meanwhile, without the noise of the SMS that is not set up here.
+            # What the server did meanwhile, without each request or the noise of the SMS that is not set up here.
             Write-Host '::group::Server log'
-            Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch 'SMS is not configured|via "Sms" failed|Outbox message|^\s+at ' } |
+            Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch 'SMS is not configured|via "Sms" failed|Outbox message|^\s+at |\] HTTP [A-Z]+ /.* responded \d' } |
               Select-Object -Last 600 | ForEach-Object { Write-Host $_ }
             Write-Host '::endgroup::'
             if ($code -ne 0) { throw "The load test failed (exit code $code)." }
