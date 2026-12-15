@@ -128,6 +128,9 @@ export function useResolvedTheme(): { theme: Theme; isDark: boolean; mode: Theme
  */
 const useFieldSizing = makeStaticStyles({
   '.fui-Input__input, .fui-SpinButton__input': { width: '100%' },
+  // A list of choices as narrow as its box: a <select> is otherwise at least as wide as its longest option, and in a
+  // grid of fields "Andaman and Nicobar Islands" pushed State over PIN code on Register patient (15 Dec 2026).
+  '.fui-Select, .fui-Select__select': { minWidth: 0 },
   // A badge on one line, always: in a narrow column its label broke over two lines inside the pill ("PTZ2309 · Jan
   // 2027 · 10" on the dispensing screen, 15 Dec 2026). A table column is as wide as its badges need (DataTable).
   '.fui-Badge, .fui-CounterBadge': { whiteSpace: 'nowrap' },
