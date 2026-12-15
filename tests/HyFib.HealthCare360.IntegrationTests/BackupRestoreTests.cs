@@ -59,6 +59,18 @@ public sealed class BackupRestoreTests(HospitalServer server)
         try
         {
             var chainEnd = await SealedAsync();
+
+            // The anchor file is kept outside the database and its backups (best on storage the database's administrators
+            // cannot write): it is put back beside the restored server, which checks a purge of old months against it.
+            // It is copied as it stands before the backup is made. The live server goes on sealing and anchoring while the
+            // restore runs, and an anchor written after the backup rightly reads as a backup older than its anchors.
+            var anchors = server.Services.GetRequiredService<AuditAnchors>().Path;
+            if (File.Exists(anchors))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(machine.AuditAnchors)!);
+                File.Copy(anchors, machine.AuditAnchors, overwrite: true);
+            }
+
             (backup, var recoveryKey) = await BackupAsync();
             await using var restored = await RestoreAsync(backup, recoveryKey, machine);
 
@@ -78,15 +90,6 @@ public sealed class BackupRestoreTests(HospitalServer server)
             var saved = await db.Set<SystemSetting>().SingleAsync(s => s.Key == CredentialKey && s.FacilityId == null, Ct);
             var json = protector.Unprotect(JsonSerializer.Deserialize<string>(saved.Value)!).ShouldNotBeNull();
             JsonSerializer.Deserialize<string>(json).ShouldBe(credential);
-
-            // The anchor file is kept outside the database and its backups (best on storage the database's administrators
-            // cannot write): it is put back beside the restored server, which checks a purge of old months against it.
-            var anchors = server.Services.GetRequiredService<AuditAnchors>().Path;
-            if (File.Exists(anchors))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(machine.AuditAnchors)!);
-                File.Copy(anchors, machine.AuditAnchors, overwrite: true);
-            }
 
             var check = await new AuditChainService(db, new AuditSealKey(machine, protection), new AuditAnchors(machine, NullLogger<AuditAnchors>.Instance),
                 TimeProvider.System).VerifyAsync(Ct);
