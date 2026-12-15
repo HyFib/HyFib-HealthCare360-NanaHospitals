@@ -87,12 +87,12 @@ const ANSWERS: FakeAnswers = {
 const SIGNED_OUT = new Set(['/login']);
 
 /**
- * What a screen does not fit on purpose, by path and a part of the problem ("over button: Bookings"), with the reason.
+ * What a screen does not fit on purpose, by path and a part of the problem ("Bookings the session"), with the reason.
  * Each entry must still be needed: one that matches nothing fails the screen too.
  */
 const ALLOWED: Record<string, Record<string, string>> = {
   '/scheduling/schedules': {
-    'button: Bookings the session':
+    'Bookings the session':
       "The bookings button sits over the bottom corner of its session's card, and the card's last line keeps clear of it.",
   },
 };
@@ -137,7 +137,7 @@ async function redraw(page: Page) {
 }
 
 const describeProblem = (problem: FitProblem) =>
-  `${problem.kind}: ${problem.where}${problem.other ? ` over ${problem.other}` : ''} (${problem.pixels} px)`;
+  `${problem.kind}: ${problem.where}${problem.other ? ` ${problem.kind === 'overlap' ? 'over' : 'in'} ${problem.other}` : ''} (${problem.pixels} px)`;
 
 const paths = screenPaths();
 

@@ -232,6 +232,18 @@ test.describe('how a screen fits its window', () => {
     expect((await fitProblems(target)).problems.filter((problem) => problem.kind === 'overlap')).toEqual([]);
   });
 
+  test('counts a note clamped to two lines in a cell as shortened, not cut off', async ({ page: target }) => {
+    const clamp = 'display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden';
+    await show(
+      target,
+      `<table style="width: 300px; table-layout: fixed; ${font}"><tr><td><span style="${clamp}">` +
+        'Chamber corrosion; failed the pressure vessel test at the annual inspection and again on the retest' +
+        '</span></td></tr></table>',
+    );
+    const report = await fitProblems(target);
+    expect(report.problems).toEqual([]);
+  });
+
   test('finds headings drawn over each other', async ({ page: target }) => {
     // Three columns at the same place, as Patient, Alleged cause and Police station were on the MLC register.
     const heading = (text: string) => `<span style="position: absolute; left: 10px; top: 0; ${font}">${text}</span>`;

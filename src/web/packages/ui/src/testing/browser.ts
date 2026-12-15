@@ -763,7 +763,9 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       const what = text || name || '';
       const tag = element.tagName.toLowerCase();
       const role = element.getAttribute('role');
-      return `${tag}${role ? `[${role}]` : ''}: ${what.slice(0, 60)}${what.length > 60 ? '…' : ''}`;
+      // Fluent's own class names say which component it is (fui-Card, fui-Badge); the rest are generated.
+      const fluent = [...element.classList].find((name) => name.startsWith('fui-'));
+      return `${tag}${fluent ? `.${fluent}` : ''}${role ? `[${role}]` : ''}: ${what.slice(0, 60)}${what.length > 60 ? '…' : ''}`;
     };
 
     interface Box {
@@ -852,7 +854,11 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       );
     const ellipsisOn = (element: Element, upTo: Element) => {
       for (let at: Element | null = element; at; at = at.parentElement) {
-        if (getComputedStyle(at).textOverflow === 'ellipsis') return true;
+        const style = getComputedStyle(at);
+        // A clamp of lines ends its last line in an ellipsis of its own, whatever text-overflow says.
+        if (style.textOverflow === 'ellipsis' || (style.webkitLineClamp && style.webkitLineClamp !== 'none')) {
+          return true;
+        }
         if (at === upTo) break;
       }
       return false;
@@ -918,10 +924,12 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
           // only by its width (a clamp of lines is meant).
           if (cut > 1 && vertical < height(line) / 2) {
             const shortened = ellipsisOn(owner, clip.hard.element);
+            // The box that cuts it says where on the screen it is.
+            const inside = clip.hard.element === owner ? undefined : describe(clip.hard.element);
             if (!shortened) {
-              problems.push({ kind: 'cut-off', where: describe(owner), pixels: Math.round(cut) });
+              problems.push({ kind: 'cut-off', where: describe(owner), other: inside, pixels: Math.round(cut) });
             } else if (mustShowWhole(owner)) {
-              problems.push({ kind: 'shortened', where: describe(owner), pixels: Math.round(cut) });
+              problems.push({ kind: 'shortened', where: describe(owner), other: inside, pixels: Math.round(cut) });
             } else {
               shortenedCells += 1;
             }
