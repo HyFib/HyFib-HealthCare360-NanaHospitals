@@ -14,7 +14,7 @@ Screens covered elsewhere and only mentioned here: the e-prescription dispensing
 3. Later corrections go through **Invoices and returns**: collect a balance, take items back, or ask to cancel today's invoice.
 4. Every H1, X and NDPS movement is written to **Drug registers** and **Narcotic accounts (NDPS)** automatically; drug safety follows through **Adverse drug reactions**, **Recall trace** and **Refill requests**.
 
-Pharmacy sale status: **Paid** · **Part paid** · **On credit** · **Cancelled**. Refunds and cancellations wait for someone who approves refunds.
+Pharmacy sale status: **Paid** · **Part paid** · **On credit** · **Cancelled**. Refunds and cancellations wait for someone who approves refunds. The Status filter on Invoices and returns offers All, Paid, On credit and Cancelled, not Part paid (the pharmacy team's request): part-paid invoices show under All and under **Only with balance due**.
 Refill request: **Waiting** → **Approved** (a new queue entry) / **Rejected** / **Cancelled**.
 Adverse drug reaction: **Draft** → **Submitted** (shown as "Sent").
 Narcotic shift count: **Counted** → **Witnessed**.
