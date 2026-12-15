@@ -24,6 +24,11 @@ on:
         description: Each user holds a real-time connection, as HC360 Desktop does
         type: boolean
         default: true
+      gc:
+        description: How the server's .NET garbage collector runs (server is as shipped), to compare their memory
+        type: choice
+        options: [server, conserve, workstation]
+        default: server
   schedule:
     # Mondays at 02:00 IST, so a change that slows the server shows within a week.
     - cron: "30 20 * * 0"
@@ -40,7 +45,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: load-test-${{ github.ref }}
+  group: load-test-${{ github.ref }}-${{ inputs.gc || 'server' }}
   cancel-in-progress: true
 
 jobs:
@@ -54,6 +59,7 @@ jobs:
       USERS: ${{ inputs.users || '75' }}
       MINUTES: ${{ inputs.minutes || (github.event_name == 'schedule' && '5' || '2') }}
       REALTIME: ${{ github.event_name != 'workflow_dispatch' || inputs.realtime }}
+      GC: ${{ inputs.gc || 'server' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,6 +110,11 @@ jobs:
           $env:HC360_HealthCare360__Backup__Enabled = 'false'
           $env:HC360_HealthCare360__Backup__BeforeMigrations = 'false'
           $env:HC360_LOADTEST_PASSWORD = $password
+          # The garbage collector to compare: conserve compacts harder to hand memory back; workstation is one heap.
+          switch ($env:GC) {
+            'conserve' { $env:DOTNET_GCConserveMemory = '7' }
+            'workstation' { $env:DOTNET_gcServer = '0' }
+          }
 
           $server = (Resolve-Path 'src/server/HyFib.HealthCare360.Server/bin/Release/net10.0/HyFib.HealthCare360.Server.exe').Path
           $log = Join-Path $env:RUNNER_TEMP 'hc360-server.log'
@@ -166,12 +177,18 @@ jobs:
             }
             # In the log too, where it can be read without downloading the record.
             if (Test-Path $report) { Get-Content $report | Write-Host }
+            Write-Host "Garbage collector: $env:GC"
             if ($summary) {
               Get-Content $summary.FullName | Write-Host
               Write-Host '::group::Memory samples (CSV)'
               Get-ChildItem -Path $memory -Filter 'hc360-memory-*.csv' | Select-Object -First 1 | ForEach-Object { Get-Content $_.FullName | Write-Host }
               Write-Host '::endgroup::'
             }
+            # What the server did meanwhile, without the noise of the SMS that is not set up here.
+            Write-Host '::group::Server log'
+            Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch 'SMS is not configured|via "Sms" failed|Outbox message|^\s+at ' } |
+              Select-Object -Last 600 | ForEach-Object { Write-Host $_ }
+            Write-Host '::endgroup::'
             if ($code -ne 0) { throw "The load test failed (exit code $code)." }
           }
           finally {
