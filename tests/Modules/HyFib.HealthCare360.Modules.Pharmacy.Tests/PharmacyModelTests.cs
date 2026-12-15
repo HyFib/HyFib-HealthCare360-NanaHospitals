@@ -73,8 +73,8 @@ public sealed class PharmacyModelTests
     {
         var permissions = new PharmacyModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(11);
-        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(11);
+        permissions.Count.ShouldBe(12);
+        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(12);
         permissions.Where(p => p.DefaultRoles!.Contains("Nurse")).Select(p => p.Name)
             .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport]);
         permissions.ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));

@@ -140,9 +140,19 @@ public sealed record IpIssueLineDto(
 
 public sealed record WardReturnLineDto(Guid IpIssueLineId, string ItemName, string BatchNumber, decimal Quantity, decimal CreditAmount, bool Restocked, ChargeReversal ChargeReversal);
 
-public sealed record WardReturnDto(Guid Id, string Number, DateTimeOffset ReturnedAt, string Reason, decimal CreditAmount, IReadOnlyList<WardReturnLineDto> Lines);
+/// <param name="Refund">Whether what the patient paid for the return can be handed back in cash at the counter, or was.</param>
+public sealed record WardReturnDto(
+    Guid Id, string Number, DateTimeOffset ReturnedAt, string Reason, decimal CreditAmount, IReadOnlyList<WardReturnLineDto> Lines, WardReturnRefundDto? Refund = null);
 
-/// <param name="Pending">A ward return with a line not restocked waiting for a second pharmacist: nothing is credited or written off yet.</param>
+/// <summary>
+/// Where the money for a ward return stands (<see cref="IReturnRefunds"/>): <see cref="ReturnRefundState.Refundable"/> for
+/// <see cref="Amount"/> in cash at the counter, <see cref="ReturnRefundState.Refunded"/> under <see cref="RefundNumber"/>, or
+/// settled another way, said in <see cref="Reason"/>.
+/// </summary>
+public sealed record WardReturnRefundDto(
+    ReturnRefundState State, decimal Amount, string? Reason, string? RefundNumber, string? BillNumber, DateTimeOffset? RefundedAt);
+
+/// <param name="Pending">A ward return with a line not restocked, or a cash refund of one, waiting for a second pharmacist: nothing is credited, written off or paid yet.</param>
 public sealed record IpIssueDetail(
     Guid Id,
     string Number,

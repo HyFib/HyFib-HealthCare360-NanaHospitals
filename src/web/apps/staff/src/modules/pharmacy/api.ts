@@ -414,12 +414,12 @@ export interface SaleReturnRequest {
 }
 
 /**
- * A cancellation, a return or a ward return waiting for a second person, as every reader of the invoice or issue sees it.
+ * A cancellation, a return, a ward return or its cash refund waiting for a second person, as every reader of the invoice or issue sees it.
  * `askedByYou`: the reader's own request, which they may open and withdraw.
  */
 export interface PendingApproval {
   approvalId: string;
-  kind: 'pharmacy.sale_cancel' | 'pharmacy.sale_return' | 'pharmacy.ward_return';
+  kind: 'pharmacy.sale_cancel' | 'pharmacy.sale_return' | 'pharmacy.ward_return' | 'pharmacy.ip_return_refund';
   summary: string;
   requestedBy: string;
   requestedAt: string;
@@ -618,6 +618,26 @@ export interface WardReturnDto {
     restocked: boolean;
     chargeReversal: ChargeReversal;
   }[];
+  /** Whether the return's paid credit can be handed back in cash at the IP pharmacy counter; absent from older servers. */
+  refund?: WardReturnRefundDto | null;
+}
+
+/**
+ * Where a ward return's credit stands for a cash refund at the IP pharmacy counter. `Refundable`: the medicine was on a
+ * paid self-pay bill and the credit sits on no bill yet, so a pharmacist can ask for it and a second one approves and
+ * pays. `OffTheBill`: it came off the stay's charges before billing, so there is nothing to hand back. `ToThePayer`: the
+ * bill was settled by an insurer or company, which gets the credit. `AtTheBillingDesk`: the stay still owes money, or the
+ * credit is on a bill already, so the billing desk settles it. `Refunded`: handed back, with its refund and bill numbers.
+ */
+export type ReturnRefundState = 'Refundable' | 'OffTheBill' | 'ToThePayer' | 'AtTheBillingDesk' | 'Refunded';
+
+export interface WardReturnRefundDto {
+  state: ReturnRefundState;
+  amount: number;
+  reason: string | null;
+  refundNumber: string | null;
+  billNumber: string | null;
+  refundedAt: string | null;
 }
 
 export interface IpIssueDetail {
@@ -991,6 +1011,12 @@ export const pharmacyApi = {
   /** A ward return: made at once (201) when restocked; asked for (202) when a line is not restocked, for a second pharmacist. */
   wardReturn: (issueId: string, body: WardReturnRequest) =>
     api.post<WardReturnCreated | ApprovalRequestDto>(`${BASE}/ip-issues/${issueId}/returns`, body),
+  /**
+   * Asks for a cash refund of a ward return's paid credit at the IP pharmacy counter (202): a second pharmacist approves
+   * it in Approvals, and the approval pays it out of the pharmacy till against a bill of the returns.
+   */
+  ipReturnRefund: (issueId: string, returnId: string, reason: string) =>
+    api.post<ApprovalRequestDto>(`${BASE}/ip-issues/${issueId}/returns/${returnId}/refund`, { reason }),
   requestRefill: (body: { queueEntryId: string; preferredPickupDate: string | null; notes: string | null }) =>
     api.post<{ id: string; number: string }>(`${BASE}/refills`, body),
   /**

@@ -17,7 +17,7 @@ import { missingIrnNotice } from '@/modules/billing/einvoiceApi';
 import { dec, sum, toNumber } from '@/modules/inventory/decimal';
 import { formatExpiry, formatPercent, formatQty } from '@/modules/inventory/format';
 import { gstStateName } from '@/modules/inventory/gst';
-import type { IpIssueDetail, PharmacySaleDetail } from './api';
+import type { IpIssueDetail, PharmacySaleDetail, WardReturnDto } from './api';
 import { paymentModeLabel } from './api';
 
 export interface GstRateSummary {
@@ -267,6 +267,78 @@ export function buildIpIssueSlipHtml(issue: IpIssueDetail, letterhead: Letterhea
     </div>`;
   const styles = `.small{font-size:10px}.meta td{padding:2px 6px 2px 0}.lines th{border-bottom:1px solid #999}.lines td{border-bottom:1px solid #eee}`;
   return printDocument(body, { title: `Ward issue ${issue.number}`, pageSize: 'A5', styles, template });
+}
+
+/**
+ * 80 mm receipt for the cash handed back at the IP pharmacy counter for paid medicine returned from the ward: the refund
+ * and bill numbers the billing module gave it, what came back, the amount, and a line for the patient or attendant to sign
+ * for the cash. Only a return whose refund is paid prints one.
+ */
+export function buildIpReturnRefundReceiptHtml(
+  issue: IpIssueDetail,
+  ret: WardReturnDto,
+  letterhead: Letterhead,
+  options: { copyLabel?: string } = {},
+): string {
+  const refund = ret.refund;
+  if (!refund || refund.state !== 'Refunded') throw new Error(`Ward return ${ret.number} has no cash refund to print.`);
+  const template = templateFor(letterhead, 'other');
+  const credited = ret.lines.filter((l) => l.chargeReversal !== 'Cancelled');
+  // The lines are priced; the cash is what was paid for them: less their share of the sale's discount, rounded to the rupee.
+  const less = Math.round((credited.reduce((sum, l) => sum + l.creditAmount, 0) - refund.amount) * 100) / 100;
+  const rows = credited
+    .map(
+      (l) => `
+        <tr class="line"><td class="item" colspan="2">${escapeHtml(l.itemName)}</td></tr>
+        <tr class="sub"><td>Batch ${escapeHtml(l.batchNumber)} · ${escapeHtml(formatQty(l.quantity))} returned</td>
+          <td class="right">${escapeHtml(formatInr(l.creditAmount))}</td></tr>`,
+    )
+    .join('');
+  const body = `
+    <div class="receipt">
+      ${letterheadHtml(letterhead, template, { compact: true, taxIds: true })}
+      <div class="center title">REFUND RECEIPT</div>
+      <div class="center small">Medicine returned from the ward</div>
+      ${options.copyLabel ? `<div class="center small">${escapeHtml(options.copyLabel)}</div>` : ''}
+      <table class="small">
+        <tr><td>Refund</td><td class="right"><b>${escapeHtml(refund.refundNumber ?? '')}</b></td></tr>
+        <tr><td>Bill of the returns</td><td class="right">${escapeHtml(refund.billNumber ?? '')}</td></tr>
+        <tr><td>Paid</td><td class="right">${escapeHtml(refund.refundedAt ? formatDateTime(refund.refundedAt) : '')}</td></tr>
+        <tr><td>Patient</td><td class="right">${escapeHtml(issue.patient.fullName)} (${escapeHtml(issue.patient.uhid)})</td></tr>
+        <tr><td>Ward return</td><td class="right">${escapeHtml(ret.number)}</td></tr>
+        <tr><td>Issue</td><td class="right">${escapeHtml(issue.number)}</td></tr>
+      </table>
+      <div class="dash"></div>
+      <table>${rows}</table>
+      <div class="dash"></div>
+      <table class="totals">
+        ${less > 0 ? `<tr><td>Less the discount the sale had, and rounding</td><td class="right">-${escapeHtml(formatInr(less))}</td></tr>` : ''}
+        ${less < 0 ? `<tr><td>Rounding</td><td class="right">${escapeHtml(formatInr(-less))}</td></tr>` : ''}
+        <tr class="net"><td>Refunded in cash</td><td class="right">${escapeHtml(formatInr(refund.amount))}</td></tr>
+      </table>
+      <div class="dash"></div>
+      <div class="small" style="margin-top:14px">Received by (patient / attendant): ____________________</div>
+      <div class="small center" style="margin-top:6px">Paid at the IP pharmacy counter.</div>
+    </div>`;
+  return printDocument(body, {
+    title: `Refund ${refund.refundNumber ?? ret.number}`,
+    pageSize: 'Receipt80',
+    styles: RECEIPT_STYLES,
+    template,
+  });
+}
+
+/** The cash refund receipt of a ward return: straight to the receipt printer on HC360 Desktop, print dialog in a browser. */
+export async function printIpReturnRefundReceipt(
+  issue: IpIssueDetail,
+  ret: WardReturnDto,
+  letterhead: Letterhead,
+  copyLabel?: string,
+): Promise<void> {
+  await printHtml(buildIpReturnRefundReceiptHtml(issue, ret, letterhead, { copyLabel }), {
+    pageSize: 'Receipt80',
+    silent: true,
+  });
 }
 
 /** Counter receipt: straight to this computer's receipt printer on HC360 Desktop, print dialog in a browser. */

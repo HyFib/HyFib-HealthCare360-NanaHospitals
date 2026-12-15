@@ -25,7 +25,7 @@ import {
   Text,
   tokens,
 } from '@fluentui/react-components';
-import { ArrowUndoRegular, DismissRegular, PrintRegular } from '@fluentui/react-icons';
+import { ArrowUndoRegular, DismissRegular, MoneyRegular, PrintRegular } from '@fluentui/react-icons';
 import { formatDateTime, formatInr, isApiError, todayIso, useSearchText } from '@hc360/core';
 import {
   DataTable,
@@ -56,10 +56,12 @@ import {
   pharmacyQueries,
   type IpIssueDetail,
   type IpIssueListItem,
+  type WardReturnDto,
 } from '@/modules/pharmacy/api';
+import { wardReturnRefundText } from '@/modules/pharmacy/ipReturnRefund';
 import { PHARMACY_PERMISSIONS as P } from '@/modules/pharmacy/permissions';
 import { ipIssueAmount } from '@/modules/pharmacy/pricing';
-import { printIpIssueSlip } from '@/modules/pharmacy/print';
+import { printIpIssueSlip, printIpReturnRefundReceipt } from '@/modules/pharmacy/print';
 import { WaitingForApproval } from '@/modules/pharmacy/WaitingForApproval';
 
 interface IssueSearch {
@@ -195,11 +197,21 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
   const notify = useNotify();
   const letterhead = useLetterhead();
   const canReturn = usePermission(P.ipIssue);
+  const canRefund = usePermission(P.ipRefund);
   const issue = useQuery(pharmacyQueries.ipIssue(issueId));
   const [returning, setReturning] = useState(false);
+  const [refunding, setRefunding] = useState<WardReturnDto | null>(null);
   const i = issue.data;
   const returnable = i ? i.lines.filter((l) => l.quantity - l.returnedQuantity > 0) : [];
-  const returnWaits = (i?.pending?.length ?? 0) > 0;
+  const returnWaits = (i?.pending ?? []).some((p) => p.kind === 'pharmacy.ward_return');
+  // The server keeps one request per return; the list does not say which return a request is for, so all wait.
+  const refundWaits = (i?.pending ?? []).some((p) => p.kind === 'pharmacy.ip_return_refund');
+  const printRefund = (r: WardReturnDto) => {
+    if (!i) return;
+    void printIpReturnRefundReceipt(i, r, letterhead).catch((error: unknown) =>
+      notify.error(error, 'The refund receipt did not print'),
+    );
+  };
 
   return (
     <OverlayDrawer open position="end" size="large" onOpenChange={(_, d) => !d.open && onClose()}>
@@ -215,7 +227,11 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
         {issue.error && <ErrorState error={issue.error} onRetry={() => void issue.refetch()} />}
         {i && (
           <div className={styles.stack}>
-            <WaitingForApproval pending={i.pending} decidedBy="another pharmacist" canDecide={canReturn} />
+            <WaitingForApproval
+              pending={i.pending}
+              decidedBy="another pharmacist"
+              canDecide={refundWaits ? canReturn || canRefund : canReturn}
+            />
             <DetailGrid>
               <Detail label="Patient">
                 {i.patient.fullName} ({i.patient.uhid})
@@ -276,6 +292,31 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
                     },
                     { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
                     { key: 'credit', header: 'Credit', align: 'end', render: (r) => formatInr(r.creditAmount) },
+                    {
+                      key: 'refund',
+                      header: 'Cash refund',
+                      render: (r) => (
+                        <span>
+                          <Caption1 block>{wardReturnRefundText(r.refund)}</Caption1>
+                          {r.refund?.state === 'Refundable' && canRefund && (
+                            <Button
+                              size="small"
+                              icon={<MoneyRegular />}
+                              disabled={refundWaits}
+                              title={refundWaits ? 'A cash refund is waiting for another pharmacist.' : undefined}
+                              onClick={() => setRefunding(r)}
+                            >
+                              Refund in cash
+                            </Button>
+                          )}
+                          {r.refund?.state === 'Refunded' && (
+                            <Button size="small" icon={<PrintRegular />} onClick={() => printRefund(r)}>
+                              Print receipt
+                            </Button>
+                          )}
+                        </span>
+                      ),
+                    },
                   ]}
                 />
               </div>
@@ -311,7 +352,79 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
         )}
       </DrawerFooter>
       {i && returning && <WardReturnDialog issue={i} onClose={() => setReturning(false)} />}
+      {i && refunding && <RefundDialog issue={i} ret={refunding} onClose={() => setRefunding(null)} />}
     </OverlayDrawer>
+  );
+}
+
+/**
+ * Asks for a cash refund of a ward return's paid credit at the IP pharmacy counter. Another pharmacist approves it in
+ * Approvals; the approval pays it from the pharmacy till against a bill of the returns, and the receipt prints from here.
+ */
+function RefundDialog({ issue, ret, onClose }: { issue: IpIssueDetail; ret: WardReturnDto; onClose: () => void }) {
+  const notify = useNotify();
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState('');
+  const amount = ret.refund?.amount ?? 0;
+  const valid = reason.trim().length >= 3;
+  const submit = useMutation({
+    mutationFn: () => pharmacyApi.ipReturnRefund(issue.id, ret.id, reason.trim()),
+    onSuccess: () => {
+      notify.success(
+        'Asked for approval',
+        `Another pharmacist must approve the cash refund of ${formatInr(amount)}. Hand over the cash only once it is approved, with the receipt.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: pharmacyKeys.ward });
+      void queryClient.invalidateQueries({ queryKey: approvalKeys.all });
+      onClose();
+    },
+  });
+  const guard = useUnsavedChanges({ dirty: useValuesChanged({ reason }), busy: submit.isPending, onClose });
+
+  return (
+    <Dialog open onOpenChange={guard.onOpenChange}>
+      <DialogSurface style={{ maxWidth: 520, width: '95vw' }}>
+        <DialogBody>
+          <DialogTitle>Refund in cash</DialogTitle>
+          <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <Caption1>
+              Ward return {ret.number}: the patient paid for this medicine and it came back unused. {formatInr(amount)}{' '}
+              is handed back in cash from the pharmacy till once another pharmacist approves it.
+            </Caption1>
+            <Field label="Reason" required>
+              <Input
+                value={reason}
+                maxLength={300}
+                autoFocus
+                onChange={(_, d) => setReason(d.value)}
+                placeholder="e.g. Fever settled, 3 days of medicine unused"
+              />
+            </Field>
+            {submit.error && (
+              <MessageBar intent="error">
+                <MessageBarBody>
+                  {isApiError(submit.error) ? submit.error.userMessage : 'Nothing was asked for.'}
+                </MessageBarBody>
+              </MessageBar>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={guard.requestClose} disabled={submit.isPending}>
+              Cancel
+            </Button>
+            <Button
+              appearance="primary"
+              disabled={!valid || submit.isPending}
+              icon={submit.isPending ? <Spinner size="tiny" aria-hidden /> : undefined}
+              onClick={() => submit.mutate()}
+            >
+              Ask for approval
+            </Button>
+          </DialogActions>
+        </DialogBody>
+        {guard.dialogs}
+      </DialogSurface>
+    </Dialog>
   );
 }
 
@@ -391,7 +504,8 @@ function WardReturnDialog({ issue, onClose }: { issue: IpIssueDetail; onClose: (
             <Caption1>
               Sealed, in-date packs go back on the shelf at once. Opened, damaged or expired ones are credited to the
               patient and written off, which another pharmacist approves first. A whole line returned before billing
-              cancels its charge; otherwise a credit line is added to the IP bill.
+              cancels its charge; otherwise a credit line is added to the IP bill. When the medicine was already billed
+              and paid, the credit can then be handed back in cash here from the return's row.
             </Caption1>
             <div>
               <div className={styles.returnRow}>

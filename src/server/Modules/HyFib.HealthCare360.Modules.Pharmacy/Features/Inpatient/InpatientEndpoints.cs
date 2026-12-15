@@ -37,6 +37,11 @@ internal static class InpatientEndpoints
                     ? TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked)
                     : TypedResults.Created($"/api/v1/pharmacy/ip-issues/{id}", outcome.Created)))
             .RequirePermission(PharmacyPermissions.IpIssue).WithValidation<WardReturnRequest>();
+        // A cash refund of what the patient paid for a ward return waits for a second pharmacist, who pays it from the till (202).
+        group.MapPost("/ip-issues/{id:guid}/returns/{returnId:guid}/refund",
+                async (Guid id, Guid returnId, PharmacyReasonRequest r, IpReturnRefundService refunds, CancellationToken ct) =>
+                    (await refunds.AskAsync(id, returnId, r.Reason.Trim(), ct)).ToHttpResult(asked => TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked)))
+            .RequirePermission(PharmacyPermissions.IpReturnRefund).WithValidation<PharmacyReasonRequest>();
     }
 
     /// <summary>
@@ -163,8 +168,8 @@ internal static class InpatientEndpoints
     }
 
     private static async Task<IResult> GetIssue(
-        Guid id, HospitalDbContext db, PatientAccessGuard guard, PatientContactAccess contacts, IAuditLogger audit, InpatientPharmacyService ip, TimeProvider time,
-        CancellationToken ct)
+        Guid id, HospitalDbContext db, PatientAccessGuard guard, PatientContactAccess contacts, IAuditLogger audit, InpatientPharmacyService ip,
+        IpReturnRefundService refunds, TimeProvider time, CancellationToken ct)
     {
         var issue = await db.Set<IpIssue>().AsNoTracking().Include(i => i.Lines).FirstOrDefaultAsync(i => i.Id == id, ct);
         if (issue is null)
@@ -190,6 +195,9 @@ internal static class InpatientEndpoints
             .Where(r => r.IpIssueId == id)
             .OrderBy(r => r.ReturnedAt)
             .ToListAsync(ct);
+        var refunded = await refunds.StandingsAsync(returns, ct);
+        IReadOnlyList<PendingApproval> pending =
+            [.. await ip.PendingReturnsAsync(issue.Id, ct), .. await refunds.PendingAsync([.. returns.Select(r => r.Id)], ct)];
         return TypedResults.Ok(new IpIssueDetail(
             issue.Id, issue.Number, issue.StoreId, patient, issue.AdmissionId, issue.WardIndentId, issue.QueueEntryId, issue.IssuedAt, issuedBy,
             issue.TotalAmount,
@@ -198,8 +206,9 @@ internal static class InpatientEndpoints
                 l.ShortExpiryReason)).ToList(),
             returns.Select(r => new WardReturnDto(
                 r.Id, r.Number, r.ReturnedAt, r.Reason, r.CreditAmount,
-                r.Lines.Select(l => new WardReturnLineDto(l.IpIssueLineId, l.ItemName, l.BatchNumber, l.Quantity, l.CreditAmount, l.Restocked, l.ChargeReversal)).ToList()))
+                r.Lines.Select(l => new WardReturnLineDto(l.IpIssueLineId, l.ItemName, l.BatchNumber, l.Quantity, l.CreditAmount, l.Restocked, l.ChargeReversal)).ToList(),
+                refunded.GetValueOrDefault(r.Id)))
                 .ToList(),
-            await ip.PendingReturnsAsync(issue.Id, ct)));
+            pending));
     }
 }
