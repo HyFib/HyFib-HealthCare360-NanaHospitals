@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Caching.Memory;
-
 namespace HyFib.HealthCare360.Integrations.Icd;
 
 /// <summary>Which classification an <see cref="IIcdLookup"/> caller asked for.</summary>
@@ -21,7 +19,7 @@ internal enum IcdRevision
 /// <c>simulator</c> provider it answers from <see cref="SimulatorIcdCatalogue"/> (training, no internet).
 /// </summary>
 internal sealed class IcdLookupRouter(
-    IntegrationSettingsReader settings, WhoIcdApiClient who, IntegrationTrace trace, IMemoryCache cache, ILogger<IcdLookupRouter> logger) : IIcdLookup
+    IntegrationSettingsReader settings, WhoIcdApiClient who, IntegrationTrace trace, IcdSearchCache cache, ILogger<IcdLookupRouter> logger) : IIcdLookup
 {
     public async Task<IReadOnlyList<IcdSearchResult>> SearchAsync(string text, string release, int limit, CancellationToken cancellationToken)
     {
@@ -51,7 +49,7 @@ internal sealed class IcdLookupRouter(
         }
 
         var key = $"icd:{(revision == IcdRevision.Icd10 ? "10:" + icd.Icd10Release : "11:" + icd.Icd11Release)}:{icd.Language}:{take}:{query.ToUpperInvariant()}";
-        if (cache.TryGetValue(key, out IReadOnlyList<IcdSearchResult>? cached) && cached is not null)
+        if (cache.TryGet(key, out var cached) && cached is not null)
         {
             return cached;
         }
