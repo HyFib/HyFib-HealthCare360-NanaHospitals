@@ -6,6 +6,7 @@ export const PHARMACY_PERMISSIONS = {
   returns: 'pharmacy.returns',
   ipIssue: 'pharmacy.ip.issue',
   ipIndent: 'pharmacy.ip.indent',
+  ipRefund: 'pharmacy.ip.refund',
   registers: 'pharmacy.registers',
   refills: 'pharmacy.refills',
   ndpsCount: 'pharmacy.ndps.count',
