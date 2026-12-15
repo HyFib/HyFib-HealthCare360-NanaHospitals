@@ -27,6 +27,7 @@ public partial class StaffWindow : Window
         _main = main;
         _environment = environment;
         _target = target;
+        WindowFit.KeepOnScreen(this);
         Loaded += async (_, _) => await InitializeAsync();
     }
 
