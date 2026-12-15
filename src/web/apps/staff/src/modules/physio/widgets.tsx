@@ -25,7 +25,8 @@ const useStyles = makeStyles({
     ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
   },
-  truncate: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  // The patient and the session number are shown whole, over two lines if they must (15 Dec 2026).
+  patient: { minWidth: 0, overflowWrap: 'anywhere' },
   muted: { color: tokens.colorNeutralForeground3 },
 });
 
@@ -74,7 +75,7 @@ export function PhysioTodayWidget() {
                   onClick={() => void navigate({ to: '/physio/referrals/$id', params: { id: item.referralId } })}
                 >
                   <Text weight="semibold">{formatTime(item.scheduledAt)}</Text>
-                  <span className={styles.truncate}>
+                  <span className={styles.patient}>
                     {item.patientName}{' '}
                     <Caption1 className={styles.muted}>
                       · session {item.sessionNumber}
