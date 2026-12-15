@@ -133,7 +133,9 @@ const useFieldSizing = makeStaticStyles({
   '.fui-Select, .fui-Select__select': { minWidth: 0 },
   // A badge on one line, always: in a narrow column its label broke over two lines inside the pill ("PTZ2309 · Jan
   // 2027 · 10" on the dispensing screen, 15 Dec 2026). A table column is as wide as its badges need (DataTable).
-  '.fui-Badge, .fui-CounterBadge': { whiteSpace: 'nowrap' },
+  // Nor narrower than its label: Fluent gives a badge a small minimum width, so in a row it shrank under its words and
+  // the column was measured too narrow for it ("Fixed format" on Number formats, 15 Dec 2026).
+  '.fui-Badge, .fui-CounterBadge': { whiteSpace: 'nowrap', flexShrink: 0 },
 });
 
 /** Applies the HC360 theme to the whole app and sets the page background/color-scheme. */
