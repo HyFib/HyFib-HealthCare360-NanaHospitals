@@ -168,9 +168,20 @@ doses and portal tokens.
 | **R4. An hour without a break, 75 users** | That nothing grows until it fails: memory, connections, the outbox, the slowest step | R2 without the portal, `--duration 60m --report r4-soak.md --json r4.json` |
 | **R5. The backup during the load** | That the nightly backup and the users can share the machine | R1 with `--duration 15m --report r5-backup.md`, and **Back up now** (Administration › Backups) two minutes after measuring starts |
 | **R6. Twice the hospital's users** | Where the machine stops coping, so the margin is known rather than assumed | R2 with `--users 150 --targets report --report r6-headroom.md` (report only: it is not a target) |
+| **R7. 20 users connected for an hour: memory** | That the server's memory stays level with every user connected, as HC360 Desktop holds a real-time connection open all day | R2 without the portal, `--users 20 --realtime --duration 60m --report r7-memory.md --json r7.json`, with the memory recording below on the server |
 
 *Pass* for R1 to R5: exit code 0, every target met and fewer than 1% of requests failed; nothing under *Not run* but
-what the run leaves out on purpose (the portal in R4, the roles R3 does not name). R6 passes by being recorded.
+what the run leaves out on purpose (the portal in R4, the roles R3 does not name). R6 passes by being recorded. R7
+passes when the memory summary says **level** and its report shows 20 connections open at the end.
+
+**R7's memory recording, on the server.** From an Administrator PowerShell window on DESKTOP-RMI9PCM, in the extracted
+package's `deploy` folder, a minute before R7 starts. It only reads Windows' process counters: it changes nothing
+and does not open the database. It stops by itself after 75 minutes and writes a `.csv` of every reading and a `.md`
+summary (at rest, after the warm-up, steady, peak, growth an hour, and what each user adds) to the folder:
+
+```powershell
+.\Measure-HC360Memory.ps1 -DurationMinutes 75 -Users 20 -LoadMinutes 61 -OutputFolder C:\HC360-LoadEvidence
+```
 
 **Not measured by the load test, measured by hand on the same day:**
 
@@ -234,7 +245,7 @@ By SRS requirement and by wave. *Covered* means a load-test step drives that are
 | Radiology, PACS, cardiology | 4 | **Not covered** | Integration tests | Image traffic is the network's, not the server's: measure at wave 4 |
 | Emergency, theatre, blood bank, dialysis | 3, 5 | **Not covered** | Integration tests | Low volume at Theni; time by hand in their waves |
 | Reports and dashboards (MIS) | 7 | **Not covered** | Integration tests | A month's report run during R2 is the realistic risk: run one by hand during R4 and note its time and R4's p95 beside it |
-| Real-time updates (PERF-04) | 2 on | Server share in `RealtimeLatencyTests` | Stopwatch on site (section 6) | 40 desktops each holding a live connection; R2 holds none |
+| Real-time updates (PERF-04) | 2 on | Server share in `RealtimeLatencyTests` | Stopwatch on site (section 6) | 40 desktops each holding a live connection: R7 holds one for each of its 20 users (`--realtime`), R2 holds none |
 | Staff app load time (PERF-03) | all | Browser only | `load-budget.spec.ts` in CI | Timed by hand on site (section 6) |
 | Nightly backup beside the users | 0 | **R5** | Restore drill (checklist H) | — |
 | HR, payroll, support services, quality | 6 | **Not covered** | Integration tests | Batch work, outside clinic hours |
