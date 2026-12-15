@@ -1,6 +1,6 @@
-import { Field, Select } from '@fluentui/react-components';
+import { Select } from '@fluentui/react-components';
 import { ArrowSwapRegular } from '@fluentui/react-icons';
-import { Page, PageHeader } from '@hc360/ui';
+import { InlineField, Page, PageHeader } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { usePermission } from '@/lib/permissions';
@@ -27,7 +27,7 @@ function TransfersPage() {
         icon={<ArrowSwapRegular />}
         subtitle="Moves between wards: the receiving ward's nurse in charge or a doctor accepts; urgent moves to or from critical care are accepted within the hour."
         actions={
-          <Field label="Ward" orientation="horizontal">
+          <InlineField label="Ward">
             <Select
               value={search.wardId ?? ''}
               onChange={(_, d) => void navigate({ search: { wardId: d.value || undefined }, replace: true })}
@@ -40,7 +40,7 @@ function TransfersPage() {
                 </option>
               ))}
             </Select>
-          </Field>
+          </InlineField>
         }
       />
       <TransferRequestList wardId={search.wardId ?? null} canSend={canSend} />

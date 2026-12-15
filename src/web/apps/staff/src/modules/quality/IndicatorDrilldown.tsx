@@ -1,7 +1,6 @@
 import {
   Button,
   Caption1,
-  Field,
   makeStyles,
   MessageBar,
   MessageBarBody,
@@ -12,7 +11,7 @@ import {
 } from '@fluentui/react-components';
 import { ArrowSyncRegular } from '@fluentui/react-icons';
 import { formatDateTime, isApiError } from '@hc360/core';
-import { DataTable, ErrorState, LoadingState, Section, StatusBadge } from '@hc360/ui';
+import { DataTable, ErrorState, InlineField, LoadingState, Section, StatusBadge } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { qualityKeys, type IndicatorDto } from './api';
@@ -64,7 +63,7 @@ export function IndicatorDrilldownPanel({ indicator }: { indicator: IndicatorDto
       flush
       actions={
         <div className={styles.head}>
-          <Field label="Month" orientation="horizontal">
+          <InlineField label="Month">
             <Select value={period} onChange={(_, data) => setPeriod(data.value)}>
               {months.map((m, i) => (
                 <option key={m} value={m}>
@@ -73,7 +72,7 @@ export function IndicatorDrilldownPanel({ indicator }: { indicator: IndicatorDto
                 </option>
               ))}
             </Select>
-          </Field>
+          </InlineField>
           <Button icon={<ArrowSyncRegular />} disabled={recompute.isPending} onClick={() => recompute.mutate()}>
             Recompute {monthLabel(period)}
           </Button>

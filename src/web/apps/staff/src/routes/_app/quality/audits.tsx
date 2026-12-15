@@ -1,6 +1,6 @@
-import { Button, Field, Select } from '@fluentui/react-components';
+import { Button, Select } from '@fluentui/react-components';
 import { AddRegular, ClipboardTaskListLtrRegular } from '@fluentui/react-icons';
-import { Page, PageHeader, Section } from '@hc360/ui';
+import { InlineField, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -52,7 +52,7 @@ function AuditsPage() {
           flush
           title="Schedule"
           actions={
-            <Field label="Show" orientation="horizontal">
+            <InlineField label="Show">
               <Select
                 value={search.status ?? ''}
                 onChange={(_, d) =>
@@ -69,7 +69,7 @@ function AuditsPage() {
                   </option>
                 ))}
               </Select>
-            </Field>
+            </InlineField>
           }
         >
           <AuditsTable

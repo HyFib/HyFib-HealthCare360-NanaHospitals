@@ -1,4 +1,4 @@
-import { Button, Caption1, Field, makeStyles, Select, Text, tokens } from '@fluentui/react-components';
+import { Button, Caption1, makeStyles, Select, Text, tokens } from '@fluentui/react-components';
 import {
   AlertUrgentRegular,
   ClipboardTaskRegular,
@@ -9,7 +9,17 @@ import {
   WarningRegular,
 } from '@fluentui/react-icons';
 import { formatDateOnly, todayIso } from '@hc360/core';
-import { DataTable, EmptyState, ErrorState, KpiCard, LoadingState, Page, PageHeader, Section } from '@hc360/ui';
+import {
+  DataTable,
+  EmptyState,
+  ErrorState,
+  InlineField,
+  KpiCard,
+  LoadingState,
+  Page,
+  PageHeader,
+  Section,
+} from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
@@ -120,7 +130,7 @@ function DashboardPage() {
         icon={<ShieldCheckmarkRegular />}
         actions={
           <>
-            <Field label="Period" orientation="horizontal">
+            <InlineField label="Period">
               <Select
                 value={period}
                 onChange={(_, d) =>
@@ -131,7 +141,7 @@ function DashboardPage() {
                 <option value="12m">Last 12 months</option>
                 <option value="fy">This financial year</option>
               </Select>
-            </Field>
+            </InlineField>
             <Button
               appearance="primary"
               icon={<ShieldErrorRegular />}

@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Caption1,
-  Field,
   Input,
   makeStyles,
   mergeClasses,
@@ -23,7 +22,7 @@ import {
   WeatherSunnyRegular,
 } from '@fluentui/react-icons';
 import { todayIso } from '@hc360/core';
-import { EmptyState, ErrorState } from '@hc360/ui';
+import { EmptyState, ErrorState, InlineField } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { schedulingQueries, type PreferredSession, type SlotDto } from './api';
@@ -302,7 +301,7 @@ export function SlotPicker({
     <div className={styles.root}>
       <div className={styles.toolbar}>
         <Text weight="semibold">{formatDayLong(date)}</Text>
-        <Field label="Go to date" orientation="horizontal" size="small">
+        <InlineField label="Go to date" size="small">
           <Input
             type="date"
             size="small"
@@ -315,7 +314,7 @@ export function SlotPicker({
               }
             }}
           />
-        </Field>
+        </InlineField>
       </div>
 
       <div className={styles.stripRow}>
