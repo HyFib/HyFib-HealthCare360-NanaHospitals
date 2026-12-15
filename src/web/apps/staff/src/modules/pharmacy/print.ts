@@ -283,8 +283,10 @@ export function buildIpReturnRefundReceiptHtml(
   const refund = ret.refund;
   if (!refund || refund.state !== 'Refunded') throw new Error(`Ward return ${ret.number} has no cash refund to print.`);
   const template = templateFor(letterhead, 'other');
-  const rows = ret.lines
-    .filter((l) => l.chargeReversal !== 'Cancelled')
+  const credited = ret.lines.filter((l) => l.chargeReversal !== 'Cancelled');
+  // The lines are priced; the cash is what was paid for them: less their share of the sale's discount, rounded to the rupee.
+  const less = Math.round((credited.reduce((sum, l) => sum + l.creditAmount, 0) - refund.amount) * 100) / 100;
+  const rows = credited
     .map(
       (l) => `
         <tr class="line"><td class="item" colspan="2">${escapeHtml(l.itemName)}</td></tr>
@@ -310,6 +312,8 @@ export function buildIpReturnRefundReceiptHtml(
       <table>${rows}</table>
       <div class="dash"></div>
       <table class="totals">
+        ${less > 0 ? `<tr><td>Less the discount the sale had, and rounding</td><td class="right">-${escapeHtml(formatInr(less))}</td></tr>` : ''}
+        ${less < 0 ? `<tr><td>Rounding</td><td class="right">${escapeHtml(formatInr(-less))}</td></tr>` : ''}
         <tr class="net"><td>Refunded in cash</td><td class="right">${escapeHtml(formatInr(refund.amount))}</td></tr>
       </table>
       <div class="dash"></div>

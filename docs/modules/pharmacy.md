@@ -349,7 +349,10 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
   able to open the patient's record. The approval makes a self-pay bill of the return's credit lines in Billing, finalized
   with its own number, and a refund on it approved by the asker and paid in cash by the approver at counter `Pharmacy`, so
   it shows in the day-end report by counter and goes to Tally as a cash refund. The cash paid is capped at the cash the
-  stay paid in (else 422 `billing.return_refund_cash`, settled at the billing desk). Stock and registers moved with the
+  stay paid in (else 422 `billing.return_refund_cash`, settled at the billing desk). The amount is what the patient paid
+  for the returned units, not their price: less their share of the sale line's and the sale bill's discount, rounded to the
+  rupee as the bill of returns rounds it. The approval shows that amount, and nothing is paid if the bill comes to another
+  (`approval.stale`); the receipt prints the difference from the lines' price. Stock and registers moved with the
   return already; the refund only moves money. Each return says where it stands (`refund.state`): `Refundable`,
   `OffTheBill` (taken off before billing, nothing paid), `ToThePayer` (an insurer or company settled the bill and gets
   the credit), `AtTheBillingDesk` (the stay still owes, or the credit is on a bill), `Refunded` (with the refund and bill

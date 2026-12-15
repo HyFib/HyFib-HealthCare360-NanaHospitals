@@ -100,6 +100,13 @@ public sealed class ReturnRefundService(
             return Error.Rule("billing.return_refund_nothing", "Nothing paid for these returns is left to hand back.");
         }
 
+        // The approver approved an amount; the bill of returns must come to it, or nothing is paid.
+        if (request.Amount is { } asked && asked != amount)
+        {
+            return Error.Rule("approval.stale",
+                $"The returns now come to ₹{Money.FormatInr(amount)}, not the ₹{Money.FormatInr(asked)} that was approved, so nothing was paid.");
+        }
+
         var refund = await refunds.StageRequestAsync(
             bill.FacilityId, RefundPurpose.Bill, bill.PatientId, bill.Id, bill.IpAccountId, amount, request.Reason, cancellationToken);
         refund.RequestedBy = request.RequestedBy;
@@ -180,6 +187,7 @@ public sealed class ReturnRefundService(
         static bool Finalized(Bill bill) => bill.Status is BillStatus.Finalized or BillStatus.PartiallyPaid or BillStatus.Paid;
 
         var standings = new Dictionary<Guid, ReturnRefundStanding>();
+        var refundable = new List<Charge>();
         foreach (var credit in credits)
         {
             ReturnRefundStanding Stand(ReturnRefundState state, string? reason, decimal amount = 0m) =>
@@ -191,7 +199,7 @@ public sealed class ReturnRefundService(
             if (on is not null)
             {
                 standings[credit.Id] = on.Notes == CashReturnsNote && Finalized(on) && paidBack.TryGetValue(on.Id, out var refund)
-                    ? new ReturnRefundStanding(credit.SourceReference, ReturnRefundState.Refunded, Money.Round(-credit.NetAmount), null, refund.RefundNumber, on.BillNumber, refund.PaidAt)
+                    ? new ReturnRefundStanding(credit.SourceReference, ReturnRefundState.Refunded, PaidBackFor(on, refund, credit.Id), null, refund.RefundNumber, on.BillNumber, refund.PaidAt)
                     : Stand(ReturnRefundState.AtTheBillingDesk, on.Status == BillStatus.Draft
                         ? "This return is on a bill the billing desk is preparing; it comes off that bill or is refunded there."
                         : "This return is on a bill already; the billing desk refunds any balance there.");
@@ -219,10 +227,46 @@ public sealed class ReturnRefundService(
             }
             else
             {
-                standings[credit.Id] = Stand(ReturnRefundState.Refundable, null, Money.Round(-credit.NetAmount));
+                refundable.Add(credit);
+            }
+        }
+
+        // What each refundable return is worth on a bill of returns of its own: its price less its share of the sale's discounts,
+        // valued as that bill values it (BillService.AttachAsync, BillTotalsCalculator), to the paisa; the bill rounds the total.
+        if (refundable.Count > 0)
+        {
+            var shares = await ReturnCreditService.DiscountSharesAsync(db, Guid.Empty, refundable, ct);
+            var totals = BillTotalsCalculator.Calculate(
+                [.. refundable.Select(c => new BillLineInput(
+                    c.GrossAmount, 0m, c.DiscountPercent, shares.GetValueOrDefault(c.Id), c.IsDiscountAllowed, c.TaxRate, true))],
+                BillDiscountInput.None,
+                SplitTerms.SelfPay);
+            for (var i = 0; i < refundable.Count; i++)
+            {
+                var credit = refundable[i];
+                standings[credit.Id] = new ReturnRefundStanding(
+                    credit.SourceReference, ReturnRefundState.Refundable, Math.Max(-totals.Lines[i].Net, 0m), null, null, null, null);
             }
         }
 
         return standings;
+    }
+
+    /// <summary>
+    /// The part of a paid cash refund that one return line had: the line's value on the bill of returns, with what the bill's
+    /// rounding added or took left on its largest line, so a return's lines add up to the cash handed back.
+    /// </summary>
+    private static decimal PaidBackFor(Bill bill, Refund refund, Guid chargeId)
+    {
+        var lines = bill.Lines.Where(l => l.Quantity < 0m).Select(l => (l.ChargeId, Amount: -l.NetAmount)).ToList();
+        var at = lines.FindIndex(l => l.ChargeId == chargeId);
+        if (at < 0)
+        {
+            return 0m;
+        }
+
+        var largest = lines.IndexOf(lines.MaxBy(l => l.Amount));
+        var rest = refund.Amount - lines.Sum(l => l.Amount);
+        return lines[at].Amount + (at == largest ? rest : 0m);
     }
 }

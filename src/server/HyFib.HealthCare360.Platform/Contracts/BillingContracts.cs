@@ -363,8 +363,10 @@ public sealed record ReturnRefundStanding(
 /// The returns to hand back in cash at a counter outside billing (the IP pharmacy's), once a second person approved it:
 /// the returns by their source, the counter that pays, why, and who asked (the approver is the signed-in user).
 /// </summary>
+/// <param name="Amount">The cash that was approved; when given, nothing is paid unless the bill of the returns comes to it.</param>
 public sealed record ReturnRefundRequest(
-    string SourceModule, IReadOnlyCollection<string> SourceReferences, string Counter, string Reason, Guid RequestedBy, string RequestedByName);
+    string SourceModule, IReadOnlyCollection<string> SourceReferences, string Counter, string Reason, Guid RequestedBy, string RequestedByName,
+    decimal? Amount = null);
 
 /// <summary>What a cash refund of returns made: the refund and its number, the bill of returns it refunds, and what was paid out.</summary>
 public sealed record ReturnRefundReceipt(Guid RefundId, string RefundNumber, Guid BillId, string BillNumber, decimal Amount, DateTimeOffset PaidAt);

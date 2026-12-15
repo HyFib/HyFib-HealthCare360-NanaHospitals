@@ -126,7 +126,7 @@ public sealed class IpReturnRefundService(
 
         var paid = await refunds.RefundInCashAsync(
             new ReturnRefundRequest(InpatientPharmacyService.ChargeReturnModule, asked.References, Counter, Fit($"Ward return {wardReturn.Number}: {asked.Reason}", 500),
-                approval.RequestedBy, approval.RequestedByName),
+                approval.RequestedBy, approval.RequestedByName, asked.Amount),
             ct);
         if (paid.IsFailure)
         {
@@ -171,7 +171,8 @@ public sealed class IpReturnRefundService(
 
         if (lines.All(s => s.State == ReturnRefundState.Refundable))
         {
-            return new WardReturnRefundDto(ReturnRefundState.Refundable, lines.Sum(s => s.Amount), null, null, null, null);
+            // The bill of the return's lines rounds its total to the rupee, and that is what is handed back.
+            return new WardReturnRefundDto(ReturnRefundState.Refundable, Math.Round(lines.Sum(s => s.Amount), 0, MidpointRounding.AwayFromZero), null, null, null, null);
         }
 
         var held = lines.First(s => s.State is not (ReturnRefundState.Refundable or ReturnRefundState.Refunded));

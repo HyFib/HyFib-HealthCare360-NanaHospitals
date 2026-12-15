@@ -18,6 +18,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Contracts;
+using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
@@ -57,7 +58,8 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
 
         // The issue says it can be handed back in cash here, for what the return credited.
         var refundable = (await pharmacist.GetAsync<IpIssueDetail>(stay.Path)).Returns.Single(r => r.Id == returned.Id).Refund.ShouldNotBeNull();
-        (refundable.State, refundable.Amount, refundable.RefundNumber).ShouldBe((ReturnRefundState.Refundable, returned.CreditAmount, (string?)null));
+        (refundable.State, refundable.Amount, refundable.RefundNumber)
+            .ShouldBe((ReturnRefundState.Refundable, Math.Round(returned.CreditAmount, 0, MidpointRounding.AwayFromZero), (string?)null));
 
         // The pharmacist asks; the request names the patient, the medicines and the cash.
         var path = $"{stay.Path}/returns/{returned.Id}/refund";
@@ -116,6 +118,51 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
 
         // Paid once: the return cannot be asked for again.
         (await RefusalAsync(pharmacist, path, new PharmacyReasonRequest("Asked again"))).Code.ShouldBe("pharmacy.ip_return_not_refundable");
+    }
+
+    [Fact]
+    public async Task A_return_of_medicine_sold_with_a_bill_discount_hands_back_what_the_patient_paid_and_the_receipt_says_so()
+    {
+        var pharmacist = await server.SignInAsync(Users.Pharmacist);
+        var second = await server.SignInAsync(Users.SecondPharmacist);
+        var billing = await server.SignInAsync(Users.Billing);
+        var stay = await IssuedAsync(5m);
+
+        // The final bill gives 10% off, and the patient pays the rest in cash.
+        var draft = await billing.PostAsync<BillDetail>($"/api/v1/billing/ip-accounts/{stay.AccountId}/final-bill");
+        BillDetail? final = null;
+        await WithAdminDiscountLimitAsync(async admin =>
+        {
+            (await admin.PostAsync<DiscountOutcome>($"/api/v1/billing/bills/{draft.Id}/discount",
+                new ApplyDiscountRequest(10m, null, null, "Staff relative", draft.Version))).Applied.ShouldBeTrue();
+            var discounted = await admin.GetAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}");
+            discounted.BillDiscountAmount.ShouldBeGreaterThan(0m);
+            final = await admin.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(discounted.Version));
+        });
+        var sale = final.ShouldNotBeNull();
+        await OpenShiftAsync(billing);
+        await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new CollectPaymentRequest(
+            sale.Id, [new PaymentLineInput(PaymentMode.Cash, sale.DueAmount, null, null, null, null, null, null)], null));
+        var paidLine = sale.Lines.Single(l => !l.IsReturn && l.Quantity == 5m && l.Description.Contains("Paracetamol", StringComparison.OrdinalIgnoreCase)).NetAmount;
+
+        // Three of the five come back. The return is worth three fifths of what was paid for the line, not of its price.
+        var returned = await pharmacist.PostAsync<WardReturnCreated>($"{stay.Path}/returns",
+            new WardReturnRequest([new WardReturnLineInput(stay.LineId, 3m, true)], "Fever settled, 3 days unused"));
+        var refundable = (await pharmacist.GetAsync<IpIssueDetail>(stay.Path)).Returns.Single(r => r.Id == returned.Id).Refund.ShouldNotBeNull();
+        refundable.State.ShouldBe(ReturnRefundState.Refundable);
+        refundable.Amount.ShouldBeLessThan(returned.CreditAmount);
+        Math.Abs(refundable.Amount - paidLine * 3m / 5m).ShouldBeLessThanOrEqualTo(1m);
+
+        // The approval asks for that amount, and that is what is paid and printed.
+        var asked = await pharmacist.PostAsync<ApprovalRequestDto>($"{stay.Path}/returns/{returned.Id}/refund", new PharmacyReasonRequest("Fever settled"));
+        Detail(asked, "Hand back in cash").ShouldStartWith(DocumentFormat.Money(refundable.Amount));
+        await MakerChecker.ApproveAsync(second, asked);
+        var refunded = (await pharmacist.GetAsync<IpIssueDetail>(stay.Path)).Returns.Single(r => r.Id == returned.Id).Refund.ShouldNotBeNull();
+        (refunded.State, refunded.Amount).ShouldBe((ReturnRefundState.Refunded, refundable.Amount));
+        var bill = (await BillsAsync(billing, stay.AdmissionId)).Single(b => b.BillNumber == refunded.BillNumber);
+        var detail = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{bill.Id}");
+        detail.Lines.ShouldHaveSingleItem().LineDiscountAmount.ShouldBeLessThan(0m);
+        detail.Refunds.ShouldHaveSingleItem().Amount.ShouldBe(refundable.Amount);
     }
 
     [Fact]
@@ -233,6 +280,26 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
             final.Id, [new PaymentLineInput(mode, final.DueAmount, mode == PaymentMode.Cash ? null : "UTR" + Digits(9), null, null, null, null, null)], null));
         (await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{final.Id}")).DueAmount.ShouldBe(0m);
         return stay;
+    }
+
+    /// <summary>Runs <paramref name="act"/> with the hospital administrator given a 10% discount limit, as WardReturnAfterFinalBillTests does.</summary>
+    private async Task WithAdminDiscountLimitAsync(Func<ApiClient, Task> act)
+    {
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
+        var accountant = await server.SignInAsync(Users.Accountant);
+        var superAdmin = await server.SignInAsync(Users.Admin);
+        var adminId = await UserIdAsync(admin);
+        await server.SaveDiscountLimitAsync(accountant, new SaveDiscountLimitRequest(adminId, 10m, null, "Counter cover"));
+        try
+        {
+            await act(admin);
+        }
+        finally
+        {
+            var limit = (await superAdmin.GetAsync<List<DiscountLimitDto>>("/api/v1/billing/discount-limits")).Single(l => l.UserId == adminId);
+            using var removed = await superAdmin.SendRawAsync(HttpMethod.Delete, $"/api/v1/billing/discount-limits/{limit.Id}", null);
+            removed.StatusCode.ShouldBe(HttpStatusCode.NoContent, await removed.Content.ReadAsStringAsync(Ct));
+        }
     }
 
     private static async Task OpenShiftAsync(ApiClient billing)

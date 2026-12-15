@@ -61,6 +61,18 @@ describe('cash refund of paid IP medicine returned from the ward', () => {
     expect(html).toContain('Received by (patient / attendant)');
   });
 
+  it('shows the discount the sale had when less cash goes back than the medicine is priced at', () => {
+    const plain = buildIpReturnRefundReceiptHtml(issue, ret, { name: 'N' });
+    expect(plain).not.toContain('Less the discount');
+    const discounted = buildIpReturnRefundReceiptHtml(
+      issue,
+      { ...ret, refund: { ...refunded, amount: 76 } },
+      { name: 'N' },
+    );
+    expect(discounted).toContain('Less the discount the sale had, and rounding');
+    expect(discounted).toMatch(/-₹\s?8\.00/);
+  });
+
   it('prints no receipt for a return that has not been refunded', () => {
     expect(() =>
       buildIpReturnRefundReceiptHtml(issue, { ...ret, refund: { ...refunded, state: 'Refundable' } }, { name: 'N' }),
