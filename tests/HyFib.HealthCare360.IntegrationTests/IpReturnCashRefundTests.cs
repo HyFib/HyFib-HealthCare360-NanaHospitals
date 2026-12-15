@@ -18,11 +18,11 @@ using HyFib.HealthCare360.Modules.SupplyChain.Features.Vendors;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Contracts;
-using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using DocumentText = HyFib.HealthCare360.Platform.Documents.DocumentFormat;
 using PaymentMode = HyFib.HealthCare360.Modules.Billing.Domain.PaymentMode;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 
@@ -155,7 +155,7 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
 
         // The approval asks for that amount, and that is what is paid and printed.
         var asked = await pharmacist.PostAsync<ApprovalRequestDto>($"{stay.Path}/returns/{returned.Id}/refund", new PharmacyReasonRequest("Fever settled"));
-        Detail(asked, "Hand back in cash").ShouldStartWith(DocumentFormat.Money(refundable.Amount));
+        Detail(asked, "Hand back in cash").ShouldStartWith(DocumentText.Money(refundable.Amount));
         await MakerChecker.ApproveAsync(second, asked);
         var refunded = (await pharmacist.GetAsync<IpIssueDetail>(stay.Path)).Returns.Single(r => r.Id == returned.Id).Refund.ShouldNotBeNull();
         (refunded.State, refunded.Amount).ShouldBe((ReturnRefundState.Refunded, refundable.Amount));
