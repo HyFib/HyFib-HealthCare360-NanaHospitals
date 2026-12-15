@@ -784,21 +784,75 @@ jobs:
       - name: Unit tests
         run: pnpm --filter @hc360/staff exec vitest run --shard=${{ matrix.part }}/${{ strategy.job-total }}
 
+  # Every staff screen at every window it is drawn in (src/web/apps/staff/fit): from the narrowest HC360 Desktop window
+  # to 1920x1080, with Windows' 125% and 150% scaling. No page scrolls sideways, no text is drawn over other text or a
+  # field, none is cut off. Some 360 screens at 9 sizes each, so in parts; each part's summary lists what did not fit,
+  # and its findings are kept whether or not it passed (fit-report-<part>).
+  screen-fit:
+    name: Staff screens fit every window, part ${{ matrix.part }} of 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/web/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: src/web/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Open every staff screen at every window size
+        run: pnpm test:fit --shard=${{ matrix.part }}/${{ strategy.job-total }}
+
+      - name: Summarise what did not fit
+        if: ${{ !cancelled() }}
+        run: node apps/staff/fit/summary.mjs fit-report
+
+      - name: Keep the findings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fit-report-${{ matrix.part }}
+          path: |
+            src/web/fit-report
+            src/web/playwright-report
+          retention-days: 14
+
   # The check main requires, as server-and-desktop-result is for .NET.
   web-result:
     name: Web apps (TypeScript)
     if: ${{ always() }}
-    needs: [web, staff-tests]
+    needs: [web, staff-tests, screen-fit]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Pass only when the checks, the build and every part of the staff app's tests passed
+      - name: Pass only when the checks, the build, every part of the staff app's tests and of the screen fit passed
         env:
           WEB: ${{ needs.web.result }}
           STAFF: ${{ needs.staff-tests.result }}
+          FIT: ${{ needs.screen-fit.result }}
         run: |
-          echo "Checks, other unit tests and build: $WEB. Staff app unit tests: $STAFF."
-          test "$WEB" = success && test "$STAFF" = success
+          echo "Checks, other unit tests and build: $WEB. Staff app unit tests: $STAFF. Screens fit every window: $FIT."
+          test "$WEB" = success && test "$STAFF" = success && test "$FIT" = success
 
   # The SBOMs (CycloneDX) a release attaches, made from this change and kept with the run: the server package (with the
   # staff app and portal it serves), HC360 Desktop, the lab agent, and each web app on its own. How they are made is in

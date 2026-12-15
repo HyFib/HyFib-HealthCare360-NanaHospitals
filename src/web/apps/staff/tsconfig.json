@@ -6,5 +6,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "a11y", "vite.config.ts"]
+  "include": ["src", "a11y", "fit", "vite.config.ts"]
 }

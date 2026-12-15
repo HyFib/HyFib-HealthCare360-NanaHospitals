@@ -16,6 +16,7 @@
     "lint": "eslint .",
     "test": "pnpm -r test",
     "test:a11y": "playwright test",
+    "test:fit": "playwright test -c playwright.fit.config.ts",
     "format": "prettier --write \"**/*.{ts,tsx,json,css,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,json,css,md}\""
   },

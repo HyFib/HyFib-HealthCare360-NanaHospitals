@@ -1,5 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { browserAxeViolations, clippedBadges, focusProblems, wrappedBadges, wrappedText } from '../src/testing/browser';
+import {
+  browserAxeViolations,
+  clippedBadges,
+  fitProblems,
+  focusProblems,
+  wrappedBadges,
+  wrappedText,
+} from '../src/testing/browser';
 
 // The browser checks themselves (src/testing/browser.ts): what they fail on and what they leave alone, on small pages
 // of their own. The apps' screens are checked with them in apps/*/a11y.
@@ -168,5 +175,116 @@ test.describe('text that is cut off', () => {
     );
     await show(target, box(60, flag));
     expect(await clippedBadges(target)).toEqual([]);
+  });
+});
+
+test.describe('how a screen fits its window', () => {
+  // The sweep of every staff screen at every window size (apps/staff/fit) relies on these: each kind of problem found,
+  // and what a screen does on purpose (a wide table in a box that scrolls, a long note shortened in a cell) left alone.
+  const kinds = async (target: Page) => (await fitProblems(target)).problems.map((problem) => problem.kind);
+  const font = 'font: 14px/20px sans-serif';
+
+  test('passes a page that fits', async ({ page: target }) => {
+    await show(
+      target,
+      `<h1 style="${font}">Purchase orders</h1><label style="${font}">Vendor <input></label>` +
+        `<button type="button">Save</button>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
+  });
+
+  test('finds a page wider than the window, and the element that makes it so', async ({ page: target }) => {
+    await target.setViewportSize({ width: 800, height: 600 });
+    await show(target, `<div style="${font}"><section id="wide" style="width: 1200px">Bed board</section></div>`);
+    const { problems } = await fitProblems(target);
+    expect(problems.map((problem) => problem.kind)).toEqual(['page-scrolls-sideways']);
+    expect(problems[0]?.where).toBe('section: Bed board');
+    expect(problems[0]?.pixels).toBeGreaterThan(390);
+  });
+
+  test('leaves a wide table alone in a box that scrolls sideways', async ({ page: target }) => {
+    await target.setViewportSize({ width: 800, height: 600 });
+    await show(
+      target,
+      `<div style="overflow-x: auto; ${font}"><table style="width: 1400px"><tr><th>Patient</th><th>Doctor</th></tr></table></div>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
+  });
+
+  test('finds headings drawn over each other', async ({ page: target }) => {
+    // Three columns at the same place, as Patient, Alleged cause and Police station were on the MLC register.
+    const heading = (text: string) => `<span style="position: absolute; left: 10px; top: 0; ${font}">${text}</span>`;
+    await show(
+      target,
+      `<div style="position: relative; height: 40px">${heading('Patient')}${heading('Police station')}</div>`,
+    );
+    const { problems } = await fitProblems(target);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ kind: 'overlap', where: 'span: Patient', other: 'span: Police station' });
+  });
+
+  test('finds a label drawn over a field', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="position: relative; ${font}"><input aria-label="Quantity" style="width: 200px">` +
+        `<span style="position: absolute; left: 20px; top: 2px">Items</span></div>`,
+    );
+    expect(await kinds(target)).toEqual(['overlap']);
+  });
+
+  test('leaves text inside its own button, and a field inside its own wrapper, alone', async ({ page: target }) => {
+    await show(
+      target,
+      `<button type="button" style="${font}"><span>Approve order</span></button>` +
+        `<span class="fui-Input"><span style="${font}">₹</span><input aria-label="Rate"></span>`,
+    );
+    expect(await kinds(target)).toEqual([]);
+  });
+
+  test('finds text cut off without an ellipsis', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="width: 60px; overflow: hidden; white-space: nowrap; ${font}">Awaiting approval</div>`,
+    );
+    const { problems } = await fitProblems(target);
+    expect(problems.map((problem) => problem.kind)).toEqual(['cut-off']);
+    expect(problems[0]?.pixels).toBeGreaterThan(20);
+  });
+
+  test('finds a column heading shortened to an ellipsis', async ({ page: target }) => {
+    const cell = 'width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis';
+    await show(
+      target,
+      `<table style="table-layout: fixed; width: 120px; ${font}"><tr><th style="${cell}">Police station</th>` +
+        `<th style="${cell}">No.</th></tr></table>`,
+    );
+    expect(await kinds(target)).toEqual(['shortened']);
+  });
+
+  test("counts a long note shortened in a table's cell, without failing it", async ({ page: target }) => {
+    const cell = 'width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis';
+    await show(
+      target,
+      `<table style="table-layout: fixed; width: 120px; ${font}"><tr><td style="${cell}">Fever for three days</td>` +
+        `<td style="${cell}">Ward</td></tr></table>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 1 });
+  });
+
+  test('does not count text out of view in a box that scrolls', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="width: 120px; overflow-x: auto; ${font}"><div style="width: 400px">Out of view at the end</div></div>`,
+    );
+    expect(await kinds(target)).toEqual([]);
+  });
+
+  test('finds a badge that wraps, and leaves the words only a screen reader gets alone', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="width: 50px"><span class="fui-Badge" style="display: inline-flex; ${font}">Awaiting approval</span></div>` +
+        '<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Hidden words over the badge</span>',
+    );
+    expect(await kinds(target)).toEqual(['badge-wraps']);
   });
 });
