@@ -222,7 +222,7 @@ The statements over 2 s are already in PostgreSQL's log (`log_min_duration_state
 | Available memory | Above 2 GB throughout | Too little memory for PostgreSQL's cache and the server together |
 | Avg. Disk sec/Write | Below 10 ms | The disk commits slowly: compare with `pg_test_fsync`; an NVMe SSD should manage it |
 | Disk queue length | Below 2 on average | The disk is the bottleneck |
-| Server's private working set (R4) | Level after the first 10 minutes | Growth over the hour is a leak: send HyFib the CSV |
+| Server's private bytes (R4) | Level after the first 10 minutes, apart from a few minutes' rise each hour | Growth over the hour is a leak: send HyFib the CSV |
 | PostgreSQL connections | Well below 200 (the server's pool) and 300 (`max_connections`) | Connections held too long under load |
 | Sequential scans of a large table | Not growing during the run on the patient, visit, bill or stock tables | A query not served by an index: send HyFib the table's name |
 | Statements over 2 s in the log | None | Send HyFib the log lines |

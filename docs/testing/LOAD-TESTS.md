@@ -192,9 +192,11 @@ open at the end.
 Memory column) and committed memory, PostgreSQL's processes (one for each database connection) and their private
 memory, handles and the machine's available memory, every 15 s. It only reads Windows' process counters. Start it a
 minute before the users: the first minute is the server at rest, the next 10 minutes are the warm-up (users starting,
-caches filling) and are left out, and over the rest a line through the readings says how fast memory grows. It is
-**level** when it grows by less than 20 MB, or 5% of what the server holds, in an hour; a judgement needs at least 20
-minutes after the warm-up. PostgreSQL's shared buffers are a cache of a fixed size (a quarter of the machine's memory,
+caches filling) and are left out, and over the rest, until the users stop, the trend of the server's committed memory
+(the median of the slopes between every two readings, so an hourly job's burst does not decide it) says how fast it
+grows. It is **level** when it grows by less than 20 MB, or 5% of what the server holds, in an hour; a judgement needs
+at least 20 minutes after the warm-up. Committed memory is what the server holds; Task Manager's Memory column is only
+the part Windows keeps in RAM, and can be far lower when Windows trims it. PostgreSQL's shared buffers are a cache of a fixed size (a quarter of the machine's memory,
 set by `Install-PostgreSQL.ps1`) and are not in its processes' private memory.
 
 ```powershell

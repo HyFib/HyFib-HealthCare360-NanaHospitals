@@ -13,7 +13,7 @@ Set-StrictMode -Version Latest
 
 $path = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Measure-HC360Memory.ps1')).Path
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref] $null, [ref] $null)
-foreach ($name in 'Get-LinearFit', 'Get-Median', 'ConvertTo-MemorySample', 'Get-MeasureSummary', 'Get-MemoryVerdict', 'Format-MB', 'Format-MemoryReport') {
+foreach ($name in 'Get-TrendSlope', 'Get-Median', 'ConvertTo-MemorySample', 'Get-MeasureSummary', 'Get-MemoryVerdict', 'Format-MB', 'Format-MemoryReport') {
     $function = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true))
     if ($function.Count -ne 1) { throw "Measure-HC360Memory.ps1 no longer defines $name." }
     . ([scriptblock]::Create($function[0].Extent.Text))
@@ -55,11 +55,12 @@ Assert ($one.Minute -eq 2.5 -and $one.AvailableMB -eq 8000) 'the minute and the 
 $stopped = ConvertTo-MemorySample @($rows[1]) 3 8000 'HyFib.HealthCare360.Server' 'postgres'
 Assert ($null -eq $stopped.ServerPrivateMB -and $stopped.DatabaseProcesses -eq 1) 'a server that is not running reads as no value, not as 0 MB'
 
-Write-Host 'The median and the fit'
+Write-Host 'The median and the trend'
 Assert ((Get-Median @(5, 1, 3)) -eq 3 -and (Get-Median @(4, 1, 3, 2)) -eq 2.5) 'the median of an odd and of an even count'
 Assert ($null -eq (Get-Median @())) 'no median of nothing'
-$fit = Get-LinearFit @(0, 1, 2, 3) @(10, 12, 14, 16)
-Assert ((Near $fit.Slope 2 1e-9) -and (Near $fit.Intercept 10 1e-9)) 'a straight line: slope 2, intercept 10'
+Assert (Near (Get-TrendSlope @(0, 1, 2, 3) @(10, 12, 14, 16)) 2 1e-9) 'a straight line: slope 2'
+Assert (Near (Get-TrendSlope @(0, 1, 2, 3, 4, 5, 6, 7) @(10, 12, 14, 16, 90, 20, 22, 24)) 2 1e-9) 'one burst does not move it'
+Assert ((Get-TrendSlope @(1) @(5)) -eq 0 -and (Get-TrendSlope @(2, 2) @(5, 9)) -eq 0) 'no trend from one reading, or from readings at one minute'
 
 # An hour and a quarter at a sample a minute: a minute at rest (300 MB), the users starting, then the server holding.
 function New-Run([double] $GrowthPerMinute) {
@@ -109,7 +110,7 @@ Write-Host 'A run that grows while the users work and drops once they stop'
 # 1 MB a minute until minute 61, when the users stop and the server falls back to 350 MB.
 $dropping = @(New-Run 1 | ForEach-Object { if ($_.Minute -ge 61) { $_.ServerPrivateMB = 350.0 }; $_ })
 $masked = Get-MeasureSummary $dropping 'ServerPrivateMB' 1 11
-Assert ((Get-MemoryVerdict $masked) -like 'level*') 'judged to the end, the fall after the users stop hides the growth'
+Assert ((Get-MemoryVerdict $masked) -like 'GROWING*') 'judged to the end, the fall after the users stop slows the trend (to about 41 MB an hour) but does not hide it'
 Assert ($null -eq $masked.AfterLoad) 'and nothing counts as after the users'
 $windowed = Get-MeasureSummary $dropping 'ServerPrivateMB' 1 11 61
 Assert ((Near $windowed.GrowthPerHour 60 1) -and $windowed.JudgedMinutes -eq 49) 'judged to minute 61: 60 MB an hour over 49 minutes'

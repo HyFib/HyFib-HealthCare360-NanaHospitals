@@ -17,11 +17,13 @@
 
     Start it a minute before the users (or the load test) start: the first -BaselineMinutes are the server at rest. The
     next -WarmupMinutes are left out of the judgement while the users start and the caches fill. Over the rest, until
-    the users stop, a least-squares line through the server's private working set says how fast it grows: level when it
-    grows by less than 20 MB, or 5% of what it holds, in an hour. The users stop -LoadMinutes after the rest (the load
-    test's ramp and duration), or when -LoadEndFile appears; what is recorded after that is kept, and shown as what the
-    server holds once they have gone, but it is not judged: memory given back when users leave would hide growth while
-    they worked.
+    the users stop, the trend of the server's committed memory (the median of the slopes between every two readings, so
+    an hourly job's burst does not decide it) says how fast it grows: level when it grows by less than 20 MB, or 5% of
+    what it holds, in an hour. Committed memory is what the server holds; its private working set, which Task Manager
+    shows, is only the part Windows keeps in RAM, and falls when Windows trims it. The users stop -LoadMinutes after
+    the rest (the load test's ramp and duration), or when -LoadEndFile appears; what is recorded after that is kept,
+    and shown as what the server holds once they have gone, but it is not judged: memory given back when users leave
+    would hide growth while they worked.
 
     Writes hc360-memory-<machine>-<date>.csv (every sample) and .md (the summary) in -OutputFolder. Neither holds
     anything but process sizes and counts, so both can be sent to HyFib as they are.
@@ -54,21 +56,23 @@ $FlatSharePerHour = 0.05
 # Too short a window after the warm-up to tell growth from noise.
 $MinimumJudgedMinutes = 20
 
-# Least squares y = Intercept + Slope * x.
-function Get-LinearFit([double[]] $X, [double[]] $Y) {
+# The trend of y against x: the median of the slopes between every two readings (Theil-Sen). A burst that lasts some
+# minutes, such as an hourly job's, moves it far less than it moves a least-squares line, so steady growth still shows.
+function Get-TrendSlope([double[]] $X, [double[]] $Y) {
     $n = $X.Count
-    if ($n -lt 2 -or $n -ne $Y.Count) { return [pscustomobject]@{ Slope = 0.0; Intercept = $(if ($n -ge 1) { $Y[0] } else { 0.0 }) } }
-    $meanX = ($X | Measure-Object -Average).Average
-    $meanY = ($Y | Measure-Object -Average).Average
-    $sxy = 0.0
-    $sxx = 0.0
-    for ($i = 0; $i -lt $n; $i++) {
-        $sxy += ($X[$i] - $meanX) * ($Y[$i] - $meanY)
-        $sxx += ($X[$i] - $meanX) * ($X[$i] - $meanX)
+    if ($n -lt 2 -or $n -ne $Y.Count) { return 0.0 }
+    $slopes = New-Object System.Collections.Generic.List[double]
+    for ($i = 0; $i -lt $n - 1; $i++) {
+        for ($j = $i + 1; $j -lt $n; $j++) {
+            if ($X[$j] -ne $X[$i]) { $slopes.Add(($Y[$j] - $Y[$i]) / ($X[$j] - $X[$i])) }
+        }
     }
-    if ($sxx -eq 0) { return [pscustomobject]@{ Slope = 0.0; Intercept = $meanY } }
-    $slope = $sxy / $sxx
-    return [pscustomobject]@{ Slope = $slope; Intercept = $meanY - $slope * $meanX }
+    if ($slopes.Count -eq 0) { return 0.0 }
+    $sorted = $slopes.ToArray()
+    [Array]::Sort($sorted)
+    $middle = [math]::Floor($sorted.Count / 2)
+    if ($sorted.Count % 2 -eq 1) { return $sorted[$middle] }
+    return ($sorted[$middle - 1] + $sorted[$middle]) / 2
 }
 
 function Get-Median([double[]] $Values) {
@@ -132,18 +136,17 @@ function Get-MeasureSummary([object[]] $Samples, [string] $Property, [double] $R
     if ($judged.Count -ge 2) {
         $x = @($judged | ForEach-Object { [double] $_.Minute })
         $y = @($judged | ForEach-Object { [double] $_.$Property })
-        $fit = Get-LinearFit $x $y
         $span = $x[$x.Count - 1] - $x[0]
         $lastQuarter = @($judged | Where-Object { $_.Minute -ge ($x[$x.Count - 1] - $span / 4) } | ForEach-Object { [double] $_.$Property })
         $summary.AfterWarmup = $y[0]
         $summary.Steady = Get-Median $lastQuarter
-        $summary.GrowthPerHour = $fit.Slope * 60
+        $summary.GrowthPerHour = (Get-TrendSlope $x $y) * 60
         $summary.JudgedMinutes = $span
     }
     return [pscustomobject] $summary
 }
 
-# Level, growing, or too short a window to say: the judgement on the server's private working set.
+# Level, growing, or too short a window to say: the judgement on the server's committed memory.
 function Get-MemoryVerdict($Summary) {
     if ($null -eq $Summary -or $null -eq $Summary.GrowthPerHour) { return 'not judged: no samples after the warm-up' }
     if ($Summary.JudgedMinutes -lt $MinimumJudgedMinutes) {
@@ -169,7 +172,7 @@ function Format-MemoryReport([object[]] $Samples, [double] $RestUntil, [double] 
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add("## Memory on $Machine with $UserCount users")
     $lines.Add('')
-    $lines.Add("Server's private working set: **$(Get-MemoryVerdict $server)**")
+    $lines.Add("Server's committed memory: **$(Get-MemoryVerdict $committed)**")
     $lines.Add('')
     $lines.Add('| Measure | At rest | After the warm-up | Steady (last quarter) | Peak | Growth an hour | After the users left |')
     $lines.Add('|---|--:|--:|--:|--:|--:|--:|')
@@ -185,13 +188,17 @@ function Format-MemoryReport([object[]] $Samples, [double] $RestUntil, [double] 
         $lines.Add("| $($row[0]) | $(Format-MB $s.AtRest) | $(Format-MB $s.AfterWarmup) | $(Format-MB $s.Steady) | $(Format-MB $s.Peak) | $(Format-MB $s.GrowthPerHour) | $(Format-MB $s.AfterLoad) |")
     }
     $lines.Add('')
-    if ($null -ne $server -and $null -ne $server.Steady -and $null -ne $server.AtRest -and $UserCount -gt 0) {
-        $serverEach = ($server.Steady - $server.AtRest) / $UserCount
-        $dbEach = 0.0
-        if ($null -ne $database -and $null -ne $database.Steady -and $null -ne $database.AtRest) { $dbEach = ($database.Steady - $database.AtRest) / $UserCount }
-        $total = $server.Steady
+    if ($null -ne $committed -and $null -ne $committed.Steady -and $null -ne $committed.AtRest -and $UserCount -gt 0) {
+        $total = $committed.Steady
         if ($null -ne $database -and $null -ne $database.Steady) { $total += $database.Steady }
-        $lines.Add("Each user adds about $([math]::Round($serverEach, 1)) MB to the server and $([math]::Round($dbEach, 1)) MB to PostgreSQL's processes; with $UserCount users the two take $(Format-MB $total) MB in all, beside PostgreSQL's shared buffers.")
+        if ($committed.Steady -ge $committed.AtRest) {
+            $serverEach = ($committed.Steady - $committed.AtRest) / $UserCount
+            $dbEach = 0.0
+            if ($null -ne $database -and $null -ne $database.Steady -and $null -ne $database.AtRest) { $dbEach = ($database.Steady - $database.AtRest) / $UserCount }
+            $lines.Add("Each user adds about $([math]::Round($serverEach, 1)) MB to the server and $([math]::Round($dbEach, 1)) MB to PostgreSQL's processes; with $UserCount users the two take $(Format-MB $total) MB in all, beside PostgreSQL's shared buffers.")
+        } else {
+            $lines.Add("With $UserCount users the server and PostgreSQL's processes take $(Format-MB $total) MB in all, beside PostgreSQL's shared buffers. The server held more at rest, with start-up work it had not yet handed back, so no figure for each user can be taken from this run.")
+        }
         $lines.Add('')
     }
     $until = if ([double]::IsPositiveInfinity($JudgeUntil)) { 'the end' } else { "minute $([math]::Round($JudgeUntil, 1)), when the users stopped" }
