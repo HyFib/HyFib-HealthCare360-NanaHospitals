@@ -327,6 +327,64 @@ public interface IPayerDirectory
     Task<PayerStanding?> StandingAsync(Guid patientId, Guid payerId, DateOnly day, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// Where the money for a return stands (<see cref="IReturnRefunds"/>): whether what came back was paid for, so it can be
+/// handed back now, or is settled some other way.
+/// </summary>
+public enum ReturnRefundState
+{
+    /// <summary>The patient paid for what came back, on a bill no payer or package shared: it can be handed back in cash now.</summary>
+    Refundable = 0,
+
+    /// <summary>What came back is not paid for yet (not billed, on a draft, or on a bill with a balance due): it comes off what the patient owes.</summary>
+    OffTheBill,
+
+    /// <summary>An insurer, a company, a scheme or a package paid for what came back: the return is credited to it on the bill.</summary>
+    ToThePayer,
+
+    /// <summary>The billing desk has the return on a bill already, and refunds any balance there.</summary>
+    AtTheBillingDesk,
+
+    /// <summary>Handed back already (<see cref="ReturnRefundStanding.RefundNumber"/>).</summary>
+    Refunded,
+}
+
+/// <summary>
+/// One return's money (a charge the module posted with a negative quantity, by its source reference): its state, what it
+/// would hand back or handed back, and in words why it cannot be handed back when it cannot.
+/// </summary>
+/// <param name="Amount">For <see cref="ReturnRefundState.Refundable"/>, the return's credit (the bill rounds the total to the rupee); for
+/// <see cref="ReturnRefundState.Refunded"/>, what the refund it was handed back with paid; 0 otherwise.</param>
+/// <param name="RefundNumber">For <see cref="ReturnRefundState.Refunded"/>, the refund it was handed back with, on bill <paramref name="BillNumber"/>.</param>
+public sealed record ReturnRefundStanding(
+    string SourceReference, ReturnRefundState State, decimal Amount, string? Reason, string? RefundNumber, string? BillNumber, DateTimeOffset? RefundedAt);
+
+/// <summary>
+/// The returns to hand back in cash at a counter outside billing (the IP pharmacy's), once a second person approved it:
+/// the returns by their source, the counter that pays, why, and who asked (the approver is the signed-in user).
+/// </summary>
+public sealed record ReturnRefundRequest(
+    string SourceModule, IReadOnlyCollection<string> SourceReferences, string Counter, string Reason, Guid RequestedBy, string RequestedByName);
+
+/// <summary>What a cash refund of returns made: the refund and its number, the bill of returns it refunds, and what was paid out.</summary>
+public sealed record ReturnRefundReceipt(Guid RefundId, string RefundNumber, Guid BillId, string BillNumber, decimal Amount, DateTimeOffset PaidAt);
+
+/// <summary>
+/// Implemented by the Billing module: hands back in cash, at a counter outside billing, what a patient paid for something
+/// that came back (an IP pharmacy ward return of medicine billed and paid on an interim or final bill). The returns go on a
+/// self-pay bill of returns of their own, which is finalized, and a refund of it is paid out in cash, approved by the second
+/// person who approved the request. Cash goes back only as far as cash came in for the stay.
+/// </summary>
+public interface IReturnRefunds
+{
+    /// <summary>Where the money for each of these returns stands; a reference billing has no return of is left out.</summary>
+    Task<IReadOnlyDictionary<string, ReturnRefundStanding>> StandingsAsync(
+        string sourceModule, IReadOnlyCollection<string> sourceReferences, CancellationToken cancellationToken);
+
+    /// <summary>Hands the returns back in cash, in the caller's transaction (the caller saves and commits): every one must be refundable.</summary>
+    Task<Result<ReturnRefundReceipt>> RefundInCashAsync(ReturnRefundRequest request, CancellationToken cancellationToken);
+}
+
 /// <summary>Fallbacks used until the Billing module registers its implementations.</summary>
 internal sealed class NullChargePoster : IChargePoster
 {
@@ -373,4 +431,14 @@ internal sealed class NullBillingStatusProvider : IBillingStatusProvider
 
     public Task<IReadOnlyList<ChargedDevice>> GetDevicesAsync(Guid patientId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ChargedDevice>>([]);
+}
+
+internal sealed class NullReturnRefunds : IReturnRefunds
+{
+    public Task<IReadOnlyDictionary<string, ReturnRefundStanding>> StandingsAsync(
+        string sourceModule, IReadOnlyCollection<string> sourceReferences, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<string, ReturnRefundStanding>>(new Dictionary<string, ReturnRefundStanding>());
+
+    public Task<Result<ReturnRefundReceipt>> RefundInCashAsync(ReturnRefundRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult<Result<ReturnRefundReceipt>>(Error.Rule("billing.unavailable", "Billing module is not installed."));
 }
