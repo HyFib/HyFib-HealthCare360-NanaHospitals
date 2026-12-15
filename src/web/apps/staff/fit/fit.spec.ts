@@ -194,6 +194,7 @@ for (const [index, path] of paths.entries()) {
     );
     await testInfo.attach('fit', { body: JSON.stringify(results, null, 1), contentType: 'application/json' });
 
+    expect(state, `${path} showed its error page instead of the screen`).not.toBe('error');
     const failing = results.filter((result) => result.problems.length > 0);
     expect(
       failing.map(
