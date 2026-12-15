@@ -199,7 +199,7 @@ set by `Install-PostgreSQL.ps1`) and are not in its processes' private memory.
 
 ```powershell
 # On the server, a minute before the run:
-.\deploy\windows\Measure-HC360Memory.ps1 -DurationMinutes 75 -Users 20 -OutputFolder C:\HC360-LoadEvidence
+.\deploy\windows\Measure-HC360Memory.ps1 -DurationMinutes 75 -Users 20 -LoadMinutes 61 -OutputFolder C:\HC360-LoadEvidence
 # From the laptop:
 dotnet run --project tools/HyFib.HealthCare360.LoadTest -c Release -- run --server https://hc360-srv:7360/ --ca .\hc360-hospital-ca.crt `
   --accounts loadtest01,loadtest02,loadtest03,loadtest04,loadtest05,loadtest06,loadtest07,loadtest08 --test-server `

@@ -16,15 +16,18 @@
     - the machine's available memory.
 
     Start it a minute before the users (or the load test) start: the first -BaselineMinutes are the server at rest. The
-    next -WarmupMinutes are left out of the judgement while the users start and the caches fill. Over the rest, a
-    least-squares line through the server's private working set says how fast it grows: level when it grows by less
-    than 20 MB, or 5% of what it holds, in an hour.
+    next -WarmupMinutes are left out of the judgement while the users start and the caches fill. Over the rest, until
+    the users stop, a least-squares line through the server's private working set says how fast it grows: level when it
+    grows by less than 20 MB, or 5% of what it holds, in an hour. The users stop -LoadMinutes after the rest (the load
+    test's ramp and duration), or when -LoadEndFile appears; what is recorded after that is kept, and shown as what the
+    server holds once they have gone, but it is not judged: memory given back when users leave would hide growth while
+    they worked.
 
     Writes hc360-memory-<machine>-<date>.csv (every sample) and .md (the summary) in -OutputFolder. Neither holds
     anything but process sizes and counts, so both can be sent to HyFib as they are.
 
 .EXAMPLE
-    .\Measure-HC360Memory.ps1 -DurationMinutes 75 -Users 20
+    .\Measure-HC360Memory.ps1 -DurationMinutes 75 -Users 20 -LoadMinutes 61
     .\Measure-HC360Memory.ps1 -StopFile C:\HC360-LoadEvidence\stop -Users 20
 #>
 [CmdletBinding()]
@@ -35,6 +38,8 @@ param(
     [int] $WarmupMinutes = 10,
     [int] $Users = 20,
     [string] $StopFile,
+    [double] $LoadMinutes = 0,
+    [string] $LoadEndFile,
     [string] $OutputFolder = (Get-Location).Path,
     [string] $ServerProcess = 'HyFib.HealthCare360.Server',
     [string] $DatabaseProcess = 'postgres'
@@ -105,12 +110,14 @@ function ConvertTo-MemorySample([object[]] $Rows, [double] $Minute, [double] $Av
 }
 
 # What a measure did: at rest, once the users had all started, at its highest, steady over the last quarter of the
-# judged window (its median, so one collection's swing does not decide it), and its growth an hour over that window.
-function Get-MeasureSummary([object[]] $Samples, [string] $Property, [double] $RestUntil, [double] $JudgeFrom) {
+# judged window (its median, so one collection's swing does not decide it), its growth an hour over that window, and
+# once the users had gone. The judged window runs from $JudgeFrom to $JudgeUntil, when the users stopped.
+function Get-MeasureSummary([object[]] $Samples, [string] $Property, [double] $RestUntil, [double] $JudgeFrom, [double] $JudgeUntil = [double]::PositiveInfinity) {
     $present = @($Samples | Where-Object { $null -ne $_.$Property })
     if ($present.Count -eq 0) { return $null }
     $rest = @($present | Where-Object { $_.Minute -lt $RestUntil } | ForEach-Object { [double] $_.$Property })
-    $judged = @($present | Where-Object { $_.Minute -ge $JudgeFrom })
+    $judged = @($present | Where-Object { $_.Minute -ge $JudgeFrom -and $_.Minute -lt $JudgeUntil })
+    $after = @($present | Where-Object { $_.Minute -ge $JudgeUntil } | ForEach-Object { [double] $_.$Property })
     $values = @($present | ForEach-Object { [double] $_.$Property })
     $summary = [ordered]@{
         Measure        = $Property
@@ -120,6 +127,7 @@ function Get-MeasureSummary([object[]] $Samples, [string] $Property, [double] $R
         Steady         = $null
         GrowthPerHour  = $null
         JudgedMinutes  = 0.0
+        AfterLoad      = Get-Median $after
     }
     if ($judged.Count -ge 2) {
         $x = @($judged | ForEach-Object { [double] $_.Minute })
@@ -151,20 +159,20 @@ function Format-MB($Value) {
     return ('{0:N0}' -f [double] $Value)
 }
 
-function Format-MemoryReport([object[]] $Samples, [double] $RestUntil, [double] $JudgeFrom, [int] $UserCount, [string] $Machine) {
-    $server = Get-MeasureSummary $Samples 'ServerPrivateMB' $RestUntil $JudgeFrom
-    $committed = Get-MeasureSummary $Samples 'ServerCommittedMB' $RestUntil $JudgeFrom
-    $database = Get-MeasureSummary $Samples 'DatabasePrivateMB' $RestUntil $JudgeFrom
-    $connections = Get-MeasureSummary $Samples 'DatabaseProcesses' $RestUntil $JudgeFrom
-    $handles = Get-MeasureSummary $Samples 'ServerHandles' $RestUntil $JudgeFrom
-    $available = Get-MeasureSummary $Samples 'AvailableMB' $RestUntil $JudgeFrom
+function Format-MemoryReport([object[]] $Samples, [double] $RestUntil, [double] $JudgeFrom, [int] $UserCount, [string] $Machine, [double] $JudgeUntil = [double]::PositiveInfinity) {
+    $server = Get-MeasureSummary $Samples 'ServerPrivateMB' $RestUntil $JudgeFrom $JudgeUntil
+    $committed = Get-MeasureSummary $Samples 'ServerCommittedMB' $RestUntil $JudgeFrom $JudgeUntil
+    $database = Get-MeasureSummary $Samples 'DatabasePrivateMB' $RestUntil $JudgeFrom $JudgeUntil
+    $connections = Get-MeasureSummary $Samples 'DatabaseProcesses' $RestUntil $JudgeFrom $JudgeUntil
+    $handles = Get-MeasureSummary $Samples 'ServerHandles' $RestUntil $JudgeFrom $JudgeUntil
+    $available = Get-MeasureSummary $Samples 'AvailableMB' $RestUntil $JudgeFrom $JudgeUntil
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add("## Memory on $Machine with $UserCount users")
     $lines.Add('')
     $lines.Add("Server's private working set: **$(Get-MemoryVerdict $server)**")
     $lines.Add('')
-    $lines.Add('| Measure | At rest | After the warm-up | Steady (last quarter) | Peak | Growth an hour |')
-    $lines.Add('|---|--:|--:|--:|--:|--:|')
+    $lines.Add('| Measure | At rest | After the warm-up | Steady (last quarter) | Peak | Growth an hour | After the users left |')
+    $lines.Add('|---|--:|--:|--:|--:|--:|--:|')
     foreach ($row in @(
             @('HC360 server, private working set (MB)', $server),
             @('HC360 server, committed (MB)', $committed),
@@ -173,8 +181,8 @@ function Format-MemoryReport([object[]] $Samples, [double] $RestUntil, [double] 
             @('HC360 server, handles', $handles),
             @('Machine, available memory (MB)', $available))) {
         $s = $row[1]
-        if ($null -eq $s) { $lines.Add("| $($row[0]) | - | - | - | - | - |"); continue }
-        $lines.Add("| $($row[0]) | $(Format-MB $s.AtRest) | $(Format-MB $s.AfterWarmup) | $(Format-MB $s.Steady) | $(Format-MB $s.Peak) | $(Format-MB $s.GrowthPerHour) |")
+        if ($null -eq $s) { $lines.Add("| $($row[0]) | - | - | - | - | - | - |"); continue }
+        $lines.Add("| $($row[0]) | $(Format-MB $s.AtRest) | $(Format-MB $s.AfterWarmup) | $(Format-MB $s.Steady) | $(Format-MB $s.Peak) | $(Format-MB $s.GrowthPerHour) | $(Format-MB $s.AfterLoad) |")
     }
     $lines.Add('')
     if ($null -ne $server -and $null -ne $server.Steady -and $null -ne $server.AtRest -and $UserCount -gt 0) {
@@ -186,13 +194,15 @@ function Format-MemoryReport([object[]] $Samples, [double] $RestUntil, [double] 
         $lines.Add("Each user adds about $([math]::Round($serverEach, 1)) MB to the server and $([math]::Round($dbEach, 1)) MB to PostgreSQL's processes; with $UserCount users the two take $(Format-MB $total) MB in all, beside PostgreSQL's shared buffers.")
         $lines.Add('')
     }
-    $lines.Add("Judged from minute $($JudgeFrom): the first $RestUntil minute(s) are the server at rest, the next $($JudgeFrom - $RestUntil) the users starting and the caches filling. $($Samples.Count) samples.")
+    $until = if ([double]::IsPositiveInfinity($JudgeUntil)) { 'the end' } else { "minute $([math]::Round($JudgeUntil, 1)), when the users stopped" }
+    $lines.Add("Judged from minute $($JudgeFrom) to $($until): the first $RestUntil minute(s) are the server at rest, the next $($JudgeFrom - $RestUntil) the users starting and the caches filling. $($Samples.Count) samples.")
     return ($lines -join [Environment]::NewLine)
 }
 
 # The functions above are what tests/deploy/Test-MemorySampler.ps1 checks; the rest measures.
 if (-not (Test-Path -LiteralPath $OutputFolder)) { New-Item -ItemType Directory -Path $OutputFolder -Force | Out-Null }
 $judgeFrom = [double] ($BaselineMinutes + $WarmupMinutes)
+$judgeUntil = if ($LoadMinutes -gt 0) { [double] ($BaselineMinutes + $LoadMinutes) } else { [double]::PositiveInfinity }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmm'
 $machine = $env:COMPUTERNAME
 $csv = Join-Path $OutputFolder "hc360-memory-$machine-$stamp.csv"
@@ -206,6 +216,10 @@ $names = "Name = '$ServerProcess' OR Name LIKE '$ServerProcess#%' OR Name = '$Da
 try {
     while ($clock.Elapsed.TotalMinutes -lt $DurationMinutes) {
         if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }
+        if ($LoadEndFile -and [double]::IsPositiveInfinity($judgeUntil) -and (Test-Path -LiteralPath $LoadEndFile)) {
+            $judgeUntil = $clock.Elapsed.TotalMinutes
+            Write-Host "The users stopped at minute $([math]::Round($judgeUntil, 1)): what follows is recorded, not judged."
+        }
         $rows = @(Get-CimInstance -ClassName Win32_PerfFormattedData_PerfProc_Process -Filter $names -Property Name, WorkingSetPrivate, PrivateBytes, WorkingSet, HandleCount, ThreadCount)
         $availableMB = [double] (Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Memory -Property AvailableMBytes).AvailableMBytes
         $sample = ConvertTo-MemorySample $rows $clock.Elapsed.TotalMinutes $availableMB $ServerProcess $DatabaseProcess
@@ -218,7 +232,7 @@ try {
 }
 finally {
     if ($samples.Count -gt 0) {
-        $report = Format-MemoryReport $samples.ToArray() $BaselineMinutes $judgeFrom $Users $machine
+        $report = Format-MemoryReport $samples.ToArray() $BaselineMinutes $judgeFrom $Users $machine $judgeUntil
         [System.IO.File]::WriteAllText($md, $report + [Environment]::NewLine)
         Write-Host ''
         Write-Host $report

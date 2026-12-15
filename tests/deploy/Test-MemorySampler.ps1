@@ -103,7 +103,21 @@ $report = Format-MemoryReport $level 1 11 20 'HC360-SRV'
 Assert ($report -match 'with 20 users') 'names the users'
 Assert ($report -match '\*\*level') 'gives the verdict in bold'
 Assert ($report -match 'Each user adds about 9\.\d MB to the server and 3\.5 MB to PostgreSQL') 'each user: (497 - 300) / 20 MB to the server, (110 - 40) / 20 MB to PostgreSQL''s processes'
-Assert ($report -match '\| PostgreSQL processes \(connections and its own\) \| 8 \| 22 \| 22 \| 22 \| 0 \|') "PostgreSQL's processes at rest and with the users"
+Assert ($report -match '\| PostgreSQL processes \(connections and its own\) \| 8 \| 22 \| 22 \| 22 \| 0 \| - \|') "PostgreSQL's processes at rest and with the users, and no after-the-users column without an end"
+
+Write-Host 'A run that grows while the users work and drops once they stop'
+# 1 MB a minute until minute 61, when the users stop and the server falls back to 350 MB.
+$dropping = @(New-Run 1 | ForEach-Object { if ($_.Minute -ge 61) { $_.ServerPrivateMB = 350.0 }; $_ })
+$masked = Get-MeasureSummary $dropping 'ServerPrivateMB' 1 11
+Assert ((Get-MemoryVerdict $masked) -like 'level*') 'judged to the end, the fall after the users stop hides the growth'
+Assert ($null -eq $masked.AfterLoad) 'and nothing counts as after the users'
+$windowed = Get-MeasureSummary $dropping 'ServerPrivateMB' 1 11 61
+Assert ((Near $windowed.GrowthPerHour 60 1) -and $windowed.JudgedMinutes -eq 49) 'judged to minute 61: 60 MB an hour over 49 minutes'
+Assert ((Get-MemoryVerdict $windowed) -like 'GROWING*') 'judged growing'
+Assert ($windowed.AfterLoad -eq 350) 'after the users: the median of minutes 61 to 75'
+$windowedReport = Format-MemoryReport $dropping 1 11 20 'HC360-SRV' 61
+Assert ($windowedReport -match 'to minute 61, when the users stopped') 'says where the judging stopped'
+Assert ($windowedReport -match '\| 350 \|') 'shows the server after the users left'
 
 if ($script:failures -gt 0) {
     Write-Host "$script:failures check(s) failed." -ForegroundColor Red

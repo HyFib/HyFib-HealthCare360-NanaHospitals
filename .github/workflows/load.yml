@@ -131,10 +131,12 @@ jobs:
             $memory = Join-Path $env:RUNNER_TEMP 'memory'
             New-Item -ItemType Directory -Path $memory -Force | Out-Null
             $stop = Join-Path $memory 'stop'
+            # Made when the users stop, so the minutes after it are kept out of the memory verdict.
+            $loadEnd = Join-Path $memory 'load-ended'
             $sampler = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru `
               -RedirectStandardOutput (Join-Path $memory 'sampler.log') -RedirectStandardError (Join-Path $memory 'sampler.err') `
               -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Resolve-Path 'deploy/windows/Measure-HC360Memory.ps1').Path,
-                '-DurationMinutes', ([int] $env:MINUTES + 20), '-StopFile', $stop, '-OutputFolder', $memory, '-Users', $env:USERS)
+                '-DurationMinutes', ([int] $env:MINUTES + 20), '-StopFile', $stop, '-LoadEndFile', $loadEnd, '-OutputFolder', $memory, '-Users', $env:USERS)
             Start-Sleep -Seconds 60
 
             $realtime = if ($env:REALTIME -eq 'true') { @('--realtime') } else { @() }
@@ -144,6 +146,7 @@ jobs:
               --accounts $accounts --test-server @realtime `
               --users $env:USERS --ramp 1m --duration "$($env:MINUTES)m" --targets payloads --report $report
             $code = $LASTEXITCODE
+            New-Item -ItemType File -Path $loadEnd -Force | Out-Null
 
             # A minute after the users stop, to see what the server gives back.
             Start-Sleep -Seconds 60

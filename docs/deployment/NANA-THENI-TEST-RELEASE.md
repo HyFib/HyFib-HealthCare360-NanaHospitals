@@ -180,7 +180,7 @@ and does not open the database. It stops by itself after 75 minutes and writes a
 summary (at rest, after the warm-up, steady, peak, growth an hour, and what each user adds) to the folder:
 
 ```powershell
-.\Measure-HC360Memory.ps1 -DurationMinutes 75 -Users 20 -OutputFolder C:\HC360-LoadEvidence
+.\Measure-HC360Memory.ps1 -DurationMinutes 75 -Users 20 -LoadMinutes 61 -OutputFolder C:\HC360-LoadEvidence
 ```
 
 **Not measured by the load test, measured by hand on the same day:**
