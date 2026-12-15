@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, openScreen, paged, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
 import type { PharmacySaleListItem } from './api';
 
-// Pharmacy & stores > Invoices and returns: the pharmacy team asked not to filter by Part paid. The Status filter offers
-// All, Paid, On credit and Cancelled; a part-paid invoice still shows in the list with its badge, and an old link that
-// filters by Part paid opens on All rather than on an option that is no longer there.
+// Pharmacy & stores > Invoices and returns: the pharmacy team asked not to filter by Part paid. The Status filter
+// offers All, Paid, On credit and Cancelled; a part-paid invoice still shows in the list with its badge, and an old
+// link that filters by Part paid opens on All rather than on an option that is no longer there.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -56,12 +56,8 @@ describe('the Status filter on pharmacy invoices and returns', SCREEN_TESTS, () 
     openScreen('/pharmacy/sales');
 
     const status = await screen.findByRole('combobox', { name: 'Status' }, SLOW);
-    expect(within(status).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'All',
-      'Paid',
-      'On credit',
-      'Cancelled',
-    ]);
+    const options = within(status).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual(['All', 'Paid', 'On credit', 'Cancelled']);
     const table = await screen.findByRole('table', { name: 'Pharmacy invoices' }, SLOW);
     expect(await within(table).findByText('NHPPH260000518', {}, SLOW)).toBeInTheDocument();
     expect(within(table).getByText('Part paid')).toBeInTheDocument();
