@@ -504,8 +504,8 @@ function WardReturnDialog({ issue, onClose }: { issue: IpIssueDetail; onClose: (
             <Caption1>
               Sealed, in-date packs go back on the shelf at once. Opened, damaged or expired ones are credited to the
               patient and written off, which another pharmacist approves first. A whole line returned before billing
-              cancels its charge; otherwise a credit line is added to the IP bill. When the medicine was already billed and
-              paid, the credit can then be handed back in cash here from the return's row.
+              cancels its charge; otherwise a credit line is added to the IP bill. When the medicine was already billed
+              and paid, the credit can then be handed back in cash here from the return's row.
             </Caption1>
             <div>
               <div className={styles.returnRow}>
