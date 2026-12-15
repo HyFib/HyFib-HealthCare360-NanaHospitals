@@ -164,6 +164,14 @@ jobs:
               'The memory record is missing:' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
               Get-Content (Join-Path $memory 'sampler.err') -ErrorAction SilentlyContinue | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             }
+            # In the log too, where it can be read without downloading the record.
+            if (Test-Path $report) { Get-Content $report | Write-Host }
+            if ($summary) {
+              Get-Content $summary.FullName | Write-Host
+              Write-Host '::group::Memory samples (CSV)'
+              Get-ChildItem -Path $memory -Filter 'hc360-memory-*.csv' | Select-Object -First 1 | ForEach-Object { Get-Content $_.FullName | Write-Host }
+              Write-Host '::endgroup::'
+            }
             if ($code -ne 0) { throw "The load test failed (exit code $code)." }
           }
           finally {
