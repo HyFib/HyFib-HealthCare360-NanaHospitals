@@ -132,6 +132,9 @@ internal sealed class LoadRunner(LoadTestOptions options, Func<bool, HttpMessage
         var end = measureFrom + options.Duration;
         var numbers = Random.Shared.NextInt64(1, 500_000_000);
         var roleOf = split.SelectMany(p => Enumerable.Range(0, p.Value).Select(n => (Role: p.Key, N: n))).ToList();
+        var realtime = options.Realtime ? new RealtimeConnections(options.Server, _clock) : null;
+        using var realtimeInvoker = realtime is null ? null : new HttpMessageInvoker(handler(false), disposeHandler: true);
+        var held = new List<Task>();
         var users = roleOf.Select((user, i) =>
         {
             var roleAccounts = accountsByRole[user.Role];
@@ -139,12 +142,19 @@ internal sealed class LoadRunner(LoadTestOptions options, Func<bool, HttpMessage
             var operations = mix.Where(o => o.Role == user.Role).ToList();
             var startsAt = start + (options.Users == 1 ? TimeSpan.Zero : options.Ramp * i / options.Users);
             var context = new OperationContext(patients, new Random(unchecked(Environment.TickCount + (i * 7919))), () => Interlocked.Increment(ref numbers), fixtures);
+            // The portal is a browser's, not a workstation's: it holds no connection here.
+            if (realtime is not null && realtimeInvoker is not null && user.Role != Role.Portal)
+            {
+                held.Add(realtime.HoldAsync(realtimeInvoker, () => account.TokenAsync(SignIn, _clock), account.Forget, startsAt, end, cancellationToken));
+            }
+
             return UserAsync(http, account, SignIn, context, operations, startsAt, measureFrom, end, samples, cancellationToken);
         }).ToList();
 
         using var reporting = new CancellationTokenSource();
         var progress = ReportProgressAsync(samples, start, measureFrom, reporting.Token);
         await Task.WhenAll(users);
+        await Task.WhenAll(held);
         await reporting.CancelAsync();
         await progress;
 
@@ -152,7 +162,7 @@ internal sealed class LoadRunner(LoadTestOptions options, Func<bool, HttpMessage
         return new LoadTestResult(
             options.Server, options.Users, options.Duration, Results.Summarize(mix, measured), lists,
             measured.Count, measured.Count(s => s.Failed),
-            measured.Where(s => s.Failed).GroupBy(s => s.Status).ToDictionary(g => g.Key, g => g.Count()), notRun);
+            measured.Where(s => s.Failed).GroupBy(s => s.Status).ToDictionary(g => g.Key, g => g.Count()), notRun, realtime?.Result);
     }
 
     private async Task UserAsync(

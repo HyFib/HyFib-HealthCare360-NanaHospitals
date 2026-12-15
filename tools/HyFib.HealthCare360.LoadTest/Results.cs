@@ -39,7 +39,8 @@ internal sealed record LoadTestResult(
     int Requests,
     int Failures,
     IReadOnlyDictionary<int, int> FailuresByStatus,
-    IReadOnlyList<string>? NotRun = null)
+    IReadOnlyList<string>? NotRun = null,
+    RealtimeResult? Realtime = null)
 {
     /// <summary>More than this share of failed requests fails the run, whatever the timings.</summary>
     public const double MaxFailureRate = 0.01;
@@ -128,6 +129,15 @@ internal static class Results
                 text.AppendLine(invariant,
                     $"| {area.Key} | {area.Sum(o => o.Count):N0} | {area.Sum(o => o.Failures):N0} | {(slowest is null ? "none succeeded" : $"{slowest.Name} ({Ms(slowest.P95)})")} |");
             }
+        }
+
+        if (result.Realtime is { } realtime)
+        {
+            text.AppendLine();
+            text.AppendLine(invariant,
+                $"Real-time connections (/hubs/events): {realtime.Users} users held one each; {realtime.Opened:N0} opened, " +
+                $"{realtime.Reopened:N0} of them again after the server closed one (a token expiring), {realtime.Failures:N0} tries failed, " +
+                $"{realtime.HeldAtEnd} open at the end.");
         }
 
         if (result.NotRun is { Count: > 0 })
