@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Caption1,
-  Field,
   makeStyles,
   mergeClasses,
   SearchBox,
@@ -23,7 +22,7 @@ import {
   PillRegular,
 } from '@fluentui/react-icons';
 import { formatDateOnly, genderShort } from '@hc360/core';
-import { EmptyState, ErrorState, Page, PageHeader, Section } from '@hc360/ui';
+import { EmptyState, ErrorState, InlineField, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -209,7 +208,7 @@ function NursingStationPage() {
         subtitle={`${SHIFT_LABEL[shift]} · duty date ${formatDateOnly(dutyDate(now))}${ward ? ` · ${ward.name}` : ''}`}
         actions={
           <>
-            <Field label="Ward" orientation="horizontal">
+            <InlineField label="Ward">
               <Select value={wardId} onChange={(_, d) => chooseWard(d.value)} aria-label="Ward">
                 <option value="">Choose your ward</option>
                 {wardList.map((w) => (
@@ -218,7 +217,7 @@ function NursingStationPage() {
                   </option>
                 ))}
               </Select>
-            </Field>
+            </InlineField>
             {wardId && (
               <Button
                 icon={<BedRegular />}

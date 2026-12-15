@@ -1,4 +1,4 @@
-import { Button, Caption1, Field, Select, Text, Tooltip } from '@fluentui/react-components';
+import { Button, Caption1, Select, Text, Tooltip } from '@fluentui/react-components';
 import { DataTrendingRegular, DeleteRegular, EditRegular, NotepadRegular } from '@fluentui/react-icons';
 import { formatDateTime, humanize, todayIso } from '@hc360/core';
 import {
@@ -6,6 +6,7 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
+  InlineField,
   KpiCard,
   LoadingState,
   Page,
@@ -152,7 +153,7 @@ function IndicatorView({ indicator: ind, categories }: { indicator: IndicatorDto
         title="Trend"
         description="Green points meet the target, red points miss it; the dashed line is the target."
         actions={
-          <Field label="Show" orientation="horizontal">
+          <InlineField label="Show">
             <Select
               value={range}
               onChange={(_, d) =>
@@ -163,7 +164,7 @@ function IndicatorView({ indicator: ind, categories }: { indicator: IndicatorDto
               <option value="24m">Last 2 years</option>
               <option value="36m">Last 3 years</option>
             </Select>
-          </Field>
+          </InlineField>
         }
       >
         {trend.isLoading && <LoadingState />}

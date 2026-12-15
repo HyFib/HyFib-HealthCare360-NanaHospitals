@@ -20,6 +20,7 @@ dist-ssr/
 *.tsbuildinfo
 .pnpm-store/
 playwright-report/
+fit-report/
 test-results/
 blob-report/
 .eslintcache

@@ -1,5 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { browserAxeViolations, clippedBadges, focusProblems, wrappedBadges, wrappedText } from '../src/testing/browser';
+import {
+  browserAxeViolations,
+  clippedBadges,
+  fitProblems,
+  focusProblems,
+  wrappedBadges,
+  wrappedText,
+} from '../src/testing/browser';
 
 // The browser checks themselves (src/testing/browser.ts): what they fail on and what they leave alone, on small pages
 // of their own. The apps' screens are checked with them in apps/*/a11y.
@@ -168,5 +175,162 @@ test.describe('text that is cut off', () => {
     );
     await show(target, box(60, flag));
     expect(await clippedBadges(target)).toEqual([]);
+  });
+});
+
+test.describe('how a screen fits its window', () => {
+  // The sweep of every staff screen at every window size (apps/staff/fit) relies on these: each kind of problem found,
+  // and what a screen does on purpose (a wide table in a box that scrolls, a long note shortened in a cell) left alone.
+  const kinds = async (target: Page) => (await fitProblems(target)).problems.map((problem) => problem.kind);
+  const font = 'font: 14px/20px sans-serif';
+
+  test('passes a page that fits', async ({ page: target }) => {
+    await show(
+      target,
+      `<h1 style="${font}">Purchase orders</h1><label style="${font}">Vendor <input></label>` +
+        `<button type="button">Save</button>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
+  });
+
+  test('finds a page wider than the window, and the element that makes it so', async ({ page: target }) => {
+    await target.setViewportSize({ width: 800, height: 600 });
+    await show(target, `<div style="${font}"><section id="wide" style="width: 1200px">Bed board</section></div>`);
+    const { problems } = await fitProblems(target);
+    expect(problems.map((problem) => problem.kind)).toEqual(['page-scrolls-sideways']);
+    expect(problems[0]?.where).toBe('section: Bed board');
+    expect(problems[0]?.pixels).toBeGreaterThan(390);
+  });
+
+  test('leaves a wide table alone in a box that scrolls sideways', async ({ page: target }) => {
+    await target.setViewportSize({ width: 800, height: 600 });
+    await show(
+      target,
+      `<div style="overflow-x: auto; ${font}"><table style="width: 1400px"><tr><th>Patient</th><th>Doctor</th></tr></table></div>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
+  });
+
+  test('leaves the headings of a wide table alone where it scrolls inside a card that hides its overflow', async ({
+    page: target,
+  }) => {
+    await target.setViewportSize({ width: 800, height: 600 });
+    await show(
+      target,
+      `<div style="overflow: hidden; width: 600px; ${font}"><div style="overflow-x: auto">` +
+        `<table style="width: 1400px; table-layout: fixed"><tr><th>Patient</th><th style="width: 1200px">Doctor</th>` +
+        `<th>Status</th></tr></table></div></div>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
+  });
+
+  test('leaves a skip link and a count badge on its button alone', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="overflow: hidden; ${font}"><a href="#main" style="position: absolute; left: -9999px">Skip to main content</a>` +
+        `<span style="position: relative; display: inline-block"><button type="button" aria-label="Notifications" style="width: 32px; height: 32px"></button>` +
+        `<span class="fui-CounterBadge" style="position: absolute; top: 2px; right: 2px; ${font}">2</span></span></div>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 0 });
+  });
+
+  test('leaves a Save bar that stays in place over the form scrolling under it alone', async ({ page: target }) => {
+    await target.setViewportSize({ width: 800, height: 300 });
+    await show(
+      target,
+      `<main style="height: 300px; overflow-y: auto; ${font}"><label style="display: block; height: 260px">Address</label>` +
+        `<label style="display: block">Pin code <input></label>` +
+        `<div style="position: sticky; bottom: 0; background: white"><button type="button">Save</button></div></main>`,
+    );
+    expect((await fitProblems(target)).problems.filter((problem) => problem.kind === 'overlap')).toEqual([]);
+  });
+
+  test('counts a note clamped to two lines in a cell as shortened, not cut off', async ({ page: target }) => {
+    const clamp = 'display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden';
+    await show(
+      target,
+      `<table style="width: 300px; table-layout: fixed; ${font}"><tr><td><span style="${clamp}">` +
+        'Chamber corrosion; failed the pressure vessel test at the annual inspection and again on the retest' +
+        '</span></td></tr></table>',
+    );
+    const report = await fitProblems(target);
+    expect(report.problems).toEqual([]);
+  });
+
+  test('finds headings drawn over each other', async ({ page: target }) => {
+    // Three columns at the same place, as Patient, Alleged cause and Police station were on the MLC register.
+    const heading = (text: string) => `<span style="position: absolute; left: 10px; top: 0; ${font}">${text}</span>`;
+    await show(
+      target,
+      `<div style="position: relative; height: 40px">${heading('Patient')}${heading('Police station')}</div>`,
+    );
+    const { problems } = await fitProblems(target);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ kind: 'overlap', where: 'span: Patient', other: 'span: Police station' });
+  });
+
+  test('finds a label drawn over a field', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="position: relative; ${font}"><input aria-label="Quantity" style="width: 200px">` +
+        `<span style="position: absolute; left: 20px; top: 2px">Items</span></div>`,
+    );
+    expect(await kinds(target)).toEqual(['overlap']);
+  });
+
+  test('leaves text inside its own button, and a field inside its own wrapper, alone', async ({ page: target }) => {
+    await show(
+      target,
+      `<button type="button" style="${font}"><span>Approve order</span></button>` +
+        `<span class="fui-Input"><span style="${font}">₹</span><input aria-label="Rate"></span>`,
+    );
+    expect(await kinds(target)).toEqual([]);
+  });
+
+  test('finds text cut off without an ellipsis', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="width: 60px; overflow: hidden; white-space: nowrap; ${font}">Awaiting approval</div>`,
+    );
+    const { problems } = await fitProblems(target);
+    expect(problems.map((problem) => problem.kind)).toEqual(['cut-off']);
+    expect(problems[0]?.pixels).toBeGreaterThan(20);
+  });
+
+  test('finds a column heading shortened to an ellipsis', async ({ page: target }) => {
+    const cell = 'width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis';
+    await show(
+      target,
+      `<table style="table-layout: fixed; width: 120px; ${font}"><tr><th style="${cell}">Police station</th>` +
+        `<th style="${cell}">No.</th></tr></table>`,
+    );
+    expect(await kinds(target)).toEqual(['shortened']);
+  });
+
+  test("counts a long note shortened in a table's cell, without failing it", async ({ page: target }) => {
+    const cell = 'width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis';
+    await show(
+      target,
+      `<table style="table-layout: fixed; width: 120px; ${font}"><tr><td style="${cell}">Fever for three days</td>` +
+        `<td style="${cell}">Ward</td></tr></table>`,
+    );
+    expect(await fitProblems(target)).toEqual({ problems: [], shortenedCells: 1 });
+  });
+
+  test('does not count text out of view in a box that scrolls', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="width: 120px; overflow-x: auto; ${font}"><div style="width: 400px">Out of view at the end</div></div>`,
+    );
+    expect(await kinds(target)).toEqual([]);
+  });
+
+  test('finds a badge that wraps, and leaves the words only a screen reader gets alone', async ({ page: target }) => {
+    await show(
+      target,
+      `<div style="width: 50px"><span class="fui-Badge" style="display: inline-flex; ${font}">Awaiting approval</span></div>` +
+        '<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Hidden words over the badge</span>',
+    );
+    expect(await kinds(target)).toEqual(['badge-wraps']);
   });
 });

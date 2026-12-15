@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Caption1,
-  Field,
   makeStyles,
   Select,
   Switch,
@@ -13,7 +12,7 @@ import {
 } from '@fluentui/react-components';
 import { CertificateRegular, ClipboardTaskRegular, HandshakeRegular } from '@fluentui/react-icons';
 import { formatDateOnly } from '@hc360/core';
-import { DataTable, Page, PageHeader, Section } from '@hc360/ui';
+import { DataTable, InlineField, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState, type ReactElement, type ReactNode } from 'react';
@@ -169,7 +168,7 @@ function MaintenancePage() {
               {tab === 'pm' && (
                 <Switch checked={allPlans} onChange={(_, d) => setAllPlans(d.checked)} label="All plans" />
               )}
-              <Field label="Look ahead" orientation="horizontal">
+              <InlineField label="Look ahead">
                 <Select
                   value={String(days)}
                   onChange={(_, d) =>
@@ -189,7 +188,7 @@ function MaintenancePage() {
                     </option>
                   ))}
                 </Select>
-              </Field>
+              </InlineField>
             </div>
           </div>
         </div>

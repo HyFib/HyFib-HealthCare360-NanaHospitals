@@ -8,12 +8,33 @@ import {
   Select,
   Switch,
   Textarea,
+  makeStyles,
+  mergeClasses,
   type FieldProps,
   type InputProps,
 } from '@fluentui/react-components';
 import type { LookupItem } from '@hc360/core';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { Controller, type Control, type FieldPath, type FieldValues } from 'react-hook-form';
+
+const useInlineStyles = makeStyles({
+  // Fluent gives a label beside its control a third of the field. In a row of actions or filters, which is as wide as
+  // what it holds, that left the control less than it needs, and the ward list on the Nursing station was drawn over
+  // the Bed board button beside it (15 Dec 2026). Here the label is as wide as its text and the control takes the rest.
+  root: { gridTemplateColumns: 'auto minmax(min-content, 1fr)' },
+});
+
+const useChoiceStyles = makeStyles({
+  // Choices in a row go on to a second line where the column is too narrow for them all: in one line "Other" ran over
+  // Date of birth beside Gender on the employee form at a 1280 px window (15 Dec 2026).
+  group: { flexWrap: 'wrap', minWidth: 0 },
+});
+
+/** A field with its label beside the control, for a row of actions or filters rather than a form. */
+export function InlineField({ className, ...props }: Omit<FieldProps, 'orientation'>) {
+  const styles = useInlineStyles();
+  return <Field {...props} orientation="horizontal" className={mergeClasses(styles.root, className)} />;
+}
 
 interface BaseProps<T extends FieldValues> {
   control: Control<T>;
@@ -273,6 +294,7 @@ export function ChoiceField<T extends FieldValues>({
   disabled,
   options,
 }: BaseProps<T> & { options: OptionItem[] }) {
+  const styles = useChoiceStyles();
   return (
     <Controller
       control={control}
@@ -287,6 +309,7 @@ export function ChoiceField<T extends FieldValues>({
         >
           <RadioGroup
             layout="horizontal"
+            className={styles.group}
             value={(field.value as string | undefined) ?? ''}
             onChange={(_, data) => field.onChange(data.value)}
             disabled={disabled}

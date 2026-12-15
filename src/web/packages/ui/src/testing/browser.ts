@@ -707,3 +707,358 @@ export async function clippedText(page: Page, selector: string): Promise<Clipped
 export async function clippedBadges(page: Page, scope = 'body'): Promise<ClippedText[]> {
   return clippedText(page, `${scope} .fui-Badge, ${scope} .fui-CounterBadge`);
 }
+
+/** What `fitProblems` finds wrong with how a screen fits its window. */
+export type FitProblemKind =
+  /** The page is wider than the window, so the whole screen scrolls sideways. */
+  | 'page-scrolls-sideways'
+  /** Text drawn over other text or over a control (a field, a button), or two controls over each other. */
+  | 'overlap'
+  /** Text cut off by a box that clips it, with no ellipsis to say so. */
+  | 'cut-off'
+  /** A heading, label, button, tab or badge shortened to an ellipsis. */
+  | 'shortened'
+  /** A badge or chip whose text wraps onto a second line. */
+  | 'badge-wraps';
+
+export interface FitProblem {
+  kind: FitProblemKind;
+  /** The element, as "tag: its text" (the first 60 characters). */
+  where: string;
+  /** For an overlap, what it is drawn over. */
+  other?: string;
+  /** How much: the pixels past the window or the edge, the size of the overlap. */
+  pixels: number;
+}
+
+/** Shortened text in a table's body cells: allowed (a long name or note ends in "…" in a narrow column), but counted. */
+export interface FitReport {
+  problems: FitProblem[];
+  shortenedCells: number;
+}
+
+/**
+ * How the screen fits the window it is drawn in, inside `scope` (the page by default): whether the page scrolls
+ * sideways, and which text is drawn over other text or a control, cut off without an ellipsis, shortened where it should
+ * not be (headings, labels, buttons, tabs, badges) or wrapped in a badge. What a box that scrolls lets the user scroll to
+ * (a wide table in its own box) is not cut off; what a box that hides its overflow clips is. Text a screen reader alone
+ * gets, hidden text and what is in a portal (a tooltip, a toast) are left out. Built for a sweep of every screen at every
+ * window size (apps/staff/fit), so it asks for no selector per screen.
+ */
+export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport> {
+  return page.evaluate((query) => {
+    const root = document.querySelector(query) ?? document.body;
+    const problems: {
+      kind: 'page-scrolls-sideways' | 'overlap' | 'cut-off' | 'shortened' | 'badge-wraps';
+      where: string;
+      other?: string;
+      pixels: number;
+    }[] = [];
+    let shortenedCells = 0;
+
+    const describe = (element: Element) => {
+      const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const name =
+        element.getAttribute('aria-label') ?? element.getAttribute('placeholder') ?? element.getAttribute('name');
+      const what = text || name || '';
+      const tag = element.tagName.toLowerCase();
+      const role = element.getAttribute('role');
+      // Fluent's own class names say which component it is (fui-Card, fui-Badge); the rest are generated.
+      const fluent = [...element.classList].find((name) => name.startsWith('fui-'));
+      return `${tag}${fluent ? `.${fluent}` : ''}${role ? `[${role}]` : ''}: ${what.slice(0, 60)}${what.length > 60 ? '…' : ''}`;
+    };
+
+    interface Box {
+      left: number;
+      top: number;
+      right: number;
+      bottom: number;
+    }
+    const intersect = (a: Box, b: Box): Box => ({
+      left: Math.max(a.left, b.left),
+      top: Math.max(a.top, b.top),
+      right: Math.min(a.right, b.right),
+      bottom: Math.min(a.bottom, b.bottom),
+    });
+    const width = (box: Box) => Math.max(0, box.right - box.left);
+    const height = (box: Box) => Math.max(0, box.bottom - box.top);
+
+    // In a portal (Fluent's tooltips, menus, toasts): drawn over the page by design.
+    const inPortal = (element: Element) => !!element.closest('[data-portal-node], .fui-Portal, [role="tooltip"]');
+
+    // Text a screen reader alone gets is clipped to a pixel; hidden text has no boxes, or is not visible.
+    const hiddenCache = new Map<Element, boolean>();
+    const hidden = (element: Element): boolean => {
+      const known = hiddenCache.get(element);
+      if (known !== undefined) return known;
+      let result = false;
+      if (element !== root && element !== document.body) {
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        result =
+          (box.width <= 1 && box.height <= 1) ||
+          box.width < 1 ||
+          box.height < 1 ||
+          style.visibility === 'hidden' ||
+          style.opacity === '0' ||
+          (element.parentElement ? hidden(element.parentElement) : false);
+        // A box of no size that lets its content overflow (display: contents, an inline wrapper) hides nothing.
+        if ((box.width < 1 || box.height < 1) && style.overflow === 'visible' && style.opacity !== '0') {
+          result = style.visibility === 'hidden' || (element.parentElement ? hidden(element.parentElement) : false);
+        }
+      }
+      hiddenCache.set(element, result);
+      return result;
+    };
+
+    // What of the page an element's content may show: the inside of every box around it that does not let its content
+    // overflow. Each such box is remembered with whether the user can scroll it.
+    interface Clip {
+      box: Box;
+      /** The nearest box that clips without scrolling (overflow hidden or clip), with its text-overflow. */
+      hard?: { element: Element; box: Box };
+    }
+    const clipCache = new Map<Element, Clip>();
+    const viewport: Box = { left: -1e6, top: -1e6, right: 1e6, bottom: 1e6 };
+    const clipOf = (element: Element | null): Clip => {
+      if (!element || element === document.documentElement) return { box: viewport };
+      const known = clipCache.get(element);
+      if (known) return known;
+      const outer = clipOf(element.parentElement);
+      const style = getComputedStyle(element);
+      let clip = outer;
+      if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+        const rect = element.getBoundingClientRect();
+        const inside: Box = {
+          left: rect.left + element.clientLeft,
+          top: rect.top + element.clientTop,
+          right: rect.left + element.clientLeft + element.clientWidth,
+          bottom: rect.top + element.clientTop + element.clientHeight,
+        };
+        // A box of no size clips nothing of its own (a display: contents wrapper reports overflow but draws no box).
+        if (width(inside) > 0 && height(inside) > 0) {
+          const scrolls = ['auto', 'scroll'].includes(style.overflowX);
+          // What a box that scrolls holds past its edge is the user's to scroll to, even where a box around it hides
+          // its overflow (a wide table in a Card): that box cuts it only if it also cuts the box that scrolls.
+          const within = (box: Box, around: Box) =>
+            box.left >= around.left - 1 &&
+            box.right <= around.right + 1 &&
+            box.top >= around.top - 1 &&
+            box.bottom <= around.bottom + 1;
+          const hard = !scrolls
+            ? style.overflowX !== 'visible'
+              ? { element, box: inside }
+              : outer.hard
+            : outer.hard && !within(inside, outer.hard.box)
+              ? outer.hard
+              : undefined;
+          clip = { box: intersect(outer.box, inside), hard };
+        }
+      }
+      clipCache.set(element, clip);
+      return clip;
+    };
+
+    // Shortened to an ellipsis where the whole text should show: a heading, a label, a button, a tab, a badge.
+    const mustShowWhole = (element: Element) =>
+      !!element.closest(
+        'th, [role="columnheader"], h1, h2, h3, h4, h5, h6, label, button, [role="button"], [role="tab"], ' +
+          '[role="menuitem"], .fui-Badge, .fui-CounterBadge, .fui-Field__label, legend',
+      );
+    const ellipsisOn = (element: Element, upTo: Element) => {
+      for (let at: Element | null = element; at; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        // A clamp of lines ends its last line in an ellipsis of its own, whatever text-overflow says.
+        if (style.textOverflow === 'ellipsis' || (style.webkitLineClamp && style.webkitLineClamp !== 'none')) {
+          return true;
+        }
+        if (at === upTo) break;
+      }
+      return false;
+    };
+
+    // 1. The page wider than the window: the outermost elements that reach past its right edge while their parent does
+    // not, which is where the layout gives way.
+    const windowWidth = document.documentElement.clientWidth;
+    const pageWidth = document.scrollingElement?.scrollWidth ?? windowWidth;
+    if (pageWidth > windowWidth + 1) {
+      const culprits: Element[] = [];
+      const walk = (element: Element) => {
+        if (culprits.length >= 5 || inPortal(element)) return;
+        const box = element.getBoundingClientRect();
+        const reaches = box.right > windowWidth + 1 && box.width > 0;
+        const parentBox = element.parentElement?.getBoundingClientRect();
+        if (reaches && parentBox && parentBox.right <= windowWidth + 1) {
+          culprits.push(element);
+          return;
+        }
+        // An element that scrolls or clips keeps what is inside it.
+        const style = getComputedStyle(element);
+        if (element !== document.body && style.overflowX !== 'visible') return;
+        for (const child of element.children) walk(child);
+      };
+      walk(document.body);
+      if (culprits.length === 0) culprits.push(document.body);
+      for (const element of culprits) {
+        problems.push({
+          kind: 'page-scrolls-sideways',
+          where: describe(element),
+          pixels: Math.round(Math.max(pageWidth, element.getBoundingClientRect().right) - windowWidth),
+        });
+      }
+    }
+
+    // 2. Every line of text and every control, as the part of its box the user can see.
+    interface Item {
+      box: Box;
+      owner: Element;
+      control: boolean;
+    }
+    const items: Item[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const owner = node.parentElement;
+      if (!owner || !node.textContent?.trim() || owner.closest('svg, script, style, noscript, canvas')) continue;
+      if (inPortal(owner) || hidden(owner)) continue;
+      const clip = clipOf(owner);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) {
+        if (rect.width < 1 || rect.height < 1) continue;
+        // Placed wholly above or left of the page, as a skip link is until it has focus: hidden by design.
+        if (rect.right <= 0 || rect.bottom <= 0) continue;
+        const line: Box = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+        const seen = intersect(line, clip.box);
+        // 3. Cut off: a box that hides its overflow cuts the line, whether or not a box that scrolls also does.
+        if (clip.hard) {
+          const cut = Math.max(line.right - clip.hard.box.right, clip.hard.box.left - line.left);
+          const vertical = Math.max(line.bottom - clip.hard.box.bottom, clip.hard.box.top - line.top);
+          // A line more than half out of the box upwards or downwards is a line scrolled or clamped away: counted
+          // only by its width (a clamp of lines is meant).
+          if (cut > 1 && vertical < height(line) / 2) {
+            const shortened = ellipsisOn(owner, clip.hard.element);
+            // The box that cuts it says where on the screen it is.
+            const inside = clip.hard.element === owner ? undefined : describe(clip.hard.element);
+            if (!shortened) {
+              problems.push({ kind: 'cut-off', where: describe(owner), other: inside, pixels: Math.round(cut) });
+            } else if (mustShowWhole(owner)) {
+              problems.push({ kind: 'shortened', where: describe(owner), other: inside, pixels: Math.round(cut) });
+            } else {
+              shortenedCells += 1;
+            }
+          }
+        }
+        if (width(seen) >= 1 && height(seen) >= 1) items.push({ box: seen, owner, control: false });
+      }
+    }
+    const controls = root.querySelectorAll(
+      'input:not([type="hidden"]), select, textarea, button, [role="button"], [role="combobox"], [role="checkbox"], ' +
+        '[role="radio"], [role="switch"], [role="tab"], [role="slider"]',
+    );
+    for (const control of controls) {
+      if (inPortal(control) || hidden(control)) continue;
+      // A native checkbox or radio is drawn by its Fluent wrapper and sits under its own indicator.
+      if (control instanceof HTMLInputElement && ['checkbox', 'radio'].includes(control.type)) continue;
+      const rect = control.getBoundingClientRect();
+      const seen = intersect(
+        { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+        clipOf(control).box,
+      );
+      if (width(seen) >= 1 && height(seen) >= 1) items.push({ box: seen, owner: control, control: true });
+    }
+
+    // 4. Overlap: two items whose boxes cross by at least 3 px each way, neither inside the other's element. Lines of
+    // one element never overlap each other. Items are put in cells of 64 px so that only neighbours are compared.
+    const CELL = 64;
+    const cells = new Map<string, number[]>();
+    items.forEach((item, index) => {
+      for (let x = Math.floor(item.box.left / CELL); x <= Math.floor(item.box.right / CELL); x++) {
+        for (let y = Math.floor(item.box.top / CELL); y <= Math.floor(item.box.bottom / CELL); y++) {
+          const key = `${x},${y}`;
+          const list = cells.get(key);
+          if (list) list.push(index);
+          else cells.set(key, [index]);
+        }
+      }
+    });
+    const reported = new Set<string>();
+    const related = (a: Element, b: Element) => a.contains(b) || b.contains(a);
+    // A control and its own label, input wrapper or field: Fluent draws an input inside a span that holds its icons.
+    const sameControl = (a: Element, b: Element) => {
+      const wrapper = (element: Element) =>
+        element.closest(
+          '.fui-Input, .fui-Combobox, .fui-Dropdown, .fui-SpinButton, .fui-Textarea, .fui-Select, .fui-DatePicker, .fui-SearchBox, .fui-Checkbox, .fui-Radio, .fui-Switch, .fui-Slider',
+        );
+      const wa = wrapper(a);
+      return !!wa && wa === wrapper(b);
+    };
+    // A count badge pinned over the corner of its button (unread notifications) sits there by design.
+    const pinnedBadge = (element: Element) => {
+      const badge = element.closest('.fui-Badge, .fui-CounterBadge');
+      return !!badge && ['absolute', 'fixed'].includes(getComputedStyle(badge).position);
+    };
+    // A bar that stays in place while the page scrolls under it (a form's Save bar, a sticky side panel) is drawn over
+    // what scrolls by design: only what is in the same layer is compared.
+    const layerCache = new Map<Element, Element | null>();
+    const layerOf = (element: Element): Element | null => {
+      if (layerCache.has(element)) return layerCache.get(element)!;
+      const position = getComputedStyle(element).position;
+      const layer =
+        position === 'sticky' || position === 'fixed'
+          ? element
+          : element === root || !element.parentElement
+            ? null
+            : layerOf(element.parentElement);
+      layerCache.set(element, layer);
+      return layer;
+    };
+    for (const list of cells.values()) {
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = items[list[i]!]!;
+          const b = items[list[j]!]!;
+          if (a.owner === b.owner || related(a.owner, b.owner) || sameControl(a.owner, b.owner)) continue;
+          if (pinnedBadge(a.owner) || pinnedBadge(b.owner) || layerOf(a.owner) !== layerOf(b.owner)) continue;
+          const over = intersect(a.box, b.box);
+          if (width(over) < 3 || height(over) < 3) continue;
+          const first = describe(a.owner);
+          const second = describe(b.owner);
+          const key = [first, second].sort().join(' | ');
+          if (reported.has(key)) continue;
+          reported.add(key);
+          problems.push({
+            kind: 'overlap',
+            where: first,
+            other: second,
+            pixels: Math.round(Math.min(width(over), height(over))),
+          });
+        }
+      }
+    }
+
+    // 5. A badge whose text runs over more than one line.
+    for (const badge of root.querySelectorAll('.fui-Badge, .fui-CounterBadge')) {
+      if (inPortal(badge) || hidden(badge)) continue;
+      const tops: number[] = [];
+      const badgeWalker = document.createTreeWalker(badge, NodeFilter.SHOW_TEXT);
+      for (let node = badgeWalker.nextNode(); node; node = badgeWalker.nextNode()) {
+        if (!node.textContent?.trim() || !node.parentElement || hidden(node.parentElement)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) if (rect.width > 0 && rect.height > 0) tops.push(rect.top);
+      }
+      tops.sort((x, y) => x - y);
+      const lines = tops.filter((top, index) => index === 0 || top - tops[index - 1]! > 4).length;
+      if (lines > 1) problems.push({ kind: 'badge-wraps', where: describe(badge), pixels: lines });
+    }
+
+    // The same problem once (a list repeats its rows).
+    const unique = new Map<string, (typeof problems)[number]>();
+    for (const problem of problems) {
+      const key = `${problem.kind}|${problem.where}|${problem.other ?? ''}`;
+      const known = unique.get(key);
+      if (!known || known.pixels < problem.pixels) unique.set(key, problem);
+    }
+    return { problems: [...unique.values()], shortenedCells };
+  }, scope);
+}

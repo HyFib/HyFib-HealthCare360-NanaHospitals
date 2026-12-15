@@ -23,7 +23,9 @@ const useStyles = makeStyles({
   end: { textAlign: 'end' },
   center: { textAlign: 'center' },
   low: { [NARROW]: { display: 'none' } },
-  cell: { verticalAlign: 'top', paddingTop: '6px', paddingBottom: '6px' },
+  // A long word breaks inside its cell rather than running into the next one ("Paracetamol 500 mg tablet" over its
+  // batch on a stock count at a 1024 px window, 15 Dec 2026).
+  cell: { verticalAlign: 'top', paddingTop: '6px', paddingBottom: '6px', overflowWrap: 'anywhere' },
   footer: { backgroundColor: tokens.colorNeutralBackground2 },
   highlight: { backgroundColor: tokens.colorPaletteRedBackground1 },
 });

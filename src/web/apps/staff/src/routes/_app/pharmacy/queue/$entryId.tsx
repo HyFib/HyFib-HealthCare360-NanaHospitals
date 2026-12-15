@@ -188,7 +188,9 @@ const useStyles = makeStyles({
     alignItems: 'center',
     color: tokens.colorNeutralForeground2,
   },
-  drug: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '220px' },
+  // As wide as its column: the column keeps 220 px and the table scrolls sideways below that. A minimum here instead
+  // let the medicine run over the stock and the quantity beside it (15 Dec 2026).
+  drug: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
   muted: { color: tokens.colorNeutralForeground3 },
   problem: { color: tokens.colorPaletteRedForeground1 },
   qty: { width: '110px' },
@@ -953,7 +955,12 @@ function EntryScreen({
               columns={
                 open
                   ? [
-                      { key: 'drug', header: 'Prescribed', render: (row) => <DrugCell plan={row as LinePlan} /> },
+                      {
+                        key: 'drug',
+                        header: 'Prescribed',
+                        minWidth: 220,
+                        render: (row) => <DrugCell plan={row as LinePlan} />,
+                      },
                       {
                         key: 'left',
                         header: 'Left to give',
@@ -1050,7 +1057,12 @@ function EntryScreen({
                       },
                     ]
                   : [
-                      { key: 'drug', header: 'Medicine', render: (row) => <DrugSummary line={row as QueueLineDto} /> },
+                      {
+                        key: 'drug',
+                        header: 'Medicine',
+                        minWidth: 220,
+                        render: (row) => <DrugSummary line={row as QueueLineDto} />,
+                      },
                       {
                         key: 'req',
                         header: 'Prescribed',

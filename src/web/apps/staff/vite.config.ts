@@ -32,8 +32,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
-    // a11y/*.spec.ts are Playwright's: the built app in a browser (pnpm test:a11y).
-    exclude: [...configDefaults.exclude, 'a11y/**'],
+    // a11y/*.spec.ts and fit/*.spec.ts are Playwright's: the built app in a browser (pnpm test:a11y, the fit sweep).
+    exclude: [...configDefaults.exclude, 'a11y/**', 'fit/**'],
     // Form tests drive Fluent components with user-event. When the staff and portal suites run side by side
     // (pnpm -r test, as CI does) one can take longer than the 5 s default; the portal allows 20 s for the same reason.
     testTimeout: 20_000,

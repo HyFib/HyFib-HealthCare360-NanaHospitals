@@ -1,6 +1,6 @@
-import { Caption1, Field, Select, Text } from '@fluentui/react-components';
+import { Caption1, Select, Text } from '@fluentui/react-components';
 import { formatDateTime } from '@hc360/core';
-import { DataTable, Section, StatusBadge } from '@hc360/ui';
+import { DataTable, InlineField, Section, StatusBadge } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { COMMUNICATIONS_PAGE_SIZE, crmQueries } from './api';
@@ -26,7 +26,7 @@ export function CommunicationsHistory({ patientId }: { patientId: string }) {
     <Section
       title="Communications"
       actions={
-        <Field label="Show" orientation="horizontal" size="small">
+        <InlineField label="Show" size="small">
           <Select
             size="small"
             value={kind ?? ''}
@@ -42,7 +42,7 @@ export function CommunicationsHistory({ patientId }: { patientId: string }) {
               </option>
             ))}
           </Select>
-        </Field>
+        </InlineField>
       }
     >
       <DataTable

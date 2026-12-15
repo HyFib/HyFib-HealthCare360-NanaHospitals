@@ -118,8 +118,10 @@ const useStyles = makeStyles({
   chipRed: { backgroundColor: tokens.colorPaletteRedBackground2, color: tokens.colorPaletteRedForeground2 },
   chipGrape: { backgroundColor: tokens.colorPaletteGrapeBackground2, color: tokens.colorPaletteGrapeForeground2 },
   chipNeutral: { backgroundColor: tokens.colorNeutralBackground3, color: tokens.colorNeutralForeground2 },
-  name: { fontWeight: tokens.fontWeightSemibold, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  muted: { color: tokens.colorNeutralForeground3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  // The patient's name and details are shown whole, over two lines if they must, never shortened: "Sunil Vasant
+  // Desh…" on a tile was cut at every window size (15 Dec 2026).
+  name: { fontWeight: tokens.fontWeightSemibold, overflowWrap: 'anywhere' },
+  muted: { color: tokens.colorNeutralForeground3, overflowWrap: 'anywhere' },
   alerts: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: 'auto' },
   features: { display: 'flex', gap: '4px', flexWrap: 'wrap' },
   feature: {

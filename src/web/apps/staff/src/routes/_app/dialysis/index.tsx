@@ -88,7 +88,14 @@ const useStyles = makeStyles({
   },
   tileDirty: { border: `2px solid ${tokens.colorPaletteDarkOrangeBorder2}` },
   tileOff: { opacity: 0.7, backgroundColor: tokens.colorNeutralBackground3 },
-  tileHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' },
+  // The status goes under the machine's code when the tile has no room beside it.
+  tileHead: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: '4px 8px',
+    flexWrap: 'wrap',
+  },
   code: { fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightBold },
   sessions: { display: 'flex', flexDirection: 'column', gap: '4px' },
   session: {
@@ -106,7 +113,8 @@ const useStyles = makeStyles({
     ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover },
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
   },
-  truncate: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  // A patient's name is shown whole, over two lines if it must, never shortened (15 Dec 2026).
+  patientName: { minWidth: 0, overflowWrap: 'anywhere' },
   muted: { color: tokens.colorNeutralForeground3 },
   group: { display: 'flex', flexDirection: 'column', gap: '8px' },
   groupHead: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
@@ -505,7 +513,7 @@ function MachineTile({
               aria-label={`${shiftLabel[s.shift]}: ${s.patientName}`}
             >
               <Caption1 className={styles.muted}>{shiftLabel[s.shift]}</Caption1>
-              <Text className={styles.truncate} weight="semibold">
+              <Text className={styles.patientName} weight="semibold">
                 {s.patientName}
               </Text>
               <SessionStatusBadge status={s.status} />

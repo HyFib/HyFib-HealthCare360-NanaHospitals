@@ -2,7 +2,6 @@ import {
   Badge,
   Button,
   Caption1,
-  Field,
   makeStyles,
   Menu,
   MenuItem,
@@ -27,7 +26,17 @@ import {
   ShieldErrorRegular,
 } from '@fluentui/react-icons';
 import { formatDate, formatDateOnly, formatDateTime, formatTime, todayIso } from '@hc360/core';
-import { DataTable, EmptyState, ErrorState, KpiCard, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import {
+  DataTable,
+  EmptyState,
+  ErrorState,
+  InlineField,
+  KpiCard,
+  Page,
+  PageHeader,
+  Section,
+  useNotify,
+} from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -383,7 +392,7 @@ function QcPage() {
                 }
                 actions={
                   <>
-                    <Field label="Period" orientation="horizontal">
+                    <InlineField label="Period">
                       <Select
                         value={String(days)}
                         onChange={(_, data) =>
@@ -403,7 +412,7 @@ function QcPage() {
                           </option>
                         ))}
                       </Select>
-                    </Field>
+                    </InlineField>
                     {canManage && selectedLot && (
                       <>
                         <Button
