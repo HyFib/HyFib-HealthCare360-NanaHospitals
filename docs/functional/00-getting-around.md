@@ -88,6 +88,7 @@ This part covers what every member of staff meets before and around their daily 
 - **Patients**: up to 6 matches once you type 3 characters. Each shows the name, UHID, age and sex, and a partly hidden mobile number.
 - **Screens**: menu links and Home shortcuts that match the words typed.
 - "No matches. Try a UHID, a 10-digit mobile number, an ABHA number or part of a name."
+- Staff who may not read patients who type 3 characters or more see "Your role cannot search patients, so no patient was looked for. Ask your administrator to add "Search and view patient demographics" to your role." This tells them the patient may well be registered, and what the administrator adds in Administration › Roles.
 
 **What you can do.**
 - Use ↑ ↓ to move, Enter to open and Esc to close. A patient opens their profile (→ see 01-op-front-desk.md, Patient profile).
