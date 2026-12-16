@@ -47,7 +47,7 @@ const useStyles = makeStyles({
 const ROLES: PrinterRole[] = ['labels', 'wristbands', 'receipts', 'documents'];
 
 /**
- * The printers of this computer, one card per kind of print. A kind with a printer prints straight to it; a kind
+ * The printers of this computer (at a terminal, the terminal's), one card per kind of print. A kind with a printer prints straight to it; a kind
  * without one shows the print dialog. Label and wristband printers also say how HC360 talks to them and what stock
  * they hold. Each card prints a test with what is on the screen, saved or not.
  */
@@ -122,6 +122,7 @@ export function PrinterSetupForm({
                 setValue={form.setValue}
                 role={role}
                 installed={installed}
+                atTerminal={!!info.terminal}
                 disabled={!canEdit}
               />
               {(role === 'labels' || role === 'wristbands') && chosen !== NO_PRINTER && (
@@ -144,7 +145,11 @@ export function PrinterSetupForm({
           <Button disabled={saving || !form.formState.isDirty} onClick={() => form.reset(toForm(info.setup))}>
             Undo changes
           </Button>
-          <Caption1 className={styles.muted}>The printers apply to everyone who uses HC360 on this computer.</Caption1>
+          <Caption1 className={styles.muted}>
+            {info.terminal
+              ? 'The printers apply to everyone who uses HC360 at this terminal.'
+              : 'The printers apply to everyone who uses HC360 on this computer.'}
+          </Caption1>
         </div>
       )}
     </form>
@@ -157,12 +162,15 @@ function PrinterField({
   setValue,
   role,
   installed,
+  atTerminal,
   disabled,
 }: {
   control: Control<PrinterSetupForm>;
   setValue: UseFormSetValue<PrinterSetupForm>;
   role: PrinterRole;
   installed: PrinterInfo[];
+  /** The printers are a terminal's, whose printers come and go with its session. */
+  atTerminal: boolean;
   disabled: boolean;
 }) {
   return (
@@ -176,7 +184,11 @@ function PrinterField({
             label="Printer"
             validationState={missing ? 'warning' : 'none'}
             validationMessage={
-              missing ? `"${field.value}" is not installed on this computer. Choose another printer.` : undefined
+              missing
+                ? atTerminal
+                  ? `"${field.value}" is not connected to this terminal now. Choose another printer.`
+                  : `"${field.value}" is not installed on this computer. Choose another printer.`
+                : undefined
             }
           >
             <Select

@@ -44,10 +44,17 @@ describe('saving the printers of this computer', () => {
       'desktop',
       '/api/v1/integrations/printers/changes',
     ]);
-    expect(savePrinterSetup).toHaveBeenCalledWith(expect.objectContaining({ updatedBy: 'Asha Rao' }));
+    expect(savePrinterSetup).toHaveBeenCalledWith(expect.objectContaining({ updatedBy: 'Asha Rao' }), null);
     expect(saved.updatedBy).toBe('Asha Rao');
     const recorded = post.mock.calls[1]?.[1] as { roles: { role: string; code: string | null }[] };
     expect(recorded.roles.find((r) => r.role === 'wristbands')?.code).toBe('qr');
+  });
+
+  it('tells HC360 Desktop which terminal the screen showed, so a session moved to another terminal saves nothing', async () => {
+    await printersApi.save(setup, 'Counter 3 on NANA-HOST', 'device-1', 'Counter 3');
+
+    expect(savePrinterSetup).toHaveBeenCalledWith(expect.objectContaining({ updatedBy: 'Asha Rao' }), 'Counter 3');
+    expect(post.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ computer: 'Counter 3 on NANA-HOST' }));
   });
 
   it('records nothing when the server refuses the change or HC360 Desktop does not save it', async () => {

@@ -124,6 +124,15 @@ describe('PrinterSetupForm', () => {
     expect(screen.getAllByRole('button', { name: 'Print a test' })[1]).toBeDisabled();
   });
 
+  it("says at a terminal that the printers are the terminal's, and that one not there now is not connected", () => {
+    renderForm({ info: { ...info, terminal: { name: 'VCP-COUNTER3', identifiedBy: 'client' } } });
+
+    expect(screen.getByText('The printers apply to everyone who uses HC360 at this terminal.')).toBeInTheDocument();
+    expect(
+      screen.getByText('"ZDesigner GK420t" is not connected to this terminal now. Choose another printer.'),
+    ).toBeInTheDocument();
+  });
+
   it('shows the printers without changing them for staff who may not set up printers', () => {
     renderForm({ canEdit: false });
 

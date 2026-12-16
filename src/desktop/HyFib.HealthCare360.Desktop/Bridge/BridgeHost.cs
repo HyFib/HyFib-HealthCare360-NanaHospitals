@@ -215,10 +215,17 @@ internal sealed class BridgeHost(
                 var setup = Required(parameters).TryGetProperty("setup", out var value) && value.ValueKind == JsonValueKind.Object
                     ? value.Deserialize<WorkstationPrinters>(Json)
                     : null;
+
+                // The terminal the page showed the printers for (null: the computer's own screen), so that a session
+                // taken up at another terminal since saves nothing for the wrong one. Older staff apps do not say.
+                var shown = Required(parameters).TryGetProperty("terminal", out var terminal)
+                    ? new ShownTerminal(terminal.ValueKind == JsonValueKind.String ? terminal.GetString() : null)
+                    : null;
                 return printers.Save(
                     setup ?? throw new BridgeException("bad_request", "No printers to save."),
                     PrintService.ListPrinters().Select(p => p.Name).ToList(),
-                    DateTimeOffset.UtcNow);
+                    DateTimeOffset.UtcNow,
+                    shown);
             }
 
             case "printer.printHtml":
@@ -247,6 +254,15 @@ internal sealed class BridgeHost(
 
             case "scanner.saveSetup":
             {
+                // At a terminal the scanner's port would be the computer's, which every terminal's session shares, so its
+                // scans could reach the wrong person's screen: HC360 does not listen to it there (MainWindow).
+                if (printers.Terminal() is { } terminal)
+                {
+                    throw new BridgeException(
+                        "not_allowed",
+                        $"This session is at terminal '{terminal.Name}', where HC360 does not use a scanner on a COM port. Set the scanner to type like a keyboard: it then needs no setting up.");
+                }
+
                 // As printer.saveSetup: offered only to staff allowed to set up printers, after the server approved it.
                 var setup = Required(parameters).TryGetProperty("setup", out var value) && value.ValueKind == JsonValueKind.Object
                     ? value.Deserialize<WorkstationScanner>(Json)

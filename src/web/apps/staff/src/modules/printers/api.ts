@@ -25,7 +25,7 @@ export const printerKeys = {
 };
 
 export const printerQueries = {
-  /** This computer's printers, from HC360 Desktop. */
+  /** This computer's printers (at a terminal, the terminal's), from HC360 Desktop. */
   setup: () => queryOptions({ queryKey: printerKeys.setup, queryFn: () => bridge.getPrinterSetup(), retry: false }),
   /** The printers installed in Windows on this computer, the default first. */
   installed: () =>
@@ -45,13 +45,19 @@ export const printerQueries = {
 export const printersApi = {
   /**
    * Saves this computer's printers: the server first checks that the user may set up printers and names who the change
-   * is saved as; HC360 Desktop then saves it for everyone who uses the computer; and once saved, the server records
-   * the change in the audit trail. A change HC360 Desktop refuses is not recorded.
+   * is saved as; HC360 Desktop then saves it for everyone who uses the computer (at a terminal, the terminal's
+   * printers: `terminal` is the one the screen showed, null for the computer's own screen); and once saved, the server
+   * records the change in the audit trail. A change HC360 Desktop refuses is not recorded.
    */
-  save: async (setup: WorkstationPrinters, computer: string, deviceId: string | null): Promise<WorkstationPrinters> => {
+  save: async (
+    setup: WorkstationPrinters,
+    computer: string,
+    deviceId: string | null,
+    terminal: string | null = null,
+  ): Promise<WorkstationPrinters> => {
     const change = toChange(setup, computer, deviceId);
     const approval = await api.post<{ changedBy: string }>('/api/v1/integrations/printers/changes/approval', change);
-    const saved = await bridge.savePrinterSetup({ ...setup, updatedBy: approval.changedBy });
+    const saved = await bridge.savePrinterSetup({ ...setup, updatedBy: approval.changedBy }, terminal);
     try {
       await api.post<void>('/api/v1/integrations/printers/changes', change);
     } catch (error) {

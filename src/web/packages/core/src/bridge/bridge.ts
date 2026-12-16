@@ -113,6 +113,23 @@ export interface WorkstationPrinters {
   updatedBy?: string | null;
 }
 
+/**
+ * The terminal a person works at when HC360 Desktop runs in their session on a computer that serves several terminals
+ * at once (a vCloudPoint host and its zero clients, a Remote Desktop or Citrix host and its thin clients, a VMware
+ * Horizon desktop). Each terminal keeps printers of its own.
+ */
+export interface PrinterTerminal {
+  /** The name the terminal gives its session, or the Windows account signed in there (`identifiedBy`). */
+  name: string;
+  /** `account` when the terminal gives no name, or IT's policy says to tell the terminals apart by Windows account. */
+  identifiedBy: 'client' | 'account';
+  /**
+   * Another session on the computer has the same name now, so HC360 cannot tell the two terminals apart: it shows the
+   * print dialog there, and the printers cannot be set, until each terminal has a name of its own.
+   */
+  nameShared?: boolean;
+}
+
 export interface PrinterSetupInfo {
   setup: WorkstationPrinters;
   /** IT fixed the printers in the HC360 Desktop policy: they are shown, not changed. */
@@ -123,6 +140,11 @@ export interface PrinterSetupInfo {
    * page and the print dialog until someone sets it again. Older HC360 Desktops leave it out.
    */
   problems?: string[] | null;
+  /**
+   * The terminal the printers are for when HC360 Desktop runs in a terminal's session; null (or left out, by older HC360
+   * Desktops) on the computer's own screen, where they are the computer's.
+   */
+  terminal?: PrinterTerminal | null;
 }
 
 /**
@@ -260,8 +282,13 @@ export const bridge = {
   listPrinters: () => invoke<PrinterInfo[]>('printer.list'),
   /** This computer's printers for each kind of print. An HC360 Desktop older than this answers `method_not_found`. */
   getPrinterSetup: () => invoke<PrinterSetupInfo>('printer.getSetup'),
-  /** Saves this computer's printers for everyone who uses it; returns what was saved. */
-  savePrinterSetup: (setup: WorkstationPrinters) => invoke<WorkstationPrinters>('printer.saveSetup', { setup }),
+  /**
+   * Saves this computer's printers for everyone who uses it, or at a terminal the terminal's; returns what was saved.
+   * `terminal` is the terminal the screen showed the printers for (null: the computer's own screen): HC360 Desktop
+   * refuses with `terminal_changed` when the session is on another one now.
+   */
+  savePrinterSetup: (setup: WorkstationPrinters, terminal?: string | null) =>
+    invoke<WorkstationPrinters>('printer.saveSetup', terminal === undefined ? { setup } : { setup, terminal }),
   /** This computer's serial barcode scanner. An HC360 Desktop older than this answers `method_not_found`. */
   getScannerSetup: () => invoke<ScannerSetupInfo>('scanner.getSetup'),
   /** Saves this computer's serial scanner for everyone who uses it and listens to it; returns what was saved. */

@@ -10,7 +10,8 @@ namespace HyFib.HealthCare360.Desktop.Bridge;
 /// <summary>
 /// What HC360 Desktop keeps for the computer rather than the Windows account, under
 /// <c>%ProgramData%\HyFib\HC360Desktop</c>: the printers and the barcode scanner, saved in <c>Workstation</c> for
-/// everyone who uses the computer, and the read-only machine policy (<c>policy.json</c>) in which IT may fix them.
+/// everyone who uses the computer (and the printers of each terminal a computer serves, in <c>Workstation\Terminals</c>),
+/// and the read-only machine policy (<c>policy.json</c>) in which IT may fix them.
 /// </summary>
 internal static class WorkstationFiles
 {
@@ -28,6 +29,33 @@ internal static class WorkstationFiles
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         File.WriteAllText(temp, contents);
         File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>
+    /// As <see cref="Write"/>, for a file in <paramref name="folder"/>, a folder inside <paramref name="parent"/> that takes
+    /// its rights from it. A junction or a link in the folder's place is refused: any user may make one there, to have
+    /// HC360 write where that user could not.
+    /// </summary>
+    /// <exception cref="IOException">The folder is a junction or a link, or the file could not be written.</exception>
+    public static void WriteInside(string parent, string folder, string path, string contents)
+    {
+        EnsureFolder(parent);
+        if (IsLink(folder))
+        {
+            throw new IOException($"{folder} is a junction or a link.");
+        }
+
+        Directory.CreateDirectory(folder);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllText(temp, contents);
+        File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>Whether the folder is a junction or a link (a reparse point) rather than a folder of its own.</summary>
+    public static bool IsLink(string folder)
+    {
+        var info = new DirectoryInfo(folder);
+        return info.Exists && (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null);
     }
 
     /// <summary>Text the staff app sent, without control characters, trimmed and cut to <paramref name="max"/>.</summary>
