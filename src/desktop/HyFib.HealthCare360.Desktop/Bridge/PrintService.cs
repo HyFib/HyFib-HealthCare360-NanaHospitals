@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Printing;
 using Microsoft.Web.WebView2.Core;
 using Serilog;
@@ -92,6 +93,7 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
 
         // One job at a time keeps slips from interleaving on shared counter printers.
         await _gate.WaitAsync();
+        var gateHeld = true;
         CoreWebView2Controller? controller = null;
         PrintOutcome outcome;
         try
@@ -142,13 +144,44 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
             else
             {
                 var opened = DateTime.UtcNow;
+                var title = DialogPrintWait.Title(request.Html);
+                var user = Environment.UserName;
                 view.ShowPrintUI(CoreWebView2PrintDialogKind.System);
-                // The system dialog runs on its own; keep the document alive long enough to spool.
-                await Task.Delay(TimeSpan.FromSeconds(30));
 
-                // The printer was the person's to choose: those that took a job while the dialog was open are the ones to ask.
+                // The dialog is the person's to answer, so other prints (a token slip at the next counter) need not wait for it.
+                _gate.Release();
+                gateHeld = false;
+
+                // Keep the document until this person's job has spooled: closing it while the dialog is open makes Print do
+                // nothing. The printer was theirs to choose, so every installed printer is asked.
                 var installed = PrinterSettings.InstalledPrinters.Cast<string>().ToList();
-                var received = await Task.Run(() => PrinterStatus.ReceivingJobsSince(installed, opened));
+                var clock = Stopwatch.StartNew();
+                TimeSpan? seenAt = null;
+                IReadOnlyList<DialogJob> received = [];
+                while (true)
+                {
+                    await Task.Delay(DialogPrintWait.Poll);
+                    var jobs = await Task.Run(() => PrinterStatus.ReceivingJobsSince(
+                        installed,
+                        job => DialogPrintWait.IsThisPrint(job.TimeJobSubmitted.ToUniversalTime(), job.Submitter, job.Name, opened, user, title)));
+                    if (jobs.Count > 0)
+                    {
+                        received = jobs;
+                        seenAt ??= clock.Elapsed;
+                    }
+
+                    var sinceSeen = seenAt is { } at ? clock.Elapsed - at : (TimeSpan?)null;
+                    if (DialogPrintWait.IsDone(clock.Elapsed, sinceSeen, received.Any(r => r.Spooling) && jobs.Count > 0))
+                    {
+                        break;
+                    }
+                }
+
+                if (seenAt is null)
+                {
+                    Log.Information("No print job was seen within {Limit} of the print dialog opening", DialogPrintWait.Limit);
+                }
+
                 var worst = PrinterStatus.Worst(received.Select(r => r.Condition));
                 outcome = PrinterStatus.Outcome(received.Count == 1 ? received[0].Printer : null, worst);
             }
@@ -156,7 +189,10 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
         finally
         {
             controller?.Close();
-            _gate.Release();
+            if (gateHeld)
+            {
+                _gate.Release();
+            }
         }
 
         if (outcome.Status != PrintOutcome.Printed)
