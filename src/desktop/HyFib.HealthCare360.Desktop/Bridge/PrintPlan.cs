@@ -1,3 +1,6 @@
+using System.Drawing.Printing;
+using Microsoft.Web.WebView2.Core;
+
 namespace HyFib.HealthCare360.Desktop.Bridge;
 
 /// <summary>Which page a WebView2 print attempt asks the printer for.</summary>
@@ -91,4 +94,29 @@ internal static class PrintPlan
             ? (MaxRenderPixels, (uint)Math.Max(1, Math.Floor(height * MaxRenderPixels / width)))
             : ((uint)Math.Max(1, Math.Floor(width * MaxRenderPixels / height)), MaxRenderPixels);
     }
+
+    /// <summary>The print dialog's duplex choice as WebView2's: vertical is the long edge, horizontal the short edge.</summary>
+    internal static CoreWebView2PrintDuplex ToWebView2(Duplex duplex) => duplex switch
+    {
+        Duplex.Simplex => CoreWebView2PrintDuplex.OneSided,
+        Duplex.Vertical => CoreWebView2PrintDuplex.TwoSidedLongEdge,
+        Duplex.Horizontal => CoreWebView2PrintDuplex.TwoSidedShortEdge,
+        _ => CoreWebView2PrintDuplex.Default,
+    };
+
+    /// <summary>The print dialog's colour choice as WebView2's; none chosen keeps the printer's default.</summary>
+    internal static CoreWebView2PrintColorMode ToWebView2Color(bool? color) => color switch
+    {
+        true => CoreWebView2PrintColorMode.Color,
+        false => CoreWebView2PrintColorMode.Grayscale,
+        null => CoreWebView2PrintColorMode.Default,
+    };
+
+    /// <summary>The print dialog's collation choice as WebView2's; none chosen keeps the printer's default.</summary>
+    internal static CoreWebView2PrintCollation ToWebView2Collation(bool? collate) => collate switch
+    {
+        true => CoreWebView2PrintCollation.Collated,
+        false => CoreWebView2PrintCollation.Uncollated,
+        null => CoreWebView2PrintCollation.Default,
+    };
 }

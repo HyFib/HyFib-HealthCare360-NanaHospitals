@@ -1,4 +1,6 @@
+using System.Drawing.Printing;
 using HyFib.HealthCare360.Desktop.Bridge;
+using Microsoft.Web.WebView2.Core;
 
 namespace HyFib.HealthCare360.Desktop.Tests;
 
@@ -100,5 +102,26 @@ public sealed class PrintPlanTests
         height.ShouldBe(PrintPlan.MaxRenderPixels);
         width.ShouldBeGreaterThan(0u);
         width.ShouldBeLessThan(PrintPlan.MaxRenderPixels);
+    }
+
+    [Theory]
+    [InlineData(Duplex.Default, CoreWebView2PrintDuplex.Default)]
+    [InlineData(Duplex.Simplex, CoreWebView2PrintDuplex.OneSided)]
+    [InlineData(Duplex.Vertical, CoreWebView2PrintDuplex.TwoSidedLongEdge)]
+    [InlineData(Duplex.Horizontal, CoreWebView2PrintDuplex.TwoSidedShortEdge)]
+    public void The_sides_chosen_in_the_print_dialog_reach_the_print(Duplex chosen, CoreWebView2PrintDuplex printed)
+    {
+        PrintPlan.ToWebView2(chosen).ShouldBe(printed);
+    }
+
+    [Fact]
+    public void Colour_and_collation_chosen_in_the_print_dialog_reach_the_print()
+    {
+        PrintPlan.ToWebView2Color(false).ShouldBe(CoreWebView2PrintColorMode.Grayscale);
+        PrintPlan.ToWebView2Color(true).ShouldBe(CoreWebView2PrintColorMode.Color);
+        PrintPlan.ToWebView2Color(null).ShouldBe(CoreWebView2PrintColorMode.Default);
+        PrintPlan.ToWebView2Collation(false).ShouldBe(CoreWebView2PrintCollation.Uncollated);
+        PrintPlan.ToWebView2Collation(true).ShouldBe(CoreWebView2PrintCollation.Collated);
+        PrintPlan.ToWebView2Collation(null).ShouldBe(CoreWebView2PrintCollation.Default);
     }
 }

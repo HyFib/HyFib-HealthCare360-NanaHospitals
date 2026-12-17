@@ -6,6 +6,12 @@ namespace HyFib.HealthCare360.Desktop.Bridge;
 
 internal sealed record PrinterInfo(string Name, bool IsDefault);
 
+/// <summary>
+/// The printer a job goes to and how: copies, and the duplex, colour and collation chosen in the print dialog's preferences
+/// (<c>null</c> or <see cref="Duplex.Default"/>: the printer's own default).
+/// </summary>
+internal sealed record PrintChoices(string Printer, int Copies, Duplex Duplex = Duplex.Default, bool? Color = null, bool? Collate = null);
+
 internal sealed record PrintHtmlRequest(string Html, string? PrinterName, bool? Silent, int? Copies, string? PageSize, bool? Landscape);
 
 /// <summary>
@@ -123,16 +129,17 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
             // The printer is the one the job names, or the one the person picks. WebView2's own print dialog is not used: it
             // returns before anything is printed, so the document could be closed while the person was still choosing or
             // while the job spooled, and nothing reached paper.
-            var target = PrintsSilently(request)
-                ? (Printer: request.PrinterName!, Copies: Math.Clamp(request.Copies ?? 1, 1, 20))
+            var chosen = PrintsSilently(request)
+                ? new PrintChoices(request.PrinterName!, Math.Clamp(request.Copies ?? 1, 1, 20))
                 : ChoosePrinter(request);
-            if (target is { } chosen)
+            if (chosen is not null)
             {
-                await PrintToAsync(view, request, chosen.Printer, chosen.Copies);
+                await PrintToAsync(view, request, chosen);
 
                 // The spooler took the job. Whether it can reach paper is the queue's state, read now.
-                var condition = await Task.Run(() => PrinterStatus.Read(chosen.Printer)) ?? PrinterCondition.Ready;
-                outcome = PrinterStatus.Outcome(chosen.Printer, condition);
+                var printer = chosen.Printer;
+                var condition = await Task.Run(() => PrinterStatus.Read(printer)) ?? PrinterCondition.Ready;
+                outcome = PrinterStatus.Outcome(printer, condition);
             }
             else
             {
@@ -153,8 +160,11 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
         return outcome;
     }
 
-    /// <summary>The Windows print dialog, owned by the app's window: the printer and copies chosen, or <c>null</c> if closed.</summary>
-    private (string Printer, int Copies)? ChoosePrinter(PrintHtmlRequest request)
+    /// <summary>
+    /// The Windows print dialog, owned by the app's window: the printer, copies and preferences chosen (single- or
+    /// double-sided, colour, collation), or <c>null</c> if closed.
+    /// </summary>
+    private PrintChoices? ChoosePrinter(PrintHtmlRequest request)
     {
         using var dialog = new System.Windows.Forms.PrintDialog
         {
@@ -175,7 +185,18 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
             return null;
         }
 
-        return (dialog.PrinterSettings.PrinterName, Math.Clamp((int)dialog.PrinterSettings.Copies, 1, 20));
+        var chosen = dialog.PrinterSettings;
+        bool? color = null;
+        try
+        {
+            color = chosen.DefaultPageSettings.Color;
+        }
+        catch (InvalidPrinterException ex)
+        {
+            Log.Warning(ex, "Could not read the colour chosen for {Printer}", chosen.PrinterName);
+        }
+
+        return new PrintChoices(chosen.PrinterName, Math.Clamp((int)chosen.Copies, 1, 20), chosen.Duplex, color, chosen.Collate);
     }
 
     /// <summary>
@@ -184,8 +205,9 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
     /// is printed as page images through the Windows print path (<see cref="PdfPagePrinter"/>).
     /// </summary>
     /// <exception cref="BridgeException">No path could print the document.</exception>
-    private async Task PrintToAsync(CoreWebView2 view, PrintHtmlRequest request, string printer, int copies)
+    private async Task PrintToAsync(CoreWebView2 view, PrintHtmlRequest request, PrintChoices chosen)
     {
+        var printer = chosen.Printer;
         var sizeKnown = PageSizes.TryGetValue(request.PageSize ?? string.Empty, out var size);
         var fits = sizeKnown ? await Task.Run(() => PaperFitsPrinter(printer, size)) : null;
 
@@ -194,7 +216,7 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
         {
             try
             {
-                var status = await view.PrintAsync(Settings(request, printer, copies, choice, size));
+                var status = await view.PrintAsync(Settings(request, chosen, choice, size));
                 Log.Information("Print to {Printer} ({PageSize}, {Choice}) ended with {Status}", printer, request.PageSize ?? "(printer's)", choice, status);
                 if (status == CoreWebView2PrintStatus.Succeeded)
                 {
@@ -212,11 +234,11 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
 
         try
         {
-            using var pdf = await view.PrintToPdfStreamAsync(Settings(request, null, 1, sizeKnown ? PageChoice.RequestedSize : PageChoice.PrinterPaperDefaultMargins, size));
+            using var pdf = await view.PrintToPdfStreamAsync(Settings(request, null, sizeKnown ? PageChoice.RequestedSize : PageChoice.PrinterPaperDefaultMargins, size));
             var pages = await PdfPagePrinter.RenderAsync(pdf);
             try
             {
-                await Task.Run(() => PdfPagePrinter.Print(printer, copies, request.Landscape == true, pages));
+                await Task.Run(() => PdfPagePrinter.Print(chosen, request.Landscape == true, pages));
             }
             finally
             {
@@ -237,16 +259,20 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
         }
     }
 
-    private CoreWebView2PrintSettings Settings(PrintHtmlRequest request, string? printer, int copies, PageChoice choice, (double Width, double Height) size)
+    /// <summary>WebView2's settings for one attempt; with no <paramref name="chosen"/> printer, for making the PDF.</summary>
+    private CoreWebView2PrintSettings Settings(PrintHtmlRequest request, PrintChoices? chosen, PageChoice choice, (double Width, double Height) size)
     {
         var settings = environment.CreatePrintSettings();
         settings.ShouldPrintBackgrounds = true;
         settings.ShouldPrintHeaderAndFooter = false;
-        settings.Copies = copies;
         settings.Orientation = request.Landscape == true ? CoreWebView2PrintOrientation.Landscape : CoreWebView2PrintOrientation.Portrait;
-        if (printer is not null)
+        if (chosen is not null)
         {
-            settings.PrinterName = printer;
+            settings.PrinterName = chosen.Printer;
+            settings.Copies = chosen.Copies;
+            settings.Duplex = PrintPlan.ToWebView2(chosen.Duplex);
+            settings.ColorMode = PrintPlan.ToWebView2Color(chosen.Color);
+            settings.Collation = PrintPlan.ToWebView2Collation(chosen.Collate);
         }
 
         if (choice == PageChoice.RequestedSize)

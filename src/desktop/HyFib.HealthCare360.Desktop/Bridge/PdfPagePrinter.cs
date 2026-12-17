@@ -71,8 +71,9 @@ internal static class PdfPagePrinter
 
     /// <summary>Prints the pages at their own size, shrunk only where a page is larger than the printer's printable area.</summary>
     /// <exception cref="BridgeException">The printer is not installed.</exception>
-    public static void Print(string printerName, int copies, bool landscape, IReadOnlyList<RenderedPage> pages)
+    public static void Print(PrintChoices chosen, bool landscape, IReadOnlyList<RenderedPage> pages)
     {
+        var printerName = chosen.Printer;
         using var document = new PrintDocument
         {
             DocumentName = "HyFib HealthCare360",
@@ -80,13 +81,29 @@ internal static class PdfPagePrinter
             PrintController = new StandardPrintController(),
         };
         document.PrinterSettings.PrinterName = printerName;
-        document.PrinterSettings.Copies = (short)Math.Clamp(copies, 1, 20);
+        document.PrinterSettings.Copies = (short)Math.Clamp(chosen.Copies, 1, 20);
         if (!document.PrinterSettings.IsValid)
         {
             throw new BridgeException("printer_not_found", $"The printer '{printerName}' is not installed on this computer.");
         }
 
         document.DefaultPageSettings.Landscape = landscape;
+
+        // What the person chose in the print dialog's preferences; a choice not made keeps the printer's default.
+        if (chosen.Duplex != Duplex.Default && document.PrinterSettings.CanDuplex)
+        {
+            document.PrinterSettings.Duplex = chosen.Duplex;
+        }
+
+        if (chosen.Color is { } color)
+        {
+            document.DefaultPageSettings.Color = color;
+        }
+
+        if (chosen.Collate is { } collate)
+        {
+            document.PrinterSettings.Collate = collate;
+        }
 
         var index = 0;
         document.BeginPrint += (_, _) => index = 0;
