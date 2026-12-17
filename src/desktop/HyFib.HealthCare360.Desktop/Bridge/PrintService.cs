@@ -104,9 +104,11 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
             view.Settings.IsScriptEnabled = false;
             view.Settings.AreDefaultContextMenusEnabled = false;
 
+            // A page for the print dialog carries a marker in its title, so its own job can be told from the others.
+            var marker = PrintsSilently(request) ? null : DialogPrintWait.NewMarker();
             var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             view.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess);
-            view.NavigateToString(request.Html);
+            view.NavigateToString(marker is null ? request.Html : DialogPrintWait.Mark(request.Html, marker));
             if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20)))
             {
                 throw new BridgeException("print_failed", "The document could not be prepared for printing.");
@@ -144,7 +146,6 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
             else
             {
                 var opened = DateTime.UtcNow;
-                var title = DialogPrintWait.Title(request.Html);
                 var user = Environment.UserName;
                 view.ShowPrintUI(CoreWebView2PrintDialogKind.System);
 
@@ -163,7 +164,7 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
                     await Task.Delay(DialogPrintWait.Poll);
                     var jobs = await Task.Run(() => PrinterStatus.ReceivingJobsSince(
                         installed,
-                        job => DialogPrintWait.IsThisPrint(job.TimeJobSubmitted.ToUniversalTime(), job.Submitter, job.Name, opened, user, title)));
+                        job => DialogPrintWait.IsThisPrint(job.TimeJobSubmitted.ToUniversalTime(), job.Submitter, job.Name, opened, user, marker!)));
                     if (jobs.Count > 0)
                     {
                         received = jobs;

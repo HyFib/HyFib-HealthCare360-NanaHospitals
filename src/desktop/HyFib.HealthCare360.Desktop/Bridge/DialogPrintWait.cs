@@ -1,5 +1,3 @@
-using System.Net;
-
 namespace HyFib.HealthCare360.Desktop.Bridge;
 
 /// <summary>A job a printer took while the print dialog was open: whose queue, its state, and whether it is still spooling.</summary>
@@ -35,11 +33,12 @@ internal static class DialogPrintWait
         elapsed >= Limit || (sinceJobSeen is { } seen && !spooling && seen >= SpoolGrace);
 
     /// <summary>
-    /// Whether a job in a queue is this print's: sent since the dialog opened, by this Windows account, and named after
-    /// the document when the document has a title. Several terminals share a host's printers, so a job another terminal
-    /// sent meanwhile must not end the wait. A submitter or name the spooler does not give is not held against the job.
+    /// Whether a job in a queue is this print's: sent since the dialog opened, by this Windows account, and named with this
+    /// print's <paramref name="marker"/> (<see cref="Mark"/>). Several terminals share a host's printers, and one account
+    /// can print the same document twice ("Medicine labels"), so neither another terminal's job nor a second print of the
+    /// same page may end the wait. A submitter or name the spooler does not give is not held against the job.
     /// </summary>
-    internal static bool IsThisPrint(DateTime submittedUtc, string? submitter, string? jobName, DateTime openedUtc, string user, string? title)
+    internal static bool IsThisPrint(DateTime submittedUtc, string? submitter, string? jobName, DateTime openedUtc, string user, string marker)
     {
         if (submittedUtc < openedUtc)
         {
@@ -51,14 +50,7 @@ internal static class DialogPrintWait
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(jobName))
-        {
-            return true;
-        }
-
-        // The spooler may cut a long name short, so the start of the title is enough.
-        var start = title.Length > 40 ? title[..40] : title;
-        return jobName.Contains(start, StringComparison.OrdinalIgnoreCase);
+        return string.IsNullOrWhiteSpace(jobName) || jobName.Contains(marker, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The spooler gives the account without its domain; Windows may give it with one (<c>DOMAIN\name</c>).</summary>
@@ -68,23 +60,26 @@ internal static class DialogPrintWait
         return string.Equals(Bare(submitter.Trim()), Bare(user.Trim()), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>The document's title as the spooler would name the job, or null when it has none.</summary>
-    internal static string? Title(string html)
+    /// <summary>A marker for one print, short enough to sit in a job name: eight hex digits.</summary>
+    internal static string NewMarker() => Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>
+    /// The document with <paramref name="marker"/> at the start of its title, which the spooler uses as the job name. At the
+    /// start, so a spooler that cuts a long name short keeps it. A document without a title gets one that is the marker.
+    /// </summary>
+    internal static string Mark(string html, string marker)
     {
         var open = html.IndexOf("<title", StringComparison.OrdinalIgnoreCase);
-        if (open < 0)
+        var start = open < 0 ? -1 : html.IndexOf('>', open);
+        if (start >= 0 && html.IndexOf("</title>", start, StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            return null;
+            return html.Insert(start + 1, $"[{marker}] ");
         }
 
-        var start = html.IndexOf('>', open);
-        var end = start < 0 ? -1 : html.IndexOf("</title>", start, StringComparison.OrdinalIgnoreCase);
-        if (end < 0)
-        {
-            return null;
-        }
-
-        var title = WebUtility.HtmlDecode(html[(start + 1)..end]).Trim();
-        return title.Length == 0 ? null : title;
+        var head = html.IndexOf("<head", StringComparison.OrdinalIgnoreCase);
+        var headEnd = head < 0 ? -1 : html.IndexOf('>', head);
+        return headEnd >= 0
+            ? html.Insert(headEnd + 1, $"<title>[{marker}]</title>")
+            : $"<title>[{marker}]</title>" + html;
     }
 }

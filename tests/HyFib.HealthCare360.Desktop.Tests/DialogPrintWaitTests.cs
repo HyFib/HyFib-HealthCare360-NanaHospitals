@@ -42,55 +42,57 @@ public sealed class DialogPrintWaitTests
     [Fact]
     public void A_job_sent_before_the_dialog_opened_is_not_this_print()
     {
-        DialogPrintWait.IsThisPrint(Opened.AddSeconds(-1), "reception", "Bill NH-104", Opened, "reception", "Bill NH-104").ShouldBeFalse();
+        DialogPrintWait.IsThisPrint(Opened.AddSeconds(-1), "reception", "[1a2b3c4d] Bill", Opened, "reception", "1a2b3c4d").ShouldBeFalse();
     }
 
     [Fact]
     public void A_job_another_terminal_sent_is_not_this_print()
     {
         // vCloudPoint terminals share the host's printers, each signed in as its own Windows account.
-        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "pharmacy", "Bill NH-104", Opened, "reception", "Bill NH-104").ShouldBeFalse();
+        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "pharmacy", "[1a2b3c4d] Bill", Opened, "reception", "1a2b3c4d").ShouldBeFalse();
     }
 
     [Fact]
     public void The_account_is_matched_with_or_without_its_domain()
     {
-        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "reception", "Bill", Opened, @"NANA\Reception", "Bill").ShouldBeTrue();
-        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), @"NANA\reception", "Bill", Opened, "Reception", "Bill").ShouldBeTrue();
+        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "reception", "[1a2b3c4d] Bill", Opened, @"NANA\Reception", "1a2b3c4d").ShouldBeTrue();
+        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), @"NANA\reception", "[1a2b3c4d] Bill", Opened, "Reception", "1a2b3c4d").ShouldBeTrue();
     }
 
     [Fact]
-    public void A_job_named_after_another_document_is_not_this_print()
+    public void A_second_print_of_the_same_page_is_not_this_print()
     {
-        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "reception", "Token 12", Opened, "reception", "Bill NH-104").ShouldBeFalse();
+        // The same account can print "Medicine labels" twice while the first dialog is still open.
+        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "reception", "[9f8e7d6c] Medicine labels", Opened, "reception", "1a2b3c4d").ShouldBeFalse();
     }
 
     [Fact]
     public void What_the_spooler_does_not_give_is_not_held_against_a_job()
     {
-        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), null, null, Opened, "reception", "Bill NH-104").ShouldBeTrue();
-        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "reception", "Bill NH-104", Opened, "reception", null).ShouldBeTrue();
+        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), null, null, Opened, "reception", "1a2b3c4d").ShouldBeTrue();
     }
 
     [Fact]
-    public void A_long_title_matches_a_job_name_the_spooler_cut_short()
+    public void The_marker_starts_the_title_so_a_shortened_job_name_keeps_it()
     {
-        var title = "Final bill for Lakshmi Narayanan, inpatient stay 12 to 17 December";
-        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "reception", title[..45], Opened, "reception", title).ShouldBeTrue();
+        var html = DialogPrintWait.Mark("<!doctype html><html><head><meta charset=\"utf-8\"><title>Final bill for a long inpatient stay</title></head></html>", "1a2b3c4d");
+        html.ShouldContain("<title>[1a2b3c4d] Final bill for a long inpatient stay</title>");
+        DialogPrintWait.IsThisPrint(Opened.AddSeconds(5), "reception", "[1a2b3c4d] Final bill for", Opened, "reception", "1a2b3c4d").ShouldBeTrue();
     }
 
     [Fact]
-    public void The_title_is_read_from_the_document_and_decoded()
+    public void A_document_without_a_title_gets_the_marker_as_its_title()
     {
-        DialogPrintWait.Title("<!doctype html><html><head><meta charset=\"utf-8\"><title>Bill &lt;NH-104&gt;</title></head></html>")
-            .ShouldBe("Bill <NH-104>");
+        DialogPrintWait.Mark("<html><head><meta charset=\"utf-8\"></head><body>Rx</body></html>", "1a2b3c4d")
+            .ShouldBe("<html><head><title>[1a2b3c4d]</title><meta charset=\"utf-8\"></head><body>Rx</body></html>");
+        DialogPrintWait.Mark("<p>Rx</p>", "1a2b3c4d").ShouldBe("<title>[1a2b3c4d]</title><p>Rx</p>");
     }
 
     [Fact]
-    public void A_document_without_a_title_has_none()
+    public void Each_print_gets_its_own_marker()
     {
-        DialogPrintWait.Title("<html><body>Rx</body></html>").ShouldBeNull();
-        DialogPrintWait.Title("<html><head><title>  </title></head></html>").ShouldBeNull();
-        DialogPrintWait.Title("<html><head><title>never closed").ShouldBeNull();
+        var marker = DialogPrintWait.NewMarker();
+        marker.Length.ShouldBe(8);
+        DialogPrintWait.NewMarker().ShouldNotBe(marker);
     }
 }
