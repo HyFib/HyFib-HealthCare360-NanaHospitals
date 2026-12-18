@@ -23,6 +23,7 @@ import { usePublicSettings } from '@/lib/lookups';
 import { moduleManifests } from '@/lib/moduleRegistry';
 import { matchLink, NAV_SECTIONS, visibleModules } from '@/lib/modules';
 import { AssistantButton } from './assistant/AssistantButton';
+import { BackButton } from './BackButton';
 import { BrandMark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
 import { ConnectionIndicator, DegradedBanner, OfflineBanner, SavingPausedBanner } from './ConnectionIndicator';
@@ -159,6 +160,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Tooltip content={navOpen ? 'Hide navigation' : 'Show navigation'} relationship="label">
           <Hamburger onClick={() => setNavOpen((open) => !open)} aria-expanded={navOpen} />
         </Tooltip>
+        <BackButton />
         {/* The name starts with the words beside the logo, so voice control finds the link by what it shows (WCAG 2.5.3). */}
         <Link
           to="/"
