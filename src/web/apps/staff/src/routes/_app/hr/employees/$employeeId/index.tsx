@@ -11,17 +11,21 @@ import {
   MessageBar,
   MessageBarBody,
   MessageBarTitle,
-  Tab,
-  TabList,
   Text,
   tokens,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
 import {
   BuildingBankRegular,
+  CalendarPersonRegular,
+  CertificateRegular,
+  DocumentTextRegular,
   EditRegular,
+  MoneyRegular,
   MoreHorizontalRegular,
+  PersonClockRegular,
   PersonDeleteRegular,
+  PersonRegular,
   ShieldKeyholeRegular,
 } from '@fluentui/react-icons';
 import { formatAge, formatDateOnly, formatDateTime, formatPhone, humanize } from '@hc360/core';
@@ -41,6 +45,7 @@ import { employeeStatusLabel, HR_PERMISSIONS as P, PAYROLL_VIEWERS } from '@/mod
 import { SeparateDialog } from '@/modules/hr/SeparateDialog';
 import { Detail, DetailGrid } from '@/modules/hr/shared/DetailGrid';
 import { RequirePermission } from '@/modules/hr/shared/NoAccess';
+import { SectionTiles, type SectionTile } from '@/modules/hr/shared/SectionTiles';
 import { UserName } from '@/modules/hr/shared/UserPicker';
 import { Stack } from '@/modules/hr/shared/layout';
 
@@ -76,7 +81,6 @@ const useStyles = makeStyles({
   code: { fontFamily: tokens.fontFamilyMonospace },
   muted: { color: tokens.colorNeutralForeground3 },
   actions: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
-  tabs: { padding: '0 8px' },
   body: { padding: '16px' },
 });
 
@@ -108,16 +112,25 @@ function EmployeeProfilePage() {
   const e = employee.data;
   const separated = e.status === 'Separated';
   const picked = { id: e.id, code: e.employeeCode, name: e.fullName };
-  const visibleTabs: { id: TabId; label: string }[] = [
-    { id: 'details', label: 'Details' },
-    { id: 'pay', label: 'Pay and statutory' },
-    { id: 'credentials', label: 'Credentials' },
-    { id: 'leave', label: 'Leave' },
-    ...(canAttendance ? [{ id: 'attendance' as const, label: 'Attendance' }] : []),
+  const visibleTabs: SectionTile<TabId>[] = [
+    { id: 'details', label: 'Details', description: 'Personal, contact and job details', icon: PersonRegular },
+    { id: 'pay', label: 'Pay and statutory', description: 'Bank account, PAN, PF and ESI', icon: BuildingBankRegular },
+    { id: 'credentials', label: 'Credentials', description: 'Licences and registrations', icon: CertificateRegular },
+    { id: 'leave', label: 'Leave', description: 'Balances and leave requests', icon: CalendarPersonRegular },
+    ...(canAttendance
+      ? [
+          {
+            id: 'attendance' as const,
+            label: 'Attendance',
+            description: 'Days present and punches',
+            icon: PersonClockRegular,
+          },
+        ]
+      : []),
     ...(canPayroll
       ? [
-          { id: 'salary' as const, label: 'Salary' },
-          { id: 'payslips' as const, label: 'Payslips' },
+          { id: 'salary' as const, label: 'Salary', description: 'Salary structure and revisions', icon: MoneyRegular },
+          { id: 'payslips' as const, label: 'Payslips', description: 'Monthly payslips', icon: DocumentTextRegular },
         ]
       : []),
   ];
@@ -193,21 +206,14 @@ function EmployeeProfilePage() {
         </MessageBar>
       )}
 
-      <Section flush>
-        <div className={styles.tabs}>
-          <TabList
-            selectedValue={current}
-            onTabSelect={(_, d) =>
-              void navigate({ search: { tab: d.value === 'details' ? undefined : (d.value as TabId) }, replace: true })
-            }
-          >
-            {visibleTabs.map((t) => (
-              <Tab key={t.id} value={t.id}>
-                {t.label}
-              </Tab>
-            ))}
-          </TabList>
-        </div>
+      <SectionTiles
+        ariaLabel="Parts of the employee record"
+        tiles={visibleTabs}
+        selected={current}
+        onSelect={(id) => void navigate({ search: { tab: id === 'details' ? undefined : id }, replace: true })}
+      />
+
+      <Section flush title={visibleTabs.find((t) => t.id === current)?.label}>
         <div className={styles.body}>
           {current === 'details' && <DetailsTab employee={e} />}
           {current === 'pay' && (
