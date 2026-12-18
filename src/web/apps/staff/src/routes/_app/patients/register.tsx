@@ -26,7 +26,7 @@ import {
 import { formatPhone, formatRelative, isApiError, normalizePhone, useSession } from '@hc360/core';
 import { applyServerErrors, LEAVE_KEEPING_DRAFT, Page, PageHeader, Section, useNotify } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import { printUhidCard } from '@/lib/print';
@@ -127,6 +127,8 @@ function ageSexOf(values: PatientFormValues): string {
 function RegisterPatientPage() {
   const styles = useStyles();
   const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
   const notify = useNotify();
   const queryClient = useQueryClient();
   const search = Route.useSearch();
@@ -248,6 +250,18 @@ function RegisterPatientPage() {
     setCheckIn(false);
     form?.reset(emptyPatientForm);
     setTimeout(() => form?.setFocus('firstName'), 50);
+  };
+
+  // Done with this patient: back to the screen the desk came from (the front office board, a search), or the patient
+  // list. The form was reset to what was saved, so leaving does not ask about unsaved changes.
+  const finish = () => {
+    setRegistered(null);
+    setCheckIn(false);
+    if (canGoBack) {
+      router.history.back();
+    } else {
+      void navigate({ to: '/patients' });
+    }
   };
 
   const printCard = () => {
@@ -469,6 +483,7 @@ function RegisterPatientPage() {
                 Open profile
               </Button>
               <Button onClick={startAnother}>Register another</Button>
+              <Button onClick={finish}>Done</Button>
               <Button appearance="primary" onClick={() => setCheckIn(true)} autoFocus>
                 Check in now
               </Button>
