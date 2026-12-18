@@ -79,7 +79,7 @@ function EmployeesPage() {
               <SearchBox
                 value={term}
                 onChange={(_, d) => setTerm(d.value)}
-                placeholder="Name or employee code (NHEMP00042)"
+                placeholder="Name or employee code (NH00042)"
                 autoFocus
               />
             </Field>

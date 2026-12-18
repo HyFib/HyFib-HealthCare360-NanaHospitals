@@ -488,7 +488,7 @@ function ImportDialog({ runId, onClose }: { runId: string; onClose: () => void }
                 onChange={(_, d) => setCsv(d.value)}
                 rows={6}
                 resize="vertical"
-                placeholder={'NHEMP00042,INCENTIVE,1500,Referral incentive\nNHEMP00043,CANTEEN,640,Canteen September'}
+                placeholder={'NH00042,INCENTIVE,1500,Referral incentive\nNH00043,CANTEEN,640,Canteen September'}
               />
             </Field>
             {csv.trim() && (

@@ -862,7 +862,7 @@ statutory, contact or salary data, so callers need no HR permission.
 
 | Method | Returns |
 |---|---|
-| `FindByCodeAsync(string code, CancellationToken)` | `EmployeeDirectoryEntry?` for a code such as `NHEMP00042`. The code is trimmed and upper-cased. Anything other than 1–24 ASCII letters or digits returns `null` without querying the database. |
+| `FindByCodeAsync(string code, CancellationToken)` | `EmployeeDirectoryEntry?` for a code such as `NH00042`. The code is trimmed and upper-cased. Anything other than 1–24 ASCII letters or digits returns `null` without querying the database. |
 | `FindByIdAsync(Guid employeeId, CancellationToken)` | `EmployeeDirectoryEntry?`, so a caller can re-check an id it stored earlier. |
 
 `EmployeeDirectoryEntry(EmployeeId, EmployeeCode, FullName, FacilityId, DepartmentId, DepartmentName,
@@ -949,7 +949,7 @@ Realtime: `hr.attendance.punched` on the facility topic (`facility:{id}`) when p
 (`{punches}`); the live board refetches on it.
 
 ## Number series
-`hr.employee`: `{FAC}EMP{SEQ:5}`, per facility, never resets (e.g. `NHEMP00042`).
+`hr.employee`: `{FAC}00{SEQ:3}`, per facility, never resets (e.g. `NH00042`; past 999 the running number grows, `NH001000`). Until Dec 2026 the default was `{FAC}EMP{SEQ:5}` (`NHEMP00042`): at start-up a series still on that default moves to the new one and keeps counting, codes already issued are kept, and a format an administrator set is left alone.
 
 ## Seed data (`HrSeeder`, order 110, idempotent)
 23 designations, leave types (CL 12, SL 12 with 30 carry-forward, EL 15 with 45 carry-forward and encashable, ML

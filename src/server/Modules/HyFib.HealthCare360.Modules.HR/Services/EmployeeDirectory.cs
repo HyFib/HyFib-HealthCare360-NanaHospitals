@@ -47,7 +47,7 @@ internal sealed class EmployeeDirectory(HospitalDbContext db, TimeProvider time)
     public Task<EmployeeDirectoryEntry?> FindByIdAsync(Guid employeeId, CancellationToken ct) =>
         employeeId == Guid.Empty ? Task.FromResult<EmployeeDirectoryEntry?>(null) : FindAsync(e => e.Id == employeeId, ct);
 
-    /// <summary>Upper-case letters and digits only (codes look like NHEMP00042); anything else cannot be a code.</summary>
+    /// <summary>Upper-case letters and digits only (codes look like NH00042, or NHEMP00042 when issued before Dec 2026); anything else cannot be a code.</summary>
     public static string? NormalizeCode(string? code)
     {
         var trimmed = code?.Trim().ToUpperInvariant();
