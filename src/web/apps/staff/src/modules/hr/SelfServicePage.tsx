@@ -68,7 +68,7 @@ function Frame({
           <EmptyState
             icon={<PersonQuestionMarkRegular />}
             title="Your sign-in is not linked to an employee record"
-            description="Ask HR to link your HealthCare360 sign-in on your employee record. Then your leave, attendance, roster and payslips appear here."
+            description="Someone else in HR, or the hospital administrator, links your HealthCare360 sign-in on your employee record (Edit, then Sign-in and doctor link); nobody links their own. Then you apply for leave here, and your leave, attendance, roster and payslips appear here."
           />
         </Section>
       )}

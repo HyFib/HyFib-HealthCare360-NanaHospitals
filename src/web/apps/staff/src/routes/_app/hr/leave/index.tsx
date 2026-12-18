@@ -22,6 +22,7 @@ import { LEAVE_NAV } from '@/modules/hr/nav';
 import { isIsoDate } from '@/modules/hr/shared/dates';
 import { downloadStoredFile } from '@/modules/hr/shared/files';
 import { NoAccess } from '@/modules/hr/shared/NoAccess';
+import { ApplyOwnLeaveButton, OwnLeaveNote, useMyEmployeeId } from '@/modules/hr/shared/ownLeave';
 import { ReasonDialog } from '@/modules/hr/shared/ReasonDialog';
 import { SubNav } from '@/modules/hr/shared/SubNav';
 import { FilterPad } from '@/modules/hr/shared/layout';
@@ -70,6 +71,7 @@ function LeaveRequestsPage() {
   const queryClient = useQueryClient();
   const [applying, setApplying] = useState(false);
   const [cancelling, setCancelling] = useState<LeaveRequestDto | null>(null);
+  const myEmployeeId = useMyEmployeeId();
   const status = search.status ?? 'Pending';
   const today = todayIso();
   const requests = useQuery(
@@ -105,9 +107,12 @@ function LeaveRequestsPage() {
         subtitle="Requests from staff. The balance is checked again when you approve, and nobody can approve their own request."
         icon={<CalendarPersonRegular />}
         actions={
-          <Button appearance="primary" icon={<CalendarAddRegular />} onClick={() => setApplying(true)}>
-            Apply for an employee
-          </Button>
+          <>
+            <ApplyOwnLeaveButton />
+            <Button appearance="primary" icon={<CalendarAddRegular />} onClick={() => setApplying(true)}>
+              Apply for an employee
+            </Button>
+          </>
         }
       />
       <SubNav items={LEAVE_NAV} ariaLabel="Leave screens" />
@@ -199,7 +204,8 @@ function LeaveRequestsPage() {
                   />
                 </Tooltip>
               )}
-              {r.status === 'Pending' && (
+              {r.status === 'Pending' && r.employeeId === myEmployeeId && <OwnLeaveNote />}
+              {r.status === 'Pending' && r.employeeId !== myEmployeeId && (
                 <DecisionButtons
                   subject={`${r.employeeName}'s leave`}
                   decide={async (approve, note) => {
@@ -208,7 +214,7 @@ function LeaveRequestsPage() {
                   }}
                 />
               )}
-              {r.status === 'Approved' && canCancelLeave(r, today, true) && (
+              {r.status === 'Approved' && r.employeeId !== myEmployeeId && canCancelLeave(r, today, true) && (
                 <Tooltip content="Cancel this leave" relationship="label">
                   <Button
                     size="small"

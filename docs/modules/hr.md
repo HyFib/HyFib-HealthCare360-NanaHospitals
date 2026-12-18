@@ -52,7 +52,9 @@ what is in force stays in force, and the approval is audited with both names:
 Nobody makes a change to their own pay or salary structure, nor approves one (403 `hr.pay_own`), nor adjusts their own
 leave balance or decides their own leave request (403 `hr.leave_own`). Nobody edits or separates their own employee record,
 nor links their own sign-in to an employee record (403 `hr.employee_own`): the link is how their own pay and leave are kept
-from them. A sign-in is linked to one current record at most; a separated record keeps its link, so its full and final
+from them. HR staff take leave too: they apply under My HR like anyone else (the HR leave screens and the HR overview
+offer *Apply for my leave*), their reporting manager or someone else who decides leave is told, not they, and their own
+request shows no decision buttons to them. A sign-in is linked to one current record at most; a separated record keeps its link, so its full and final
 settlement is still kept from its employee, and a rejoiner's new record takes the same sign-in (the unique index counts
 records not separated). `GET /api/v1/hr/payroll/pending-changes?runId&employeeId`
 and `GET /api/v1/hr/leave/balances/pending?employeeId` list what waits; `EmployeeDetail.pendingPaymentDetails` the
