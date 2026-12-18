@@ -3,6 +3,11 @@ import { ArrowLeftRegular } from '@fluentui/react-icons';
 import { useCanGoBack, useLocation, useNavigate, useRouter } from '@tanstack/react-router';
 
 const useStyles = makeStyles({
+  // A phone has its own back gesture, and its top bar has no room to spare: at 360 px the button pushed the brand mark
+  // out of the window. HC360 Desktop's window is never this narrow.
+  button: {
+    '@media (max-width: 480px)': { display: 'none' },
+  },
   // Below 640 px the word is hidden from sight but stays in the button, so it keeps its name from it (WCAG 2.5.3).
   text: {
     '@media (max-width: 640px)': {
@@ -35,6 +40,7 @@ export function BackButton() {
 
   return (
     <Button
+      className={styles.button}
       appearance="subtle"
       icon={<ArrowLeftRegular />}
       onClick={() => {
