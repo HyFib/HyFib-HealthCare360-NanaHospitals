@@ -1,5 +1,6 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Billing.Domain;
+using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.Modules.Billing.Features.EInvoices;
 
 namespace HyFib.HealthCare360.Modules.Billing.Services;
@@ -9,11 +10,11 @@ namespace HyFib.HealthCare360.Modules.Billing.Services;
 /// marked once, corrected with a reason, never deleted, every step audited. It tells HC360 which months are closed, so a
 /// paper bill entered later for one is flagged at finalisation and listed for amendment in the next GSTR-1.
 /// </summary>
-public sealed class GstFilingService(HospitalDbContext db, ICurrentUser currentUser, IAuditLogger audit, TimeProvider time)
+public sealed class GstFilingService(HospitalDbContext db, ICurrentUser currentUser, IAuditLogger audit, TimeProvider time, ISettingsService settings)
 {
-    public async Task<Result<Gstr1Filing?>> GetAsync(int year, int month, CancellationToken ct)
+    public async Task<Result<Gstr1Filing?>> GetAsync(int year, int month, CancellationToken ct, GstRegistrationKind registration = GstRegistrationKind.Hospital)
     {
-        var gstin = await GstinAsync(ct);
+        var gstin = await GstinAsync(registration, ct);
         if (gstin.IsFailure)
         {
             return gstin.Error!;
@@ -30,7 +31,7 @@ public sealed class GstFilingService(HospitalDbContext db, ICurrentUser currentU
             return BadMonth;
         }
 
-        var gstin = await GstinAsync(ct);
+        var gstin = await GstinAsync(request.Registration, ct);
         if (gstin.IsFailure)
         {
             return gstin.Error!;
@@ -76,7 +77,7 @@ public sealed class GstFilingService(HospitalDbContext db, ICurrentUser currentU
             return BadMonth;
         }
 
-        var gstin = await GstinAsync(ct);
+        var gstin = await GstinAsync(request.Registration, ct);
         if (gstin.IsFailure)
         {
             return gstin.Error!;
@@ -132,17 +133,11 @@ public sealed class GstFilingService(HospitalDbContext db, ICurrentUser currentU
         db.Set<GstReturnFiling>().AsNoTracking()
             .FirstOrDefaultAsync(f => f.Gstin == gstin && f.ReturnType == GstReturnFiling.Gstr1 && f.Year == year && f.Month == month, ct);
 
-    private async Task<Result<string>> GstinAsync(CancellationToken ct)
+    /// <summary>The GSTIN a filing is recorded for: the hospital's, or the pharmacy's own (each files its own GSTR-1).</summary>
+    private async Task<Result<string>> GstinAsync(GstRegistrationKind registration, CancellationToken ct)
     {
-        if (currentUser.FacilityId is not { } facilityId)
-        {
-            return Error.Rule("facility.required", "Select a facility: GST returns are of its GSTIN.");
-        }
-
-        var own = await db.Set<Facility>().AsNoTracking().Where(f => f.Id == facilityId).Select(f => f.Gstin).FirstOrDefaultAsync(ct);
-        return Gstin.Normalize(own) is { } gstin && Gstin.IsWellFormed(gstin)
-            ? gstin
-            : Error.Rule("gst.no_gstin", "Enter the facility's GSTIN under Hospital setup: returns are filed per GSTIN.");
+        var scope = await GstScopes.ResolveAsync(db, settings, currentUser.FacilityId, registration, ct);
+        return scope.IsFailure ? scope.Error! : scope.Value.Gstin;
     }
 
     internal static (int Year, int Month)? Period(string? month) =>

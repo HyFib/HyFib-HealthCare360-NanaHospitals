@@ -264,6 +264,28 @@ describe('pharmacy prints', () => {
     expect(buildReceiptHtml(b2b, letterhead)).not.toContain('class="einvoice-due"');
   });
 
+  it("heads an invoice issued under the pharmacy's own GSTIN with its legal name and GSTIN, not the hospital's", () => {
+    const letterhead = {
+      name: 'Nana Hospitals',
+      legalName: 'Nana Hospitals Pvt Ltd',
+      gstin: '33AAACN1234F1Z4',
+      pan: 'AAACN1234F',
+    };
+    const own = buildReceiptHtml(
+      { ...sale, seller: { gstin: '33AABCP5678G1ZB', legalName: 'Test Pharmacy LLP', tradeName: 'Nana Pharmacy' } },
+      letterhead,
+    );
+    expect(own).toContain('Nana Pharmacy (Test Pharmacy LLP)');
+    expect(own).toContain('GSTIN 33AABCP5678G1ZB');
+    expect(own).toContain('PAN AABCP5678G');
+    expect(own).not.toContain('33AAACN1234F1Z4');
+
+    // An invoice issued before the pharmacy registered keeps the hospital's.
+    const before = buildReceiptHtml(sale, letterhead);
+    expect(before).toContain('GSTIN 33AAACN1234F1Z4');
+    expect(before).not.toContain('Test Pharmacy LLP');
+  });
+
   it('marks cancelled invoices', () => {
     expect(
       buildReceiptHtml({ ...sale, status: 'Cancelled', cancelReason: 'Wrong patient' }, { name: 'Nana Hospitals' }),

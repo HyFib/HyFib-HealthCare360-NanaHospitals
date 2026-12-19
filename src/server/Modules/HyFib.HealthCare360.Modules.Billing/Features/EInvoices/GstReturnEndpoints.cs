@@ -15,25 +15,26 @@ internal static class GstReturnEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/billing/gst-returns").WithTags("Billing").RequirePermission(BillingPermissions.GstReturns);
-        group.MapGet("/gstr1", async (string? month, GstReturnService returns, CancellationToken ct) =>
-            Month(month) is not { } m ? BadMonth() : (await returns.Gstr1Async(m.Year, m.Month, ct)).ToOk());
-        group.MapGet("/gstr3b", async (string? month, GstReturnService returns, CancellationToken ct) =>
-            Month(month) is not { } m ? BadMonth() : (await returns.Gstr3bAsync(m.Year, m.Month, ct)).ToOk());
+        // ?registration=pharmacy: the returns of the pharmacy's own GSTIN, apart from the hospital's (the default).
+        group.MapGet("/gstr1", async (string? month, GstRegistrationKind? registration, GstReturnService returns, CancellationToken ct) =>
+            Month(month) is not { } m ? BadMonth() : (await returns.Gstr1Async(m.Year, m.Month, ct, registration ?? GstRegistrationKind.Hospital)).ToOk());
+        group.MapGet("/gstr3b", async (string? month, GstRegistrationKind? registration, GstReturnService returns, CancellationToken ct) =>
+            Month(month) is not { } m ? BadMonth() : (await returns.Gstr3bAsync(m.Year, m.Month, ct, registration ?? GstRegistrationKind.Hospital)).ToOk());
         // Whether the month's GSTR-1 was filed on the portal, as the accountant records it: once, then corrected with a reason.
-        group.MapGet("/gstr1/filing", async (string? month, GstFilingService filings, CancellationToken ct) =>
-            Month(month) is not { } m ? BadMonth() : (await filings.GetAsync(m.Year, m.Month, ct)).ToOk());
+        group.MapGet("/gstr1/filing", async (string? month, GstRegistrationKind? registration, GstFilingService filings, CancellationToken ct) =>
+            Month(month) is not { } m ? BadMonth() : (await filings.GetAsync(m.Year, m.Month, ct, registration ?? GstRegistrationKind.Hospital)).ToOk());
         group.MapPost("/gstr1/filing", async (MarkGstr1FiledRequest request, GstFilingService filings, CancellationToken ct) =>
             (await filings.MarkFiledAsync(request, ct)).ToOk()).WithValidation<MarkGstr1FiledRequest>();
         group.MapPut("/gstr1/filing", async (CorrectGstr1FilingRequest request, GstFilingService filings, CancellationToken ct) =>
             (await filings.CorrectAsync(request, ct)).ToOk()).WithValidation<CorrectGstr1FilingRequest>();
-        group.MapGet("/gstr1/json", async (string? month, GstReturnService returns, CancellationToken ct) =>
+        group.MapGet("/gstr1/json", async (string? month, GstRegistrationKind? registration, GstReturnService returns, CancellationToken ct) =>
         {
             if (Month(month) is not { } m)
             {
                 return BadMonth();
             }
 
-            var built = await returns.Gstr1JsonAsync(m.Year, m.Month, ct);
+            var built = await returns.Gstr1JsonAsync(m.Year, m.Month, ct, registration ?? GstRegistrationKind.Hospital);
             return built.IsFailure
                 ? built.Error!.ToProblem()
                 : TypedResults.File(Encoding.UTF8.GetBytes(built.Value.Json.ToJsonString(Indented)), "application/json", built.Value.FileName);

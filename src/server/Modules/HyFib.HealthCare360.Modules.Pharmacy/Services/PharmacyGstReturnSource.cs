@@ -4,7 +4,8 @@ using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 
 /// <summary>
-/// The pharmacy's outward documents for Billing's GST returns: counter sales (B2B to a buyer registered for GST, else to
+/// The pharmacy's outward documents for Billing's GST returns, each under the GSTIN it was issued under (the hospital's,
+/// or the pharmacy's own once its registration applied): counter sales (B2B to a buyer registered for GST, else to
 /// patients) and their returns, which are credit notes (CGST Act s.34(1)(b)). A medicine with GST is taxable; one sold at
 /// 0% is nil-rated. A return's taxable value and GST are carved out of its refund at the sale line's rate, as the
 /// pharmacy's day book and its e-invoice carve them; a return after the sale's GST could be reduced lowers no GST. A return
@@ -30,7 +31,8 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
                 sale.Items.OrderBy(i => i.ItemName, StringComparer.Ordinal)
                     .Select(i => Line(i.HsnCode, i.ItemName, Unit(codes, i.ItemId), i.Quantity, i.GstRate, i.TaxableAmount, i.IgstAmount, i.CgstAmount, i.SgstAmount))
                     .ToList(),
-                "Pharmacy invoices"));
+                "Pharmacy invoices")
+            { SellerGstin = sale.SellerGstin });
         }
 
         var returns = await db.Set<PharmacySaleReturn>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(r => r.Items)
@@ -58,7 +60,11 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
             documents.Add(new GstReturnDocument(
                 PharmacyReturnEInvoiceSource.Key, saleReturn.Id, GstDocumentKind.CreditNote, saleReturn.ReturnNumber, returnedOn, sale?.BuyerGstin,
                 sale?.BuyerLegalName ?? sale?.CustomerName ?? "Patient", sale?.PlaceOfSupply ?? string.Empty, saleReturn.RefundAmount, IsCancelled: false, lines,
-                "Pharmacy returns", sale?.InvoiceNumber, sale is null ? null : soldOn, sale?.NetAmount, sale?.PlaceOfSupply));
+                "Pharmacy returns", sale?.InvoiceNumber, sale is null ? null : soldOn, sale?.NetAmount, sale?.PlaceOfSupply)
+            {
+                // A credit note is issued under the GSTIN its invoice was.
+                SellerGstin = sale?.SellerGstin,
+            });
         }
 
         return documents;

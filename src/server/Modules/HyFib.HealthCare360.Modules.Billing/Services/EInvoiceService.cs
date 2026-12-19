@@ -851,6 +851,15 @@ public sealed class EInvoiceService(
         }
 
         var facility = await db.Set<Facility>().AsNoTracking().FirstAsync(f => f.Id == document.FacilityId, ct);
+
+        // The portal connection is the facility's, for its own GSTIN: a document of the pharmacy's own GSTIN is not sent
+        // under it, as the portal would register it to the hospital. The pharmacy's portal user is set up first.
+        if (document.SellerGstin is { } own && !string.Equals(Gstin.Normalize(own), Gstin.Normalize(facility.Gstin), StringComparison.Ordinal))
+        {
+            return Error.Rule("einvoice.other_gstin",
+                $"{document.Number} was issued under the pharmacy's own GSTIN {own}. The e-invoice portal connection here is the hospital's, for {facility.Gstin}: generate its IRN on the portal under the pharmacy's GSTIN.");
+        }
+
         return (document, new EInvoiceSeller(facility.Gstin, facility.LegalName ?? facility.Name, facility.Address, facility.Phone, facility.Email), applicable);
     }
 

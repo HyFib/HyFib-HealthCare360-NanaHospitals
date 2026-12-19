@@ -34114,6 +34114,21 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("round_off");
 
+                    b.Property<string>("SellerGstin")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("seller_gstin");
+
+                    b.Property<string>("SellerLegalName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("seller_legal_name");
+
+                    b.Property<string>("SellerTradeName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("seller_trade_name");
+
                     b.Property<decimal>("SgstAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")

@@ -1,3 +1,4 @@
+using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.GstRegistration;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Tests;
@@ -69,6 +70,22 @@ public sealed class PharmacyGstRegistrationTests
         var planned = Registration(Today.AddDays(12));
         PharmacyGstRules.Refusal(planned, planned with { EffectiveFrom = Today.AddDays(5) }, Hospital, Today).ShouldBeNull();
         PharmacyGstRules.Refusal(planned, new PharmacyGstRegistration(null, null, null, null), Hospital, Today).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_sale_keeps_the_gstin_it_was_issued_under()
+    {
+        var before = new PharmacySale();
+        before.IssueUnder(Registration(Today.AddDays(1)).SellerOn(Today));
+        before.SellerGstin.ShouldBeNull();
+        before.IsPharmacyGstin.ShouldBeFalse();
+
+        var after = new PharmacySale();
+        after.IssueUnder(Registration(Today).SellerOn(Today));
+        after.SellerGstin.ShouldBe(Pharmacy);
+        after.SellerLegalName.ShouldBe("Test Pharmacy LLP");
+        after.SellerTradeName.ShouldBe("Test Pharmacy");
+        after.IsPharmacyGstin.ShouldBeTrue();
     }
 
     [Fact]

@@ -402,6 +402,18 @@ export interface PharmacySaleDetail {
   ownSale?: boolean;
   /** When a sale written on paper during a downtime was entered; `soldAt` is then the time on the paper. */
   enteredFromPaperAt?: string | null;
+  /**
+   * The pharmacy's own GST registration the invoice was issued under; its print shows this GSTIN and legal name in place
+   * of the hospital's. Absent for an invoice issued under the hospital's GSTIN.
+   */
+  seller?: PharmacySeller | null;
+}
+
+/** The pharmacy's own GST registration a document was issued under. */
+export interface PharmacySeller {
+  gstin: string;
+  legalName: string;
+  tradeName?: string | null;
 }
 
 /**

@@ -17,7 +17,7 @@ import { missingIrnNotice } from '@/modules/billing/einvoiceApi';
 import { dec, sum, toNumber } from '@/modules/inventory/decimal';
 import { formatExpiry, formatPercent, formatQty } from '@/modules/inventory/format';
 import { gstStateName } from '@/modules/inventory/gst';
-import type { IpIssueDetail, PharmacySaleDetail, WardReturnDto } from './api';
+import type { IpIssueDetail, PharmacySaleDetail, PharmacySeller, WardReturnDto } from './api';
 import { paymentModeLabel } from './api';
 
 export interface GstRateSummary {
@@ -52,6 +52,20 @@ export function gstSummaryByRate(
   });
 }
 
+/**
+ * The letterhead a pharmacy document prints under: the hospital's own, or, for a document issued under the pharmacy's own
+ * GST registration, the pharmacy's legal name (its trade name beside it) and GSTIN, with the PAN its GSTIN carries. The
+ * address, contacts and logo stay the hospital's: the pharmacy sells on its premises.
+ */
+export function sellerLetterhead(letterhead: Letterhead, seller?: PharmacySeller | null): Letterhead {
+  if (!seller) return letterhead;
+  const name =
+    seller.tradeName && seller.tradeName !== seller.legalName
+      ? `${seller.tradeName} (${seller.legalName})`
+      : seller.legalName;
+  return { ...letterhead, name, legalName: name, gstin: seller.gstin, pan: seller.gstin.slice(2, 12) };
+}
+
 const RECEIPT_STYLES = `
   .receipt { width: 72mm; }
   .title { font-weight: 700; margin: 4px 0 2px; letter-spacing: 0.5px; }
@@ -79,6 +93,8 @@ export function buildReceiptHtml(
 ): string {
   // The pharmacy's own invoice template, else the sales invoices' (TPL-07).
   const template = templateFor(letterhead, 'sales-invoice', 'invoice.pharmacy');
+  // Issued under the pharmacy's own GSTIN: its legal name and GSTIN head the invoice, not the hospital's.
+  const seller = sellerLetterhead(letterhead, sale.seller);
   const customer = sale.buyerLegalName
     ? escapeHtml(sale.buyerLegalName)
     : sale.customerName
@@ -106,7 +122,7 @@ export function buildReceiptHtml(
     .join('');
   const body = `
     <div class="receipt">
-      ${letterheadHtml(letterhead, template, { compact: true, taxIds: true })}
+      ${letterheadHtml(seller, template, { compact: true, taxIds: true })}
       <div class="center title">PHARMACY TAX INVOICE</div>
       ${options.copyLabel ? `<div class="center small">${escapeHtml(options.copyLabel)}</div>` : ''}
       ${sale.status === 'Cancelled' ? `<div class="cancelled">CANCELLED${sale.cancelReason ? `: ${escapeHtml(sale.cancelReason)}` : ''}</div>` : ''}
