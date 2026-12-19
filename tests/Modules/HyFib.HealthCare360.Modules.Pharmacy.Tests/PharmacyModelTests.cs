@@ -73,11 +73,14 @@ public sealed class PharmacyModelTests
     {
         var permissions = new PharmacyModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(12);
-        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(12);
+        permissions.Count.ShouldBe(13);
+        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(13);
         permissions.Where(p => p.DefaultRoles!.Contains("Nurse")).Select(p => p.Name)
             .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport]);
-        permissions.ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));
+        permissions.Where(p => p.Name != PharmacyPermissions.GstConfigure).ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));
+
+        // The pharmacy's GSTIN is the hospital's tax setup, set by its administration, not at the counter.
+        permissions.Single(p => p.Name == PharmacyPermissions.GstConfigure).DefaultRoles.ShouldBe(["HospitalAdmin"]);
 
         // The shift count is made by those who hold the narcotics, and reactions are reported by those who see them, not by the administration.
         permissions.Where(p => !p.DefaultRoles!.Contains("HospitalAdmin")).Select(p => p.Name)
