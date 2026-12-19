@@ -27,7 +27,8 @@ import {
 } from '@/modules/hr/labels';
 import { leavePeriodText } from '@/modules/hr/leave';
 import { NoAccess } from '@/modules/hr/shared/NoAccess';
-import { ApplyOwnLeaveButton, OwnLeaveNote, useMyEmployeeId } from '@/modules/hr/shared/ownLeave';
+import { ApplyOwnLeaveButton, OwnLeaveNote } from '@/modules/hr/shared/ownLeave';
+import { useMyEmployeeId } from '@/modules/hr/shared/useMyEmployeeId';
 import { currentMonth, formatTimeOfDay, monthLabel } from '@/modules/hr/shared/dates';
 import { Columns, KpiGrid, Stack } from '@/modules/hr/shared/layout';
 
