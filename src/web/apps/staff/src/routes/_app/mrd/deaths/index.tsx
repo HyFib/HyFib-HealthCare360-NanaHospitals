@@ -254,7 +254,12 @@ function DeathRegisterPage({ onCertify }: { onCertify?: () => void }) {
               priority: 'low',
               render: (r) => (r.reportedOn ? formatDateOnly(r.reportedOn) : ''),
             },
-            { key: 'registration', header: 'Registration no.', render: (r) => r.registrationNumber ?? '' },
+            {
+              key: 'registration',
+              header: 'Registration no.',
+              fitContent: true,
+              render: (r) => r.registrationNumber ?? '',
+            },
           ]}
           rowActions={(r) =>
             // A certificate a second doctor has yet to confirm is not reported (the server refuses it too).

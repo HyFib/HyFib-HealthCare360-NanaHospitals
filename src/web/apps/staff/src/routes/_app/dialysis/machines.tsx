@@ -102,6 +102,8 @@ function DialysisMachinesPage() {
             {
               key: 'disinfection',
               header: 'Disinfection',
+              // Whether the machine may take the next patient: read whole ("Needs disinfecti" at 1280x720, 19 Dec 2026).
+              wrap: true,
               render: (m) => (
                 <span>
                   <DisinfectionState needsDisinfection={m.needsDisinfection} lastDisinfectedAt={m.lastDisinfectedAt} />

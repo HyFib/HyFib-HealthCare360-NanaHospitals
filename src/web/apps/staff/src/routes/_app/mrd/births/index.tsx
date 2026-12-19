@@ -246,7 +246,12 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
               priority: 'low',
               render: (r) => (r.reportedOn ? formatDateOnly(r.reportedOn) : ''),
             },
-            { key: 'registration', header: 'Registration no.', render: (r) => r.registrationNumber ?? '' },
+            {
+              key: 'registration',
+              header: 'Registration no.',
+              fitContent: true,
+              render: (r) => r.registrationNumber ?? '',
+            },
           ]}
           rowActions={(r) =>
             r.status === 'Recorded' && (

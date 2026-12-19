@@ -176,6 +176,8 @@ function PractitionersPage() {
               key: 'where',
               header: 'Department',
               priority: 'low',
+              // The department and specialty are read whole ("General med" at 1280x720, 19 Dec 2026).
+              wrap: true,
               render: (p) => (
                 <span className={styles.stack}>
                   <span>{p.departmentName ?? '—'}</span>

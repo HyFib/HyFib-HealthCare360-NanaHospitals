@@ -636,11 +636,20 @@ function ReviewSection() {
                 render: (h) => (
                   <span>
                     <Text>{h.principalName}</Text>
-                    <Caption1 block className={styles.muted}>
-                      {h.uhid ?? 'Not a registered patient'}
-                    </Caption1>
+                    {!h.uhid && (
+                      <Caption1 block className={styles.muted}>
+                        Not a registered patient
+                      </Caption1>
+                    )}
                   </span>
                 ),
+              },
+              // In a column of its own that is never cut: under the name it lost its last digit at 1280x720 (19 Dec 2026).
+              {
+                key: 'uhid',
+                header: 'UHID',
+                fitContent: true,
+                render: (h) => (h.uhid ? <Text font="monospace">{h.uhid}</Text> : '—'),
               },
               { key: 'kept', header: 'Kept', render: (h) => keptUntilText(h.retainedUntil, h.retainedPermanently) },
               {
