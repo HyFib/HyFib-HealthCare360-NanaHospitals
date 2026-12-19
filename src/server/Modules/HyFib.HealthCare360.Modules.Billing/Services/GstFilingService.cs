@@ -1,7 +1,7 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Billing.Domain;
-using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.Modules.Billing.Features.EInvoices;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.Billing.Services;
 
