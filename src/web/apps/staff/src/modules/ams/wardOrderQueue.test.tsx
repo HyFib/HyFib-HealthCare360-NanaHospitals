@@ -25,6 +25,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Matches the innermost element whose whole text matches: the UHID is in an element of its own, so it is never cut. */
+const wholeText = (pattern: RegExp) => (_: string, element: Element | null) =>
+  !!element &&
+  pattern.test(element.textContent ?? '') &&
+  !Array.from(element.children).some((child) => pattern.test(child.textContent ?? ''));
+
 describe('the stewardship queue', SCREEN_TESTS, () => {
   it('marks a request raised by a ward order, which has no prescription number to show', async () => {
     const [prescribed] = ANSWERS['GET /api/v1/ams/approvals'] as AntimicrobialApproval[];
@@ -38,8 +44,8 @@ describe('the stewardship queue', SCREEN_TESTS, () => {
     fakeServer({ ...ANSWERS, 'GET /api/v1/ams/approvals': [prescribed, ward] });
     openScreen('/ams');
 
-    expect(await screen.findByText(/Mohan R · .* · IP · ward order/, {}, SLOW)).toBeInTheDocument();
-    expect(screen.getByText(/Kavitha S · NH26000110 · IP$/)).toBeInTheDocument();
+    expect(await screen.findByText(wholeText(/^Mohan R · .* · IP · ward order$/), {}, SLOW)).toBeInTheDocument();
+    expect(screen.getByText(wholeText(/^Kavitha S · NH26000110 · IP$/))).toBeInTheDocument();
   });
 
   it('shows a request withdrawn when its order stopped, with the reason, and offers no decision on it', async () => {
@@ -58,7 +64,7 @@ describe('the stewardship queue', SCREEN_TESTS, () => {
     const user = userEvent.setup();
     openScreen('/ams?queue=All');
 
-    await user.click(await screen.findByText(/Mohan R · .* · ward order/, {}, SLOW));
+    await user.click(await screen.findByText(wholeText(/^Mohan R · .* · ward order$/), {}, SLOW));
     const dialog = await screen.findByRole('dialog', {}, SLOW);
     expect(
       within(dialog).getByText(/Withdrawn before the team decided.*Order stopped: changed to ceftriaxone/),
