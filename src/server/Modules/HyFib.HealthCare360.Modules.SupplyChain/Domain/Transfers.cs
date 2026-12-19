@@ -29,6 +29,40 @@ public sealed class StockTransfer : AuditableEntity, IFacilityScoped
     public decimal TotalValue { get; set; }
     public List<StockTransferLine> Lines { get; set; } = [];
 
+    /// <summary>
+    /// The pharmacy's own GSTIN when the transfer crosses between a pharmacy store and another once its registration applies
+    /// (<see cref="PharmacyStoreSupplies"/>): out of the pharmacy it is the pharmacy's invoice to the hospital, into it a
+    /// return, its credit note (<see cref="IsPharmacyReturn"/>). Stamped when the goods are received, on what arrived.
+    /// </summary>
+    public string? SellerGstin { get; private set; }
+
+    /// <summary>Goods sent back into a pharmacy store: the pharmacy's credit note, not its invoice.</summary>
+    public bool IsPharmacyReturn { get; private set; }
+
+    public decimal TaxableAmount => Lines.Sum(l => l.TaxableAmount);
+
+    public decimal InvoiceAmount => Lines.Sum(l => l.TaxableAmount + l.CgstAmount + l.SgstAmount);
+
+    /// <summary>
+    /// Values and taxes what arrived under the pharmacy's GSTIN (<paramref name="sellerGstin"/>; null: no document of the
+    /// pharmacy's), at each line's purchase rate and GST rate and the item's HSN code (<paramref name="hsnCodes"/>).
+    /// </summary>
+    public void InvoiceUnder(string? sellerGstin, bool isReturn, IReadOnlyDictionary<Guid, string?> hsnCodes)
+    {
+        ArgumentNullException.ThrowIfNull(hsnCodes);
+        SellerGstin = sellerGstin;
+        IsPharmacyReturn = sellerGstin is not null && isReturn;
+        foreach (var line in Lines)
+        {
+            var arrived = line.ReceivedQuantity ?? line.Quantity;
+            var tax = sellerGstin is null ? new TaxBreakup(0m, 0m, 0m, 0m, 0m) : PharmacyStoreSupplies.Price(arrived * line.PurchaseRate, line.GstRate);
+            line.HsnCode = sellerGstin is null ? null : hsnCodes.GetValueOrDefault(line.ItemId);
+            line.TaxableAmount = tax.Taxable;
+            line.CgstAmount = tax.Cgst;
+            line.SgstAmount = tax.Sgst;
+        }
+    }
+
     /// <summary>Whoever dispatched a transfer received it, or decided a shortfall on it.</summary>
     public const string ReceiveOwnCode = "transfer.receive_own";
 
@@ -98,4 +132,11 @@ public sealed class StockTransferLine : Entity
     /// <summary>What the receiving store counted in, when it was less than was sent (null: received in full).</summary>
     public decimal? ReceivedQuantity { get; set; }
     public Guid? DestinationBatchId { get; set; }
+
+    /// <summary>On the pharmacy's invoice or credit note (<see cref="StockTransfer.InvoiceUnder"/>): HSN code, value and GST.</summary>
+    public string? HsnCode { get; internal set; }
+
+    public decimal TaxableAmount { get; internal set; }
+    public decimal CgstAmount { get; internal set; }
+    public decimal SgstAmount { get; internal set; }
 }

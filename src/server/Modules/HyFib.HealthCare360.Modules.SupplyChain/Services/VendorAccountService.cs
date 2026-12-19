@@ -19,7 +19,8 @@ public sealed record VendorDocumentPayload(Guid DocumentId);
 /// through <see cref="IVendorAccountsSource"/>: a Debit Note voucher and a Journal.
 /// </summary>
 public sealed class VendorAccountService(
-    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, IApprovals approvals, IAuditLogger audit, TimeProvider time)
+    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, IApprovals approvals, IAuditLogger audit, TimeProvider time,
+    ISettingsService settings)
 {
     public const string ReferenceModule = "supplychain.debit_note";
     public const string DebitNoteKind = "purchase.debit_note";
@@ -242,7 +243,16 @@ public sealed class VendorAccountService(
             VendorReference = request.VendorReference?.Trim(),
             RaisedAt = time.GetUtcNow(),
             RaisedByUserId = currentUser.UserId,
+
+            // Asked for the pharmacy's account with the supplier: the pharmacy's books, once it buys under its own GSTIN.
+            PharmacyGstin = request.ForPharmacy
+                ? (await PharmacyGstRegistrations.SellerOnAsync(settings, facilityId, HospitalClock.ToLocalDate(time.GetUtcNow()), ct))?.Gstin
+                : null,
         };
+        if (request.ForPharmacy && adjustment.PharmacyGstin is null)
+        {
+            return Error.Field("forPharmacy", "The pharmacy has no GST registration of its own in force: raise the adjustment for the hospital.");
+        }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         adjustment.Number = await numbers.NextAsync(SupplyChainNumberSeries.PayableAdjustment, facilityId, ct);
         db.Add(adjustment);
@@ -435,7 +445,10 @@ internal sealed class VendorAccountsDayBookSource(HospitalDbContext db, ISetting
             .OrderBy(a => a.PostedAt)
             .Select(a => new VendorPayableAdjustmentEntry(
                 a.Number, vendors.Where(v => v.Id == a.VendorId).Select(v => v.Name).FirstOrDefault() ?? string.Empty,
-                a.Direction == PayableAdjustmentDirection.Reduce, a.Amount, a.VendorReference))
+                a.Direction == PayableAdjustmentDirection.Reduce, a.Amount, a.VendorReference)
+            {
+                BuyerGstin = a.PharmacyGstin,
+            })
             .ToListAsync(cancellationToken);
         return new VendorAccountsDay(notes, adjustments);
     }

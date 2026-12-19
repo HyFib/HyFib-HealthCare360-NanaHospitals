@@ -33,7 +33,11 @@ public sealed record VendorDebitNoteEntry(
 }
 
 /// <summary>A change to what the hospital owes a supplier, posted on the day: <paramref name="Reduce"/> when it owes less.</summary>
-public sealed record VendorPayableAdjustmentEntry(string Number, string VendorName, bool Reduce, decimal Amount, string? VendorReference);
+public sealed record VendorPayableAdjustmentEntry(string Number, string VendorName, bool Reduce, decimal Amount, string? VendorReference)
+{
+    /// <summary>The pharmacy's own GSTIN when the adjustment is to what the pharmacy owes the supplier: it goes to the pharmacy's books.</summary>
+    public string? BuyerGstin { get; init; }
+}
 
 /// <summary>One facility's day of supplier documents that reach the accounts.</summary>
 public sealed record VendorAccountsDay(IReadOnlyList<VendorDebitNoteEntry> DebitNotes, IReadOnlyList<VendorPayableAdjustmentEntry> Adjustments)

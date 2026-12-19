@@ -291,6 +291,7 @@ public sealed class TallyService(
             RefundReversals = refundReversals.Select(r => new TallyRefundReversal(r.Number, date, r.RefundNumber, r.Purpose, r.Mode, r.Amount)).ToList(),
             Vendors = await VendorsAsync(facilityId, date, ct),
             Purchases = await PurchasesAsync(facilityId, date, ct),
+            PharmacyStoreSupplies = await PharmacyStoreSuppliesAsync(facilityId, date, ct),
             FacilityStateCode = facility?.Gstin is { Length: >= 2 } gstin ? gstin[..2] : IndianStates.Code(facility?.State),
         };
     }
@@ -837,6 +838,18 @@ public sealed class TallyService(
         }
 
         return purchases;
+    }
+
+    /// <summary>The day's supplies from pharmacy stores to the hospital under the pharmacy's own GSTIN, from Supply chain.</summary>
+    private async Task<IReadOnlyList<PharmacyStoreSupplyEntry>> PharmacyStoreSuppliesAsync(Guid facilityId, DateOnly date, CancellationToken ct)
+    {
+        List<PharmacyStoreSupplyEntry> supplies = [];
+        foreach (var source in services.GetServices<IPharmacyStoreSupplySource>())
+        {
+            supplies.AddRange(await source.GetDayAsync(facilityId, date, ct));
+        }
+
+        return supplies;
     }
 
     /// <summary>The day's purchase returns and supplier payable adjustments, from Supply chain (<see cref="IVendorAccountsSource"/>).</summary>

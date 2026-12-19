@@ -680,12 +680,18 @@ public sealed record TallyDayBook(
     /// <summary>The goods receipts of the day (posted, received on the day), from Supply chain.</summary>
     public IReadOnlyList<PurchaseEntry> Purchases { get; init; } = [];
 
+    /// <summary>
+    /// What pharmacy stores supplied to the hospital's own use under the pharmacy's own GSTIN, or took back, on the day:
+    /// a sale in the pharmacy's books and a purchase in the hospital's (<see cref="PharmacyStoreSupplyEntry"/>).
+    /// </summary>
+    public IReadOnlyList<PharmacyStoreSupplyEntry> PharmacyStoreSupplies { get; init; } = [];
+
     /// <summary>The facility's GST state code (its GSTIN's, else its address's): the place of supply of what it buys.</summary>
     public string? FacilityStateCode { get; init; }
 
     public bool IsEmpty => Sales.Count + Receipts.Count + Disallowances.Count + Refunds.Count + CreditNotes.Count + DebitNotes.Count + DoctorFees.Count
                            + Payouts.Count + (GatewaySettlements?.Count ?? 0) + PosSettlements.Count + ReceiptReversals.Count + RefundReversals.Count
-                           + Vendors.DebitNotes.Count + Vendors.Adjustments.Count + Purchases.Count == 0
+                           + Vendors.DebitNotes.Count + Vendors.Adjustments.Count + Purchases.Count + PharmacyStoreSupplies.Count == 0
                            && Counters.All(c => c.IsEmpty) && CounterInvoices.All(c => c.IsEmpty);
 }
 
@@ -728,6 +734,7 @@ public static class TallyVoucherBuilder
         vouchers.AddRange(day.Purchases.Where(p => map.PostsPurchase(p.PharmacyStore)).Select(p => Purchase(p, day, map)));
         vouchers.AddRange(day.Vendors.DebitNotes.Select(n => VendorDebitNote(n, day.Date, map)));
         vouchers.AddRange(day.Vendors.Adjustments.Select(a => VendorAdjustment(a, day.Date, map)));
+        vouchers.AddRange(day.PharmacyStoreSupplies.SelectMany(s => PharmacyStoreSupply(s, map)));
         return vouchers.OfType<AccountingVoucher>().ToList();
     }
 
@@ -823,7 +830,51 @@ public static class TallyVoucherBuilder
             entries.Credit(map.VendorLedger(adjustment.VendorName), adjustment.Amount, bill: TallyBillRef.OnAccount);
         }
 
-        return entries.ToVoucher(JournalType, date, adjustment.Number, $"Supplier payable adjustment {adjustment.Number}", adjustment.Number);
+        // What the pharmacy owes a supplier for its own stock is in the pharmacy's books, when they are kept apart.
+        var voucher = entries.ToVoucher(JournalType, date, adjustment.Number, $"Supplier payable adjustment {adjustment.Number}", adjustment.Number);
+        return adjustment.BuyerGstin is null ? voucher : map.PharmacyGst.Under(voucher);
+    }
+
+    /// <summary>
+    /// Goods a pharmacy store supplied to the hospital under the pharmacy's own GSTIN, in both books: in the pharmacy's, a sale
+    /// on its own voucher type and output GST, owed by the hospital (<see cref="TallyPharmacyGst.HospitalAccount"/>); in the
+    /// hospital's, a purchase from the pharmacy with its input GST, owed to the pharmacy (<see cref="TallyPharmacyGst.DueToPharmacy"/>).
+    /// Goods sent back turn both round: the pharmacy's credit note and the hospital's purchase return. The two vouchers carry
+    /// the document's number; the hospital's is keyed apart (<c>/H</c>) so both can be in one Tally company.
+    /// </summary>
+    internal static IEnumerable<AccountingVoucher?> PharmacyStoreSupply(PharmacyStoreSupplyEntry supply, TallyLedgerMap map)
+    {
+        var ledgers = TallyCounters.Ledgers(map, TallyCounters.Pharmacy);
+        var gst = supply.Tax.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst)).ToList();
+
+        var sale = new EntryList();
+        sale.Debit(map.PharmacyGst.HospitalAccount, supply.Total);
+        foreach (var rate in supply.Tax.GroupBy(t => t.GstRate).OrderBy(g => g.Key))
+        {
+            sale.Credit(TallyCounters.SalesLedger(ledgers, map, rate.Key), rate.Sum(t => t.Taxable));
+        }
+
+        TallyGst.PharmacyOutput(sale, map, gst);
+        var saleNarration = supply.IsReturn ? $"Goods returned by {supply.Receiver}: {supply.Number}" : $"Supply to {supply.Receiver}: {supply.Number}";
+        yield return map.PharmacyGst.Under(supply.IsReturn
+            ? sale.Reversed().ToVoucher(map.PharmacyGst.CreditNoteType, supply.Date, supply.Number, saleNarration, supply.Number)
+            : sale.ToVoucher(map.PharmacyGst.SalesType, supply.Date, supply.Number, saleNarration, supply.Number));
+
+        var purchase = new EntryList();
+        foreach (var rate in supply.Tax.GroupBy(t => t.GstRate).OrderBy(g => g.Key))
+        {
+            purchase.Debit(map.PurchaseLedger(rate.Key), rate.Sum(t => t.Taxable));
+        }
+
+        TallyGst.Input(purchase, map, gst);
+        purchase.Credit(map.PharmacyGst.DueToPharmacy, supply.Total);
+        var key = supply.Number + "/H";
+        var purchaseNarration = supply.IsReturn ? $"Goods returned to the pharmacy from {supply.Receiver}: {supply.Number}" : $"From the pharmacy for {supply.Receiver}: {supply.Number}";
+        yield return supply.IsReturn
+            ? purchase.Reversed().ToVoucher(DebitNoteType, supply.Date, supply.Number, purchaseNarration, key)
+            : purchase.ToVoucher(map.VoucherTypes.Purchase, supply.Date, supply.Number, purchaseNarration, key) is { } made
+                ? made with { SupplierInvoiceNumber = supply.Number, SupplierInvoiceDate = supply.Date }
+                : null;
     }
 
     /// <summary>

@@ -75,6 +75,40 @@ internal sealed class GoodsReceiptGstSource(HospitalDbContext db, ISettingsServi
             });
         }
 
+        // The pharmacy's supplies to the hospital under its own GSTIN are the hospital's purchases from the pharmacy (and
+        // goods sent back, its returns): the hospital's inward side of PharmacyStoreSupplySource.
+        var (start2, end2) = HospitalClock.Range(from, to);
+        var issued = await db.Set<IndentIssue>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(i => i.Lines)
+            .Where(i => facilityIds.Contains(i.FacilityId) && i.SellerGstin != null && i.IssuedAt >= start2 && i.IssuedAt < end2)
+            .ToListAsync(cancellationToken);
+        var transferred = await db.Set<StockTransfer>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(t => t.Lines)
+            .Where(t => facilityIds.Contains(t.FacilityId) && t.SellerGstin != null && t.ReceivedAt >= start2 && t.ReceivedAt < end2)
+            .ToListAsync(cancellationToken);
+        foreach (var issue in issued)
+        {
+            var name = await PharmacyNameAsync(issue.FacilityId);
+            purchases.Add(new GstPurchase(PharmacyStoreSupplySource.IssueKey, issue.Id, issue.SellerGstin, name, issue.Number, HospitalClock.ToLocalDate(issue.IssuedAt),
+                issue.TaxableAmount, 0m, issue.Lines.Sum(l => l.CgstAmount), issue.Lines.Sum(l => l.SgstAmount)));
+        }
+
+        foreach (var transfer in transferred)
+        {
+            var name = await PharmacyNameAsync(transfer.FacilityId);
+            purchases.Add(new GstPurchase(PharmacyStoreSupplySource.TransferKey, transfer.Id, transfer.SellerGstin, name, transfer.Number,
+                HospitalClock.ToLocalDate(transfer.ReceivedAt!.Value), transfer.TaxableAmount, 0m, transfer.Lines.Sum(l => l.CgstAmount), transfer.Lines.Sum(l => l.SgstAmount),
+                IsReturn: transfer.IsPharmacyReturn));
+        }
+
         return purchases;
+
+        async Task<string> PharmacyNameAsync(Guid facilityId)
+        {
+            if (!registrations.TryGetValue(facilityId, out var registration))
+            {
+                registrations[facilityId] = registration = await PharmacyGstRegistrations.GetAsync(settings, facilityId, cancellationToken);
+            }
+
+            return registration?.LegalName?.Trim() ?? "Pharmacy";
+        }
     }
 }
