@@ -865,6 +865,9 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
         'th, [role="columnheader"], h1, h2, h3, h4, h5, h6, label, button, [role="button"], [role="tab"], ' +
           '[role="menuitem"], .fui-Badge, .fui-CounterBadge, .fui-Field__label, legend',
       );
+    // The "…" is drawn by the box that lays the line out: the nearest box around the text that is not inline. A
+    // text-overflow further out does not reach into a box of the text's own (a status with its icon, a name over its
+    // detail), whose text is cut mid-letter: "Needs disinfecti" on Dialysis machines passed as shortened (19 Dec 2026).
     const ellipsisOn = (element: Element, upTo: Element) => {
       for (let at: Element | null = element; at; at = at.parentElement) {
         const style = getComputedStyle(at);
@@ -872,6 +875,7 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
         if (style.textOverflow === 'ellipsis' || (style.webkitLineClamp && style.webkitLineClamp !== 'none')) {
           return true;
         }
+        if (style.display !== 'inline' && style.display !== 'contents') return false;
         if (at === upTo) break;
       }
       return false;

@@ -162,9 +162,17 @@ for (const [index, path] of paths.entries()) {
       ? 'error'
       : (await page.getByText('Page not found').count())
         ? 'not-found'
-        : server.unanswered.length > 0
-          ? 'partial-data'
-          : 'with-data';
+        : // A list or record that could not load shows its error message in place of the screen: what is measured then
+          // is the message, not the screen (Health check-ups, 19 Dec 2026). Listed in the summary with the screens
+          // without their data.
+          (await page
+              .locator('.fui-MessageBar')
+              .filter({ hasText: /Could not load|Something went wrong/ })
+              .count())
+          ? 'load-error'
+          : server.unanswered.length > 0
+            ? 'partial-data'
+            : 'with-data';
 
     const allowed = ALLOWED[path] ?? {};
     const used = new Set<string>();
