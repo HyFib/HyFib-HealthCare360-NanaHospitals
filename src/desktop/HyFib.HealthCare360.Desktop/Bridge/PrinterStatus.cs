@@ -119,13 +119,14 @@ internal static class PrinterStatus
     }
 
     /// <summary>
-    /// The conditions of the printers that took a job since <paramref name="since"/>: for a print the person sent from the
-    /// Windows dialog, where the printer is theirs to choose and not known beforehand. Empty when no printer shows a new
-    /// job (the dialog was cancelled, or the job was already printed and gone), so nothing is claimed either way.
+    /// The printers that took a job of this print (<paramref name="isThisPrint"/>) since the dialog opened, with each
+    /// queue's condition and whether the job is still spooling: for a print the person sent from the Windows dialog, where
+    /// the printer is theirs to choose and not known beforehand. Empty when no printer shows such a job (the dialog is
+    /// still open or was cancelled, or the job was already printed and gone), so nothing is claimed either way.
     /// </summary>
-    internal static IReadOnlyList<(string Printer, PrinterCondition Condition)> ReceivingJobsSince(IEnumerable<string> printers, DateTime since)
+    internal static IReadOnlyList<DialogJob> ReceivingJobsSince(IEnumerable<string> printers, Func<PrintSystemJobInfo, bool> isThisPrint)
     {
-        var found = new List<(string, PrinterCondition)>();
+        var found = new List<DialogJob>();
         foreach (var name in printers)
         {
             try
@@ -133,10 +134,10 @@ internal static class PrinterStatus
                 using var server = new LocalPrintServer();
                 using var queue = new PrintQueue(server, name);
                 queue.Refresh();
-                var received = queue.GetPrintJobInfoCollection().Cast<PrintSystemJobInfo>().Any(job => job.TimeJobSubmitted.ToUniversalTime() >= since.ToUniversalTime());
-                if (received)
+                var jobs = queue.GetPrintJobInfoCollection().Cast<PrintSystemJobInfo>().Where(isThisPrint).ToList();
+                if (jobs.Count > 0)
                 {
-                    found.Add((name, Classify(queue.QueueStatus, queue.IsOffline)));
+                    found.Add(new DialogJob(name, Classify(queue.QueueStatus, queue.IsOffline), jobs.Any(job => job.IsSpooling)));
                 }
             }
             catch (Exception ex) when (ex is PrintQueueException or PrintSystemException or InvalidOperationException or UnauthorizedAccessException)

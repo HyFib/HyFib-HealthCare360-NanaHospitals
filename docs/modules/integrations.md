@@ -1424,10 +1424,18 @@ HC360 Desktop keeps each workstation's printers for every Windows account on it,
   Offline") or `queued_printer_needs_attention` (paper out or jammed, door open, no toner, error), with the message in
   words for the person. Those are not failures: the job waits in the Windows queue and prints once the printer is
   resumed or back, but the screen must not say "printed" (`printHtml` in the web core returns the outcome;
-  `isQueuedBehindPrinter` tells a queued one). From the Windows print dialog the printer is the person's choice, so the
-  printers that took a job while the dialog was open are asked; when none shows one nothing is claimed either way. A
-  queue that cannot be read is treated as ready, never as a fault. An older HC360 Desktop answers nothing, which is
+  `isQueuedBehindPrinter` tells a queued one). From the Windows print dialog the printer is the person's choice, and
+  that printer's queue is read the same way. A queue that cannot be read is treated as ready, never as a fault. An older HC360 Desktop answers nothing, which is
   taken as printed.
+* **The print dialog.** Where a page has no printer (or is not silent), HC360 Desktop shows the Windows print dialog,
+  owned by its window, and prints to the printer and copies chosen there; closing it prints nothing and answers
+  nothing. WebView2's own print dialog is not used: it returns before anything is printed, so the document could be
+  closed while the person was still choosing ("This app doesn't support print preview" was its Windows 11 note).
+* **A page the printer has no paper for.** A printer refuses a page size it has no paper for (an 80 mm receipt sent to
+  an A4 inkjet), and WebView2 then fails the job. So `printer.printHtml` asks for the page's size only where the
+  printer lists a paper that fits, and otherwise prints on the printer's own paper at the page's size. A job WebView2
+  still cannot print is printed as page images through the Windows print path (`PrintPlan`, `PdfPagePrinter`), shrunk
+  only to fit the printable area, never enlarged. Each attempt and its result is in the desktop log.
 * **Test print.** For a ZPL or TSPL printer the screen prints the server's test label; for any other printer a test page
   in the role's paper size.
 

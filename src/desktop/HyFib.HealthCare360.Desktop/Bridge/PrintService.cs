@@ -6,6 +6,12 @@ namespace HyFib.HealthCare360.Desktop.Bridge;
 
 internal sealed record PrinterInfo(string Name, bool IsDefault);
 
+/// <summary>
+/// The printer a job goes to and how: copies, and the duplex, colour and collation chosen in the print dialog's preferences
+/// (<c>null</c> or <see cref="Duplex.Default"/>: the printer's own default).
+/// </summary>
+internal sealed record PrintChoices(string Printer, int Copies, Duplex Duplex = Duplex.Default, bool? Color = null, bool? Collate = null);
+
 internal sealed record PrintHtmlRequest(string Html, string? PrinterName, bool? Silent, int? Copies, string? PageSize, bool? Landscape);
 
 /// <summary>
@@ -13,6 +19,11 @@ internal sealed record PrintHtmlRequest(string Html, string? PrinterName, bool? 
 /// disabled. Silent jobs go straight to the printer they name, which is what counters and wards need (the staff app
 /// names the printer this computer uses for that kind of print). A silent job that names no printer gets the Windows
 /// print dialog, so nothing is printed on whichever printer happens to be the Windows default.
+/// <para>
+/// Every job is printed to a known printer and awaited until the spooler has it (<see cref="PrintToAsync"/>). A printer that
+/// has no paper for the page, or refuses WebView2's settings, gets the job on its own paper, and failing that through the
+/// Windows print path (<see cref="PrintPlan"/>), so a bill is not lost to a driver quirk.
+/// </para>
 /// <para>
 /// The spooler accepts a job for a paused or offline printer and holds it, so a job accepted is not a job on paper. Once
 /// it is accepted the printer's state is read (<see cref="PrinterStatus"/>), and a printer that is paused, offline or
@@ -78,7 +89,12 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
                        : $"The printer '{name}' is not installed on this computer.");
     }
 
-    public async Task<PrintOutcome> PrintHtmlAsync(PrintHtmlRequest request)
+    /// <summary>
+    /// Prints a document and says whether it reached a printer that can print it. A job with no printer named (or not
+    /// silent) first asks the person which printer, in the Windows print dialog; closing that dialog prints nothing and
+    /// returns <c>null</c>.
+    /// </summary>
+    public async Task<PrintOutcome?> PrintHtmlAsync(PrintHtmlRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Html) || request.Html.Length > 1_500_000)
         {
@@ -93,7 +109,7 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
         // One job at a time keeps slips from interleaving on shared counter printers.
         await _gate.WaitAsync();
         CoreWebView2Controller? controller = null;
-        PrintOutcome outcome;
+        PrintOutcome? outcome = null;
         try
         {
             controller = await environment.CreateCoreWebView2ControllerAsync(ownerWindow);
@@ -110,47 +126,24 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
                 throw new BridgeException("print_failed", "The document could not be prepared for printing.");
             }
 
-            if (PrintsSilently(request))
+            // The printer is the one the job names, or the one the person picks. WebView2's own print dialog is not used: it
+            // returns before anything is printed, so the document could be closed while the person was still choosing or
+            // while the job spooled, and nothing reached paper.
+            var chosen = PrintsSilently(request)
+                ? new PrintChoices(request.PrinterName!, Math.Clamp(request.Copies ?? 1, 1, 20))
+                : ChoosePrinter(request);
+            if (chosen is not null)
             {
-                var settings = environment.CreatePrintSettings();
-                settings.ShouldPrintBackgrounds = true;
-                settings.ShouldPrintHeaderAndFooter = false;
-                settings.Copies = Math.Clamp(request.Copies ?? 1, 1, 20);
-                settings.Orientation = request.Landscape == true ? CoreWebView2PrintOrientation.Landscape : CoreWebView2PrintOrientation.Portrait;
-                settings.PrinterName = request.PrinterName;
-
-                if (request.PageSize is not null && PageSizes.TryGetValue(request.PageSize, out var size))
-                {
-                    settings.PageWidth = size.Width;
-                    settings.PageHeight = size.Height;
-                    settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = Margin(request.PageSize);
-                }
-
-                var status = await view.PrintAsync(settings);
-                if (status != CoreWebView2PrintStatus.Succeeded)
-                {
-                    Log.Warning("Silent print to {Printer} ended with {Status}", request.PrinterName ?? "(default)", status);
-                    throw new BridgeException(
-                        status == CoreWebView2PrintStatus.PrinterUnavailable ? "printer_unavailable" : "print_failed",
-                        status == CoreWebView2PrintStatus.PrinterUnavailable ? "The printer is offline or out of paper." : "Printing failed.");
-                }
+                await PrintToAsync(view, request, chosen);
 
                 // The spooler took the job. Whether it can reach paper is the queue's state, read now.
-                var condition = await Task.Run(() => PrinterStatus.Read(request.PrinterName!)) ?? PrinterCondition.Ready;
-                outcome = PrinterStatus.Outcome(request.PrinterName, condition);
+                var printer = chosen.Printer;
+                var condition = await Task.Run(() => PrinterStatus.Read(printer)) ?? PrinterCondition.Ready;
+                outcome = PrinterStatus.Outcome(printer, condition);
             }
             else
             {
-                var opened = DateTime.UtcNow;
-                view.ShowPrintUI(CoreWebView2PrintDialogKind.System);
-                // The system dialog runs on its own; keep the document alive long enough to spool.
-                await Task.Delay(TimeSpan.FromSeconds(30));
-
-                // The printer was the person's to choose: those that took a job while the dialog was open are the ones to ask.
-                var installed = PrinterSettings.InstalledPrinters.Cast<string>().ToList();
-                var received = await Task.Run(() => PrinterStatus.ReceivingJobsSince(installed, opened));
-                var worst = PrinterStatus.Worst(received.Select(r => r.Condition));
-                outcome = PrinterStatus.Outcome(received.Count == 1 ? received[0].Printer : null, worst);
+                Log.Information("The print dialog was closed without printing");
             }
         }
         finally
@@ -159,11 +152,172 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
             _gate.Release();
         }
 
-        if (outcome.Status != PrintOutcome.Printed)
+        if (outcome is not null && outcome.Status != PrintOutcome.Printed)
         {
-            Log.Warning("Print to {Printer} queued but not printing: {Status}", outcome.Printer ?? "(chosen in the dialog)", outcome.Status);
+            Log.Warning("Print to {Printer} queued but not printing: {Status}", outcome.Printer, outcome.Status);
         }
 
         return outcome;
+    }
+
+    /// <summary>
+    /// The Windows print dialog, owned by the app's window: the printer, copies and preferences chosen (single- or
+    /// double-sided, colour, collation), or <c>null</c> if closed.
+    /// </summary>
+    private PrintChoices? ChoosePrinter(PrintHtmlRequest request)
+    {
+        using var dialog = new System.Windows.Forms.PrintDialog
+        {
+            UseEXDialog = true,
+            AllowSomePages = false,
+            AllowSelection = false,
+            AllowCurrentPage = false,
+            AllowPrintToFile = false,
+        };
+        if (request.PrinterName is { } named)
+        {
+            dialog.PrinterSettings.PrinterName = named;
+        }
+
+        dialog.PrinterSettings.Copies = (short)Math.Clamp(request.Copies ?? 1, 1, 20);
+        if (dialog.ShowDialog(new OwnerWindow(ownerWindow)) != System.Windows.Forms.DialogResult.OK)
+        {
+            return null;
+        }
+
+        var chosen = dialog.PrinterSettings;
+        bool? color = null;
+        try
+        {
+            color = chosen.DefaultPageSettings.Color;
+        }
+        catch (InvalidPrinterException ex)
+        {
+            Log.Warning(ex, "Could not read the colour chosen for {Printer}", chosen.PrinterName);
+        }
+
+        return new PrintChoices(chosen.PrinterName, Math.Clamp((int)chosen.Copies, 1, 20), chosen.Duplex, color, chosen.Collate);
+    }
+
+    /// <summary>
+    /// Prints the loaded document to <paramref name="printer"/> and returns once the spooler has the job. WebView2 is tried
+    /// first, with the attempts <see cref="PrintPlan.Attempts"/> gives; if the printer refuses every one, the same document
+    /// is printed as page images through the Windows print path (<see cref="PdfPagePrinter"/>).
+    /// </summary>
+    /// <exception cref="BridgeException">No path could print the document.</exception>
+    private async Task PrintToAsync(CoreWebView2 view, PrintHtmlRequest request, PrintChoices chosen)
+    {
+        var printer = chosen.Printer;
+        var sizeKnown = PageSizes.TryGetValue(request.PageSize ?? string.Empty, out var size);
+        var fits = sizeKnown ? await Task.Run(() => PaperFitsPrinter(printer, size)) : null;
+
+        CoreWebView2PrintStatus? last = null;
+        foreach (var choice in PrintPlan.Attempts(sizeKnown, fits))
+        {
+            try
+            {
+                var status = await view.PrintAsync(Settings(request, chosen, choice, size));
+                Log.Information("Print to {Printer} ({PageSize}, {Choice}) ended with {Status}", printer, request.PageSize ?? "(printer's)", choice, status);
+                if (status == CoreWebView2PrintStatus.Succeeded)
+                {
+                    return;
+                }
+
+                last = status;
+            }
+            catch (ArgumentException ex)
+            {
+                // WebView2 throws when the printer cannot take these settings (a page size or margins it has no paper for).
+                Log.Warning(ex, "The printer {Printer} refused the print settings ({PageSize}, {Choice})", printer, request.PageSize ?? "(printer's)", choice);
+            }
+        }
+
+        try
+        {
+            using var pdf = await view.PrintToPdfStreamAsync(Settings(request, null, sizeKnown ? PageChoice.RequestedSize : PageChoice.PrinterPaperDefaultMargins, size));
+            var pages = await PdfPagePrinter.RenderAsync(pdf);
+            try
+            {
+                await Task.Run(() => PdfPagePrinter.Print(chosen, request.Landscape == true, pages));
+            }
+            finally
+            {
+                foreach (var page in pages)
+                {
+                    page.Dispose();
+                }
+            }
+
+            Log.Information("Printed {Pages} page(s) to {Printer} through the Windows print path after WebView2 ended with {Status}", pages.Count, printer, last);
+        }
+        catch (Exception ex) when (ex is not BridgeException)
+        {
+            Log.Error(ex, "Printing to {Printer} failed on every path; WebView2 last ended with {Status}", printer, last);
+            throw last == CoreWebView2PrintStatus.PrinterUnavailable
+                ? new BridgeException("printer_unavailable", "The printer is offline or out of paper.")
+                : new BridgeException("print_failed", "Printing failed. Check that the printer is on and has paper, then try again.");
+        }
+    }
+
+    /// <summary>WebView2's settings for one attempt; with no <paramref name="chosen"/> printer, for making the PDF.</summary>
+    private CoreWebView2PrintSettings Settings(PrintHtmlRequest request, PrintChoices? chosen, PageChoice choice, (double Width, double Height) size)
+    {
+        var settings = environment.CreatePrintSettings();
+        settings.ShouldPrintBackgrounds = true;
+        settings.ShouldPrintHeaderAndFooter = false;
+        settings.Orientation = request.Landscape == true ? CoreWebView2PrintOrientation.Landscape : CoreWebView2PrintOrientation.Portrait;
+        if (chosen is not null)
+        {
+            settings.PrinterName = chosen.Printer;
+            settings.Copies = chosen.Copies;
+            settings.Duplex = PrintPlan.ToWebView2(chosen.Duplex);
+            settings.ColorMode = PrintPlan.ToWebView2Color(chosen.Color);
+            settings.Collation = PrintPlan.ToWebView2Collation(chosen.Collate);
+        }
+
+        if (choice == PageChoice.RequestedSize)
+        {
+            settings.PageWidth = size.Width;
+            settings.PageHeight = size.Height;
+        }
+
+        if (choice != PageChoice.PrinterPaperDefaultMargins && request.PageSize is not null)
+        {
+            settings.MarginTop = settings.MarginBottom = settings.MarginLeft = settings.MarginRight = Margin(request.PageSize);
+        }
+
+        return settings;
+    }
+
+    /// <summary>Whether the printer lists a paper for the page, or <c>null</c> when its papers cannot be read.</summary>
+    private static bool? PaperFitsPrinter(string printer, (double Width, double Height) size)
+    {
+        try
+        {
+            var settings = new PrinterSettings { PrinterName = printer };
+            if (!settings.IsValid)
+            {
+                return null;
+            }
+
+            var papers = settings.PaperSizes.Cast<PaperSize>().Select(p => (p.Width, p.Height)).ToList();
+            var fits = PrintPlan.PaperFits(size, papers);
+            if (fits == false)
+            {
+                Log.Information("The printer {Printer} lists no {Width}×{Height} in paper; its own paper is used", printer, size.Width, size.Height);
+            }
+
+            return fits;
+        }
+        catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception)
+        {
+            Log.Warning(ex, "Could not read the papers of {Printer}", printer);
+            return null;
+        }
+    }
+
+    private sealed class OwnerWindow(IntPtr handle) : System.Windows.Forms.IWin32Window
+    {
+        public IntPtr Handle => handle;
     }
 }
