@@ -1,7 +1,7 @@
 import { Button, Caption1, Field, Link, Select, Text, tokens } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
 import { formatDate, formatDateTime } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -109,7 +109,7 @@ function MtpCasesPage() {
                 <span>
                   <Text weight="semibold">{r.patientName}</Text>
                   <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
-                    {r.uhid}
+                    <WholeText>{r.uhid}</WholeText>
                   </Caption1>
                 </span>
               ),

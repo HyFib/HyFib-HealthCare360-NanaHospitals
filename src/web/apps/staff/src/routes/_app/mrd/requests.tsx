@@ -46,6 +46,7 @@ import {
   useNotify,
   useUnsavedChanges,
   useValuesChanged,
+  WholeText,
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -512,9 +513,16 @@ function RecordRequestsPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // The name is read whole, with the UHID under it, never cut (surnames were cut at 1280x720, 19 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
-                  <Text weight="semibold">{r.patientName ?? '—'}</Text> <Caption1>· {r.uhid}</Caption1>
+                  <Text weight="semibold" block>
+                    {r.patientName ?? '—'}
+                  </Text>
+                  <Caption1>
+                    <WholeText>{r.uhid}</WholeText>
+                  </Caption1>
                   {r.isPatientRequest && (
                     <Badge size="small" appearance="outline" style={{ marginLeft: 6 }}>
                       From portal
@@ -526,6 +534,7 @@ function RecordRequestsPage() {
             {
               key: 'by',
               header: 'Requested by',
+              wrap: true,
               render: (r) => `${r.requestedByName}${r.requestingDepartment ? ` · ${r.requestingDepartment}` : ''}`,
             },
             { key: 'purpose', header: 'Purpose', priority: 'low', render: (r) => purposeLabel[r.purpose] },

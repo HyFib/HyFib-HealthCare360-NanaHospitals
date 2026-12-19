@@ -13,7 +13,17 @@ import {
 } from '@fluentui/react-components';
 import { AddRegular, ArrowDownloadRegular, SendRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatDateTime, todayIso } from '@hc360/core';
-import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import {
+  ConfirmDialog,
+  DataTable,
+  FilterBar,
+  Page,
+  PageHeader,
+  Section,
+  StatusBadge,
+  useNotify,
+  WholeText,
+} from '@hc360/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -33,6 +43,12 @@ import { DeathDialog, ReportDialog } from '@/modules/mrd/VitalDialogs';
 import { REPORT_WITHIN_DAYS } from '@/modules/mrd/vitalRules';
 
 const MONTH = /^\d{4}-\d{2}$/;
+
+/** The deceased's gender and age, after the UHID when there is one. */
+function deathDetails(row: { gender: string | null; ageYears: number | null }, afterUhid: boolean): string {
+  const details = [row.gender, row.ageYears !== null ? `${row.ageYears} years` : null].filter(Boolean).join(' · ');
+  return details && afterUhid ? ` · ${details}` : details;
+}
 
 export const Route = createFileRoute('/_app/mrd/deaths/')({
   validateSearch: (s: Record<string, unknown>): { month?: string } => ({
@@ -194,16 +210,19 @@ function DeathRegisterPage({ onCertify }: { onCertify?: () => void }) {
             {
               key: 'deceased',
               header: 'Deceased',
+              // The name is read whole, and the UHID is never cut (19 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
                   <Text weight="semibold">{r.patientName}</Text>
                   <Caption1 block>
-                    {[r.uhid, r.gender, r.ageYears !== null ? `${r.ageYears} years` : null].filter(Boolean).join(' · ')}
+                    {r.uhid && <WholeText>{r.uhid}</WholeText>}
+                    {deathDetails(r, Boolean(r.uhid))}
                   </Caption1>
                 </span>
               ),
             },
-            { key: 'cause', header: 'Underlying cause', render: (r) => r.underlyingCause },
+            { key: 'cause', header: 'Underlying cause', wrap: true, render: (r) => r.underlyingCause },
             {
               key: 'manner',
               header: 'Manner',
@@ -219,7 +238,7 @@ function DeathRegisterPage({ onCertify }: { onCertify?: () => void }) {
                 </span>
               ),
             },
-            { key: 'certified', header: 'Certified by', priority: 'low', render: (r) => r.certifiedBy },
+            { key: 'certified', header: 'Certified by', priority: 'low', wrap: true, render: (r) => r.certifiedBy },
             {
               key: 'due',
               header: 'Report by',

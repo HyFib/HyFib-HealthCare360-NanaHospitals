@@ -14,7 +14,7 @@ import {
 } from '@fluentui/react-components';
 import { AddRegular, ShieldPersonRegular } from '@fluentui/react-icons';
 import { formatDate, useRealtimeEvent, useSearchText, useSession } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, useNotify, WholeText } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Navigate, useNavigate } from '@tanstack/react-router';
 import { usePermission } from '@/lib/permissions';
@@ -282,11 +282,21 @@ function RequestsPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // The name is read whole, and the UHID is never cut (19 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
                   <Text>{r.principalName}</Text>
                   <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
-                    {r.patientId ? (r.uhid ?? 'Registered patient') : 'Not a registered patient'}
+                    {r.patientId ? (
+                      r.uhid ? (
+                        <WholeText>{r.uhid}</WholeText>
+                      ) : (
+                        'Registered patient'
+                      )
+                    ) : (
+                      'Not a registered patient'
+                    )}
                   </Caption1>
                 </span>
               ),
@@ -298,7 +308,8 @@ function RequestsPage() {
               priority: 'low',
               render: (r) => formatDate(r.receivedAt),
             },
-            { key: 'due', header: 'Reply by', render: (r) => <ReplyBy r={r} now={now} /> },
+            // "Overdue" was cut at 1280x720 (19 Dec 2026).
+            { key: 'due', header: 'Reply by', wrap: true, render: (r) => <ReplyBy r={r} now={now} /> },
             {
               key: 'identity',
               header: 'Identity',
@@ -309,6 +320,7 @@ function RequestsPage() {
               key: 'owner',
               header: 'Owner',
               priority: 'low',
+              wrap: true,
               render: (r) =>
                 r.assignedToName ?? <Caption1 style={{ color: tokens.colorNeutralForeground3 }}>Not assigned</Caption1>,
             },

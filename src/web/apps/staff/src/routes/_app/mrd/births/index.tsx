@@ -13,7 +13,17 @@ import {
 } from '@fluentui/react-components';
 import { AddRegular, ArrowDownloadRegular, SendRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatDateTime, todayIso } from '@hc360/core';
-import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import {
+  ConfirmDialog,
+  DataTable,
+  FilterBar,
+  Page,
+  PageHeader,
+  Section,
+  StatusBadge,
+  useNotify,
+  WholeText,
+} from '@hc360/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -209,14 +219,18 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
             {
               key: 'mother',
               header: 'Mother',
+              // The name is read whole, and the UHID is never cut (19 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
                   <Text weight="semibold">{r.motherName}</Text>
-                  <Caption1 block>{r.motherUhid}</Caption1>
+                  <Caption1 block>
+                    <WholeText>{r.motherUhid}</WholeText>
+                  </Caption1>
                 </span>
               ),
             },
-            { key: 'father', header: 'Father', priority: 'low', render: (r) => r.fatherName ?? '' },
+            { key: 'father', header: 'Father', priority: 'low', wrap: true, render: (r) => r.fatherName ?? '' },
             {
               key: 'due',
               header: 'Report by',
