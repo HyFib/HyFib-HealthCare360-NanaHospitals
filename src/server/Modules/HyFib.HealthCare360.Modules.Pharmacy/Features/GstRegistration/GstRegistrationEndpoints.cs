@@ -13,7 +13,7 @@ internal static class GstRegistrationEndpoints
 {
     public static void Map(IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/v1/pharmacy/gst-registration").WithTags("Pharmacy");
+        var group = app.MapGroup("/api/v1/pharmacy/gst-registration").WithTags("Pharmacy").RequireFeature(FeatureKeys.Pharmacy);
         group.MapGet("/", Get).RequireAnyPermission([.. PharmacyPermissions.CounterStaff, PharmacyPermissions.GstConfigure]);
         group.MapPut("/", Save).RequirePermission(PharmacyPermissions.GstConfigure).WithValidation<PharmacyGstRegistration>().FirstSaveCreates();
     }
