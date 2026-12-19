@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataTable, MIN_COLUMN_WIDTH, type Column } from './DataTable';
+import { DataTable, MIN_COLUMN_WIDTH, shareColumns, shareLevel, type Column } from './DataTable';
 
 interface Row {
   id: string;
@@ -273,5 +273,116 @@ describe('DataTable width', () => {
       { key: 'status', header: 'Status', width: 112, render: (row) => row.name },
     ]);
     expect(minWidths()).toEqual(['', '']);
+  });
+});
+
+describe('shareColumns', () => {
+  const column = (key: string, more: Partial<Column<Row>> = {}): Column<Row> => ({
+    key,
+    header: key,
+    render: (row) => row.name,
+    ...more,
+  });
+  const width = (columns: Column<Row>[], key: string) => columns.find((c) => c.key === key)?.width;
+
+  it('shares equally while every column fits its share', () => {
+    expect(shareLevel([64, 90, 120], 600)).toBe(200);
+    const columns = [column('a'), column('b', { minWidth: 120 }), column('c')];
+    expect(shareColumns(columns, 1000, undefined)).toBe(columns);
+  });
+
+  it('gives a column that needs more than an equal share what it needs, and the others the rest', () => {
+    // Room for the shared columns: 700 - 150 - 3 * 16 = 502. Equal would be 167; "cause" needs 300.
+    const columns = [column('serial', { width: 150 }), column('cause', { minWidth: 300 }), column('name')];
+    expect(shareLevel([300, 64], 502)).toBe(202);
+    const shared = shareColumns(columns, 700, undefined);
+    expect(width(shared, 'cause')).toBe(300);
+    expect(width(shared, 'name')).toBeUndefined();
+    expect(width(shared, 'serial')).toBe(150);
+  });
+
+  it('gives every column its own need when not even those fit, instead of each the largest need', () => {
+    const columns = [column('a', { minWidth: 120 }), column('b'), column('c', { minWidth: 90 })];
+    expect(shareLevel([120, 64, 90], 200)).toBe(64);
+    const shared = shareColumns(columns, 248, undefined);
+    expect(width(shared, 'a')).toBe(120);
+    expect(width(shared, 'c')).toBe(90);
+    // The smallest need still shares what is left, at least MIN_COLUMN_WIDTH.
+    expect(width(shared, 'b')).toBeUndefined();
+    expect(MIN_COLUMN_WIDTH).toBe(64);
+  });
+
+  it('leaves columns as they are before the table is measured, and leaves hidden columns out', () => {
+    const columns = [column('a', { minWidth: 300 }), column('b'), column('c', { minWidth: 400, priority: 'low' })];
+    expect(shareColumns(columns, 0, undefined)).toBe(columns);
+    const shared = shareColumns(columns, 500, undefined, new Set(['c']));
+    expect(width(shared, 'a')).toBe(300);
+    expect(width(shared, 'c')).toBeUndefined();
+  });
+
+  it('counts the actions column and per-cent widths out of the room', () => {
+    // 1000 * 0.8 - 3 * 16 - 100 = 652 for a and b: each would get 326, a needs 400.
+    const columns = [column('pct', { width: '20%' }), column('a', { minWidth: 400 }), column('b')];
+    expect(width(shareColumns(columns, 1000, 100), 'a')).toBe(400);
+    expect(width(shareColumns(columns, 1200, 100), 'a')).toBeUndefined();
+  });
+});
+
+describe('DataTable shortened text', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  // jsdom does no layout: a cell's text is "cut" when its row's name is long, as a 100 px cell would cut it.
+  function fakeWidths() {
+    const cut = (element: HTMLElement) =>
+      element.classList.contains('fui-TableCellLayout__main') && (element.textContent ?? '').length > 12;
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return cut(this) ? 240 : 100;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 100);
+  }
+
+  const render = (rows: Row[], extra: Partial<Column<Row>> = {}) =>
+    act(() =>
+      root.render(
+        <DataTable
+          ariaLabel="Patients"
+          columns={[{ ...columns[0]!, ...extra }]}
+          rows={rows}
+          getRowId={(row) => row.id}
+        />,
+      ),
+    );
+  const mains = () => [...container.querySelectorAll<HTMLElement>('tbody .fui-TableCellLayout__main')];
+
+  it('gives a cell whose text is cut its full text to read on pointing, and takes it away once it fits', () => {
+    fakeWidths();
+    render([
+      { id: '1', name: 'Needs disinfection after HBsAg session', buttons: [] },
+      { id: '2', name: 'Ready', buttons: [] },
+    ]);
+    expect(mains().map((main) => main.getAttribute('title'))).toEqual(['Needs disinfection after HBsAg session', null]);
+
+    render([{ id: '1', name: 'Disinfected', buttons: [] }]);
+    expect(mains()[0]!.getAttribute('title')).toBeNull();
+  });
+
+  it('lets a wrapping column wrap its text instead of shortening it', () => {
+    render([{ id: '1', name: 'Needs disinfection', buttons: [] }], { wrap: true });
+    const main = mains()[0]!;
+    expect(getComputedStyle(main).whiteSpace).not.toBe('nowrap');
   });
 });
