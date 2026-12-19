@@ -24,6 +24,12 @@ public sealed record VendorDebitNoteEntry(
     IReadOnlyList<SupplierTaxLine>? Tax = null)
 {
     public decimal Total => Taxable + Cgst + Sgst + Igst;
+
+    /// <summary>
+    /// The pharmacy's own GSTIN when the goods went back from a pharmacy store that bought them under it
+    /// (<see cref="PurchaseEntry.BuyerGstin"/>); null for the hospital's.
+    /// </summary>
+    public string? BuyerGstin { get; init; }
 }
 
 /// <summary>A change to what the hospital owes a supplier, posted on the day: <paramref name="Reduce"/> when it owes less.</summary>
@@ -62,6 +68,13 @@ public sealed record PurchaseEntry(
 {
     /// <summary>What the hospital owes the supplier for it: the invoice's total.</summary>
     public decimal Total => Tax.Sum(t => t.Total) + RoundOff;
+
+    /// <summary>
+    /// The pharmacy's own GSTIN when the goods went into a pharmacy store on or after the day its registration applies
+    /// (<see cref="PharmacyGstRegistration"/>): the purchase, its input credit and what is owed for it are the pharmacy's.
+    /// Null for the hospital's.
+    /// </summary>
+    public string? BuyerGstin { get; init; }
 }
 
 /// <summary>

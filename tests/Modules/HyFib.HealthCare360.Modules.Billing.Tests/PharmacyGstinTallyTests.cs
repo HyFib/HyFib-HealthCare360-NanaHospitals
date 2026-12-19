@@ -147,4 +147,43 @@ public sealed class PharmacyGstinTallyTests
         voucher.Entries.ShouldNotContain(e => e.LedgerName == "Sales Returns & Allowances" && e.Amount > 0);
         ShouldBalance(voucher);
     }
+    [Fact]
+    public void A_purchase_into_a_pharmacy_store_under_its_own_gstin_takes_its_own_input_credit_in_its_own_books()
+    {
+        var purchase = new PurchaseEntry(
+            "NHGRN270000001", Day, "Sri Balaji Pharma", "33AABCS1234K1Z5", "33", "SB/2291", Day, PharmacyStore: true,
+            [new SupplierTaxLine(12m, 1_000m, 60m, 60m)], 0m)
+        { BuyerGstin = Pharmacy };
+        var hospitals = purchase with { Number = "NHGRN260000999", BuyerGstin = null };
+        var map = new TallyLedgerMap { PharmacyGst = new TallyPharmacyGst { Company = "Nana Pharmacy" } };
+        var vouchers = TallyVoucherBuilder.Build(new TallyDayBook(Day, [], [], [], [], [], [], []) with { Purchases = [purchase, hospitals], FacilityStateCode = "33" }, map);
+
+        var own = vouchers.Single(v => v.Number == "NHGRN270000001");
+        own.VoucherType.ShouldBe("Pharmacy Purchase");
+        own.Company.ShouldBe("Nana Pharmacy");
+        Entry(own, "Pharmacy Input CGST @ 6%").ShouldSatisfyAllConditions(e => e.Amount.ShouldBe(60m), e => e.IsDebit.ShouldBeTrue());
+        own.Entries.ShouldNotContain(e => e.LedgerName.StartsWith("Input", StringComparison.Ordinal));
+        ShouldBalance(own);
+
+        var before = vouchers.Single(v => v.Number == "NHGRN260000999");
+        before.VoucherType.ShouldBe("Purchase");
+        before.Company.ShouldBeNull();
+        Entry(before, "Input CGST @ 6%").Amount.ShouldBe(60m);
+    }
+
+    [Fact]
+    public void A_purchase_return_of_the_pharmacys_goods_takes_its_own_input_credit_back_in_its_own_books()
+    {
+        var note = new VendorDebitNoteEntry("NHDN270000001", "Sri Balaji Pharma", null, 100m, 6m, 6m, 0m, "SB/2291", [new SupplierTaxLine(12m, 100m, 6m, 6m)])
+        {
+            BuyerGstin = Pharmacy,
+        };
+        var map = new TallyLedgerMap { PharmacyGst = new TallyPharmacyGst { Company = "Nana Pharmacy" } };
+        var voucher = TallyVoucherBuilder.Build(new TallyDayBook(Day, [], [], [], [], [], [], []) with { Vendors = new VendorAccountsDay([note], []) }, map).Single();
+
+        voucher.VoucherType.ShouldBe("Pharmacy Debit Note");
+        voucher.Company.ShouldBe("Nana Pharmacy");
+        Entry(voucher, "Pharmacy Input SGST @ 6%").ShouldSatisfyAllConditions(e => e.Amount.ShouldBe(6m), e => e.IsDebit.ShouldBeFalse());
+        ShouldBalance(voucher);
+    }
 }

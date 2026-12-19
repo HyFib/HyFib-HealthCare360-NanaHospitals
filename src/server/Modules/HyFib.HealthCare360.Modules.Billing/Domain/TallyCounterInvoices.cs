@@ -111,7 +111,7 @@ public static class TallyCounterInvoices
 
     /// <summary>A document of the pharmacy's own GSTIN goes to the pharmacy's Tally company, when it keeps one of its own.</summary>
     private static AccountingVoucher? Under(bool ownGstin, TallyLedgerMap map, AccountingVoucher? voucher) =>
-        voucher is not null && ownGstin && !string.IsNullOrWhiteSpace(map.PharmacyGst.Company) ? voucher with { Company = map.PharmacyGst.Company.Trim() } : voucher;
+        ownGstin ? map.PharmacyGst.Under(voucher) : voucher;
 
     /// <summary>
     /// A B2B invoice or return with its buyer's GST details (T13): the buyer's GSTIN, state and the place of supply, and as

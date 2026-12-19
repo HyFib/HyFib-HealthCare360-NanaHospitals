@@ -425,6 +425,18 @@ public sealed record TallyPharmacyGst
     public string OutputSgst { get; init; } = "Pharmacy Output SGST";
     public string OutputIgst { get; init; } = "Pharmacy Output IGST";
 
+    /// <summary>Input GST on what the pharmacy buys into its stores under its own GSTIN: its credit, apart from the hospital's.</summary>
+    public string InputCgst { get; init; } = "Pharmacy Input CGST";
+
+    public string InputSgst { get; init; } = "Pharmacy Input SGST";
+    public string InputIgst { get; init; } = "Pharmacy Input IGST";
+
+    /// <summary>The pharmacy's purchases (goods received into its stores) under its own GST registration.</summary>
+    public string PurchaseType { get; init; } = "Pharmacy Purchase";
+
+    /// <summary>The pharmacy's purchase returns (debit notes to its suppliers) under its own GST registration.</summary>
+    public string DebitNoteType { get; init; } = "Pharmacy Debit Note";
+
     /// <summary>
     /// In the hospital's books: what it owes the pharmacy for the medicines the pharmacy issued to its in-patients, which the
     /// patient's bill collects (credited where the bill would credit income).
@@ -457,6 +469,16 @@ public sealed record TallyPharmacyGst
     public string OutputSgstAt(TallyLedgerMap map, decimal? gstRate) => map.AtRate(OutputSgst, gstRate / 2);
 
     public string OutputIgstAt(TallyLedgerMap map, decimal? gstRate) => map.AtRate(OutputIgst, gstRate);
+
+    public string InputCgstAt(TallyLedgerMap map, decimal? gstRate) => map.AtRate(InputCgst, gstRate / 2);
+
+    public string InputSgstAt(TallyLedgerMap map, decimal? gstRate) => map.AtRate(InputSgst, gstRate / 2);
+
+    public string InputIgstAt(TallyLedgerMap map, decimal? gstRate) => map.AtRate(InputIgst, gstRate);
+
+    /// <summary>A voucher of the pharmacy's own GSTIN goes to the pharmacy's Tally company, when it keeps one of its own.</summary>
+    internal AccountingVoucher? Under(AccountingVoucher? voucher) =>
+        voucher is not null && !string.IsNullOrWhiteSpace(Company) ? voucher with { Company = Company.Trim() } : voucher;
 }
 
 /// <summary>Which of the hospital's sales voucher types a bill goes to.</summary>
@@ -726,20 +748,32 @@ public static class TallyVoucherBuilder
             entries.Debit(map.PurchaseLedger(rate.Key), rate.Sum(t => t.Taxable));
         }
 
-        TallyGst.Input(entries, map, purchase.Tax.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst)));
+        // Goods bought into the pharmacy's stores under its own GSTIN: its input credit, on its own ledgers and in its books.
+        var own = purchase.BuyerGstin is not null;
+        var gst = purchase.Tax.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst));
+        if (own)
+        {
+            TallyGst.PharmacyInput(entries, map, gst);
+        }
+        else
+        {
+            TallyGst.Input(entries, map, gst);
+        }
+
         entries.Debit(map.RoundOff, purchase.RoundOff);
         entries.Credit(supplier, purchase.Total, bill: TallyBillRef.New(invoice));
 
         var dated = purchase.SupplierInvoiceDate is { } date ? " of " + date.ToString("dd-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
         var narration = $"Goods receipt {purchase.Number}: {purchase.VendorName.Trim()} invoice {invoice}{dated}";
-        return entries.ToVoucher(map.VoucherTypes.Purchase, day.Date, purchase.Number, narration, purchase.Number) is { } voucher
-            ? voucher with
+        var voucher = entries.ToVoucher(own ? map.PharmacyGst.PurchaseType : map.VoucherTypes.Purchase, day.Date, purchase.Number, narration, purchase.Number) is { } made
+            ? made with
             {
                 Party = TallyGst.Party(supplier, purchase.VendorGstin, purchase.VendorStateCode, day.FacilityStateCode),
                 SupplierInvoiceNumber = invoice,
                 SupplierInvoiceDate = purchase.SupplierInvoiceDate,
             }
             : null;
+        return own ? map.PharmacyGst.Under(voucher) : voucher;
     }
 
     /// <summary>
@@ -753,11 +787,24 @@ public static class TallyVoucherBuilder
         // Against the supplier's invoice the goods came on, when the note names its goods receipt.
         entries.Debit(map.VendorLedger(note.VendorName), note.Total, bill: TallyBillRef.Against(note.SupplierInvoiceNumber));
         entries.Credit(map.PurchaseReturns, note.Taxable);
-        TallyGst.Input(entries, map,
-            note.Tax is { Count: > 0 } byRate ? byRate.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst)) : [new TallyGstLine(null, note.Cgst, note.Sgst, note.Igst)],
-            debit: false);
+        IEnumerable<TallyGstLine> gst = note.Tax is { Count: > 0 } byRate
+            ? byRate.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst))
+            : [new TallyGstLine(null, note.Cgst, note.Sgst, note.Igst)];
+
+        // Goods a pharmacy store bought under the pharmacy's own GSTIN go back out of its books, its credit with them.
+        var own = note.BuyerGstin is not null;
+        if (own)
+        {
+            TallyGst.PharmacyInput(entries, map, gst, debit: false);
+        }
+        else
+        {
+            TallyGst.Input(entries, map, gst, debit: false);
+        }
+
         var narration = note.VendorReference is { Length: > 0 } reference ? $"Purchase return {note.Number} (supplier's ref. {reference})" : $"Purchase return {note.Number}";
-        return entries.ToVoucher(DebitNoteType, date, note.Number, narration, note.Number);
+        var voucher = entries.ToVoucher(own ? map.PharmacyGst.DebitNoteType : DebitNoteType, date, note.Number, narration, note.Number);
+        return own ? map.PharmacyGst.Under(voucher) : voucher;
     }
 
     /// <summary>A supplier payable adjustment: the supplier's ledger against the adjustments ledger, whichever way it goes.</summary>
