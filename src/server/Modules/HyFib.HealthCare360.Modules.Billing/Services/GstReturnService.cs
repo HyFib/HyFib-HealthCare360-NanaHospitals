@@ -250,13 +250,26 @@ internal sealed class BillingGstReturnSource(HospitalDbContext db, IEnumerable<I
                 where facilityIds.Contains(n.FacilityId) && n.IssuedAt >= start && n.IssuedAt < end
                 select new { Note = n, b.PayerId, b.BillNumber, b.FinalizedAt, b.NetAmount, b.PlaceOfSupply })
             .ToListAsync(ct);
+        // A debit note cannot raise a line collected for the pharmacy (DebitNoteService); one raised before the pharmacy had its
+        // own GSTIN never named one. Any such line is still left out, as on credit notes, so the hospital reports only its own.
+        var debitBillLines = debits.SelectMany(d => d.Note.Lines.Select(l => l.BillLineId)).ToList();
+        var collectedDebitLines = debitBillLines.Count == 0
+            ? []
+            : (await db.Set<BillLine>().AsNoTracking().Where(l => debitBillLines.Contains(l.Id) && l.SupplierGstin != null).Select(l => l.Id).ToListAsync(ct)).ToHashSet();
         foreach (var d in debits)
         {
             var payer = d.Note.Party == DebitNoteParty.Payer && d.PayerId is { } pid ? payers.GetValueOrDefault(pid) : null;
+            var own = d.Note.Lines.Where(l => !collectedDebitLines.Contains(l.BillLineId)).ToList();
+            if (own.Count == 0 && d.Note.Lines.Count > 0)
+            {
+                continue;
+            }
+
             documents.Add(new GstReturnDocument(
                 "debitnote", d.Note.Id, GstDocumentKind.DebitNote, d.Note.Number, BillingTime.LocalDate(d.Note.IssuedAt), payer?.Gstin,
-                payer?.Gstin is not null ? payer.Name : "Patient", d.PlaceOfSupply ?? string.Empty, d.Note.Amount, IsCancelled: false,
-                d.Note.Lines.OrderBy(l => l.SortOrder).Select(l => Line(l.SacCode, l.Description, l.GstRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList(),
+                payer?.Gstin is not null ? payer.Name : "Patient", d.PlaceOfSupply ?? string.Empty,
+                d.Note.Amount - d.Note.Lines.Where(l => collectedDebitLines.Contains(l.BillLineId)).Sum(l => l.Amount), IsCancelled: false,
+                own.OrderBy(l => l.SortOrder).Select(l => Line(l.SacCode, l.Description, l.GstRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList(),
                 "Debit notes", d.BillNumber, d.FinalizedAt is { } f ? BillingTime.LocalDate(f) : null, d.NetAmount, d.PlaceOfSupply));
         }
 
