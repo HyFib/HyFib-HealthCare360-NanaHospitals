@@ -719,7 +719,9 @@ export type FitProblemKind =
   /** A heading, label, button, tab or badge shortened to an ellipsis. */
   | 'shortened'
   /** A badge or chip whose text wraps onto a second line. */
-  | 'badge-wraps';
+  | 'badge-wraps'
+  /** A table's Status column or its row buttons out of view past the edge of the box the table scrolls in. */
+  | 'off-edge';
 
 export interface FitProblem {
   kind: FitProblemKind;
@@ -749,7 +751,7 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
   return page.evaluate((query) => {
     const root = document.querySelector(query) ?? document.body;
     const problems: {
-      kind: 'page-scrolls-sideways' | 'overlap' | 'cut-off' | 'shortened' | 'badge-wraps';
+      kind: 'page-scrolls-sideways' | 'overlap' | 'cut-off' | 'shortened' | 'badge-wraps' | 'off-edge';
       where: string;
       other?: string;
       pixels: number;
@@ -1075,6 +1077,35 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       tops.sort((x, y) => x - y);
       const lines = tops.filter((top, index) => index === 0 || top - tops[index - 1]! > 4).length;
       if (lines > 1) problems.push({ kind: 'badge-wraps', where: describe(badge), pixels: lines });
+    }
+
+    // 6. A table's Status column or its row buttons past the edge of the box the table scrolls in: what a row's state
+    // is, and what can be done with it, must be in view without scrolling (25 screens at 1366x768 and 1280x720 had them
+    // off the edge, 19 Dec 2026).
+    for (const table of root.querySelectorAll('table')) {
+      if (inPortal(table) || hidden(table)) continue;
+      let box: Element | null = table.parentElement;
+      while (box && box !== root && !['auto', 'scroll'].includes(getComputedStyle(box).overflowX)) {
+        box = box.parentElement;
+      }
+      if (!box || box === root) continue;
+      const rect = box.getBoundingClientRect();
+      const right = rect.left + box.clientLeft + box.clientWidth;
+      const heads = Array.from(table.querySelectorAll(':scope > thead > tr > th')).filter(
+        (cell) => /^status$/i.test((cell.textContent ?? '').trim()) || cell.getAttribute('aria-label') === 'Actions',
+      );
+      for (const head of heads) {
+        if (hidden(head)) continue;
+        const past = head.getBoundingClientRect().right - right;
+        if (past > 1) {
+          problems.push({
+            kind: 'off-edge',
+            where: head.getAttribute('aria-label') === 'Actions' ? 'row buttons' : describe(head),
+            other: describe(table),
+            pixels: Math.round(past),
+          });
+        }
+      }
     }
 
     // The same problem once (a list repeats its rows).

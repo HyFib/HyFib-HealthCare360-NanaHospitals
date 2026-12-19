@@ -181,11 +181,16 @@ for (const [index, path] of paths.entries()) {
       await page.setViewportSize({ width: window.width, height: window.height });
       await redraw(page);
       const report = await fitProblems(page, '#root');
-      const problems = report.problems.map(describeProblem).filter((problem) => {
-        const reason = Object.keys(allowed).find((part) => problem.includes(part));
-        if (reason) used.add(reason);
-        return !reason;
-      });
+      // Status and row buttons must be in view on the screens the hospital uses (1280 px wide and more); narrower, a
+      // table may scroll them out of view.
+      const problems = report.problems
+        .filter((problem) => problem.kind !== 'off-edge' || window.width >= 1280)
+        .map(describeProblem)
+        .filter((problem) => {
+          const reason = Object.keys(allowed).find((part) => problem.includes(part));
+          if (reason) used.add(reason);
+          return !reason;
+        });
       results.push({
         window: window.name,
         width: window.width,
