@@ -27,6 +27,8 @@ import {
 } from '@/modules/hr/labels';
 import { leavePeriodText } from '@/modules/hr/leave';
 import { NoAccess } from '@/modules/hr/shared/NoAccess';
+import { ApplyOwnLeaveButton, OwnLeaveNote } from '@/modules/hr/shared/ownLeave';
+import { useMyEmployeeId } from '@/modules/hr/shared/useMyEmployeeId';
 import { currentMonth, formatTimeOfDay, monthLabel } from '@/modules/hr/shared/dates';
 import { Columns, KpiGrid, Stack } from '@/modules/hr/shared/layout';
 
@@ -58,6 +60,7 @@ function Overview() {
   const canManage = usePermission(P.employeesManage);
   const canAttendance = usePermission(P.attendanceManage);
   const canLeave = usePermission(P.leaveApprove);
+  const myEmployeeId = useMyEmployeeId();
   const canCredentials = usePermission(CREDENTIAL_VIEWERS);
   const canPayroll = usePermission(PAYROLL_VIEWERS);
   const today = todayIso();
@@ -113,15 +116,18 @@ function Overview() {
         subtitle={`${longDate}${facilityName ? ` · ${facilityName}` : ''}`}
         icon={<PeopleTeamRegular />}
         actions={
-          canManage && (
-            <Button
-              appearance="primary"
-              icon={<PersonAddRegular />}
-              onClick={() => void navigate({ to: '/hr/employees/new' })}
-            >
-              Add employee
-            </Button>
-          )
+          <>
+            <ApplyOwnLeaveButton />
+            {canManage && (
+              <Button
+                appearance="primary"
+                icon={<PersonAddRegular />}
+                onClick={() => void navigate({ to: '/hr/employees/new' })}
+              >
+                Add employee
+              </Button>
+            )}
+          </>
         }
       />
 
@@ -219,15 +225,19 @@ function Overview() {
                     ),
                   },
                 ]}
-                rowActions={(r) => (
-                  <DecisionButtons
-                    subject={`${r.employeeName}'s leave`}
-                    decide={async (approve, note) => {
-                      await hrApi.decideLeave(r.id, approve, note);
-                      void queryClient.invalidateQueries({ queryKey: hrKeys.leave });
-                    }}
-                  />
-                )}
+                rowActions={(r) =>
+                  r.employeeId === myEmployeeId ? (
+                    <OwnLeaveNote />
+                  ) : (
+                    <DecisionButtons
+                      subject={`${r.employeeName}'s leave`}
+                      decide={async (approve, note) => {
+                        await hrApi.decideLeave(r.id, approve, note);
+                        void queryClient.invalidateQueries({ queryKey: hrKeys.leave });
+                      }}
+                    />
+                  )
+                }
                 emptyTitle="No leave waiting"
                 emptyDescription="New requests appear here and in your notifications."
                 size="small"

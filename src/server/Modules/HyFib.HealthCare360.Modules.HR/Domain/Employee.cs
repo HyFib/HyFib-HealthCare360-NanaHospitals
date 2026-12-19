@@ -50,7 +50,7 @@ public sealed class Employee : AuditableEntity, IFacilityScoped
 
     public Guid FacilityId { get; set; }
 
-    /// <summary>"{FAC}EMP{SEQ:5}", e.g. NHEMP00042.</summary>
+    /// <summary>From <see cref="HRNumberSeries.Employee"/>, e.g. NH00042 (NHEMP00042 when issued before Dec 2026).</summary>
     public string EmployeeCode { get; set; } = string.Empty;
 
     public string? Title { get; set; }

@@ -1214,7 +1214,7 @@ public sealed class PayrollService(
     private static bool Unpayable(Payslip payslip) =>
         payslip.PaymentMode == SalaryPaymentMode.BankTransfer && payslip.NetPay > 0 && (payslip.BankAccountCipher is null || payslip.BankIfscCipher is null);
 
-    /// <summary>"NHEMP00042 Anitha Krishnan; …" for the first five, and how many more.</summary>
+    /// <summary>"NH00042 Anitha Krishnan; …" for the first five, and how many more.</summary>
     private static string Named(IReadOnlyList<Payslip> payslips) =>
         string.Join("; ", payslips.Take(5).Select(p => $"{p.EmployeeCode} {p.EmployeeName}")) + (payslips.Count > 5 ? $"; and {payslips.Count - 5} more" : string.Empty);
 

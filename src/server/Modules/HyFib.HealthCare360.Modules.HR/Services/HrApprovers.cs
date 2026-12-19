@@ -50,7 +50,18 @@ public sealed class HrApprovers(HospitalDbContext db, ICurrentUser currentUser, 
             return;
         }
 
-        await notifications.NotifyPermissionHoldersAsync(hrPermission, facilityId, title, body, link, "hr", "info", ct);
+        // HR staff apply for their own leave too, and the one whose request it is never decides it (hr.leave_own), so they
+        // are not told it waits for them: the others who decide it are.
+        var ownUserId = await db.Set<Employee>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(e => e.Id == employeeId)
+            .Select(e => e.UserId)
+            .FirstOrDefaultAsync(ct);
+        var deciders = await PermissionHolders.Of(db, hrPermission)
+            .Where(u => u.AllFacilities || u.Facilities.Any(f => f.FacilityId == facilityId))
+            .Where(u => ownUserId == null || u.Id != ownUserId)
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+        await notifications.NotifyUsersAsync(deciders, title, body, link, "hr", "info", ct);
     }
 
     /// <summary>Tells the employee (through their user account) about a decision.</summary>

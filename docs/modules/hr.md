@@ -52,7 +52,9 @@ what is in force stays in force, and the approval is audited with both names:
 Nobody makes a change to their own pay or salary structure, nor approves one (403 `hr.pay_own`), nor adjusts their own
 leave balance or decides their own leave request (403 `hr.leave_own`). Nobody edits or separates their own employee record,
 nor links their own sign-in to an employee record (403 `hr.employee_own`): the link is how their own pay and leave are kept
-from them. A sign-in is linked to one current record at most; a separated record keeps its link, so its full and final
+from them. HR staff take leave too: they apply under My HR like anyone else (the HR leave screens and the HR overview
+offer *Apply for my leave*), their reporting manager or someone else who decides leave is told, not they, and their own
+request shows no decision buttons to them. A sign-in is linked to one current record at most; a separated record keeps its link, so its full and final
 settlement is still kept from its employee, and a rejoiner's new record takes the same sign-in (the unique index counts
 records not separated). `GET /api/v1/hr/payroll/pending-changes?runId&employeeId`
 and `GET /api/v1/hr/leave/balances/pending?employeeId` list what waits; `EmployeeDetail.pendingPaymentDetails` the
@@ -862,7 +864,7 @@ statutory, contact or salary data, so callers need no HR permission.
 
 | Method | Returns |
 |---|---|
-| `FindByCodeAsync(string code, CancellationToken)` | `EmployeeDirectoryEntry?` for a code such as `NHEMP00042`. The code is trimmed and upper-cased. Anything other than 1–24 ASCII letters or digits returns `null` without querying the database. |
+| `FindByCodeAsync(string code, CancellationToken)` | `EmployeeDirectoryEntry?` for a code such as `NH00042`. The code is trimmed and upper-cased. Anything other than 1–24 ASCII letters or digits returns `null` without querying the database. |
 | `FindByIdAsync(Guid employeeId, CancellationToken)` | `EmployeeDirectoryEntry?`, so a caller can re-check an id it stored earlier. |
 
 `EmployeeDirectoryEntry(EmployeeId, EmployeeCode, FullName, FacilityId, DepartmentId, DepartmentName,
@@ -949,7 +951,7 @@ Realtime: `hr.attendance.punched` on the facility topic (`facility:{id}`) when p
 (`{punches}`); the live board refetches on it.
 
 ## Number series
-`hr.employee`: `{FAC}EMP{SEQ:5}`, per facility, never resets (e.g. `NHEMP00042`).
+`hr.employee`: `{FAC}00{SEQ:3}`, per facility, never resets (e.g. `NH00042`; past 999 the running number grows, `NH001000`). Until Dec 2026 the default was `{FAC}EMP{SEQ:5}` (`NHEMP00042`): at start-up a series still on that default moves to the new one and keeps counting, codes already issued are kept, and a format an administrator set is left alone.
 
 ## Seed data (`HrSeeder`, order 110, idempotent)
 23 designations, leave types (CL 12, SL 12 with 30 carry-forward, EL 15 with 45 carry-forward and encashable, ML

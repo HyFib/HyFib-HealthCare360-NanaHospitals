@@ -49,6 +49,8 @@ import { formatDays } from './attendance';
 import type { PickedEmployee } from './EmployeePicker';
 import { BALANCE_VIEWERS, HR_PERMISSIONS } from './labels';
 import { canCancelLeave, leavePeriodText } from './leave';
+import { OwnLeaveNote } from './shared/ownLeave';
+import { useMyEmployeeId } from './shared/useMyEmployeeId';
 import { EncashLeaveDialog, EncashmentsTable } from './LeaveEncashment';
 import { payRefusal } from './makerChecker';
 import { LeaveOnBehalfDialog } from './LeaveOnBehalfDialog';
@@ -104,6 +106,8 @@ export function EmployeeLeave({ employee, readOnly }: { employee: PickedEmployee
   const queryClient = useQueryClient();
   const canSeeBalances = usePermission(BALANCE_VIEWERS);
   const canApprove = usePermission(HR_PERMISSIONS.leaveApprove) && !readOnly;
+  // On one's own record the leave is decided, cancelled and adjusted by someone else (the server refuses it).
+  const own = useMyEmployeeId() === employee.id;
   const canEncash = usePermission(HR_PERMISSIONS.payrollProcess) && !readOnly;
   const canSeeEncashments = usePermission([HR_PERMISSIONS.payrollProcess, HR_PERMISSIONS.payrollApprove]);
   const [encashing, setEncashing] = useState(false);
@@ -152,9 +156,11 @@ export function EmployeeLeave({ employee, readOnly }: { employee: PickedEmployee
             <Button icon={<AddRegular />} onClick={() => setApplying(true)} style={{ alignSelf: 'flex-end' }}>
               Apply leave for {employee.name.split(' ')[0]}
             </Button>
-            <Button icon={<EditRegular />} onClick={() => setAdjusting(true)} style={{ alignSelf: 'flex-end' }}>
-              Adjust balance
-            </Button>
+            {!own && (
+              <Button icon={<EditRegular />} onClick={() => setAdjusting(true)} style={{ alignSelf: 'flex-end' }}>
+                Adjust balance
+              </Button>
+            )}
           </>
         )}
         {canEncash && (
@@ -230,7 +236,8 @@ export function EmployeeLeave({ employee, readOnly }: { employee: PickedEmployee
                     />
                   </Tooltip>
                 )}
-                {r.status === 'Pending' && (
+                {r.status === 'Pending' && own && <OwnLeaveNote />}
+                {r.status === 'Pending' && !own && (
                   <DecisionButtons
                     subject={`${employee.name}'s leave`}
                     decide={async (approve, note) => {
@@ -239,7 +246,7 @@ export function EmployeeLeave({ employee, readOnly }: { employee: PickedEmployee
                     }}
                   />
                 )}
-                {canCancelLeave(r, today, true) && r.status === 'Approved' && (
+                {!own && canCancelLeave(r, today, true) && r.status === 'Approved' && (
                   <Tooltip content="Cancel this leave" relationship="label">
                     <Button
                       size="small"

@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.HR.Domain;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Hosting;
@@ -14,7 +15,7 @@ namespace HyFib.HealthCare360.Modules.HR.Seed;
 /// slabs as revised in 2024; Karnataka ₹200/month from ₹25,000 with ₹300 in February) — HR must verify them with
 /// the local body before go-live; they are editable under Payroll → Professional tax.
 /// </summary>
-internal sealed class HrSeeder(IOptions<PlatformOptions> options, INumberSeries numbers, TimeProvider time) : ISeeder
+internal sealed class HrSeeder(IOptions<PlatformOptions> options, INumberSeries numbers, IAuditLogger audit, TimeProvider time) : ISeeder
 {
     public int Order => 110;
 
@@ -126,6 +127,7 @@ internal sealed class HrSeeder(IOptions<PlatformOptions> options, INumberSeries 
         await SeedLeaveTypesAsync(db, cancellationToken);
         await SeedComponentsAsync(db, cancellationToken);
         await SeedProfessionalTaxAsync(db, cancellationToken);
+        await UpgradeEmployeeCodesAsync(db, audit, time.GetUtcNow(), cancellationToken);
 
         var facilities = await db.Set<Facility>().Select(f => f.Id).ToListAsync(cancellationToken);
         foreach (var facilityId in facilities)
@@ -137,6 +139,72 @@ internal sealed class HrSeeder(IOptions<PlatformOptions> options, INumberSeries 
         if (options.Value.SeedDemoData && facilities.Count > 0)
         {
             await SeedDemoEmployeesAsync(db, facilities[0], cancellationToken);
+        }
+    }
+
+    /// <summary>The employee code format before Nana Hospitals asked for NH00 and three digits (Dec 2026), e.g. NHEMP00042.</summary>
+    internal const string EarlierEmployeeFormat = "{FAC}EMP{SEQ:5}";
+
+    /// <summary>
+    /// Employee codes are NH00 and three digits (<see cref="HRNumberSeries.Employee"/>). The format is stored on the series
+    /// the first time a code is issued, so a database made before keeps {FAC}EMP{SEQ:5} until it is brought to the new
+    /// default here. Only a series still on that old default is changed: one an administrator set to a format of their own
+    /// is left as it is. The counter goes on, so the next code follows the last one issued (after NHEMP00045 comes NH00046),
+    /// and employees keep the codes they have. The change is audited as an administrator's change of format is
+    /// (<c>numbering.changed</c>), so the old format stays in the series' history and is never used again for other numbers.
+    /// </summary>
+    internal static async Task UpgradeEmployeeCodesAsync(HospitalDbContext db, IAuditLogger audit, DateTimeOffset now, CancellationToken ct)
+    {
+        var series = HRNumberSeries.Employee;
+        var rows = await db.Set<NumberSeries>().IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Key == series.Key && s.Format == EarlierEmployeeFormat)
+            .Select(s => new { s.FacilityId, s.CurrentValue, s.ResetPolicy })
+            .ToListAsync(ct);
+        foreach (var row in rows)
+        {
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                var value = attempt == 0 ? row.CurrentValue : await db.Set<NumberSeries>().IgnoreQueryFilters().AsNoTracking()
+                    .Where(s => s.Key == series.Key && s.FacilityId == row.FacilityId && s.Format == EarlierEmployeeFormat)
+                    .Select(s => (long?)s.CurrentValue)
+                    .FirstOrDefaultAsync(ct) ?? -1;
+                if (value < 0)
+                {
+                    break;
+                }
+
+                // In one statement, with the counter as read: a code issued meanwhile (by another server) is read again.
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE platform.number_series
+                       SET format = {series.DefaultFormat}, updated_at = {now}
+                     WHERE key = {series.Key} AND facility_id IS NOT DISTINCT FROM {row.FacilityId}
+                       AND format = {EarlierEmployeeFormat} AND current_value = {value}
+                    """, ct);
+                if (changed == 0)
+                {
+                    await transaction.RollbackAsync(ct);
+                    continue;
+                }
+
+                var next = NumberFormat.NextNumber(value, series.FirstNumber);
+                audit.Add(new AuditEntry(AuditCategories.Admin, "numbering.changed", string.Create(CultureInfo.InvariantCulture,
+                    $"{series.Name} format changed from {EarlierEmployeeFormat} to {series.DefaultFormat} (NH00 and three digits); existing codes are kept and numbering goes on from {next}"))
+                {
+                    EntityType = nameof(NumberSeries),
+                    EntityId = series.Key,
+                    Details = new
+                    {
+                        series = series.Key,
+                        facilityId = row.FacilityId,
+                        from = new { format = EarlierEmployeeFormat, resetPolicy = row.ResetPolicy.ToString(), nextNumber = next },
+                        to = new { format = series.DefaultFormat, resetPolicy = row.ResetPolicy.ToString(), nextNumber = next },
+                    },
+                });
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                break;
+            }
         }
     }
 
