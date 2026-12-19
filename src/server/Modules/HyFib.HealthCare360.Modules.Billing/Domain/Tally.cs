@@ -188,6 +188,13 @@ public sealed record TallyLedgerMap
     public TallyCounterLedgers Canteen { get; init; } = new();
 
     /// <summary>
+    /// Where the pharmacy's documents go once it sells under its own GSTIN (<see cref="PharmacyGstRegistration"/>): its
+    /// own output GST ledgers and voucher types, the accounts between it and the hospital, and the Tally company it keeps
+    /// its books in. Documents issued before then go on as before.
+    /// </summary>
+    public TallyPharmacyGst PharmacyGst { get; init; } = new();
+
+    /// <summary>
     /// Pharmacy and canteen sales, and purchases, go to one ledger per GST rate ("Pharmacy Sales @ 12%", "Purchase Accounts
     /// @ 12%"), which Tally's GST reports need.
     /// </summary>
@@ -300,7 +307,7 @@ public sealed record TallyLedgerMap
     /// <paramref name="ledger"/> at the tax's own rate, with no trailing zeros ("Output CGST @ 2.5%"), when GST goes per
     /// rate and the rate is known; the one ledger otherwise.
     /// </summary>
-    private string AtRate(string ledger, decimal? taxRate) =>
+    internal string AtRate(string ledger, decimal? taxRate) =>
         GstLedgerPerRate && taxRate is { } rate && rate > 0 ? $"{ledger} @ {TallyGst.Percent(rate)}%" : ledger;
 
     private static string? Find(Dictionary<string, string>? map, string key) =>
@@ -399,6 +406,59 @@ public sealed record TallyPatient(string? Uhid, string? Name, bool Restricted = 
     }
 }
 
+/// <summary>
+/// The ledgers, voucher types and Tally company of the pharmacy once it supplies under its own GSTIN
+/// (<see cref="TallyLedgerMap.PharmacyGst"/>). In one Tally company with two GST registrations, the pharmacy's voucher
+/// types carry its registration (set their default GST registration in Tally) and its GST goes to ledgers of its own; in a
+/// company of its own (<see cref="Company"/>), its documents are posted there. The names here are what HC360 sends: create
+/// them in Tally, or rename them under the facility's ledger names, before the pharmacy's first day.
+/// </summary>
+public sealed record TallyPharmacyGst
+{
+    /// <summary>
+    /// The Tally company the pharmacy's vouchers go to; empty: the hospital's company (the pharmacy is a second GST
+    /// registration in it). It must be open in Tally, as the hospital's must.
+    /// </summary>
+    public string? Company { get; init; }
+
+    public string OutputCgst { get; init; } = "Pharmacy Output CGST";
+    public string OutputSgst { get; init; } = "Pharmacy Output SGST";
+    public string OutputIgst { get; init; } = "Pharmacy Output IGST";
+
+    /// <summary>
+    /// In the hospital's books: what it owes the pharmacy for the medicines the pharmacy issued to its in-patients, which the
+    /// patient's bill collects (credited where the bill would credit income).
+    /// </summary>
+    public string DueToPharmacy { get; init; } = "Pharmacy Account";
+
+    /// <summary>
+    /// In the pharmacy's books: what the hospital owes it for those issues (debited by each in-patient issue, credited by
+    /// each ward return).
+    /// </summary>
+    public string HospitalAccount { get; init; } = "Hospital In-patient Account";
+
+    /// <summary>In the hospital's books: the pharmacy's medicines a package covers, which the hospital pays the pharmacy for.</summary>
+    public string PackageMedicines { get; init; } = "Medicines Used in Packages";
+
+    /// <summary>The pharmacy's credit notes (its returns and ward returns), under its own GST registration.</summary>
+    public string CreditNoteType { get; init; } = "Pharmacy Credit Note";
+
+    /// <summary>The pharmacy's receipts of balances paid later.</summary>
+    public string ReceiptType { get; init; } = "Pharmacy Receipt";
+
+    /// <summary>
+    /// The pharmacy's invoices, its in-patient issues included: a voucher type of their own, whose default GST registration
+    /// in Tally is the pharmacy's, so its invoices before the day keep theirs (<see cref="TallyVoucherTypes.Pharmacy"/>).
+    /// </summary>
+    public string SalesType { get; init; } = "Pharmacy GSTIN Sales";
+
+    public string OutputCgstAt(TallyLedgerMap map, decimal? gstRate) => map.AtRate(OutputCgst, gstRate / 2);
+
+    public string OutputSgstAt(TallyLedgerMap map, decimal? gstRate) => map.AtRate(OutputSgst, gstRate / 2);
+
+    public string OutputIgstAt(TallyLedgerMap map, decimal? gstRate) => map.AtRate(OutputIgst, gstRate);
+}
+
 /// <summary>Which of the hospital's sales voucher types a bill goes to.</summary>
 public enum TallySaleKind
 {
@@ -412,7 +472,17 @@ public enum TallySaleKind
 /// <summary>Income of one bill line: <paramref name="Income"/> excludes the package-covered part; discounts include tariff concessions.</summary>
 /// <param name="GstRate">The line's GST rate, which names its output GST ledgers when they go per rate.</param>
 public sealed record TallySaleLine(
-    string? DepartmentCode, string? DepartmentName, decimal Income, decimal Discount, decimal Cgst, decimal Sgst, decimal Igst = 0, decimal? GstRate = null);
+    string? DepartmentCode, string? DepartmentName, decimal Income, decimal Discount, decimal Cgst, decimal Sgst, decimal Igst = 0, decimal? GstRate = null)
+{
+    /// <summary>
+    /// The bill collects the line for the pharmacy's own GSTIN (<see cref="BillLine.SupplierGstin"/>): it is owed to the
+    /// pharmacy (<see cref="TallyPharmacyGst.DueToPharmacy"/>), not the hospital's income.
+    /// </summary>
+    public bool ForPharmacy { get; init; }
+
+    /// <summary>The part of a line collected for the pharmacy that a package covers: the hospital pays the pharmacy for it.</summary>
+    public decimal PackageCovered { get; init; }
+}
 
 public sealed record TallySale(
     string BillNumber, DateOnly Date, string? PayerName, decimal PatientAmount, decimal PayerAmount, decimal RoundOff, IReadOnlyList<TallySaleLine> Lines, bool IsCancellation)
@@ -488,6 +558,12 @@ public sealed record TallyCreditNote(string Number, DateOnly Date, CreditNoteKin
 
     /// <summary>For a payer's credit note for returns, the bill it is set against on the payer's ledger.</summary>
     public string? BillNumber { get; init; }
+
+    /// <summary>
+    /// The part of the note that credits lines the bill collected for the pharmacy's own GSTIN (a ward return after the
+    /// bill): it comes off what the hospital owes the pharmacy, not off the hospital's sales.
+    /// </summary>
+    public decimal ForPharmacy { get; init; }
 }
 
 /// <summary>
@@ -762,12 +838,13 @@ public static class TallyVoucherBuilder
         // The payer's share is a bill of the payer's (New Ref); its cancellation takes it off that bill (Agst Ref).
         entries.Debit(map.PayerLedger(sale.PayerName), sale.PayerAmount, bill: sale.IsCancellation ? TallyBillRef.Against(sale.BillNumber) : TallyBillRef.New(sale.BillNumber));
         entries.Debit(map.Discount, sale.Lines.Sum(l => l.Discount));
-        foreach (var department in sale.Lines.GroupBy(l => (l.DepartmentCode, l.DepartmentName)))
+        foreach (var department in sale.Lines.Where(l => !l.ForPharmacy).GroupBy(l => (l.DepartmentCode, l.DepartmentName)))
         {
             entries.Credit(map.IncomeFor(department.Key.DepartmentCode), department.Sum(l => l.Income), department.Key.DepartmentName);
         }
 
-        TallyGst.Output(entries, map, sale.Lines.Select(l => new TallyGstLine(l.GstRate, l.Cgst, l.Sgst, l.Igst)));
+        ForPharmacy(entries, sale.Lines, map);
+        TallyGst.Output(entries, map, sale.Lines.Where(l => !l.ForPharmacy).Select(l => new TallyGstLine(l.GstRate, l.Cgst, l.Sgst, l.Igst)));
         entries.Credit(map.RoundOff, sale.RoundOff);
 
         // The reversal needs a reference of its own: with the bill's, Tally would alter the sale into the credit note.
@@ -775,6 +852,29 @@ public static class TallyVoucherBuilder
             ? entries.Reversed().ToVoucher(
                 CreditNoteType, sale.Date, CancellationNumber(sale.BillNumber), Narrate(sale.Patient, map, $"Cancellation of bill {sale.BillNumber}"), CancellationNumber(sale.BillNumber))
             : entries.ToVoucher(SaleType(sale.Kind, map), sale.Date, sale.BillNumber, Narrate(sale.Patient, map, $"Bill {sale.BillNumber}"), sale.BillNumber);
+    }
+
+    /// <summary>
+    /// The lines a bill collects for the pharmacy's own GSTIN: the pharmacy's price, MRP with its GST inside, is owed to the
+    /// pharmacy, whatever the hospital took off the bill (its discount stays the hospital's) and whatever a package covers
+    /// (the hospital pays the pharmacy for medicines its package includes). The pharmacy books the same amount against the
+    /// hospital, so the two accounts agree and neither counts the medicines as its own income twice.
+    /// </summary>
+    internal static void ForPharmacy(EntryList entries, IEnumerable<TallySaleLine> lines, TallyLedgerMap map, bool reverse = false)
+    {
+        var collected = lines.Where(l => l.ForPharmacy).ToList();
+        var covered = collected.Sum(l => l.PackageCovered);
+        var owed = collected.Sum(l => l.Income + l.PackageCovered + l.Cgst + l.Sgst + l.Igst);
+        if (reverse)
+        {
+            entries.Debit(map.PharmacyGst.DueToPharmacy, owed);
+            entries.Credit(map.PharmacyGst.PackageMedicines, covered);
+        }
+        else
+        {
+            entries.Debit(map.PharmacyGst.PackageMedicines, covered);
+            entries.Credit(map.PharmacyGst.DueToPharmacy, owed);
+        }
     }
 
     /// <summary>
@@ -941,7 +1041,8 @@ public static class TallyVoucherBuilder
     {
         var entries = new EntryList();
         var gst = note.Cgst + note.Sgst + note.Igst;
-        entries.Debit(note.Kind == CreditNoteKind.WriteOff ? map.WriteOffs : map.CreditNotes, note.Amount - gst);
+        entries.Debit(note.Kind == CreditNoteKind.WriteOff ? map.WriteOffs : map.CreditNotes, note.Amount - gst - note.ForPharmacy);
+        entries.Debit(map.PharmacyGst.DueToPharmacy, note.ForPharmacy);
         TallyGst.Output(entries, map, note.Gst.Count > 0 ? note.Gst : [new TallyGstLine(null, note.Cgst, note.Sgst, note.Igst)], debit: true);
         // A payer credit note turns the settlement's deduction (already debited to insurance disallowances, the payer
         // credited) into a GST credit note: the disallowance comes back out, and sales returns and output GST take it. A
@@ -986,12 +1087,13 @@ public static class TallyVoucherBuilder
             entries.Debit(map.PatientDebtors, note.Amount);
         }
 
-        foreach (var department in note.Lines.GroupBy(l => (l.DepartmentCode, l.DepartmentName)))
+        foreach (var department in note.Lines.Where(l => !l.ForPharmacy).GroupBy(l => (l.DepartmentCode, l.DepartmentName)))
         {
             entries.Credit(map.IncomeFor(department.Key.DepartmentCode), department.Sum(l => l.Income), department.Key.DepartmentName);
         }
 
-        TallyGst.Output(entries, map, note.Lines.Select(l => new TallyGstLine(l.GstRate, l.Cgst, l.Sgst, l.Igst)));
+        ForPharmacy(entries, note.Lines, map);
+        TallyGst.Output(entries, map, note.Lines.Where(l => !l.ForPharmacy).Select(l => new TallyGstLine(l.GstRate, l.Cgst, l.Sgst, l.Igst)));
         return entries.ToVoucher(DebitNoteType, note.Date, note.Number, Narrate(note.Patient, map, $"Debit note {note.Number} on bill {note.BillNumber}"), note.Number);
     }
 

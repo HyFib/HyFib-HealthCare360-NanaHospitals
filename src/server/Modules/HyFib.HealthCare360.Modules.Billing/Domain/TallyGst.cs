@@ -27,6 +27,13 @@ public static class TallyGst
     internal static void Output(TallyVoucherBuilder.EntryList entries, TallyLedgerMap map, IEnumerable<TallyGstLine> lines, bool debit = false) =>
         Post(entries, lines, debit, rate => (map.OutputCgstAt(rate), map.OutputSgstAt(rate), map.OutputIgstAt(rate)));
 
+    /// <summary>
+    /// Output GST of a document of the pharmacy's own GSTIN, on the pharmacy's own GST ledgers
+    /// (<see cref="TallyPharmacyGst"/>), credited, or debited when a credit note takes it back.
+    /// </summary>
+    internal static void PharmacyOutput(TallyVoucherBuilder.EntryList entries, TallyLedgerMap map, IEnumerable<TallyGstLine> lines, bool debit = false) =>
+        Post(entries, lines, debit, rate => (map.PharmacyGst.OutputCgstAt(map, rate), map.PharmacyGst.OutputSgstAt(map, rate), map.PharmacyGst.OutputIgstAt(map, rate)));
+
     /// <summary>Input GST (a purchase's), debited, or credited when a purchase return takes it back.</summary>
     internal static void Input(TallyVoucherBuilder.EntryList entries, TallyLedgerMap map, IEnumerable<TallyGstLine> lines, bool debit = true) =>
         Post(entries, lines, debit, rate => (map.InputCgstAt(rate), map.InputSgstAt(rate), map.InputIgstAt(rate)));
