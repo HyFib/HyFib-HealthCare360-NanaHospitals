@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.HR.Features.Leave;
 using HyFib.HealthCare360.Modules.HR.Services;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Persistence;
+using HyFib.HealthCare360.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;

@@ -35,7 +35,7 @@ public sealed class EmployeeCodeUpgradeTests(HospitalServer server)
             NumberFormat.Render(row.Format, NumberFormat.NextNumber(row.CurrentValue, HRNumberSeries.Employee.FirstNumber), "NH", DateTimeOffset.UtcNow)
                 .ShouldBe("NH00046");
 
-            var change = (await ChangesAsync()).ShouldHaveSingleItem(c => c.FacilityId == facility);
+            var change = (await ChangesAsync()).Where(c => c.FacilityId == facility).ShouldHaveSingleItem();
             change.From.ShouldBe(HrSeeder.EarlierEmployeeFormat, "the series' history keeps the old format, so no later format makes those codes again");
             change.To.ShouldBe(HRNumberSeries.Employee.DefaultFormat);
 
