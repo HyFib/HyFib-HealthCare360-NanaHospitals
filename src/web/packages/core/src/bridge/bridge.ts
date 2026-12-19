@@ -293,8 +293,11 @@ export const bridge = {
   getScannerSetup: () => invoke<ScannerSetupInfo>('scanner.getSetup'),
   /** Saves this computer's serial scanner for everyone who uses it and listens to it; returns what was saved. */
   saveScannerSetup: (setup: WorkstationScanner) => invoke<WorkstationScanner>('scanner.saveSetup', { setup }),
-  // The desktop answers once the spooler has the job, which can follow a print dialog the person takes a while over.
-  printHtml: (request: PrintHtmlRequest) => invoke<PrintOutcome | null>('printer.printHtml', request, 300_000),
+  /**
+   * Prints a document. HC360 Desktop answers once the spooler has the job; a print with no printer named first opens the
+   * Windows print dialog, which the person may take a while over, so the call waits up to six minutes.
+   */
+  printHtml: (request: PrintHtmlRequest) => invoke<PrintOutcome | null>('printer.printHtml', request, 6 * 60_000),
   printRaw: (printerName: string, data: string) => invoke<void>('printer.printRaw', { printerName, data }),
   openExternal: (url: string) => invoke<void>('shell.openExternal', { url }),
   notify: (title: string, body: string) => invoke<void>('notifications.show', { title, body }),
