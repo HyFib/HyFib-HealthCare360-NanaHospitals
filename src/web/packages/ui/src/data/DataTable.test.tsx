@@ -1,7 +1,15 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataTable, MIN_COLUMN_WIDTH, shareColumns, shareLevel, type Column } from './DataTable';
+import {
+  DataTable,
+  MIN_COLUMN_WIDTH,
+  SHARED_TEXT_WIDTH,
+  shareColumns,
+  shareLevel,
+  WholeText,
+  type Column,
+} from './DataTable';
 
 interface Row {
   id: string;
@@ -283,32 +291,49 @@ describe('shareColumns', () => {
     render: (row) => row.name,
     ...more,
   });
-  const width = (columns: Column<Row>[], key: string) => columns.find((c) => c.key === key)?.width;
+  const find = (columns: Column<Row>[], key: string) => columns.find((c) => c.key === key)!;
+  const given = (...keys: string[]) => new Set(keys);
 
   it('shares equally while every column fits its share', () => {
     expect(shareLevel([64, 90, 120], 600)).toBe(200);
-    const columns = [column('a'), column('b', { minWidth: 120 }), column('c')];
-    expect(shareColumns(columns, 1000, undefined)).toBe(columns);
+    const shared = shareColumns(
+      [column('a'), column('b', { minWidth: 90 }), column('c')],
+      1000,
+      undefined,
+      new Set(),
+      given('b'),
+    );
+    expect(shared.map((c) => c.width)).toEqual([undefined, undefined, undefined]);
   });
 
   it('gives a column that needs more than an equal share what it needs, and the others the rest', () => {
-    // Room for the shared columns: 700 - 150 - 3 * 16 = 502. Equal would be 167; "cause" needs 300.
+    // Room for the shared columns: 700 - 150 - 3 * 16 = 502. Equal would be 251; "cause" needs 300.
     const columns = [column('serial', { width: 150 }), column('cause', { minWidth: 300 }), column('name')];
-    expect(shareLevel([300, 64], 502)).toBe(202);
-    const shared = shareColumns(columns, 700, undefined);
-    expect(width(shared, 'cause')).toBe(300);
-    expect(width(shared, 'name')).toBeUndefined();
-    expect(width(shared, 'serial')).toBe(150);
+    expect(shareLevel([300, SHARED_TEXT_WIDTH], 502)).toBe(202);
+    const shared = shareColumns(columns, 700, undefined, new Set(), given('cause'));
+    expect(find(shared, 'cause').width).toBe(300);
+    expect(find(shared, 'name').width).toBeUndefined();
+    expect(find(shared, 'serial').width).toBe(150);
   });
 
-  it('gives every column its own need when not even those fit, instead of each the largest need', () => {
-    const columns = [column('a', { minWidth: 120 }), column('b'), column('c', { minWidth: 90 })];
-    expect(shareLevel([120, 64, 90], 200)).toBe(64);
+  it('never squeezes a column its screen gave no minimum below the width of a name or a UHID', () => {
+    // A long heading ("Registration no.") needs 130; "Patient" needs only its heading, 64. Room 248 - 48 = 200.
+    const columns = [column('registration', { minWidth: 130 }), column('patient'), column('cause')];
     const shared = shareColumns(columns, 248, undefined);
-    expect(width(shared, 'a')).toBe(120);
-    expect(width(shared, 'c')).toBe(90);
-    // The smallest need still shares what is left, at least MIN_COLUMN_WIDTH.
-    expect(width(shared, 'b')).toBeUndefined();
+    expect(find(shared, 'registration').width).toBe(130);
+    // Each keeps SHARED_TEXT_WIDTH as its minimum, and the table scrolls rather than cut a name.
+    expect(find(shared, 'patient').minWidth).toBe(SHARED_TEXT_WIDTH);
+    expect(find(shared, 'cause').minWidth).toBe(SHARED_TEXT_WIDTH);
+    expect(SHARED_TEXT_WIDTH).toBeGreaterThanOrEqual(120);
+  });
+
+  it('keeps a minimum the screen gave, even below SHARED_TEXT_WIDTH', () => {
+    const columns = [column('a', { minWidth: 120 }), column('b', { minWidth: 0 }), column('c', { minWidth: 90 })];
+    expect(shareLevel([120, 0, 90], 200)).toBe(0);
+    const shared = shareColumns(columns, 248, undefined, new Set(), given('a', 'b', 'c'));
+    expect(find(shared, 'a').width).toBe(120);
+    expect(find(shared, 'c').width).toBe(90);
+    expect(find(shared, 'b').width).toBeUndefined();
     expect(MIN_COLUMN_WIDTH).toBe(64);
   });
 
@@ -316,15 +341,15 @@ describe('shareColumns', () => {
     const columns = [column('a', { minWidth: 300 }), column('b'), column('c', { minWidth: 400, priority: 'low' })];
     expect(shareColumns(columns, 0, undefined)).toBe(columns);
     const shared = shareColumns(columns, 500, undefined, new Set(['c']));
-    expect(width(shared, 'a')).toBe(300);
-    expect(width(shared, 'c')).toBeUndefined();
+    expect(find(shared, 'a').width).toBe(300);
+    expect(find(shared, 'c').width).toBeUndefined();
   });
 
   it('counts the actions column and per-cent widths out of the room', () => {
     // 1000 * 0.8 - 3 * 16 - 100 = 652 for a and b: each would get 326, a needs 400.
     const columns = [column('pct', { width: '20%' }), column('a', { minWidth: 400 }), column('b')];
-    expect(width(shareColumns(columns, 1000, 100), 'a')).toBe(400);
-    expect(width(shareColumns(columns, 1200, 100), 'a')).toBeUndefined();
+    expect(find(shareColumns(columns, 1000, 100), 'a').width).toBe(400);
+    expect(find(shareColumns(columns, 1200, 100), 'a').width).toBeUndefined();
   });
 });
 
@@ -378,6 +403,25 @@ describe('DataTable shortened text', () => {
 
     render([{ id: '1', name: 'Disinfected', buttons: [] }]);
     expect(mains()[0]!.getAttribute('title')).toBeNull();
+  });
+
+  it('marks a UHID and a column that must not be shortened, so that the column is measured for them', () => {
+    act(() =>
+      root.render(
+        <DataTable
+          ariaLabel="Patients"
+          columns={[
+            { key: 'name', header: 'Patient', render: (row) => <WholeText>{row.name}</WholeText> },
+            { key: 'number', header: 'Registration no.', fitContent: true, render: (row) => row.id },
+          ]}
+          rows={[{ id: 'TNMC 45120', name: 'NH26000123', buttons: [] }]}
+          getRowId={(row) => row.id}
+        />,
+      ),
+    );
+    expect(container.querySelector('tbody [data-whole]')?.textContent).toBe('NH26000123');
+    expect(mains()[1]!.hasAttribute('data-whole')).toBe(true);
+    expect(mains()[0]!.hasAttribute('data-whole')).toBe(false);
   });
 
   it('lets a wrapping column wrap its text instead of shortening it', () => {

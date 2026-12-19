@@ -52,10 +52,14 @@ export interface Column<T> {
   /**
    * Never shortened: the column is at least as wide as its widest cell, and the table scrolls sideways in its box before
    * the text is cut. For an identifier read whole, such as a UHID or a bill or registration number, where a cut last digit
-   * reads as another record (the UHID on Retention at a 1280 px window, 19 Dec 2026).
+   * reads as another record (the UHID on Retention at a 1280 px window, 19 Dec 2026). A column aligned to the end (an
+   * amount, a count) is never shortened either, unless this is false: "₹0…" on Bills could be any amount.
    */
   fitContent?: boolean;
 }
+
+/** Whether a column's text is never shortened (Column.fitContent). */
+const keepsWhole = <T,>(column: Column<T>) => column.fitContent ?? column.align === 'end';
 
 export interface SortState {
   key: string;
@@ -84,6 +88,18 @@ export interface DataTableProps<T> {
   size?: 'small' | 'medium';
 }
 
+/**
+ * Marks text in a cell that must be read whole, such as a UHID under a patient's name: its column is made at least as
+ * wide as it needs, it is never shortened to "…", and the fit check fails a screen where it is cut. Two patients'
+ * UHIDs cut to "NH260001…" read as the same patient (Births and Deaths at 1280x720, 19 Dec 2026).
+ */
+const WHOLE = 'data-whole';
+
+/** Text in a table cell that is never shortened or cut, such as a UHID or a registration number (see WHOLE). */
+export function WholeText({ children }: { children: ReactNode }) {
+  return <span {...{ [WHOLE]: '' }}>{children}</span>;
+}
+
 /** What keeps its own box inside a cell that shortens its text (DataTable's shortenedText). */
 const KEEP_OWN_BOX = [
   '.fui-Badge',
@@ -102,6 +118,7 @@ const KEEP_OWN_BOX = [
   'button',
   'a',
   '[role="button"]',
+  '[data-whole]',
 ].join(', ');
 
 const useStyles = makeStyles({
@@ -141,7 +158,11 @@ const useStyles = makeStyles({
       maxWidth: '100%',
     },
   },
-  wrappedText: { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  wrappedText: {
+    whiteSpace: 'normal',
+    overflowWrap: 'anywhere',
+    '& [data-whole]': { whiteSpace: 'nowrap', overflowWrap: 'normal' },
+  },
 });
 
 /**
@@ -178,6 +199,12 @@ const CELL_PADDING = 16;
 export const MIN_COLUMN_WIDTH = 64;
 
 /**
+ * The narrowest a column without a width is made once the table knows its own width, when its screen gave it no
+ * minWidth: room for a patient's name or a UHID (shareColumns).
+ */
+export const SHARED_TEXT_WIDTH = 120;
+
+/**
  * The narrowest the table may get so that its columns without a width keep their minWidth (MIN_COLUMN_WIDTH unless
  * given), or undefined when every column has a width or every minimum is 0. The table's layout is fixed: a column with
  * a width in pixels keeps it, one in per cent takes that share of the table, and the others share the rest equally, so
@@ -210,13 +237,16 @@ function badgeColumnWidths(table: HTMLTableElement, keys: readonly string[]): Re
   for (const row of Array.from(table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr'))) {
     Array.from(row.cells).forEach((cell, index) => {
       const key = keys[index];
-      const badges = cell.querySelectorAll<HTMLElement>('.fui-Badge, .fui-CounterBadge');
+      const badges = cell.querySelectorAll<HTMLElement>(
+        `.fui-Badge, .fui-CounterBadge, [${WHOLE}]:not(.fui-TableCellLayout__main)`,
+      );
       if (!key || badges.length === 0 || cell.offsetParent === null) {
         return;
       }
       const start = cell.getBoundingClientRect().left + (parseFloat(getComputedStyle(cell).paddingLeft) || 0);
       const end = Math.max(...Array.from(badges, (badge) => badge.getBoundingClientRect().right));
-      const needed = Math.ceil(end - start);
+      // A pixel to spare: the table rounds its columns' widths, and a column a fraction too narrow cut the last letter.
+      const needed = Math.ceil(end - start) + 1;
       if (needed > (widths[key] ?? 0)) {
         widths[key] = needed;
       }
@@ -273,7 +303,8 @@ function contentColumnWidths(
       for (const inner of Array.from(main.querySelectorAll<HTMLElement>('*'))) {
         end = Math.max(end, inner.getBoundingClientRect().left + inner.scrollWidth);
       }
-      const needed = Math.ceil(end - start);
+      // A pixel to spare, as for badges: the Deaths registration number was cut by less than one (19 Dec 2026).
+      const needed = Math.ceil(end - start) + 1;
       if (needed > (widths[key] ?? 0)) {
         widths[key] = needed;
       }
@@ -309,10 +340,10 @@ function showShortenedText(table: HTMLTableElement) {
   )) {
     const ours = main.hasAttribute(FULL_TEXT);
     const cut = [main, ...Array.from(main.querySelectorAll<HTMLElement>('*'))].some(
-      (box) => box.scrollWidth > box.clientWidth + 1 && getComputedStyle(box).overflowX !== 'visible',
+      (box) => box.scrollWidth > box.clientWidth && getComputedStyle(box).overflowX !== 'visible',
     );
     const text = (main.innerText ?? main.textContent ?? '').replace(/[ \t]+/g, ' ').trim();
-    if (cut && text && (ours || !main.hasAttribute('title')) && !main.querySelector('[title]')) {
+    if (cut && text && (ours || !main.hasAttribute('title'))) {
       main.setAttribute('title', text);
       main.setAttribute(FULL_TEXT, '');
     } else if (!cut && ours) {
@@ -354,6 +385,7 @@ export function shareColumns<T>(
   available: number,
   actionsWidth: number | undefined,
   hidden: ReadonlySet<string> = new Set(),
+  givenMinimum: ReadonlySet<string> = new Set(),
 ): Column<T>[] {
   const shown = columns.filter((column) => !hidden.has(column.key));
   const shared = shown.filter((column) => column.width === undefined);
@@ -370,12 +402,24 @@ export function shareColumns<T>(
     return columns;
   }
   const room = available * (1 - percent / 100) - pixels - CELL_PADDING * shown.length - (actionsWidth ?? 0);
-  const need = (column: Column<T>) => column.minWidth ?? MIN_COLUMN_WIDTH;
+  // A column whose minimum its screen did not give keeps SHARED_TEXT_WIDTH, the width of a name or a UHID: without it a
+  // column with a short heading ("Patient", "Medicine") was squeezed to 80 px while the long headings took their width,
+  // and names, medicines and UHIDs were cut (Stock, Births, Deaths, Privacy requests at 1280x720, 19 Dec 2026).
+  const need = (column: Column<T>) =>
+    givenMinimum.has(column.key)
+      ? (column.minWidth ?? MIN_COLUMN_WIDTH)
+      : Math.max(column.minWidth ?? MIN_COLUMN_WIDTH, SHARED_TEXT_WIDTH);
   const level = shareLevel(shared.map(need), room);
-  const fixed = new Set(shared.filter((column) => need(column) > level).map((column) => column.key));
-  return fixed.size === 0
-    ? columns
-    : columns.map((column) => (fixed.has(column.key) ? { ...column, width: need(column) } : column));
+  const sharedKeys = new Set(shared.map((column) => column.key));
+  return columns.map((column) => {
+    if (!sharedKeys.has(column.key)) {
+      return column;
+    }
+    const needed = need(column);
+    // More than an equal share: given what it needs. Otherwise it shares the rest, and keeps its need as its minimum,
+    // so that the table scrolls before it is narrowed past it.
+    return needed > level ? { ...column, width: needed } : { ...column, minWidth: needed };
+  });
 }
 
 /** The larger of two needs for each column. */
@@ -500,13 +544,14 @@ export function DataTable<T>(props: DataTableProps<T>) {
     props.rows,
     props.rowActions,
     props.columns.map((column) => column.key),
-    props.columns.filter((column) => column.fitContent).map((column) => column.key),
+    props.columns.filter(keepsWhole).map((column) => column.key),
   );
   const columns = shareColumns(
     withNeededWidths(props.columns, neededWidths),
     room.available,
     actionsWidth,
     room.hidden,
+    new Set(props.columns.filter((column) => column.minWidth !== undefined).map((column) => column.key)),
   );
 
   if (error && !rows) {
@@ -611,7 +656,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
                       {column.wrap ? (
                         <TableCellLayout main={{ className: styles.wrappedText }}>{column.render(row)}</TableCellLayout>
                       ) : (
-                        <TableCellLayout truncate main={{ className: styles.shortenedText }}>
+                        <TableCellLayout
+                          truncate
+                          main={{ className: styles.shortenedText, ...(keepsWhole(column) ? { [WHOLE]: '' } : {}) }}
+                        >
                           {column.render(row)}
                         </TableCellLayout>
                       )}
