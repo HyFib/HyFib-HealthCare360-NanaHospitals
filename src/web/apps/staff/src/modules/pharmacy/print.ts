@@ -267,9 +267,29 @@ export function buildIpIssueSlipHtml(issue: IpIssueDetail, letterhead: Letterhea
     )
     .join('');
   const template = templateFor(letterhead, 'other');
+  // Made under the pharmacy's own GSTIN, the issue is its tax invoice to the patient: its GST by rate, and whose it is.
+  const seller = issue.seller;
+  const gst = seller
+    ? gstSummaryByRate(
+        issue.lines.map((l) => ({
+          gstRate: l.gstRate ?? 0,
+          taxableAmount: l.taxableAmount ?? 0,
+          cgstAmount: l.cgstAmount ?? 0,
+          sgstAmount: l.sgstAmount ?? 0,
+        })),
+      )
+    : [];
+  const gstTable = seller
+    ? `<table class="lines"><tr><th>GST rate</th><th class="right">Taxable</th><th class="right">CGST</th><th class="right">SGST</th></tr>${gst
+        .map(
+          (g) =>
+            `<tr><td>${escapeHtml(formatPercent(g.rate))}</td><td class="right">${escapeHtml(formatInr(g.taxable))}</td><td class="right">${escapeHtml(formatInr(g.cgst))}</td><td class="right">${escapeHtml(formatInr(g.sgst))}</td></tr>`,
+        )
+        .join('')}</table>`
+    : '';
   const body = `
-    ${letterheadHtml(letterhead, template)}
-    <h2 class="center" style="margin-top:6px">Ward issue slip</h2>
+    ${letterheadHtml(sellerLetterhead(letterhead, seller), template, seller ? { taxIds: true } : {})}
+    <h2 class="center" style="margin-top:6px">${seller ? 'Tax invoice: ward issue' : 'Ward issue slip'}</h2>
     <table class="meta">
       <tr><td>Issue</td><td><b>${escapeHtml(issue.number)}</b></td><td>Date</td><td>${escapeHtml(formatDateTime(issue.issuedAt))}</td></tr>
       <tr><td>Patient</td><td>${escapeHtml(issue.patient.fullName)} (${escapeHtml(issue.patient.uhid)})</td><td>${ward?.asRaised ? 'Ward / bed as raised' : 'Ward / bed'}</td><td>${escapeHtml([ward?.wardName, ward?.bedLabel].filter(Boolean).join(' / ') || '—')}</td></tr>
@@ -277,7 +297,12 @@ export function buildIpIssueSlipHtml(issue: IpIssueDetail, letterhead: Letterhea
     <div class="rule"></div>
     <table class="lines"><tr><th>#</th><th>Medicine</th><th>Batch</th><th>Expiry</th><th class="right">Qty</th><th class="right">MRP</th><th class="right">Rate</th><th class="right">Amount</th></tr>${rows}</table>
     <div class="rule"></div>
-    <table><tr><td>Charged to the in-patient account</td><td class="right"><b>${escapeHtml(formatInr(issue.totalAmount))}</b></td></tr></table>
+    ${gstTable}
+    <table><tr><td>${
+      seller
+        ? `Charged to the in-patient account, collected on the IP bill for ${escapeHtml(seller.legalName)}`
+        : 'Charged to the in-patient account'
+    }</td><td class="right"><b>${escapeHtml(formatInr(issue.totalAmount))}</b></td></tr></table>
     <div style="display:flex;justify-content:space-between;margin-top:28px">
       <div>Issued by: ${escapeHtml(issue.issuedBy ?? '')}</div><div>Received by (ward nurse): ____________________</div>
     </div>`;

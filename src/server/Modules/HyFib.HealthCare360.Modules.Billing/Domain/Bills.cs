@@ -846,6 +846,13 @@ public sealed class BillLine : Entity
     /// <summary>For an implant or another device, what the bill prints of it (NPPA): brand, maker, batch, specification, MRP.</summary>
     public DeviceDetails? Device { get; set; }
 
+    /// <summary>
+    /// The registration that supplied the line when it is not the hospital's own (<see cref="Charge.SupplierGstin"/>): the
+    /// pharmacy's GSTIN for medicines its IP pharmacy issued under its own registration. The bill collects it for the
+    /// pharmacy: it is in none of the hospital's GST returns and, in the accounts, is owed to the pharmacy.
+    /// </summary>
+    public string? SupplierGstin { get; set; }
+
     public Guid? PractitionerId { get; set; }
     public Guid? DepartmentId { get; set; }
     public DateTimeOffset ServiceDate { get; set; }
@@ -872,6 +879,7 @@ public sealed class BillLine : Entity
         IsDiscountAllowed = charge.IsDiscountAllowed,
         IsPayerPayable = isPayerPayable,
         Device = charge.Device,
+        SupplierGstin = charge.SupplierGstin,
         PractitionerId = charge.PractitionerId,
         DepartmentId = charge.DepartmentId,
         ServiceDate = charge.ServiceDate,

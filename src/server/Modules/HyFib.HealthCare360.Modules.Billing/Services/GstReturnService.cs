@@ -200,11 +200,15 @@ internal sealed class BillingGstReturnSource(HospitalDbContext db, IEnumerable<I
         foreach (var bill in bills)
         {
             var payer = bill.PayerId is { } pid ? payers.GetValueOrDefault(pid) : null;
+
+            // A line the bill collects for the pharmacy's own GSTIN is the pharmacy's supply, on its own invoice and in its own
+            // returns: it is no supply of the hospital's, exempt or taxable, and leaves the bill's value here.
+            var own = bill.Lines.Where(l => l.SupplierGstin is null).ToList();
             documents.Add(new GstReturnDocument(
                 "bill", bill.Id, GstDocumentKind.Invoice, bill.BillNumber!, BillingTime.LocalDate(bill.FinalizedAt!.Value), payer?.Gstin,
-                payer?.Gstin is not null ? payer.Name : "Patient", bill.PlaceOfSupply ?? string.Empty, bill.NetAmount,
+                payer?.Gstin is not null ? payer.Name : "Patient", bill.PlaceOfSupply ?? string.Empty, bill.NetAmount - Collected(bill.Lines),
                 bill.Status is BillStatus.Cancelled or BillStatus.Refunded,
-                bill.Lines.OrderBy(l => l.SortOrder).Select(l => Line(l.SacCode, l.Description, l.TaxRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList(),
+                own.OrderBy(l => l.SortOrder).Select(l => Line(l.SacCode, l.Description, l.TaxRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList(),
                 bill.Type == BillType.InPatient ? "IP bills" : "OP bills"));
         }
 
@@ -214,15 +218,29 @@ internal sealed class BillingGstReturnSource(HospitalDbContext db, IEnumerable<I
                 where facilityIds.Contains(c.FacilityId) && c.Kind != CreditNoteKind.WriteOff && c.IssuedAt >= start && c.IssuedAt < end
                 select new { Note = c, b.PayerId, b.BillNumber, b.FinalizedAt, b.NetAmount, b.PlaceOfSupply })
             .ToListAsync(ct);
+        // The lines of the hospital's notes that credit or raise a line collected for the pharmacy: the pharmacy's own credit
+        // note (a ward return) reports that, so the hospital's note leaves it out.
+        var noteBillLines = credits.SelectMany(c => c.Note.Lines.Select(l => l.BillLineId)).ToList();
+        var collectedLines = noteBillLines.Count == 0
+            ? []
+            : (await db.Set<BillLine>().AsNoTracking().Where(l => noteBillLines.Contains(l.Id) && l.SupplierGstin != null).Select(l => l.Id).ToListAsync(ct)).ToHashSet();
         foreach (var c in credits)
         {
             var payer = c.PayerId is { } pid ? payers.GetValueOrDefault(pid) : null;
+            var own = c.Note.Lines.Where(l => !collectedLines.Contains(l.BillLineId)).ToList();
+            if (own.Count == 0 && c.Note.Lines.Count > 0)
+            {
+                // A note only of lines collected for the pharmacy is no document of the hospital's GSTIN.
+                continue;
+            }
+
             // A note issued after the bill's GST could be reduced lowers no GST: it is not a GST credit note.
-            var lines = c.Note.GstTimeBarred ? [] : c.Note.Lines.OrderBy(l => l.SortOrder)
+            var lines = c.Note.GstTimeBarred ? [] : own.OrderBy(l => l.SortOrder)
                 .Select(l => Line(l.SacCode, l.Description, l.GstRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList();
+            var amount = c.Note.Amount - c.Note.Lines.Where(l => collectedLines.Contains(l.BillLineId)).Sum(l => l.Amount);
             documents.Add(new GstReturnDocument(
                 "creditnote", c.Note.Id, GstDocumentKind.CreditNote, c.Note.Number, BillingTime.LocalDate(c.Note.IssuedAt), payer?.Gstin,
-                payer?.Gstin is not null ? payer.Name : "Patient", c.PlaceOfSupply ?? string.Empty, c.Note.Amount, IsCancelled: false, lines, "Credit notes",
+                payer?.Gstin is not null ? payer.Name : "Patient", c.PlaceOfSupply ?? string.Empty, amount, IsCancelled: false, lines, "Credit notes",
                 c.BillNumber, c.FinalizedAt is { } f ? BillingTime.LocalDate(f) : null, c.NetAmount, c.PlaceOfSupply));
         }
 
@@ -260,6 +278,9 @@ internal sealed class BillingGstReturnSource(HospitalDbContext db, IEnumerable<I
 
         return documents;
     }
+
+    /// <summary>What a bill collects for the pharmacy's own GSTIN (<see cref="BillLine.SupplierGstin"/>): no supply of the hospital's.</summary>
+    internal static decimal Collected(IEnumerable<BillLine> lines) => lines.Where(l => l.SupplierGstin is not null).Sum(l => l.NetAmount);
 
     /// <summary>A service line: taxable when it carries GST, otherwise an exempt healthcare service; services have no quantity in table 12.</summary>
     private static GstReturnLine Line(string? sac, string description, decimal rate, decimal taxable, decimal igst, decimal cgst, decimal sgst) =>

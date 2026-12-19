@@ -13,6 +13,11 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// </summary>
 internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturnSource
 {
+    /// <summary>The source keys of the pharmacy's in-patient invoices and credit notes in the returns.</summary>
+    public const string IpIssueKey = "pharmacyipissue";
+
+    public const string WardReturnKey = "pharmacywardreturn";
+
     public async Task<IReadOnlyList<GstReturnDocument>> OutwardAsync(IReadOnlyCollection<Guid> facilityIds, DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
         var start = HospitalClock.StartOfDayUtc(from);
@@ -67,7 +72,63 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
             });
         }
 
+        await AddInpatientAsync(documents, codes, facilityIds, start, end, cancellationToken);
         return documents;
+    }
+
+    /// <summary>
+    /// The IP pharmacy's issues to the wards made under the pharmacy's own GSTIN, and their returns: each issue is its tax
+    /// invoice to the patient (B2C, supplied in the hospital's state, where the ward is), numbered by the issue, and each
+    /// return its credit note. Issues under the hospital's GSTIN were the hospital's care and are not here.
+    /// </summary>
+    private async Task AddInpatientAsync(
+        List<GstReturnDocument> documents, Dictionary<Guid, string> codes, IReadOnlyCollection<Guid> facilityIds, DateTimeOffset start, DateTimeOffset end,
+        CancellationToken cancellationToken)
+    {
+        var issues = await db.Set<IpIssue>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(i => i.Lines)
+            .Where(i => facilityIds.Contains(i.FacilityId) && i.SellerGstin != null && i.IssuedAt >= start && i.IssuedAt < end)
+            .ToListAsync(cancellationToken);
+        await AddCodesAsync(codes, issues.SelectMany(i => i.Lines.Select(l => l.ItemId)), cancellationToken);
+        foreach (var issue in issues)
+        {
+            var state = Gstin.StateCode(issue.SellerGstin) ?? string.Empty;
+            documents.Add(new GstReturnDocument(
+                IpIssueKey, issue.Id, GstDocumentKind.Invoice, issue.Number, HospitalClock.ToLocalDate(issue.IssuedAt), null, "Patient", state, issue.TotalAmount,
+                IsCancelled: false,
+                issue.Lines.OrderBy(l => l.ItemName, StringComparer.Ordinal)
+                    .Select(l => Line(l.HsnCode, l.ItemName, Unit(codes, l.ItemId), l.Quantity, l.GstRate, l.TaxableAmount, 0m, l.CgstAmount, l.SgstAmount))
+                    .ToList(),
+                "Pharmacy IP issues")
+            {
+                SellerGstin = issue.SellerGstin,
+            });
+        }
+
+        var returns = await db.Set<WardReturn>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(r => r.Lines)
+            .Where(r => facilityIds.Contains(r.FacilityId) && r.SellerGstin != null && r.CreditAmount > 0 && r.ReturnedAt >= start && r.ReturnedAt < end)
+            .ToListAsync(cancellationToken);
+        var issueIds = returns.Select(r => r.IpIssueId).Distinct().ToList();
+        var returned = await db.Set<IpIssue>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(i => i.Lines)
+            .Where(i => issueIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id, cancellationToken);
+        await AddCodesAsync(codes, returns.SelectMany(r => r.Lines.Select(l => l.ItemId)), cancellationToken);
+        foreach (var wardReturn in returns)
+        {
+            var issue = returned.GetValueOrDefault(wardReturn.IpIssueId);
+            var state = Gstin.StateCode(wardReturn.SellerGstin) ?? string.Empty;
+            documents.Add(new GstReturnDocument(
+                WardReturnKey, wardReturn.Id, GstDocumentKind.CreditNote, wardReturn.Number, HospitalClock.ToLocalDate(wardReturn.ReturnedAt), null, "Patient",
+                state, wardReturn.CreditAmount, IsCancelled: false,
+                wardReturn.Lines.OrderBy(l => l.ItemName, StringComparer.Ordinal).Select(l =>
+                {
+                    var issued = issue?.Lines.FirstOrDefault(i => i.Id == l.IpIssueLineId);
+                    return Line(issued?.HsnCode, l.ItemName, Unit(codes, l.ItemId), l.Quantity, l.GstRate, l.TaxableAmount, 0m, l.CgstAmount, l.SgstAmount);
+                }).ToList(),
+                "Pharmacy IP returns", issue?.Number, issue is null ? null : HospitalClock.ToLocalDate(issue.IssuedAt), issue?.TotalAmount, state)
+            {
+                SellerGstin = wardReturn.SellerGstin,
+            });
+        }
     }
 
     /// <summary>The GST unit quantity code of each item sold (its own, else the one its base unit stands for).</summary>

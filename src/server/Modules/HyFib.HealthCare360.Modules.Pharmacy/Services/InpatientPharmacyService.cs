@@ -7,6 +7,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Numbering;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 
@@ -44,7 +45,8 @@ public sealed class InpatientPharmacyService(
     ICurrentUser currentUser,
     TimeProvider time,
     IDispensingSafetyCheck safetyCheck,
-    IWardMedicines wardMedicines)
+    IWardMedicines wardMedicines,
+    ISettingsService settings)
 {
     /// <summary>A ward return with a line not restocked (a write-off): one pharmacist asks, another approves.</summary>
     public const string WardReturnKind = "pharmacy.ward_return";
@@ -552,6 +554,10 @@ public sealed class InpatientPharmacyService(
                     UnitMrp = moved.Mrp,
                     UnitPrice = unitPrice,
                     Amount = Money.Round(moved.Quantity * unitPrice),
+                    HsnCode = p.Item.HsnCode,
+
+                    // GST in force on the day of issue (the item master), as at the counter.
+                    GstRate = p.Item.GstRate,
                     WardIndentLineId = p.IndentLine?.Id,
                     QueueLineId = p.QueueLine?.Id,
                     PrescriptionLineId = p.QueueLine?.PrescriptionLineId,
@@ -579,6 +585,10 @@ public sealed class InpatientPharmacyService(
         }
 
         issue.TotalAmount = issue.Lines.Sum(l => l.Amount);
+
+        // From the day the pharmacy sells under its own GSTIN, the issue is its tax invoice to the patient, which the IP bill
+        // collects for it; before then it is part of the hospital's care, as it always was.
+        issue.IssueUnder(await PharmacyGstRegistrations.SellerOnAsync(settings, issue.FacilityId, HospitalClock.ToLocalDate(now), ct));
         issue.MarkIssued();
         db.Add(issue);
         if (issue.Lines.Where(l => l.ShortExpiryReason is not null).ToList() is { Count: > 0 } shortDated)
@@ -624,6 +634,7 @@ public sealed class InpatientPharmacyService(
                 SourceReference = line.Id.ToString(),
                 ServiceDate = now,
                 Device = device,
+                SupplierGstin = issue.SellerGstin,
             }, ct);
             if (charge.IsFailure)
             {
@@ -1065,6 +1076,7 @@ public sealed class InpatientPharmacyService(
                     ReturnOf = new ChargeSource(ChargeModule, line.Id.ToString()),
                     ServiceDate = now,
                     Device = device,
+                    SupplierGstin = issue.SellerGstin,
                 }, ct);
                 if (credited.IsFailure)
                 {
@@ -1076,6 +1088,8 @@ public sealed class InpatientPharmacyService(
             wardReturn.CreditAmount += credit.Value;
         }
 
+        // A return of the pharmacy's own invoice is its credit note, under the same GSTIN.
+        wardReturn.CreditUnder(issue, HospitalClock.ToLocalDate(now));
         db.Add(wardReturn);
         if (restocked.Concat(cameBack).Concat(writtenOff.Select(w => w.Movement)).Any(m => m.RequiresRegister))
         {
