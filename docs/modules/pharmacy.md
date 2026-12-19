@@ -723,6 +723,16 @@ From that date (the hospital's calendar day of the document):
   wards against `Hospital In-patient Account`, and to the pharmacy's own company when `pharmacyGst.company` is set in
   the ledger map (`billing.tally.ledgers`). Names are defaults, all set there.
 * E-invoices under the pharmacy's GSTIN are refused until its own e-invoice portal user is set up.
+* A hospital debit note cannot raise a line the bill collects for the pharmacy (`billing.debit_on_pharmacy_line`), and any
+  such line stays out of the hospital's GST returns.
+* Goods out of a pharmacy store to a department or a non-pharmacy store (an indent issue, or a transfer received) are the
+  pharmacy's tax invoice to the hospital (`indent_issues.seller_gstin`, `stock_transfers.seller_gstin`), valued at 110% of
+  cost with GST on top (CGST Rules, rule 30): in the pharmacy's GSTR-1 as B2B to the hospital's GSTIN, in the hospital's
+  inward supplies, and in Tally as a sale in the pharmacy's books (against `Hospital In-patient Account`) and a purchase in
+  the hospital's (against `Pharmacy Account`). A transfer back into a pharmacy store is the pharmacy's credit note.
+* A supplier payable adjustment raised with `forPharmacy` (`POST /api/v1/purchase/payable-adjustments`) is for what the
+  pharmacy owes the supplier: it goes to the pharmacy's Tally company. Pharmacy-store purchases and purchase returns go
+  there on their own.
 
 Documents made before the date keep the hospital's GSTIN.
 
