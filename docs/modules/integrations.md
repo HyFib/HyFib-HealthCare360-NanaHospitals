@@ -1398,7 +1398,10 @@ HC360 Desktop keeps each workstation's printers for every Windows account on it,
 * **Roles.** `labels` and `wristbands` (each with a language `zpl`, `tspl` or `driver`, and for the first two the
   resolution and label or band size; wristbands also `code128` or `qr`), `receipts` (80 mm slips and token slips) and
   `documents` (A4 and A5). A page goes to the printer for its page size, silently; a role with no printer shows the
-  print dialog, so nothing prints on whichever printer is the Windows default.
+  print dialog, so nothing prints on whichever printer is the Windows default. HC360 Desktop keeps a page shown in the
+  dialog until the person's job has spooled (their Windows account, a marker put at the start of the page's title), or
+  for five minutes when no job shows, since closing the page while the dialog is open makes Print do nothing; other
+  prints do not wait for the dialog.
 * **Who may change them.** Anyone may see the printers and print a test. Changing them needs
   `integrations.printers.setup`:
   1. `POST /api/v1/integrations/printers/changes/approval` checks the permission and the change and answers
