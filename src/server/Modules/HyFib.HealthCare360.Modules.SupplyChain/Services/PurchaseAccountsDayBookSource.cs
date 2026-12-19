@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 
@@ -7,7 +8,7 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 /// those posted into stock and received on the day, as GSTR-3B takes their input credit (<see cref="GoodsReceiptGstSource"/>),
 /// with the supplier's GSTIN and state from the vendor master and whether the store is a pharmacy.
 /// </summary>
-internal sealed class PurchaseAccountsDayBookSource(HospitalDbContext db) : IPurchaseAccountsSource
+internal sealed class PurchaseAccountsDayBookSource(HospitalDbContext db, ISettingsService settings) : IPurchaseAccountsSource
 {
     public async Task<IReadOnlyList<PurchaseEntry>> GetDayAsync(Guid facilityId, DateOnly date, CancellationToken cancellationToken)
     {
@@ -33,12 +34,19 @@ internal sealed class PurchaseAccountsDayBookSource(HospitalDbContext db) : IPur
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
+        // Goods received into a pharmacy store once the pharmacy buys under its own GSTIN are its purchases.
+        var registration = pharmacies.Count == 0 ? null : await PharmacyGstRegistrations.GetAsync(settings, facilityId, cancellationToken);
+
         return receipts
             .OrderBy(g => g.PostedAt).ThenBy(g => g.Number, StringComparer.Ordinal)
             .Select(g =>
             {
                 var vendor = vendors.GetValueOrDefault(g.VendorId);
-                return Entry(g, vendor?.Name ?? string.Empty, vendor?.Gstin, vendor?.State, pharmacies.Contains(g.StoreId));
+                var pharmacy = pharmacies.Contains(g.StoreId);
+                return Entry(g, vendor?.Name ?? string.Empty, vendor?.Gstin, vendor?.State, pharmacy) with
+                {
+                    BuyerGstin = pharmacy ? registration?.SellerOn(g.ReceivedOn)?.Gstin : null,
+                };
             })
             .ToList();
     }

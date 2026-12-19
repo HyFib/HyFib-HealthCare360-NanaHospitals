@@ -58,6 +58,16 @@ public sealed class Charge : AuditableEntity, IFacilityScoped
     /// </summary>
     public Guid? ReturnOfChargeId { get; set; }
 
+    /// <summary>
+    /// The registration that supplies the line when it is not the hospital's own (<see cref="ChargeRequest.SupplierGstin"/>):
+    /// the pharmacy's GSTIN for what it issues to a ward under its own registration. No GST of the hospital's is charged on
+    /// it; null for the hospital's own services.
+    /// </summary>
+    public string? SupplierGstin { get; set; }
+
+    /// <summary>Supplied by another registration (the pharmacy's own GSTIN), which the bill only collects for.</summary>
+    public bool IsCollectedForSupplier => SupplierGstin is not null;
+
     /// <summary>Ordering/performing doctor: drives doctor fee accounting.</summary>
     public Guid? PractitionerId { get; set; }
 

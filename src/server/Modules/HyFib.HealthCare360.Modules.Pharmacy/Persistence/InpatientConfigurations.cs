@@ -44,6 +44,11 @@ internal sealed class IpIssueConfiguration : IEntityTypeConfiguration<IpIssue>
     {
         b.ToTable("ip_issues", PharmacySchema.Name);
         b.Property(x => x.Number).HasMaxLength(24);
+        b.Property(x => x.SellerGstin).HasMaxLength(15);
+        b.Property(x => x.SellerLegalName).HasMaxLength(200);
+        b.Property(x => x.SellerTradeName).HasMaxLength(200);
+        b.Ignore(x => x.IsPharmacyInvoice);
+        b.Ignore(x => x.TaxableAmount);
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.IpIssueId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Store>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);
@@ -67,6 +72,8 @@ internal sealed class IpIssueLineConfiguration : IEntityTypeConfiguration<IpIssu
         b.Property(x => x.UnitPrice).IsUnitRate();
         b.Property(x => x.ReturnedQuantity).IsQuantity();
         b.Property(x => x.ShortExpiryReason).HasMaxLength(300);
+        b.Property(x => x.HsnCode).HasMaxLength(8);
+        b.Property(x => x.GstRate).IsPercent();
         b.HasOne<Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<StockBatch>().WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.ChargeId);
@@ -79,6 +86,7 @@ internal sealed class WardReturnConfiguration : IEntityTypeConfiguration<WardRet
     {
         b.ToTable("ward_returns", PharmacySchema.Name);
         b.Property(x => x.Number).HasMaxLength(24);
+        b.Property(x => x.SellerGstin).HasMaxLength(15);
         b.Property(x => x.Reason).HasMaxLength(300);
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.WardReturnId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<IpIssue>().WithMany().HasForeignKey(x => x.IpIssueId).OnDelete(DeleteBehavior.Restrict);
@@ -93,6 +101,7 @@ internal sealed class WardReturnLineConfiguration : IEntityTypeConfiguration<War
     {
         b.ToTable("ward_return_lines", PharmacySchema.Name);
         b.HasKey(x => x.Id);
+        b.Property(x => x.GstRate).IsPercent();
         b.Property(x => x.ItemName).HasMaxLength(200);
         b.Property(x => x.BatchNumber).HasMaxLength(40);
         b.Property(x => x.Quantity).IsQuantity();

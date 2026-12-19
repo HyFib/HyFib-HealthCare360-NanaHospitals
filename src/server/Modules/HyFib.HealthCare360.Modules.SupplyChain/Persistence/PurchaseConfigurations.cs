@@ -159,6 +159,7 @@ internal sealed class VendorPayableAdjustmentConfiguration : IEntityTypeConfigur
         b.Property(x => x.Reason).HasMaxLength(500);
         b.Property(x => x.VendorReference).HasMaxLength(60);
         b.Property(x => x.CancelReason).HasMaxLength(500);
+        b.Property(x => x.PharmacyGstin).HasMaxLength(15);
         b.HasOne<Vendor>().WithMany().HasForeignKey(x => x.VendorId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.FacilityId, x.Number }).IsUnique();
         b.HasIndex(x => new { x.FacilityId, x.Status, x.PostedAt });

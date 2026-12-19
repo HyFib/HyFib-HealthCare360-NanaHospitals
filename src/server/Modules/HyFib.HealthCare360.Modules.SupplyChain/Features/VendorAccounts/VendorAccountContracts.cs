@@ -28,7 +28,12 @@ public sealed class RaiseDebitNoteRequestValidator : AbstractValidator<RaiseDebi
     }
 }
 
-public sealed record RaisePayableAdjustmentRequest(Guid VendorId, PayableAdjustmentDirection Direction, decimal Amount, string Reason, string? VendorReference);
+/// <param name="ForPharmacy">
+/// The adjustment is to what the pharmacy owes the supplier for goods bought into its stores under its own GSTIN: it goes to
+/// the pharmacy's books. Refused while the pharmacy has no registration of its own in force.
+/// </param>
+public sealed record RaisePayableAdjustmentRequest(
+    Guid VendorId, PayableAdjustmentDirection Direction, decimal Amount, string Reason, string? VendorReference, bool ForPharmacy = false);
 
 public sealed class RaisePayableAdjustmentRequestValidator : AbstractValidator<RaisePayableAdjustmentRequest>
 {

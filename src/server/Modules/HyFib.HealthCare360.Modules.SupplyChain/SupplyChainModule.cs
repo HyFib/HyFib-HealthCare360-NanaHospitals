@@ -144,6 +144,10 @@ public sealed class SupplyChainModule : IModule
 
         // The day's goods receipts as purchases for Billing's Tally day book (Billing reads them without referencing this module).
         services.AddScoped<IPurchaseAccountsSource, PurchaseAccountsDayBookSource>();
+        services.AddScoped<PharmacyStoreRegistration>();
+        services.AddScoped<PharmacyStoreSupplySource>();
+        services.AddScoped<IPharmacyStoreSupplySource>(sp => sp.GetRequiredService<PharmacyStoreSupplySource>());
+        services.AddScoped<IGstReturnSource>(sp => sp.GetRequiredService<PharmacyStoreSupplySource>());
         services.AddScoped<AdjustmentService>();
         services.AddScoped<InventoryReportService>();
         services.AddScoped<AssetService>();

@@ -620,8 +620,10 @@ public sealed class DispensingService(
 
         if (request.Buyer is { } buyer)
         {
-            var facilityGstin = await db.Set<Facility>().Where(f => f.Id == sale.FacilityId).Select(f => f.Gstin).FirstOrDefaultAsync(ct);
-            if (Gstin.StateCode(facilityGstin) is not { } facilityState)
+            // The seller's state: the pharmacy's own GSTIN's once it sells under it, else the hospital's.
+            var sellerGstin = sale.SellerGstin
+                ?? await db.Set<Facility>().Where(f => f.Id == sale.FacilityId).Select(f => f.Gstin).FirstOrDefaultAsync(ct);
+            if (Gstin.StateCode(sellerGstin) is not { } facilityState)
             {
                 return Error.Rule("gst.facility_gstin", "Enter the hospital's GSTIN under Hospital setup before raising a B2B invoice.");
             }
@@ -750,6 +752,7 @@ public sealed class DispensingService(
         if (paper is null)
         {
             sale.InvoiceNumber = await numbers.NextAsync(PharmacyNumberSeries.Invoice, sale.FacilityId, ct);
+            await IssueUnderAsync(sale, ct);
             return Result.Success();
         }
 
@@ -761,8 +764,16 @@ public sealed class DispensingService(
 
         sale.InvoiceNumber = claimed.Value.Number;
         sale.EnterFromPaper(paper.At, now);
+        await IssueUnderAsync(sale, ct);
         return Result.Success();
     }
+
+    /// <summary>
+    /// The GSTIN the invoice is issued under, by the day it is dated (for a paper sale, the day on the paper): the
+    /// pharmacy's own once its registration applies, else the hospital's, as before.
+    /// </summary>
+    private async Task IssueUnderAsync(PharmacySale sale, CancellationToken ct) =>
+        sale.IssueUnder(await PharmacyGstRegistrations.SellerOnAsync(settings, sale.FacilityId, HospitalClock.ToLocalDate(sale.SoldAt), ct));
 
     /// <summary>Closes the open queue entry the paper sale names as its prescription (same patient, when the sale has one), if there is one.</summary>
     private async Task<PharmacyQueueEntry?> CloseOnPaperAsync(PharmacySale sale, Guid? patientId, DateTimeOffset now, CancellationToken ct)

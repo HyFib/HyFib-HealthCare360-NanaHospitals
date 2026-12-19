@@ -1,12 +1,14 @@
 using FluentValidation;
+using HyFib.HealthCare360.Modules.Billing.Services;
 
 namespace HyFib.HealthCare360.Modules.Billing.Features.EInvoices;
 
 /// <summary>That the month's GSTR-1 was filed on the portal: the month (2026-10), the ARN and the day it was filed.</summary>
-public sealed record MarkGstr1FiledRequest(string Month, string Arn, DateOnly FiledOn);
+/// <param name="Registration">Whose GSTR-1 was filed: the hospital's GSTIN, or the pharmacy's own.</param>
+public sealed record MarkGstr1FiledRequest(string Month, string Arn, DateOnly FiledOn, GstRegistrationKind Registration = GstRegistrationKind.Hospital);
 
 /// <summary>A correction of a recorded filing (a mistyped ARN or date), with the reason.</summary>
-public sealed record CorrectGstr1FilingRequest(string Month, string Arn, DateOnly FiledOn, string Reason, uint Version);
+public sealed record CorrectGstr1FilingRequest(string Month, string Arn, DateOnly FiledOn, string Reason, uint Version, GstRegistrationKind Registration = GstRegistrationKind.Hospital);
 
 public sealed class MarkGstr1FiledRequestValidator : AbstractValidator<MarkGstr1FiledRequest>
 {

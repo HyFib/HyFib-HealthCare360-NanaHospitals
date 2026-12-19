@@ -548,6 +548,12 @@ public sealed record AccountingVoucher(string VoucherType, DateOnly Date, string
     /// <summary>The date of the supplier's invoice (Tally's <c>REFERENCEDATE</c>).</summary>
     public DateOnly? SupplierInvoiceDate { get; init; }
 
+    /// <summary>
+    /// The accounting company the voucher goes to when it is not the facility's own: the pharmacy's books, kept in a Tally
+    /// company of their own once it supplies under its own GSTIN. Null for the facility's company.
+    /// </summary>
+    public string? Company { get; init; }
+
     /// <summary>Starts every remote id HC360 gives the accounting system, which tells HC360's vouchers from the hospital's own.</summary>
     public const string RemoteIdPrefix = "HC360-";
 

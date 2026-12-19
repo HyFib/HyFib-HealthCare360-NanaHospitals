@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 302,
-    "guardedEndpoints": 1885,
+    "permissions": 303,
+    "guardedEndpoints": 1887,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1885,
+      "endpoints": 1887,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -196,6 +196,7 @@
         "patients.restricted.read",
         "pharmacy.adr.manage",
         "pharmacy.dispense",
+        "pharmacy.gst.configure",
         "pharmacy.ip.indent",
         "pharmacy.ip.issue",
         "pharmacy.ip.refund",
@@ -250,7 +251,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1372,
+      "endpoints": 1374,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -643,7 +644,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 254,
+      "endpoints": 255,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -4113,7 +4114,17 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 13
+      "endpoints": 14
+    },
+    {
+      "name": "pharmacy.gst.configure",
+      "area": "Pharmacy",
+      "description": "Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 2
     },
     {
       "name": "pharmacy.ip.indent",
@@ -4136,7 +4147,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 13
+      "endpoints": 14
     },
     {
       "name": "pharmacy.ip.refund",
@@ -4169,7 +4180,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 5
+      "endpoints": 6
     },
     {
       "name": "pharmacy.refills",
@@ -4213,7 +4224,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 13
+      "endpoints": 14
     },
     {
       "name": "physio.read",

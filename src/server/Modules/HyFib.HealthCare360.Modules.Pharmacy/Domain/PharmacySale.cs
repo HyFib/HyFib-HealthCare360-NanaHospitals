@@ -110,6 +110,33 @@ public sealed class PharmacySale : AuditableEntity, IFacilityScoped
     public List<PharmacySaleItem> Items { get; set; } = [];
     public List<PharmacyPayment> Payments { get; set; } = [];
 
+    /// <summary>
+    /// The pharmacy's own GSTIN the invoice is issued under (<see cref="PharmacyGstRegistration"/>), stamped when the sale is
+    /// made on or after the day the pharmacy's registration applies; null for an invoice issued under the hospital's GSTIN,
+    /// as every invoice before that day was. Its returns are credit notes of the same GSTIN.
+    /// </summary>
+    public string? SellerGstin { get; private set; }
+
+    /// <summary>The legal name of the pharmacy's registration, as the invoice prints it; null under the hospital's GSTIN.</summary>
+    public string? SellerLegalName { get; private set; }
+
+    /// <summary>The name the pharmacy trades under, printed above its legal name when they differ.</summary>
+    public string? SellerTradeName { get; private set; }
+
+    /// <summary>Issued under the pharmacy's own GSTIN, not the hospital's.</summary>
+    public bool IsPharmacyGstin => SellerGstin is not null;
+
+    /// <summary>
+    /// Stamps the registration the invoice is issued under, from its sale date: the pharmacy's once its GSTIN applies
+    /// (<paramref name="seller"/>), else the hospital's (null). Set once, as the sale is made, and never rewritten.
+    /// </summary>
+    public void IssueUnder(PharmacySeller? seller)
+    {
+        SellerGstin = seller?.Gstin;
+        SellerLegalName = seller?.LegalName;
+        SellerTradeName = seller?.TradeName;
+    }
+
     /// <summary>A registered buyer (B2B): the GSTIN and legal name the tax invoice is made out to.</summary>
     public string? BuyerGstin { get; private set; }
 

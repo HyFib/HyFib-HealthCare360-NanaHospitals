@@ -402,6 +402,18 @@ export interface PharmacySaleDetail {
   ownSale?: boolean;
   /** When a sale written on paper during a downtime was entered; `soldAt` is then the time on the paper. */
   enteredFromPaperAt?: string | null;
+  /**
+   * The pharmacy's own GST registration the invoice was issued under; its print shows this GSTIN and legal name in place
+   * of the hospital's. Absent for an invoice issued under the hospital's GSTIN.
+   */
+  seller?: PharmacySeller | null;
+}
+
+/** The pharmacy's own GST registration a document was issued under. */
+export interface PharmacySeller {
+  gstin: string;
+  legalName: string;
+  tradeName?: string | null;
 }
 
 /**
@@ -601,6 +613,12 @@ export interface IpIssueLineDto {
   unitPrice: number;
   /** Why the line went out short-dated (it expires before the days the issue supplies); null or absent when it lasts. */
   shortExpiryReason?: string | null;
+  /** On the pharmacy's own invoice (an issue under its GSTIN): the HSN code, and the GST carved out of the amount. */
+  hsnCode?: string | null;
+  gstRate?: number;
+  taxableAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
 }
 
 export interface WardReturnDto {
@@ -655,6 +673,11 @@ export interface IpIssueDetail {
   returns: WardReturnDto[];
   /** A ward return with a line not restocked waiting for a second pharmacist: nothing is credited or written off yet. */
   pending?: PendingApproval[] | null;
+  /**
+   * The pharmacy's own GST registration the issue was made under: it is then the pharmacy's tax invoice to the patient,
+   * collected on the IP bill. Absent for an issue under the hospital's GSTIN.
+   */
+  seller?: PharmacySeller | null;
 }
 
 export interface WardReturnRequest {

@@ -230,7 +230,8 @@ internal static class SaleEndpoints
             await adjustments.PendingAsync(sale.Id, ct),
             sale.HandledBy(currentUser.UserId),
             einvoice.Missing,
-            sale.EnteredFromPaperAt));
+            sale.EnteredFromPaperAt,
+            sale.SellerGstin is null ? null : new PharmacySeller(sale.SellerGstin, sale.SellerLegalName ?? string.Empty, sale.SellerTradeName)));
     }
 
     /// <summary>

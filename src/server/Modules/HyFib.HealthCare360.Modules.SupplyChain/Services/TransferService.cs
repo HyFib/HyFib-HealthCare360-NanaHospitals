@@ -15,7 +15,8 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 /// carries them). Cancelling an in-transit transfer returns the stock to the exact source batches.
 /// </summary>
 public sealed class TransferService(
-    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, TimeProvider time, IApprovals approvals, IAuditLogger audit)
+    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, TimeProvider time, IApprovals approvals, IAuditLogger audit,
+    PharmacyStoreRegistration pharmacy)
 {
     public const string ReferenceModule = "supplychain.transfer";
 
@@ -282,6 +283,13 @@ public sealed class TransferService(
                 }
             }
         }
+
+        // Across the pharmacy's own GSTIN and the hospital's: what arrived is the pharmacy's invoice to the hospital, or, sent
+        // back into the pharmacy, its credit note, dated the day it arrived.
+        var (sellerGstin, isReturn) = await pharmacy.ForMoveAsync(transfer.FacilityId, transfer.FromStoreId, transfer.ToStoreId, HospitalClock.ToLocalDate(transfer.ReceivedAt!.Value), ct);
+        transfer.InvoiceUnder(sellerGstin, isReturn, sellerGstin is null
+            ? new Dictionary<Guid, string?>()
+            : (await pharmacy.ItemsAsync(transfer.Lines.Select(l => l.ItemId), ct)).ToDictionary(i => i.Key, i => i.Value.HsnCode));
 
         if (inApproval)
         {

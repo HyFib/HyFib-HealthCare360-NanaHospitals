@@ -1,4 +1,4 @@
-import { Button, Caption1, Field, Input, MessageBar, MessageBarBody, Text } from '@fluentui/react-components';
+import { Button, Caption1, Field, Input, MessageBar, MessageBarBody, Select, Text } from '@fluentui/react-components';
 import { ArrowDownloadRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatInr, todayIso } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
@@ -11,6 +11,7 @@ import {
   lastMonth,
   taxOf,
   type GstAmounts,
+  type GstRegistration,
   type Gstr1B2csRow,
   type Gstr1Document,
   type Gstr1DocumentsIssued,
@@ -24,8 +25,9 @@ import { errorMessage } from '@/modules/lab/common/errors';
 const MONTH = /^\d{4}-\d{2}$/;
 
 export const Route = createFileRoute('/_app/billing/gst-returns')({
-  validateSearch: (s: Record<string, unknown>): { month?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { month?: string; registration?: GstRegistration } => ({
     month: typeof s.month === 'string' && MONTH.test(s.month) ? s.month : undefined,
+    registration: s.registration === 'Pharmacy' ? 'Pharmacy' : undefined,
   }),
   component: () => (
     <RequirePermission permission={GST_RETURNS_PERMISSION} what="GST returns">
@@ -82,10 +84,11 @@ function GstReturnsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const notify = useNotify();
   const month = search.month ?? lastMonth(todayIso());
-  const gstr1 = useQuery(gstReturnQueries.gstr1(month));
-  const gstr3b = useQuery(gstReturnQueries.gstr3b(month));
+  const registration = search.registration ?? 'Hospital';
+  const gstr1 = useQuery(gstReturnQueries.gstr1(month, registration));
+  const gstr3b = useQuery(gstReturnQueries.gstr3b(month, registration));
   const download = useMutation({
-    mutationFn: () => gstReturnApi.gstr1Json(month),
+    mutationFn: () => gstReturnApi.gstr1Json(month, registration),
     onSuccess: (blob) => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -115,8 +118,23 @@ function GstReturnsPage() {
                 type="month"
                 value={month}
                 max={todayIso().slice(0, 7)}
-                onChange={(_, d) => void navigate({ search: { month: MONTH.test(d.value) ? d.value : undefined } })}
+                onChange={(_, d) =>
+                  void navigate({ search: (s) => ({ ...s, month: MONTH.test(d.value) ? d.value : undefined }) })
+                }
               />
+            </Field>
+            <Field label="GSTIN">
+              <Select
+                value={registration}
+                onChange={(_, d) =>
+                  void navigate({
+                    search: (s) => ({ ...s, registration: d.value === 'Pharmacy' ? 'Pharmacy' : undefined }),
+                  })
+                }
+              >
+                <option value="Hospital">Hospital</option>
+                <option value="Pharmacy">Pharmacy (its own GSTIN)</option>
+              </Select>
             </Field>
             {r && (
               <Caption1>
@@ -138,7 +156,7 @@ function GstReturnsPage() {
           <MessageBarBody>{errorMessage(gstr1.error, 'The returns could not be built.')}</MessageBarBody>
         </MessageBar>
       )}
-      {r && <GstFilingPanel month={month} filing={r.filing} lateEntries={r.lateEntries} />}
+      {r && <GstFilingPanel month={month} registration={registration} filing={r.filing} lateEntries={r.lateEntries} />}
       {r && r.problems.length > 0 && (
         <MessageBar intent="warning">
           <MessageBarBody>
