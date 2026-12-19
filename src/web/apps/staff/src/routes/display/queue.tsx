@@ -1,9 +1,14 @@
 import { Button, Checkbox, makeStyles, mergeClasses, Text, Title1, tokens } from '@fluentui/react-components';
-import { FullScreenMaximizeRegular, Speaker2Regular, SpeakerMuteRegular } from '@fluentui/react-icons';
+import {
+  ArrowLeftRegular,
+  FullScreenMaximizeRegular,
+  Speaker2Regular,
+  SpeakerMuteRegular,
+} from '@fluentui/react-icons';
 import { auth, HOSPITAL_TIME_ZONE, RealtimeProvider, useRealtimeEvent, useSession } from '@hc360/core';
 import { EmptyState, LoadingState } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, redirect, useCanGoBack, useNavigate, useRouter } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { useDepartments } from '@/lib/lookups';
 import { LogoMark } from '@/shell/BrandMark';
@@ -93,7 +98,7 @@ const useStyles = makeStyles({
     fontVariantNumeric: 'tabular-nums',
   },
   waiting: { fontSize: '20px', color: '#92C7E1' },
-  controls: { display: 'flex', gap: '8px' },
+  controls: { display: 'flex', alignItems: 'center', gap: '8px' },
   setup: {
     maxWidth: '640px',
     margin: '10vh auto',
@@ -109,6 +114,38 @@ function DisplayRoot() {
     <RealtimeProvider accessTokenFactory={() => useSession.getState().accessToken ?? ''} enabled>
       <DisplayBoard />
     </RealtimeProvider>
+  );
+}
+
+/**
+ * The board opens outside the app shell, full screen, so it has no top bar and no browser back button.
+ * Reception asked for a way back to the app (Nana Hospitals, Dec 2026).
+ */
+function DisplayBackButton({ label = false }: { label?: boolean }) {
+  const router = useRouter();
+  const navigate = useNavigate();
+  const canGoBack = useCanGoBack();
+  const goBack = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+    }
+    if (canGoBack) {
+      router.history.back();
+    } else {
+      void navigate({ to: '/' });
+    }
+  };
+  return (
+    <Button
+      appearance={label ? 'secondary' : 'transparent'}
+      size={label ? 'large' : 'medium'}
+      icon={<ArrowLeftRegular />}
+      onClick={goBack}
+      aria-label={label ? undefined : 'Back'}
+      style={label ? undefined : { color: '#fff' }}
+    >
+      {label ? 'Back' : undefined}
+    </Button>
   );
 }
 
@@ -203,6 +240,7 @@ function DisplayBoard() {
           </Title1>
         </div>
         <div className={styles.controls}>
+          <DisplayBackButton />
           <span className={styles.clock}>
             {new Intl.DateTimeFormat('en-IN', {
               hour: '2-digit',
@@ -311,7 +349,8 @@ function DisplaySetup() {
             onChange={(_, data) => setSelected((s) => (data.checked ? [...s, d.id] : s.filter((x) => x !== d.id)))}
           />
         ))}
-        <div>
+        <div className={styles.controls}>
+          <DisplayBackButton label />
           <Button
             appearance="primary"
             size="large"

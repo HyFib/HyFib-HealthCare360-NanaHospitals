@@ -1,5 +1,6 @@
 import {
   Button,
+  Caption1,
   Checkbox,
   DrawerBody,
   DrawerFooter,
@@ -9,6 +10,7 @@ import {
   MessageBarBody,
   OverlayDrawer,
   Spinner,
+  Text,
 } from '@fluentui/react-components';
 import { DismissRegular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -26,6 +28,7 @@ import {
   useUnsavedChanges,
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Fragment } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { enumOptions } from '@/lib/lookups';
@@ -203,6 +206,63 @@ export function DietTypeDrawer({ dietType, onClose }: { dietType: DietTypeDto | 
         </DrawerFooter>
       </form>
       {guard.dialogs}
+    </OverlayDrawer>
+  );
+}
+
+/**
+ * A diet of the master, to read: for those who see the diets but do not maintain them (the front desk, billing, nurses).
+ * Their rows did nothing when clicked, which read as diets that could not be chosen (Nana Hospitals' reception, December
+ * 2026). It says where a patient's diet is ordered, and who can change the diet itself.
+ */
+export function DietTypeView({ dietType, onClose }: { dietType: DietTypeDto; onClose: () => void }) {
+  const rows: [string, string][] = [
+    ['Code', dietType.code],
+    ['Category', DIET_CATEGORY_LABEL[dietType.category]],
+    [
+      'Usual meal rounds',
+      dietType.defaultMeals.map((slot) => `${MEAL_SLOT_LABEL[slot]} (${MEAL_SLOT_TIME[slot]})`).join(', ') || 'None',
+    ],
+    ['Daily diet charge', dietType.chargeServiceCode ?? 'Not charged'],
+    ['Status', dietType.isActive ? 'In use' : 'Not in use'],
+  ];
+  return (
+    <OverlayDrawer open position="end" size="medium" onOpenChange={(_, d) => !d.open && onClose()}>
+      <DrawerHeader>
+        <DrawerHeaderTitle
+          action={<Button appearance="subtle" icon={<DismissRegular />} aria-label="Close" onClick={onClose} />}
+        >
+          {dietType.name}
+        </DrawerHeaderTitle>
+      </DrawerHeader>
+      <DrawerBody>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 12 }}>
+          {dietType.description && <Text>{dietType.description}</Text>}
+          <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '6px 16px', margin: 0 }}>
+            {rows.map(([label, value]) => (
+              <Fragment key={label}>
+                <dt>
+                  <Caption1>{label}</Caption1>
+                </dt>
+                <dd style={{ margin: 0 }}>
+                  <Text>{value}</Text>
+                </dd>
+              </Fragment>
+            ))}
+          </dl>
+          <MessageBar intent="info" layout="multiline">
+            <MessageBarBody>
+              A patient’s diet is ordered from their admission (the Diet tab) or from Diet orders, by a doctor,
+              dietitian or nurse. Only a dietitian or the hospital administrator can change this diet.
+            </MessageBarBody>
+          </MessageBar>
+        </div>
+      </DrawerBody>
+      <DrawerFooter>
+        <Button appearance="primary" onClick={onClose}>
+          Close
+        </Button>
+      </DrawerFooter>
     </OverlayDrawer>
   );
 }

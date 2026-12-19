@@ -31,6 +31,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { billingApi, billingQueries, type ReceiptDto } from './api';
+import { isEnterToSubmit } from './enterSubmits';
 import { useAttemptKey, useBillingPrint, useRefreshBilling } from './hooks';
 import { PaymentLinkDialog } from './PaymentLinkDialog';
 import { PaymentPanel } from './PaymentPanel';
@@ -175,7 +176,17 @@ export function CollectDepositDialog({
   return (
     <>
       <Dialog open={open && side === null} onOpenChange={guard.onOpenChange}>
-        <DialogSurface ref={surface} style={{ maxWidth: 820, width: '100%' }}>
+        <DialogSurface
+          ref={surface}
+          style={{ maxWidth: 820, width: '100%' }}
+          onKeyDown={(event) => {
+            // Enter in the amount or another typing box saves the advance, as the Collect button does (and Ctrl+Enter).
+            if (!done && isEnterToSubmit(event)) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+        >
           <DialogBody>
             <DialogTitle>{done ? 'Advance received' : 'Collect IP advance'}</DialogTitle>
             <DialogContent className={styles.body}>
@@ -283,7 +294,7 @@ export function CollectDepositDialog({
                     icon={collect.isPending ? <Spinner size="tiny" aria-hidden /> : undefined}
                   >
                     Collect {formatInr(summary.total)}
-                    <KeyHint>Ctrl+Enter</KeyHint>
+                    <KeyHint>Enter</KeyHint>
                   </Button>
                 </>
               )}

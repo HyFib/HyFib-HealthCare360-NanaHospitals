@@ -6,7 +6,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePermission } from '@/lib/permissions';
 import { DIET_CATEGORY_LABEL, dietaryQueries, type DietTypeDto } from '@/modules/dietary/api';
-import { DietTypeDrawer } from '@/modules/dietary/DietTypeDrawer';
+import { DietTypeDrawer, DietTypeView } from '@/modules/dietary/DietTypeDrawer';
 import { describeSlots } from '@/modules/dietary/rules';
 
 export const Route = createFileRoute('/_app/dietary/diet-types')({
@@ -18,6 +18,8 @@ function DietTypesPage() {
   const canManage = usePermission('dietary.masters.manage');
   const [showInactive, setShowInactive] = useState(false);
   const [editing, setEditing] = useState<DietTypeDto | 'new' | null>(null);
+  // Those who cannot change the master can still open a diet to read it.
+  const [viewing, setViewing] = useState<DietTypeDto | null>(null);
   const types = useQuery(dietaryQueries.dietTypes(showInactive));
 
   return (
@@ -25,7 +27,11 @@ function DietTypesPage() {
       <PageHeader
         title="Diet types"
         icon={<FoodRegular />}
-        subtitle="Diets doctors and dietitians can order"
+        subtitle={
+          canManage
+            ? 'Diets doctors and dietitians can order'
+            : 'Diets doctors and dietitians can order. Open a diet to see its details; a patient’s diet is ordered from their admission.'
+        }
         actions={
           canManage && (
             <Button appearance="primary" icon={<AddRegular />} onClick={() => setEditing('new')}>
@@ -51,7 +57,7 @@ function DietTypesPage() {
           error={types.error}
           onRetry={() => void types.refetch()}
           getRowId={(t) => t.id}
-          onRowClick={canManage ? (t) => setEditing(t) : undefined}
+          onRowClick={(t) => (canManage ? setEditing(t) : setViewing(t))}
           columns={[
             {
               key: 'name',
@@ -101,6 +107,7 @@ function DietTypesPage() {
           emptyTitle="No diets set up"
         />
       </Section>
+      {viewing && <DietTypeView dietType={viewing} onClose={() => setViewing(null)} />}
       {editing && <DietTypeDrawer dietType={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </Page>
   );
