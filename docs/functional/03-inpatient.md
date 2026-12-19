@@ -107,13 +107,13 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 
 **What you can do.**
 - **Open beds from a card:**
-  - Click **Occupied now** or **Vacant now** to open the bed board filtered to those beds.
+  - Click **Occupied now** or **Vacant now** to open the bed board filtered to those beds (with `inpatient.bedboard.read`).
   - Click **Pending discharges** to scroll to the list.
   - Click **Bed turnaround** to open Housekeeping. This works for users with housekeeping or bed-management rights.
 - **Open a row:**
   - Click a pending discharge to open its admission record.
   - Click a ward row to narrow the census to that ward.
-- **Bed board** opens the bed board.
+- **Bed board** opens the bed board. It needs `inpatient.bedboard.read`.
 - **Admit patient** opens Admit patient. It needs `inpatient.admissions.admit`.
 - **Downtime pack (all wards)** prints an A4 "Downtime ward sheet" for every ward, under the hospital letterhead. It needs `nursing.chart`. The sheet holds:
   - the ward census;
@@ -140,7 +140,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 
 ### 2. Bed board
 **Where:** In-patient › In-patients › Bed board · **Route:** `/inpatient/beds` · **Used by:**
-- viewing: everyone with `inpatient.admissions.read`;
+- viewing: doctors, nurses, billing, cashiers, insurance desk, pharmacists, MRD officers and dietitians (`inpatient.bedboard.read`). The front office admits patients without it: Admit patient lists the vacant beds itself. A hospital that wants an IP coordinator, not reception, to watch the board gives that role `inpatient.bedboard.read`; give it `inpatient.admissions.read` too, for the ward list and a bed's history;
 - bed status changes: nurses and front office (`beds.manage`);
 - cleaning: nurses (`beds.housekeeping`).
 
@@ -285,7 +285,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
     - a black **ALLERGY** mark when allergies are recorded;
     - an outlined "ALLERGIES NOT RECORDED" mark when none are recorded;
     - no mark for no known allergies.
-- **Cancel** goes back to the bed board.
+- **Cancel** goes back to the bed board, or to Admissions for a user without the bed board.
 
 **Rules and checks.**
 - **One active stay:** **Admit patient** is disabled while the patient already has an active stay.
