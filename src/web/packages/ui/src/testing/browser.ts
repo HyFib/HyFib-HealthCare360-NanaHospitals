@@ -863,7 +863,7 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
     const mustShowWhole = (element: Element) =>
       !!element.closest(
         'th, [role="columnheader"], h1, h2, h3, h4, h5, h6, label, button, [role="button"], [role="tab"], ' +
-          '[role="menuitem"], .fui-Badge, .fui-CounterBadge, .fui-Field__label, legend',
+          '[role="menuitem"], .fui-Badge, .fui-CounterBadge, .fui-Field__label, legend, [data-whole]',
       );
     // The "…" is drawn by the box that lays the line out: the nearest box around the text that is not inline. A
     // text-overflow further out does not reach into a box of the text's own (a status with its icon, a name over its
@@ -925,6 +925,27 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       if (!owner || !node.textContent?.trim() || owner.closest('svg, script, style, noscript, canvas')) continue;
       if (inPortal(owner) || hidden(owner)) continue;
       const clip = clipOf(owner);
+      // A UHID cut or shortened reads as another patient's ("NH260001…" for two patients on Births, 19 Dec 2026), so
+      // one cut by a box that hides its overflow fails the screen, wherever it is and whatever box it is in.
+      if (clip.hard) {
+        for (const match of node.textContent.matchAll(/\bNH\d{8}\b/g)) {
+          const part = document.createRange();
+          part.setStart(node, match.index);
+          part.setEnd(node, match.index + match[0].length);
+          for (const rect of part.getClientRects()) {
+            const cut = Math.max(rect.right - clip.hard.box.right, clip.hard.box.left - rect.left);
+            const vertical = Math.max(rect.bottom - clip.hard.box.bottom, clip.hard.box.top - rect.top);
+            if (rect.width >= 1 && cut > 1 && vertical < rect.height / 2) {
+              problems.push({
+                kind: 'cut-off',
+                where: `UHID ${match[0]} in ${describe(owner)}`,
+                other: describe(clip.hard.element),
+                pixels: Math.round(cut),
+              });
+            }
+          }
+        }
+      }
       const range = document.createRange();
       range.selectNodeContents(node);
       for (const rect of range.getClientRects()) {
