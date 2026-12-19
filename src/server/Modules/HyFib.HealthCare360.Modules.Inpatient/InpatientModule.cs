@@ -20,6 +20,16 @@ namespace HyFib.HealthCare360.Modules.Inpatient;
 public static class InpatientPermissions
 {
     public const string AdmissionsRead = "inpatient.admissions.read";
+
+    /// <summary>
+    /// The live bed board: every ward's beds, their state and who is in them. Kept apart from
+    /// <see cref="AdmissionsRead"/> so that a desk can admit a patient (choosing among the vacant beds, then printing the
+    /// slip and the wristband) without watching the board: at Nana Hospitals the IP coordinator watches it, not reception
+    /// (December 2026). The front office does not get it by default; the ward team, billing and the other roles that read
+    /// admissions do.
+    /// </summary>
+    public const string BedBoardRead = "inpatient.bedboard.read";
+
     public const string Admit = "inpatient.admissions.admit";
     public const string Transfer = "inpatient.admissions.transfer";
     public const string Discharge = "inpatient.admissions.discharge";
@@ -46,8 +56,11 @@ public static class InpatientPermissions
 
     internal static IEnumerable<PermissionDefinition> All { get; } =
     [
-        new(AdmissionsRead, "In-patients", "View admissions, the bed board, discharges and census statistics",
+        new(AdmissionsRead, "In-patients", "View admissions, discharges and census statistics",
             [SystemRoles.FrontOffice, SystemRoles.Nurse, SystemRoles.Doctor, SystemRoles.HospitalAdmin, SystemRoles.Billing, SystemRoles.Cashier,
+             SystemRoles.InsuranceDesk, SystemRoles.Pharmacist, SystemRoles.Dietitian, SystemRoles.MrdOfficer]),
+        new(BedBoardRead, "In-patients", "View the live bed board: every ward's beds, their state and who is in them",
+            [SystemRoles.Nurse, SystemRoles.Doctor, SystemRoles.HospitalAdmin, SystemRoles.Billing, SystemRoles.Cashier,
              SystemRoles.InsuranceDesk, SystemRoles.Pharmacist, SystemRoles.Dietitian, SystemRoles.MrdOfficer]),
         new(Admit, "In-patients", "Admit patients, edit and cancel admissions",
             [SystemRoles.FrontOffice, SystemRoles.Nurse, SystemRoles.Doctor, SystemRoles.HospitalAdmin]),

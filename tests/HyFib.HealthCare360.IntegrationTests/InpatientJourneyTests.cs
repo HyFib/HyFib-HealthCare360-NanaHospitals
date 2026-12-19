@@ -100,8 +100,14 @@ public sealed class InpatientJourneyTests(HospitalServer server)
         var firstBedId = await FreeBedAsync(generalWard.Id);
         var admission = await AdmitAsync(frontOffice, patient.Id, firstBedId, consultantId, insurer.Id, policyNumber, admittedAt, today);
 
-        // Bed: the bed board shows the bed occupied by him.
-        var firstBed = await BedOnBoardAsync(frontOffice, generalWard.Id, firstBedId);
+        // Bed: the bed board shows the bed occupied by him. The front office admitted him without the board: at Nana the IP
+        // coordinator watches it, not reception (Dec 2026), so the board is a permission of its own the front office lacks.
+        using (var refused = await frontOffice.SendRawAsync(HttpMethod.Get, $"/api/v1/beds/board?wardId={generalWard.Id}"))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        }
+
+        var firstBed = await BedOnBoardAsync(nurse, generalWard.Id, firstBedId);
         firstBed.Status.ShouldBe(BedStatus.Occupied, "the admission occupies the bed");
         firstBed.Occupant.ShouldNotBeNull().AdmissionId.ShouldBe(admission.Id);
         firstBed.Occupant.Uhid.ShouldBe(patient.Uhid);
