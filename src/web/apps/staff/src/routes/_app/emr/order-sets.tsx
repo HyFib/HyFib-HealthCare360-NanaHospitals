@@ -109,6 +109,7 @@ function OrderSetsPage() {
             {
               key: 'services',
               header: 'Services',
+              wrap: true,
               render: (s) => (
                 <span style={{ display: 'flex', flexDirection: 'column' }}>
                   <Text>
@@ -124,7 +125,13 @@ function OrderSetsPage() {
                 </span>
               ),
             },
-            { key: 'description', header: 'Description', priority: 'low', render: (s) => s.description ?? '—' },
+            {
+              key: 'description',
+              header: 'Description',
+              wrap: true,
+              priority: 'low',
+              render: (s) => s.description ?? '—',
+            },
             {
               key: 'active',
               header: 'Active',

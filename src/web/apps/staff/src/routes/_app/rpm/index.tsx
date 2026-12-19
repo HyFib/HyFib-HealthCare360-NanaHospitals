@@ -19,7 +19,17 @@ import {
   WarningRegular,
 } from '@fluentui/react-icons';
 import { formatDateOnly, formatRelative, useSearchText } from '@hc360/core';
-import { DataTable, ErrorState, FilterBar, KpiCard, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
+import {
+  DataTable,
+  ErrorState,
+  FilterBar,
+  KpiCard,
+  Page,
+  PageHeader,
+  Section,
+  StatusBadge,
+  WholeText,
+} from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -220,6 +230,8 @@ function RpmDashboardPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // Read whole, with the UHID never cut (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (e) => (
                 <span className={styles.stack}>
                   <Text weight="semibold" truncate>
@@ -228,13 +240,16 @@ function RpmDashboardPage() {
                       ({e.age ?? '—'} / {e.gender.charAt(0)})
                     </Text>
                   </Text>
-                  <Caption1 className={styles.muted}>{e.uhid}</Caption1>
+                  <Caption1 className={styles.muted}>
+                    <WholeText>{e.uhid}</WholeText>
+                  </Caption1>
                 </span>
               ),
             },
             {
               key: 'program',
               header: 'Programme',
+              wrap: true,
               render: (e) => (
                 <span className={styles.stack}>
                   <Text truncate>{e.programName}</Text>

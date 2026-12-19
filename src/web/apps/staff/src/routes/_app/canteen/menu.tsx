@@ -100,6 +100,8 @@ function CanteenMenuPage() {
             {
               key: 'name',
               header: 'Item',
+              // Read whole (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (m) => (
                 <span>
                   <Text weight="semibold">{m.name}</Text> <Caption1>{m.code}</Caption1>
@@ -114,7 +116,7 @@ function CanteenMenuPage() {
                 </span>
               ),
             },
-            { key: 'category', header: 'Category', width: 120, render: (m) => m.category },
+            { key: 'category', header: 'Category', wrap: true, width: 120, render: (m) => m.category },
             {
               key: 'price',
               header: 'Price',

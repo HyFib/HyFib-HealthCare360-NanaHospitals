@@ -1,7 +1,7 @@
 import { Badge, Button, Caption1, Field, Input, SearchBox, Select, Switch, Text } from '@fluentui/react-components';
 import { ReceiptAddRegular } from '@fluentui/react-icons';
 import { formatDateTime, todayIso, useSearchText } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Can, usePermission } from '@/lib/permissions';
@@ -205,6 +205,7 @@ function BillsPage() {
             {
               key: 'billNumber',
               header: 'Bill',
+              fitContent: true,
               sortable: true,
               render: (b) => (
                 <span>
@@ -229,10 +230,14 @@ function BillsPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // Read whole, with the UHID never cut (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (b) => (
                 <span>
                   <Text weight="semibold">{b.patientName ?? '—'}</Text>
-                  <Caption1 block>{b.uhid}</Caption1>
+                  <Caption1 block>
+                    <WholeText>{b.uhid}</WholeText>
+                  </Caption1>
                 </span>
               ),
             },

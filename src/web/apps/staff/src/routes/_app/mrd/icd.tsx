@@ -312,7 +312,7 @@ function OnlineResults({ term, release, canAdd }: { term: string; release: strin
       size="small"
       columns={[
         { key: 'code', header: 'Code', width: 110, render: (r) => <span className={styles.code}>{r.code}</span> },
-        { key: 'title', header: 'Title', render: (r) => r.title },
+        { key: 'title', header: 'Title', wrap: true, render: (r) => r.title },
         { key: 'release', header: 'Classification', priority: 'low', render: (r) => r.release },
         { key: 'leaf', header: 'Codable', width: 90, render: (r) => (r.isLeaf ? 'Yes' : 'Category') },
       ]}
@@ -452,6 +452,7 @@ function IcdBrowserPage() {
           {
             key: 'title',
             header: 'Title',
+            wrap: true,
             render: (c) => (
               <span>
                 <Text>{c.title}</Text>

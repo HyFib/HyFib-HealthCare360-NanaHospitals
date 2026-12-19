@@ -1,7 +1,7 @@
 import { Badge, Button, Field, SearchBox, Select, Switch, Text } from '@fluentui/react-components';
 import { AddRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatDateTime, useSearchText } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -99,9 +99,14 @@ function ChartsPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // Read whole, with the UHID never cut (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
-                  <Text weight="semibold">{r.patientName ?? '—'}</Text> <Text size={200}>· {r.uhid ?? ''}</Text>
+                  <Text weight="semibold">{r.patientName ?? '—'}</Text>{' '}
+                  <Text size={200}>
+                    · <WholeText>{r.uhid ?? ''}</WholeText>
+                  </Text>
                   {r.isMlc && (
                     <Badge size="small" color="danger" style={{ marginLeft: 6 }}>
                       MLC
@@ -113,6 +118,7 @@ function ChartsPage() {
             {
               key: 'episode',
               header: 'Episode',
+              wrap: true,
               priority: 'low',
               render: (r) =>
                 r.paper

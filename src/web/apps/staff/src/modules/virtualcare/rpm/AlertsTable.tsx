@@ -16,7 +16,15 @@ import {
 } from '@fluentui/react-components';
 import { AlertUrgentRegular, CheckmarkCircleRegular, EyeRegular, PlugDisconnectedRegular } from '@fluentui/react-icons';
 import { formatDateTime, formatRelative } from '@hc360/core';
-import { CloseRequestScope, DataTable, StatusBadge, useCloseRequests, useNotify, useUnsavedChanges } from '@hc360/ui';
+import {
+  CloseRequestScope,
+  DataTable,
+  StatusBadge,
+  useCloseRequests,
+  useNotify,
+  useUnsavedChanges,
+  WholeText,
+} from '@hc360/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { usePermission } from '@/lib/permissions';
@@ -85,12 +93,16 @@ export function AlertsTable(props: AlertsTableProps) {
                 {
                   key: 'patient',
                   header: 'Patient',
+                  // Read whole, with the UHID never cut (Monikasri, 19 Dec 2026).
+                  wrap: true,
                   render: (a: RpmAlertDto) => (
                     <span className={styles.stack}>
                       <Text weight="semibold" truncate>
                         {a.patientName}
                       </Text>
-                      <Caption1 className={styles.muted}>{a.uhid}</Caption1>
+                      <Caption1 className={styles.muted}>
+                        <WholeText>{a.uhid}</WholeText>
+                      </Caption1>
                     </span>
                   ),
                 },

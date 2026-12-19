@@ -118,13 +118,19 @@ function OrdersPage() {
           onRowClick={(o) => void navigate({ to: '/purchase/orders/$orderId', params: { orderId: o.id } })}
           size="small"
           columns={[
-            { key: 'no', header: 'Order', render: (o) => <Text font="monospace">{o.number}</Text> },
-            { key: 'vendor', header: 'Vendor', render: (o) => <Text weight="semibold">{o.vendorName}</Text> },
-            { key: 'store', header: 'Deliver to', priority: 'low', render: (o) => o.storeName },
-            { key: 'date', header: 'Ordered', render: (o) => formatDateOnly(o.orderDate) },
+            { key: 'no', header: 'Order', fitContent: true, render: (o) => <Text font="monospace">{o.number}</Text> },
+            {
+              key: 'vendor',
+              header: 'Vendor',
+              wrap: true,
+              render: (o) => <Text weight="semibold">{o.vendorName}</Text>,
+            },
+            { key: 'store', header: 'Deliver to', wrap: true, priority: 'low', render: (o) => o.storeName },
+            { key: 'date', header: 'Ordered', wrap: true, render: (o) => formatDateOnly(o.orderDate) },
             {
               key: 'expected',
               header: 'Expected',
+              wrap: true,
               priority: 'low',
               render: (o) => formatDateOnly(o.expectedDeliveryDate),
             },

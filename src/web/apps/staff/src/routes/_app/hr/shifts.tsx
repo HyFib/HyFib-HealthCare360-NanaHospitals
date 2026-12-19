@@ -71,15 +71,18 @@ function ShiftsPage() {
           onRowClick={canManage ? (s) => setEditing(s) : undefined}
           columns={[
             { key: 'code', header: 'Shift', width: 110, render: (s) => <ShiftChip shift={s} /> },
-            { key: 'name', header: 'Name', render: (s) => <Text weight="semibold">{s.name}</Text> },
+            { key: 'name', header: 'Name', wrap: true, render: (s) => <Text weight="semibold">{s.name}</Text> },
             {
               key: 'time',
               header: 'Timing',
+              // Read whole (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (s) => `${formatTimeOfDay(s.startTime)} to ${formatTimeOfDay(s.endTime)}`,
             },
             {
               key: 'hours',
               header: 'Duration',
+              wrap: true,
               priority: 'low',
               render: (s) => `${formatMinutes(s.durationMinutes)} (break ${formatMinutes(s.breakMinutes)})`,
             },
@@ -87,6 +90,7 @@ function ShiftsPage() {
             {
               key: 'days',
               header: 'Half / full day',
+              wrap: true,
               priority: 'low',
               render: (s) => `${formatMinutes(s.halfDayMinutes)} / ${formatMinutes(s.fullDayMinutes)}`,
             },
