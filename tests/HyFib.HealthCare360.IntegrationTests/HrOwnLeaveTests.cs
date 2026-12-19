@@ -88,7 +88,8 @@ public sealed class HrOwnLeaveTests(HospitalServer server)
         var request = new SaveEmployeeRequest(
             null, "Own", null, "Leave" + Letters(6), Gender.Female, new DateOnly(1992, 3, 3), null, null, null, null, null, null, null,
             EmploymentType.Permanent, EmployeeStatus.Active, new DateOnly(2025, 12, 1), null, null, null, null, null, null, null,
-            IsAttendanceExempt: true, SalaryPaymentMode.Cash, null, null, null, null, null, null, null, null) { UserId = userId };
+            IsAttendanceExempt: true, SalaryPaymentMode.Cash, null, null, null, null, null, null, null, null)
+        { UserId = userId };
         return (await admin.PostAsync<EmployeeCreated>($"{Employees}/", request)).Id;
     }
 
