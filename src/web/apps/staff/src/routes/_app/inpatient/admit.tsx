@@ -195,6 +195,8 @@ function AdmitPatientPage() {
   const letterhead = useLetterhead();
   const ownPractitionerId = useSession((s) => s.user?.practitionerId ?? null);
   const canRegister = usePermission('patients.register');
+  const canSeeBedBoard = usePermission('inpatient.bedboard.read');
+  const canReadAdmissions = usePermission('inpatient.admissions.read');
   const [autoPrint, setAutoPrint] = useStoredState('hc360:inpatient:admit-autoprint', '1');
   const [nowInput] = useState(() => toIstInput(new Date()));
   const [openedAt] = useState(() => Date.now());
@@ -722,7 +724,14 @@ function AdmitPatientPage() {
                 >
                   Admit patient
                 </Button>
-                <Button appearance="subtle" onClick={() => void navigate({ to: '/inpatient/beds' })}>
+                <Button
+                  appearance="subtle"
+                  onClick={() =>
+                    void navigate({
+                      to: canSeeBedBoard ? '/inpatient/beds' : canReadAdmissions ? '/inpatient/admissions' : '/',
+                    })
+                  }
+                >
                   Cancel
                 </Button>
               </div>

@@ -70,7 +70,7 @@ function BedBoardPage() {
   useInpatientRealtime();
 
   const wards = useQuery(inpatientQueries.wards());
-  const board = useQuery(inpatientQueries.board(search.wardId ?? null));
+  const board = useQuery({ ...inpatientQueries.board(search.wardId ?? null), enabled: permissions.board });
   const [term, setTerm] = useSearchText(
     search.q,
     (text) => navigate({ search: (prev) => ({ ...prev, q: text }), replace: true }),
@@ -108,6 +108,22 @@ function BedBoardPage() {
       search: (prev) => ({ ...prev, status: prev.status === status ? undefined : (status as BedStatus) }),
       replace: true,
     });
+
+  // The board is a role's own permission: a desk that admits patients may not watch it (Nana's reception, Dec 2026).
+  if (!permissions.board) {
+    return (
+      <Page>
+        <PageHeader title="Bed board" icon={<BedRegular />} />
+        <Section>
+          <EmptyState
+            icon={<BedRegular />}
+            title="You don't have access to the bed board"
+            description="Ask your administrator to add the bed board to your role if you need it for your work."
+          />
+        </Section>
+      </Page>
+    );
+  }
 
   return (
     <Page>

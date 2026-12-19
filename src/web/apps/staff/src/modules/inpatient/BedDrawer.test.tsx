@@ -20,6 +20,7 @@ vi.mock('./hooks', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useInpatientPermissions: () => ({
     read: false,
+    board: true,
     admit: false,
     transfer: false,
     discharge: false,

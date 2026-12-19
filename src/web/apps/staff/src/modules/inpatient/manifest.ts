@@ -18,7 +18,7 @@ const manifest: ModuleManifest = {
     {
       label: 'Bed board',
       to: '/inpatient/beds',
-      permission: 'inpatient.admissions.read',
+      permission: 'inpatient.bedboard.read',
       keywords: ['ward', 'beds', 'vacant', 'occupancy', 'reserve', 'block'],
     },
     {

@@ -34,11 +34,11 @@ test('IP journey: admit, bed, advance, transfer, charges, bed days, discharge su
   const first = vacantBed(db, 'GWM');
   const state = {};
 
-  await test.step('a. the front office admits the patient from the bed board (WB-03): IP number, record, slip, wristband', async () => {
+  await test.step('a. the front office admits the patient to a vacant bed (WB-03): IP number, record, slip, wristband', async () => {
+    // Reception admits without the bed board, which the IP coordinator watches (Nana, Dec 2026): Admit patient, with
+    // the bed chosen, as a link from elsewhere opens it.
     const page = await staff('frontoffice');
-    await page.goto('/inpatient/beds');
-    await page.getByRole('button', { name: new RegExp(`^Bed ${first.label}, vacant`, 'i') }).click();
-    await page.getByRole('button', { name: 'Admit a patient here' }).click();
+    await page.goto(`/inpatient/admit?bedId=${first.id}`);
     await expect(page.getByRole('heading', { name: 'Admit patient' })).toBeVisible();
     const box = page.getByPlaceholder('UHID, mobile number or name');
     await box.click();

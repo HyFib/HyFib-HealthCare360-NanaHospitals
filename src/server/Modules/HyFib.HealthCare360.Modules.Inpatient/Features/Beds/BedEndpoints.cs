@@ -17,7 +17,7 @@ internal static class BedEndpoints
         group.MapGet("/available", Available)
             .RequireAnyPermission(InpatientPermissions.Admit, InpatientPermissions.Transfer, InpatientPermissions.BedsManage);
         group.MapGet("/board", async (Guid? wardId, BedBoardService board, CancellationToken ct) => TypedResults.Ok(await board.BoardAsync(wardId, ct)))
-            .RequirePermission(InpatientPermissions.AdmissionsRead);
+            .RequirePermission(InpatientPermissions.BedBoardRead);
         group.MapGet("/occupancy", async (BedBoardService board, CancellationToken ct) => TypedResults.Ok(await board.OccupancyAsync(ct)))
             .RequireAnyPermission(InpatientPermissions.AdmissionsRead, InpatientPermissions.BedsManage);
         group.MapGet("/{id:guid}", Get).RequireAnyPermission(MasterEndpoints.ReadPermissions);

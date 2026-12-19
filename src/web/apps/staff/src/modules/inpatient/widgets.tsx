@@ -12,6 +12,7 @@ import { ArrowExitRegular, BedRegular, ChevronRightRegular } from '@fluentui/rea
 import { ErrorState, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
+import { usePermission } from '@/lib/permissions';
 import { inpatientQueries } from './api';
 import { occupancyBand } from './bedState';
 import { useInpatientRealtime } from './hooks';
@@ -61,6 +62,7 @@ function Loading() {
 export function WardOccupancyWidget() {
   const styles = useStyles();
   const navigate = useNavigate();
+  const canSeeBedBoard = usePermission('inpatient.bedboard.read');
   useInpatientRealtime();
   const occupancy = useQuery(inpatientQueries.occupancy());
 
@@ -75,14 +77,16 @@ export function WardOccupancyWidget() {
       title="Ward occupancy"
       description="Live. Blocked and maintenance beds are not counted as in service."
       actions={
-        <Button
-          size="small"
-          appearance="subtle"
-          icon={<BedRegular />}
-          onClick={() => void navigate({ to: '/inpatient/beds' })}
-        >
-          Bed board
-        </Button>
+        canSeeBedBoard && (
+          <Button
+            size="small"
+            appearance="subtle"
+            icon={<BedRegular />}
+            onClick={() => void navigate({ to: '/inpatient/beds' })}
+          >
+            Bed board
+          </Button>
+        )
       }
     >
       {occupancy.error ? (
