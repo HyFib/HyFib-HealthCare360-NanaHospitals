@@ -40,6 +40,7 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.adr.report` | Report suspected adverse drug reactions (PvPI) | Pharmacist, Doctor, Nurse |
 | `pharmacy.adr.manage` | Pharmacovigilance: every report, the causality assessment, sending it to the AMC | Pharmacist, QualityManager, HospitalAdmin |
 | `pharmacy.refills` | Authorise refills; approve/reject refill requests | Pharmacist, HospitalAdmin |
+| `pharmacy.gst.configure` | Set the pharmacy's own GST registration (`/gst-registration`) | HospitalAdmin |
 
 **Counter staff** below means any of `pharmacy.queue.read`, `pharmacy.dispense`, `pharmacy.sales`, `pharmacy.ip.issue`.
 Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{id}`, `/ip-issues/{id}`) go through
@@ -700,6 +701,30 @@ exceed it.
 
 `downtime.backEntryHours.pharmacySale`: how far back the time on a pharmacy paper sale may be when it is entered, in
 hours (default 72, 1 to 336; lengthening it waits for a second administrator). See docs/modules/downtime.md.
+
+## The pharmacy's own GSTIN
+
+`pharmacy.gst.registration` (per facility; `GET`/`PUT /api/v1/pharmacy/gst-registration`, saved only there): the GSTIN,
+legal name, trade name and the date the pharmacy starts supplying under its own registration. Nothing changes until all
+of it is set. The GSTIN must be valid, in the hospital's state and not the hospital's own; the start date cannot be in
+the past, and once it has come neither it nor the GSTIN can change (the names can).
+
+From that date (the hospital's calendar day of the document):
+
+* OP dispensing and counter sales are stamped with the pharmacy's GSTIN and names (`sales.seller_gstin`), print its
+  name and GSTIN at the head, and go in its own GSTR-1 and GSTR-3B (`?registration=Pharmacy` on the billing GST
+  returns). Purchases received into a pharmacy store count as the pharmacy's purchases.
+* An issue to a ward (`ip_issues.seller_gstin`) is the pharmacy's tax invoice, numbered by the issue, its GST carved out
+  of the MRP; a ward return is its credit note (value only once the s.34 time limit has passed).
+* The IP bill still collects the medicines. Its lines carry `supplier_gstin`: the hospital charges no GST of its own on
+  them, leaves them out of its GST returns, and in Tally credits them to `Pharmacy Account` (owed to the pharmacy, the
+  package-covered part debited to `Medicines Used in Packages`) instead of income.
+* In Tally the pharmacy's documents go invoice by invoice on their own voucher types and output GST ledgers, issues to
+  wards against `Hospital In-patient Account`, and to the pharmacy's own company when `pharmacyGst.company` is set in
+  the ledger map (`billing.tally.ledgers`). Names are defaults, all set there.
+* E-invoices under the pharmacy's GSTIN are refused until its own e-invoice portal user is set up.
+
+Documents made before the date keep the hospital's GSTIN.
 
 ## Seed data (`PharmacySeeder`, order 160, idempotent)
 
