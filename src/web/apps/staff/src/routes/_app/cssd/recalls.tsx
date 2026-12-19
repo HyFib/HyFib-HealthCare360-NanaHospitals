@@ -63,7 +63,7 @@ function RecallsPage() {
                 </span>
               ),
             },
-            { key: 'dept', header: 'Department', render: (i) => i.departmentName ?? '—' },
+            { key: 'dept', header: 'Department', wrap: true, render: (i) => i.departmentName ?? '—' },
             {
               key: 'status',
               header: 'Status',
@@ -90,7 +90,7 @@ function RecallsPage() {
               priority: 'low',
               render: (i) => (i.recallFlaggedAt ? formatDateTime(i.recallFlaggedAt) : '—'),
             },
-            { key: 'reason', header: 'Reason', priority: 'low', render: (i) => i.recallReason ?? '—' },
+            { key: 'reason', header: 'Reason', wrap: true, priority: 'low', render: (i) => i.recallReason ?? '—' },
           ]}
           rowActions={(i) => (
             <span style={{ display: 'inline-flex', gap: 6 }}>
@@ -150,6 +150,7 @@ function RecallsPage() {
             {
               key: 'sterilizer',
               header: 'Sterilizer',
+              wrap: true,
               render: (l) => `${l.sterilizerName} · ${METHOD_LABEL[l.method]}`,
             },
             {
@@ -158,7 +159,7 @@ function RecallsPage() {
               width: 170,
               render: (l) => (l.releasedAt ? formatDateTime(l.releasedAt) : '—'),
             },
-            { key: 'reason', header: 'Failure', render: (l) => l.failureReason ?? '—' },
+            { key: 'reason', header: 'Failure', wrap: true, render: (l) => l.failureReason ?? '—' },
           ]}
           emptyTitle="No released load has failed"
         />

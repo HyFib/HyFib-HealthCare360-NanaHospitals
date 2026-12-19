@@ -38,6 +38,7 @@ import {
   useNotify,
   useUnsavedChanges,
   useValuesChanged,
+  WholeText,
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
@@ -146,16 +147,30 @@ function VisitorPassesPage() {
           getRowId={(p) => p.id}
           columns={[
             { key: 'number', header: 'Pass', width: 130, render: (p) => <Text font="monospace">{p.passNumber}</Text> },
-            { key: 'visitor', header: 'Visitor', render: (p) => <Text weight="semibold">{p.visitorName}</Text> },
+            {
+              key: 'visitor',
+              header: 'Visitor',
+              wrap: true,
+              render: (p) => <Text weight="semibold">{p.visitorName}</Text>,
+            },
             { key: 'kind', header: 'Kind', width: 100, render: (p) => (p.isAttendant ? 'Attendant' : 'Visitor') },
             {
               key: 'patient',
               header: 'Patient',
+              // Read whole, with the UHID never cut (PC re-check, 19 Dec 2026).
+              wrap: true,
               priority: 'low',
-              render: (p) => (p.patientName ? `${p.patientName} (${p.patientUhid})` : '—'),
+              render: (p) =>
+                p.patientName ? (
+                  <span>
+                    {p.patientName} (<WholeText>{p.patientUhid}</WholeText>)
+                  </span>
+                ) : (
+                  '—'
+                ),
             },
-            { key: 'location', header: 'Ward / bed', priority: 'low', render: (p) => p.location ?? '—' },
-            { key: 'until', header: 'Valid until', render: (p) => formatDateTime(p.validUntil) },
+            { key: 'location', header: 'Ward / bed', wrap: true, priority: 'low', render: (p) => p.location ?? '—' },
+            { key: 'until', header: 'Valid until', wrap: true, render: (p) => formatDateTime(p.validUntil) },
             { key: 'status', header: 'Status', render: (p) => <StatusBadge status={p.status} /> },
           ]}
           rowActions={(p) => (

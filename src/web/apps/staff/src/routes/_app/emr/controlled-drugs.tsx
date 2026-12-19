@@ -1,6 +1,6 @@
 import { Field, Input, Text } from '@fluentui/react-components';
 import { formatDateTime, todayIso } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { addDaysIso } from '@/modules/emr/encounterForm';
@@ -78,9 +78,26 @@ function ControlledDrugRegisterPage() {
             {
               key: 'patient',
               header: 'Patient',
-              render: (r) => `${r.patientName ?? '—'}${r.uhid ? ` · ${r.uhid}` : ''}`,
+              // Read whole, with the UHID never cut (PC re-check, 19 Dec 2026).
+              wrap: true,
+              render: (r) => (
+                <span>
+                  {r.patientName ?? '—'}
+                  {r.uhid && (
+                    <>
+                      {' · '}
+                      <WholeText>{r.uhid}</WholeText>
+                    </>
+                  )}
+                </span>
+              ),
             },
-            { key: 'drug', header: 'Medicine', render: (r) => `${r.drugName}${r.strength ? ` ${r.strength}` : ''}` },
+            {
+              key: 'drug',
+              header: 'Medicine',
+              wrap: true,
+              render: (r) => `${r.drugName}${r.strength ? ` ${r.strength}` : ''}`,
+            },
             { key: 'schedule', header: 'Schedule', width: 90, render: (r) => r.schedule ?? '—' },
             { key: 'qty', header: 'Quantity', width: 90, align: 'end', render: (r) => r.quantity },
             { key: 'doctor', header: 'Doctor', priority: 'low', render: (r) => r.practitionerName ?? '—' },

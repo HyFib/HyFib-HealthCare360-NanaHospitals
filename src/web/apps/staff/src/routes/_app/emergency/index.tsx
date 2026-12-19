@@ -23,7 +23,7 @@ import {
 } from '@fluentui/react-components';
 import { PrintRegular } from '@fluentui/react-icons';
 import { formatDateTime, useRealtimeEvent, useSession } from '@hc360/core';
-import { DataTable, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import { DataTable, Page, PageHeader, Section, StatusBadge, useNotify, WholeText } from '@hc360/ui';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -119,11 +119,12 @@ function ErBoardPage() {
             {
               key: 'patient',
               header: 'Patient',
+              wrap: true,
               render: (r) => (
                 <div>
                   <Text weight="semibold">{r.patientName}</Text>
                   <Caption1 style={{ display: 'block' }}>
-                    {r.uhid}
+                    <WholeText>{r.uhid}</WholeText>
                     {r.ageYears !== null ? ` · ${r.ageYears} y` : ''}
                     {r.gender ? ` · ${r.gender}` : ''} · {ARRIVAL_LABELS[r.arrivalMode]}
                   </Caption1>
@@ -136,7 +137,7 @@ function ErBoardPage() {
               ),
             },
             { key: 'bay', header: 'Bay', width: 80, render: (r) => r.bayCode ?? '—' },
-            { key: 'complaint', header: 'Complaint', render: (r) => r.chiefComplaint ?? '—' },
+            { key: 'complaint', header: 'Complaint', wrap: true, render: (r) => r.chiefComplaint ?? '—' },
             { key: 'in', header: 'In ER', width: 110, render: (r) => formatMinutes(r.minutesInDepartment) },
             {
               key: 'doctor',

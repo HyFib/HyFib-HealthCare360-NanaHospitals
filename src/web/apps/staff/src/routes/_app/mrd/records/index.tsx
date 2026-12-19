@@ -130,6 +130,7 @@ function ChartsPage() {
             {
               key: 'discharged',
               header: 'Discharged',
+              wrap: true,
               priority: 'low',
               render: (r) => (r.dischargedAt ? formatDateTime(r.dischargedAt) : '—'),
             },
