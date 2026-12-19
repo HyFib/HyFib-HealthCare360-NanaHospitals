@@ -56,7 +56,19 @@ export interface Column<T> {
    * amount, a count) is never shortened either, unless this is false: "₹0…" on Bills could be any amount.
    */
   fitContent?: boolean;
+  /**
+   * Kept in view at the table's right edge while the table scrolls sideways, beside the row buttons, which always are:
+   * 'end'. A column keyed 'status' or headed "Status" is kept there unless this is false, so that a row's state is never
+   * off the edge (Status and row buttons scrolled out of view on 25 screens at 1366x768 and 1280x720, 19 Dec 2026).
+   */
+  pin?: 'end' | false;
 }
+
+/** Whether a column is kept in view at the right edge (Column.pin). */
+const pinned = <T,>(column: Column<T>) =>
+  column.pin === 'end' ||
+  (column.pin === undefined &&
+    (column.key === 'status' || (typeof column.header === 'string' && /^status$/i.test(column.header))));
 
 /** Whether a column's text is never shortened (Column.fitContent). */
 const keepsWhole = <T,>(column: Column<T>) => column.fitContent ?? column.align === 'end';
@@ -158,6 +170,15 @@ const useStyles = makeStyles({
       maxWidth: '100%',
     },
   },
+  // Kept in view at the right edge (Column.pin, the row buttons): drawn over the columns that scroll under it.
+  pinned: {
+    position: 'sticky',
+    zIndex: 1,
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  // A kept cell is drawn over the row's own hover colour, so it takes it on itself.
+  bodyRow: { '&:hover > [data-pinned]': { backgroundColor: tokens.colorSubtleBackgroundHover } },
+  pinnedEdge: { boxShadow: `inset 1px 0 0 ${tokens.colorNeutralStroke2}` },
   wrappedText: {
     whiteSpace: 'normal',
     overflowWrap: 'anywhere',
@@ -326,6 +347,69 @@ function hiddenColumns(table: HTMLTableElement, keys: readonly string[]): Set<st
   return hidden;
 }
 
+/**
+ * The width each column's widest cell would take on one line, by column key: from the start of the cell's content to
+ * the end of its text at full width. A column of short values (a count, a date, "—", Yes) needs no more than that, so
+ * it is not given a name's width (SHARED_TEXT_WIDTH) that it does not use. Columns hidden on a narrow screen are not
+ * measured.
+ */
+function naturalColumnWidths(table: HTMLTableElement, keys: readonly string[]): Record<string, number> {
+  const widths: Record<string, number> = {};
+  const cells: { key: string; cell: HTMLTableCellElement; main: HTMLElement }[] = [];
+  for (const row of Array.from(table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr'))) {
+    Array.from(row.cells).forEach((cell, index) => {
+      const key = keys[index];
+      const main = cell.querySelector<HTMLElement>('.fui-TableCellLayout__main');
+      if (key && main && cell.offsetParent !== null) {
+        cells.push({ key, cell, main });
+      }
+    });
+  }
+  // All at their full width at once, then all measured, then all put back: one layout, not one for each cell.
+  for (const { main } of cells) {
+    main.style.width = 'max-content';
+    main.style.whiteSpace = 'nowrap';
+  }
+  for (const { key, cell, main } of cells) {
+    const start = cell.getBoundingClientRect().left + (parseFloat(getComputedStyle(cell).paddingLeft) || 0);
+    const needed = Math.ceil(main.getBoundingClientRect().right - start) + 1;
+    if (needed > (widths[key] ?? 0)) {
+      widths[key] = needed;
+    }
+  }
+  for (const { main } of cells) {
+    main.style.width = '';
+    main.style.whiteSpace = '';
+  }
+  return widths;
+}
+
+/**
+ * How far from the table's right edge each kept column sits (Column.pin), in pixels by column key: the widths of the
+ * row buttons' column and of the kept columns to its right.
+ */
+function pinOffsets(
+  table: HTMLTableElement,
+  keys: readonly string[],
+  pins: ReadonlySet<string>,
+): Record<string, number> {
+  const offsets: Record<string, number> = {};
+  const header = Array.from(table.querySelector<HTMLTableRowElement>(':scope > thead > tr')?.cells ?? []);
+  let right = 0;
+  for (let index = header.length - 1; index >= 0; index -= 1) {
+    const key = keys[index];
+    const cell = header[index]!;
+    if (key === undefined) {
+      // The row buttons' column, after the columns.
+      right += cell.getBoundingClientRect().width;
+    } else if (pins.has(key)) {
+      offsets[key] = Math.round(right);
+      right += cell.getBoundingClientRect().width;
+    }
+  }
+  return offsets;
+}
+
 /** Marks a cell whose text this table gave its full text as a tooltip, so that it can take it away again. */
 const FULL_TEXT = 'data-full-text';
 
@@ -386,6 +470,7 @@ export function shareColumns<T>(
   actionsWidth: number | undefined,
   hidden: ReadonlySet<string> = new Set(),
   givenMinimum: ReadonlySet<string> = new Set(),
+  natural: Readonly<Record<string, number>> = {},
 ): Column<T>[] {
   const shown = columns.filter((column) => !hidden.has(column.key));
   const shared = shown.filter((column) => column.width === undefined);
@@ -405,10 +490,13 @@ export function shareColumns<T>(
   // A column whose minimum its screen did not give keeps SHARED_TEXT_WIDTH, the width of a name or a UHID: without it a
   // column with a short heading ("Patient", "Medicine") was squeezed to 80 px while the long headings took their width,
   // and names, medicines and UHIDs were cut (Stock, Births, Deaths, Privacy requests at 1280x720, 19 Dec 2026).
+  // A column of short values (a count, a date, "—") is given no more than its widest value: given SHARED_TEXT_WIDTH,
+  // such columns pushed Status and row buttons off the table's edge (25 screens, 19 Dec 2026).
+  const floor = (column: Column<T>) => Math.min(natural[column.key] ?? SHARED_TEXT_WIDTH, SHARED_TEXT_WIDTH);
   const need = (column: Column<T>) =>
     givenMinimum.has(column.key)
       ? (column.minWidth ?? MIN_COLUMN_WIDTH)
-      : Math.max(column.minWidth ?? MIN_COLUMN_WIDTH, SHARED_TEXT_WIDTH);
+      : Math.max(column.minWidth ?? MIN_COLUMN_WIDTH, floor(column));
   const level = shareLevel(shared.map(need), room);
   const sharedKeys = new Set(shared.map((column) => column.key));
   return columns.map((column) => {
@@ -440,10 +528,20 @@ const sameWidths = (a: Record<string, number>, b: Record<string, number>) =>
  * need (headingColumnWidths, badgeColumnWidths). Both are measured when the rows or their buttons change, and when the table is resized or comes
  * into view.
  */
-function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly string[], fitKeys: readonly string[]) {
+function useMeasuredWidths(
+  rows: unknown,
+  rowActions: unknown,
+  keys: readonly string[],
+  fitKeys: readonly string[],
+  pinKeys: readonly string[],
+) {
   const tableRef = useRef<HTMLTableElement | null>(null);
   const keyList = keys.join('\u0000');
   const fitList = fitKeys.join('\u0000');
+  const pinList = pinKeys.join('\u0000');
+  const pinRef = useRef<ReadonlySet<string>>(new Set());
+  const [natural, setNatural] = useState<Record<string, number>>({});
+  const [offsets, setOffsets] = useState<Record<string, number>>({});
   const keysRef = useRef<readonly string[]>([]);
   const fitRef = useRef<ReadonlySet<string>>(new Set());
   const [width, setWidth] = useState<number>();
@@ -460,6 +558,10 @@ function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly st
       contentColumnWidths(table, keysRef.current, fitRef.current),
     );
     setNeeds((known) => (sameWidths(known, measured) ? known : measured));
+    const full = naturalColumnWidths(table, keysRef.current);
+    setNatural((known) => (sameWidths(known, full) ? known : full));
+    const pins = pinOffsets(table, keysRef.current, pinRef.current);
+    setOffsets((known) => (sameWidths(known, pins) ? known : pins));
     // The width the table's box gives it, and which columns a narrow screen hides, for shareColumns.
     const available = table.parentElement?.clientWidth ?? 0;
     const hidden = hiddenColumns(table, keysRef.current);
@@ -475,10 +577,20 @@ function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly st
   useLayoutEffect(() => {
     keysRef.current = keyList.split('\u0000');
     fitRef.current = new Set(fitList ? fitList.split('\u0000') : []);
+    pinRef.current = new Set(pinList ? pinList.split('\u0000') : []);
     if (tableRef.current) {
       measure(tableRef.current);
     }
-  }, [rows, rowActions, keyList, fitList, measure]);
+  }, [rows, rowActions, keyList, fitList, pinList, measure]);
+
+  // Once the columns are laid out at their new widths, the kept columns' places follow them (DataTable calls this).
+  const placePins = useCallback(() => {
+    const table = tableRef.current;
+    if (table) {
+      const pins = pinOffsets(table, keysRef.current, pinRef.current);
+      setOffsets((known) => (sameWidths(known, pins) ? known : pins));
+    }
+  }, []);
 
   // After every change the cells' widths may have changed, and with them which texts are shortened.
   useLayoutEffect(() => {
@@ -510,7 +622,7 @@ function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly st
     [measure],
   );
 
-  return [ref, width, needs, room] as const;
+  return [ref, width, needs, room, natural, offsets, placePins] as const;
 }
 
 /**
@@ -540,11 +652,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const styles = useStyles();
   const navigation = useArrowNavigationGroup({ axis: 'grid' });
   const { rows, loading, error } = props;
-  const [tableRef, actionsWidth, neededWidths, room] = useMeasuredWidths(
+  const [tableRef, actionsWidth, neededWidths, room, natural, offsets, placePins] = useMeasuredWidths(
     props.rows,
     props.rowActions,
     props.columns.map((column) => column.key),
     props.columns.filter(keepsWhole).map((column) => column.key),
+    props.columns.filter(pinned).map((column) => column.key),
   );
   const columns = shareColumns(
     withNeededWidths(props.columns, neededWidths),
@@ -552,7 +665,10 @@ export function DataTable<T>(props: DataTableProps<T>) {
     actionsWidth,
     room.hidden,
     new Set(props.columns.filter((column) => column.minWidth !== undefined).map((column) => column.key)),
+    natural,
   );
+  const layout = `${columns.map((column) => `${column.key}:${column.width ?? ''}:${column.minWidth ?? ''}`).join('|')}|${actionsWidth ?? ''}|${room.available}`;
+  useLayoutEffect(() => placePins(), [placePins, layout]);
 
   if (error && !rows) {
     return <ErrorState error={error} onRetry={props.onRetry} />;
@@ -564,8 +680,16 @@ export function DataTable<T>(props: DataTableProps<T>) {
     columns.filter((column) => column.priority !== 'low'),
     actionsWidth,
   );
+  const firstPinned = columns.find(pinned)?.key;
   const colClass = (column: Column<T>) =>
-    mergeClasses(column.priority === 'low' && styles.lowPriority, column.align === 'end' && styles.alignEnd);
+    mergeClasses(
+      column.priority === 'low' && styles.lowPriority,
+      column.align === 'end' && styles.alignEnd,
+      pinned(column) && styles.pinned,
+      column.key === firstPinned && styles.pinnedEdge,
+    );
+  const pinStyle = (column: Column<T>): CSSProperties | undefined =>
+    pinned(column) ? { right: offsets[column.key] ?? 0 } : undefined;
 
   // Only Enter on the row itself opens it: buttons in the row, and menus opened from them, keep their own Enter.
   const onRowKey = (event: KeyboardEvent, row: T) => {
@@ -605,7 +729,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   <TableHeaderCell
                     key={column.key}
                     className={colClass(column)}
-                    style={column.width ? { width: column.width } : undefined}
+                    style={column.width ? { width: column.width, ...pinStyle(column) } : pinStyle(column)}
                     sortable={sortable}
                     sortDirection={active ? (props.sort?.desc ? 'descending' : 'ascending') : undefined}
                     onClick={
@@ -620,8 +744,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
               })}
               {props.rowActions && (
                 <TableHeaderCell
-                  className={styles.actionsCell}
-                  style={actionsWidth === undefined ? undefined : { width: actionsWidth, boxSizing: 'border-box' }}
+                  className={mergeClasses(styles.actionsCell, styles.pinned, !firstPinned && styles.pinnedEdge)}
+                  style={
+                    actionsWidth === undefined
+                      ? { right: 0 }
+                      : { width: actionsWidth, boxSizing: 'border-box', right: 0 }
+                  }
                   sortable={false}
                   aria-label="Actions"
                 />
@@ -633,7 +761,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
               Array.from({ length: 6 }, (_, index) => (
                 <TableRow key={`skeleton-${index}`}>
                   {columns.map((column) => (
-                    <TableCell key={column.key} className={colClass(column)}>
+                    <TableCell key={column.key} className={colClass(column)} style={pinStyle(column)}>
                       <Skeleton aria-label="Loading">
                         <SkeletonItem />
                       </Skeleton>
@@ -646,13 +774,18 @@ export function DataTable<T>(props: DataTableProps<T>) {
               rows?.map((row) => (
                 <TableRow
                   key={props.getRowId(row)}
-                  className={props.onRowClick ? styles.row : undefined}
+                  className={mergeClasses(styles.bodyRow, props.onRowClick && styles.row)}
                   onClick={props.onRowClick ? () => props.onRowClick?.(row) : undefined}
                   onKeyDown={(event) => onRowKey(event, row)}
                   tabIndex={props.onRowClick ? 0 : undefined}
                 >
                   {columns.map((column) => (
-                    <TableCell key={column.key} className={colClass(column)}>
+                    <TableCell
+                      key={column.key}
+                      className={colClass(column)}
+                      style={pinStyle(column)}
+                      {...(pinned(column) ? { 'data-pinned': '' } : {})}
+                    >
                       {column.wrap ? (
                         <TableCellLayout main={{ className: styles.wrappedText }}>{column.render(row)}</TableCellLayout>
                       ) : (
@@ -666,7 +799,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     </TableCell>
                   ))}
                   {props.rowActions && (
-                    <TableCell className={styles.actionsCell} onClick={(event) => event.stopPropagation()}>
+                    <TableCell
+                      className={mergeClasses(styles.actionsCell, styles.pinned, !firstPinned && styles.pinnedEdge)}
+                      style={{ right: 0 }}
+                      data-pinned=""
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       <div data-row-actions="">{props.rowActions(row)}</div>
                     </TableCell>
                   )}

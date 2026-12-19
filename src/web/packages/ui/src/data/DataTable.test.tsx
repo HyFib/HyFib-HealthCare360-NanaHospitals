@@ -327,6 +327,16 @@ describe('shareColumns', () => {
     expect(SHARED_TEXT_WIDTH).toBeGreaterThanOrEqual(120);
   });
 
+  it('gives a column of short values (a count, a date, "—") no more than its widest value', () => {
+    // "Day" holds numbers up to 40 px wide and "Patient" names wider than SHARED_TEXT_WIDTH. Room 248 - 48 = 200.
+    const columns = [column('day'), column('patient'), column('payer')];
+    const natural = { day: 40, patient: 210, payer: 90 };
+    const shared = shareColumns(columns, 248, undefined, new Set(), new Set(), natural);
+    expect(find(shared, 'day').minWidth ?? find(shared, 'day').width).toBe(MIN_COLUMN_WIDTH);
+    expect(find(shared, 'payer').minWidth ?? find(shared, 'payer').width).toBe(90);
+    expect(find(shared, 'patient').minWidth ?? find(shared, 'patient').width).toBe(SHARED_TEXT_WIDTH);
+  });
+
   it('keeps a minimum the screen gave, even below SHARED_TEXT_WIDTH', () => {
     const columns = [column('a', { minWidth: 120 }), column('b', { minWidth: 0 }), column('c', { minWidth: 90 })];
     expect(shareLevel([120, 0, 90], 200)).toBe(0);
@@ -422,6 +432,29 @@ describe('DataTable shortened text', () => {
     expect(container.querySelector('tbody [data-whole]')?.textContent).toBe('NH26000123');
     expect(mains()[1]!.hasAttribute('data-whole')).toBe(true);
     expect(mains()[0]!.hasAttribute('data-whole')).toBe(false);
+  });
+
+  it('keeps Status and the row buttons in view at the right edge, Status beside the buttons', () => {
+    act(() =>
+      root.render(
+        <DataTable
+          ariaLabel="Patients"
+          columns={[
+            { key: 'name', header: 'Patient', render: (row) => row.name },
+            { key: 'status', header: 'Status', width: 120, render: () => 'Open' },
+            { key: 'state', header: 'Status', pin: false, render: () => 'x' },
+          ]}
+          rows={[{ id: '1', name: 'A', buttons: [] }]}
+          getRowId={(row) => row.id}
+          rowActions={() => <button type="button">Open</button>}
+        />,
+      ),
+    );
+    const heads = [...container.querySelectorAll<HTMLElement>('thead th')];
+    expect(heads.map((head) => head.style.right)).toEqual(['', '0px', '', '0px']);
+    expect(getComputedStyle(heads[1]!).position).toBe('sticky');
+    expect(getComputedStyle(heads[0]!).position).not.toBe('sticky');
+    expect(getComputedStyle(heads[3]!).position).toBe('sticky');
   });
 
   it('lets a wrapping column wrap its text instead of shortening it', () => {
