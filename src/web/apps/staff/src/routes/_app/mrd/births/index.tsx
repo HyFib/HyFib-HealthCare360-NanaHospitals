@@ -192,7 +192,7 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
             {
               key: 'serial',
               header: 'Serial no.',
-              width: 150,
+              width: 130,
               render: (r) => (
                 <span>
                   <Link onClick={() => open(r)}>{r.serialNumber}</Link>
@@ -218,8 +218,10 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
             },
             {
               key: 'mother',
-              header: 'Mother',
-              // The name is read whole, and the UHID is never cut (19 Dec 2026).
+              header: 'Mother, father',
+              // The name is read whole, and the UHID is never cut (19 Dec 2026). The father is named under the mother: as
+              // a column of his own the table was too wide at 1280x720, and Status covered the Overdue badge (PC re-check
+              // of 76730216, 20 Dec 2026).
               wrap: true,
               render: (r) => (
                 <span>
@@ -227,10 +229,10 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
                   <Caption1 block>
                     <WholeText>{r.motherUhid}</WholeText>
                   </Caption1>
+                  {r.fatherName && <Caption1 block>Father: {r.fatherName}</Caption1>}
                 </span>
               ),
             },
-            { key: 'father', header: 'Father', priority: 'low', wrap: true, render: (r) => r.fatherName ?? '' },
             {
               key: 'due',
               header: 'Report by',
@@ -251,22 +253,23 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
             {
               key: 'status',
               header: 'Status',
-              width: 140,
+              // As wide as its badge needs (measured), no wider.
+              width: 110,
               render: (r) => (
                 <StatusBadge status={r.status} tone={vitalStatusTone[r.status]} label={vitalStatusLabel[r.status]} />
               ),
             },
-            {
-              key: 'reported',
-              header: 'Reported on',
-              priority: 'low',
-              render: (r) => (r.reportedOn ? formatDateOnly(r.reportedOn) : ''),
-            },
+            // The day it was reported under the registration number, for the same reason as the father.
             {
               key: 'registration',
               header: 'Registration no.',
               fitContent: true,
-              render: (r) => r.registrationNumber ?? '',
+              render: (r) => (
+                <span>
+                  <WholeText>{r.registrationNumber ?? ''}</WholeText>
+                  {r.reportedOn && <Caption1 block>Reported {formatDateOnly(r.reportedOn)}</Caption1>}
+                </span>
+              ),
             },
           ]}
           rowActions={(r) =>

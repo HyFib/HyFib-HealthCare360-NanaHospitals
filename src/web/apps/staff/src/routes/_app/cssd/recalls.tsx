@@ -1,4 +1,13 @@
-import { Badge, Button, Caption1, MessageBar, MessageBarBody, MessageBarTitle, Text } from '@fluentui/react-components';
+import {
+  Badge,
+  Button,
+  Caption1,
+  MessageBar,
+  MessageBarBody,
+  MessageBarTitle,
+  Text,
+  tokens,
+} from '@fluentui/react-components';
 import { ErrorCircleRegular, ShieldCheckmarkRegular } from '@fluentui/react-icons';
 import { formatDateTime } from '@hc360/core';
 import { DataTable, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
@@ -53,7 +62,7 @@ function RecallsPage() {
             {
               key: 'pack',
               header: 'Pack',
-              width: 200,
+              width: 160,
               render: (i) => (
                 <span>
                   <Text font="monospace" weight="semibold">
@@ -67,7 +76,8 @@ function RecallsPage() {
             {
               key: 'status',
               header: 'Status',
-              width: 180,
+              // As wide as its badges need (measured), no wider.
+              width: 120,
               render: (i) => (
                 <span>
                   <StatusBadge
@@ -83,16 +93,23 @@ function RecallsPage() {
                 </span>
               ),
             },
+            // The reason with its recall time under it: as two columns the table was 77 to 246 px too wide at 1280x720,
+            // and Status covered the reason (PC re-check of 76730216, 20 Dec 2026).
             {
-              key: 'flagged',
-              header: 'Recalled',
-              // Only as wide as its date and time, so that Reason keeps the rest (19 Dec 2026).
-              width: 110,
-              fitContent: true,
-              priority: 'low',
-              render: (i) => (i.recallFlaggedAt ? formatDateTime(i.recallFlaggedAt) : '—'),
+              key: 'reason',
+              header: 'Reason',
+              wrap: true,
+              render: (i) => (
+                <span>
+                  {i.recallReason ?? '—'}
+                  {i.recallFlaggedAt && (
+                    <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                      Recalled {formatDateTime(i.recallFlaggedAt)}
+                    </Caption1>
+                  )}
+                </span>
+              ),
             },
-            { key: 'reason', header: 'Reason', wrap: true, priority: 'low', render: (i) => i.recallReason ?? '—' },
           ]}
           rowActions={(i) => (
             <span style={{ display: 'inline-flex', gap: 6 }}>

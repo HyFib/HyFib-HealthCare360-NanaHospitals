@@ -1,5 +1,6 @@
 import {
   Button,
+  Caption1,
   Dialog,
   DialogActions,
   DialogBody,
@@ -151,12 +152,18 @@ function VisitorPassesPage() {
               key: 'visitor',
               header: 'Visitor',
               wrap: true,
-              render: (p) => <Text weight="semibold">{p.visitorName}</Text>,
+              // Attendant or visitor under the name: as columns of their own, Kind and Ward / bed made the table too wide
+              // at 1280x720, and Status covered the time in Valid until (PC re-check of 76730216, 20 Dec 2026).
+              render: (p) => (
+                <span>
+                  <Text weight="semibold">{p.visitorName}</Text>
+                  <Caption1 block>{p.isAttendant ? 'Attendant' : 'Visitor'}</Caption1>
+                </span>
+              ),
             },
-            { key: 'kind', header: 'Kind', width: 100, render: (p) => (p.isAttendant ? 'Attendant' : 'Visitor') },
             {
               key: 'patient',
-              header: 'Patient',
+              header: 'Patient, ward / bed',
               // Read whole, with the UHID never cut (PC re-check, 19 Dec 2026).
               wrap: true,
               priority: 'low',
@@ -164,12 +171,12 @@ function VisitorPassesPage() {
                 p.patientName ? (
                   <span>
                     {p.patientName} (<WholeText>{p.patientUhid}</WholeText>)
+                    {p.location && <Caption1 block>{p.location}</Caption1>}
                   </span>
                 ) : (
-                  '—'
+                  (p.location ?? '—')
                 ),
             },
-            { key: 'location', header: 'Ward / bed', wrap: true, priority: 'low', render: (p) => p.location ?? '—' },
             // The time a pass ends is read whole: it read "20 Dec 202… am" at 1280x720 (19 Dec 2026).
             {
               key: 'until',
