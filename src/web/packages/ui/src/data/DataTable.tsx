@@ -60,6 +60,7 @@ export interface Column<T> {
    * Kept in view at the table's right edge while the table scrolls sideways, beside the row buttons, which always are:
    * 'end'. A column keyed 'status' or headed "Status" is kept there unless this is false, so that a row's state is never
    * off the edge (Status and row buttons scrolled out of view on 25 screens at 1366x768 and 1280x720, 19 Dec 2026).
+   * Kept columns are shown after the others, just before the row buttons.
    */
   pin?: 'end' | false;
 }
@@ -69,6 +70,11 @@ const pinned = <T,>(column: Column<T>) =>
   column.pin === 'end' ||
   (column.pin === undefined &&
     (column.key === 'status' || (typeof column.header === 'string' && /^status$/i.test(column.header))));
+
+/** The columns in the order they are shown: the kept ones (Column.pin) last, each group in its given order. */
+export function endPinned<T>(columns: readonly Column<T>[]): Column<T>[] {
+  return [...columns.filter((column) => !pinned(column)), ...columns.filter(pinned)];
+}
 
 /** Whether a column's text is never shortened (Column.fitContent). */
 const keepsWhole = <T,>(column: Column<T>) => column.fitContent ?? column.align === 'end';
@@ -652,19 +658,23 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const styles = useStyles();
   const navigation = useArrowNavigationGroup({ axis: 'grid' });
   const { rows, loading, error } = props;
+  // Kept columns are shown last, beside the row buttons, where they are kept: a kept Status between other columns sat
+  // on top of the columns after it, which then could not be read at any scroll (Reason on Recalls, the Overdue badge on
+  // Births at 1280x720, PC re-check of 32f00273, 19 Dec 2026).
+  const ordered = endPinned(props.columns);
   const [tableRef, actionsWidth, neededWidths, room, natural, offsets, placePins] = useMeasuredWidths(
     props.rows,
     props.rowActions,
-    props.columns.map((column) => column.key),
-    props.columns.filter(keepsWhole).map((column) => column.key),
-    props.columns.filter(pinned).map((column) => column.key),
+    ordered.map((column) => column.key),
+    ordered.filter(keepsWhole).map((column) => column.key),
+    ordered.filter(pinned).map((column) => column.key),
   );
   const columns = shareColumns(
-    withNeededWidths(props.columns, neededWidths),
+    withNeededWidths(ordered, neededWidths),
     room.available,
     actionsWidth,
     room.hidden,
-    new Set(props.columns.filter((column) => column.minWidth !== undefined).map((column) => column.key)),
+    new Set(ordered.filter((column) => column.minWidth !== undefined).map((column) => column.key)),
     natural,
   );
   const layout = `${columns.map((column) => `${column.key}:${column.width ?? ''}:${column.minWidth ?? ''}`).join('|')}|${actionsWidth ?? ''}|${room.available}`;

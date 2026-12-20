@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DataTable,
+  endPinned,
   MIN_COLUMN_WIDTH,
   SHARED_TEXT_WIDTH,
   shareColumns,
@@ -451,10 +452,27 @@ describe('DataTable shortened text', () => {
       ),
     );
     const heads = [...container.querySelectorAll<HTMLElement>('thead th')];
-    expect(heads.map((head) => head.style.right)).toEqual(['', '0px', '', '0px']);
-    expect(getComputedStyle(heads[1]!).position).toBe('sticky');
-    expect(getComputedStyle(heads[0]!).position).not.toBe('sticky');
+    // Status is shown last, after the column that followed it, so that nothing comes between it and the buttons.
+    expect(heads.map((head) => head.textContent)).toEqual(['Patient', 'Status', 'Status', '']);
+    expect(heads.map((head) => head.style.right)).toEqual(['', '', '0px', '0px']);
+    expect(getComputedStyle(heads[2]!).position).toBe('sticky');
+    expect(getComputedStyle(heads[1]!).position).not.toBe('sticky');
     expect(getComputedStyle(heads[3]!).position).toBe('sticky');
+    expect(container.querySelector<HTMLTableRowElement>('tbody tr')?.cells[1]?.textContent).toBe('x');
+  });
+
+  it('shows the kept columns last, each group in its given order', () => {
+    const column = (key: string, pin?: 'end' | false): Column<{ id: string }> => ({
+      key,
+      header: key,
+      pin,
+      render: () => key,
+    });
+    expect(
+      endPinned([column('print', 'end'), column('name'), column('status'), column('due'), column('mlc', 'end')]).map(
+        (c) => c.key,
+      ),
+    ).toEqual(['name', 'due', 'print', 'status', 'mlc']);
   });
 
   it('lets a wrapping column wrap its text instead of shortening it', () => {
