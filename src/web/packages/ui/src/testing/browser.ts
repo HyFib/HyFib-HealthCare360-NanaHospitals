@@ -719,7 +719,9 @@ export type FitProblemKind =
   /** A heading, label, button, tab or badge shortened to an ellipsis. */
   | 'shortened'
   /** A badge or chip whose text wraps onto a second line. */
-  | 'badge-wraps';
+  | 'badge-wraps'
+  /** A table's Status column or its row buttons out of view past the edge of the box the table scrolls in. */
+  | 'off-edge';
 
 export interface FitProblem {
   kind: FitProblemKind;
@@ -749,7 +751,7 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
   return page.evaluate((query) => {
     const root = document.querySelector(query) ?? document.body;
     const problems: {
-      kind: 'page-scrolls-sideways' | 'overlap' | 'cut-off' | 'shortened' | 'badge-wraps';
+      kind: 'page-scrolls-sideways' | 'overlap' | 'cut-off' | 'shortened' | 'badge-wraps' | 'off-edge';
       where: string;
       other?: string;
       pixels: number;
@@ -863,8 +865,11 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
     const mustShowWhole = (element: Element) =>
       !!element.closest(
         'th, [role="columnheader"], h1, h2, h3, h4, h5, h6, label, button, [role="button"], [role="tab"], ' +
-          '[role="menuitem"], .fui-Badge, .fui-CounterBadge, .fui-Field__label, legend',
+          '[role="menuitem"], .fui-Badge, .fui-CounterBadge, .fui-Field__label, legend, [data-whole]',
       );
+    // The "…" is drawn by the box that lays the line out: the nearest box around the text that is not inline. A
+    // text-overflow further out does not reach into a box of the text's own (a status with its icon, a name over its
+    // detail), whose text is cut mid-letter: "Needs disinfecti" on Dialysis machines passed as shortened (19 Dec 2026).
     const ellipsisOn = (element: Element, upTo: Element) => {
       for (let at: Element | null = element; at; at = at.parentElement) {
         const style = getComputedStyle(at);
@@ -872,6 +877,7 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
         if (style.textOverflow === 'ellipsis' || (style.webkitLineClamp && style.webkitLineClamp !== 'none')) {
           return true;
         }
+        if (style.display !== 'inline' && style.display !== 'contents') return false;
         if (at === upTo) break;
       }
       return false;
@@ -921,6 +927,27 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       if (!owner || !node.textContent?.trim() || owner.closest('svg, script, style, noscript, canvas')) continue;
       if (inPortal(owner) || hidden(owner)) continue;
       const clip = clipOf(owner);
+      // A UHID cut or shortened reads as another patient's ("NH260001…" for two patients on Births, 19 Dec 2026), so
+      // one cut by a box that hides its overflow fails the screen, wherever it is and whatever box it is in.
+      if (clip.hard) {
+        for (const match of node.textContent.matchAll(/\bNH\d{8}\b/g)) {
+          const part = document.createRange();
+          part.setStart(node, match.index);
+          part.setEnd(node, match.index + match[0].length);
+          for (const rect of part.getClientRects()) {
+            const cut = Math.max(rect.right - clip.hard.box.right, clip.hard.box.left - rect.left);
+            const vertical = Math.max(rect.bottom - clip.hard.box.bottom, clip.hard.box.top - rect.top);
+            if (rect.width >= 1 && cut > 1 && vertical < rect.height / 2) {
+              problems.push({
+                kind: 'cut-off',
+                where: `UHID ${match[0]} in ${describe(owner)}`,
+                other: describe(clip.hard.element),
+                pixels: Math.round(cut),
+              });
+            }
+          }
+        }
+      }
       const range = document.createRange();
       range.selectNodeContents(node);
       for (const rect of range.getClientRects()) {
@@ -1050,6 +1077,35 @@ export async function fitProblems(page: Page, scope = 'body'): Promise<FitReport
       tops.sort((x, y) => x - y);
       const lines = tops.filter((top, index) => index === 0 || top - tops[index - 1]! > 4).length;
       if (lines > 1) problems.push({ kind: 'badge-wraps', where: describe(badge), pixels: lines });
+    }
+
+    // 6. A table's Status column or its row buttons past the edge of the box the table scrolls in: what a row's state
+    // is, and what can be done with it, must be in view without scrolling (25 screens at 1366x768 and 1280x720 had them
+    // off the edge, 19 Dec 2026).
+    for (const table of root.querySelectorAll('table')) {
+      if (inPortal(table) || hidden(table)) continue;
+      let box: Element | null = table.parentElement;
+      while (box && box !== root && !['auto', 'scroll'].includes(getComputedStyle(box).overflowX)) {
+        box = box.parentElement;
+      }
+      if (!box || box === root) continue;
+      const rect = box.getBoundingClientRect();
+      const right = rect.left + box.clientLeft + box.clientWidth;
+      const heads = Array.from(table.querySelectorAll(':scope > thead > tr > th')).filter(
+        (cell) => /^status$/i.test((cell.textContent ?? '').trim()) || cell.getAttribute('aria-label') === 'Actions',
+      );
+      for (const head of heads) {
+        if (hidden(head)) continue;
+        const past = head.getBoundingClientRect().right - right;
+        if (past > 1) {
+          problems.push({
+            kind: 'off-edge',
+            where: head.getAttribute('aria-label') === 'Actions' ? 'row buttons' : describe(head),
+            other: describe(table),
+            pixels: Math.round(past),
+          });
+        }
+      }
     }
 
     // The same problem once (a list repeats its rows).

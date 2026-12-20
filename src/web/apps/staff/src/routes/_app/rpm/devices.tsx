@@ -169,6 +169,8 @@ function DevicesPage() {
             {
               key: 'serial',
               header: 'Device',
+              // Read whole (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (d) => (
                 <span className={styles.stack}>
                   <Text weight="semibold" className={styles.mono}>
@@ -183,6 +185,7 @@ function DevicesPage() {
             {
               key: 'patient',
               header: 'Patient',
+              wrap: true,
               render: (d) => {
                 if (!d.enrollmentId) {
                   return <Text className={styles.muted}>Not given to a patient</Text>;

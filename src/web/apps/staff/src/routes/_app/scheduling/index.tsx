@@ -20,7 +20,7 @@ import {
   VideoRegular,
 } from '@fluentui/react-icons';
 import { formatInr, formatTime, useHotkey, useRealtimeEvent, useSearchText, useSession } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, WholeText } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useRef } from 'react';
@@ -308,6 +308,8 @@ function AppointmentsDeskPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // Read whole, with the UHID never cut (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (a) => (
                 <span className={styles.cellStack}>
                   <Text weight="semibold" truncate>
@@ -317,7 +319,7 @@ function AppointmentsDeskPage() {
                     </Text>
                   </Text>
                   <Caption1 className={styles.muted}>
-                    {a.uhid}
+                    <WholeText>{a.uhid}</WholeText>
                     {a.phoneMasked ? ` · ${a.phoneMasked}` : ''}
                   </Caption1>
                 </span>
@@ -326,6 +328,7 @@ function AppointmentsDeskPage() {
             {
               key: 'doctor',
               header: 'Doctor',
+              wrap: true,
               render: (a) => (
                 <span className={styles.cellStack}>
                   <Text truncate>{a.practitionerName}</Text>

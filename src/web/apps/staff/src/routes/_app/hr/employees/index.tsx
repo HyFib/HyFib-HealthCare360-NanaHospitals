@@ -157,6 +157,7 @@ function EmployeesPage() {
             {
               key: 'code',
               header: 'Code',
+              fitContent: true,
               width: 130,
               sortable: true,
               render: (e) => <Text font="monospace">{e.employeeCode}</Text>,
@@ -164,6 +165,7 @@ function EmployeesPage() {
             {
               key: 'name',
               header: 'Name',
+              wrap: true,
               sortable: true,
               render: (e) => (
                 <span>
@@ -176,11 +178,18 @@ function EmployeesPage() {
                 </span>
               ),
             },
-            { key: 'department', header: 'Department', sortable: true, render: (e) => e.departmentName ?? '—' },
-            { key: 'type', header: 'Employment', priority: 'low', render: (e) => e.employmentType },
+            {
+              key: 'department',
+              header: 'Department',
+              wrap: true,
+              sortable: true,
+              render: (e) => e.departmentName ?? '—',
+            },
+            { key: 'type', header: 'Employment', wrap: true, priority: 'low', render: (e) => e.employmentType },
             {
               key: 'joiningDate',
               header: 'Joined',
+              wrap: true,
               sortable: true,
               priority: 'low',
               render: (e) => formatDateOnly(e.joiningDate),

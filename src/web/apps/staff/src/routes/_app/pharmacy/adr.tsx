@@ -20,7 +20,7 @@ import {
 } from '@fluentui/react-components';
 import { AddRegular, DeleteRegular, PrintRegular, SendRegular } from '@fluentui/react-icons';
 import { formatDateOnly, todayIso } from '@hc360/core';
-import { CheckboxGroup, DataTable, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import { CheckboxGroup, DataTable, Page, PageHeader, Section, StatusBadge, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -124,17 +124,22 @@ function AdrPage() {
             {
               key: 'patient',
               header: 'Patient',
+              wrap: true,
               width: 160,
               render: (r) => (
                 <span>
                   {r.patientInitials}
-                  <Caption1 block>{r.uhid}</Caption1>
+                  <Caption1 block>
+                    <WholeText>{r.uhid}</WholeText>
+                  </Caption1>
                 </span>
               ),
             },
             {
               key: 'reaction',
               header: 'Reaction',
+              // Read whole (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
                   {r.reaction}

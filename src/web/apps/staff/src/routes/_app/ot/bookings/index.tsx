@@ -143,6 +143,7 @@ function SurgeriesPage() {
             {
               key: 'patient',
               header: 'Patient',
+              wrap: true,
               render: (b) => (
                 <span>
                   <Text weight="semibold">{b.patientName}</Text>{' '}
@@ -162,7 +163,8 @@ function SurgeriesPage() {
               ),
             },
             { key: 'theatre', header: 'Theatre', width: 90, priority: 'low', render: (b) => b.theatreCode ?? '—' },
-            { key: 'surgeon', header: 'Surgeon', priority: 'low', render: (b) => b.surgeonName ?? '—' },
+            // The surgeon's name is read whole (cut at 1280x720, 19 Dec 2026).
+            { key: 'surgeon', header: 'Surgeon', priority: 'low', wrap: true, render: (b) => b.surgeonName ?? '—' },
             {
               key: 'priority',
               header: 'Priority',
@@ -194,6 +196,7 @@ function SurgeriesPage() {
               header: 'Booking',
               sortable: true,
               priority: 'low',
+              fitContent: true,
               render: (b) => <Text font="monospace">{b.bookingNumber}</Text>,
             },
             {

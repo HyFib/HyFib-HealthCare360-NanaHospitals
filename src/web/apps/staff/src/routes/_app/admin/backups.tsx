@@ -101,17 +101,32 @@ function BackupsPage() {
           onRetry={() => void backups.refetch()}
           getRowId={(b) => b.id}
           columns={[
-            { key: 'started', header: 'Started', width: 170, render: (b) => formatDateTime(b.startedAt) },
-            { key: 'kind', header: 'Type', width: 120, render: (b) => humanize(b.kind) },
-            { key: 'status', header: 'Status', width: 120, render: (b) => <StatusBadge status={b.status} /> },
-            { key: 'size', header: 'Size', width: 100, render: (b) => formatBytes(b.sizeBytes) },
+            // Fewer, wrapping columns: nine columns of fixed widths made the table 1,580 px wide, and Second copy, Off
+            // site and File / error were hidden until you scrolled, at 1366x768 too (PC re-check of 76730216, 20 Dec
+            // 2026). The type goes under the time, the size with the contents, and the two copies share a column.
+            {
+              key: 'started',
+              header: 'Started',
+              width: 110,
+              fitContent: true,
+              render: (b) => (
+                <span>
+                  {formatDateTime(b.startedAt)}
+                  <Caption1 block className={styles.muted}>
+                    {humanize(b.kind)}
+                  </Caption1>
+                </span>
+              ),
+            },
+            { key: 'status', header: 'Status', width: 100, render: (b) => <StatusBadge status={b.status} /> },
             {
               key: 'contents',
-              header: 'Contents',
-              width: 250,
+              header: 'Contents and size',
+              wrap: true,
               render: (b) => (
                 <span>
                   {backupContents(b)}
+                  {b.sizeBytes != null && ` · ${formatBytes(b.sizeBytes)}`}
                   {b.status === 'Succeeded' && (
                     <Caption1 block className={styles.muted}>
                       {backupKeyText(b.recoveryKeyId, recoveryKey.data?.originalKeyId)}
@@ -123,7 +138,7 @@ function BackupsPage() {
             {
               key: 'checked',
               header: 'Checked',
-              width: 200,
+              wrap: true,
               priority: 'low',
               render: (b) => (
                 <span>
@@ -143,13 +158,13 @@ function BackupsPage() {
               ),
             },
             {
-              key: 'copy',
-              header: 'Second copy',
-              width: 150,
+              key: 'copies',
+              header: 'Second copy, off site',
+              wrap: true,
               priority: 'low',
               render: (b) => (
                 <span>
-                  {b.status === 'Succeeded' ? (b.secondaryCopied ? 'Yes' : 'No') : '—'}
+                  Second copy: {b.status === 'Succeeded' ? (b.secondaryCopied ? 'yes' : 'no') : '—'}
                   {copyDisksText(b) && (
                     <Caption1 block className={styles.muted}>
                       {copyDisksText(b)}
@@ -160,17 +175,7 @@ function BackupsPage() {
                       {damagedCopyText(b)}
                     </Caption1>
                   )}
-                </span>
-              ),
-            },
-            {
-              key: 'offsite',
-              header: 'Off site',
-              width: 170,
-              priority: 'low',
-              render: (b) => (
-                <span>
-                  {offsiteText(b)}
+                  <span style={{ display: 'block', marginTop: 4 }}>Off site: {offsiteText(b)}</span>
                   {b.offsiteUploadedAt && (
                     <Caption1 block className={styles.muted}>
                       {formatDateTime(b.offsiteUploadedAt)}
@@ -187,7 +192,7 @@ function BackupsPage() {
             {
               key: 'file',
               header: 'File / error',
-              width: 300,
+              wrap: true,
               priority: 'low',
               render: (b) =>
                 b.status !== 'Succeeded' && b.error ? (

@@ -48,8 +48,13 @@ const useStyles = makeStyles({
     gap: '24px',
   },
   header: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' },
-  brand: { display: 'flex', alignItems: 'center', gap: '16px' },
-  clock: { fontSize: '40px', fontWeight: tokens.fontWeightSemibold, fontVariantNumeric: 'tabular-nums' },
+  brand: { display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 },
+  clock: {
+    fontSize: '40px',
+    lineHeight: '48px',
+    fontWeight: tokens.fontWeightSemibold,
+    fontVariantNumeric: 'tabular-nums',
+  },
   grid: {
     display: 'grid',
     gap: '24px',
@@ -65,11 +70,13 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: '12px',
   },
-  dept: { fontSize: '28px', fontWeight: tokens.fontWeightSemibold, color: '#AAD5EA' },
+  // Every text here is larger than the 20 px line height that FluentProvider sets on the page, so each one sets its own:
+  // inherited, two lines of 30 px text are drawn 20 px apart, over each other (the room and patient name, Dec 2026).
+  dept: { fontSize: '28px', lineHeight: '36px', fontWeight: tokens.fontWeightSemibold, color: '#AAD5EA' },
   serving: { display: 'flex', flexDirection: 'column', gap: '10px' },
   tokenRow: {
     display: 'flex',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: '16px',
     padding: '10px 16px',
@@ -87,17 +94,36 @@ const useStyles = makeStyles({
     fontWeight: tokens.fontWeightBold,
     letterSpacing: '3px',
     fontVariantNumeric: 'tabular-nums',
+    flexShrink: 0,
   },
-  room: { fontSize: '30px', color: '#DCF0F9' },
-  name: { fontSize: '22px', color: '#92C7E1' },
-  next: { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', fontSize: '26px', color: '#C3E3F2' },
+  // The room and name take what the token leaves, and a long one wraps rather than running under the token.
+  calledTo: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-end',
+    gap: '4px',
+    minWidth: 0,
+    textAlign: 'right',
+    overflowWrap: 'anywhere',
+  },
+  room: { fontSize: '30px', lineHeight: '38px', color: '#DCF0F9' },
+  name: { fontSize: '22px', lineHeight: '28px', color: '#92C7E1' },
+  next: {
+    display: 'flex',
+    gap: '12px',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    fontSize: '26px',
+    lineHeight: '34px',
+    color: '#C3E3F2',
+  },
   nextToken: {
     padding: '4px 14px',
     borderRadius: '8px',
     border: '1px solid #4A9AC0',
     fontVariantNumeric: 'tabular-nums',
   },
-  waiting: { fontSize: '20px', color: '#92C7E1' },
+  waiting: { fontSize: '20px', lineHeight: '28px', color: '#92C7E1' },
   controls: { display: 'flex', alignItems: 'center', gap: '8px' },
   setup: {
     maxWidth: '640px',
@@ -280,10 +306,10 @@ function DisplayBoard() {
                 {dept.nowServing.map((t) => (
                   <div key={t.label} className={mergeClasses(styles.tokenRow, flash === t.label && styles.flash)}>
                     <span className={styles.token}>{t.label}</span>
-                    <span style={{ textAlign: 'right' }}>
-                      <div className={styles.room}>{t.room ?? ''}</div>
-                      <div className={styles.name}>{t.maskedName}</div>
-                    </span>
+                    <div className={styles.calledTo}>
+                      {t.room && <span className={styles.room}>{t.room}</span>}
+                      <span className={styles.name}>{t.maskedName}</span>
+                    </div>
                   </div>
                 ))}
               </div>

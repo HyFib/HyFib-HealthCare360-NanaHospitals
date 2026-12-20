@@ -34,16 +34,50 @@ export interface Column<T> {
   width?: number | string;
   /**
    * For a column without a width, in pixels: the narrowest it gets, MIN_COLUMN_WIDTH unless given. Below that the table
-   * stops narrowing and scrolls sideways in its box instead. Columns without a width share what is left equally, so
-   * each of them is given the largest minimum among them: give the less important columns a width (in pixels, or in per
-   * cent to grow with the table), and the one that matters takes the rest. 0 lets the column narrow to nothing.
+   * stops narrowing and scrolls sideways in its box instead. Columns without a width share what is left equally, and a
+   * column that needs more than its share is given what it needs (shareColumns): give the less important columns a width
+   * (in pixels, or in per cent to grow with the table), and the one that matters takes the rest. 0 lets the column
+   * narrow to nothing.
    */
   minWidth?: number;
   sortable?: boolean;
   align?: 'start' | 'end' | 'center';
   /** Hide on narrow screens (tablets on ward rounds). */
   priority?: 'high' | 'low';
+  /**
+   * The cell's text wraps onto more lines instead of being shortened to "…": for a column whose whole text matters more
+   * than an even row height, such as a status with its detail ("Needs disinfection" on Dialysis machines).
+   */
+  wrap?: boolean;
+  /**
+   * Never shortened: the column is at least as wide as its widest cell, and the table scrolls sideways in its box before
+   * the text is cut. For an identifier read whole, such as a UHID or a bill or registration number, where a cut last digit
+   * reads as another record (the UHID on Retention at a 1280 px window, 19 Dec 2026). A column aligned to the end (an
+   * amount, a count) is never shortened either, unless this is false: "₹0…" on Bills could be any amount.
+   */
+  fitContent?: boolean;
+  /**
+   * Kept in view at the table's right edge while the table scrolls sideways, beside the row buttons, which always are:
+   * 'end'. A column keyed 'status' or headed "Status" is kept there unless this is false, so that a row's state is never
+   * off the edge (Status and row buttons scrolled out of view on 25 screens at 1366x768 and 1280x720, 19 Dec 2026).
+   * Kept columns are shown after the others, just before the row buttons.
+   */
+  pin?: 'end' | false;
 }
+
+/** Whether a column is kept in view at the right edge (Column.pin). */
+const pinned = <T,>(column: Column<T>) =>
+  column.pin === 'end' ||
+  (column.pin === undefined &&
+    (column.key === 'status' || (typeof column.header === 'string' && /^status$/i.test(column.header))));
+
+/** The columns in the order they are shown: the kept ones (Column.pin) last, each group in its given order. */
+export function endPinned<T>(columns: readonly Column<T>[]): Column<T>[] {
+  return [...columns.filter((column) => !pinned(column)), ...columns.filter(pinned)];
+}
+
+/** Whether a column's text is never shortened (Column.fitContent). */
+const keepsWhole = <T,>(column: Column<T>) => column.fitContent ?? column.align === 'end';
 
 export interface SortState {
   key: string;
@@ -72,6 +106,39 @@ export interface DataTableProps<T> {
   size?: 'small' | 'medium';
 }
 
+/**
+ * Marks text in a cell that must be read whole, such as a UHID under a patient's name: its column is made at least as
+ * wide as it needs, it is never shortened to "…", and the fit check fails a screen where it is cut. Two patients'
+ * UHIDs cut to "NH260001…" read as the same patient (Births and Deaths at 1280x720, 19 Dec 2026).
+ */
+const WHOLE = 'data-whole';
+
+/** Text in a table cell that is never shortened or cut, such as a UHID or a registration number (see WHOLE). */
+export function WholeText({ children }: { children: ReactNode }) {
+  return <span {...{ [WHOLE]: '' }}>{children}</span>;
+}
+
+/** What keeps its own box inside a cell that shortens its text (DataTable's shortenedText). */
+const KEEP_OWN_BOX = [
+  '.fui-Badge',
+  '.fui-CounterBadge',
+  '.fui-PresenceBadge',
+  '.fui-Avatar',
+  '.fui-Button',
+  '.fui-MenuButton',
+  '.fui-ToggleButton',
+  '.fui-Link',
+  '.fui-Checkbox',
+  '.fui-Switch',
+  '.fui-Radio',
+  '.fui-Spinner',
+  '.fui-ProgressBar',
+  'button',
+  'a',
+  '[role="button"]',
+  '[data-whole]',
+].join(', ');
+
 const useStyles = makeStyles({
   // Overflow alone does not stop the table's minimum width (its fixed columns) from widening the section and the page
   // around it. A one-column grid whose column may shrink to nothing keeps that width in here, so the table scrolls
@@ -97,6 +164,32 @@ const useStyles = makeStyles({
   },
   muted: { color: tokens.colorNeutralForeground3 },
   actionsCell: { width: '1%', whiteSpace: 'nowrap' },
+  // A cell shortens its text to one line and "…", but the "…" is drawn only for text laid out straight in the cell. Text
+  // in a box of its own (a status with its icon, a name over its detail) was cut mid-letter instead: "Needs disinfecti"
+  // on Dialysis machines, "General med" on Doctors and clinical staff (19 Dec 2026). Each such box shortens its own text,
+  // no wider than the cell. Controls, badges and avatars keep their own box: a badge column is made wide enough for its
+  // badges, and a control's focus ring would be clipped.
+  shortenedText: {
+    [`& :is(span, div, p):not(:is(${KEEP_OWN_BOX}), :is(${KEEP_OWN_BOX}) *)`]: {
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      maxWidth: '100%',
+    },
+  },
+  // Kept in view at the right edge (Column.pin, the row buttons): drawn over the columns that scroll under it.
+  pinned: {
+    position: 'sticky',
+    zIndex: 1,
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  // A kept cell is drawn over the row's own hover colour, so it takes it on itself.
+  bodyRow: { '&:hover > [data-pinned]': { backgroundColor: tokens.colorSubtleBackgroundHover } },
+  pinnedEdge: { boxShadow: `inset 1px 0 0 ${tokens.colorNeutralStroke2}` },
+  wrappedText: {
+    whiteSpace: 'normal',
+    overflowWrap: 'anywhere',
+    '& [data-whole]': { whiteSpace: 'nowrap', overflowWrap: 'normal' },
+  },
 });
 
 /**
@@ -133,6 +226,12 @@ const CELL_PADDING = 16;
 export const MIN_COLUMN_WIDTH = 64;
 
 /**
+ * The narrowest a column without a width is made once the table knows its own width, when its screen gave it no
+ * minWidth: room for a patient's name or a UHID (shareColumns).
+ */
+export const SHARED_TEXT_WIDTH = 120;
+
+/**
  * The narrowest the table may get so that its columns without a width keep their minWidth (MIN_COLUMN_WIDTH unless
  * given), or undefined when every column has a width or every minimum is 0. The table's layout is fixed: a column with
  * a width in pixels keeps it, one in per cent takes that share of the table, and the others share the rest equally, so
@@ -165,13 +264,16 @@ function badgeColumnWidths(table: HTMLTableElement, keys: readonly string[]): Re
   for (const row of Array.from(table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr'))) {
     Array.from(row.cells).forEach((cell, index) => {
       const key = keys[index];
-      const badges = cell.querySelectorAll<HTMLElement>('.fui-Badge, .fui-CounterBadge');
+      const badges = cell.querySelectorAll<HTMLElement>(
+        `.fui-Badge, .fui-CounterBadge, [${WHOLE}]:not(.fui-TableCellLayout__main)`,
+      );
       if (!key || badges.length === 0 || cell.offsetParent === null) {
         return;
       }
       const start = cell.getBoundingClientRect().left + (parseFloat(getComputedStyle(cell).paddingLeft) || 0);
       const end = Math.max(...Array.from(badges, (badge) => badge.getBoundingClientRect().right));
-      const needed = Math.ceil(end - start);
+      // A pixel to spare: the table rounds its columns' widths, and a column a fraction too narrow cut the last letter.
+      const needed = Math.ceil(end - start) + 1;
       if (needed > (widths[key] ?? 0)) {
         widths[key] = needed;
       }
@@ -202,6 +304,218 @@ function headingColumnWidths(table: HTMLTableElement, keys: readonly string[]): 
   return widths;
 }
 
+/**
+ * The width each column that must not be shortened (Column.fitContent) needs for its widest cell, by column key: from
+ * the start of the cell's content to the end of its text at full width. A cell's text, and each box in it, reports its
+ * full width as its scroll width even while it is cut. Columns hidden on a narrow screen are not measured.
+ */
+function contentColumnWidths(
+  table: HTMLTableElement,
+  keys: readonly string[],
+  fit: ReadonlySet<string>,
+): Record<string, number> {
+  const widths: Record<string, number> = {};
+  if (fit.size === 0) {
+    return widths;
+  }
+  for (const row of Array.from(table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr'))) {
+    Array.from(row.cells).forEach((cell, index) => {
+      const key = keys[index];
+      const main = cell.querySelector<HTMLElement>('.fui-TableCellLayout__main');
+      if (!key || !fit.has(key) || !main || cell.offsetParent === null) {
+        return;
+      }
+      const start = cell.getBoundingClientRect().left + (parseFloat(getComputedStyle(cell).paddingLeft) || 0);
+      let end = main.getBoundingClientRect().left + main.scrollWidth;
+      for (const inner of Array.from(main.querySelectorAll<HTMLElement>('*'))) {
+        end = Math.max(end, inner.getBoundingClientRect().left + inner.scrollWidth);
+      }
+      // A pixel to spare, as for badges: the Deaths registration number was cut by less than one (19 Dec 2026).
+      const needed = Math.ceil(end - start) + 1;
+      if (needed > (widths[key] ?? 0)) {
+        widths[key] = needed;
+      }
+    });
+  }
+  return widths;
+}
+
+/** The keys of the columns not shown at the table's present width (low priority on a narrow screen). */
+function hiddenColumns(table: HTMLTableElement, keys: readonly string[]): Set<string> {
+  const hidden = new Set<string>();
+  const row = table.querySelector<HTMLTableRowElement>(':scope > thead > tr');
+  Array.from(row?.cells ?? []).forEach((cell, index) => {
+    const key = keys[index];
+    if (key && getComputedStyle(cell).display === 'none') {
+      hidden.add(key);
+    }
+  });
+  return hidden;
+}
+
+/**
+ * The width each column's widest cell would take on one line, by column key: from the start of the cell's content to
+ * the end of its text at full width. A column of short values (a count, a date, "—", Yes) needs no more than that, so
+ * it is not given a name's width (SHARED_TEXT_WIDTH) that it does not use. Columns hidden on a narrow screen are not
+ * measured.
+ */
+function naturalColumnWidths(table: HTMLTableElement, keys: readonly string[]): Record<string, number> {
+  const widths: Record<string, number> = {};
+  const cells: { key: string; cell: HTMLTableCellElement; main: HTMLElement }[] = [];
+  for (const row of Array.from(table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr'))) {
+    Array.from(row.cells).forEach((cell, index) => {
+      const key = keys[index];
+      const main = cell.querySelector<HTMLElement>('.fui-TableCellLayout__main');
+      if (key && main && cell.offsetParent !== null) {
+        cells.push({ key, cell, main });
+      }
+    });
+  }
+  // All at their full width at once, then all measured, then all put back: one layout, not one for each cell.
+  for (const { main } of cells) {
+    main.style.width = 'max-content';
+    main.style.whiteSpace = 'nowrap';
+  }
+  for (const { key, cell, main } of cells) {
+    const start = cell.getBoundingClientRect().left + (parseFloat(getComputedStyle(cell).paddingLeft) || 0);
+    const needed = Math.ceil(main.getBoundingClientRect().right - start) + 1;
+    if (needed > (widths[key] ?? 0)) {
+      widths[key] = needed;
+    }
+  }
+  for (const { main } of cells) {
+    main.style.width = '';
+    main.style.whiteSpace = '';
+  }
+  return widths;
+}
+
+/**
+ * How far from the table's right edge each kept column sits (Column.pin), in pixels by column key: the widths of the
+ * row buttons' column and of the kept columns to its right.
+ */
+function pinOffsets(
+  table: HTMLTableElement,
+  keys: readonly string[],
+  pins: ReadonlySet<string>,
+): Record<string, number> {
+  const offsets: Record<string, number> = {};
+  const header = Array.from(table.querySelector<HTMLTableRowElement>(':scope > thead > tr')?.cells ?? []);
+  let right = 0;
+  for (let index = header.length - 1; index >= 0; index -= 1) {
+    const key = keys[index];
+    const cell = header[index]!;
+    if (key === undefined) {
+      // The row buttons' column, after the columns.
+      right += cell.getBoundingClientRect().width;
+    } else if (pins.has(key)) {
+      offsets[key] = Math.round(right);
+      right += cell.getBoundingClientRect().width;
+    }
+  }
+  return offsets;
+}
+
+/** Marks a cell whose text this table gave its full text as a tooltip, so that it can take it away again. */
+const FULL_TEXT = 'data-full-text';
+
+/**
+ * Gives every cell whose text is shortened ("…", or cut by a box of its own) its full text as a tooltip, so that it can
+ * be read by pointing at it; a cell's own tooltip is left alone. Asked for with the Dec 2026 screen checks: long names,
+ * reasons and departments were cut with no way to read the rest.
+ */
+function showShortenedText(table: HTMLTableElement) {
+  for (const main of Array.from(
+    table.querySelectorAll<HTMLElement>(':scope > tbody > tr > td .fui-TableCellLayout__main'),
+  )) {
+    const ours = main.hasAttribute(FULL_TEXT);
+    const cut = [main, ...Array.from(main.querySelectorAll<HTMLElement>('*'))].some(
+      (box) => box.scrollWidth > box.clientWidth && getComputedStyle(box).overflowX !== 'visible',
+    );
+    const text = (main.innerText ?? main.textContent ?? '').replace(/[ \t]+/g, ' ').trim();
+    if (cut && text && (ours || !main.hasAttribute('title'))) {
+      main.setAttribute('title', text);
+      main.setAttribute(FULL_TEXT, '');
+    } else if (!cut && ours) {
+      main.removeAttribute('title');
+      main.removeAttribute(FULL_TEXT);
+    }
+  }
+}
+
+/**
+ * The equal share each column without a width gets of `room`, given what each needs (`needs`): the largest share for
+ * which the columns that need more than it, each at its need, and the rest at the share, fill no more than the room. It
+ * is never less than the smallest need, so when not even each column's own need fits, every column gets its need.
+ */
+export function shareLevel(needs: readonly number[], room: number): number {
+  const sorted = [...needs].sort((a, b) => a - b);
+  let rest = room;
+  for (let count = sorted.length; count > 0; count -= 1) {
+    const level = rest / count;
+    if (level >= sorted[count - 1]!) {
+      return level;
+    }
+    rest -= sorted[count - 1]!;
+  }
+  return sorted[0] ?? 0;
+}
+
+/**
+ * Columns without a width share what the table has left equally (its layout is fixed), so each one had to be as wide as
+ * the largest need among them: one long heading or identifier ("Underlying cause", "Registration no.") made every such
+ * column that wide, and the table scrolled sideways long before its text needed it to (Deaths, Surgeries, MLC register
+ * and others at 1366x768 and 1280x720, 19 Dec 2026). Given the width the table has (`available`), the columns that need
+ * more than an equal share are given what they need, and the others still share the rest equally, the one that matters
+ * taking the most. When not even each column's own need fits, every one is given its need and the table scrolls at the
+ * sum of them. Columns not shown (`hidden`) take no part.
+ */
+export function shareColumns<T>(
+  columns: Column<T>[],
+  available: number,
+  actionsWidth: number | undefined,
+  hidden: ReadonlySet<string> = new Set(),
+  givenMinimum: ReadonlySet<string> = new Set(),
+  natural: Readonly<Record<string, number>> = {},
+): Column<T>[] {
+  const shown = columns.filter((column) => !hidden.has(column.key));
+  const shared = shown.filter((column) => column.width === undefined);
+  if (!(available > 0) || shared.length < 2) {
+    return columns;
+  }
+  const pixels = shown.reduce((sum, column) => sum + (typeof column.width === 'number' ? column.width : 0), 0);
+  const percent = shown.reduce(
+    (sum, column) =>
+      sum + (typeof column.width === 'string' && column.width.endsWith('%') ? parseFloat(column.width) : 0),
+    0,
+  );
+  if (percent >= 100) {
+    return columns;
+  }
+  const room = available * (1 - percent / 100) - pixels - CELL_PADDING * shown.length - (actionsWidth ?? 0);
+  // A column whose minimum its screen did not give keeps SHARED_TEXT_WIDTH, the width of a name or a UHID: without it a
+  // column with a short heading ("Patient", "Medicine") was squeezed to 80 px while the long headings took their width,
+  // and names, medicines and UHIDs were cut (Stock, Births, Deaths, Privacy requests at 1280x720, 19 Dec 2026).
+  // A column of short values (a count, a date, "—") is given no more than its widest value: given SHARED_TEXT_WIDTH,
+  // such columns pushed Status and row buttons off the table's edge (25 screens, 19 Dec 2026).
+  const floor = (column: Column<T>) => Math.min(natural[column.key] ?? SHARED_TEXT_WIDTH, SHARED_TEXT_WIDTH);
+  const need = (column: Column<T>) =>
+    givenMinimum.has(column.key)
+      ? (column.minWidth ?? MIN_COLUMN_WIDTH)
+      : Math.max(column.minWidth ?? MIN_COLUMN_WIDTH, floor(column));
+  const level = shareLevel(shared.map(need), room);
+  const sharedKeys = new Set(shared.map((column) => column.key));
+  return columns.map((column) => {
+    if (!sharedKeys.has(column.key)) {
+      return column;
+    }
+    const needed = need(column);
+    // More than an equal share: given what it needs. Otherwise it shares the rest, and keeps its need as its minimum,
+    // so that the table scrolls before it is narrowed past it.
+    return needed > level ? { ...column, width: needed } : { ...column, minWidth: needed };
+  });
+}
+
 /** The larger of two needs for each column. */
 function widest(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
   const widths = { ...a };
@@ -220,25 +534,76 @@ const sameWidths = (a: Record<string, number>, b: Record<string, number>) =>
  * need (headingColumnWidths, badgeColumnWidths). Both are measured when the rows or their buttons change, and when the table is resized or comes
  * into view.
  */
-function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly string[]) {
+function useMeasuredWidths(
+  rows: unknown,
+  rowActions: unknown,
+  keys: readonly string[],
+  fitKeys: readonly string[],
+  pinKeys: readonly string[],
+) {
   const tableRef = useRef<HTMLTableElement | null>(null);
   const keyList = keys.join('\u0000');
+  const fitList = fitKeys.join('\u0000');
+  const pinList = pinKeys.join('\u0000');
+  const pinRef = useRef<ReadonlySet<string>>(new Set());
+  const [natural, setNatural] = useState<Record<string, number>>({});
+  const [offsets, setOffsets] = useState<Record<string, number>>({});
   const keysRef = useRef<readonly string[]>([]);
+  const fitRef = useRef<ReadonlySet<string>>(new Set());
   const [width, setWidth] = useState<number>();
   const [needs, setNeeds] = useState<Record<string, number>>({});
+  const [room, setRoom] = useState<{ available: number; hidden: ReadonlySet<string> }>({
+    available: 0,
+    hidden: new Set(),
+  });
 
   const measure = useCallback((table: HTMLTableElement) => {
     setWidth(actionsColumnWidth(table));
-    const measured = widest(badgeColumnWidths(table, keysRef.current), headingColumnWidths(table, keysRef.current));
+    const measured = widest(
+      widest(badgeColumnWidths(table, keysRef.current), headingColumnWidths(table, keysRef.current)),
+      contentColumnWidths(table, keysRef.current, fitRef.current),
+    );
     setNeeds((known) => (sameWidths(known, measured) ? known : measured));
+    const full = naturalColumnWidths(table, keysRef.current);
+    setNatural((known) => (sameWidths(known, full) ? known : full));
+    const pins = pinOffsets(table, keysRef.current, pinRef.current);
+    setOffsets((known) => (sameWidths(known, pins) ? known : pins));
+    // The width the table's box gives it, and which columns a narrow screen hides, for shareColumns.
+    const available = table.parentElement?.clientWidth ?? 0;
+    const hidden = hiddenColumns(table, keysRef.current);
+    setRoom((known) =>
+      known.available === available &&
+      known.hidden.size === hidden.size &&
+      [...hidden].every((key) => known.hidden.has(key))
+        ? known
+        : { available, hidden },
+    );
   }, []);
 
   useLayoutEffect(() => {
     keysRef.current = keyList.split('\u0000');
+    fitRef.current = new Set(fitList ? fitList.split('\u0000') : []);
+    pinRef.current = new Set(pinList ? pinList.split('\u0000') : []);
     if (tableRef.current) {
       measure(tableRef.current);
     }
-  }, [rows, rowActions, keyList, measure]);
+  }, [rows, rowActions, keyList, fitList, pinList, measure]);
+
+  // Once the columns are laid out at their new widths, the kept columns' places follow them (DataTable calls this).
+  const placePins = useCallback(() => {
+    const table = tableRef.current;
+    if (table) {
+      const pins = pinOffsets(table, keysRef.current, pinRef.current);
+      setOffsets((known) => (sameWidths(known, pins) ? known : pins));
+    }
+  }, []);
+
+  // After every change the cells' widths may have changed, and with them which texts are shortened.
+  useLayoutEffect(() => {
+    if (tableRef.current) {
+      showShortenedText(tableRef.current);
+    }
+  });
 
   const ref = useCallback(
     (table: HTMLTableElement | null) => {
@@ -246,8 +611,15 @@ function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly st
       if (!table || typeof ResizeObserver === 'undefined') {
         return;
       }
-      const observer = new ResizeObserver(() => measure(table));
+      const observer = new ResizeObserver(() => {
+        measure(table);
+        showShortenedText(table);
+      });
       observer.observe(table);
+      // The table's box: it narrows with the window while the table may stay at its narrowest and scroll.
+      if (table.parentElement) {
+        observer.observe(table.parentElement);
+      }
       return () => {
         observer.disconnect();
         tableRef.current = null;
@@ -256,7 +628,7 @@ function useMeasuredWidths(rows: unknown, rowActions: unknown, keys: readonly st
     [measure],
   );
 
-  return [ref, width, needs] as const;
+  return [ref, width, needs, room, natural, offsets, placePins] as const;
 }
 
 /**
@@ -286,12 +658,27 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const styles = useStyles();
   const navigation = useArrowNavigationGroup({ axis: 'grid' });
   const { rows, loading, error } = props;
-  const [tableRef, actionsWidth, neededWidths] = useMeasuredWidths(
+  // Kept columns are shown last, beside the row buttons, where they are kept: a kept Status between other columns sat
+  // on top of the columns after it, which then could not be read at any scroll (Reason on Recalls, the Overdue badge on
+  // Births at 1280x720, PC re-check of 32f00273, 19 Dec 2026).
+  const ordered = endPinned(props.columns);
+  const [tableRef, actionsWidth, neededWidths, room, natural, offsets, placePins] = useMeasuredWidths(
     props.rows,
     props.rowActions,
-    props.columns.map((column) => column.key),
+    ordered.map((column) => column.key),
+    ordered.filter(keepsWhole).map((column) => column.key),
+    ordered.filter(pinned).map((column) => column.key),
   );
-  const columns = withNeededWidths(props.columns, neededWidths);
+  const columns = shareColumns(
+    withNeededWidths(ordered, neededWidths),
+    room.available,
+    actionsWidth,
+    room.hidden,
+    new Set(ordered.filter((column) => column.minWidth !== undefined).map((column) => column.key)),
+    natural,
+  );
+  const layout = `${columns.map((column) => `${column.key}:${column.width ?? ''}:${column.minWidth ?? ''}`).join('|')}|${actionsWidth ?? ''}|${room.available}`;
+  useLayoutEffect(() => placePins(), [placePins, layout]);
 
   if (error && !rows) {
     return <ErrorState error={error} onRetry={props.onRetry} />;
@@ -303,8 +690,16 @@ export function DataTable<T>(props: DataTableProps<T>) {
     columns.filter((column) => column.priority !== 'low'),
     actionsWidth,
   );
+  const firstPinned = columns.find(pinned)?.key;
   const colClass = (column: Column<T>) =>
-    mergeClasses(column.priority === 'low' && styles.lowPriority, column.align === 'end' && styles.alignEnd);
+    mergeClasses(
+      column.priority === 'low' && styles.lowPriority,
+      column.align === 'end' && styles.alignEnd,
+      pinned(column) && styles.pinned,
+      column.key === firstPinned && styles.pinnedEdge,
+    );
+  const pinStyle = (column: Column<T>): CSSProperties | undefined =>
+    pinned(column) ? { right: offsets[column.key] ?? 0 } : undefined;
 
   // Only Enter on the row itself opens it: buttons in the row, and menus opened from them, keep their own Enter.
   const onRowKey = (event: KeyboardEvent, row: T) => {
@@ -344,7 +739,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                   <TableHeaderCell
                     key={column.key}
                     className={colClass(column)}
-                    style={column.width ? { width: column.width } : undefined}
+                    style={column.width ? { width: column.width, ...pinStyle(column) } : pinStyle(column)}
                     sortable={sortable}
                     sortDirection={active ? (props.sort?.desc ? 'descending' : 'ascending') : undefined}
                     onClick={
@@ -359,8 +754,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
               })}
               {props.rowActions && (
                 <TableHeaderCell
-                  className={styles.actionsCell}
-                  style={actionsWidth === undefined ? undefined : { width: actionsWidth, boxSizing: 'border-box' }}
+                  className={mergeClasses(styles.actionsCell, styles.pinned, !firstPinned && styles.pinnedEdge)}
+                  style={
+                    actionsWidth === undefined
+                      ? { right: 0 }
+                      : { width: actionsWidth, boxSizing: 'border-box', right: 0 }
+                  }
                   sortable={false}
                   aria-label="Actions"
                 />
@@ -372,7 +771,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
               Array.from({ length: 6 }, (_, index) => (
                 <TableRow key={`skeleton-${index}`}>
                   {columns.map((column) => (
-                    <TableCell key={column.key} className={colClass(column)}>
+                    <TableCell key={column.key} className={colClass(column)} style={pinStyle(column)}>
                       <Skeleton aria-label="Loading">
                         <SkeletonItem />
                       </Skeleton>
@@ -385,18 +784,37 @@ export function DataTable<T>(props: DataTableProps<T>) {
               rows?.map((row) => (
                 <TableRow
                   key={props.getRowId(row)}
-                  className={props.onRowClick ? styles.row : undefined}
+                  className={mergeClasses(styles.bodyRow, props.onRowClick && styles.row)}
                   onClick={props.onRowClick ? () => props.onRowClick?.(row) : undefined}
                   onKeyDown={(event) => onRowKey(event, row)}
                   tabIndex={props.onRowClick ? 0 : undefined}
                 >
                   {columns.map((column) => (
-                    <TableCell key={column.key} className={colClass(column)}>
-                      <TableCellLayout truncate>{column.render(row)}</TableCellLayout>
+                    <TableCell
+                      key={column.key}
+                      className={colClass(column)}
+                      style={pinStyle(column)}
+                      {...(pinned(column) ? { 'data-pinned': '' } : {})}
+                    >
+                      {column.wrap ? (
+                        <TableCellLayout main={{ className: styles.wrappedText }}>{column.render(row)}</TableCellLayout>
+                      ) : (
+                        <TableCellLayout
+                          truncate
+                          main={{ className: styles.shortenedText, ...(keepsWhole(column) ? { [WHOLE]: '' } : {}) }}
+                        >
+                          {column.render(row)}
+                        </TableCellLayout>
+                      )}
                     </TableCell>
                   ))}
                   {props.rowActions && (
-                    <TableCell className={styles.actionsCell} onClick={(event) => event.stopPropagation()}>
+                    <TableCell
+                      className={mergeClasses(styles.actionsCell, styles.pinned, !firstPinned && styles.pinnedEdge)}
+                      style={{ right: 0 }}
+                      data-pinned=""
+                      onClick={(event) => event.stopPropagation()}
+                    >
                       <div data-row-actions="">{props.rowActions(row)}</div>
                     </TableCell>
                   )}

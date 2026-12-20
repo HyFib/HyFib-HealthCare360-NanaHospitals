@@ -20,7 +20,7 @@ import {
   Textarea,
 } from '@fluentui/react-components';
 import { formatDateTime } from '@hc360/core';
-import { DataTable, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import { DataTable, Page, PageHeader, Section, StatusBadge, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -114,12 +114,19 @@ function StewardshipPage() {
                 return <StatusBadge status={a.status} tone={state.tone} label={state.label} />;
               },
             },
-            { key: 'drug', header: 'Antibiotic', render: (a) => `${a.drugName} · ${a.group}` },
+            { key: 'drug', header: 'Antibiotic', wrap: true, render: (a) => `${a.drugName} · ${a.group}` },
             {
               key: 'patient',
               header: 'Patient',
-              render: (a) =>
-                `${a.patientName} · ${a.uhid}${a.inpatient ? ' · IP' : ''}${a.wardOrder ? ' · ward order' : ''}`,
+              // Read whole, with the UHID never cut (PC re-check, 19 Dec 2026).
+              wrap: true,
+              render: (a) => (
+                <span>
+                  {a.patientName} · <WholeText>{a.uhid}</WholeText>
+                  {a.inpatient ? ' · IP' : ''}
+                  {a.wardOrder ? ' · ward order' : ''}
+                </span>
+              ),
             },
             {
               key: 'by',
@@ -130,6 +137,7 @@ function StewardshipPage() {
             {
               key: 'culture',
               header: 'Culture',
+              wrap: true,
               render: (a) => (a.organism ? `${a.organism}: ${a.susceptibility ?? 'not tested'}` : '—'),
             },
           ]}

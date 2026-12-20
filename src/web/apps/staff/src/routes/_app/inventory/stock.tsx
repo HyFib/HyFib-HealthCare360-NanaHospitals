@@ -138,6 +138,8 @@ function StockPage() {
               {
                 key: 'item',
                 header: 'Item',
+                // The medicine's name is read whole (cut at 1280x720, 19 Dec 2026).
+                wrap: true,
                 render: (r) => (
                   <span>
                     <Text weight="semibold">{r.itemName}</Text>{' '}

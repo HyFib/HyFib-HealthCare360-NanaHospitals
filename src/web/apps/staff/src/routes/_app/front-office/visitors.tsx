@@ -1,5 +1,6 @@
 import {
   Button,
+  Caption1,
   Dialog,
   DialogActions,
   DialogBody,
@@ -38,6 +39,7 @@ import {
   useNotify,
   useUnsavedChanges,
   useValuesChanged,
+  WholeText,
 } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
@@ -146,16 +148,43 @@ function VisitorPassesPage() {
           getRowId={(p) => p.id}
           columns={[
             { key: 'number', header: 'Pass', width: 130, render: (p) => <Text font="monospace">{p.passNumber}</Text> },
-            { key: 'visitor', header: 'Visitor', render: (p) => <Text weight="semibold">{p.visitorName}</Text> },
-            { key: 'kind', header: 'Kind', width: 100, render: (p) => (p.isAttendant ? 'Attendant' : 'Visitor') },
+            {
+              key: 'visitor',
+              header: 'Visitor',
+              wrap: true,
+              // Attendant or visitor under the name: as columns of their own, Kind and Ward / bed made the table too wide
+              // at 1280x720, and Status covered the time in Valid until (PC re-check of 76730216, 20 Dec 2026).
+              render: (p) => (
+                <span>
+                  <Text weight="semibold">{p.visitorName}</Text>
+                  <Caption1 block>{p.isAttendant ? 'Attendant' : 'Visitor'}</Caption1>
+                </span>
+              ),
+            },
             {
               key: 'patient',
-              header: 'Patient',
+              header: 'Patient, ward / bed',
+              // Read whole, with the UHID never cut (PC re-check, 19 Dec 2026).
+              wrap: true,
               priority: 'low',
-              render: (p) => (p.patientName ? `${p.patientName} (${p.patientUhid})` : '—'),
+              render: (p) =>
+                p.patientName ? (
+                  <span>
+                    {p.patientName} (<WholeText>{p.patientUhid}</WholeText>)
+                    {p.location && <Caption1 block>{p.location}</Caption1>}
+                  </span>
+                ) : (
+                  (p.location ?? '—')
+                ),
             },
-            { key: 'location', header: 'Ward / bed', priority: 'low', render: (p) => p.location ?? '—' },
-            { key: 'until', header: 'Valid until', render: (p) => formatDateTime(p.validUntil) },
+            // The time a pass ends is read whole: it read "20 Dec 202… am" at 1280x720 (19 Dec 2026).
+            {
+              key: 'until',
+              header: 'Valid until',
+              width: 110,
+              fitContent: true,
+              render: (p) => formatDateTime(p.validUntil),
+            },
             { key: 'status', header: 'Status', render: (p) => <StatusBadge status={p.status} /> },
           ]}
           rowActions={(p) => (

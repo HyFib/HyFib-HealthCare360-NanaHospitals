@@ -55,13 +55,8 @@ export const Route = createFileRoute('/_app/analytics/extracts')({
 const useStyles = makeStyles({
   stats: { display: 'grid', gap: '12px', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' },
   muted: { color: tokens.colorNeutralForeground3 },
-  error: {
-    color: tokens.colorPaletteRedForeground1,
-    maxWidth: '260px',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
+  // Wraps under the date: shortened to 260 px, the failure could not be read without pointing at it (19 Dec 2026).
+  error: { color: tokens.colorPaletteRedForeground1, overflowWrap: 'anywhere' },
   cell: { display: 'flex', flexDirection: 'column', minWidth: 0 },
   file: {
     display: 'block',
@@ -314,6 +309,8 @@ function ExtractsPage() {
             {
               key: 'fresh',
               header: 'Data as of',
+              // The failure text is read whole (PC re-check, 19 Dec 2026).
+              wrap: true,
               render: (row) => (
                 <span className={styles.cell}>
                   {row.lastSucceededAt ? (

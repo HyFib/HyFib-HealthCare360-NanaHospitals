@@ -162,9 +162,17 @@ for (const [index, path] of paths.entries()) {
       ? 'error'
       : (await page.getByText('Page not found').count())
         ? 'not-found'
-        : server.unanswered.length > 0
-          ? 'partial-data'
-          : 'with-data';
+        : // A list or record that could not load shows its error message in place of the screen: what is measured then
+          // is the message, not the screen (Health check-ups, 19 Dec 2026). Listed in the summary with the screens
+          // without their data.
+          (await page
+              .locator('.fui-MessageBar')
+              .filter({ hasText: /Could not load|Something went wrong/ })
+              .count())
+          ? 'load-error'
+          : server.unanswered.length > 0
+            ? 'partial-data'
+            : 'with-data';
 
     const allowed = ALLOWED[path] ?? {};
     const used = new Set<string>();
@@ -173,11 +181,16 @@ for (const [index, path] of paths.entries()) {
       await page.setViewportSize({ width: window.width, height: window.height });
       await redraw(page);
       const report = await fitProblems(page, '#root');
-      const problems = report.problems.map(describeProblem).filter((problem) => {
-        const reason = Object.keys(allowed).find((part) => problem.includes(part));
-        if (reason) used.add(reason);
-        return !reason;
-      });
+      // Status and row buttons must be in view on the screens the hospital uses (1280 px wide and more); narrower, a
+      // table may scroll them out of view.
+      const problems = report.problems
+        .filter((problem) => problem.kind !== 'off-edge' || window.width >= 1280)
+        .map(describeProblem)
+        .filter((problem) => {
+          const reason = Object.keys(allowed).find((part) => problem.includes(part));
+          if (reason) used.add(reason);
+          return !reason;
+        });
       results.push({
         window: window.name,
         width: window.width,

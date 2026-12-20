@@ -177,6 +177,8 @@ function LedgerPage() {
             {
               key: 'item',
               header: 'Item and batch',
+              // Read whole (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
                   <Text weight="semibold">{r.itemName}</Text>
@@ -189,6 +191,7 @@ function LedgerPage() {
             {
               key: 'movement',
               header: 'Movement',
+              wrap: true,
               render: (r) => (
                 <span>
                   {movementLabel[r.movementType] ?? r.movementType}
@@ -236,6 +239,7 @@ function LedgerPage() {
             {
               key: 'doc',
               header: 'Document',
+              wrap: true,
               render: (r) => (
                 <span>
                   {referenceModuleLabel(r.referenceModule)}
@@ -246,6 +250,7 @@ function LedgerPage() {
             {
               key: 'by',
               header: 'By',
+              wrap: true,
               priority: 'low',
               render: (r) => (
                 <span>

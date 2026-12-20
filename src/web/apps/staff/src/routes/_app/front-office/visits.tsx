@@ -139,6 +139,7 @@ function VisitsPage() {
             {
               key: 'patient',
               header: 'Patient',
+              wrap: true,
               render: (v) => (
                 <span>
                   <Text weight="semibold">{v.patientName}</Text>{' '}
@@ -153,9 +154,21 @@ function VisitsPage() {
                 </span>
               ),
             },
-            { key: 'uhid', header: 'UHID', priority: 'low', render: (v) => <Text font="monospace">{v.uhid}</Text> },
-            { key: 'dept', header: 'Department', render: (v) => v.departmentName ?? '—' },
-            { key: 'doctor', header: 'Doctor', priority: 'low', render: (v) => v.practitionerName ?? 'Any' },
+            {
+              key: 'uhid',
+              header: 'UHID',
+              fitContent: true,
+              priority: 'low',
+              render: (v) => <Text font="monospace">{v.uhid}</Text>,
+            },
+            { key: 'dept', header: 'Department', wrap: true, render: (v) => v.departmentName ?? '—' },
+            {
+              key: 'doctor',
+              header: 'Doctor',
+              wrap: true,
+              priority: 'low',
+              render: (v) => v.practitionerName ?? 'Any',
+            },
             {
               key: 'type',
               header: 'Type',
