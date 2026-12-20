@@ -3,7 +3,7 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 303,
+    "permissions": 304,
     "guardedEndpoints": 1887,
     "approvalKinds": 96
   },
@@ -143,6 +143,7 @@
         "inpatient.admissions.discharge",
         "inpatient.admissions.read",
         "inpatient.admissions.transfer",
+        "inpatient.bedboard.read",
         "inpatient.masters.manage",
         "insurance.claims.manage",
         "insurance.claims.writeoff.approve",
@@ -301,6 +302,7 @@
         "inpatient.admissions.discharge",
         "inpatient.admissions.read",
         "inpatient.admissions.transfer",
+        "inpatient.bedboard.read",
         "integrations.labels.print",
         "lab.orders.read",
         "masters.read",
@@ -399,6 +401,7 @@
         "inpatient.admissions.discharge",
         "inpatient.admissions.read",
         "inpatient.admissions.transfer",
+        "inpatient.bedboard.read",
         "integrations.labels.print",
         "inventory.cold_chain.record",
         "inventory.indents.raise",
@@ -500,7 +503,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 354,
+      "endpoints": 353,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -524,6 +527,7 @@
         "files.write",
         "hr.self",
         "inpatient.admissions.read",
+        "inpatient.bedboard.read",
         "insurance.policies.manage",
         "integrations.labels.print",
         "masters.read",
@@ -556,6 +560,7 @@
         "files.write",
         "hr.self",
         "inpatient.admissions.read",
+        "inpatient.bedboard.read",
         "integrations.labels.print",
         "masters.read",
         "patients.back_entry",
@@ -581,6 +586,7 @@
         "files.write",
         "hr.self",
         "inpatient.admissions.read",
+        "inpatient.bedboard.read",
         "insurance.claims.manage",
         "insurance.payers.manage",
         "insurance.policies.manage",
@@ -616,6 +622,7 @@
         "files.write",
         "hr.self",
         "inpatient.admissions.read",
+        "inpatient.bedboard.read",
         "integrations.labels.print",
         "inventory.cold_chain.manage",
         "inventory.cold_chain.record",
@@ -873,6 +880,7 @@
         "files.write",
         "hr.self",
         "inpatient.admissions.read",
+        "inpatient.bedboard.read",
         "integrations.labels.print",
         "masters.read",
         "mrd.births.record",
@@ -1032,6 +1040,7 @@
         "files.write",
         "hr.self",
         "inpatient.admissions.read",
+        "inpatient.bedboard.read",
         "integrations.labels.print",
         "masters.read",
         "patients.read",
@@ -3072,7 +3081,7 @@
     {
       "name": "inpatient.admissions.read",
       "area": "In-patients",
-      "description": "View admissions, the bed board, discharges and census statistics",
+      "description": "View admissions, discharges and census statistics",
       "defaultRoles": [
         "Billing",
         "Cashier",
@@ -3086,7 +3095,7 @@
         "Pharmacist"
       ],
       "administrative": false,
-      "endpoints": 22
+      "endpoints": 21
     },
     {
       "name": "inpatient.admissions.transfer",
@@ -3100,6 +3109,24 @@
       ],
       "administrative": false,
       "endpoints": 6
+    },
+    {
+      "name": "inpatient.bedboard.read",
+      "area": "In-patients",
+      "description": "View the live bed board: every ward's beds, their state and who is in them",
+      "defaultRoles": [
+        "Billing",
+        "Cashier",
+        "Dietitian",
+        "Doctor",
+        "HospitalAdmin",
+        "InsuranceDesk",
+        "MrdOfficer",
+        "Nurse",
+        "Pharmacist"
+      ],
+      "administrative": false,
+      "endpoints": 1
     },
     {
       "name": "inpatient.masters.manage",

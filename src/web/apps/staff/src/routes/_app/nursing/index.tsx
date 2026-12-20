@@ -155,6 +155,7 @@ function NursingStationPage() {
   const canMar = usePermission('nursing.mar');
   const canTransfuse = usePermission('bloodbank.transfuse');
   const canReadAdmissions = usePermission('inpatient.admissions.read');
+  const canSeeBedBoard = usePermission('inpatient.bedboard.read');
   const canTransfer = usePermission('inpatient.admissions.transfer');
   const canOrderRestraint = usePermission('nursing.restraint.order');
   const [storedWard, setStoredWard] = useStoredState(WARD_KEY);
@@ -218,7 +219,7 @@ function NursingStationPage() {
                 ))}
               </Select>
             </InlineField>
-            {wardId && (
+            {wardId && canSeeBedBoard && (
               <Button
                 icon={<BedRegular />}
                 onClick={() => void navigate({ to: '/inpatient/beds', search: { wardId } })}

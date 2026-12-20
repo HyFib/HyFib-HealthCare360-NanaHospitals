@@ -417,13 +417,12 @@ test('Casualty journey: unknown patient, triage, MLC, ER orders and charges, adm
     ).toBe(true);
     await doctor.keyboard.press('Escape');
 
-    // The admission desk admits him from the bed board, from the casualty visit.
+    // The admission desk admits him to a vacant bed, from the casualty visit. Reception admits without the bed board,
+    // which the IP coordinator watches (Nana, Dec 2026).
     const bed = vacantBed(db, 'GWM');
     const consultant = await theDoctor(api, db);
     const desk = await staff('frontoffice');
-    await desk.goto('/inpatient/beds');
-    await desk.getByRole('button', { name: new RegExp(`^Bed ${bed.label}, vacant`, 'i') }).click();
-    await desk.getByRole('button', { name: 'Admit a patient here' }).click();
+    await desk.goto(`/inpatient/admit?bedId=${bed.id}`);
     await expect(desk.getByRole('heading', { name: 'Admit patient' })).toBeVisible();
     const box = desk.getByPlaceholder('UHID, mobile number or name');
     await box.click();

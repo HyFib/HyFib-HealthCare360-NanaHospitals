@@ -81,7 +81,7 @@ As shipped, a visit is complete only when all six of its out-patient steps are d
 | Step | Who | Screen |
 |---|---|---|
 | Advise admission in the OPD or casualty. HC360 keeps no separate admission request. | Doctor | [Consultation](02-op-doctors-desk.md#3-consultation-encounter), [ER board](05-emergency-and-specialty-care.md#1-er-board) |
-| Admit the patient: choose a vacant bed, the doctors and the payer. HC360 issues the IP number, prints the admission slip and wristband, and opens the IP account. | Front office, Nurse or Doctor | [Admit patient](03-inpatient.md#3-admit-patient), [Bed board](03-inpatient.md#2-bed-board) |
+| Admit the patient: choose a vacant bed, the doctors and the payer. HC360 issues the IP number, prints the admission slip and wristband, and opens the IP account. | Front office, Nurse or Doctor | [Admit patient](03-inpatient.md#3-admit-patient); the [Bed board](03-inpatient.md#2-bed-board) for those who watch the beds |
 | Collect the advance. | Cashier, Billing | [Collect IP advance](03-inpatient.md#14-collect-ip-advance) |
 | Raise the cashless pre-authorisation for an insured patient. | Insurance desk | [Pre-authorisations](07-pharmacy-stores-and-finance.md#45-pre-authorisations) |
 | Ward care: the medication chart and doses (MAR), observations with early-warning scores, notes and handovers. | Nurse | [Nursing station](03-inpatient.md#9-nursing-station) |

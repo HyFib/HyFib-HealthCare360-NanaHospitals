@@ -45,7 +45,7 @@ const manifest: ModuleManifest = {
   section: 'inpatient',            // patients | clinical | diagnostics | inpatient | pharmacy | finance | virtual | support | engagement | people | insights | admin
   icon: BedRegular,
   order: 10,
-  links: [{ label: 'Bed board', to: '/inpatient/beds', permission: 'inpatient.admissions.read', keywords: ['ward', 'occupancy'] }],
+  links: [{ label: 'Bed board', to: '/inpatient/beds', permission: 'inpatient.bedboard.read', keywords: ['ward', 'occupancy'] }],
   quickActions: [{ label: 'Admit patient', to: '/inpatient/admit', permission: 'inpatient.admissions.admit', icon: PersonAddRegular, description: 'Assign a bed' }],
   widgets: [{ id: 'inpatient-census', permission: 'inpatient.admissions.read', span: 2, order: 30, component: CensusWidget }],
 };

@@ -132,6 +132,8 @@ export function useStoredState(key: string, initial = ''): [string, (value: stri
 
 export interface InpatientPermissions {
   read: boolean;
+  /** The live bed board (`inpatient.bedboard.read`): a desk may admit without it (reception at Nana, Dec 2026). */
+  board: boolean;
   admit: boolean;
   transfer: boolean;
   discharge: boolean;
@@ -145,6 +147,7 @@ export interface InpatientPermissions {
 export function useInpatientPermissions(): InpatientPermissions {
   return {
     read: usePermission('inpatient.admissions.read'),
+    board: usePermission('inpatient.bedboard.read'),
     admit: usePermission('inpatient.admissions.admit'),
     transfer: usePermission('inpatient.admissions.transfer'),
     discharge: usePermission('inpatient.admissions.discharge'),
