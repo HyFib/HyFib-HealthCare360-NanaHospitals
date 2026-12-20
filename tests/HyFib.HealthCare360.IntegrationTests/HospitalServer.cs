@@ -96,6 +96,7 @@ public sealed class HospitalServer : IAsyncLifetime
         [Users.SecondGynaecologist] = MtpRole,
         [Users.InsuranceDesk] = SystemRoles.InsuranceDesk,
         [Users.SecondInsuranceDesk] = SystemRoles.InsuranceDesk,
+        [Users.SecondHospitalAdmin] = SystemRoles.HospitalAdmin,
     };
 
     /// <summary>
@@ -1796,6 +1797,13 @@ public sealed class HospitalServer : IAsyncLifetime
 
         /// <summary>A second insurance desk user, who checks what the first recorded (MAKER-CHECKER.md, slice 12). Created on first use.</summary>
         public const string SecondInsuranceDesk = "insurance2";
+
+        /// <summary>
+        /// A second hospital administrator, who may approve grants: a grant to <see cref="HospitalAdmin"/>'s account, or to a
+        /// role they hold, then has someone to wait for. With only the account or role's holders left to approve it, a grant
+        /// is refused at once (GrantApprovals.ConflictedApproverCode). Created on first use.
+        /// </summary>
+        public const string SecondHospitalAdmin = "hospitaladmin2";
 
         /// <summary>Performs scans and records the woman's Form F declaration, but does not sign Form F. Created on first use.</summary>
         public const string Radiographer = "radiographer";

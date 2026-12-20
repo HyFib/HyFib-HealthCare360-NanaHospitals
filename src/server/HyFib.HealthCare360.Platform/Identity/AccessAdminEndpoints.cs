@@ -584,7 +584,8 @@ internal static class AccessAdminEndpoints
         {
             // Reactivating gives back what the account's roles hold.
             var administrative = await grants.AdministrativeAsync(activate ? [.. addRoles, .. user.Roles.Select(r => r.RoleId)] : addRoles, ct);
-            var decided = await grants.DecideAsync(self: user.Id == current.UserId, administrative, ct);
+            // The account it changes never approves it: the grant does not wait for them.
+            var decided = await grants.DecideAsync(self: user.Id == current.UserId, administrative, ct, cannotApprove: [user.Id]);
             if (decided.IsFailure)
             {
                 return decided.Error!.ToProblem();
@@ -981,7 +982,7 @@ internal static class AccessAdminEndpoints
 
         // Turning it back on gives its holders what it holds: the administrative permissions among them only someone who
         // holds them may approve, as only they may give them; and someone who holds the role gives it to themselves.
-        var decision = await grants.DecideAsync(holds, await grants.AdministrativeAsync([role.Id], ct), ct);
+        var decision = await grants.DecideAsync(holds, await grants.AdministrativeAsync([role.Id], ct), ct, await grants.HoldersAsync(role.Id, ct));
         if (decision.IsFailure)
         {
             return decision.Error!.ToProblem();
@@ -1176,7 +1177,8 @@ internal static class AccessAdminEndpoints
         if (adding.Count > 0)
         {
             var self = current.UserId is { } me && await db.Set<UserRole>().AnyAsync(ur => ur.UserId == me && ur.RoleId == role.Id, ct);
-            var decided = await grants.DecideAsync(self, [.. adding.Where(PlatformPermissions.IsAdministrative)], ct);
+            // Its holders never approve it (it gives them the permissions too): the grant does not wait for them.
+            var decided = await grants.DecideAsync(self, [.. adding.Where(PlatformPermissions.IsAdministrative)], ct, await grants.HoldersAsync(role.Id, ct));
             if (decided.IsFailure)
             {
                 return decided.Error!.ToProblem();

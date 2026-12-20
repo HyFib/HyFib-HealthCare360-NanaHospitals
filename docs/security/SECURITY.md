@@ -364,6 +364,13 @@ and grants nothing.
 
   What narrows it applies at once: roles, facilities or permissions taken away, a user deactivated, a role deleted, a role
   turned off (`role.deactivated`, by a holder of `admin.roles.manage`).
+  - **A grant waits only for someone who can approve it.** Nobody approves a change to their own account or a permission
+    added to a role they hold, so those people are not waited for: when the only other approvers are the account a grant
+    changes, or hold the role it changes, the grant is refused at once (`access.approvers_conflicted`), never given alone
+    and never a break-glass. Before, it waited seven days for nobody. Each request names who may approve it, the most
+    recently signed in first, with when each last signed in (`Who may approve it`), and says when none has signed in for 30
+    days. A live server's System health warns when fewer than two of the people who may approve grants have signed in
+    during the last 30 days (`access.approvers_away`). Who may approve is unchanged.
   - **A facility taken away applies to the sessions open in it.** A session is signed in to one facility, and its tokens
     carry it. Taking a facility from a user, or all facilities back to some, ends at once their sessions in a facility
     they no longer work in (`facility_removed`), as deactivating a user ends them all; their sessions elsewhere go on.

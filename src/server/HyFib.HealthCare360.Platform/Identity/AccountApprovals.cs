@@ -88,7 +88,7 @@ internal sealed class AccountApprovals(
     /// approve. A change to one's own account waits for someone else, and is refused when nobody else may approve it.
     /// </summary>
     public async Task<Result<GrantDecision>> DecideAsync(Guid userId, CancellationToken ct) =>
-        await grants.DecideAsync(self: userId == current.UserId, await grants.AdministrativeOfUserAsync(userId, ct), ct);
+        await grants.DecideAsync(self: userId == current.UserId, await grants.AdministrativeOfUserAsync(userId, ct), ct, cannotApprove: [userId]);
 
     /// <summary>
     /// Asks a second administrator to send <paramref name="user"/>, who has no mobile number or e-mail address, a temporary
