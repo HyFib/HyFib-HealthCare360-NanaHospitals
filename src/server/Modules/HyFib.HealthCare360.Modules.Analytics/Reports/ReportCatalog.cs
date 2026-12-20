@@ -166,6 +166,10 @@ internal sealed class ReportCatalog
         new LowStockSupplierWiseReport(),
         new ExcessStockSupplierWiseReport(),
 
+        // Pharmacy: medicines given free of cost at medical camps
+        new CampMedicinesIssuedReport(),
+        new CampSummaryReport(),
+
         // OT, dialysis and blood bank
         new OtUtilisationReport(),
         new OtRegisterReport(),
