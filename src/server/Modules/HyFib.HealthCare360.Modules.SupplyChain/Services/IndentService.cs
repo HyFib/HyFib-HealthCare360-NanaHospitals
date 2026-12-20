@@ -10,7 +10,8 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 /// issues; issuing consumes those reservations first. An indent from a sub-store moves stock as a transfer, an
 /// indent from a department books it as consumed. Cancelling, rejecting or closing releases the reservations.
 /// </summary>
-public sealed class IndentService(HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, TimeProvider time)
+public sealed class IndentService(
+    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, TimeProvider time, PharmacyStoreRegistration pharmacy)
 {
     public const string ReferenceModule = "supplychain.indent";
 
@@ -213,6 +214,11 @@ public sealed class IndentService(HospitalDbContext db, INumberSeries numbers, S
             }).ToList(),
         };
         slip.TotalValue = slip.Lines.Sum(l => l.Value);
+
+        // Out of a pharmacy store to a department or another kind of store, once the pharmacy has its own GSTIN: the slip is
+        // its tax invoice to the hospital.
+        var (sellerGstin, _) = await pharmacy.ForMoveAsync(indent.FacilityId, indent.FromStoreId, indent.ToStoreId, HospitalClock.ToLocalDate(now), ct);
+        slip.InvoiceUnder(sellerGstin, sellerGstin is null ? new Dictionary<Guid, (string?, decimal)>() : await pharmacy.ItemsAsync(slip.Lines.Select(l => l.ItemId), ct));
         db.Add(slip);
 
         if (!indent.IsOpen)

@@ -33,7 +33,21 @@ internal sealed class AccountingExporterRouter(
         var (provider, config, connection) = await ResolveAsync(facilityId, cancellationToken);
         if (provider is not null)
         {
-            return await provider.PushVouchersAsync(vouchers, config.Settings!, cancellationToken);
+            // Vouchers of a company of their own (the pharmacy's books, once it supplies under its own GSTIN) go to that
+            // company; the rest to the facility's. Each company's import answers for its vouchers, in the order sent.
+            var groups = vouchers.GroupBy(v => CompanyOf(v)).ToList();
+            if (groups.Count <= 1)
+            {
+                return await provider.PushVouchersAsync(vouchers, In(config.Settings!, groups.FirstOrDefault()?.Key), cancellationToken);
+            }
+
+            var results = new List<AccountingExportResult>();
+            foreach (var group in groups)
+            {
+                results.Add(await provider.PushVouchersAsync(group.ToList(), In(config.Settings!, group.Key), cancellationToken));
+            }
+
+            return Merge(vouchers, results);
         }
 
         var notConfigured = connection.State == AccountingConnectionState.NotConfigured;
@@ -53,10 +67,40 @@ internal sealed class AccountingExporterRouter(
             return new AccountingReadBack(false, connection.Message, [], []) { NotConfigured = connection.State == AccountingConnectionState.NotConfigured };
         }
 
-        var day = await provider.ReadDayAsync(date, config.Settings!, cancellationToken);
-        return day.Success
-            ? TallyReadBack.Compare(date, expected, day.Vouchers, TallyImportOptions.From(config.Settings!))
-            : new AccountingReadBack(false, day.Error, [], []);
+        // Each company the day's vouchers went to is read, the facility's always: what HC360 sent is compared with both.
+        var found = new List<TallyVoucherCopy>();
+        foreach (var company in expected.Select(CompanyOf).Prepend(null).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var day = await provider.ReadDayAsync(date, In(config.Settings!, company), cancellationToken);
+            if (!day.Success)
+            {
+                return new AccountingReadBack(false, company is null ? day.Error : $"{company}: {day.Error}", [], []);
+            }
+
+            found.AddRange(day.Vouchers);
+        }
+
+        return TallyReadBack.Compare(date, expected, found, TallyImportOptions.From(config.Settings!));
+    }
+
+    /// <summary>The company a voucher names when it is not the facility's own, else null.</summary>
+    private static string? CompanyOf(AccountingVoucher voucher) => string.IsNullOrWhiteSpace(voucher.Company) ? null : voucher.Company.Trim();
+
+    /// <summary>The settings for posting into <paramref name="company"/>; null: the facility's own company.</summary>
+    private static TallySettings In(TallySettings settings, string? company) => company is null ? settings : settings with { CompanyName = company };
+
+    /// <summary>The answers of the companies' imports, put back in the order the vouchers were sent.</summary>
+    internal static AccountingExportResult Merge(IReadOnlyList<AccountingVoucher> sent, IReadOnlyList<AccountingExportResult> results)
+    {
+        var answers = results.SelectMany(r => r.Vouchers).GroupBy(a => a.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var messages = results.Select(r => r.Message).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().ToList();
+        return new AccountingExportResult(
+            results.All(r => r.Success), results.Sum(r => r.Created), results.Sum(r => r.Altered), results.Sum(r => r.Errors),
+            messages.Count == 0 ? null : string.Join(" ", messages))
+        {
+            Vouchers = sent.Select(v => answers.GetValueOrDefault(v.Key) ?? new AccountingVoucherAnswer(v.Key, AccountingVoucherOutcome.NotSent)).ToList(),
+            NotConfigured = results.Count > 0 && results.All(r => r.NotConfigured),
+        };
     }
 
     /// <summary>
@@ -72,8 +116,21 @@ internal sealed class AccountingExporterRouter(
             throw new IntegrationException($"Voucher {invalid.Number} cannot be exported: {invalid.Problem}.");
         }
 
+        // One file is imported into one company: a day book that goes to two (the pharmacy's books kept apart) is not put in one.
+        var companies = vouchers.Select(CompanyOf).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (companies.Count > 1)
+        {
+            throw new IntegrationException(
+                $"The day book goes to two Tally companies (the hospital's and {companies.First(c => c is not null)}): post it through the Tally connection, which sends each voucher to its company.");
+        }
+
         var config = settings.Read<TallySettings, NoSecrets>(IntegrationNames.Tally, null, requireEnabled: false);
         var options = config.Settings is null ? new TallyImportOptions(null, "Primary Cost Category", null) : TallyImportOptions.From(config.Settings);
+        if (companies.SingleOrDefault() is { } only)
+        {
+            options = options with { CompanyName = only };
+        }
+
         return TallyXml.BuildImport(vouchers, options);
     }
 

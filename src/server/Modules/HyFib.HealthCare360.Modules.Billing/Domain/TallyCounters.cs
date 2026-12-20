@@ -201,6 +201,24 @@ public static class TallyLedgerMaps
         ModeLedgers = Clean(map.ModeLedgers, key => key),
         Pharmacy = Counter(map.Pharmacy),
         Canteen = Counter(map.Canteen),
+        PharmacyGst = map.PharmacyGst with
+        {
+            Company = string.IsNullOrWhiteSpace(map.PharmacyGst.Company) ? null : map.PharmacyGst.Company.Trim(),
+            OutputCgst = map.PharmacyGst.OutputCgst.Trim(),
+            OutputSgst = map.PharmacyGst.OutputSgst.Trim(),
+            OutputIgst = map.PharmacyGst.OutputIgst.Trim(),
+            InputCgst = map.PharmacyGst.InputCgst.Trim(),
+            InputSgst = map.PharmacyGst.InputSgst.Trim(),
+            InputIgst = map.PharmacyGst.InputIgst.Trim(),
+            PurchaseType = map.PharmacyGst.PurchaseType.Trim(),
+            DebitNoteType = map.PharmacyGst.DebitNoteType.Trim(),
+            DueToPharmacy = map.PharmacyGst.DueToPharmacy.Trim(),
+            HospitalAccount = map.PharmacyGst.HospitalAccount.Trim(),
+            PackageMedicines = map.PharmacyGst.PackageMedicines.Trim(),
+            CreditNoteType = map.PharmacyGst.CreditNoteType.Trim(),
+            ReceiptType = map.PharmacyGst.ReceiptType.Trim(),
+            SalesType = map.PharmacyGst.SalesType.Trim(),
+        },
         BankLedgers = map.BankLedgers?
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Select(name => name.Trim())

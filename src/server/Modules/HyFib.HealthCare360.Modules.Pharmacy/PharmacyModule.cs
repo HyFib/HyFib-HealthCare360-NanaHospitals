@@ -1,6 +1,7 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Adr;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Dashboard;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.GstRegistration;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Ndps;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
@@ -49,6 +50,9 @@ public static class PharmacyPermissions
     /// </summary>
     public const string RefundsApprove = "billing.refunds.approve";
 
+    /// <summary>Set the pharmacy's own GST registration: its GSTIN, legal name and the day it sells under it from.</summary>
+    public const string GstConfigure = "pharmacy.gst.configure";
+
     /// <summary>Anyone working a pharmacy counter (stock pickers, queue, batch lists).</summary>
     internal static readonly string[] CounterStaff = [QueueRead, Dispense, Sales, IpIssue];
 
@@ -70,6 +74,7 @@ public static class PharmacyPermissions
         new(AdrReport, "Pharmacy", "Report suspected adverse drug reactions (PvPI)", [SystemRoles.Pharmacist, SystemRoles.Doctor, SystemRoles.Nurse]),
         new(AdrManage, "Pharmacy", "Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre",
             [SystemRoles.Pharmacist, SystemRoles.QualityManager, SystemRoles.HospitalAdmin]),
+        new(GstConfigure, "Pharmacy", "Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from", [SystemRoles.HospitalAdmin]),
     ];
 }
 
@@ -128,5 +133,6 @@ public sealed class PharmacyModule : IModule
         AdrEndpoints.Map(endpoints);
         RefillEndpoints.Map(endpoints);
         DashboardEndpoints.Map(endpoints);
+        GstRegistrationEndpoints.Map(endpoints);
     }
 }

@@ -203,12 +203,13 @@ internal static class InpatientEndpoints
             issue.TotalAmount,
             issue.Lines.OrderBy(l => l.ItemName).Select(l => new IpIssueLineDto(
                 l.Id, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity, l.UnitMrp, l.Amount, l.ReturnedQuantity, l.ChargeId, l.UnitPrice,
-                l.ShortExpiryReason)).ToList(),
+                l.ShortExpiryReason, l.HsnCode, l.GstRate, l.TaxableAmount, l.CgstAmount, l.SgstAmount)).ToList(),
             returns.Select(r => new WardReturnDto(
                 r.Id, r.Number, r.ReturnedAt, r.Reason, r.CreditAmount,
                 r.Lines.Select(l => new WardReturnLineDto(l.IpIssueLineId, l.ItemName, l.BatchNumber, l.Quantity, l.CreditAmount, l.Restocked, l.ChargeReversal)).ToList(),
                 refunded.GetValueOrDefault(r.Id)))
                 .ToList(),
-            pending));
+            pending,
+            issue.SellerGstin is null ? null : new PharmacySeller(issue.SellerGstin, issue.SellerLegalName ?? string.Empty, issue.SellerTradeName)));
     }
 }

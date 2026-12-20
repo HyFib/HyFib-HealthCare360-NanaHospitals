@@ -18,6 +18,8 @@ internal sealed class ChargeConfiguration : IEntityTypeConfiguration<Charge>
         b.Property(x => x.TaxRate).HasPrecision(5, 2);
         b.Property(x => x.BedMultiplier).HasPrecision(9, 4);
         b.Property(x => x.Device).HasDeviceJson();
+        b.Property(x => x.SupplierGstin).HasMaxLength(15);
+        b.Ignore(x => x.IsCollectedForSupplier);
         b.Ignore(x => x.IsAvailableForBilling);
         b.Ignore(x => x.IsCredit);
         b.HasOne<Patient>().WithMany().HasForeignKey(x => x.PatientId).OnDelete(DeleteBehavior.Restrict);
@@ -83,6 +85,7 @@ internal sealed class BillLineConfiguration : IEntityTypeConfiguration<BillLine>
         b.Property(x => x.ServiceCode).HasMaxLength(32);
         b.Property(x => x.Description).HasMaxLength(300);
         b.Property(x => x.SacCode).HasMaxLength(16);
+        b.Property(x => x.SupplierGstin).HasMaxLength(15);
         b.Property(x => x.Quantity).HasPrecision(18, 3);
         b.Property(x => x.TariffDiscountPercent).HasPrecision(5, 2);
         b.Property(x => x.TaxRate).HasPrecision(5, 2);

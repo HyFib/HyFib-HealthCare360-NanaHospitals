@@ -452,6 +452,11 @@ public static class SettingGuard
         ["lab.tubeLegacyGraceDays"] = new SettingRedirect("Grace period for tubes numbered before the check digit",
             "Days after tube numbers gained their check digit in which a number that does not check may still find a tube numbered before it (3 when not set). Longer, a tube number typed with a digit wrong can find another patient's old tube."),
 
+        // PharmacyGstRegistrations.SettingKey: the GSTIN the pharmacy's invoices are issued under, and from which day. It has a
+        // screen of its own, which checks it; changed here, it waits for a second administrator.
+        ["pharmacy.gst.registration"] = new SettingRedirect("Pharmacy GST registration",
+            "The GSTIN, legal name and starting day the pharmacy's invoices, in-patient issues and returns are issued under, apart from the hospital's GSTIN."),
+
         // DoctorFeeService.TdsSetting: either way is wrong, so any change waits.
         ["doctorfees.tds.percent"] = new SettingRedirect("TDS on doctors' fees",
             "The income tax withheld from doctors' payouts (section 194J): too little leaves the hospital owing it, too much underpays the doctors."),

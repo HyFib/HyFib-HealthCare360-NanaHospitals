@@ -478,6 +478,9 @@ public sealed class ChargeService(
             // Only a bed's day is room rent.
             Room = item.Category == ServiceCategory.BedCharge ? request.Room : null,
             Device = request.Device,
+
+            // Supplied under the pharmacy's own GSTIN: a return is the same supplier's, as the charge it returns was.
+            SupplierGstin = original is not null ? original.SupplierGstin : Gstin.Normalize(request.SupplierGstin),
         };
         // A return is credited at the unit price (above), the concession and the GST rate the charge it returns had, whatever
         // plan the stay is on now (one moved onto a payer whose plan gives a concession since, say) and whatever rate the
@@ -489,7 +492,8 @@ public sealed class ChargeService(
         }
         else
         {
-            charge.ApplyPrice(quote, item.TaxRate, context.Plan?.DefaultDiscountPercent ?? 0m, context.Plan?.Id);
+            // The pharmacy's GST is inside its MRP and on its own invoice: the hospital charges none of its own on the line.
+            charge.ApplyPrice(quote, charge.IsCollectedForSupplier ? 0m : item.TaxRate, context.Plan?.DefaultDiscountPercent ?? 0m, context.Plan?.Id);
         }
 
         if (charge.IsCredit)

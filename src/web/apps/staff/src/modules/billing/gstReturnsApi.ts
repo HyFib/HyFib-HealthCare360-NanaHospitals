@@ -131,27 +131,47 @@ export interface Gstr3bReturn {
 
 const base = '/api/v1/billing/gst-returns';
 
+/**
+ * Whose returns: the hospital's GSTIN, or the pharmacy's own once it has one (each GSTIN files its own GSTR-1 and
+ * GSTR-3B, with the documents issued under it).
+ */
+export type GstRegistration = 'Hospital' | 'Pharmacy';
+
+/** The query for a registration: the hospital's is the server's default, so it asks for nothing. */
+function whose(registration: GstRegistration): { registration?: GstRegistration } {
+  return registration === 'Pharmacy' ? { registration } : {};
+}
+
 export const gstReturnQueries = {
-  gstr1: (month: string) =>
+  gstr1: (month: string, registration: GstRegistration = 'Hospital') =>
     queryOptions({
-      queryKey: ['gst-returns', 'gstr1', month] as const,
-      queryFn: ({ signal }) => api.get<Gstr1Return>(`${base}/gstr1`, { query: { month }, signal }),
+      queryKey: ['gst-returns', 'gstr1', month, registration] as const,
+      queryFn: ({ signal }) =>
+        api.get<Gstr1Return>(`${base}/gstr1`, { query: { month, ...whose(registration) }, signal }),
     }),
-  gstr3b: (month: string) =>
+  gstr3b: (month: string, registration: GstRegistration = 'Hospital') =>
     queryOptions({
-      queryKey: ['gst-returns', 'gstr3b', month] as const,
-      queryFn: ({ signal }) => api.get<Gstr3bReturn>(`${base}/gstr3b`, { query: { month }, signal }),
+      queryKey: ['gst-returns', 'gstr3b', month, registration] as const,
+      queryFn: ({ signal }) =>
+        api.get<Gstr3bReturn>(`${base}/gstr3b`, { query: { month, ...whose(registration) }, signal }),
     }),
 };
 
 export const gstReturnApi = {
-  gstr1Json: (month: string) => api.blob(`${base}/gstr1/json`, { query: { month } }),
+  gstr1Json: (month: string, registration: GstRegistration = 'Hospital') =>
+    api.blob(`${base}/gstr1/json`, { query: { month, ...whose(registration) } }),
   /** Records that the month's GSTR-1 was filed: once per GSTIN and month. */
-  markFiled: (month: string, arn: string, filedOn: string) =>
-    api.post<Gstr1Filing>(`${base}/gstr1/filing`, { month, arn, filedOn }),
+  markFiled: (month: string, arn: string, filedOn: string, registration: GstRegistration = 'Hospital') =>
+    api.post<Gstr1Filing>(`${base}/gstr1/filing`, { month, arn, filedOn, ...whose(registration) }),
   /** Corrects a recorded filing (a mistyped ARN or date), with the reason. */
-  correctFiling: (month: string, arn: string, filedOn: string, reason: string, version: number) =>
-    api.put<Gstr1Filing>(`${base}/gstr1/filing`, { month, arn, filedOn, reason, version }),
+  correctFiling: (
+    month: string,
+    arn: string,
+    filedOn: string,
+    reason: string,
+    version: number,
+    registration: GstRegistration = 'Hospital',
+  ) => api.put<Gstr1Filing>(`${base}/gstr1/filing`, { month, arn, filedOn, reason, version, ...whose(registration) }),
 };
 
 /** The sum of a document's or row's tax: IGST, CGST, SGST and cess. */

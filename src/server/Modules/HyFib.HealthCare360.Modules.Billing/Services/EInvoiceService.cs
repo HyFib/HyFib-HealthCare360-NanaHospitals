@@ -851,6 +851,15 @@ public sealed class EInvoiceService(
         }
 
         var facility = await db.Set<Facility>().AsNoTracking().FirstAsync(f => f.Id == document.FacilityId, ct);
+
+        // The portal connection is the facility's, for its own GSTIN: a document of the pharmacy's own GSTIN is not sent
+        // under it, as the portal would register it to the hospital. The pharmacy's portal user is set up first.
+        if (document.SellerGstin is { } own && !string.Equals(Gstin.Normalize(own), Gstin.Normalize(facility.Gstin), StringComparison.Ordinal))
+        {
+            return Error.Rule("einvoice.other_gstin",
+                $"{document.Number} was issued under the pharmacy's own GSTIN {own}. The e-invoice portal connection here is the hospital's, for {facility.Gstin}: generate its IRN on the portal under the pharmacy's GSTIN.");
+        }
+
         return (document, new EInvoiceSeller(facility.Gstin, facility.LegalName ?? facility.Name, facility.Address, facility.Phone, facility.Email), applicable);
     }
 
@@ -945,7 +954,17 @@ internal sealed class BillEInvoiceSource(HospitalDbContext db) : IEInvoiceSource
                 join p in db.Set<Payer>() on b.PayerId equals p.Id
                 where b.FacilityId == facilityId && b.Status != BillStatus.Draft && b.TaxAmount != 0 && p.Gstin != null
                       && b.FinalizedAt >= start && b.FinalizedAt < end
-                select new { b.Id, b.BillNumber, b.FinalizedAt, p.Gstin, p.Name, b.NetAmount, b.Status })
+                select new
+                {
+                    b.Id,
+                    b.BillNumber,
+                    b.FinalizedAt,
+                    p.Gstin,
+                    p.Name,
+                    b.Status,
+                    // What the bill collects for the pharmacy's own GSTIN is the pharmacy's supply, not on the hospital's invoice.
+                    NetAmount = b.NetAmount - (db.Set<BillLine>().Where(l => l.BillId == b.Id && l.SupplierGstin != null).Sum(l => (decimal?)l.NetAmount) ?? 0m),
+                })
             .ToListAsync(cancellationToken);
         return bills
             .Select(b => new EInvoiceCandidate(Source, b.Id, b.BillNumber ?? string.Empty, BillingTime.LocalDate(b.FinalizedAt!.Value), b.Gstin!, b.Name,
@@ -975,7 +994,11 @@ internal sealed class BillEInvoiceSource(HospitalDbContext db) : IEInvoiceSource
             return null;
         }
 
-        var lines = await db.Set<BillLine>().AsNoTracking().Where(l => l.BillId == bill.Id).OrderBy(l => l.SortOrder).ToListAsync(cancellationToken);
+        var all = await db.Set<BillLine>().AsNoTracking().Where(l => l.BillId == bill.Id).OrderBy(l => l.SortOrder).ToListAsync(cancellationToken);
+
+        // Lines collected for the pharmacy's own GSTIN (and their returns) are the pharmacy's supply: they stay off the
+        // hospital's invoice, and off its value, as they stay off its GST returns (BillingGstReturnSource).
+        var lines = all.Where(l => l.SupplierGstin is null).ToList();
 
         // Returns on the bill are netted into the lines that charged what came back (the portal takes no negative line).
         var returned = lines.Where(l => l.Quantity < 0m || l.GrossAmount < 0m).Select(l => l.ChargeId).ToList();
@@ -992,7 +1015,7 @@ internal sealed class BillEInvoiceSource(HospitalDbContext db) : IEInvoiceSource
         return new EInvoiceDocument(
             Source, bill.Id, bill.FacilityId, bill.BillNumber ?? string.Empty, BillingTime.LocalDate(finalizedAt),
             new EInvoiceBuyer(gstin, payer.Name, payer.Address, payer.Phone, payer.Email), placeOfSupply,
-            items, bill.RoundOffAmount, bill.NetAmount, IsCancelled(bill.Status), problem);
+            items, bill.RoundOffAmount, bill.NetAmount - BillingGstReturnSource.Collected(all), IsCancelled(bill.Status), problem);
     }
 }
 

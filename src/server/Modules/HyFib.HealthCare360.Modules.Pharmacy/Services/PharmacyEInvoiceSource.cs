@@ -49,7 +49,10 @@ internal sealed class PharmacyEInvoiceSource(HospitalDbContext db) : IEInvoiceSo
         return new EInvoiceDocument(
             Key, sale.Id, sale.FacilityId, sale.InvoiceNumber, HospitalClock.ToLocalDate(sale.SoldAt),
             new EInvoiceBuyer(gstin, sale.BuyerLegalName ?? string.Empty, sale.BuyerAddress, null, null), sale.PlaceOfSupply ?? string.Empty, items,
-            sale.RoundOff, sale.NetAmount, sale.Status == SaleStatus.Cancelled);
+            sale.RoundOff, sale.NetAmount, sale.Status == SaleStatus.Cancelled)
+        {
+            SellerGstin = sale.SellerGstin,
+        };
     }
 }
 
@@ -118,6 +121,10 @@ internal sealed class PharmacyReturnEInvoiceSource(HospitalDbContext db) : IEInv
             Key, saleReturn.Id, saleReturn.FacilityId, saleReturn.ReturnNumber, returnedOn,
             new EInvoiceBuyer(gstin, sale.BuyerLegalName ?? string.Empty, sale.BuyerAddress, null, null), sale.PlaceOfSupply ?? string.Empty, items,
             saleReturn.RoundOff, saleReturn.RefundAmount, IsCancelled: false, Type: EInvoiceDocumentTypes.CreditNote,
-            Preceding: new EInvoicePreceding(PharmacyEInvoiceSource.Key, sale.Id, sale.InvoiceNumber, soldOn));
+            Preceding: new EInvoicePreceding(PharmacyEInvoiceSource.Key, sale.Id, sale.InvoiceNumber, soldOn))
+        {
+            // A credit note is issued under the GSTIN its invoice was.
+            SellerGstin = sale.SellerGstin,
+        };
     }
 }

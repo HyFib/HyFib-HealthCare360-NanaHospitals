@@ -67,6 +67,18 @@ public sealed record CounterInvoice(
 
     /// <summary>What was not taken in money: put on the customer's account. Derived, so the figures always add up.</summary>
     public decimal OnAccount => Total - Payments.Sum(p => p.Amount);
+
+    /// <summary>
+    /// The counter's own GSTIN the invoice was issued under when it is not the hospital's (the pharmacy's, once its own
+    /// registration applies: <see cref="PharmacyGstRegistration"/>); null for the hospital's.
+    /// </summary>
+    public string? SellerGstin { get; init; }
+
+    /// <summary>
+    /// An in-patient issue to a ward, invoiced under the pharmacy's own GSTIN: the patient's IP bill collects it, so what is
+    /// owed is the hospital's account with the pharmacy, not a customer's.
+    /// </summary>
+    public bool ChargedToHospital { get; init; }
 }
 
 /// <summary>A return of a counter's invoice booked on the day: a credit note of its own.</summary>
@@ -86,12 +98,21 @@ public sealed record CounterReturn(
 
     /// <summary>What was set against the invoice's balance due. Derived, so the figures always add up.</summary>
     public decimal AgainstDue => Total - PaidBack.Sum(p => p.Amount);
+
+    /// <summary>The GSTIN of the invoice it returns goods of, when not the hospital's (<see cref="CounterInvoice.SellerGstin"/>).</summary>
+    public string? SellerGstin { get; init; }
+
+    /// <summary>A return from a ward of an in-patient issue: it comes off the hospital's account with the pharmacy.</summary>
+    public bool ChargedToHospital { get; init; }
 }
 
 /// <summary>An invoice's balance on account paid on the day, after the day it was sold or later that day.</summary>
 public sealed record CounterCollection(string InvoiceNumber, Guid? PatientId, string? CustomerName, IReadOnlyList<CounterPayment> Payments)
 {
     public decimal Amount => Payments.Sum(p => p.Amount);
+
+    /// <summary>The GSTIN of the invoice whose balance was paid, when not the hospital's: its receivable is that registration's.</summary>
+    public string? SellerGstin { get; init; }
 }
 
 /// <summary>A counter's day invoice by invoice: the invoices sold, the returns booked and the balances paid.</summary>

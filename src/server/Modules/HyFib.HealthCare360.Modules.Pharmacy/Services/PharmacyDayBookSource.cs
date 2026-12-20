@@ -6,7 +6,9 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// <summary>
 /// The pharmacy counter's day for Billing's Tally day book (INT-TALLY), summed (<see cref="ICounterSalesSource"/>) or invoice
 /// by invoice (<see cref="ICounterInvoiceSource"/>), and its card and UPI payments for the card and UPI settlement match.
-/// In-patient issues are not here: they reach the IP bill as charges.
+/// In-patient issues under the hospital's GSTIN are not here: they reach the IP bill as charges, as part of the hospital's
+/// care. Those made under the pharmacy's own GSTIN are its invoices, charged to the hospital, which collects them on the IP
+/// bill: invoice by invoice, they are here with their ward returns (<see cref="PharmacyDayBook.Inpatient"/>).
 /// </summary>
 internal sealed class PharmacyDayBookSource(HospitalDbContext db) : ICounterSalesSource, ICounterInvoiceSource
 {
@@ -45,7 +47,25 @@ internal sealed class PharmacyDayBookSource(HospitalDbContext db) : ICounterSale
         var otherIds = returns.Select(r => r.SaleId).Concat(paidOn).Where(id => !soldIds.Contains(id)).Distinct().ToList();
         var others = otherIds.Count == 0 ? [] : await sales.Where(s => otherIds.Contains(s.Id)).ToListAsync(cancellationToken);
 
-        return PharmacyDayBook.Invoices(date, sold, returns, sold.Concat(others).ToDictionary(s => s.Id));
+        // The in-patient issues and ward returns of the day made under the pharmacy's own GSTIN, with the issues returned.
+        var issued = await db.Set<IpIssue>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Include(i => i.Lines)
+            .Where(i => i.FacilityId == facilityId && i.SellerGstin != null && i.IssuedAt >= start && i.IssuedAt < end)
+            .ToListAsync(cancellationToken);
+        var wardReturns = await db.Set<WardReturn>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking().Include(r => r.Lines)
+            .Where(r => r.FacilityId == facilityId && r.SellerGstin != null && r.ReturnedAt >= start && r.ReturnedAt < end)
+            .ToListAsync(cancellationToken);
+        var returnedIssueIds = wardReturns.Select(r => r.IpIssueId).Distinct().ToList();
+        var returnedIssues = await db.Set<IpIssue>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(i => returnedIssueIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id, i => i.Number, cancellationToken);
+
+        var day = PharmacyDayBook.Invoices(date, sold, returns, sold.Concat(others).ToDictionary(s => s.Id));
+        var (ipInvoices, ipReturns) = PharmacyDayBook.Inpatient(issued, wardReturns, returnedIssues);
+        return day with
+        {
+            Invoices = [.. day.Invoices, .. ipInvoices],
+            Returns = [.. day.Returns, .. ipReturns],
+        };
     }
 
     /// <summary>
@@ -188,7 +208,10 @@ internal static class PharmacyDayBook
                 s.InvoiceNumber, s.SoldAt, s.PatientId, Clean(s.CustomerName), Buyer(s),
                 Tax(s.Items.Select(i => (i.GstRate, i.TaxableAmount, i.CgstAmount, i.SgstAmount, i.IgstAmount))),
                 s.RoundOff,
-                Payments(s.Payments.Where(p => !p.IsRefund && p.Mode != PaymentMode.Credit && p.ReceivedAt == s.SoldAt))))
+                Payments(s.Payments.Where(p => !p.IsRefund && p.Mode != PaymentMode.Credit && p.ReceivedAt == s.SoldAt)))
+            {
+                SellerGstin = s.SellerGstin,
+            })
             .ToList();
 
         var credited = returns.OrderBy(r => r.ReturnedAt).ThenBy(r => r.ReturnNumber, StringComparer.Ordinal).Select(r =>
@@ -212,7 +235,10 @@ internal static class PharmacyDayBook
                 : [];
             return new CounterReturn(
                 r.ReturnNumber, r.ReturnedAt, sale?.InvoiceNumber ?? string.Empty, r.PatientId ?? sale?.PatientId, Clean(sale?.CustomerName),
-                sale is null ? null : Buyer(sale), tax, paidBack, r.RoundOff);
+                sale is null ? null : Buyer(sale), tax, paidBack, r.RoundOff)
+            {
+                SellerGstin = sale?.SellerGstin,
+            };
         }).ToList();
 
         var collections = sales.Values.Where(s => s.Status != SaleStatus.Cancelled)
@@ -221,10 +247,45 @@ internal static class PharmacyDayBook
                 .ToList()))
             .Where(c => c.Paid.Count > 0)
             .OrderBy(c => c.Sale.InvoiceNumber, StringComparer.Ordinal)
-            .Select(c => new CounterCollection(c.Sale.InvoiceNumber, c.Sale.PatientId, Clean(c.Sale.CustomerName), Payments(c.Paid)))
+            .Select(c => new CounterCollection(c.Sale.InvoiceNumber, c.Sale.PatientId, Clean(c.Sale.CustomerName), Payments(c.Paid))
+            {
+                SellerGstin = c.Sale.SellerGstin,
+            })
             .ToList();
 
         return new CounterInvoicesDay(PharmacyDayBookSource.Key, date, invoices, credited, collections);
+    }
+
+    /// <summary>
+    /// The in-patient issues and ward returns made under the pharmacy's own GSTIN (pure, unit-tested): each issue an invoice
+    /// of the pharmacy's to the patient, at what it charged with its GST by rate, nothing taken in money, all of it owed by
+    /// the hospital, whose IP bill collects it; each ward return a credit note of the issue's, off that account. An issue
+    /// under the hospital's GSTIN is not passed in.
+    /// </summary>
+    public static (IReadOnlyList<CounterInvoice> Invoices, IReadOnlyList<CounterReturn> Returns) Inpatient(
+        IReadOnlyList<IpIssue> issues, IReadOnlyList<WardReturn> wardReturns, IReadOnlyDictionary<Guid, string> issueNumbers)
+    {
+        var invoices = issues.Where(i => i.SellerGstin is not null)
+            .OrderBy(i => i.IssuedAt).ThenBy(i => i.Number, StringComparer.Ordinal)
+            .Select(i => new CounterInvoice(
+                i.Number, i.IssuedAt, i.PatientId, null, null,
+                Tax(i.Lines.Select(l => (l.GstRate, l.TaxableAmount, l.CgstAmount, l.SgstAmount, 0m))), 0m, [])
+            {
+                SellerGstin = i.SellerGstin,
+                ChargedToHospital = true,
+            })
+            .ToList();
+        var returns = wardReturns.Where(r => r.SellerGstin is not null && r.CreditAmount != 0)
+            .OrderBy(r => r.ReturnedAt).ThenBy(r => r.Number, StringComparer.Ordinal)
+            .Select(r => new CounterReturn(
+                r.Number, r.ReturnedAt, issueNumbers.GetValueOrDefault(r.IpIssueId) ?? string.Empty, r.PatientId, null, null,
+                Tax(r.Lines.Select(l => (l.GstRate, l.TaxableAmount, l.CgstAmount, l.SgstAmount, 0m))), [])
+            {
+                SellerGstin = r.SellerGstin,
+                ChargedToHospital = true,
+            })
+            .ToList();
+        return (invoices, returns);
     }
 
     /// <summary>The registered buyer of a B2B sale, with the place of supply.</summary>

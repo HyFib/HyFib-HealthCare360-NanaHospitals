@@ -4,6 +4,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Features.VendorAccounts;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Numbering;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.SupplyChain.Services;
 
@@ -18,7 +19,8 @@ public sealed record VendorDocumentPayload(Guid DocumentId);
 /// through <see cref="IVendorAccountsSource"/>: a Debit Note voucher and a Journal.
 /// </summary>
 public sealed class VendorAccountService(
-    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, IApprovals approvals, IAuditLogger audit, TimeProvider time)
+    HospitalDbContext db, INumberSeries numbers, StockService stock, ICurrentUser currentUser, IApprovals approvals, IAuditLogger audit, TimeProvider time,
+    ISettingsService settings)
 {
     public const string ReferenceModule = "supplychain.debit_note";
     public const string DebitNoteKind = "purchase.debit_note";
@@ -241,7 +243,16 @@ public sealed class VendorAccountService(
             VendorReference = request.VendorReference?.Trim(),
             RaisedAt = time.GetUtcNow(),
             RaisedByUserId = currentUser.UserId,
+
+            // Asked for the pharmacy's account with the supplier: the pharmacy's books, once it buys under its own GSTIN.
+            PharmacyGstin = request.ForPharmacy
+                ? (await PharmacyGstRegistrations.SellerOnAsync(settings, facilityId, HospitalClock.ToLocalDate(time.GetUtcNow()), ct))?.Gstin
+                : null,
         };
+        if (request.ForPharmacy && adjustment.PharmacyGstin is null)
+        {
+            return Error.Field("forPharmacy", "The pharmacy has no GST registration of its own in force: raise the adjustment for the hospital.");
+        }
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         adjustment.Number = await numbers.NextAsync(SupplyChainNumberSeries.PayableAdjustment, facilityId, ct);
         db.Add(adjustment);
@@ -387,7 +398,7 @@ internal sealed class PayableAdjustmentApproval(VendorAccountService accounts) :
 }
 
 /// <summary>Posted debit notes and payable adjustments of a day, for Billing's Tally day book (<see cref="IVendorAccountsSource"/>).</summary>
-internal sealed class VendorAccountsDayBookSource(HospitalDbContext db) : IVendorAccountsSource
+internal sealed class VendorAccountsDayBookSource(HospitalDbContext db, ISettingsService settings) : IVendorAccountsSource
 {
     public async Task<VendorAccountsDay> GetDayAsync(Guid facilityId, DateOnly date, CancellationToken cancellationToken)
     {
@@ -407,20 +418,37 @@ internal sealed class VendorAccountsDayBookSource(HospitalDbContext db) : IVendo
             ? []
             : await db.Set<GoodsReceiptNote>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
                 .Where(g => receiptIds.Contains(g.Id))
-                .Select(g => new { g.Id, g.VendorInvoiceNumber })
-                .ToDictionaryAsync(g => g.Id, g => g.VendorInvoiceNumber, cancellationToken);
-        var notes = posted.Select(n => new VendorDebitNoteEntry(
-                n.Number, names.GetValueOrDefault(n.VendorId) ?? string.Empty, n.VendorReference,
-                n.TaxableAmount, n.CgstAmount, n.SgstAmount, n.IgstAmount,
-                n.GoodsReceiptId is { } receipt ? invoices.GetValueOrDefault(receipt) : null,
-                SupplierTax.ByRate(n.Lines.Select(l => (l.GstRate, l.TaxableAmount, l.CgstAmount, l.SgstAmount, l.IgstAmount)))))
+                .Select(g => new { g.Id, g.VendorInvoiceNumber, g.ReceivedOn })
+                .ToDictionaryAsync(g => g.Id, g => (Invoice: g.VendorInvoiceNumber, g.ReceivedOn), cancellationToken);
+
+        // Goods sent back from a pharmacy store that bought them under the pharmacy's own GSTIN go back out of its books: the
+        // note follows the receipt it names (by the day the goods came), or its own day when it names none, as its GST does.
+        var storeIds = posted.Select(n => n.StoreId).Distinct().ToList();
+        var pharmacyStores = (await db.Set<Store>().IgnoreQueryFilters().AsNoTracking()
+            .Where(s => storeIds.Contains(s.Id) && s.Type == StoreType.Pharmacy).Select(s => s.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var registration = pharmacyStores.Count == 0 ? null : await PharmacyGstRegistrations.GetAsync(settings, facilityId, cancellationToken);
+        var notes = posted.Select(n =>
+            {
+                var receipt = n.GoodsReceiptId is { } id && invoices.TryGetValue(id, out var found) ? found : ((string Invoice, DateOnly ReceivedOn)?)null;
+                return new VendorDebitNoteEntry(
+                    n.Number, names.GetValueOrDefault(n.VendorId) ?? string.Empty, n.VendorReference,
+                    n.TaxableAmount, n.CgstAmount, n.SgstAmount, n.IgstAmount,
+                    receipt?.Invoice,
+                    SupplierTax.ByRate(n.Lines.Select(l => (l.GstRate, l.TaxableAmount, l.CgstAmount, l.SgstAmount, l.IgstAmount))))
+                {
+                    BuyerGstin = pharmacyStores.Contains(n.StoreId) ? registration?.SellerOn(receipt?.ReceivedOn ?? date)?.Gstin : null,
+                };
+            })
             .ToList();
         var adjustments = await db.Set<VendorPayableAdjustment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
             .Where(a => a.FacilityId == facilityId && a.Status == VendorDocumentStatus.Posted && a.PostedAt >= start && a.PostedAt < end)
             .OrderBy(a => a.PostedAt)
             .Select(a => new VendorPayableAdjustmentEntry(
                 a.Number, vendors.Where(v => v.Id == a.VendorId).Select(v => v.Name).FirstOrDefault() ?? string.Empty,
-                a.Direction == PayableAdjustmentDirection.Reduce, a.Amount, a.VendorReference))
+                a.Direction == PayableAdjustmentDirection.Reduce, a.Amount, a.VendorReference)
+            {
+                BuyerGstin = a.PharmacyGstin,
+            })
             .ToListAsync(cancellationToken);
         return new VendorAccountsDay(notes, adjustments);
     }

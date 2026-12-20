@@ -44,6 +44,9 @@ internal sealed class IndentIssueConfiguration : IEntityTypeConfiguration<Indent
         b.Property(x => x.Number).HasMaxLength(24);
         b.Property(x => x.ReceivedByName).HasMaxLength(120);
         b.Property(x => x.Remarks).HasMaxLength(500);
+        b.Property(x => x.SellerGstin).HasMaxLength(15);
+        b.Ignore(x => x.TaxableAmount);
+        b.Ignore(x => x.InvoiceAmount);
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.IndentIssueId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<Indent>().WithMany().HasForeignKey(x => x.IndentId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.Number).IsUnique();
@@ -61,6 +64,8 @@ internal sealed class IndentIssueLineConfiguration : IEntityTypeConfiguration<In
         b.Property(x => x.BatchNumber).HasMaxLength(40);
         b.Property(x => x.Quantity).IsQuantity();
         b.Property(x => x.UnitCost).IsUnitRate();
+        b.Property(x => x.HsnCode).HasMaxLength(8);
+        b.Property(x => x.GstRate).IsPercent();
         b.HasIndex(x => x.BatchId);
     }
 }
@@ -73,6 +78,9 @@ internal sealed class StockTransferConfiguration : IEntityTypeConfiguration<Stoc
         b.Property(x => x.Number).HasMaxLength(24);
         b.Property(x => x.Remarks).HasMaxLength(500);
         b.Property(x => x.CancelReason).HasMaxLength(300);
+        b.Property(x => x.SellerGstin).HasMaxLength(15);
+        b.Ignore(x => x.TaxableAmount);
+        b.Ignore(x => x.InvoiceAmount);
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.StockTransferId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<Store>().WithMany().HasForeignKey(x => x.FromStoreId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Store>().WithMany().HasForeignKey(x => x.ToStoreId).OnDelete(DeleteBehavior.Restrict);
@@ -95,6 +103,7 @@ internal sealed class StockTransferLineConfiguration : IEntityTypeConfiguration<
         b.Property(x => x.GstRate).IsPercent();
         b.Property(x => x.Quantity).IsQuantity();
         b.Property(x => x.ReceivedQuantity).IsQuantity();
+        b.Property(x => x.HsnCode).HasMaxLength(8);
         b.HasIndex(x => x.SourceBatchId);
     }
 }

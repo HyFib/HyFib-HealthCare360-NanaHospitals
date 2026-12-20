@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using HyFib.HealthCare360.Modules.Billing.Domain;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.Billing.Services;
 
@@ -13,29 +14,37 @@ public sealed class GstReturnService(
     HospitalDbContext db,
     IEnumerable<IGstReturnSource> sources,
     IEnumerable<IGstPurchaseSource> purchases,
+    ISettingsService settings,
     ICurrentUser currentUser)
 {
-    public async Task<Result<Gstr1Return>> Gstr1Async(int year, int month, CancellationToken ct)
+    /// <summary>
+    /// GSTR-1 of the hospital's GSTIN, or of the pharmacy's own (<paramref name="registration"/>): each takes the documents
+    /// issued under its GSTIN, so a pharmacy invoice of the pharmacy's GSTIN is in its return and never in the hospital's.
+    /// </summary>
+    public async Task<Result<Gstr1Return>> Gstr1Async(int year, int month, CancellationToken ct, GstRegistrationKind registration = GstRegistrationKind.Hospital)
     {
-        var scope = await ScopeAsync(ct);
+        var scope = await GstScopes.ResolveAsync(db, settings, currentUser.FacilityId, registration, ct);
         if (scope.IsFailure)
         {
             return scope.Error!;
         }
 
-        var (gstin, facilities) = scope.Value;
+        var (gstin, facilities, _) = scope.Value;
         var (from, to) = Month(year, month);
         var documents = new List<GstReturnDocument>();
         foreach (var source in sources)
         {
-            documents.AddRange(await source.OutwardAsync(facilities, from, to, ct));
+            documents.AddRange((await source.OutwardAsync(facilities, from, to, ct)).Where(d => scope.Value.Holds(d.SellerGstin)));
         }
 
         var built = GstReturnBuilder.Gstr1(gstin, year, month, documents);
         var filings = db.Set<GstReturnFiling>().AsNoTracking().Where(f => f.Gstin == gstin && f.ReturnType == GstReturnFiling.Gstr1);
         var filing = await filings.FirstOrDefaultAsync(f => f.Year == year && f.Month == month, ct);
-        var late = await LateEntriesAsync(filings, facilities, from, to, ct);
-        var cancelled = await CancelledAfterFilingAsync(filings, facilities, from, to, ct);
+
+        // Paper bills and bill cancellations are the hospital's documents: the pharmacy's return has none of them.
+        var hospital = registration == GstRegistrationKind.Hospital;
+        var late = hospital ? await LateEntriesAsync(filings, facilities, from, to, ct) : [];
+        var cancelled = hospital ? await CancelledAfterFilingAsync(filings, facilities, from, to, ct) : [];
         return built with
         {
             Filing = filing is null ? null : GstFilingService.Dto(filing),
@@ -137,48 +146,32 @@ public sealed class GstReturnService(
             .ToList();
     }
 
-    public async Task<Result<Gstr3bReturn>> Gstr3bAsync(int year, int month, CancellationToken ct)
+    public async Task<Result<Gstr3bReturn>> Gstr3bAsync(int year, int month, CancellationToken ct, GstRegistrationKind registration = GstRegistrationKind.Hospital)
     {
-        var gstr1 = await Gstr1Async(year, month, ct);
+        var gstr1 = await Gstr1Async(year, month, ct, registration);
         if (gstr1.IsFailure)
         {
             return gstr1.Error!;
         }
 
-        var (_, facilities) = (await ScopeAsync(ct)).Value;
+        var scope = (await GstScopes.ResolveAsync(db, settings, currentUser.FacilityId, registration, ct)).Value;
         var (from, to) = Month(year, month);
         var bought = new List<GstPurchase>();
         foreach (var source in purchases)
         {
-            bought.AddRange(await source.InwardAsync(facilities, from, to, ct));
+            // The input tax of goods bought for the pharmacy under its own GSTIN is the pharmacy's credit, not the hospital's.
+            bought.AddRange((await source.InwardAsync(scope.Facilities, from, to, ct)).Where(p => scope.Holds(p.BuyerGstin)));
         }
 
         return GstReturnBuilder.Gstr3b(gstr1.Value, bought);
     }
 
-    public async Task<Result<(string FileName, JsonObject Json)>> Gstr1JsonAsync(int year, int month, CancellationToken ct)
+    public async Task<Result<(string FileName, JsonObject Json)>> Gstr1JsonAsync(int year, int month, CancellationToken ct, GstRegistrationKind registration = GstRegistrationKind.Hospital)
     {
-        var gstr1 = await Gstr1Async(year, month, ct);
+        var gstr1 = await Gstr1Async(year, month, ct, registration);
         return gstr1.IsFailure
             ? gstr1.Error!
             : ($"GSTR1_{gstr1.Value.Gstin}_{gstr1.Value.Period}.json", GstReturnBuilder.Gstr1Json(gstr1.Value));
-    }
-
-    private async Task<Result<(string Gstin, IReadOnlyCollection<Guid> Facilities)>> ScopeAsync(CancellationToken ct)
-    {
-        if (currentUser.FacilityId is not { } facilityId)
-        {
-            return Error.Rule("facility.required", "Select a facility: GST returns are of its GSTIN.");
-        }
-
-        var own = await db.Set<Facility>().AsNoTracking().Where(f => f.Id == facilityId).Select(f => f.Gstin).FirstOrDefaultAsync(ct);
-        if (Gstin.Normalize(own) is not { } gstin || !Gstin.IsWellFormed(gstin))
-        {
-            return Error.Rule("gst.no_gstin", "Enter the facility's GSTIN under Hospital setup: returns are filed per GSTIN.");
-        }
-
-        var all = await db.Set<Facility>().AsNoTracking().IgnoreQueryFilters().Where(f => f.Gstin != null).Select(f => new { f.Id, f.Gstin }).ToListAsync(ct);
-        return (gstin, all.Where(f => Gstin.Normalize(f.Gstin) == gstin).Select(f => f.Id).ToList());
     }
 
     private static (DateOnly From, DateOnly To) Month(int year, int month)
@@ -207,11 +200,15 @@ internal sealed class BillingGstReturnSource(HospitalDbContext db, IEnumerable<I
         foreach (var bill in bills)
         {
             var payer = bill.PayerId is { } pid ? payers.GetValueOrDefault(pid) : null;
+
+            // A line the bill collects for the pharmacy's own GSTIN is the pharmacy's supply, on its own invoice and in its own
+            // returns: it is no supply of the hospital's, exempt or taxable, and leaves the bill's value here.
+            var own = bill.Lines.Where(l => l.SupplierGstin is null).ToList();
             documents.Add(new GstReturnDocument(
                 "bill", bill.Id, GstDocumentKind.Invoice, bill.BillNumber!, BillingTime.LocalDate(bill.FinalizedAt!.Value), payer?.Gstin,
-                payer?.Gstin is not null ? payer.Name : "Patient", bill.PlaceOfSupply ?? string.Empty, bill.NetAmount,
+                payer?.Gstin is not null ? payer.Name : "Patient", bill.PlaceOfSupply ?? string.Empty, bill.NetAmount - Collected(bill.Lines),
                 bill.Status is BillStatus.Cancelled or BillStatus.Refunded,
-                bill.Lines.OrderBy(l => l.SortOrder).Select(l => Line(l.SacCode, l.Description, l.TaxRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList(),
+                own.OrderBy(l => l.SortOrder).Select(l => Line(l.SacCode, l.Description, l.TaxRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList(),
                 bill.Type == BillType.InPatient ? "IP bills" : "OP bills"));
         }
 
@@ -221,15 +218,29 @@ internal sealed class BillingGstReturnSource(HospitalDbContext db, IEnumerable<I
                 where facilityIds.Contains(c.FacilityId) && c.Kind != CreditNoteKind.WriteOff && c.IssuedAt >= start && c.IssuedAt < end
                 select new { Note = c, b.PayerId, b.BillNumber, b.FinalizedAt, b.NetAmount, b.PlaceOfSupply })
             .ToListAsync(ct);
+        // The lines of the hospital's notes that credit or raise a line collected for the pharmacy: the pharmacy's own credit
+        // note (a ward return) reports that, so the hospital's note leaves it out.
+        var noteBillLines = credits.SelectMany(c => c.Note.Lines.Select(l => l.BillLineId)).ToList();
+        var collectedLines = noteBillLines.Count == 0
+            ? []
+            : (await db.Set<BillLine>().AsNoTracking().Where(l => noteBillLines.Contains(l.Id) && l.SupplierGstin != null).Select(l => l.Id).ToListAsync(ct)).ToHashSet();
         foreach (var c in credits)
         {
             var payer = c.PayerId is { } pid ? payers.GetValueOrDefault(pid) : null;
+            var own = c.Note.Lines.Where(l => !collectedLines.Contains(l.BillLineId)).ToList();
+            if (own.Count == 0 && c.Note.Lines.Count > 0)
+            {
+                // A note only of lines collected for the pharmacy is no document of the hospital's GSTIN.
+                continue;
+            }
+
             // A note issued after the bill's GST could be reduced lowers no GST: it is not a GST credit note.
-            var lines = c.Note.GstTimeBarred ? [] : c.Note.Lines.OrderBy(l => l.SortOrder)
+            var lines = c.Note.GstTimeBarred ? [] : own.OrderBy(l => l.SortOrder)
                 .Select(l => Line(l.SacCode, l.Description, l.GstRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList();
+            var amount = c.Note.Amount - c.Note.Lines.Where(l => collectedLines.Contains(l.BillLineId)).Sum(l => l.Amount);
             documents.Add(new GstReturnDocument(
                 "creditnote", c.Note.Id, GstDocumentKind.CreditNote, c.Note.Number, BillingTime.LocalDate(c.Note.IssuedAt), payer?.Gstin,
-                payer?.Gstin is not null ? payer.Name : "Patient", c.PlaceOfSupply ?? string.Empty, c.Note.Amount, IsCancelled: false, lines, "Credit notes",
+                payer?.Gstin is not null ? payer.Name : "Patient", c.PlaceOfSupply ?? string.Empty, amount, IsCancelled: false, lines, "Credit notes",
                 c.BillNumber, c.FinalizedAt is { } f ? BillingTime.LocalDate(f) : null, c.NetAmount, c.PlaceOfSupply));
         }
 
@@ -239,13 +250,26 @@ internal sealed class BillingGstReturnSource(HospitalDbContext db, IEnumerable<I
                 where facilityIds.Contains(n.FacilityId) && n.IssuedAt >= start && n.IssuedAt < end
                 select new { Note = n, b.PayerId, b.BillNumber, b.FinalizedAt, b.NetAmount, b.PlaceOfSupply })
             .ToListAsync(ct);
+        // A debit note cannot raise a line collected for the pharmacy (DebitNoteService); one raised before the pharmacy had its
+        // own GSTIN never named one. Any such line is still left out, as on credit notes, so the hospital reports only its own.
+        var debitBillLines = debits.SelectMany(d => d.Note.Lines.Select(l => l.BillLineId)).ToList();
+        var collectedDebitLines = debitBillLines.Count == 0
+            ? []
+            : (await db.Set<BillLine>().AsNoTracking().Where(l => debitBillLines.Contains(l.Id) && l.SupplierGstin != null).Select(l => l.Id).ToListAsync(ct)).ToHashSet();
         foreach (var d in debits)
         {
             var payer = d.Note.Party == DebitNoteParty.Payer && d.PayerId is { } pid ? payers.GetValueOrDefault(pid) : null;
+            var own = d.Note.Lines.Where(l => !collectedDebitLines.Contains(l.BillLineId)).ToList();
+            if (own.Count == 0 && d.Note.Lines.Count > 0)
+            {
+                continue;
+            }
+
             documents.Add(new GstReturnDocument(
                 "debitnote", d.Note.Id, GstDocumentKind.DebitNote, d.Note.Number, BillingTime.LocalDate(d.Note.IssuedAt), payer?.Gstin,
-                payer?.Gstin is not null ? payer.Name : "Patient", d.PlaceOfSupply ?? string.Empty, d.Note.Amount, IsCancelled: false,
-                d.Note.Lines.OrderBy(l => l.SortOrder).Select(l => Line(l.SacCode, l.Description, l.GstRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList(),
+                payer?.Gstin is not null ? payer.Name : "Patient", d.PlaceOfSupply ?? string.Empty,
+                d.Note.Amount - d.Note.Lines.Where(l => collectedDebitLines.Contains(l.BillLineId)).Sum(l => l.Amount), IsCancelled: false,
+                own.OrderBy(l => l.SortOrder).Select(l => Line(l.SacCode, l.Description, l.GstRate, l.TaxableAmount, l.IgstAmount, l.CgstAmount, l.SgstAmount)).ToList(),
                 "Debit notes", d.BillNumber, d.FinalizedAt is { } f ? BillingTime.LocalDate(f) : null, d.NetAmount, d.PlaceOfSupply));
         }
 
@@ -267,6 +291,9 @@ internal sealed class BillingGstReturnSource(HospitalDbContext db, IEnumerable<I
 
         return documents;
     }
+
+    /// <summary>What a bill collects for the pharmacy's own GSTIN (<see cref="BillLine.SupplierGstin"/>): no supply of the hospital's.</summary>
+    internal static decimal Collected(IEnumerable<BillLine> lines) => lines.Where(l => l.SupplierGstin is not null).Sum(l => l.NetAmount);
 
     /// <summary>A service line: taxable when it carries GST, otherwise an exempt healthcare service; services have no quantity in table 12.</summary>
     private static GstReturnLine Line(string? sac, string description, decimal rate, decimal taxable, decimal igst, decimal cgst, decimal sgst) =>

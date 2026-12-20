@@ -136,7 +136,12 @@ public sealed record IpIssueLineDto(
     decimal ReturnedQuantity,
     Guid? ChargeId,
     decimal UnitPrice,
-    string? ShortExpiryReason = null);
+    string? ShortExpiryReason = null,
+    string? HsnCode = null,
+    decimal GstRate = 0m,
+    decimal TaxableAmount = 0m,
+    decimal CgstAmount = 0m,
+    decimal SgstAmount = 0m);
 
 public sealed record WardReturnLineDto(Guid IpIssueLineId, string ItemName, string BatchNumber, decimal Quantity, decimal CreditAmount, bool Restocked, ChargeReversal ChargeReversal);
 
@@ -153,6 +158,10 @@ public sealed record WardReturnRefundDto(
     ReturnRefundState State, decimal Amount, string? Reason, string? RefundNumber, string? BillNumber, DateTimeOffset? RefundedAt);
 
 /// <param name="Pending">A ward return with a line not restocked, or a cash refund of one, waiting for a second pharmacist: nothing is credited, written off or paid yet.</param>
+/// <param name="Seller">
+/// The pharmacy's own registration the issue was made under: the issue is then its tax invoice to the patient, collected on
+/// the IP bill, and its slip prints as one. Null for an issue under the hospital's GSTIN.
+/// </param>
 public sealed record IpIssueDetail(
     Guid Id,
     string Number,
@@ -166,7 +175,8 @@ public sealed record IpIssueDetail(
     decimal TotalAmount,
     IReadOnlyList<IpIssueLineDto> Lines,
     IReadOnlyList<WardReturnDto> Returns,
-    IReadOnlyList<PendingApproval>? Pending = null);
+    IReadOnlyList<PendingApproval>? Pending = null,
+    PharmacySeller? Seller = null);
 
 /// <param name="Restock">Sealed, in-date returns go back on the shelf; opened or damaged ones are only credited.</param>
 public sealed record WardReturnLineInput(Guid IpIssueLineId, decimal Quantity, bool Restock);

@@ -24,8 +24,16 @@ public static class TallyCounterInvoices
     /// <see cref="TallyLedgerMap.PharmacyPerInvoice"/> is on and its invoices were read.
     /// </summary>
     public static bool PerInvoice(TallyDayBook day, TallyLedgerMap map, string counter) =>
-        string.Equals(counter, TallyCounters.Pharmacy, StringComparison.OrdinalIgnoreCase) && map.PharmacyPerInvoice
-        && day.CounterInvoices.Any(c => string.Equals(c.Counter, counter, StringComparison.OrdinalIgnoreCase));
+        string.Equals(counter, TallyCounters.Pharmacy, StringComparison.OrdinalIgnoreCase)
+        && day.CounterInvoices.FirstOrDefault(c => string.Equals(c.Counter, counter, StringComparison.OrdinalIgnoreCase)) is { } invoices
+        && (map.PharmacyPerInvoice || OwnGstin(invoices));
+
+    /// <summary>
+    /// Whether any document of the counter's day is of the pharmacy's own GSTIN: such a day goes invoice by invoice, whatever
+    /// the switch says, since a summary cannot keep two registrations' documents apart.
+    /// </summary>
+    public static bool OwnGstin(CounterInvoicesDay day) =>
+        day.Invoices.Any(i => i.SellerGstin is not null) || day.Returns.Any(r => r.SellerGstin is not null) || day.Collections.Any(c => c.SellerGstin is not null);
 
     /// <summary>The number (and reference) of the receipt of an invoice's balances paid on a day: the invoice, then the day (NHPH260000001/20260925).</summary>
     public static string CollectionNumber(string invoiceNumber, DateOnly date) =>
@@ -44,46 +52,66 @@ public static class TallyCounterInvoices
             var name = TallyCounters.NameOf(counter.Counter).ToLowerInvariant();
             foreach (var invoice in counter.Invoices)
             {
+                var own = invoice.SellerGstin is not null;
+                var account = OnAccount(ledgers, map, invoice.ChargedToHospital);
                 var entries = new TallyVoucherBuilder.EntryList();
                 Money(entries, invoice.Payments, ledgers, map, day.Date);
-                entries.Debit(ledgers.OnAccount!, invoice.OnAccount);
-                Income(entries, invoice.Tax, invoice.RoundOff, ledgers, map);
-                yield return WithBuyer(
+                entries.Debit(account, invoice.OnAccount);
+                Income(entries, invoice.Tax, invoice.RoundOff, ledgers, map, own);
+                var what = invoice.ChargedToHospital ? $"In-patient issue {invoice.Number}, collected on the IP bill" : $"{TallyCounters.NameOf(counter.Counter)} invoice {invoice.Number}";
+                yield return Under(own, map, WithBuyer(
                     entries.ToVoucher(
-                        map.VoucherTypes.Pharmacy, day.Date, invoice.Number,
-                        TallyVoucherBuilder.Narrate(Patient(day, invoice.PatientId, invoice.CustomerName), map, $"{TallyCounters.NameOf(counter.Counter)} invoice {invoice.Number}"),
+                        own ? map.PharmacyGst.SalesType : map.VoucherTypes.Pharmacy, day.Date, invoice.Number,
+                        TallyVoucherBuilder.Narrate(Patient(day, invoice.PatientId, invoice.CustomerName), map, what),
                         invoice.Number),
-                    invoice.Buyer, invoice.OnAccount, invoice.Payments, ledgers, map);
+                    invoice.Buyer, invoice.OnAccount, invoice.Payments, ledgers, map, account));
             }
 
             foreach (var credit in counter.Returns)
             {
                 // The sale turned round: what was paid back leaves its mode ledgers, the rest comes off the account.
+                var own = credit.SellerGstin is not null;
+                var account = OnAccount(ledgers, map, credit.ChargedToHospital);
                 var entries = new TallyVoucherBuilder.EntryList();
                 Money(entries, credit.PaidBack, ledgers, map, day.Date);
-                entries.Debit(ledgers.OnAccount!, credit.AgainstDue);
-                Income(entries, credit.Tax, credit.RoundOff, ledgers, map);
-                yield return WithBuyer(
+                entries.Debit(account, credit.AgainstDue);
+                Income(entries, credit.Tax, credit.RoundOff, ledgers, map, own);
+                var what = credit.ChargedToHospital
+                    ? $"Ward return {credit.Number} of in-patient issue {credit.InvoiceNumber}"
+                    : $"Return {credit.Number} of {name} invoice {credit.InvoiceNumber}";
+                yield return Under(own, map, WithBuyer(
                     entries.Reversed().ToVoucher(
-                        TallyVoucherBuilder.CreditNoteType, day.Date, credit.Number,
-                        TallyVoucherBuilder.Narrate(Patient(day, credit.PatientId, credit.CustomerName), map, $"Return {credit.Number} of {name} invoice {credit.InvoiceNumber}"),
+                        own ? map.PharmacyGst.CreditNoteType : TallyVoucherBuilder.CreditNoteType, day.Date, credit.Number,
+                        TallyVoucherBuilder.Narrate(Patient(day, credit.PatientId, credit.CustomerName), map, what),
                         credit.Number),
-                    credit.Buyer, credit.AgainstDue, credit.PaidBack, ledgers, map);
+                    credit.Buyer, credit.AgainstDue, credit.PaidBack, ledgers, map, account));
             }
 
             foreach (var collection in counter.Collections)
             {
+                var own = collection.SellerGstin is not null;
                 var entries = new TallyVoucherBuilder.EntryList();
                 Money(entries, collection.Payments, ledgers, map, day.Date);
                 entries.Credit(ledgers.OnAccount!, collection.Amount);
                 var number = CollectionNumber(collection.InvoiceNumber, day.Date);
-                yield return entries.ToVoucher(
-                    TallyVoucherBuilder.ReceiptType, day.Date, number,
+                yield return Under(own, map, entries.ToVoucher(
+                    own ? map.PharmacyGst.ReceiptType : TallyVoucherBuilder.ReceiptType, day.Date, number,
                     TallyVoucherBuilder.Narrate(Patient(day, collection.PatientId, collection.CustomerName), map, $"Balance of {name} invoice {collection.InvoiceNumber} collected"),
-                    number);
+                    number));
             }
         }
     }
+
+    /// <summary>
+    /// Who owes what was not paid in money: the customer's account at the counter, or, for an in-patient issue collected on
+    /// the IP bill, the hospital's account in the pharmacy's books (<see cref="TallyPharmacyGst.HospitalAccount"/>).
+    /// </summary>
+    private static string OnAccount(TallyCounterLedgers ledgers, TallyLedgerMap map, bool chargedToHospital) =>
+        chargedToHospital ? map.PharmacyGst.HospitalAccount : ledgers.OnAccount!;
+
+    /// <summary>A document of the pharmacy's own GSTIN goes to the pharmacy's Tally company, when it keeps one of its own.</summary>
+    private static AccountingVoucher? Under(bool ownGstin, TallyLedgerMap map, AccountingVoucher? voucher) =>
+        ownGstin ? map.PharmacyGst.Under(voucher) : voucher;
 
     /// <summary>
     /// A B2B invoice or return with its buyer's GST details (T13): the buyer's GSTIN, state and the place of supply, and as
@@ -91,7 +119,8 @@ public static class TallyCounterInvoices
     /// the account, else the ledger of the mode that took (or paid back) most of the money.
     /// </summary>
     private static AccountingVoucher? WithBuyer(
-        AccountingVoucher? voucher, CounterBuyer? buyer, decimal onAccount, IReadOnlyList<CounterPayment> money, TallyCounterLedgers ledgers, TallyLedgerMap map)
+        AccountingVoucher? voucher, CounterBuyer? buyer, decimal onAccount, IReadOnlyList<CounterPayment> money, TallyCounterLedgers ledgers, TallyLedgerMap map,
+        string account)
     {
         if (voucher is null || buyer is null)
         {
@@ -99,9 +128,9 @@ public static class TallyCounterInvoices
         }
 
         var ledger = onAccount > 0
-            ? ledgers.OnAccount!
+            ? account
             : money.GroupBy(p => p.Mode).OrderByDescending(g => g.Sum(p => p.Amount)).ThenBy(g => g.Key).Select(g => TallyCounters.ModeLedger(ledgers, map, g.Key)).FirstOrDefault()
-              ?? ledgers.OnAccount!;
+              ?? account;
         return voucher with { Party = TallyGst.Party(ledger, buyer.Gstin, null, buyer.PlaceOfSupply) };
     }
 
@@ -129,15 +158,28 @@ public static class TallyCounterInvoices
         }
     }
 
-    /// <summary>Income by GST rate, output GST and the round-off, credited.</summary>
-    private static void Income(TallyVoucherBuilder.EntryList entries, IReadOnlyList<CounterTaxLine> tax, decimal roundOff, TallyCounterLedgers ledgers, TallyLedgerMap map)
+    /// <summary>
+    /// Income by GST rate, output GST and the round-off, credited. A document of the pharmacy's own GSTIN puts its GST on the
+    /// pharmacy's own output GST ledgers (<see cref="TallyPharmacyGst"/>), apart from the hospital's.
+    /// </summary>
+    private static void Income(
+        TallyVoucherBuilder.EntryList entries, IReadOnlyList<CounterTaxLine> tax, decimal roundOff, TallyCounterLedgers ledgers, TallyLedgerMap map, bool ownGstin)
     {
         foreach (var rate in tax.GroupBy(t => t.GstRate).OrderBy(g => g.Key))
         {
             entries.Credit(TallyCounters.SalesLedger(ledgers, map, rate.Key), rate.Sum(t => t.Taxable));
         }
 
-        TallyGst.Output(entries, map, tax.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst)));
+        var gst = tax.Select(t => new TallyGstLine(t.GstRate, t.Cgst, t.Sgst, t.Igst));
+        if (ownGstin)
+        {
+            TallyGst.PharmacyOutput(entries, map, gst);
+        }
+        else
+        {
+            TallyGst.Output(entries, map, gst);
+        }
+
         entries.Credit(map.RoundOff, roundOff);
     }
 }

@@ -126,6 +126,11 @@ public sealed class TallyService(
 
         // A debit note's income goes to the department of each service it raises, as the bill's sale did.
         var debitedLineIds = debitNotes.SelectMany(d => d.Note.Lines).Select(l => l.BillLineId).Distinct().ToList();
+        // The bill lines the day's credit and debit notes change that the bills collected for the pharmacy's own GSTIN.
+        var notedLineIds = creditNotes.SelectMany(c => c.Lines.Select(l => l.BillLineId)).Concat(debitedLineIds).Distinct().ToList();
+        var forPharmacy = notedLineIds.Count == 0
+            ? []
+            : (await db.Set<BillLine>().AsNoTracking().Where(l => notedLineIds.Contains(l.Id) && l.SupplierGstin != null).Select(l => l.Id).ToListAsync(ct)).ToHashSet();
         var debitedDepartments = debitedLineIds.Count == 0
             ? []
             : await db.Set<BillLine>().AsNoTracking()
@@ -187,7 +192,12 @@ public sealed class TallyService(
                 return new TallySaleLine(
                     department?.Code, department?.Name, income,
                     bill.FreeTreatmentReason is null ? l.TariffDiscountAmount + l.LineDiscountAmount + l.BillDiscountShare : income,
-                    l.CgstAmount, l.SgstAmount, l.IgstAmount, l.TaxRate);
+                    l.CgstAmount, l.SgstAmount, l.IgstAmount, l.TaxRate)
+                {
+                    // Collected for the pharmacy's own GSTIN: owed to the pharmacy at its price, a package's share included.
+                    ForPharmacy = l.SupplierGstin is not null,
+                    PackageCovered = l.SupplierGstin is not null ? l.PackageCoveredAmount : 0m,
+                };
             }).ToList();
             var sale = new TallySale(
                 bill.BillNumber!, date, bill.PayerId is { } payerId ? payers.GetValueOrDefault(payerId) : null, bill.PatientAmount, bill.PayerAmount,
@@ -239,6 +249,7 @@ public sealed class TallyService(
                 Gst = c.Lines.Where(l => l.GstAmount != 0).Select(l => new TallyGstLine(l.GstRate, l.CgstAmount, l.SgstAmount, l.IgstAmount)).ToList(),
                 PayerName = returnBills.GetValueOrDefault(c.BillId)?.PayerId is { } payerId ? payers.GetValueOrDefault(payerId) : null,
                 BillNumber = returnBills.GetValueOrDefault(c.BillId)?.BillNumber,
+                ForPharmacy = c.Lines.Where(l => forPharmacy.Contains(l.BillLineId)).Sum(l => l.Amount),
             }).ToList(),
             fees.Where(f => f.Amount != 0).Select(f => new TallyDoctorFee(
                 doctors.GetValueOrDefault(f.PractitionerId)?.DisplayName ?? "Doctor",
@@ -266,7 +277,10 @@ public sealed class TallyService(
                 Lines = d.Note.Lines.OrderBy(l => l.SortOrder).Select(l =>
                 {
                     var department = debitedDepartments.GetValueOrDefault(l.BillLineId) is { } id ? departments.GetValueOrDefault(id) : null;
-                    return new TallySaleLine(department?.Code, department?.Name, l.TaxableAmount, 0m, l.CgstAmount, l.SgstAmount, l.IgstAmount, l.GstRate);
+                    return new TallySaleLine(department?.Code, department?.Name, l.TaxableAmount, 0m, l.CgstAmount, l.SgstAmount, l.IgstAmount, l.GstRate)
+                    {
+                        ForPharmacy = forPharmacy.Contains(l.BillLineId),
+                    };
                 }).ToList(),
             }).ToList(),
             PosSettlements = await PosSettlementService.ForDayBookAsync(db, facilityId, date, facilityCode, ct),
@@ -277,6 +291,7 @@ public sealed class TallyService(
             RefundReversals = refundReversals.Select(r => new TallyRefundReversal(r.Number, date, r.RefundNumber, r.Purpose, r.Mode, r.Amount)).ToList(),
             Vendors = await VendorsAsync(facilityId, date, ct),
             Purchases = await PurchasesAsync(facilityId, date, ct),
+            PharmacyStoreSupplies = await PharmacyStoreSuppliesAsync(facilityId, date, ct),
             FacilityStateCode = facility?.Gstin is { Length: >= 2 } gstin ? gstin[..2] : IndianStates.Code(facility?.State),
         };
     }
@@ -823,6 +838,18 @@ public sealed class TallyService(
         }
 
         return purchases;
+    }
+
+    /// <summary>The day's supplies from pharmacy stores to the hospital under the pharmacy's own GSTIN, from Supply chain.</summary>
+    private async Task<IReadOnlyList<PharmacyStoreSupplyEntry>> PharmacyStoreSuppliesAsync(Guid facilityId, DateOnly date, CancellationToken ct)
+    {
+        List<PharmacyStoreSupplyEntry> supplies = [];
+        foreach (var source in services.GetServices<IPharmacyStoreSupplySource>())
+        {
+            supplies.AddRange(await source.GetDayAsync(facilityId, date, ct));
+        }
+
+        return supplies;
     }
 
     /// <summary>The day's purchase returns and supplier payable adjustments, from Supply chain (<see cref="IVendorAccountsSource"/>).</summary>
