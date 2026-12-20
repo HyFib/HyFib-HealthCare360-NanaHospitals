@@ -15,6 +15,12 @@ public static class PharmacyStockReferences
     public const string SaleCancel = "pharmacy.cancel";
     public const string IpIssue = "pharmacy.ip_issue";
     public const string WardReturn = "pharmacy.ward_return";
+
+    /// <summary>Medicines sent free of cost to a medical camp (<see cref="Domain.CampIssue"/>).</summary>
+    public const string CampIssue = "pharmacy.camp_issue";
+
+    /// <summary>Medicines back unused from a medical camp, into the batch they left.</summary>
+    public const string CampReturn = "pharmacy.camp_return";
 }
 
 /// <summary>Who a register line is about: the patient, the prescriber and the prescription.</summary>

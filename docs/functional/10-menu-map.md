@@ -214,6 +214,7 @@ How the menu decides what a user sees:
 | Recall trace | `/pharmacy/recall-trace` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Adverse drug reactions | `/pharmacy/adr` | Doctor, Nurse, Pharmacist, Quality manager | [07](07-pharmacy-stores-and-finance.md) |
 | Narcotic accounts (NDPS) | `/pharmacy/ndps` | Nurse, Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
+| Medical camps | `/pharmacy/camps` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Refill requests | `/pharmacy/refills` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 
 ### Stores and inventory

@@ -12,6 +12,7 @@ import type {
   WardIndentDetail,
   WardIndentListItem,
 } from '@/modules/pharmacy/api';
+import type { MedicalCampDetail, MedicalCampListItem } from '@/modules/pharmacy/camps';
 import { BATCHES, ENTRY, IP_PHARMACY, ITEMS, OP_PHARMACY } from '../accessibility/fixtures/pharmacy';
 import { paged, type FakeAnswers, type FakeRequest } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
@@ -456,6 +457,108 @@ const SCHEDULE_H: ScheduleHRegisterRow[] = [
   },
 ];
 
+// Medical camps: one open with its kit out and part of it back, one closed, one called off. Names as long as the hospital's.
+export const CAMPS: MedicalCampListItem[] = [
+  {
+    id: RECORD_ID,
+    number: 'NHMC260007',
+    name: 'Free diabetes and eye screening camp',
+    campDate: dateIn(0),
+    place: 'Panchayat union middle school, Andipatti',
+    organiser: 'Rotary Club of Theni',
+    doctorName: 'Dr. K. Selvi',
+    status: 'Open',
+    peopleSeen: null,
+    issues: 2,
+    costValue: 1843.5,
+    mrpValue: 4210,
+  },
+  {
+    id: id('c02'),
+    number: 'NHMC260006',
+    name: 'School health screening',
+    campDate: dateIn(-6),
+    place: 'Government higher secondary school, Bodinayakanur',
+    organiser: null,
+    doctorName: 'Dr. R. Prakash',
+    status: 'Closed',
+    peopleSeen: 412,
+    issues: 1,
+    costValue: 12650.75,
+    mrpValue: 28940,
+  },
+  {
+    id: id('c03'),
+    number: 'NHMC260005',
+    name: 'Village medical camp',
+    campDate: dateIn(-12),
+    place: 'Kuchanur',
+    organiser: 'Lions Club',
+    doctorName: null,
+    status: 'Cancelled',
+    peopleSeen: null,
+    issues: 0,
+    costValue: 0,
+    mrpValue: 0,
+  },
+];
+
+export const CAMP: MedicalCampDetail = {
+  ...CAMPS[0]!,
+  storeId: OP_PHARMACY.id,
+  storeName: OP_PHARMACY.name,
+  notes: 'Bring the glucometer strips from the lab.',
+  closedAt: null,
+  closedBy: null,
+  cancelReason: null,
+  inputGst: 92.18,
+  items: [
+    {
+      itemId: PARACETAMOL.id,
+      itemName: PARACETAMOL.name,
+      issued: 300,
+      returned: 40,
+      given: 260,
+      costValue: 208,
+      mrpValue: 520,
+      inputGst: 24.96,
+    },
+  ],
+  issues: [
+    {
+      id: id('c11'),
+      number: 'NHCI26000031',
+      storeId: OP_PHARMACY.id,
+      storeName: OP_PHARMACY.name,
+      issuedAt: hoursAgo(3),
+      issuedBy: 'Suresh Patil',
+      remarks: 'Camp kit, handed to the camp nurse',
+      sellerGstin: null,
+      costValue: 208,
+      mrpValue: 520,
+      lines: [
+        {
+          id: id('c21'),
+          itemId: PARACETAMOL.id,
+          itemName: PARACETAMOL.name,
+          batchNumber: 'PCM2503A',
+          expiryDate: dateIn(120),
+          quantity: 300,
+          returnedQuantity: 40,
+          outstandingQuantity: 260,
+          unitCost: 0.8,
+          unitMrp: 2,
+          gstRate: 12,
+          costValue: 208,
+          mrpValue: 520,
+          inputGst: 24.96,
+        },
+      ],
+    },
+  ],
+  version: 7,
+};
+
 export const ANSWERS: FakeAnswers = {
   // The ward indent issues from the IP pharmacy; the screen tests' answer has batches only in the OP pharmacy.
   'GET /api/v1/pharmacy/stock/batches': (request: FakeRequest) =>
@@ -477,4 +580,6 @@ export const ANSWERS: FakeAnswers = {
   [`GET /api/v1/pharmacy/ip-issues/${RECORD_ID}`]: IP_ISSUE,
   'GET /api/v1/pharmacy/registers/controlled': paged(CONTROLLED),
   'GET /api/v1/pharmacy/registers/schedule-h': paged(SCHEDULE_H),
+  'GET /api/v1/pharmacy/camps': paged(CAMPS),
+  [`GET /api/v1/pharmacy/camps/${RECORD_ID}`]: CAMP,
 };

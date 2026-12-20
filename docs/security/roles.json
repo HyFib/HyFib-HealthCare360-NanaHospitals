@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 304,
-    "guardedEndpoints": 1887,
+    "permissions": 305,
+    "guardedEndpoints": 1895,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1887,
+      "endpoints": 1895,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -196,6 +196,7 @@
         "patients.register",
         "patients.restricted.read",
         "pharmacy.adr.manage",
+        "pharmacy.camps",
         "pharmacy.dispense",
         "pharmacy.gst.configure",
         "pharmacy.ip.indent",
@@ -252,7 +253,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1374,
+      "endpoints": 1382,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -635,6 +636,7 @@
         "patients.read",
         "pharmacy.adr.manage",
         "pharmacy.adr.report",
+        "pharmacy.camps",
         "pharmacy.dispense",
         "pharmacy.ip.indent",
         "pharmacy.ip.issue",
@@ -651,7 +653,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 255,
+      "endpoints": 263,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -4131,6 +4133,17 @@
       ],
       "administrative": false,
       "endpoints": 6
+    },
+    {
+      "name": "pharmacy.camps",
+      "area": "Pharmacy",
+      "description": "Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused",
+      "defaultRoles": [
+        "HospitalAdmin",
+        "Pharmacist"
+      ],
+      "administrative": false,
+      "endpoints": 8
     },
     {
       "name": "pharmacy.dispense",

@@ -80,6 +80,12 @@ const manifest: ModuleManifest = {
       ],
     },
     {
+      label: 'Medical camps',
+      to: '/pharmacy/camps',
+      permission: P.camps,
+      keywords: ['camp', 'free medicine', 'free of cost', 'outreach', 'health camp', 'eye camp', 'free issue'],
+    },
+    {
       label: 'Refill requests',
       to: '/pharmacy/refills',
       permission: P.refills,
