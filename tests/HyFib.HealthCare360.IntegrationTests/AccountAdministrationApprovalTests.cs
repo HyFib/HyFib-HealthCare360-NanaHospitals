@@ -191,6 +191,9 @@ public sealed class AccountAdministrationApprovalTests(HospitalServer server)
     [Fact]
     public async Task Nobody_approves_a_change_to_their_own_account_even_one_another_administrator_asked_for()
     {
+        // A second hospital administrator is there, so the change has someone to wait for: with nobody but the account's
+        // holder to approve it, it is refused at once (GrantDecisionTests).
+        await server.SignInAsync(HospitalServer.Users.SecondHospitalAdmin);
         var superAdmin = await server.SignInAsync(HospitalServer.Users.Admin);
         var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var holder = (await superAdmin.GetAsync<PagedResult<UserListItem>>($"{Users}?search={HospitalServer.Users.HospitalAdmin}"))

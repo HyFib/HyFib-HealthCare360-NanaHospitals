@@ -146,6 +146,9 @@ public sealed class RoleSwitchTests(HospitalServer server)
     [Fact]
     public async Task Turning_a_role_back_on_is_not_approved_by_someone_who_holds_it()
     {
+        // A second hospital administrator, who does not hold the role, is there, so turning it on has someone to wait for:
+        // with nobody but the role's holders to approve it, it is refused at once (GrantDecisionTests).
+        await server.SignInAsync(HospitalServer.Users.SecondHospitalAdmin);
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var role = await server.CreateRoleAsync(admin, new SaveRoleRequest("IT held role " + Suffix(), "Reads masters (tests)", [PlatformPermissions.MastersRead], Version: null));

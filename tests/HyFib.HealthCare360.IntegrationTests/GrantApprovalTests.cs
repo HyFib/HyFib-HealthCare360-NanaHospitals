@@ -156,7 +156,7 @@ public sealed class GrantApprovalTests(HospitalServer server)
         // The hospital administrator holds a role of the hospital's own besides their own. A third administrator who may
         // approve grants, and does not hold it, is there, so the grant has someone to wait for (with nobody but the role's
         // holders to approve it, it is refused at once: GrantDecisionTests).
-        await server.CreateStaffAccountAsync("it-grant-third-approver", SystemRoles.HospitalAdmin);
+        await server.SignInAsync(HospitalServer.Users.SecondHospitalAdmin);
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var desk = await server.CreateRoleAsync(admin, new SaveRoleRequest(
