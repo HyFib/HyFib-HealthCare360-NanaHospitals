@@ -251,6 +251,11 @@ public sealed class MedicalCampService(
             return touched;
         }
 
+        // Every item's lock first, in the one order StockService takes them in, so a return of several medicines cannot
+        // deadlock with an issue of the same medicines in the other order.
+        var returning = request.Lines.Select(l => l.CampIssueLineId).ToHashSet();
+        await stock.LockAsync(issue.Lines.Where(l => returning.Contains(l.Id)).Select(l => (issue.StoreId, l.ItemId)), ct);
+
         var reason = request.Reason.Trim();
         var reference = new StockReference(PharmacyStockReferences.CampReturn, issue.Id, issue.Number, Fit($"Back unused from camp {camp.Number}: {reason}", 300));
         foreach (var input in request.Lines)
