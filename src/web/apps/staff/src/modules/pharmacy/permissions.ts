@@ -12,6 +12,7 @@ export const PHARMACY_PERMISSIONS = {
   ndpsCount: 'pharmacy.ndps.count',
   adrReport: 'pharmacy.adr.report',
   adrManage: 'pharmacy.adr.manage',
+  camps: 'pharmacy.camps',
 } as const;
 
 /** "Counter staff" in the module doc: stock look-ups and batch lists at the pharmacy counters. */
