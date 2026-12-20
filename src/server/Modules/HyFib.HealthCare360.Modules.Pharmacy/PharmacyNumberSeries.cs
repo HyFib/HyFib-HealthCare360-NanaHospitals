@@ -27,5 +27,13 @@ public static class PharmacyNumberSeries
     public static NumberSeriesDefinition AdrReport { get; } =
         new("pharmacy.adr", "Adverse drug reaction report", "Pharmacy", "{FAC}ADR{YY}{SEQ:5}", NumberResetPolicy.Yearly, MaxLength: 24);
 
-    internal static IEnumerable<NumberSeriesDefinition> All { get; } = [Invoice, SaleReturn, RefillRequest, WardIndent, WardIssue, WardReturn, AdrReport];
+    /// <summary>A medical camp the pharmacy gives medicines free of cost at.</summary>
+    public static NumberSeriesDefinition MedicalCamp { get; } =
+        new("pharmacy.camp", "Medical camp", "Pharmacy", "{FAC}MC{YY}{SEQ:4}", NumberResetPolicy.Yearly, MaxLength: 24);
+
+    /// <summary>Medicines sent free of cost to a medical camp.</summary>
+    public static NumberSeriesDefinition CampIssue { get; } =
+        new("pharmacy.camp_issue", "Camp issue", "Pharmacy", "{FAC}CI{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24);
+
+    internal static IEnumerable<NumberSeriesDefinition> All { get; } = [Invoice, SaleReturn, RefillRequest, WardIndent, WardIssue, WardReturn, AdrReport, MedicalCamp, CampIssue];
 }

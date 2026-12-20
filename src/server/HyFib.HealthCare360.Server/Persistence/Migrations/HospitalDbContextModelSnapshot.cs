@@ -33026,6 +33026,187 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("adr_reports", "pharmacy");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampIssue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CampId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("camp_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<Guid?>("IssuedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issued_by_user_id");
+
+                    b.Property<DateTimeOffset?>("LastReturnedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_returned_at");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("remarks");
+
+                    b.Property<string>("SellerGstin")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("seller_gstin");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_camp_issues");
+
+                    b.HasIndex("FacilityId")
+                        .HasDatabaseName("ix_camp_issues_facility_id");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_camp_issues_is_deleted");
+
+                    b.HasIndex("Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_camp_issues_number");
+
+                    b.HasIndex("StoreId")
+                        .HasDatabaseName("ix_camp_issues_store_id");
+
+                    b.HasIndex("CampId", "IssuedAt")
+                        .HasDatabaseName("ix_camp_issues_camp_id_issued_at");
+
+                    b.ToTable("camp_issues", "pharmacy");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampIssueLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
+                    b.Property<string>("BatchNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("batch_number");
+
+                    b.Property<Guid>("CampIssueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("camp_issue_id");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expiry_date");
+
+                    b.Property<decimal>("GstRate")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("gst_rate");
+
+                    b.Property<string>("HsnCode")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("hsn_code");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("item_name");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity");
+
+                    b.Property<decimal>("ReturnedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("returned_quantity");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("unit_cost");
+
+                    b.Property<decimal>("UnitMrp")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("unit_mrp");
+
+                    b.HasKey("Id")
+                        .HasName("pk_camp_issue_lines");
+
+                    b.HasIndex("BatchId")
+                        .HasDatabaseName("ix_camp_issue_lines_batch_id");
+
+                    b.HasIndex("CampIssueId")
+                        .HasDatabaseName("ix_camp_issue_lines_camp_issue_id");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_camp_issue_lines_item_id");
+
+                    b.ToTable("camp_issue_lines", "pharmacy");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.ControlledDrugRegisterEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -33457,6 +33638,140 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasDatabaseName("ix_ip_issue_lines_item_id");
 
                     b.ToTable("ip_issue_lines", "pharmacy");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.MedicalCamp", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("CampDate")
+                        .HasColumnType("date")
+                        .HasColumnName("camp_date");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("DoctorName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("doctor_name");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTimeOffset?>("LastMovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_moved_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Organiser")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("organiser");
+
+                    b.Property<int?>("PeopleSeen")
+                        .HasColumnType("integer")
+                        .HasColumnName("people_seen");
+
+                    b.Property<string>("Place")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("place");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_medical_camps");
+
+                    b.HasIndex("CampDate")
+                        .HasDatabaseName("ix_medical_camps_camp_date");
+
+                    b.HasIndex("FacilityId")
+                        .HasDatabaseName("ix_medical_camps_facility_id");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_medical_camps_is_deleted");
+
+                    b.HasIndex("Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_medical_camps_number");
+
+                    b.HasIndex("StoreId")
+                        .HasDatabaseName("ix_medical_camps_store_id");
+
+                    b.ToTable("medical_camps", "pharmacy");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.NarcoticCount", b =>
@@ -59131,6 +59446,47 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasConstraintName("fk_adr_reports_patients_patient_id");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampIssue", b =>
+                {
+                    b.HasOne("HyFib.HealthCare360.Modules.Pharmacy.Domain.MedicalCamp", null)
+                        .WithMany()
+                        .HasForeignKey("CampId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_issues_medical_camp_camp_id");
+
+                    b.HasOne("HyFib.HealthCare360.Modules.SupplyChain.Domain.Store", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_issues_stores_store_id");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampIssueLine", b =>
+                {
+                    b.HasOne("HyFib.HealthCare360.Modules.SupplyChain.Domain.StockBatch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_issue_lines_stock_batches_batch_id");
+
+                    b.HasOne("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampIssue", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("CampIssueId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_issue_lines_camp_issues_camp_issue_id");
+
+                    b.HasOne("HyFib.HealthCare360.Modules.SupplyChain.Domain.Item", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_issue_lines_items_item_id");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.IpIssue", b =>
                 {
                     b.HasOne("HyFib.HealthCare360.Modules.Patients.Domain.Patient", null)
@@ -59170,6 +59526,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_ip_issue_lines_items_item_id");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.MedicalCamp", b =>
+                {
+                    b.HasOne("HyFib.HealthCare360.Modules.SupplyChain.Domain.Store", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_medical_camps_stores_store_id");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.NarcoticCount", b =>
@@ -60973,6 +61339,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
             modelBuilder.Entity("HyFib.HealthCare360.Modules.HR.Domain.RosterRevision", b =>
                 {
                     b.Navigation("Changes");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampIssue", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.IpIssue", b =>

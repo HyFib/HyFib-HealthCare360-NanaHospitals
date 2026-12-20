@@ -26,7 +26,7 @@ public sealed class PharmacyModelTests
     {
         var entities = Model.Value.GetEntityTypes().Where(e => e.ClrType.Namespace == typeof(PharmacySale).Namespace).ToList();
 
-        entities.Count.ShouldBe(18);
+        entities.Count.ShouldBe(21);
         entities.ShouldAllBe(e => e.GetSchema() == "pharmacy");
     }
 
@@ -73,8 +73,8 @@ public sealed class PharmacyModelTests
     {
         var permissions = new PharmacyModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(13);
-        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(13);
+        permissions.Count.ShouldBe(14);
+        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(14);
         permissions.Where(p => p.DefaultRoles!.Contains("Nurse")).Select(p => p.Name)
             .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport]);
         permissions.Where(p => p.Name != PharmacyPermissions.GstConfigure).ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));

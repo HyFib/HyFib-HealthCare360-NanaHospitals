@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Adr;
+using HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Dashboard;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.GstRegistration;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
@@ -53,6 +54,9 @@ public static class PharmacyPermissions
     /// <summary>Set the pharmacy's own GST registration: its GSTIN, legal name and the day it sells under it from.</summary>
     public const string GstConfigure = "pharmacy.gst.configure";
 
+    /// <summary>Record medical camps and issue medicines to them free of cost, take back what comes home unused, and close them.</summary>
+    public const string Camps = "pharmacy.camps";
+
     /// <summary>Anyone working a pharmacy counter (stock pickers, queue, batch lists).</summary>
     internal static readonly string[] CounterStaff = [QueueRead, Dispense, Sales, IpIssue];
 
@@ -74,6 +78,7 @@ public static class PharmacyPermissions
         new(AdrReport, "Pharmacy", "Report suspected adverse drug reactions (PvPI)", [SystemRoles.Pharmacist, SystemRoles.Doctor, SystemRoles.Nurse]),
         new(AdrManage, "Pharmacy", "Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre",
             [SystemRoles.Pharmacist, SystemRoles.QualityManager, SystemRoles.HospitalAdmin]),
+        new(Camps, "Pharmacy", "Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused", Pharmacy),
         new(GstConfigure, "Pharmacy", "Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from", [SystemRoles.HospitalAdmin]),
     ];
 }
@@ -107,6 +112,7 @@ public sealed class PharmacyModule : IModule
         services.AddScoped<NdpsService>();
         services.AddScoped<AdrService>();
         services.AddScoped<AdrAccess>();
+        services.AddScoped<MedicalCampService>();
         services.AddScoped<PharmacyRealtime>();
 
         // The pharmacy counter's day for Billing's Tally day book, summed and invoice by invoice (Billing reads them without
@@ -134,5 +140,6 @@ public sealed class PharmacyModule : IModule
         RefillEndpoints.Map(endpoints);
         DashboardEndpoints.Map(endpoints);
         GstRegistrationEndpoints.Map(endpoints);
+        CampEndpoints.Map(endpoints);
     }
 }
