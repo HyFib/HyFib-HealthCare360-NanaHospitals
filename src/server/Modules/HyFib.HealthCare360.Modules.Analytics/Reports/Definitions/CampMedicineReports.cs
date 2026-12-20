@@ -45,15 +45,29 @@ internal static class CampBooks
     {
         var (first, last, storeId, itemId) = (ctx.Args.From, ctx.Args.To, ctx.Args.StoreId, ctx.Args.ItemId);
         return from l in ctx.Db.Set<CampIssueLine>().AsNoTracking()
-            join i in ctx.Db.Set<CampIssue>().NotRemoved().AsNoTracking() on l.CampIssueId equals i.Id
-            join c in ctx.Db.Set<MedicalCamp>().NotRemoved().AsNoTracking() on i.CampId equals c.Id
-            where c.CampDate >= first && c.CampDate <= last && (storeId == null || i.StoreId == storeId) && (itemId == null || l.ItemId == itemId)
-            select new CampLine
-            {
-                CampId = c.Id, CampDate = c.CampDate, CampNumber = c.Number, CampName = c.Name, Place = c.Place, IssueId = i.Id, StoreId = i.StoreId,
-                SellerGstin = i.SellerGstin, ItemId = l.ItemId, ItemName = l.ItemName, BatchNumber = l.BatchNumber, ExpiryDate = l.ExpiryDate,
-                Quantity = l.Quantity, Returned = l.ReturnedQuantity, UnitCost = l.UnitCost, UnitMrp = l.UnitMrp, GstRate = l.GstRate,
-            };
+               join i in ctx.Db.Set<CampIssue>().NotRemoved().AsNoTracking() on l.CampIssueId equals i.Id
+               join c in ctx.Db.Set<MedicalCamp>().NotRemoved().AsNoTracking() on i.CampId equals c.Id
+               where c.CampDate >= first && c.CampDate <= last && (storeId == null || i.StoreId == storeId) && (itemId == null || l.ItemId == itemId)
+               select new CampLine
+               {
+                   CampId = c.Id,
+                   CampDate = c.CampDate,
+                   CampNumber = c.Number,
+                   CampName = c.Name,
+                   Place = c.Place,
+                   IssueId = i.Id,
+                   StoreId = i.StoreId,
+                   SellerGstin = i.SellerGstin,
+                   ItemId = l.ItemId,
+                   ItemName = l.ItemName,
+                   BatchNumber = l.BatchNumber,
+                   ExpiryDate = l.ExpiryDate,
+                   Quantity = l.Quantity,
+                   Returned = l.ReturnedQuantity,
+                   UnitCost = l.UnitCost,
+                   UnitMrp = l.UnitMrp,
+                   GstRate = l.GstRate,
+               };
     }
 
     /// <summary>GST at <paramref name="rate"/>% on a cost of <paramref name="cost"/>, as the camp screens work it out.</summary>
