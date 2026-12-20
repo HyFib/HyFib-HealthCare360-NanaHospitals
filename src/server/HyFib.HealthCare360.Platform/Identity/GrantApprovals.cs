@@ -256,9 +256,10 @@ internal sealed class GrantApprovals(
         }
 
         details.Add(new("Roles held now", held.Count == 0 ? "None" : string.Join(", ", held)));
-        // Reactivating gives back what the account's roles hold, so who may approve it holds those too.
-        var gives = activate ? roleIds.Concat(heldIds).Distinct().ToList() : roleIds.Distinct().ToList();
-        details.Add(await WhoMayApproveAsync(await AdministrativeAsync(gives, ct), [user.Id], ct));
+        // Who may approve it holds what it gives and what the account already holds, as only they may manage the account
+        // (ApplyUserGrantAsync): its roles' administrative permissions, active or not, which reactivating also gives back.
+        List<string> required = [.. await AdministrativeAsync([.. roleIds.Distinct()], ct), .. await AdministrativeOfUserAsync(user.Id, ct)];
+        details.Add(await WhoMayApproveAsync([.. required.Distinct(StringComparer.Ordinal)], [user.Id], ct));
         if (newAccount)
         {
             parts.Add("a new account, its temporary password sent to the mobile number and e-mail address given for it");
