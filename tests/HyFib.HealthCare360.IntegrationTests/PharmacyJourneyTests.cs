@@ -191,6 +191,9 @@ public sealed class PharmacyJourneyTests(HospitalServer server)
         var bill = await billing.GetAsync<RunningBill>($"/api/v1/billing/ip-accounts/{account.Id}/running-bill");
         var morphineLines = bill.Lines.Where(l => l.ServiceCode == "PHARM-MED" && l.Description.Contains(suffix, StringComparison.Ordinal)).ToList();
         morphineLines.ShouldNotBeEmpty();
+        // Each names the batch and expiry of the ampoules issued, as the counter invoice does (received expiring two years on).
+        var expiry = DateOnly.FromDateTime(DateTime.UtcNow).AddYears(2).ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        morphineLines.ShouldAllBe(l => l.Description.Contains("(batch B", StringComparison.Ordinal) && l.Description.EndsWith($", exp {expiry})", StringComparison.Ordinal));
         morphineLines.Where(l => l.Status != Modules.Billing.Domain.ChargeStatus.Cancelled).Sum(l => l.NetAmount).ShouldBe(100m);
 
         // The return's charge names the issue's. One posted before that link existed is linked by the update

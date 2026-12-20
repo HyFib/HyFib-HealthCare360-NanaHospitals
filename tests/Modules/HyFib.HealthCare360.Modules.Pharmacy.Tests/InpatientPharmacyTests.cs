@@ -27,6 +27,20 @@ public sealed class InpatientPharmacyTests
     }
 
     [Fact]
+    public void A_medicine_on_the_ip_bill_names_the_batch_and_expiry_of_the_pack_issued()
+    {
+        InpatientPharmacyService.MedicineBillText("Inj. Cefuroxime 1.5 g", "CFX2609B", new DateOnly(2027, 3, 31))
+            .ShouldBe("Inj. Cefuroxime 1.5 g (batch CFX2609B, exp Mar 2027)");
+        InpatientPharmacyService.MedicineBillText("Inj. Cefuroxime 1.5 g", "CFX2609B", new DateOnly(2027, 3, 31), "Returned: ")
+            .ShouldBe("Returned: Inj. Cefuroxime 1.5 g (batch CFX2609B, exp Mar 2027)");
+        InpatientPharmacyService.MedicineBillText("Cotton roll 500 g", "CR11", null).ShouldBe("Cotton roll 500 g (batch CR11)", "no expiry, none printed");
+
+        // Billing takes at most 300 characters on a line: a name that leaves no room keeps its batch and drops the expiry.
+        var longName = new string('A', 280);
+        InpatientPharmacyService.MedicineBillText(longName, "B1", new DateOnly(2027, 3, 31)).ShouldBe($"{longName} (batch B1)");
+    }
+
+    [Fact]
     public void An_indent_for_an_in_patient_prescription_is_counted_on_its_line_so_the_queue_does_not_issue_it_again()
     {
         // Metformin 60 and telmisartan 30 prescribed for the ward; the nurse indents the metformin for the prescription.
