@@ -1,4 +1,4 @@
-import { BoxArrowLeftRegular, VehicleTruckProfileRegular } from '@fluentui/react-icons';
+import { BoxArrowLeftRegular, DocumentArrowRightRegular, VehicleTruckProfileRegular } from '@fluentui/react-icons';
 import type { ModuleManifest } from '@/lib/modules';
 import {
   PAYMENT_READERS,
@@ -30,13 +30,13 @@ const manifest: ModuleManifest = {
       label: 'Purchase orders',
       to: '/purchase/orders',
       permission: PURCHASE_READERS,
-      keywords: ['po', 'order', 'vendor order'],
+      keywords: ['po', 'order', 'vendor order', 'convert', 'purchase entry'],
     },
     {
       label: 'Goods receipts',
       to: '/purchase/grns',
       permission: PURCHASE_READERS,
-      keywords: ['grn', 'inward', 'vendor invoice', 'receive'],
+      keywords: ['grn', 'inward', 'vendor invoice', 'receive', 'purchase entry', 'purchase bill'],
     },
     {
       label: 'Supplier payments',
@@ -58,6 +58,14 @@ const manifest: ModuleManifest = {
       permission: S.grnReceive,
       icon: BoxArrowLeftRegular,
       description: 'Record a vendor invoice (GRN)',
+    },
+    {
+      label: 'Convert PO to purchase entry',
+      to: '/purchase/orders',
+      permission: S.grnReceive,
+      icon: DocumentArrowRightRegular,
+      description: 'Pick an approved order and enter the supplier invoice against it',
+      keywords: ['purchase entry', 'convert', 'po'],
     },
   ],
 };

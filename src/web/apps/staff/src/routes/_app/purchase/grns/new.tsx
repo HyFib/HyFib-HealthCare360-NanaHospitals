@@ -16,7 +16,13 @@ import {
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { BoxArrowLeftRegular, DeleteRegular, DocumentArrowLeftRegular, SaveRegular } from '@fluentui/react-icons';
+import {
+  AddRegular,
+  BoxArrowLeftRegular,
+  DeleteRegular,
+  DocumentArrowLeftRegular,
+  SaveRegular,
+} from '@fluentui/react-icons';
 import { formatDateOnly, formatInr, formatRelative, isApiError, todayIso, useDraft } from '@hc360/core';
 import {
   ConfirmDialog,
@@ -69,6 +75,13 @@ import {
 import { GstSplitNote, PurchaseTotals } from '@/modules/purchase/GstSplitNote';
 import { useFacilityGstin } from '@/modules/purchase/hooks';
 import { OpenOrdersNotice } from '@/modules/purchase/OpenOrdersNotice';
+import {
+  anotherBatch,
+  batchesPerOrderLine,
+  enteredPerOrderLine,
+  orderLinesNotOnEntry,
+  overOrderLine,
+} from '@/modules/purchase/orderConversion';
 import { RateVariancePanel } from '@/modules/purchase/RateVariancePanel';
 import { rateAboveOrderOf } from '@/modules/purchase/rateVariance';
 import { VendorPicker } from '@/modules/purchase/VendorPicker';
@@ -167,28 +180,31 @@ interface PickedVendor {
 }
 
 function linesFromOrder(order: PurchaseOrderDetail): GrnLine[] {
-  return order.lines
-    .filter((l) => l.pendingQuantity > 0)
-    .map((l) => ({
-      key: l.id,
-      itemId: l.itemId,
-      itemName: l.itemName,
-      itemType: null,
-      purchaseUnit: l.purchaseUnit,
-      factor: null,
-      poLineId: l.id,
-      pending: l.pendingQuantity,
-      batchNumber: '',
-      manufactureDate: '',
-      expiryDate: '',
-      quantity: String(l.pendingQuantity),
-      freeQuantity: freeStillToCome(l) ? String(freeStillToCome(l)) : '',
-      rate: String(l.rate),
-      mrp: '',
-      discountPercent: l.discountPercent ? String(l.discountPercent) : '',
-      gstRate: String(l.gstRate),
-      acceptShortExpiry: false,
-    }));
+  return order.lines.filter((l) => l.pendingQuantity > 0).map(lineFromOrder);
+}
+
+/** A row of the entry for an order line: its pending quantity, the free goods still to come and the order's prices. */
+function lineFromOrder(l: PurchaseOrderLineDto): GrnLine {
+  return {
+    key: l.id,
+    itemId: l.itemId,
+    itemName: l.itemName,
+    itemType: null,
+    purchaseUnit: l.purchaseUnit,
+    factor: null,
+    poLineId: l.id,
+    pending: l.pendingQuantity,
+    batchNumber: '',
+    manufactureDate: '',
+    expiryDate: '',
+    quantity: String(l.pendingQuantity),
+    freeQuantity: freeStillToCome(l) ? String(freeStillToCome(l)) : '',
+    rate: String(l.rate),
+    mrp: '',
+    discountPercent: l.discountPercent ? String(l.discountPercent) : '',
+    gstRate: String(l.gstRate),
+    acceptShortExpiry: false,
+  };
 }
 
 /** The free (scheme) quantity the order line still promises: what it offered less what has already come. */
@@ -255,6 +271,10 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   const factorOf = (line: GrnLine) => line.factor ?? master.items.get(line.itemId)?.purchaseUnitFactor ?? 1;
   const gstOf = (line: GrnLine) => parseNumber(line.gstRate) ?? master.items.get(line.itemId)?.gstRate ?? 0;
 
+  // One order line can come in several batches: together its rows take no more than it has pending.
+  const enteredOnOrder = enteredPerOrderLine(lines);
+  const batchCount = batchesPerOrderLine(lines);
+  const notOnEntry = order ? orderLinesNotOnEntry(order.lines, lines) : [];
   const planned = lines.map((line) => {
     const quantity = parseNumber(line.quantity) ?? 0;
     const free = parseNumber(line.freeQuantity) ?? 0;
@@ -281,10 +301,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
           acceptShortExpiry: line.acceptShortExpiry,
         },
         receivedOn || today,
-      ) ??
-      (line.pending !== null && quantity > line.pending
-        ? `Only ${formatQty(line.pending)} is pending on the order.`
-        : null);
+      ) ?? overOrderLine(line, enteredOnOrder, line.poLineId ? (batchCount.get(line.poLineId) ?? 1) : 1);
     const economics = grnUnitEconomics(quantity, free, factorOf(line), priced.tax.taxable, mrp);
     return {
       line,
@@ -343,6 +360,24 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
         acceptShortExpiry: false,
       },
     ]);
+
+  // Another batch of an order line, entered on its own row under the line's last row.
+  const addBatch = (key: string) => {
+    const index = lines.findIndex((l) => l.key === key);
+    const source = lines[index];
+    if (!source) {
+      return;
+    }
+    const lastOfLine = lines.reduce((last, l, i) => (l.poLineId === source.poLineId ? i : last), index);
+    const row = anotherBatch(source, lines, `${source.key}~${lines.length}-${Date.now().toString(36)}`);
+    setLines([...lines.slice(0, lastOfLine + 1), row, ...lines.slice(lastOfLine + 1)]);
+  };
+  const addBack = (orderLineId: string) => {
+    const line = order?.lines.find((l) => l.id === orderLineId);
+    if (line) {
+      setLines([...lines, lineFromOrder(line)]);
+    }
+  };
 
   const receiptRequest = (sendForApproval: boolean): CreateGoodsReceiptRequest => ({
     vendorId: vendor!.id,
@@ -410,16 +445,27 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
   return (
     <Page>
       <PageHeader
-        title="Receive goods"
+        title={order ? `Convert ${order.number} to a purchase entry` : 'Receive goods'}
         subtitle={
           order
-            ? `Against purchase order ${order.number} (${orderStatusLabel[order.status]})`
+            ? `Purchase order ${order.number} (${orderStatusLabel[order.status]}): enter the supplier's invoice, with batch, expiry and MRP for each line. A line that came in two batches takes a row each.`
             : 'Enter the vendor invoice line by line: batch, expiry, MRP and free goods'
         }
-        breadcrumbs={[
-          { label: 'Goods receipts', onClick: () => void navigate({ to: '/purchase/grns' }) },
-          { label: 'Receive' },
-        ]}
+        breadcrumbs={
+          order
+            ? [
+                { label: 'Purchase orders', onClick: () => void navigate({ to: '/purchase/orders' }) },
+                {
+                  label: order.number,
+                  onClick: () => void navigate({ to: '/purchase/orders/$orderId', params: { orderId: order.id } }),
+                },
+                { label: 'Purchase entry' },
+              ]
+            : [
+                { label: 'Goods receipts', onClick: () => void navigate({ to: '/purchase/grns' }) },
+                { label: 'Receive' },
+              ]
+        }
       />
       {savedDraft && (
         <MessageBar intent="info" icon={<DocumentArrowLeftRegular />}>
@@ -570,6 +616,23 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                 <ItemPicker storeId={effectiveStore} onPick={addItem} label="Add item" showStock={false} />
               </div>
             )}
+            {order && notOnEntry.length > 0 && (
+              <div style={{ padding: '0 16px 12px' }}>
+                <Field
+                  label="Add back an item of the order"
+                  hint="Removed by mistake? It comes back with its pending quantity."
+                >
+                  <Select value="" onChange={(_, d) => d.value && addBack(d.value)}>
+                    <option value="">Choose an item…</option>
+                    {notOnEntry.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {`${l.itemName} (${formatQty(l.pendingQuantity, l.purchaseUnit)} pending)`}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+            )}
             <LineTable
               ariaLabel="Items received"
               rows={planned}
@@ -605,6 +668,17 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                         <Caption1 block className={styles.problem}>
                           {p.problem}
                         </Caption1>
+                      )}
+                      {p.line.poLineId !== null && (
+                        <Button
+                          appearance="transparent"
+                          size="small"
+                          icon={<AddRegular />}
+                          aria-label={`Another batch of ${p.line.itemName}`}
+                          onClick={() => addBatch(p.line.key)}
+                        >
+                          Another batch
+                        </Button>
                       )}
                     </span>
                   ),

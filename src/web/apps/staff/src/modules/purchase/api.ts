@@ -376,6 +376,8 @@ export const PAGE_SIZE = 25;
 
 export interface OrderFilters {
   status?: PurchaseOrderStatus;
+  /** Only orders ready to convert into a purchase entry: approved, sent to the vendor or partly received. */
+  receivable?: boolean;
   vendorId?: string;
   storeId?: string;
   from?: string;
@@ -438,6 +440,8 @@ export const purchaseQueries = {
     }),
   grns: (filters: {
     status?: GoodsReceiptStatus;
+    /** The purchase entries converted from one purchase order. */
+    purchaseOrderId?: string;
     vendorId?: string;
     storeId?: string;
     from?: string;
