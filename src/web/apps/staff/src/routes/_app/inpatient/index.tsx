@@ -110,12 +110,14 @@ function CensusPage() {
         subtitle={`${formatDateOnly(range.from)} to ${formatDateOnly(range.to)} · figures by IST calendar day`}
         actions={
           <>
-            <Button
-              icon={<BedRegular />}
-              onClick={() => void navigate({ to: '/inpatient/beds', search: wardId ? { wardId } : {} })}
-            >
-              Bed board
-            </Button>
+            {permissions.board && (
+              <Button
+                icon={<BedRegular />}
+                onClick={() => void navigate({ to: '/inpatient/beds', search: wardId ? { wardId } : {} })}
+              >
+                Bed board
+              </Button>
+            )}
             {canChart && <DowntimePrintButton wardId={null} label="Downtime pack (all wards)" />}
             {permissions.admit && (
               <Button
@@ -187,11 +189,14 @@ function CensusPage() {
           icon={<BedRegular />}
           value={live ? `${live.occupancyPercent}%` : '…'}
           hint={live ? `${live.occupied} of ${live.operational} beds in service` : 'Live'}
-          onClick={() =>
-            void navigate({
-              to: '/inpatient/beds',
-              search: wardId ? { wardId, status: 'Occupied' } : { status: 'Occupied' },
-            })
+          onClick={
+            permissions.board
+              ? () =>
+                  void navigate({
+                    to: '/inpatient/beds',
+                    search: wardId ? { wardId, status: 'Occupied' } : { status: 'Occupied' },
+                  })
+              : undefined
           }
         />
         <KpiCard
@@ -199,11 +204,14 @@ function CensusPage() {
           icon={<BedRegular />}
           value={value(live?.vacant)}
           hint={live ? `${live.cleaning} being cleaned · ${live.reserved} reserved` : 'Live'}
-          onClick={() =>
-            void navigate({
-              to: '/inpatient/beds',
-              search: wardId ? { wardId, status: 'Vacant' } : { status: 'Vacant' },
-            })
+          onClick={
+            permissions.board
+              ? () =>
+                  void navigate({
+                    to: '/inpatient/beds',
+                    search: wardId ? { wardId, status: 'Vacant' } : { status: 'Vacant' },
+                  })
+              : undefined
           }
         />
         <KpiCard

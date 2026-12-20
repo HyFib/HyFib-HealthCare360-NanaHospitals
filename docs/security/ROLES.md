@@ -66,19 +66,19 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-304 permissions are declared. 1895 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+305 permissions are declared. 1895 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
 | `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1895 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 219 | 1382 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 90 | 551 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 87 | 585 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 354 | If the user sets it up | Yes |
-| `Billing` | OP/IP billing and charge management | 28 | 257 | If the user sets it up | Yes |
-| `Cashier` | Payments, receipts and day-end closing | 21 | 203 | If the user sets it up | Yes |
-| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 21 | 229 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 39 | 263 | If the user sets it up | Yes |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 220 | 1382 | Required (role) | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 91 | 551 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 88 | 585 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 353 | If the user sets it up | Yes |
+| `Billing` | OP/IP billing and charge management | 29 | 257 | If the user sets it up | Yes |
+| `Cashier` | Payments, receipts and day-end closing | 22 | 203 | If the user sets it up | Yes |
+| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 22 | 229 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 40 | 263 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 20 | 163 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 21 | 174 | If the user sets it up | Yes |
 | `Radiographer` | Imaging acquisition and modality worklist | 16 | 134 | If the user sets it up | Yes |
@@ -87,12 +87,12 @@ all-access); the table shows the defaults.
 | `Cardiologist` | Cardiology reporting and sign-off (give cardiologists the Doctor role as well) | 14 | 118 | If the user sets it up | Yes |
 | `StoreKeeper` | Stores, stock issues and receipts | 21 | 207 | If the user sets it up | Yes |
 | `PurchaseOfficer` | Purchase requisitions, orders and vendors | 15 | 175 | If the user sets it up | Yes |
-| `MrdOfficer` | Medical records, coding and record requests | 39 | 310 | If the user sets it up | Yes |
+| `MrdOfficer` | Medical records, coding and record requests | 40 | 310 | If the user sets it up | Yes |
 | `OtCoordinator` | Operation theatre scheduling and records | 23 | 161 | If the user sets it up | Yes |
 | `DialysisTechnician` | Dialysis sessions and machines | 16 | 129 | If the user sets it up | Yes |
 | `Physiotherapist` | Physiotherapy assessment and sessions | 15 | 118 | If the user sets it up | Yes |
 | `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 141 | If the user sets it up | Yes |
-| `Dietitian` | Diet orders and meal planning | 17 | 140 | If the user sets it up | Yes |
+| `Dietitian` | Diet orders and meal planning | 18 | 140 | If the user sets it up | Yes |
 | `CanteenManager` | Canteen menu and sales | 17 | 113 | If the user sets it up | Yes |
 | `CssdTechnician` | Sterilisation cycles and instrument sets | 16 | 123 | If the user sets it up | Yes |
 | `BiomedicalEngineer` | Assets, maintenance and calibration | 12 | 120 | If the user sets it up | Yes |
@@ -110,7 +110,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (219 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (220 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -139,7 +139,7 @@ Each permission is listed with its name, by the area that declares it.
 | HR | Biometric terminals, attendance, holidays and regularisation approvals (`hr.attendance.manage`); Maintain staff licences and certifications; receives expiry alerts (`hr.credentials.manage`); Add and edit employees, bank details, designations, leave policies; separate employees (`hr.employees.manage`); View the employee master and credentials (`hr.employees.read`); Approve leave for any employee; credit and adjust leave balances (`hr.leave.approve`); Approve overtime for HR: the second and final approval (`hr.overtime.approve`); Approve overtime for the Operations department: the first of its two approvals (`hr.overtime.operations`); Approve payroll, export the bank transfer file and edit professional-tax slabs (`hr.payroll.approve`); Prepare payroll: salary structures, inputs and processing (`hr.payroll.process`); Shifts and duty rosters (`hr.roster.manage`); Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Health Checkups | Maintain health packages, book and run health checkups (including corporate batches) (`healthcheck.manage`) |
 | Housekeeping | Set up the areas cleaned on a schedule, their frequency and checklists (`housekeeping.manage`); Ask housekeeping for a spill, terminal or routine cleaning (`housekeeping.request`); Verify cleaning someone else did, and see the housekeeping report (`housekeeping.verify`); Do the scheduled and asked-for cleaning against the checklists (`housekeeping.work`) |
-| In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); Initiate, revoke and complete discharges (`inpatient.admissions.discharge`); View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`); Set up wards, rooms and beds (`inpatient.masters.manage`) |
+| In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); Initiate, revoke and complete discharges (`inpatient.admissions.discharge`); View admissions, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`); Set up wards, rooms and beds (`inpatient.masters.manage`) |
 | Insurance | Submit claims, record queries and settlements, view receivable ageing (`insurance.claims.manage`); Approve an insurance write-off someone else asked for: the insurer's deductions, or a rejected claim's unpaid balance (`insurance.claims.writeoff.approve`); Maintain insurers, TPAs, corporates, schemes and non-payable items (`insurance.payers.manage`); Record and verify patient insurance policies (`insurance.policies.manage`); Manage cashless pre-authorisations and enhancements (`insurance.preauth.manage`) |
 | Integrations | Set up analyser connections: network ports, allowed addresses, serial ports and lab agents (`integrations.lab.connections`); See whether lab analysers and their agents are connected (`integrations.lab.status`); Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`); Choose the printers a workstation uses for labels, wristbands, receipts and documents, and its serial barcode scanner (`integrations.printers.setup`) |
 | Interoperability | Export discharge summaries, lab reports, radiology and cardiology reports, consultation notes, prescriptions and bills as ABDM health records, and link them to the patient's ABHA (every export and link is audited). Staff only: it does not check the record-sharing consent, so never give it to an integration service account (`abdm.export`); Register partner applications that read the FHIR API with SMART on FHIR tokens, and suspend them (a registration waits for a second administrator's approval; every token still reads only what patients' consents allow) (`fhir.clients.manage`); Read and search patient records through the HL7 FHIR R4 API (patients with record-sharing consent only; every access is audited) (`fhir.read`) |
@@ -167,7 +167,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (90 permissions)</summary>
+<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (91 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -185,7 +185,7 @@ Each permission is listed with its name, by the area that declares it.
 | Emergency | The ER board: patients in the emergency department, most urgent first, with their waits (`clinical.er.board`); See emergency patients and decide where they go: discharge, admit, refer, LAMA (`clinical.er.disposition`); Enter medico-legal cases in the MLC register and record the police intimation, and a sexual-assault victim's examination and its report (`clinical.er.mlc`); Triage emergency patients on the Emergency Severity Index (`clinical.er.triage`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Housekeeping | Ask housekeeping for a spill, terminal or routine cleaning (`housekeeping.request`) |
-| In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); Initiate, revoke and complete discharges (`inpatient.admissions.discharge`); View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`) |
+| In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); Initiate, revoke and complete discharges (`inpatient.admissions.discharge`); View admissions, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Interoperability | Ask a patient, through ABDM, to let the hospital see their records at other providers, in their name as the requesting doctor (the patient decides in their ABHA app; every request is audited) (`abdm.records.request`) |
 | Laboratory | View lab orders, samples, results and reports (`lab.orders.read`) |
@@ -207,7 +207,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Nurse</strong>: Nursing care, vitals, ward operations (87 permissions)</summary>
+<summary><strong>Nurse</strong>: Nursing care, vitals, ward operations (88 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -230,7 +230,7 @@ Each permission is listed with its name, by the area that declares it.
 | Front Office | Issue and close visitor passes (`frontoffice.visitors`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Housekeeping | Ask housekeeping for a spill, terminal or routine cleaning (`housekeeping.request`); Verify cleaning someone else did, and see the housekeeping report (`housekeeping.verify`); Do the scheduled and asked-for cleaning against the checklists (`housekeeping.work`) |
-| In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); Initiate, revoke and complete discharges (`inpatient.admissions.discharge`); View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`) |
+| In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); Initiate, revoke and complete discharges (`inpatient.admissions.discharge`); View admissions, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Inventory | Record refrigerator and freezer temperatures and the action taken on an excursion (`inventory.cold_chain.record`); Raise indents (stock requests) to a store (`inventory.indents.raise`) |
 | Laboratory | View lab orders, samples, results and reports (`lab.orders.read`); Collect samples and print barcode labels (`lab.samples.collect`) |
@@ -270,7 +270,7 @@ Each permission is listed with its name, by the area that declares it.
 | Front Office | View the front-office dashboard (`frontoffice.dashboard`); Record and resolve enquiries (`frontoffice.enquiries`); Issue and close visitor passes (`frontoffice.visitors`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
 | Health Checkups | Maintain health packages, book and run health checkups (including corporate batches) (`healthcheck.manage`) |
-| In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`) |
+| In-patients | Admit patients, edit and cancel admissions (`inpatient.admissions.admit`); View admissions, discharges and census statistics (`inpatient.admissions.read`); Transfer patients between beds and wards (`inpatient.admissions.transfer`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Laboratory | Register walk-in and outside-referral lab orders; cancel tests (`lab.orders.create`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
@@ -285,7 +285,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Billing</strong>: OP/IP billing and charge management (28 permissions)</summary>
+<summary><strong>Billing</strong>: OP/IP billing and charge management (29 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -294,7 +294,7 @@ Each permission is listed with its name, by the area that declares it.
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | Downtime | Ask for a late back-entry of paper records older than their window (`patients.back_entry`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| In-patients | View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`) |
+| In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Insurance | Record and verify patient insurance policies (`insurance.policies.manage`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
@@ -306,7 +306,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Cashier</strong>: Payments, receipts and day-end closing (21 permissions)</summary>
+<summary><strong>Cashier</strong>: Payments, receipts and day-end closing (22 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -314,7 +314,7 @@ Each permission is listed with its name, by the area that declares it.
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | Downtime | Ask for a late back-entry of paper records older than their window (`patients.back_entry`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| In-patients | View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`) |
+| In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Search and view patient demographics (`patients.read`) |
@@ -325,14 +325,14 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>InsuranceDesk</strong>: Insurance verification, pre-authorisation and claims (21 permissions)</summary>
+<summary><strong>InsuranceDesk</strong>: Insurance verification, pre-authorisation and claims (22 permissions)</summary>
 
 | Area | May |
 |---|---|
 | Billing | View charges, bills, receipts, IP accounts and billing reports (`billing.charges.read`); Manage IP accounts: packages, interim and final bills, settlement (`billing.ip.manage`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| In-patients | View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`) |
+| In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Insurance | Submit claims, record queries and settlements, view receivable ageing (`insurance.claims.manage`); Maintain insurers, TPAs, corporates, schemes and non-payable items (`insurance.payers.manage`); Record and verify patient insurance policies (`insurance.policies.manage`); Manage cashless pre-authorisations and enhancements (`insurance.preauth.manage`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
@@ -344,7 +344,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (39 permissions)</summary>
+<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (40 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -355,7 +355,7 @@ Each permission is listed with its name, by the area that declares it.
 | E-Prescribing | Approve a drug interaction switched off or made less severe, or a maximum dose raised or switched off, that someone else asked for (pharmacy and therapeutics committee) (`clinical.drug_safety.approve`); Issue an authorised refill of a signed prescription (`clinical.prescriptions.refill`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| In-patients | View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`) |
+| In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Inventory | Set up refrigerators and freezers, their allowed temperatures and their data loggers; decide the batches an excursion held: usable (a second person approves) or discard (`inventory.cold_chain.manage`); Record refrigerator and freezer temperatures and the action taken on an excursion (`inventory.cold_chain.record`); Approve a drug made less strictly handled (no longer controlled or high-alert, or a lower schedule) or an item taken off the cold chain (not your own) (`inventory.drug_class.approve`); Raise indents (stock requests) to a store (`inventory.indents.raise`); Approve a recalled batch, or a batch held after a cold-chain temperature excursion, released for use (not your own request) (`inventory.recall.release`); View stock, batches, the stock ledger and inventory reports (`inventory.stock.read`); Dispatch and receive stock transfers between stores (`inventory.transfers`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
@@ -513,7 +513,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>MrdOfficer</strong>: Medical records, coding and record requests (39 permissions)</summary>
+<summary><strong>MrdOfficer</strong>: Medical records, coding and record requests (40 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -523,7 +523,7 @@ Each permission is listed with its name, by the area that declares it.
 | Downtime | Ask for a late back-entry of paper records older than their window (`patients.back_entry`); Approve someone else's late back-entry of paper records (`patients.back_entry.approve`); Print the pre-downtime pack and read the nightly one (census, medication sheets, pending orders, OT list) (`patients.downtime_pack`) |
 | EMR / Physician Desktop | View the clinical record: encounters, vitals, allergies, problems, orders, prescriptions and timeline (`clinical.emr.read`); See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| In-patients | View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`) |
+| In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Interoperability | Export discharge summaries, lab reports, radiology and cardiology reports, consultation notes, prescriptions and bills as ABDM health records, and link them to the patient's ABHA (every export and link is audited). Staff only: it does not check the record-sharing consent, so never give it to an integration service account (`abdm.export`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
@@ -612,7 +612,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Dietitian</strong>: Diet orders and meal planning (17 permissions)</summary>
+<summary><strong>Dietitian</strong>: Diet orders and meal planning (18 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -620,7 +620,7 @@ Each permission is listed with its name, by the area that declares it.
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | EMR / Physician Desktop | See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner (`clinical.flags.read`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
-| In-patients | View admissions, the bed board, discharges and census statistics (`inpatient.admissions.read`) |
+| In-patients | View admissions, discharges and census statistics (`inpatient.admissions.read`); View the live bed board: every ward's beds, their state and who is in them (`inpatient.bedboard.read`) |
 | Integrations | Print barcode/QR labels (UHID cards, wristbands, sample, pharmacy and asset tags) (`integrations.labels.print`) |
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |

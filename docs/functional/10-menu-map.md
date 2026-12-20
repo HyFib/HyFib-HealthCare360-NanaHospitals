@@ -189,7 +189,7 @@ How the menu decides what a user sees:
 | Menu link | Route | Roles that see it by default | Guide |
 |---|---|---|---|
 | Census | `/inpatient` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |
-| Bed board | `/inpatient/beds` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |
+| Bed board | `/inpatient/beds` | Doctor, Nurse, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |
 | Admit patient | `/inpatient/admit` | Doctor, Nurse, Front office | [03](03-inpatient.md) |
 | Admissions | `/inpatient/admissions` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |
 | Transfer requests | `/inpatient/transfers` | Doctor, Nurse, Front office, Billing, Cashier, Insurance desk, Pharmacist, MRD officer, Dietitian | [03](03-inpatient.md) |

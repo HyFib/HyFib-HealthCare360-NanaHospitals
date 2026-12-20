@@ -646,7 +646,7 @@
      "label": "Bed board",
      "to": "/inpatient/beds",
      "permission": [
-      "inpatient.admissions.read"
+      "inpatient.bedboard.read"
      ]
     },
     {
@@ -3036,7 +3036,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -5210,11 +5210,15 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
     },
     {
      "name": "inpatient.admissions.transfer",
      "description": "Transfer patients between beds and wards"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "inpatient.masters.manage",
@@ -6273,7 +6277,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -7891,11 +7895,15 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
     },
     {
      "name": "inpatient.admissions.transfer",
      "description": "Transfer patients between beds and wards"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "integrations.labels.print",
@@ -8295,7 +8303,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -9040,11 +9048,15 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
     },
     {
      "name": "inpatient.admissions.transfer",
      "description": "Transfer patients between beds and wards"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "integrations.labels.print",
@@ -9475,7 +9487,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -10369,7 +10381,7 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
     },
     {
      "name": "inpatient.admissions.transfer",
@@ -10747,13 +10759,6 @@
       {
        "label": "Census",
        "to": "/inpatient",
-       "permission": [
-        "inpatient.admissions.read"
-       ]
-      },
-      {
-       "label": "Bed board",
-       "to": "/inpatient/beds",
        "permission": [
         "inpatient.admissions.read"
        ]
@@ -11162,7 +11167,11 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "insurance.policies.manage",
@@ -11481,7 +11490,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -11725,7 +11734,11 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "integrations.labels.print",
@@ -12020,7 +12033,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -12180,7 +12193,11 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "insurance.claims.manage",
@@ -12476,7 +12493,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -12695,7 +12712,11 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "integrations.labels.print",
@@ -13018,7 +13039,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -15975,7 +15996,11 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "integrations.labels.print",
@@ -16326,7 +16351,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
@@ -17723,7 +17748,11 @@
     },
     {
      "name": "inpatient.admissions.read",
-     "description": "View admissions, the bed board, discharges and census statistics"
+     "description": "View admissions, discharges and census statistics"
+    },
+    {
+     "name": "inpatient.bedboard.read",
+     "description": "View the live bed board: every ward's beds, their state and who is in them"
     },
     {
      "name": "integrations.labels.print",
@@ -17817,7 +17846,7 @@
        "label": "Bed board",
        "to": "/inpatient/beds",
        "permission": [
-        "inpatient.admissions.read"
+        "inpatient.bedboard.read"
        ]
       },
       {
