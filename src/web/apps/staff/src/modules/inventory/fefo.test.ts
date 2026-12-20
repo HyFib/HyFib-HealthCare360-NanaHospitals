@@ -6,6 +6,7 @@ import {
   batchProblemText,
   dispensingShelfLifeDays,
   fefoOrder,
+  nearExpiryNote,
   usableQuantity,
   type FefoBatch,
 } from './fefo';
@@ -102,5 +103,23 @@ describe('FEFO suggestion', () => {
     expect(dispensingShelfLifeDays(45)).toBe(30);
     expect(dispensingShelfLifeDays(5)).toBe(5);
     expect(dispensingShelfLifeDays(null)).toBe(0);
+  });
+});
+
+describe('near expiry where a batch is picked', () => {
+  it('flags a batch that can still go out but expires within 90 days, with the days it has left', () => {
+    expect(nearExpiryNote(batch('a', '2027-01-15', 5, { daysToExpiry: 45 }))).toBe('Expires in 45 days');
+    expect(nearExpiryNote(batch('a', '2027-03-20', 5, { daysToExpiry: 90 }))).toBe('Expires in 3 months');
+    expect(nearExpiryNote(batch('a', '2026-12-20', 5, { daysToExpiry: 0 }))).toBe('Expires today');
+  });
+
+  it('says nothing of a batch further off, without expiry, or already expired (never sold)', () => {
+    expect(nearExpiryNote(batch('a', '2027-03-31', 5, { daysToExpiry: 91 }))).toBeNull();
+    expect(nearExpiryNote(batch('none', null, 5))).toBeNull();
+    expect(nearExpiryNote(batch('old', '2026-12-01', 5, { daysToExpiry: -19 }))).toBeNull();
+  });
+
+  it('takes another window when given', () => {
+    expect(nearExpiryNote(batch('a', '2027-01-15', 5, { daysToExpiry: 45 }), 30)).toBeNull();
   });
 });

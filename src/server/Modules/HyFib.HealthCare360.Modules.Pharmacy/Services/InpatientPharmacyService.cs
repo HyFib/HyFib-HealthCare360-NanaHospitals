@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
@@ -128,6 +129,22 @@ public sealed class InpatientPharmacyService(
         ? null
         : DeviceDetails.Of(item.BrandName, item.Manufacturer, item.Specification, line.BatchNumber, null, line.UnitMrp,
             item.Type == ItemType.Implant ? item.CeilingPrice : null);
+
+    /// <summary>
+    /// What the IP bill says of a medicine issued (or returned): its name with the batch and expiry of the pack, as the counter
+    /// invoice prints them ("Inj. Cefuroxime 1.5 g (batch CFX2609B, exp Mar 2027)"). A name too long for a bill line with the
+    /// expiry keeps only the batch.
+    /// </summary>
+    internal static string MedicineBillText(string itemName, string batchNumber, DateOnly? expiryDate, string prefix = "")
+    {
+        var withExpiry = expiryDate is { } expiry
+            ? $"{prefix}{itemName} (batch {batchNumber}, exp {expiry.ToString("MMM yyyy", CultureInfo.InvariantCulture)})"
+            : null;
+        return withExpiry is { Length: <= MaxBillLineText } ? withExpiry : $"{prefix}{itemName} (batch {batchNumber})";
+    }
+
+    /// <summary>The most a bill line's description holds (billing refuses longer).</summary>
+    private const int MaxBillLineText = 300;
 
     /// <summary>
     /// A device returned, on its credit line: as it was issued. Its ceiling is the one it was charged at, when that was below
@@ -619,7 +636,7 @@ public sealed class InpatientPharmacyService(
 
         foreach (var line in issue.Lines)
         {
-            // A device's brand, maker, batch and MRP print beneath its line (NPPA); a medicine's batch stays in its name.
+            // A device's brand, maker, batch and MRP print beneath its line (NPPA); a medicine's batch and expiry stay in its name.
             var device = DeviceOf(items[line.ItemId], line);
             var charge = await charges.PostAsync(new ChargeRequest
             {
@@ -629,7 +646,7 @@ public sealed class InpatientPharmacyService(
                 ServiceItemId = services.Value[ServiceCodeFor(line.ItemType)],
                 Quantity = line.Quantity,
                 UnitPriceOverride = line.UnitPrice,
-                Description = device is null ? $"{line.ItemName} (batch {line.BatchNumber})" : line.ItemName,
+                Description = device is null ? MedicineBillText(line.ItemName, line.BatchNumber, line.ExpiryDate) : line.ItemName,
                 SourceModule = ChargeModule,
                 SourceReference = line.Id.ToString(),
                 ServiceDate = now,
@@ -1060,7 +1077,7 @@ public sealed class InpatientPharmacyService(
             }
             else
             {
-                // A device's credit line carries its details, as its charge did; a medicine's names its batch.
+                // A device's credit line carries its details, as its charge did; a medicine's names its batch and expiry.
                 var device = returnedItems.TryGetValue(line.ItemId, out var item) ? ReturnedDeviceOf(item, line) : null;
                 var credited = await charges.PostAsync(new ChargeRequest
                 {
@@ -1070,7 +1087,7 @@ public sealed class InpatientPharmacyService(
                     ServiceItemId = services[ServiceCodeFor(line.ItemType)],
                     Quantity = -planned.Quantity,
                     UnitPriceOverride = line.UnitPrice,
-                    Description = device is null ? $"Returned: {line.ItemName} (batch {line.BatchNumber})" : $"Returned: {line.ItemName}",
+                    Description = device is null ? MedicineBillText(line.ItemName, line.BatchNumber, line.ExpiryDate, "Returned: ") : $"Returned: {line.ItemName}",
                     SourceModule = ChargeReturnModule,
                     SourceReference = returnLine.Id.ToString(),
                     ReturnOf = new ChargeSource(ChargeModule, line.Id.ToString()),

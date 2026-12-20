@@ -29,7 +29,7 @@ function supplierText(batch: BatchRow | undefined): string {
   const supplier = batch?.supplier?.trim();
   return supplier ? ` · from ${supplier}` : '';
 }
-import { batchProblem, batchProblemText, type BatchAllocation } from '@/modules/inventory/fefo';
+import { batchProblem, batchProblemText, nearExpiryNote, type BatchAllocation } from '@/modules/inventory/fefo';
 import { expiryLabel, formatExpiry, formatQty } from '@/modules/inventory/format';
 
 const useStyles = makeStyles({
@@ -70,15 +70,25 @@ export function BatchPick({
       {allocations.length === 0 && <Caption1 className={styles.muted}>No batch</Caption1>}
       {allocations.map((a) => {
         const batch = batches.find((b) => b.batchId === a.batchId);
+        // A short-dated pack shows in amber with the days it has left, so the counter can tell the patient.
+        const nearExpiry = batch ? nearExpiryNote(batch) : null;
         return (
           <Tooltip
             key={a.batchId}
             relationship="description"
             content={`Batch ${a.batchNumber} · ${batch ? expiryLabel(batch.daysToExpiry) : formatExpiry(a.expiryDate)}${batch && showMrp ? ` · MRP ${formatInr(batch.mrp)}` : ''}${supplierText(batch)}`}
           >
-            <Badge appearance="outline" color="informative" className={styles.chip}>
-              {a.batchNumber} · {formatExpiry(a.expiryDate)} · {formatQty(a.quantity, unit)}
-            </Badge>
+            <span className={styles.row}>
+              <Badge appearance="outline" color={nearExpiry ? 'warning' : 'informative'} className={styles.chip}>
+                {a.batchNumber} · {formatExpiry(a.expiryDate)} · {formatQty(a.quantity, unit)}
+              </Badge>
+              {/* Its own badge, so it wraps under the batch in a narrow column rather than running over the next one. */}
+              {nearExpiry && (
+                <Badge appearance="tint" color="warning" size="small">
+                  {nearExpiry}
+                </Badge>
+              )}
+            </span>
           </Tooltip>
         );
       })}
@@ -118,7 +128,7 @@ export function BatchPick({
                   secondaryContent={
                     problem
                       ? batchProblemText(problem, b, minimumShelfLifeDays)
-                      : `${formatQty(b.available, unit)} free`
+                      : `${formatQty(b.available, unit)} free${nearExpiryNote(b) ? ` · ${nearExpiryNote(b)}` : ''}`
                   }
                 >
                   {b.batchNumber} · exp {formatExpiry(b.expiryDate)}

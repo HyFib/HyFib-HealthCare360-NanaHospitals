@@ -1,4 +1,5 @@
 import { dec, min, toNumber, ZERO, type Dec } from './decimal';
+import { expiryLabel } from './format';
 
 /**
  * First-expiry-first-out batch suggestion for the counters and stores — the client mirror of the server's
@@ -69,6 +70,18 @@ export function batchProblemText(problem: BatchProblem, batch: FefoBatch, minimu
     case 'short-expiry':
       return `Expires in ${batch.daysToExpiry} days, before the ${minimumShelfLifeDays}-day course ends`;
   }
+}
+
+/** Days before expiry within which a batch shows as near expiry where it is picked: the near-expiry report's default (INV-08). */
+export const NEAR_EXPIRY_DAYS = 90;
+
+/**
+ * "Expires in 45 days" for a batch that can still go out but expires within `warnDays`, so the counter sees that the pack
+ * handed over is short-dated; null for one further off, without expiry, or already expired (never sold).
+ */
+export function nearExpiryNote(batch: Pick<FefoBatch, 'daysToExpiry'>, warnDays = NEAR_EXPIRY_DAYS): string | null {
+  const days = batch.daysToExpiry;
+  return days !== null && days >= 0 && days <= warnDays ? expiryLabel(days) : null;
 }
 
 /** Usable batches in the order FEFO takes them. */
