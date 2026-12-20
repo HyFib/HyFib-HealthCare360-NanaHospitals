@@ -1132,7 +1132,7 @@
         "Type the expiry dates for the batches"
       ],
       "answer": 2,
-      "why": "Open the order and count the boxes against its lines. Then click Receive goods."
+      "why": "Open the order and count the boxes against its lines. Then click Convert to purchase entry."
     },
     {
       "id": "w1-store-keeper-q2",

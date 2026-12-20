@@ -1,7 +1,16 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataTable, MIN_COLUMN_WIDTH, type Column } from './DataTable';
+import {
+  DataTable,
+  endPinned,
+  MIN_COLUMN_WIDTH,
+  SHARED_TEXT_WIDTH,
+  shareColumns,
+  shareLevel,
+  WholeText,
+  type Column,
+} from './DataTable';
 
 interface Row {
   id: string;
@@ -273,5 +282,202 @@ describe('DataTable width', () => {
       { key: 'status', header: 'Status', width: 112, render: (row) => row.name },
     ]);
     expect(minWidths()).toEqual(['', '']);
+  });
+});
+
+describe('shareColumns', () => {
+  const column = (key: string, more: Partial<Column<Row>> = {}): Column<Row> => ({
+    key,
+    header: key,
+    render: (row) => row.name,
+    ...more,
+  });
+  const find = (columns: Column<Row>[], key: string) => columns.find((c) => c.key === key)!;
+  const given = (...keys: string[]) => new Set(keys);
+
+  it('shares equally while every column fits its share', () => {
+    expect(shareLevel([64, 90, 120], 600)).toBe(200);
+    const shared = shareColumns(
+      [column('a'), column('b', { minWidth: 90 }), column('c')],
+      1000,
+      undefined,
+      new Set(),
+      given('b'),
+    );
+    expect(shared.map((c) => c.width)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('gives a column that needs more than an equal share what it needs, and the others the rest', () => {
+    // Room for the shared columns: 700 - 150 - 3 * 16 = 502. Equal would be 251; "cause" needs 300.
+    const columns = [column('serial', { width: 150 }), column('cause', { minWidth: 300 }), column('name')];
+    expect(shareLevel([300, SHARED_TEXT_WIDTH], 502)).toBe(202);
+    const shared = shareColumns(columns, 700, undefined, new Set(), given('cause'));
+    expect(find(shared, 'cause').width).toBe(300);
+    expect(find(shared, 'name').width).toBeUndefined();
+    expect(find(shared, 'serial').width).toBe(150);
+  });
+
+  it('never squeezes a column its screen gave no minimum below the width of a name or a UHID', () => {
+    // A long heading ("Registration no.") needs 130; "Patient" needs only its heading, 64. Room 248 - 48 = 200.
+    const columns = [column('registration', { minWidth: 130 }), column('patient'), column('cause')];
+    const shared = shareColumns(columns, 248, undefined);
+    expect(find(shared, 'registration').width).toBe(130);
+    // Each keeps SHARED_TEXT_WIDTH as its minimum, and the table scrolls rather than cut a name.
+    expect(find(shared, 'patient').minWidth).toBe(SHARED_TEXT_WIDTH);
+    expect(find(shared, 'cause').minWidth).toBe(SHARED_TEXT_WIDTH);
+    expect(SHARED_TEXT_WIDTH).toBeGreaterThanOrEqual(120);
+  });
+
+  it('gives a column of short values (a count, a date, "—") no more than its widest value', () => {
+    // "Day" holds numbers up to 40 px wide and "Patient" names wider than SHARED_TEXT_WIDTH. Room 248 - 48 = 200.
+    const columns = [column('day'), column('patient'), column('payer')];
+    const natural = { day: 40, patient: 210, payer: 90 };
+    const shared = shareColumns(columns, 248, undefined, new Set(), new Set(), natural);
+    expect(find(shared, 'day').minWidth ?? find(shared, 'day').width).toBe(MIN_COLUMN_WIDTH);
+    expect(find(shared, 'payer').minWidth ?? find(shared, 'payer').width).toBe(90);
+    expect(find(shared, 'patient').minWidth ?? find(shared, 'patient').width).toBe(SHARED_TEXT_WIDTH);
+  });
+
+  it('keeps a minimum the screen gave, even below SHARED_TEXT_WIDTH', () => {
+    const columns = [column('a', { minWidth: 120 }), column('b', { minWidth: 0 }), column('c', { minWidth: 90 })];
+    expect(shareLevel([120, 0, 90], 200)).toBe(0);
+    const shared = shareColumns(columns, 248, undefined, new Set(), given('a', 'b', 'c'));
+    expect(find(shared, 'a').width).toBe(120);
+    expect(find(shared, 'c').width).toBe(90);
+    expect(find(shared, 'b').width).toBeUndefined();
+    expect(MIN_COLUMN_WIDTH).toBe(64);
+  });
+
+  it('leaves columns as they are before the table is measured, and leaves hidden columns out', () => {
+    const columns = [column('a', { minWidth: 300 }), column('b'), column('c', { minWidth: 400, priority: 'low' })];
+    expect(shareColumns(columns, 0, undefined)).toBe(columns);
+    const shared = shareColumns(columns, 500, undefined, new Set(['c']));
+    expect(find(shared, 'a').width).toBe(300);
+    expect(find(shared, 'c').width).toBeUndefined();
+  });
+
+  it('counts the actions column and per-cent widths out of the room', () => {
+    // 1000 * 0.8 - 3 * 16 - 100 = 652 for a and b: each would get 326, a needs 400.
+    const columns = [column('pct', { width: '20%' }), column('a', { minWidth: 400 }), column('b')];
+    expect(find(shareColumns(columns, 1000, 100), 'a').width).toBe(400);
+    expect(find(shareColumns(columns, 1200, 100), 'a').width).toBeUndefined();
+  });
+});
+
+describe('DataTable shortened text', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  // jsdom does no layout: a cell's text is "cut" when its row's name is long, as a 100 px cell would cut it.
+  function fakeWidths() {
+    const cut = (element: HTMLElement) =>
+      element.classList.contains('fui-TableCellLayout__main') && (element.textContent ?? '').length > 12;
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return cut(this) ? 240 : 100;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 100);
+  }
+
+  const render = (rows: Row[], extra: Partial<Column<Row>> = {}) =>
+    act(() =>
+      root.render(
+        <DataTable
+          ariaLabel="Patients"
+          columns={[{ ...columns[0]!, ...extra }]}
+          rows={rows}
+          getRowId={(row) => row.id}
+        />,
+      ),
+    );
+  const mains = () => [...container.querySelectorAll<HTMLElement>('tbody .fui-TableCellLayout__main')];
+
+  it('gives a cell whose text is cut its full text to read on pointing, and takes it away once it fits', () => {
+    fakeWidths();
+    render([
+      { id: '1', name: 'Needs disinfection after HBsAg session', buttons: [] },
+      { id: '2', name: 'Ready', buttons: [] },
+    ]);
+    expect(mains().map((main) => main.getAttribute('title'))).toEqual(['Needs disinfection after HBsAg session', null]);
+
+    render([{ id: '1', name: 'Disinfected', buttons: [] }]);
+    expect(mains()[0]!.getAttribute('title')).toBeNull();
+  });
+
+  it('marks a UHID and a column that must not be shortened, so that the column is measured for them', () => {
+    act(() =>
+      root.render(
+        <DataTable
+          ariaLabel="Patients"
+          columns={[
+            { key: 'name', header: 'Patient', render: (row) => <WholeText>{row.name}</WholeText> },
+            { key: 'number', header: 'Registration no.', fitContent: true, render: (row) => row.id },
+          ]}
+          rows={[{ id: 'TNMC 45120', name: 'NH26000123', buttons: [] }]}
+          getRowId={(row) => row.id}
+        />,
+      ),
+    );
+    expect(container.querySelector('tbody [data-whole]')?.textContent).toBe('NH26000123');
+    expect(mains()[1]!.hasAttribute('data-whole')).toBe(true);
+    expect(mains()[0]!.hasAttribute('data-whole')).toBe(false);
+  });
+
+  it('keeps Status and the row buttons in view at the right edge, Status beside the buttons', () => {
+    act(() =>
+      root.render(
+        <DataTable
+          ariaLabel="Patients"
+          columns={[
+            { key: 'name', header: 'Patient', render: (row) => row.name },
+            { key: 'status', header: 'Status', width: 120, render: () => 'Open' },
+            { key: 'state', header: 'Status', pin: false, render: () => 'x' },
+          ]}
+          rows={[{ id: '1', name: 'A', buttons: [] }]}
+          getRowId={(row) => row.id}
+          rowActions={() => <button type="button">Open</button>}
+        />,
+      ),
+    );
+    const heads = [...container.querySelectorAll<HTMLElement>('thead th')];
+    // Status is shown last, after the column that followed it, so that nothing comes between it and the buttons.
+    expect(heads.map((head) => head.textContent)).toEqual(['Patient', 'Status', 'Status', '']);
+    expect(heads.map((head) => head.style.right)).toEqual(['', '', '0px', '0px']);
+    expect(getComputedStyle(heads[2]!).position).toBe('sticky');
+    expect(getComputedStyle(heads[1]!).position).not.toBe('sticky');
+    expect(getComputedStyle(heads[3]!).position).toBe('sticky');
+    expect(container.querySelector<HTMLTableRowElement>('tbody tr')?.cells[1]?.textContent).toBe('x');
+  });
+
+  it('shows the kept columns last, each group in its given order', () => {
+    const column = (key: string, pin?: 'end' | false): Column<{ id: string }> => ({
+      key,
+      header: key,
+      pin,
+      render: () => key,
+    });
+    expect(
+      endPinned([column('print', 'end'), column('name'), column('status'), column('due'), column('mlc', 'end')]).map(
+        (c) => c.key,
+      ),
+    ).toEqual(['name', 'due', 'print', 'status', 'mlc']);
+  });
+
+  it('lets a wrapping column wrap its text instead of shortening it', () => {
+    render([{ id: '1', name: 'Needs disinfection', buttons: [] }], { wrap: true });
+    const main = mains()[0]!;
+    expect(getComputedStyle(main).whiteSpace).not.toBe('nowrap');
   });
 });

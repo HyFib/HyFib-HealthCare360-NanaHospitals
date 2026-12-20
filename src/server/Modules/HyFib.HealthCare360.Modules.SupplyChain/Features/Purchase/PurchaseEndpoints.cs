@@ -104,13 +104,21 @@ internal static class PurchaseEndpoints
     }
 
     private static async Task<IResult> ListOrders(
-        [AsParameters] PageQuery query, PurchaseOrderStatus? status, Guid? vendorId, Guid? storeId, DateOnly? from, DateOnly? to, HospitalDbContext db, CancellationToken ct)
+        [AsParameters] PageQuery query, PurchaseOrderStatus? status, Guid? vendorId, Guid? storeId, DateOnly? from, DateOnly? to, bool? receivable,
+        HospitalDbContext db, CancellationToken ct)
     {
         var page = query.ToRequest();
         var orders = db.Set<PurchaseOrder>().AsNoTracking();
         if (status is not null)
         {
             orders = orders.Where(o => o.Status == status);
+        }
+
+        // Ready to convert into a purchase entry (GRN): approved, sent to the vendor or partly received, as PurchaseOrder.IsReceivable.
+        if (receivable == true)
+        {
+            orders = orders.Where(o => o.Status == PurchaseOrderStatus.Approved || o.Status == PurchaseOrderStatus.Sent
+                || o.Status == PurchaseOrderStatus.PartiallyReceived);
         }
 
         if (vendorId is not null)

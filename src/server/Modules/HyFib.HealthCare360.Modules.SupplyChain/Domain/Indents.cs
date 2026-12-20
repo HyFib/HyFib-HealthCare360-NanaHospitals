@@ -202,6 +202,38 @@ public sealed class IndentIssue : AuditableEntity, IFacilityScoped
     public string? Remarks { get; set; }
     public decimal TotalValue { get; set; }
     public List<IndentIssueLine> Lines { get; set; } = [];
+
+    /// <summary>
+    /// The pharmacy's own GSTIN when the slip is its tax invoice to the hospital: goods from a pharmacy store to a department
+    /// or a non-pharmacy store once its registration applies (<see cref="PharmacyStoreSupplies"/>). Null otherwise.
+    /// </summary>
+    public string? SellerGstin { get; private set; }
+
+    /// <summary>The invoice's taxable value (its lines'): 110% of their cost.</summary>
+    public decimal TaxableAmount => Lines.Sum(l => l.TaxableAmount);
+
+    /// <summary>The invoice's total, GST included; zero on a slip that is no invoice.</summary>
+    public decimal InvoiceAmount => Lines.Sum(l => l.TaxableAmount + l.CgstAmount + l.SgstAmount);
+
+    /// <summary>
+    /// Makes the slip the pharmacy's invoice under <paramref name="sellerGstin"/>, each line valued and taxed at the
+    /// item's HSN code and GST rate (<paramref name="items"/>); with no GSTIN, the slip carries no tax.
+    /// </summary>
+    public void InvoiceUnder(string? sellerGstin, IReadOnlyDictionary<Guid, (string? HsnCode, decimal GstRate)> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        SellerGstin = sellerGstin;
+        foreach (var line in Lines)
+        {
+            var (hsn, rate) = items.GetValueOrDefault(line.ItemId);
+            var tax = sellerGstin is null ? new TaxBreakup(0m, 0m, 0m, 0m, 0m) : PharmacyStoreSupplies.Price(line.Value, rate);
+            line.HsnCode = sellerGstin is null ? null : hsn;
+            line.GstRate = sellerGstin is null ? 0m : rate;
+            line.TaxableAmount = tax.Taxable;
+            line.CgstAmount = tax.Cgst;
+            line.SgstAmount = tax.Sgst;
+        }
+    }
 }
 
 public sealed class IndentIssueLine : Entity
@@ -216,4 +248,12 @@ public sealed class IndentIssueLine : Entity
     public decimal Quantity { get; set; }
     public decimal UnitCost { get; set; }
     public decimal Value { get; set; }
+
+    /// <summary>On the pharmacy's invoice (<see cref="IndentIssue.InvoiceUnder"/>): the HSN code, rate and GST of the line.</summary>
+    public string? HsnCode { get; internal set; }
+
+    public decimal GstRate { get; internal set; }
+    public decimal TaxableAmount { get; internal set; }
+    public decimal CgstAmount { get; internal set; }
+    public decimal SgstAmount { get; internal set; }
 }

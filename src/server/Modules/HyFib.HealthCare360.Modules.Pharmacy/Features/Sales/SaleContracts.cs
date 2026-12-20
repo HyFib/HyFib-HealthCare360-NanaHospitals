@@ -123,6 +123,10 @@ public sealed record PharmacyPaymentDto(
 /// <param name="EInvoice">The live IRN the portal gave this B2B invoice, printed with its signed QR code.</param>
 /// <param name="Pending">A cancellation or a return of the invoice waiting for someone who approves refunds: nothing has moved yet.</param>
 /// <param name="OwnSale">The signed-in user sold the invoice or took its payment: someone else asks to cancel it or takes its returns.</param>
+/// <param name="Seller">
+/// The pharmacy's own registration the invoice was issued under, which its print shows in place of the hospital's GSTIN and
+/// legal name; null for an invoice issued under the hospital's GSTIN.
+/// </param>
 /// <param name="MissingIrn">
 /// Set when the invoice is due an IRN and has no live one (the e-invoice register's own test): its print says it is not
 /// a valid tax invoice for the buyer (GST rule 48(5)) in place of the IRN.
@@ -171,7 +175,8 @@ public sealed record PharmacySaleDetail(
     IReadOnlyList<PendingApproval>? Pending = null,
     bool OwnSale = false,
     MissingIrn? MissingIrn = null,
-    DateTimeOffset? EnteredFromPaperAt = null);
+    DateTimeOffset? EnteredFromPaperAt = null,
+    PharmacySeller? Seller = null);
 
 public sealed record CollectPaymentRequest(PaymentMode Mode, decimal Amount, string? Reference, Guid? TerminalSaleId = null);
 

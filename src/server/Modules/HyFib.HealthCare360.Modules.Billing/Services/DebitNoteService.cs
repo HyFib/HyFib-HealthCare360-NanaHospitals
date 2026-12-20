@@ -163,7 +163,7 @@ public sealed class DebitNoteService(
     }
 
     /// <summary>The bill lines a debit note raises: lines of this bill that were charged (not returns), each once.</summary>
-    private static Result<IReadOnlyList<(BillLine Line, decimal Taxable)>> Lines(Bill bill, DebitNotePayload asked)
+    internal static Result<IReadOnlyList<(BillLine Line, decimal Taxable)>> Lines(Bill bill, DebitNotePayload asked)
     {
         var lines = new List<(BillLine, decimal)>();
         foreach (var (item, index) in asked.Lines.Select((item, index) => (item, index)))
@@ -177,6 +177,14 @@ public sealed class DebitNoteService(
             if (line.Quantity < 0 || line.GrossAmount < 0)
             {
                 return Error.Rule("billing.debit_on_return", $"{line.Description} is a return; a debit note raises a service charged short.");
+            }
+
+            // Medicines the bill collects for the pharmacy's own GSTIN are the pharmacy's supply: the hospital cannot raise
+            // what the pharmacy charged, and its GST returns leave those lines out.
+            if (line.SupplierGstin is not null)
+            {
+                return Error.Rule("billing.debit_on_pharmacy_line",
+                    $"{line.Description} is supplied by the pharmacy under its own GSTIN; a hospital debit note cannot raise it.");
             }
 
             if (asked.Party == DebitNoteParty.Payer && !line.IsPayerPayable)

@@ -58,6 +58,16 @@ public sealed record ChargeRequest
     public DeviceDetails? Device { get; init; }
 
     /// <summary>
+    /// The GSTIN of the registration that supplies the line when it is not the hospital's own: the pharmacy's, for what its
+    /// IP pharmacy issues to a ward once it sells under its own GSTIN (<see cref="PharmacyGstRegistration"/>). The line
+    /// stays on the patient's bill, so the patient and the insurer settle the stay in one place, but it is the pharmacy's
+    /// supply, on the pharmacy's own invoice: the hospital charges no GST of its own on it, leaves it out of its own GST
+    /// returns, and in its accounts owes it to the pharmacy instead of taking it as income. A return of the line takes the
+    /// GSTIN of the charge it returns. Null for the hospital's own services.
+    /// </summary>
+    public string? SupplierGstin { get; init; }
+
+    /// <summary>
     /// A charge the module posts by itself and posts again until billing accepts it (a bed's day, a nursing day, a
     /// consultant's visit of a stay in progress). Billing keeps a refusal of one on record, cleared when it posts or its
     /// source is cancelled: System health warns while one stands, and a stay's final bill is not finalized over it. A

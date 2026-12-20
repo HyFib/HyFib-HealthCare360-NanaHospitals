@@ -112,6 +112,7 @@ function TemplatesPage() {
             {
               key: 'specialty',
               header: 'Speciality',
+              wrap: true,
               render: (t) => (t.specialtyCode ? specialties.nameOf(t.specialtyCode) : 'General'),
             },
             {

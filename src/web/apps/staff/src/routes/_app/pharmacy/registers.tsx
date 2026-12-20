@@ -14,7 +14,7 @@ import {
 } from '@fluentui/react-components';
 import { ArrowDownloadRegular, DismissRegular, ShieldKeyholeRegular } from '@fluentui/react-icons';
 import { formatDateTime, todayIso } from '@hc360/core';
-import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -218,6 +218,8 @@ function RegistersPage() {
               {
                 key: 'drug',
                 header: 'Drug',
+                // Read whole (Monikasri, 19 Dec 2026).
+                wrap: true,
                 render: (r) => (
                   <span>
                     <Text weight="semibold">{r.itemName}</Text>{' '}
@@ -231,6 +233,7 @@ function RegistersPage() {
               {
                 key: 'movement',
                 header: 'Movement',
+                wrap: true,
                 priority: 'low',
                 render: (r) => movementLabel[r.movementType] ?? r.movementType,
               },
@@ -250,12 +253,17 @@ function RegistersPage() {
               {
                 key: 'patient',
                 header: 'Patient',
+                wrap: true,
                 render: (r) =>
                   r.patientName ? (
                     <Tooltip content={r.patientAddress ?? 'Address not recorded'} relationship="description">
                       <span>
                         {r.patientName}
-                        {r.patientUhid && <Caption1 block>{r.patientUhid}</Caption1>}
+                        {r.patientUhid && (
+                          <Caption1 block>
+                            <WholeText>{r.patientUhid}</WholeText>
+                          </Caption1>
+                        )}
                       </span>
                     </Tooltip>
                   ) : (
@@ -265,6 +273,7 @@ function RegistersPage() {
               {
                 key: 'prescriber',
                 header: 'Prescriber',
+                wrap: true,
                 priority: 'low',
                 render: (r) =>
                   r.prescriberName ? (
@@ -281,6 +290,7 @@ function RegistersPage() {
               {
                 key: 'doc',
                 header: 'Document',
+                wrap: true,
                 priority: 'low',
                 render: (r) => (
                   <span>
@@ -290,7 +300,7 @@ function RegistersPage() {
                   </span>
                 ),
               },
-              { key: 'by', header: 'Recorded by', priority: 'low', render: (r) => r.recordedBy ?? '—' },
+              { key: 'by', header: 'Recorded by', wrap: true, priority: 'low', render: (r) => r.recordedBy ?? '—' },
             ]}
             emptyTitle="No controlled-drug movements in this period"
             emptyDescription="Every receipt, sale, issue, return, transfer and adjustment of H1, X and NDPS medicines is written here automatically."
@@ -320,10 +330,16 @@ function RegistersPage() {
                   </span>
                 ),
               },
-              { key: 'patient', header: 'Patient', render: (r) => r.patientName ?? '—' },
-              { key: 'prescriber', header: 'Prescriber', priority: 'low', render: (r) => r.prescriberName ?? '—' },
+              { key: 'patient', header: 'Patient', wrap: true, render: (r) => r.patientName ?? '—' },
+              {
+                key: 'prescriber',
+                header: 'Prescriber',
+                wrap: true,
+                priority: 'low',
+                render: (r) => r.prescriberName ?? '—',
+              },
               { key: 'rx', header: 'Prescription', priority: 'low', render: (r) => r.prescriptionNumber ?? '—' },
-              { key: 'drug', header: 'Drug', render: (r) => <Text weight="semibold">{r.itemName}</Text> },
+              { key: 'drug', header: 'Drug', wrap: true, render: (r) => <Text weight="semibold">{r.itemName}</Text> },
               {
                 key: 'batch',
                 header: 'Batch',

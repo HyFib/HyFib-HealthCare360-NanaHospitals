@@ -145,4 +145,40 @@ public sealed class AccountingExporterRouterTests
 
         result.ShouldSatisfyAllConditions(r => r.Success.ShouldBeFalse(), r => r.Message.ShouldBe("Could not reach Tally."), r => r.Vouchers.ShouldBeEmpty());
     }
+    [Fact]
+    public async Task Vouchers_of_the_pharmacys_own_company_go_to_that_company_and_the_answers_come_back_in_order()
+    {
+        var settings = new TallySettings { Enabled = true, Provider = "tally", CompanyName = "Nana Hospitals" };
+        Configure(settings, "{}");
+        _tally.PushVouchersAsync(Arg.Any<IReadOnlyList<AccountingVoucher>>(), Arg.Any<TallySettings>(), Arg.Any<CancellationToken>())
+            .Returns(call => new AccountingExportResult(true, call.Arg<IReadOnlyList<AccountingVoucher>>().Count, 0, 0, null)
+            {
+                Vouchers = call.Arg<IReadOnlyList<AccountingVoucher>>().Select(v => new AccountingVoucherAnswer(v.Key, AccountingVoucherOutcome.Created)).ToList(),
+            });
+        var pharmacy = Voucher("PH1") with { Company = "Nana Pharmacy" };
+
+        var result = await Router.PushVouchersAsync([Voucher("RC1"), pharmacy, Voucher("RC2")], Facility, Ct);
+
+        result.Success.ShouldBeTrue();
+        result.Created.ShouldBe(3);
+        result.Vouchers.Select(v => v.Key).ShouldBe(["RC1", "PH1", "RC2"]);
+        await _tally.Received(1).PushVouchersAsync(
+            Arg.Is<IReadOnlyList<AccountingVoucher>>(v => v.Count == 2), Arg.Is<TallySettings>(t => t.CompanyName == "Nana Hospitals"), Arg.Any<CancellationToken>());
+        await _tally.Received(1).PushVouchersAsync(
+            Arg.Is<IReadOnlyList<AccountingVoucher>>(v => v.Count == 1 && v[0].Number == "PH1"), Arg.Is<TallySettings>(t => t.CompanyName == "Nana Pharmacy"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void Answers_missing_from_a_companys_import_are_not_sent()
+    {
+        var merged = AccountingExporterRouter.Merge(
+            [Voucher("RC1"), Voucher("PH1")],
+            [new AccountingExportResult(true, 1, 0, 0, null) { Vouchers = [new AccountingVoucherAnswer("RC1", AccountingVoucherOutcome.Created)] },
+             new AccountingExportResult(false, 0, 0, 1, "Could not reach the pharmacy's company.")]);
+
+        merged.Success.ShouldBeFalse();
+        merged.Message.ShouldBe("Could not reach the pharmacy's company.");
+        merged.Vouchers.Select(v => (v.Key, v.Outcome)).ShouldBe([("RC1", AccountingVoucherOutcome.Created), ("PH1", AccountingVoucherOutcome.NotSent)]);
+    }
 }

@@ -85,6 +85,10 @@ internal sealed class PharmacySaleConfiguration : IEntityTypeConfiguration<Pharm
         b.Property(x => x.PrescriberName).HasMaxLength(200);
         b.Property(x => x.PrescriberRegistrationNumber).HasMaxLength(64);
         b.Property(x => x.CounsellingNotes).HasMaxLength(2000);
+        b.Property(x => x.SellerGstin).HasMaxLength(15);
+        b.Property(x => x.SellerLegalName).HasMaxLength(200);
+        b.Property(x => x.SellerTradeName).HasMaxLength(200);
+        b.Ignore(x => x.IsPharmacyGstin);
         b.Property(x => x.BuyerGstin).HasMaxLength(15);
         b.Property(x => x.BuyerLegalName).HasMaxLength(200);
         b.Property(x => x.BuyerAddress).HasMaxLength(300);

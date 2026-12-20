@@ -64,7 +64,14 @@ public sealed record EInvoiceDocument(
     bool IsCancelled,
     string? Problem = null,
     string Type = EInvoiceDocumentTypes.Invoice,
-    EInvoicePreceding? Preceding = null);
+    EInvoicePreceding? Preceding = null)
+{
+    /// <summary>
+    /// The GSTIN the document was issued under when it is not the facility's own: the pharmacy's, from the day its own
+    /// registration applies (<see cref="PharmacyGstRegistration"/>). Null for a document of the facility's GSTIN.
+    /// </summary>
+    public string? SellerGstin { get; init; }
+}
 
 /// <summary>
 /// A B2B tax invoice or credit note in a register of documents that need an IRN; a credit note names the invoice it

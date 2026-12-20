@@ -1,7 +1,14 @@
 import { formatDateOnly } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
-import type { PharmacySaleDetail } from './api';
-import { buildLabelsHtml, buildReceiptHtml, directionsText, dispensingLabelData, gstSummaryByRate } from './print';
+import type { IpIssueDetail, PharmacySaleDetail } from './api';
+import {
+  buildIpIssueSlipHtml,
+  buildLabelsHtml,
+  buildReceiptHtml,
+  directionsText,
+  dispensingLabelData,
+  gstSummaryByRate,
+} from './print';
 
 const sale: PharmacySaleDetail = {
   id: 's1',
@@ -262,6 +269,77 @@ describe('pharmacy prints', () => {
     expect(registered).toContain(`IRN ${'d'.repeat(64)}`);
     expect(registered).not.toContain('class="einvoice-due"');
     expect(buildReceiptHtml(b2b, letterhead)).not.toContain('class="einvoice-due"');
+  });
+
+  it("heads an invoice issued under the pharmacy's own GSTIN with its legal name and GSTIN, not the hospital's", () => {
+    const letterhead = {
+      name: 'Nana Hospitals',
+      legalName: 'Nana Hospitals Pvt Ltd',
+      gstin: '33AAACN1234F1Z4',
+      pan: 'AAACN1234F',
+    };
+    const own = buildReceiptHtml(
+      { ...sale, seller: { gstin: '33AABCP5678G1ZB', legalName: 'Test Pharmacy LLP', tradeName: 'Nana Pharmacy' } },
+      letterhead,
+    );
+    expect(own).toContain('Nana Pharmacy (Test Pharmacy LLP)');
+    expect(own).toContain('GSTIN 33AABCP5678G1ZB');
+    expect(own).toContain('PAN AABCP5678G');
+    expect(own).not.toContain('33AAACN1234F1Z4');
+
+    // An invoice issued before the pharmacy registered keeps the hospital's.
+    const before = buildReceiptHtml(sale, letterhead);
+    expect(before).toContain('GSTIN 33AAACN1234F1Z4');
+    expect(before).not.toContain('Test Pharmacy LLP');
+  });
+
+  it("prints a ward issue under the pharmacy's own GSTIN as its tax invoice, with its GST by rate", () => {
+    const letterhead = { name: 'Nana Hospitals', gstin: '33AAACN1234F1Z4' };
+    const issue = {
+      id: 'i1',
+      number: 'NHIPI27000001',
+      storeId: 's1',
+      patient: { id: 'p1', uhid: 'NHU27000001', fullName: 'Ravi Kumar' },
+      admissionId: 'a1',
+      wardIndentId: null,
+      queueEntryId: null,
+      issuedAt: '2027-01-04T06:30:00Z',
+      issuedBy: 'Priya',
+      totalAmount: 112,
+      lines: [
+        {
+          id: 'l1',
+          itemId: 'm1',
+          itemName: 'Paracetamol 500',
+          batchNumber: 'B1',
+          expiryDate: null,
+          quantity: 10,
+          unitMrp: 11.2,
+          unitPrice: 11.2,
+          amount: 112,
+          returnedQuantity: 0,
+          chargeId: null,
+          gstRate: 12,
+          taxableAmount: 100,
+          cgstAmount: 6,
+          sgstAmount: 6,
+        },
+      ],
+      returns: [],
+    } as unknown as IpIssueDetail;
+
+    const own = buildIpIssueSlipHtml(
+      { ...issue, seller: { gstin: '33AABCP5678G1ZB', legalName: 'Test Pharmacy LLP', tradeName: null } },
+      letterhead,
+    );
+    expect(own).toContain('Tax invoice: ward issue');
+    expect(own).toContain('GSTIN 33AABCP5678G1ZB');
+    expect(own).toContain('collected on the IP bill for Test Pharmacy LLP');
+    expect(own).toContain('<th>GST rate</th>');
+
+    const before = buildIpIssueSlipHtml(issue, letterhead);
+    expect(before).toContain('Ward issue slip');
+    expect(before).not.toContain('GST rate');
   });
 
   it('marks cancelled invoices', () => {

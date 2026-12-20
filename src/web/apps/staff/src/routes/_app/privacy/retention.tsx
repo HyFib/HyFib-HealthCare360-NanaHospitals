@@ -213,6 +213,8 @@ function RetentionPage() {
               },
               {
                 key: 'change',
+                // Kept in view at the table's edge: it was past it at 1366 and 1280 (19 Dec 2026).
+                pin: 'end',
                 header: <span className={styles.muted}>Change</span>,
                 width: 110,
                 render: (r) => {
@@ -636,11 +638,20 @@ function ReviewSection() {
                 render: (h) => (
                   <span>
                     <Text>{h.principalName}</Text>
-                    <Caption1 block className={styles.muted}>
-                      {h.uhid ?? 'Not a registered patient'}
-                    </Caption1>
+                    {!h.uhid && (
+                      <Caption1 block className={styles.muted}>
+                        Not a registered patient
+                      </Caption1>
+                    )}
                   </span>
                 ),
+              },
+              // In a column of its own that is never cut: under the name it lost its last digit at 1280x720 (19 Dec 2026).
+              {
+                key: 'uhid',
+                header: 'UHID',
+                fitContent: true,
+                render: (h) => (h.uhid ? <Text font="monospace">{h.uhid}</Text> : '—'),
               },
               { key: 'kept', header: 'Kept', render: (h) => keptUntilText(h.retainedUntil, h.retainedPermanently) },
               {

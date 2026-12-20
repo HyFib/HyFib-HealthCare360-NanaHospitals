@@ -1,7 +1,7 @@
 import { Badge, Button, Caption1, Field, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
 import { BedRegular, WalletRegular } from '@fluentui/react-icons';
 import { formatDate, useSearchText } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -112,11 +112,13 @@ function IpAccountsPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // Read whole, with the UHID never cut (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (a) => (
                 <span>
                   <Text weight="semibold">{a.patientName ?? '—'}</Text>
                   <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
-                    {a.uhid} · {a.admissionNumber}
+                    <WholeText>{a.uhid}</WholeText> · {a.admissionNumber}
                   </Caption1>
                 </span>
               ),

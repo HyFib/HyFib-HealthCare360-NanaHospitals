@@ -162,9 +162,9 @@ function AuditPage() {
           onRowClick={setDetail}
           columns={[
             { key: 'when', header: 'When', width: 170, render: (e) => formatDateTime(e.occurredAt) },
-            { key: 'user', header: 'User', render: (e) => e.userName ?? 'System' },
+            { key: 'user', header: 'User', wrap: true, render: (e) => e.userName ?? 'System' },
             { key: 'action', header: 'Action', render: (e) => <Text font="monospace">{e.action}</Text> },
-            { key: 'summary', header: 'Summary', priority: 'low', render: (e) => e.summary ?? '—' },
+            { key: 'summary', header: 'Summary', wrap: true, priority: 'low', render: (e) => e.summary ?? '—' },
             { key: 'ip', header: 'From', priority: 'low', render: (e) => e.ipAddress ?? '—' },
             { key: 'severity', header: 'Severity', width: 100, render: (e) => severityBadge(e.severity) },
           ]}

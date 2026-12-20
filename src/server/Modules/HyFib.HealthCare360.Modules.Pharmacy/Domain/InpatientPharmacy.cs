@@ -113,7 +113,44 @@ public sealed class IpIssue : AuditableEntity, IFacilityScoped
     /// <summary>Touched by every ward return so two returns of one line cannot both succeed.</summary>
     public DateTimeOffset? LastReturnedAt { get; private set; }
 
+    /// <summary>
+    /// The pharmacy's own GSTIN the issue was made under (<see cref="PharmacyGstRegistration"/>): from the day its
+    /// registration applies, an issue to a ward is the pharmacy's tax invoice to the patient, numbered by the issue's own
+    /// <see cref="Number"/>, each line's GST carved out of its MRP. The patient's IP bill still collects it, for the pharmacy.
+    /// Null for an issue under the hospital's GSTIN, as every issue before that day was: part of the hospital's care.
+    /// </summary>
+    public string? SellerGstin { get; private set; }
+
+    public string? SellerLegalName { get; private set; }
+
+    public string? SellerTradeName { get; private set; }
+
+    /// <summary>Made under the pharmacy's own GSTIN: a tax invoice of the pharmacy's.</summary>
+    public bool IsPharmacyInvoice => SellerGstin is not null;
+
+    /// <summary>The invoice's value: what its lines are charged, GST inside.</summary>
+    public decimal TaxableAmount => Lines.Sum(l => l.TaxableAmount);
+
     public List<IpIssueLine> Lines { get; set; } = [];
+
+    /// <summary>
+    /// Stamps the registration the issue is made under, once its lines are in: under the pharmacy's own GSTIN
+    /// (<paramref name="seller"/>), each line's GST is carved out of what it is charged at its rate, as at the counter (the
+    /// supply is within the state, CGST and SGST); under the hospital's (null), the lines carry no GST of the pharmacy's.
+    /// </summary>
+    public void IssueUnder(PharmacySeller? seller)
+    {
+        SellerGstin = seller?.Gstin;
+        SellerLegalName = seller?.LegalName;
+        SellerTradeName = seller?.TradeName;
+        foreach (var line in Lines)
+        {
+            var tax = seller is null ? new TaxBreakup(0m, 0m, 0m, 0m, 0m) : GstCalculator.FromInclusive(line.Amount, line.GstRate);
+            line.TaxableAmount = tax.Taxable;
+            line.CgstAmount = tax.Cgst;
+            line.SgstAmount = tax.Sgst;
+        }
+    }
 
     public void MarkIssued() => Raise(new MedicationDispensed(
         Id, PatientId, AdmissionId, PrescriptionId,
@@ -204,6 +241,21 @@ public sealed class IpIssueLine : Entity
     public Guid? ChargeId { get; set; }
 
     public decimal ReturnedQuantity { get; internal set; }
+
+    /// <summary>The item's HSN code, which the pharmacy's invoice and GST returns name.</summary>
+    public string? HsnCode { get; set; }
+
+    /// <summary>The GST rate in force on the day of issue (the item master).</summary>
+    public decimal GstRate { get; set; }
+
+    /// <summary>
+    /// The taxable value and GST inside <see cref="Amount"/> when the issue is the pharmacy's own invoice
+    /// (<see cref="IpIssue.IssueUnder"/>); zero under the hospital's GSTIN.
+    /// </summary>
+    public decimal TaxableAmount { get; internal set; }
+
+    public decimal CgstAmount { get; internal set; }
+    public decimal SgstAmount { get; internal set; }
 }
 
 public enum ChargeReversal
@@ -226,7 +278,37 @@ public sealed class WardReturn : AuditableEntity, IFacilityScoped
     public DateTimeOffset ReturnedAt { get; set; }
     public string Reason { get; set; } = string.Empty;
     public decimal CreditAmount { get; set; }
+
+    /// <summary>
+    /// The pharmacy's own GSTIN when the issue the goods came back from was its invoice: the return is then its credit note
+    /// (CGST Act s.34), numbered by the return's <see cref="Number"/>. Null for a return of an issue under the hospital's GSTIN.
+    /// </summary>
+    public string? SellerGstin { get; private set; }
+
     public List<WardReturnLine> Lines { get; set; } = [];
+
+    /// <summary>
+    /// A credit note of the issue's GSTIN, once its lines are in: each line's GST carved out of its credit at the issued
+    /// line's rate, as the issue charged it, or none once the time to reduce the issue's GST has passed
+    /// (<see cref="GstCreditNotes.LastDay"/>: the value comes back, the GST does not).
+    /// </summary>
+    public void CreditUnder(IpIssue issue, DateOnly returnedOn)
+    {
+        ArgumentNullException.ThrowIfNull(issue);
+        SellerGstin = issue.SellerGstin;
+        var timeBarred = returnedOn > GstCreditNotes.LastDay(HospitalClock.ToLocalDate(issue.IssuedAt));
+        foreach (var line in Lines)
+        {
+            var rate = issue.Lines.FirstOrDefault(l => l.Id == line.IpIssueLineId)?.GstRate ?? 0m;
+            var tax = issue.SellerGstin is null ? new TaxBreakup(0m, 0m, 0m, 0m, 0m)
+                : timeBarred ? new TaxBreakup(Money.Round(line.CreditAmount), 0m, 0m, 0m, 0m)
+                : GstCalculator.FromInclusive(line.CreditAmount, rate);
+            line.GstRate = issue.SellerGstin is null || timeBarred ? 0m : rate;
+            line.TaxableAmount = tax.Taxable;
+            line.CgstAmount = tax.Cgst;
+            line.SgstAmount = tax.Sgst;
+        }
+    }
 }
 
 public sealed class WardReturnLine : Entity
@@ -241,6 +323,15 @@ public sealed class WardReturnLine : Entity
     public decimal CreditAmount { get; set; }
     public bool Restocked { get; set; }
     public ChargeReversal ChargeReversal { get; set; }
+
+    /// <summary>The GST rate the credit takes back at (the issued line's), zero when it takes back none.</summary>
+    public decimal GstRate { get; internal set; }
+
+    /// <summary>The taxable value and GST inside <see cref="CreditAmount"/> on the pharmacy's credit note; zero otherwise.</summary>
+    public decimal TaxableAmount { get; internal set; }
+
+    public decimal CgstAmount { get; internal set; }
+    public decimal SgstAmount { get; internal set; }
 }
 
 /// <summary>A line of a ward return as worked out: the credit due, and whether it is restocked or written off.</summary>

@@ -18,7 +18,17 @@ import {
 } from '@fluentui/react-components';
 import { ArrowDownloadRegular } from '@fluentui/react-icons';
 import { formatDate, todayIso } from '@hc360/core';
-import { ConfirmDialog, DataTable, ErrorState, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import {
+  ConfirmDialog,
+  DataTable,
+  ErrorState,
+  FilterBar,
+  Page,
+  PageHeader,
+  Section,
+  useNotify,
+  WholeText,
+} from '@hc360/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -157,23 +167,28 @@ function MtpRegisterPage() {
             {
               key: 'woman',
               header: 'Woman',
+              // The name is read whole, and the UHID is never cut (19 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
                   <Text weight="semibold">{r.patientName}</Text>
                   <Caption1 block>
-                    {[r.uhid, `${r.ageYears} years`, r.religion, r.guardianName ? `w/d/o ${r.guardianName}` : null]
+                    <WholeText>{r.uhid}</WholeText>
+                    {[` ${r.ageYears} years`, r.religion, r.guardianName ? `w/d/o ${r.guardianName}` : null]
                       .filter(Boolean)
-                      .join(' · ')}
+                      .map((part) => ` · ${String(part).trim()}`)
+                      .join('')}
                   </Caption1>
                 </span>
               ),
             },
-            { key: 'address', header: 'Address', priority: 'low', render: (r) => r.address },
+            { key: 'address', header: 'Address', priority: 'low', wrap: true, render: (r) => r.address },
             { key: 'weeks', header: 'Pregnancy', render: (r) => `${r.weeksOfGestation} weeks` },
             {
               key: 'reasons',
               header: 'Reasons',
               priority: 'low',
+              wrap: true,
               render: (r) =>
                 [r.grounds.map((g) => mtpGroundLabel[g]).join('; '), r.category ? mtpCategoryLabel[r.category] : null]
                   .filter(Boolean)
@@ -199,9 +214,16 @@ function MtpRegisterPage() {
               render: (r) =>
                 [r.dischargedOn ? formatDate(r.dischargedOn) : null, r.outcome].filter(Boolean).join(' · '),
             },
-            { key: 'opinion', header: 'Opinion formed by', priority: 'low', render: (r) => r.opinionBy },
-            { key: 'performed', header: 'Performed by', priority: 'low', render: (r) => r.performedBy ?? '' },
-            { key: 'remarks', header: 'Remarks', priority: 'low', render: (r) => r.remarks ?? '' },
+            // Doctors' names are read whole (19 Dec 2026).
+            { key: 'opinion', header: 'Opinion formed by', priority: 'low', wrap: true, render: (r) => r.opinionBy },
+            {
+              key: 'performed',
+              header: 'Performed by',
+              priority: 'low',
+              wrap: true,
+              render: (r) => r.performedBy ?? '',
+            },
+            { key: 'remarks', header: 'Remarks', priority: 'low', wrap: true, render: (r) => r.remarks ?? '' },
           ]}
           emptyTitle="No terminations this month"
           emptyDescription="A case enters the register once it is certified; its termination is recorded on the case."

@@ -12,7 +12,7 @@ import { formatDateOnly, formatDateTime, formatInr, todayIso } from '@hc360/core
 import { DataTable, Section, useNotify } from '@hc360/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { gstReturnApi, type Gstr1Filing, type Gstr1LateEntry } from './gstReturnsApi';
+import { gstReturnApi, type GstRegistration, type Gstr1Filing, type Gstr1LateEntry } from './gstReturnsApi';
 
 const ARN = /^[A-Za-z0-9]{15}$/;
 
@@ -30,10 +30,13 @@ function monthWords(year: number, month: number) {
  */
 export function GstFilingPanel({
   month,
+  registration = 'Hospital',
   filing,
   lateEntries,
 }: {
   month: string;
+  /** Whose GSTR-1: the hospital's GSTIN, or the pharmacy's own. */
+  registration?: GstRegistration;
   filing: Gstr1Filing | null | undefined;
   lateEntries: Gstr1LateEntry[] | null | undefined;
 }) {
@@ -50,7 +53,7 @@ export function GstFilingPanel({
     void queryClient.invalidateQueries({ queryKey: ['gst-returns'] });
   };
   const mark = useMutation({
-    mutationFn: () => gstReturnApi.markFiled(month, arn.trim(), filedOn),
+    mutationFn: () => gstReturnApi.markFiled(month, arn.trim(), filedOn, registration),
     onSuccess: () => {
       notify.success('Filing recorded');
       done();
@@ -58,7 +61,8 @@ export function GstFilingPanel({
     onError: (error) => notify.error(error, 'Could not record the filing'),
   });
   const correct = useMutation({
-    mutationFn: () => gstReturnApi.correctFiling(month, arn.trim(), filedOn, reason.trim(), filing!.version),
+    mutationFn: () =>
+      gstReturnApi.correctFiling(month, arn.trim(), filedOn, reason.trim(), filing!.version, registration),
     onSuccess: () => {
       notify.success('Filing corrected');
       done();

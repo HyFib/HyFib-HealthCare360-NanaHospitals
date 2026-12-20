@@ -66,7 +66,9 @@ const useStyles = makeStyles({
     display: 'grid',
     gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
     gap: '6px',
-    '@media (max-width: 900px)': { gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' },
+    // Seven days side by side only where each day gets room for a session's times and its "Video too" badge: at a
+    // 1024x768 window they were squeezed to 95 px and wrapped over each other (Monikasri, 19 Dec 2026).
+    '@media (max-width: 1279px)': { gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' },
   },
   day: { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 },
   dayName: {

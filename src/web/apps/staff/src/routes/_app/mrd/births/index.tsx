@@ -13,7 +13,17 @@ import {
 } from '@fluentui/react-components';
 import { AddRegular, ArrowDownloadRegular, SendRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatDateTime, todayIso } from '@hc360/core';
-import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import {
+  ConfirmDialog,
+  DataTable,
+  FilterBar,
+  Page,
+  PageHeader,
+  Section,
+  StatusBadge,
+  useNotify,
+  WholeText,
+} from '@hc360/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -182,7 +192,7 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
             {
               key: 'serial',
               header: 'Serial no.',
-              width: 150,
+              width: 130,
               render: (r) => (
                 <span>
                   <Link onClick={() => open(r)}>{r.serialNumber}</Link>
@@ -208,19 +218,27 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
             },
             {
               key: 'mother',
-              header: 'Mother',
+              header: 'Mother, father',
+              // The name is read whole, and the UHID is never cut (19 Dec 2026). The father is named under the mother: as
+              // a column of his own the table was too wide at 1280x720, and Status covered the Overdue badge (PC re-check
+              // of 76730216, 20 Dec 2026).
+              wrap: true,
               render: (r) => (
                 <span>
                   <Text weight="semibold">{r.motherName}</Text>
-                  <Caption1 block>{r.motherUhid}</Caption1>
+                  <Caption1 block>
+                    <WholeText>{r.motherUhid}</WholeText>
+                  </Caption1>
+                  {r.fatherName && <Caption1 block>Father: {r.fatherName}</Caption1>}
                 </span>
               ),
             },
-            { key: 'father', header: 'Father', priority: 'low', render: (r) => r.fatherName ?? '' },
             {
               key: 'due',
               header: 'Report by',
-              width: 150,
+              // The date and the Overdue badge are read whole (half covered at 1280x720, 19 Dec 2026).
+              width: 110,
+              fitContent: true,
               render: (r) => (
                 <span>
                   {formatDateOnly(r.dueBy)}
@@ -235,18 +253,24 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
             {
               key: 'status',
               header: 'Status',
-              width: 140,
+              // As wide as its badge needs (measured), no wider.
+              width: 110,
               render: (r) => (
                 <StatusBadge status={r.status} tone={vitalStatusTone[r.status]} label={vitalStatusLabel[r.status]} />
               ),
             },
+            // The day it was reported under the registration number, for the same reason as the father.
             {
-              key: 'reported',
-              header: 'Reported on',
-              priority: 'low',
-              render: (r) => (r.reportedOn ? formatDateOnly(r.reportedOn) : ''),
+              key: 'registration',
+              header: 'Registration no.',
+              fitContent: true,
+              render: (r) => (
+                <span>
+                  <WholeText>{r.registrationNumber ?? ''}</WholeText>
+                  {r.reportedOn && <Caption1 block>Reported {formatDateOnly(r.reportedOn)}</Caption1>}
+                </span>
+              ),
             },
-            { key: 'registration', header: 'Registration no.', render: (r) => r.registrationNumber ?? '' },
           ]}
           rowActions={(r) =>
             r.status === 'Recorded' && (

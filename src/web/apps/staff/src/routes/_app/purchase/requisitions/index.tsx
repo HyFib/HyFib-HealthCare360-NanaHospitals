@@ -176,13 +176,19 @@ function RequisitionsPage() {
           }
           size="small"
           columns={[
-            { key: 'no', header: 'Requisition', render: (r) => <Text font="monospace">{r.number}</Text> },
+            {
+              key: 'no',
+              header: 'Requisition',
+              fitContent: true,
+              render: (r) => <Text font="monospace">{r.number}</Text>,
+            },
             { key: 'store', header: 'For store', render: (r) => r.storeName },
             { key: 'needed', header: 'Needed by', render: (r) => (r.requiredBy ? formatDateOnly(r.requiredBy) : '—') },
             { key: 'lines', header: 'Items', align: 'end', width: 70, render: (r) => r.lineCount },
             {
               key: 'raised',
               header: 'Raised',
+              wrap: true,
               priority: 'low',
               render: (r) => (
                 <span>

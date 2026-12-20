@@ -7,6 +7,7 @@ import {
   TableHeader,
   TableHeaderCell,
   TableRow,
+  tokens,
 } from '@fluentui/react-components';
 import type { CSSProperties, ReactNode } from 'react';
 
@@ -18,6 +19,11 @@ export interface PlainColumn<T> {
   /** Hidden on tablets. */
   priority?: 'low';
   align?: 'end';
+  /**
+   * Kept in view at the table's right edge while the table scrolls sideways: for the last column, such as a row's
+   * button (Change on the retention schedule was past the edge at 1366 and 1280, 19 Dec 2026).
+   */
+  pin?: 'end';
 }
 
 const useStyles = makeStyles({
@@ -31,6 +37,13 @@ const useStyles = makeStyles({
   cell: { overflowWrap: 'anywhere', verticalAlign: 'top', paddingTop: '8px', paddingBottom: '8px' },
   low: { '@media (max-width: 900px)': { display: 'none' } },
   end: { textAlign: 'end' },
+  pinned: {
+    position: 'sticky',
+    right: 0,
+    zIndex: 1,
+    backgroundColor: tokens.colorNeutralBackground1,
+    boxShadow: `inset 1px 0 0 ${tokens.colorNeutralStroke2}`,
+  },
 });
 
 /** The narrowest a column without a width gets: its text wraps, so less than the shared table's. */
@@ -74,7 +87,12 @@ export function PlainTable<T>({
 }) {
   const styles = useStyles();
   const cellClass = (column: PlainColumn<T>) =>
-    mergeClasses(styles.cell, column.priority === 'low' && styles.low, column.align === 'end' && styles.end);
+    mergeClasses(
+      styles.cell,
+      column.priority === 'low' && styles.low,
+      column.align === 'end' && styles.end,
+      column.pin === 'end' && styles.pinned,
+    );
   const minWidth = plainMinWidth(columns);
   const minWidthNarrow = plainMinWidth(columns.filter((column) => column.priority !== 'low'));
   return (
@@ -97,7 +115,11 @@ export function PlainTable<T>({
             {columns.map((column) => (
               <TableHeaderCell
                 key={column.key}
-                className={mergeClasses(column.priority === 'low' && styles.low, column.align === 'end' && styles.end)}
+                className={mergeClasses(
+                  column.priority === 'low' && styles.low,
+                  column.align === 'end' && styles.end,
+                  column.pin === 'end' && styles.pinned,
+                )}
                 style={column.width ? { width: column.width } : undefined}
               >
                 {column.header}

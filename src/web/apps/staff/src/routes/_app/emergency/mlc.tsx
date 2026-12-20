@@ -1,7 +1,7 @@
 import { Button, Field, Input } from '@fluentui/react-components';
 import { PrintRegular } from '@fluentui/react-icons';
 import { formatDateTime, todayIso } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useServerDocuments } from '@/lib/documents';
@@ -73,10 +73,22 @@ function MlcRegisterPage() {
             { key: 'identified', header: 'Identified', width: 150, render: (r) => formatDateTime(r.identifiedAt) },
             // The patient takes what the others leave; each of the others has a width of its own, so that none of them
             // is shared down to nothing when the register is narrower than its columns (they overlapped at 1024 px).
-            { key: 'patient', header: 'Patient', minWidth: 180, render: (r) => `${r.patientName} · ${r.uhid}` },
+            {
+              key: 'patient',
+              header: 'Patient',
+              minWidth: 180,
+              wrap: true,
+              render: (r) => (
+                <span>
+                  {r.patientName} · <WholeText>{r.uhid}</WholeText>
+                </span>
+              ),
+            },
             {
               key: 'cause',
               header: 'Alleged cause',
+              // Read whole (PC re-check, 19 Dec 2026).
+              wrap: true,
               width: 150,
               render: (r) =>
                 r.isPocso
@@ -117,6 +129,8 @@ function MlcRegisterPage() {
             { key: 'doctor', header: 'Doctor', width: 140, render: (r) => r.doctorName },
             {
               key: 'print',
+              // Kept in view beside Status: it was past the table's edge at 1366 and 1280 (19 Dec 2026).
+              pin: 'end',
               header: '',
               width: 60,
               render: (r) => (

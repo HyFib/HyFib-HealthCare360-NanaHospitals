@@ -12,7 +12,7 @@ import {
 } from '@fluentui/react-components';
 import { PeopleRegular, PersonAddRegular } from '@fluentui/react-icons';
 import { formatDateTime, humanize, useSearchText } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { toOptions, usePractitioners } from '@/lib/lookups';
@@ -187,11 +187,13 @@ function AdmissionsPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // Read whole, with the UHID never cut (Monikasri, 19 Dec 2026).
+              wrap: true,
               render: (a) => (
                 <span>
                   <Text weight="semibold">{a.patientName}</Text>{' '}
                   <Caption1>
-                    ({a.age ?? '—'} / {a.gender.charAt(0)}) · {a.uhid}
+                    ({a.age ?? '—'} / {a.gender.charAt(0)}) · <WholeText>{a.uhid}</WholeText>
                   </Caption1>
                   {a.isMlc && (
                     <Badge size="small" color="danger" style={{ marginLeft: 6 }}>
@@ -204,9 +206,16 @@ function AdmissionsPage() {
             {
               key: 'bed',
               header: 'Ward · bed',
+              wrap: true,
               render: (a) => (a.wardName ? `${a.wardName}${a.bedLabel ? ` · ${a.bedLabel}` : ''}` : '—'),
             },
-            { key: 'doctor', header: 'Consultant', priority: 'low', render: (a) => a.consultantName ?? '—' },
+            {
+              key: 'doctor',
+              header: 'Consultant',
+              wrap: true,
+              priority: 'low',
+              render: (a) => a.consultantName ?? '—',
+            },
             {
               key: 'admitted',
               header: 'Admitted',
@@ -234,6 +243,7 @@ function AdmissionsPage() {
             {
               key: 'payer',
               header: 'Payment',
+              wrap: true,
               priority: 'low',
               render: (a) => PAYER_LABEL[a.payerType] ?? humanize(a.payerType),
             },

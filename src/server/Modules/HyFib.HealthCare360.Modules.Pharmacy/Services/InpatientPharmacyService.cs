@@ -1,3 +1,4 @@
+using System.Globalization;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
@@ -7,6 +8,7 @@ using HyFib.HealthCare360.Modules.SupplyChain.Services;
 using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Numbering;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 
@@ -44,7 +46,8 @@ public sealed class InpatientPharmacyService(
     ICurrentUser currentUser,
     TimeProvider time,
     IDispensingSafetyCheck safetyCheck,
-    IWardMedicines wardMedicines)
+    IWardMedicines wardMedicines,
+    ISettingsService settings)
 {
     /// <summary>A ward return with a line not restocked (a write-off): one pharmacist asks, another approves.</summary>
     public const string WardReturnKind = "pharmacy.ward_return";
@@ -126,6 +129,22 @@ public sealed class InpatientPharmacyService(
         ? null
         : DeviceDetails.Of(item.BrandName, item.Manufacturer, item.Specification, line.BatchNumber, null, line.UnitMrp,
             item.Type == ItemType.Implant ? item.CeilingPrice : null);
+
+    /// <summary>
+    /// What the IP bill says of a medicine issued (or returned): its name with the batch and expiry of the pack, as the counter
+    /// invoice prints them ("Inj. Cefuroxime 1.5 g (batch CFX2609B, exp Mar 2027)"). A name too long for a bill line with the
+    /// expiry keeps only the batch.
+    /// </summary>
+    internal static string MedicineBillText(string itemName, string batchNumber, DateOnly? expiryDate, string prefix = "")
+    {
+        var withExpiry = expiryDate is { } expiry
+            ? $"{prefix}{itemName} (batch {batchNumber}, exp {expiry.ToString("MMM yyyy", CultureInfo.InvariantCulture)})"
+            : null;
+        return withExpiry is { Length: <= MaxBillLineText } ? withExpiry : $"{prefix}{itemName} (batch {batchNumber})";
+    }
+
+    /// <summary>The most a bill line's description holds (billing refuses longer).</summary>
+    private const int MaxBillLineText = 300;
 
     /// <summary>
     /// A device returned, on its credit line: as it was issued. Its ceiling is the one it was charged at, when that was below
@@ -552,6 +571,10 @@ public sealed class InpatientPharmacyService(
                     UnitMrp = moved.Mrp,
                     UnitPrice = unitPrice,
                     Amount = Money.Round(moved.Quantity * unitPrice),
+                    HsnCode = p.Item.HsnCode,
+
+                    // GST in force on the day of issue (the item master), as at the counter.
+                    GstRate = p.Item.GstRate,
                     WardIndentLineId = p.IndentLine?.Id,
                     QueueLineId = p.QueueLine?.Id,
                     PrescriptionLineId = p.QueueLine?.PrescriptionLineId,
@@ -579,6 +602,10 @@ public sealed class InpatientPharmacyService(
         }
 
         issue.TotalAmount = issue.Lines.Sum(l => l.Amount);
+
+        // From the day the pharmacy sells under its own GSTIN, the issue is its tax invoice to the patient, which the IP bill
+        // collects for it; before then it is part of the hospital's care, as it always was.
+        issue.IssueUnder(await PharmacyGstRegistrations.SellerOnAsync(settings, issue.FacilityId, HospitalClock.ToLocalDate(now), ct));
         issue.MarkIssued();
         db.Add(issue);
         if (issue.Lines.Where(l => l.ShortExpiryReason is not null).ToList() is { Count: > 0 } shortDated)
@@ -609,7 +636,7 @@ public sealed class InpatientPharmacyService(
 
         foreach (var line in issue.Lines)
         {
-            // A device's brand, maker, batch and MRP print beneath its line (NPPA); a medicine's batch stays in its name.
+            // A device's brand, maker, batch and MRP print beneath its line (NPPA); a medicine's batch and expiry stay in its name.
             var device = DeviceOf(items[line.ItemId], line);
             var charge = await charges.PostAsync(new ChargeRequest
             {
@@ -619,11 +646,12 @@ public sealed class InpatientPharmacyService(
                 ServiceItemId = services.Value[ServiceCodeFor(line.ItemType)],
                 Quantity = line.Quantity,
                 UnitPriceOverride = line.UnitPrice,
-                Description = device is null ? $"{line.ItemName} (batch {line.BatchNumber})" : line.ItemName,
+                Description = device is null ? MedicineBillText(line.ItemName, line.BatchNumber, line.ExpiryDate) : line.ItemName,
                 SourceModule = ChargeModule,
                 SourceReference = line.Id.ToString(),
                 ServiceDate = now,
                 Device = device,
+                SupplierGstin = issue.SellerGstin,
             }, ct);
             if (charge.IsFailure)
             {
@@ -1049,7 +1077,7 @@ public sealed class InpatientPharmacyService(
             }
             else
             {
-                // A device's credit line carries its details, as its charge did; a medicine's names its batch.
+                // A device's credit line carries its details, as its charge did; a medicine's names its batch and expiry.
                 var device = returnedItems.TryGetValue(line.ItemId, out var item) ? ReturnedDeviceOf(item, line) : null;
                 var credited = await charges.PostAsync(new ChargeRequest
                 {
@@ -1059,12 +1087,13 @@ public sealed class InpatientPharmacyService(
                     ServiceItemId = services[ServiceCodeFor(line.ItemType)],
                     Quantity = -planned.Quantity,
                     UnitPriceOverride = line.UnitPrice,
-                    Description = device is null ? $"Returned: {line.ItemName} (batch {line.BatchNumber})" : $"Returned: {line.ItemName}",
+                    Description = device is null ? MedicineBillText(line.ItemName, line.BatchNumber, line.ExpiryDate, "Returned: ") : $"Returned: {line.ItemName}",
                     SourceModule = ChargeReturnModule,
                     SourceReference = returnLine.Id.ToString(),
                     ReturnOf = new ChargeSource(ChargeModule, line.Id.ToString()),
                     ServiceDate = now,
                     Device = device,
+                    SupplierGstin = issue.SellerGstin,
                 }, ct);
                 if (credited.IsFailure)
                 {
@@ -1076,6 +1105,8 @@ public sealed class InpatientPharmacyService(
             wardReturn.CreditAmount += credit.Value;
         }
 
+        // A return of the pharmacy's own invoice is its credit note, under the same GSTIN.
+        wardReturn.CreditUnder(issue, HospitalClock.ToLocalDate(now));
         db.Add(wardReturn);
         if (restocked.Concat(cameBack).Concat(writtenOff.Select(w => w.Movement)).Any(m => m.RequiresRegister))
         {

@@ -58,7 +58,15 @@ public sealed record GstReturnDocument(
     string? OriginalNumber = null,
     DateOnly? OriginalDate = null,
     decimal? OriginalValue = null,
-    string? OriginalPlaceOfSupply = null);
+    string? OriginalPlaceOfSupply = null)
+{
+    /// <summary>
+    /// The GSTIN the document was issued under when it is not the facility's own (the pharmacy's, once its own
+    /// registration applies: <see cref="PharmacyGstRegistration"/>); null for the facility's GSTIN. The document goes into
+    /// the returns of the GSTIN it was issued under.
+    /// </summary>
+    public string? SellerGstin { get; init; }
+}
 
 /// <summary>
 /// A purchase invoice the hospital received, for the input tax credit of GSTR-3B table 4 (supplier GSTIN null: unregistered,
@@ -77,7 +85,14 @@ public sealed record GstPurchase(
     decimal Cgst,
     decimal Sgst,
     decimal Cess = 0m,
-    bool IsReturn = false);
+    bool IsReturn = false)
+{
+    /// <summary>
+    /// The GSTIN the goods were bought under when it is not the facility's own (the pharmacy's, for its own stock once its
+    /// registration applies); null for the facility's. Its input tax is credited to that GSTIN.
+    /// </summary>
+    public string? BuyerGstin { get; init; }
+}
 
 /// <summary>
 /// A module whose outward documents go into the hospital's GST returns: Billing's bills, credit and debit notes; the

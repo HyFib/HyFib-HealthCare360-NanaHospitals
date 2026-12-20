@@ -86,12 +86,15 @@ export function DisinfectionState({
   const styles = useStyles();
   return needsDisinfection ? (
     <span className={mergeClasses(styles.disinfection, styles.dirty)}>
-      <BroomRegular aria-hidden /> Needs disinfection
+      <BroomRegular aria-hidden /> <span>Needs disinfection</span>
     </span>
   ) : (
     <span className={mergeClasses(styles.disinfection, styles.clean)}>
-      <CheckmarkCircleRegular aria-hidden /> Disinfected
-      {lastDisinfectedAt ? ` ${formatRelative(lastDisinfectedAt)}` : ''}
+      <CheckmarkCircleRegular aria-hidden />{' '}
+      <span>
+        Disinfected
+        {lastDisinfectedAt ? ` ${formatRelative(lastDisinfectedAt)}` : ''}
+      </span>
     </span>
   );
 }

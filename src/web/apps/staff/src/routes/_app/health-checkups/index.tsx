@@ -19,7 +19,7 @@ import {
   PersonAvailableRegular,
 } from '@fluentui/react-icons';
 import { formatDateOnly, formatTime, todayIso, useSearchText } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -176,9 +176,14 @@ function CheckupDayPage() {
             {
               key: 'patient',
               header: 'Patient',
+              // Read whole, with the UHID never cut (PC re-check, 19 Dec 2026).
+              wrap: true,
               render: (b) => (
                 <span>
-                  <Text weight="semibold">{b.patientName ?? '—'}</Text> <Text size={200}>· {b.uhid ?? ''}</Text>
+                  <Text weight="semibold">{b.patientName ?? '—'}</Text>{' '}
+                  <Text size={200}>
+                    · <WholeText>{b.uhid ?? ''}</WholeText>
+                  </Text>
                   {b.corporateName && (
                     <Caption1 block className={styles.muted}>
                       {b.corporateName}
@@ -187,7 +192,7 @@ function CheckupDayPage() {
                 </span>
               ),
             },
-            { key: 'package', header: 'Package', render: (b) => b.packageName },
+            { key: 'package', header: 'Package', wrap: true, render: (b) => b.packageName },
             {
               key: 'progress',
               header: 'Stations',
@@ -207,6 +212,7 @@ function CheckupDayPage() {
             {
               key: 'next',
               header: 'Next station',
+              wrap: true,
               priority: 'low',
               render: (b) => {
                 if (b.status !== 'CheckedIn' && b.status !== 'InProgress') {

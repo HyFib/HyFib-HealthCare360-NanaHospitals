@@ -152,6 +152,12 @@ public sealed class VendorPayableAdjustment : AuditableEntity, IFacilityScoped
     public DateTimeOffset? CancelledAt { get; private set; }
     public string? CancelReason { get; private set; }
 
+    /// <summary>
+    /// The pharmacy's own GSTIN when the adjustment is to what the pharmacy owes a supplier for goods bought into its stores
+    /// under that registration: it goes to the pharmacy's books. Null: the hospital's.
+    /// </summary>
+    public string? PharmacyGstin { get; set; }
+
     public Result MarkPosted(Guid? userId, DateTimeOffset now)
     {
         if (Status != VendorDocumentStatus.Draft)

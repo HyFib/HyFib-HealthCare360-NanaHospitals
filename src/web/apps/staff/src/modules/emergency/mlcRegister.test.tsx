@@ -46,11 +46,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Matches the innermost element whose whole text matches: the UHID is in an element of its own, so it is never cut. */
+const wholeText = (pattern: RegExp) => (_: string, element: Element | null) =>
+  !!element &&
+  pattern.test(element.textContent ?? '') &&
+  !Array.from(element.children).some((child) => pattern.test(child.textContent ?? ''));
+
 describe('MLC register columns', SCREEN_TESTS, () => {
   it('gives every column but the patient a width, so none is shared down to nothing, and scrolls sideways below that', async () => {
     openScreen('/emergency/mlc');
     const table = await screen.findByRole('table', { name: 'Medico-legal case register' }, SLOW);
-    expect(await within(table).findByText('Senthil Kumar · NH26000201', {}, SLOW)).toBeInTheDocument();
+    expect(await within(table).findByText(wholeText(/^Senthil Kumar · NH26000201$/), {}, SLOW)).toBeInTheDocument();
 
     const headings = within(table).getAllByRole('columnheader');
     const widths = Object.fromEntries(
