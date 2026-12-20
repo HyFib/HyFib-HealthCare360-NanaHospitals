@@ -20,10 +20,13 @@ import {
 } from '@/modules/purchase/api';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** The Status choice for orders ready to convert into a purchase entry: approved, sent or partly received. */
+const READY = 'ready';
 
 export const Route = createFileRoute('/_app/purchase/orders/')({
   validateSearch: (s: Record<string, unknown>): OrderFilters => ({
     status: ORDER_STATUSES.includes(s.status as PurchaseOrderStatus) ? (s.status as PurchaseOrderStatus) : undefined,
+    receivable: s.receivable === true || s.receivable === 'true' ? true : undefined,
     vendorId: typeof s.vendorId === 'string' && s.vendorId ? s.vendorId : undefined,
     storeId: typeof s.storeId === 'string' && s.storeId ? s.storeId : undefined,
     from: typeof s.from === 'string' && DATE.test(s.from) ? s.from : undefined,
@@ -79,10 +82,15 @@ function OrdersPage() {
             />
             <Field label="Status">
               <Select
-                value={search.status ?? ''}
-                onChange={(_, d) => set({ status: (d.value || undefined) as PurchaseOrderStatus | undefined })}
+                value={search.receivable ? READY : (search.status ?? '')}
+                onChange={(_, d) =>
+                  d.value === READY
+                    ? set({ status: undefined, receivable: true })
+                    : set({ status: (d.value || undefined) as PurchaseOrderStatus | undefined, receivable: undefined })
+                }
               >
                 <option value="">All</option>
+                <option value={READY}>Ready to convert to purchase entry</option>
                 {ORDER_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {orderStatusLabel[s]}

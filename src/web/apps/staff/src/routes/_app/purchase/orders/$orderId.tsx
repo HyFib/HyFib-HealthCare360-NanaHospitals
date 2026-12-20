@@ -31,6 +31,7 @@ import { Detail, DetailGrid, DocStatus } from '@/modules/inventory/StockBits';
 import {
   orderStatusLabel,
   purchaseApi,
+  type GoodsReceiptListItem,
   purchaseKeys,
   purchaseQueries,
   type PurchaseOrderDetail,
@@ -232,7 +233,7 @@ function OrderView({ order: o }: { order: PurchaseOrderDetail }) {
                 icon={<BoxArrowLeftRegular />}
                 onClick={() => void navigate({ to: '/purchase/grns/new', search: { orderId: o.id } })}
               >
-                Receive goods
+                Convert to purchase entry
               </Button>
             )}
           </>
@@ -336,6 +337,7 @@ function OrderView({ order: o }: { order: PurchaseOrderDetail }) {
               ]}
             />
           </Section>
+          {o.status !== 'Draft' && o.status !== 'Submitted' && <PurchaseEntries orderId={o.id} />}
         </div>
         <aside className={styles.aside}>
           <GstSplitNote split={savedSplit} />
@@ -396,5 +398,39 @@ function OrderView({ order: o }: { order: PurchaseOrderDetail }) {
         </ReasonDialog>
       )}
     </Page>
+  );
+}
+
+/** The purchase entries (goods receipts) converted from the order, with the supplier's invoice of each. */
+function PurchaseEntries({ orderId }: { orderId: string }) {
+  const navigate = useNavigate();
+  const entries = useQuery(purchaseQueries.grns({ purchaseOrderId: orderId }));
+  return (
+    <Section title="Purchase entries" flush>
+      <DataTable<GoodsReceiptListItem>
+        ariaLabel="Purchase entries from this order"
+        rows={entries.data?.items}
+        loading={entries.isLoading}
+        error={entries.error}
+        onRetry={() => void entries.refetch()}
+        getRowId={(g) => g.id}
+        onRowClick={(g) => void navigate({ to: '/purchase/grns/$grnId', params: { grnId: g.id } })}
+        size="small"
+        columns={[
+          { key: 'no', header: 'Entry', render: (g) => <Text font="monospace">{g.number}</Text> },
+          { key: 'invoice', header: 'Supplier invoice', render: (g) => g.vendorInvoiceNumber },
+          { key: 'received', header: 'Received', render: (g) => formatDateOnly(g.receivedOn) },
+          { key: 'net', header: 'Amount', align: 'end', render: (g) => formatInr(g.netAmount) },
+          {
+            key: 'status',
+            header: 'Status',
+            width: 110,
+            render: (g) => <DocStatus status={g.status} label={g.status === 'Draft' ? 'Draft' : undefined} />,
+          },
+        ]}
+        emptyTitle="Not converted yet"
+        emptyDescription="Convert the order to a purchase entry when the supplier's invoice and goods arrive."
+      />
+    </Section>
   );
 }

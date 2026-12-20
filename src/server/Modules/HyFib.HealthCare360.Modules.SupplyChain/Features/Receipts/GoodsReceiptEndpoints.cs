@@ -37,13 +37,20 @@ internal static class GoodsReceiptEndpoints
     }
 
     private static async Task<IResult> List(
-        [AsParameters] PageQuery query, GoodsReceiptStatus? status, Guid? vendorId, Guid? storeId, DateOnly? from, DateOnly? to, HospitalDbContext db, CancellationToken ct)
+        [AsParameters] PageQuery query, GoodsReceiptStatus? status, Guid? vendorId, Guid? storeId, DateOnly? from, DateOnly? to, Guid? purchaseOrderId,
+        HospitalDbContext db, CancellationToken ct)
     {
         var page = query.ToRequest();
         var receipts = db.Set<GoodsReceiptNote>().AsNoTracking();
         if (status is not null)
         {
             receipts = receipts.Where(g => g.Status == status);
+        }
+
+        // The purchase entries converted from one purchase order, which its page lists.
+        if (purchaseOrderId is not null)
+        {
+            receipts = receipts.Where(g => g.PurchaseOrderId == purchaseOrderId);
         }
 
         if (vendorId is not null)

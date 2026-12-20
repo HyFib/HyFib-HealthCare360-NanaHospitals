@@ -80,12 +80,12 @@ const story = {
         {
           click: { role: 'row', name: /Coromandel Surgicals/ },
           say: 'The vendor’s delivery has arrived. Open its order, and count the boxes against its lines.',
-          wait: { role: 'button', name: 'Receive goods' },
+          wait: { role: 'button', name: 'Convert to purchase entry' },
         },
         {
-          click: { role: 'button', name: 'Receive goods' },
-          say: 'Click Receive goods.',
-          after: 'The items of the order are already on the receipt.',
+          click: { role: 'button', name: 'Convert to purchase entry' },
+          say: 'Click Convert to purchase entry.',
+          after: 'The items of the order are already on the purchase entry.',
           wait: { role: 'table', name: 'Items received' },
         },
         {
