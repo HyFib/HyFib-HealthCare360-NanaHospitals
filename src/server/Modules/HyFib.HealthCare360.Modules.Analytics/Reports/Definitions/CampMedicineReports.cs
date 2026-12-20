@@ -15,37 +15,49 @@ internal static class CampBooks
     };
 
     /// <summary>A line issued to a camp held in the period, with its camp.</summary>
-    public sealed record CampLine(
-        Guid CampId, DateOnly CampDate, string CampNumber, string CampName, string Place, string IssueNumber, Guid StoreId, string? SellerGstin, Guid ItemId,
-        string ItemName, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity, decimal Returned, decimal UnitCost, decimal UnitMrp, decimal GstRate)
+    public sealed class CampLine
     {
-        public decimal Given => Quantity - Returned;
+        public Guid CampId { get; init; }
+        public DateOnly CampDate { get; init; }
+        public string CampNumber { get; init; } = string.Empty;
+        public string CampName { get; init; } = string.Empty;
+        public string Place { get; init; } = string.Empty;
+        public Guid IssueId { get; init; }
+        public Guid StoreId { get; init; }
+        public string? SellerGstin { get; init; }
+        public Guid ItemId { get; init; }
+        public string ItemName { get; init; } = string.Empty;
+        public string BatchNumber { get; init; } = string.Empty;
+        public DateOnly? ExpiryDate { get; init; }
+        public decimal Quantity { get; init; }
+        public decimal Returned { get; init; }
+        public decimal UnitCost { get; init; }
+        public decimal UnitMrp { get; init; }
+        public decimal GstRate { get; init; }
     }
 
     /// <summary>
     /// The lines issued to camps held in the period (by the camp's day, not the day the medicines left), from the chosen store
-    /// and of the chosen item when given.
+    /// and of the chosen item when given. Not yet run: each report sums it in the database, so the row cap applies to the
+    /// rows it shows and never cuts the lines a row adds up.
     /// </summary>
-    public static Task<List<CampLine>> LinesAsync(ReportContext ctx, CancellationToken ct)
+    public static IQueryable<CampLine> Lines(ReportContext ctx)
     {
         var (first, last, storeId, itemId) = (ctx.Args.From, ctx.Args.To, ctx.Args.StoreId, ctx.Args.ItemId);
-        return ctx.ListAsync(
-            from l in ctx.Db.Set<CampIssueLine>().AsNoTracking()
+        return from l in ctx.Db.Set<CampIssueLine>().AsNoTracking()
             join i in ctx.Db.Set<CampIssue>().NotRemoved().AsNoTracking() on l.CampIssueId equals i.Id
             join c in ctx.Db.Set<MedicalCamp>().NotRemoved().AsNoTracking() on i.CampId equals c.Id
             where c.CampDate >= first && c.CampDate <= last && (storeId == null || i.StoreId == storeId) && (itemId == null || l.ItemId == itemId)
-            orderby c.CampDate, c.Number, l.ItemName, l.ExpiryDate, l.BatchNumber
-            select new CampLine(
-                c.Id, c.CampDate, c.Number, c.Name, c.Place, i.Number, i.StoreId, i.SellerGstin, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.Quantity,
-                l.ReturnedQuantity, l.UnitCost, l.UnitMrp, l.GstRate),
-            ct);
+            select new CampLine
+            {
+                CampId = c.Id, CampDate = c.CampDate, CampNumber = c.Number, CampName = c.Name, Place = c.Place, IssueId = i.Id, StoreId = i.StoreId,
+                SellerGstin = i.SellerGstin, ItemId = l.ItemId, ItemName = l.ItemName, BatchNumber = l.BatchNumber, ExpiryDate = l.ExpiryDate,
+                Quantity = l.Quantity, Returned = l.ReturnedQuantity, UnitCost = l.UnitCost, UnitMrp = l.UnitMrp, GstRate = l.GstRate,
+            };
     }
 
-    public static decimal Cost(CampLine line) => line.Given * line.UnitCost;
-
-    public static decimal Mrp(CampLine line) => line.Given * line.UnitMrp;
-
-    public static decimal InputGst(CampLine line) => CampMedicines.InputGst(Cost(line), line.GstRate);
+    /// <summary>GST at <paramref name="rate"/>% on a cost of <paramref name="cost"/>, as the camp screens work it out.</summary>
+    public static decimal InputGst(decimal cost, decimal rate) => CampMedicines.InputGst(cost, rate);
 }
 
 /// <summary>The medicines each camp gave free of cost, by item and batch, at cost and at MRP, with the GST paid on them.</summary>
@@ -82,25 +94,32 @@ internal sealed class CampMedicinesIssuedReport : ReportDefinition
         null,
         DefaultSort: "campDate");
 
-    private sealed record Key(Guid CampId, Guid ItemId, string Batch, DateOnly? Expiry, decimal UnitCost, decimal UnitMrp, decimal Rate, string? Gstin, Guid StoreId);
+    private sealed record Row(
+        DateOnly CampDate, string CampNumber, string CampName, string Place, string ItemName, string BatchNumber, DateOnly? ExpiryDate, decimal GstRate,
+        string? SellerGstin, Guid StoreId, decimal Issued, decimal Returned, decimal Cost, decimal Mrp);
 
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
-        var lines = await CampBooks.LinesAsync(ctx, ct);
-        var stores = await Names.StoresAsync(ctx, lines.Select(l => (Guid?)l.StoreId), ct);
-
-        // One row per camp, medicine and batch (the same batch issued twice to a camp is one row).
-        var groups = lines
-            .GroupBy(l => new Key(l.CampId, l.ItemId, l.BatchNumber, l.ExpiryDate, l.UnitCost, l.UnitMrp, l.GstRate, l.SellerGstin, l.StoreId))
-            .Select(g => (First: g.First(), Issued: g.Sum(l => l.Quantity), Returned: g.Sum(l => l.Returned), Given: g.Sum(l => l.Given),
-                Cost: Figures.Round2(g.Sum(CampBooks.Cost)), Mrp: Figures.Round2(g.Sum(CampBooks.Mrp)), Gst: g.Sum(CampBooks.InputGst)))
+        // One row per camp, medicine and batch (the same batch issued twice to a camp is one row), summed in the database.
+        var groups = await ctx.ListAsync(
+            CampBooks.Lines(ctx)
+                .GroupBy(l => new { l.CampId, l.CampDate, l.CampNumber, l.CampName, l.Place, l.ItemId, l.ItemName, l.BatchNumber, l.ExpiryDate, l.GstRate, l.SellerGstin, l.StoreId })
+                .OrderBy(g => g.Key.CampDate).ThenBy(g => g.Key.CampNumber).ThenBy(g => g.Key.ItemName).ThenBy(g => g.Key.ExpiryDate).ThenBy(g => g.Key.BatchNumber)
+                .Select(g => new Row(
+                    g.Key.CampDate, g.Key.CampNumber, g.Key.CampName, g.Key.Place, g.Key.ItemName, g.Key.BatchNumber, g.Key.ExpiryDate, g.Key.GstRate, g.Key.SellerGstin,
+                    g.Key.StoreId, g.Sum(l => l.Quantity), g.Sum(l => l.Returned), g.Sum(l => (l.Quantity - l.Returned) * l.UnitCost),
+                    g.Sum(l => (l.Quantity - l.Returned) * l.UnitMrp))),
+            ct);
+        var stores = await Names.StoresAsync(ctx, groups.Select(g => (Guid?)g.StoreId), ct);
+        var shown = groups
+            .Select(g => (Row: g, Given: g.Issued - g.Returned, Cost: Figures.Round2(g.Cost), Mrp: Figures.Round2(g.Mrp), Gst: CampBooks.InputGst(g.Cost, g.GstRate)))
             .ToList();
-        var rows = groups
+        var rows = shown
             .Select(g => new object?[]
             {
-                g.First.CampDate, g.First.CampNumber, g.First.CampName, g.First.Place, g.First.ItemName, g.First.BatchNumber, g.First.ExpiryDate, g.Issued, g.Returned,
-                g.Given, g.Cost, g.Mrp, g.First.GstRate, g.Gst, g.First.SellerGstin is { } gstin ? $"Pharmacy GSTIN {gstin}" : "Hospital GSTIN",
-                Labels.Name(stores, g.First.StoreId),
+                g.Row.CampDate, g.Row.CampNumber, g.Row.CampName, g.Row.Place, g.Row.ItemName, g.Row.BatchNumber, g.Row.ExpiryDate, g.Row.Issued, g.Row.Returned,
+                g.Given, g.Cost, g.Mrp, g.Row.GstRate, g.Gst, g.Row.SellerGstin is { } gstin ? $"Pharmacy GSTIN {gstin}" : "Hospital GSTIN",
+                Labels.Name(stores, g.Row.StoreId),
             })
             .ToList();
 
@@ -108,15 +127,15 @@ internal sealed class CampMedicinesIssuedReport : ReportDefinition
         {
             Totals =
             [
-                "Total", null, null, null, null, null, null, groups.Sum(g => g.Issued), groups.Sum(g => g.Returned), groups.Sum(g => g.Given), groups.Sum(g => g.Cost),
-                groups.Sum(g => g.Mrp), null, groups.Sum(g => g.Gst), null, null,
+                "Total", null, null, null, null, null, null, shown.Sum(g => g.Row.Issued), shown.Sum(g => g.Row.Returned), shown.Sum(g => g.Given), shown.Sum(g => g.Cost),
+                shown.Sum(g => g.Mrp), null, shown.Sum(g => g.Gst), null, null,
             ],
             Summary =
             [
-                new("camps", "Camps", lines.Select(l => l.CampId).Distinct().Count(), ReportValueType.Integer),
-                new("cost", "Given at cost", groups.Sum(g => g.Cost), ReportValueType.Money),
-                new("mrp", "Given at MRP", groups.Sum(g => g.Mrp), ReportValueType.Money),
-                new("inputGst", "GST on cost", groups.Sum(g => g.Gst), ReportValueType.Money),
+                new("camps", "Camps", shown.Select(g => g.Row.CampNumber).Distinct().Count(), ReportValueType.Integer),
+                new("cost", "Given at cost", shown.Sum(g => g.Cost), ReportValueType.Money),
+                new("mrp", "Given at MRP", shown.Sum(g => g.Mrp), ReportValueType.Money),
+                new("inputGst", "GST on cost", shown.Sum(g => g.Gst), ReportValueType.Money),
             ],
         };
     }
@@ -157,6 +176,8 @@ internal sealed class CampSummaryReport : ReportDefinition
 
     private sealed record Camp(Guid Id, DateOnly CampDate, string Number, string Name, string Place, string? Organiser, string? Doctor, MedicalCampStatus Status, int? People);
 
+    private sealed record Given(Guid CampId, int Issues, int Medicines, decimal Quantity, decimal Cost, decimal Mrp, decimal Gst);
+
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
         var (from, to) = (ctx.Args.From, ctx.Args.To);
@@ -166,15 +187,25 @@ internal sealed class CampSummaryReport : ReportDefinition
                 .OrderBy(c => c.CampDate).ThenBy(c => c.Number)
                 .Select(c => new Camp(c.Id, c.CampDate, c.Number, c.Name, c.Place, c.Organiser, c.DoctorName, c.Status, c.PeopleSeen)),
             ct);
-        var lines = (await CampBooks.LinesAsync(ctx, ct)).ToLookup(l => l.CampId);
+
+        // What each camp gave, summed in the database: one row a camp, whatever the number of lines behind it.
+        var given = (await ctx.ListAsync(
+                CampBooks.Lines(ctx)
+                    .GroupBy(l => l.CampId)
+                    .Select(g => new Given(
+                        g.Key, g.Select(l => l.IssueId).Distinct().Count(), g.Where(l => l.Quantity > l.Returned).Select(l => l.ItemId).Distinct().Count(),
+                        g.Sum(l => l.Quantity - l.Returned), g.Sum(l => (l.Quantity - l.Returned) * l.UnitCost), g.Sum(l => (l.Quantity - l.Returned) * l.UnitMrp),
+                        g.Sum(l => (l.Quantity - l.Returned) * l.UnitCost * l.GstRate) / 100m)),
+                ct))
+            .ToDictionary(g => g.CampId);
+        var none = new Given(Guid.Empty, 0, 0, 0m, 0m, 0m, 0m);
 
         var totals = camps
             .Select(c =>
             {
-                var of = lines[c.Id].ToList();
-                var cost = Figures.Round2(of.Sum(CampBooks.Cost));
-                return (Camp: c, Issues: of.Select(l => l.IssueNumber).Distinct().Count(), Medicines: of.Where(l => l.Given > 0).Select(l => l.ItemId).Distinct().Count(),
-                    Given: of.Sum(l => l.Given), Cost: cost, Mrp: Figures.Round2(of.Sum(CampBooks.Mrp)), Gst: of.Sum(CampBooks.InputGst),
+                var of = given.GetValueOrDefault(c.Id) ?? none;
+                var cost = Figures.Round2(of.Cost);
+                return (Camp: c, of.Issues, of.Medicines, Given: of.Quantity, Cost: cost, Mrp: Figures.Round2(of.Mrp), Gst: Figures.Round2(of.Gst),
                     PerPerson: c.People is > 0 ? Figures.Round2(cost / c.People.Value) : (decimal?)null);
             })
             .ToList();
