@@ -78,10 +78,17 @@ export function BatchPick({
             relationship="description"
             content={`Batch ${a.batchNumber} · ${batch ? expiryLabel(batch.daysToExpiry) : formatExpiry(a.expiryDate)}${batch && showMrp ? ` · MRP ${formatInr(batch.mrp)}` : ''}${supplierText(batch)}`}
           >
-            <Badge appearance="outline" color={nearExpiry ? 'warning' : 'informative'} className={styles.chip}>
-              {a.batchNumber} · Exp {formatExpiry(a.expiryDate)} · {formatQty(a.quantity, unit)}
-              {nearExpiry ? ` · ${nearExpiry}` : ''}
-            </Badge>
+            <span className={styles.row}>
+              <Badge appearance="outline" color={nearExpiry ? 'warning' : 'informative'} className={styles.chip}>
+                {a.batchNumber} · {formatExpiry(a.expiryDate)} · {formatQty(a.quantity, unit)}
+              </Badge>
+              {/* Its own badge, so it wraps under the batch in a narrow column rather than running over the next one. */}
+              {nearExpiry && (
+                <Badge appearance="tint" color="warning" size="small">
+                  {nearExpiry}
+                </Badge>
+              )}
+            </span>
           </Tooltip>
         );
       })}

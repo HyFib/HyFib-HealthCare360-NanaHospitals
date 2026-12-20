@@ -91,10 +91,10 @@ Dispensing rules. OP entries only; IP prescriptions are issued to the ward. The 
   a screen named; the check is `StockService`'s (`StockIssueRequest.KeepExpiryOrder`, *Stock rules* in
   `docs/modules/supplychain.md`), and store-to-store issues and transfers keep FEFO without it.
 * **Batch and expiry on every sale line.** The counter sale, OP dispensing and ward issue screens show each line's batches
-  as "batch · Exp month year · quantity", taken earliest expiry first (ties: earliest received) and split over batches
+  as "batch · month year · quantity", taken earliest expiry first (ties: earliest received) and split over batches
   when one runs short. A batch that can still go out but expires within 90 days (`NEAR_EXPIRY_DAYS`, the near-expiry
-  report's default) shows in amber with the days it has left (`nearExpiryNote` in `fefo.ts`), on the line and in the
-  batch list. Expired and held batches are never offered. The invoice prints "Batch · Exp" under each line, and a
+  report's default) shows in amber with the days it has left in a badge of its own beside it, which wraps under it in a
+  narrow column (`nearExpiryNote` in `fefo.ts`), and the batch list says the same. Expired and held batches are never offered. The invoice prints "Batch · Exp" under each line, and a
   medicine issued to the ward goes on the IP bill as "name (batch B, exp Mar 2027)", its credit line on a return the
   same (`InpatientPharmacyService.MedicineBillText`; a name too long for a 300-character bill line keeps only the batch).
 * **Substitution** (`SubstitutionPolicy`). Dispensing the prescribed item, or any brand of a generically prescribed
