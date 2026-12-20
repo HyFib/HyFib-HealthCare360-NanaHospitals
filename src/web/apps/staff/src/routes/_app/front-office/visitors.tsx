@@ -170,7 +170,14 @@ function VisitorPassesPage() {
                 ),
             },
             { key: 'location', header: 'Ward / bed', wrap: true, priority: 'low', render: (p) => p.location ?? '—' },
-            { key: 'until', header: 'Valid until', wrap: true, render: (p) => formatDateTime(p.validUntil) },
+            // The time a pass ends is read whole: it read "20 Dec 202… am" at 1280x720 (19 Dec 2026).
+            {
+              key: 'until',
+              header: 'Valid until',
+              width: 110,
+              fitContent: true,
+              render: (p) => formatDateTime(p.validUntil),
+            },
             { key: 'status', header: 'Status', render: (p) => <StatusBadge status={p.status} /> },
           ]}
           rowActions={(p) => (

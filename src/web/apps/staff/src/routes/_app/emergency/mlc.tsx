@@ -129,6 +129,8 @@ function MlcRegisterPage() {
             { key: 'doctor', header: 'Doctor', width: 140, render: (r) => r.doctorName },
             {
               key: 'print',
+              // Kept in view beside Status: it was past the table's edge at 1366 and 1280 (19 Dec 2026).
+              pin: 'end',
               header: '',
               width: 60,
               render: (r) => (

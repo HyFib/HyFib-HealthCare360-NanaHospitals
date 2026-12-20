@@ -234,7 +234,9 @@ function BirthRegisterPage({ onRecord }: { onRecord?: () => void }) {
             {
               key: 'due',
               header: 'Report by',
-              width: 150,
+              // The date and the Overdue badge are read whole (half covered at 1280x720, 19 Dec 2026).
+              width: 110,
+              fitContent: true,
               render: (r) => (
                 <span>
                   {formatDateOnly(r.dueBy)}

@@ -213,6 +213,8 @@ function RetentionPage() {
               },
               {
                 key: 'change',
+                // Kept in view at the table's edge: it was past it at 1366 and 1280 (19 Dec 2026).
+                pin: 'end',
                 header: <span className={styles.muted}>Change</span>,
                 width: 110,
                 render: (r) => {

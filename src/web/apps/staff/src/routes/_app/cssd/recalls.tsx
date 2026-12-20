@@ -86,7 +86,9 @@ function RecallsPage() {
             {
               key: 'flagged',
               header: 'Recalled',
-              width: 170,
+              // Only as wide as its date and time, so that Reason keeps the rest (19 Dec 2026).
+              width: 110,
+              fitContent: true,
               priority: 'low',
               render: (i) => (i.recallFlaggedAt ? formatDateTime(i.recallFlaggedAt) : '—'),
             },

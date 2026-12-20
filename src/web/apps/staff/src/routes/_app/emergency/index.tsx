@@ -156,6 +156,9 @@ function ErBoardPage() {
               key: 'mlc',
               header: 'MLC',
               width: 150,
+              // A police case is kept in view at the table's edge: "MLC: police not told" ran past it at 1280x720
+              // (19 Dec 2026).
+              pin: 'end',
               render: (r) =>
                 r.isMlc ? (
                   <StatusBadge
