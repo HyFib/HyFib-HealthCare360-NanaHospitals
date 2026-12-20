@@ -47,6 +47,11 @@ public sealed class GrantApprovalTests(HospitalServer server)
         // Neither the one who asked nor someone who may not approve grants can approve it.
         var request = await hospitalAdmin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approval}");
         (request.Kind, request.CanDecide).ShouldBe((GrantApprovals.UserGrantKind, false));
+
+        // The request names who may approve it, the Super Administrator among them, and never the one who asked.
+        var who = request.Details.Single(d => d.Label == GrantApprovals.WhoMayApproveLabel).Value;
+        who.ShouldContain($"({HospitalServer.Users.Admin})");
+        who.ShouldNotContain($"({HospitalServer.Users.HospitalAdmin})");
         using (var own = await hospitalAdmin.SendRawAsync(HttpMethod.Post, $"/api/v1/approvals/{approval}/approve", new ApproveRequest(null, request.Version)))
         {
             own.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
@@ -148,7 +153,10 @@ public sealed class GrantApprovalTests(HospitalServer server)
     [Fact]
     public async Task Nobody_approves_permissions_added_to_a_role_they_hold()
     {
-        // The hospital administrator holds a role of the hospital's own besides their own.
+        // The hospital administrator holds a role of the hospital's own besides their own. A third administrator who may
+        // approve grants, and does not hold it, is there, so the grant has someone to wait for (with nobody but the role's
+        // holders to approve it, it is refused at once: GrantDecisionTests).
+        await server.CreateStaffAccountAsync("it-grant-third-approver", SystemRoles.HospitalAdmin);
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var desk = await server.CreateRoleAsync(admin, new SaveRoleRequest(
@@ -160,11 +168,13 @@ public sealed class GrantApprovalTests(HospitalServer server)
         {
             // The Super Administrator adds a permission to it. The hospital administrator may approve grants, but approving
             // this one would give it to themselves: refused, the request waits for someone else, and the role is unchanged.
+            // It names who may approve it: not the hospital administrator, who holds the role.
             var shown = await admin.GetAsync<RoleDetail>($"{RolesPath}/{desk.Id}");
             using var added = await admin.SendRawAsync(HttpMethod.Put, $"{RolesPath}/{desk.Id}",
                 new SaveRoleRequest(desk.Name, desk.Description, [PlatformPermissions.MastersRead, "ot.read"], shown.Version));
             added.StatusCode.ShouldBe(HttpStatusCode.Accepted);
             var asked = await ApiClient.ReadAsync<ApprovalRequestDto>(added, HttpMethod.Put, $"{RolesPath}/{desk.Id}");
+            asked.Details.Single(d => d.Label == GrantApprovals.WhoMayApproveLabel).Value.ShouldNotContain($"({HospitalServer.Users.HospitalAdmin})");
             using (var own = await hospitalAdmin.SendRawAsync(HttpMethod.Post, $"/api/v1/approvals/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
             {
                 own.StatusCode.ShouldBe(HttpStatusCode.Forbidden);

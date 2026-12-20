@@ -68,7 +68,10 @@ internal sealed class GrantLatch
 /// one such person: until it has had two, grants are given at once and audited so. Once it has had two (a one-way latch,
 /// <see cref="LatchAction"/> in the audit trail), a grant nobody else can approve is refused, except to a Super
 /// Administrator, whose grant is given at once as a break-glass and audited as critical. Nobody approves access given to
-/// themselves, nor gives it to themselves alone.
+/// themselves, nor gives it to themselves alone. Someone who may approve grants but not this one (the account it changes,
+/// or someone who holds the role it changes) is not waited for: when only such people are left, the grant is refused at
+/// once, never given alone, rather than left waiting for someone who can never approve it. Each request names who may
+/// approve it and when they last signed in, so the one who asked knows whom to ask.
 /// </summary>
 internal sealed class GrantApprovals(
     HospitalDbContext db, ICurrentUser current, IPermissionService permissions, PermissionRegistry registry, IAuditLogger audit, IApprovals approvals,
@@ -102,6 +105,24 @@ internal sealed class GrantApprovals(
     /// <summary>System health's warning once the hospital has had two people who may approve grants and has fewer now.</summary>
     public const string OneApproverCode = "access.one_approver";
 
+    /// <summary>
+    /// Refused: the only others who may approve grants may not approve this one (it is their own account, or a role they
+    /// hold), so it would wait for nobody.
+    /// </summary>
+    public const string ConflictedApproverCode = "access.approvers_conflicted";
+
+    /// <summary>System health's warning when fewer than two of the people who may approve grants have signed in lately.</summary>
+    public const string ApproversAwayCode = "access.approvers_away";
+
+    /// <summary>The request's detail naming who may approve it.</summary>
+    public const string WhoMayApproveLabel = "Who may approve it";
+
+    /// <summary>How long without signing in before an approver counts as away (System health, and the request's names).</summary>
+    public static readonly TimeSpan ApproverAwayAfter = TimeSpan.FromDays(30);
+
+    /// <summary>How many approvers a request names; the rest are counted.</summary>
+    internal const int ApproversNamed = 8;
+
     /// <summary>How long System health says a break-glass grant was made.</summary>
     public static readonly TimeSpan BreakGlassShown = TimeSpan.FromDays(1);
 
@@ -112,25 +133,32 @@ internal sealed class GrantApprovals(
     /// <paramref name="self"/>: it widens their own access (their own account, or a role they hold).
     /// <paramref name="administrative"/>: the administrative permissions it gives, which only someone who holds them may
     /// approve (as only someone who holds them may give them).
+    /// <paramref name="cannotApprove"/>: who would be refused approving it however much they hold, as it gives them access
+    /// (the account it changes, or those who hold the role it changes): the grant does not wait for them.
     /// </summary>
-    public async Task<Result<GrantDecision>> DecideAsync(bool self, IReadOnlyCollection<string> administrative, CancellationToken ct)
+    public async Task<Result<GrantDecision>> DecideAsync(
+        bool self, IReadOnlyCollection<string> administrative, CancellationToken ct, IReadOnlyCollection<Guid>? cannotApprove = null)
     {
         var maker = current.UserId ?? Guid.Empty;
         var holdings = await HoldingsAsync(db, ct);
         var latched = await LatchedAsync(Approvers(holdings, []).Count, ct);
         var makerHoldsAll = (await permissions.GetPermissionsAsync(maker, ct)).Contains(PermissionRegistry.Wildcard);
-        return Decide(Approvers(holdings, administrative), maker, self, latched, makerHoldsAll);
+        return Decide(Approvers(holdings, administrative), maker, self, latched, makerHoldsAll, cannotApprove);
     }
 
     /// <summary>
     /// The rule <see cref="DecideAsync"/> applies to what it found: <paramref name="mayApprove"/>, who may approve this grant
     /// (<see cref="Approvers"/>); <paramref name="maker"/>, who gives it; <paramref name="self"/>, whether it widens the
     /// maker's own access; <paramref name="latched"/>, whether the hospital has ever had two people who may approve grants;
-    /// <paramref name="makerHoldsAll"/>, whether the maker holds all-access (a Super Administrator).
+    /// <paramref name="makerHoldsAll"/>, whether the maker holds all-access (a Super Administrator);
+    /// <paramref name="cannotApprove"/>, those among them who may not approve this one, as it gives them access. A grant only
+    /// they could approve is refused, never given alone: it is not one nobody else may approve, but one nobody else will.
     /// </summary>
-    internal static Result<GrantDecision> Decide(IReadOnlyCollection<Guid> mayApprove, Guid maker, bool self, bool latched, bool makerHoldsAll)
+    internal static Result<GrantDecision> Decide(
+        IReadOnlyCollection<Guid> mayApprove, Guid maker, bool self, bool latched, bool makerHoldsAll, IReadOnlyCollection<Guid>? cannotApprove = null)
     {
-        if (mayApprove.Any(a => a != maker))
+        var others = mayApprove.Where(a => a != maker).ToList();
+        if (others.Any(a => cannotApprove?.Contains(a) != true))
         {
             return GrantDecision.Ask;
         }
@@ -139,6 +167,12 @@ internal sealed class GrantApprovals(
         {
             return Error.Rule(SelfGrantCode,
                 "Nobody else may approve access you give yourself. Ask another administrator who may approve grants to give it.");
+        }
+
+        if (others.Count > 0)
+        {
+            return Error.Rule(ConflictedApproverCode,
+                "Nobody else may approve this: the other administrators who approve grants are the account it changes, or hold the role it changes, and nobody approves access given to themselves. Give another administrator the permission to approve grants (admin.grants.approve) first, then ask again.");
         }
 
         if (!latched)
@@ -222,6 +256,9 @@ internal sealed class GrantApprovals(
         }
 
         details.Add(new("Roles held now", held.Count == 0 ? "None" : string.Join(", ", held)));
+        // Reactivating gives back what the account's roles hold, so who may approve it holds those too.
+        var gives = activate ? roleIds.Concat(heldIds).Distinct().ToList() : roleIds.Distinct().ToList();
+        details.Add(await WhoMayApproveAsync(await AdministrativeAsync(gives, ct), [user.Id], ct));
         if (newAccount)
         {
             parts.Add("a new account, its temporary password sent to the mobile number and e-mail address given for it");
@@ -253,6 +290,7 @@ internal sealed class GrantApprovals(
     public async Task<Result<ApprovalRequestDto>> AskForRoleAsync(Role role, IReadOnlyList<string> added, string? reason, CancellationToken ct)
     {
         var holders = await db.Set<UserRole>().CountAsync(ur => ur.RoleId == role.Id, ct);
+        var who = await WhoMayApproveAsync([.. added.Where(PlatformPermissions.IsAdministrative)], await HoldersAsync(role.Id, ct), ct);
         var facility = current.FacilityId ?? await db.Set<Facility>().OrderBy(f => f.CreatedAt).Select(f => f.Id).FirstOrDefaultAsync(ct);
         return await approvals.RequestAsync(
             RoleGrantKind,
@@ -263,6 +301,7 @@ internal sealed class GrantApprovals(
                 new("Role", role.Name),
                 new("Permissions to add", string.Join(", ", added.Order(StringComparer.Ordinal).Select(Describe))),
                 new("People holding the role", holders.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                who,
             ],
             string.IsNullOrWhiteSpace(reason) ? NoReason : reason,
             ct);
@@ -273,6 +312,7 @@ internal sealed class GrantApprovals(
     {
         var holders = await db.Set<UserRole>().CountAsync(ur => ur.RoleId == role.Id, ct);
         var held = await db.Set<RolePermission>().Where(rp => rp.RoleId == role.Id).Select(rp => rp.Permission).OrderBy(p => p).ToListAsync(ct);
+        var who = await WhoMayApproveAsync([.. held.Where(PlatformPermissions.IsAdministrative)], await HoldersAsync(role.Id, ct), ct);
         var facility = current.FacilityId ?? await db.Set<Facility>().OrderBy(f => f.CreatedAt).Select(f => f.Id).FirstOrDefaultAsync(ct);
         return await approvals.RequestAsync(
             RoleActivationKind,
@@ -283,6 +323,7 @@ internal sealed class GrantApprovals(
                 new("Role", role.Name),
                 new("Permissions it gives back", held.Count == 0 ? "None" : string.Join(", ", held.Select(Describe))),
                 new("People holding the role", holders.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                who,
             ],
             string.IsNullOrWhiteSpace(reason) ? NoReason : reason,
             ct);
@@ -584,15 +625,24 @@ internal sealed class GrantApprovals(
             .Where(e => e.Category == AuditCategories.Admin && e.Action == AloneAction && e.Severity == AuditSeverity.Critical && e.OccurredAt >= since)
             .CountAsync(ct);
         var latched = await db.Set<AuditEvent>().AsNoTracking().AnyAsync(e => e.Category == AuditCategories.Admin && e.Action == LatchAction, ct);
-        return Warnings(breakGlass, latched, latched ? Approvers(await HoldingsAsync(db, ct), []).Count : 0);
+        if (!latched)
+        {
+            return Warnings(breakGlass, latched, 0);
+        }
+
+        var approvers = Approvers(await HoldingsAsync(db, ct), []);
+        var lately = now - ApproverAwayAfter;
+        var signedIn = await db.Set<User>().AsNoTracking().CountAsync(u => approvers.Contains(u.Id) && u.LastLoginAt != null && u.LastLoginAt >= lately, ct);
+        return Warnings(breakGlass, latched, approvers.Count, signedIn);
     }
 
     /// <summary>
     /// The warnings <see cref="WarningsAsync"/> gives from what it found: <paramref name="breakGlass"/>, the break-glass grants
     /// in the last day; <paramref name="latched"/>, whether the hospital has ever had two people who may approve grants;
-    /// <paramref name="approvers"/>, how many it has now.
+    /// <paramref name="approvers"/>, how many it has now; <paramref name="signedInLately"/>, how many of them signed in within
+    /// <see cref="ApproverAwayAfter"/> (all of them when not given).
     /// </summary>
-    internal static IReadOnlyList<HealthWarning> Warnings(int breakGlass, bool latched, int approvers)
+    internal static IReadOnlyList<HealthWarning> Warnings(int breakGlass, bool latched, int approvers, int? signedInLately = null)
     {
         List<HealthWarning> warnings = [];
         if (breakGlass > 0)
@@ -605,6 +655,11 @@ internal sealed class GrantApprovals(
         {
             warnings.Add(new HealthWarning(OneApproverCode, "warning",
                 "Only one person may approve the access administrators give, so no grant can wait for a second one: give a second administrator the permission to approve grants (admin.grants.approve)."));
+        }
+        else if (latched && signedInLately is { } lately && lately < 2)
+        {
+            warnings.Add(new HealthWarning(ApproversAwayCode, "warning",
+                $"{approvers} people may approve the access administrators give, but only {lately} of them signed in during the last {ApproverAwayAfter.TotalDays:0} days, so a grant may wait {ApprovalRequest.Lifetime.TotalDays:0} days for someone who never comes. Each request names who may approve it: ask one of them to sign in on an enrolled HC360 desktop, or turn off the approver accounts nobody uses."));
         }
 
         return warnings;
@@ -682,6 +737,53 @@ internal sealed class GrantApprovals(
         });
         latch.IsSet = true;
         return true;
+    }
+
+    /// <summary>Who holds the role, in use or not: what is given to the role is given to them, so none of them approves it.</summary>
+    public async Task<List<Guid>> HoldersAsync(Guid roleId, CancellationToken ct) =>
+        await db.Set<UserRole>().Where(ur => ur.RoleId == roleId).Select(ur => ur.UserId).Distinct().ToListAsync(ct);
+
+    /// <summary>
+    /// The request's detail naming who may approve a grant that gives <paramref name="administrative"/>: whoever may, other
+    /// than the one asking and <paramref name="cannotApprove"/>, with when each last signed in.
+    /// </summary>
+    private async Task<ApprovalDetail> WhoMayApproveAsync(IReadOnlyCollection<string> administrative, IReadOnlyCollection<Guid> cannotApprove, CancellationToken ct)
+    {
+        var maker = current.UserId ?? Guid.Empty;
+        var ids = Approvers(await HoldingsAsync(db, ct), administrative).Where(a => a != maker && !cannotApprove.Contains(a)).ToList();
+        var people = await db.Set<User>().AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.DisplayName, u.UserName, u.LastLoginAt })
+            .ToListAsync(ct);
+        return new ApprovalDetail(WhoMayApproveLabel, WhoMayApprove([.. people.Select(p => (p.DisplayName, p.UserName, p.LastLoginAt))], time.GetUtcNow()));
+    }
+
+    /// <summary>
+    /// Who may approve, in words: the most recently signed in first, each with when they last signed in (dates in UTC), the
+    /// first <see cref="ApproversNamed"/> named and the rest counted; and a word when none has signed in lately.
+    /// </summary>
+    internal static string WhoMayApprove(IReadOnlyList<(string Name, string UserName, DateTimeOffset? LastSignIn)> people, DateTimeOffset now)
+    {
+        if (people.Count == 0)
+        {
+            return "Nobody else yet: give a second administrator the permission to approve grants (admin.grants.approve).";
+        }
+
+        var ordered = people.OrderByDescending(p => p.LastSignIn ?? DateTimeOffset.MinValue).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var named = ordered.Take(ApproversNamed).Select(p => $"{p.Name} ({p.UserName}), " + (p.LastSignIn is { } at
+            ? $"last signed in {at.UtcDateTime.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}"
+            : "never signed in"));
+        var text = string.Join("; ", named);
+        if (ordered.Count > ApproversNamed)
+        {
+            text += $"; and {ordered.Count - ApproversNamed} more";
+        }
+
+        if (ordered.All(p => p.LastSignIn is not { } at || now - at >= ApproverAwayAfter))
+        {
+            text += $". None of them has signed in during the last {ApproverAwayAfter.TotalDays:0} days: ask one to sign in on an enrolled HC360 desktop, or withdraw this.";
+        }
+
+        return Fit(text, 1000);
     }
 
     /// <summary>
