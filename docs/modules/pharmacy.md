@@ -41,6 +41,7 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.adr.manage` | Pharmacovigilance: every report, the causality assessment, sending it to the AMC | Pharmacist, QualityManager, HospitalAdmin |
 | `pharmacy.refills` | Authorise refills; approve/reject refill requests | Pharmacist, HospitalAdmin |
 | `pharmacy.gst.configure` | Set the pharmacy's own GST registration (`/gst-registration`) | HospitalAdmin |
+| `pharmacy.camps` | Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused (`/camps`) | Pharmacist, HospitalAdmin |
 
 **Counter staff** below means any of `pharmacy.queue.read`, `pharmacy.dispense`, `pharmacy.sales`, `pharmacy.ip.issue`.
 Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{id}`, `/ip-issues/{id}`) go through
@@ -599,6 +600,41 @@ Refill rules. Authorised on the original OP prescription only, at most 12 refill
     it: <reason>", the place a blocking safety alert is carried, so each line is acknowledged by a pharmacist before it is
     dispensed (`POST /queue/{id}/lines/{lineId}/acknowledge-override`).
 
+### Medical camps — `/camps` (medicines given free of cost)
+A medical camp the hospital holds away from its premises (a village camp, a school screening, an eye camp), where
+medicines are given free. The pharmacy records the camp, issues medicines to it from a pharmacy store and takes back what
+comes home unused. **Nothing is billed, sold, charged or invoiced**: the stock leaves at cost as an issue
+(`StockMovementType.Issue`, reference module `pharmacy.camp_issue`, the issue's number) and what comes back goes into the
+batch it left (`Return`, `pharmacy.camp_return`). The batch expiring first goes first, with the pharmacy's expiry order
+(PH-01): a later batch named goes only with `laterBatchReason`, audited. A medicine kept in a statutory register
+(Schedule H1 or X, or a controlled drug) is not issued to a camp (422 `camp.register_item`): it is dispensed at the
+counter against a named patient and prescriber.
+
+| Method | Path | Permission | Request → response |
+|---|---|---|---|
+| GET | `/api/v1/pharmacy/camps?page&search&status&from&to` | `pharmacy.camps` | → paged `MedicalCampListItem` (camp day, name, place, state, people seen, issues, value given at cost and at MRP), newest camp day first; `search` matches the number, the name or the place |
+| GET | `/api/v1/pharmacy/camps/{id}` | `pharmacy.camps` | → `MedicalCampDetail`: the camp, its totals (at cost, at MRP, GST on cost), each medicine's issued, came back and given, and each issue with its batches |
+| POST | `/api/v1/pharmacy/camps` | `pharmacy.camps` | `SaveMedicalCampRequest` (name, campDate, place, organiser?, doctorName?, storeId: a pharmacy store, peopleSeen?, notes?) → 201 `PharmacyDocumentCreated` |
+| PUT | `/api/v1/pharmacy/camps/{id}` | `pharmacy.camps` | `SaveMedicalCampRequest` with `version` (required) → 204; 422 `camp.closed` once closed or cancelled |
+| POST | `/api/v1/pharmacy/camps/{id}/issues` | `pharmacy.camps` | `CampIssueRequest` (storeId? (the camp's when left out), remarks?, lines: itemId, quantity, batchId?, laterBatchReason?) → 201 `CampIssueCreated` (id, number, costValue, shortfalls: what the store lacked, the rest went); 422 `camp.closed`, `camp.register_item`, `stock.insufficient` (nothing in stock), `stock.expiry_order` |
+| POST | `/api/v1/pharmacy/camps/{id}/issues/{issueId}/returns` | `pharmacy.camps` | `CampReturnRequest` (lines: campIssueLineId, quantity; reason) → 204, into the batches the lines left; 422 `camp_return.exceeds_issued`, `camp.closed` |
+| POST | `/api/v1/pharmacy/camps/{id}/close` | `pharmacy.camps` | `CloseMedicalCampRequest` (peopleSeen?, version) → 204: what is still out counts as given; nothing more is issued or taken back. Audited `pharmacy.camp_closed` |
+| POST | `/api/v1/pharmacy/camps/{id}/cancel` | `pharmacy.camps` | `CancelMedicalCampRequest` (reason, version) → 204, only when nothing is left issued to it (422 `camp.has_issues`: take it back first). Audited `pharmacy.camp_cancelled` |
+
+Every issue and return touches the camp (`last_moved_at`), so a close or cancel made at the same moment conflicts (409)
+instead of passing it by. Each issue line keeps the batch's cost (before GST), its MRP and the item's GST rate of the
+day, and the issue keeps the pharmacy's own GSTIN when it was in force that day (`seller_gstin`; null under the
+hospital's). **GST and Tally.** A camp issue is not a supply for consideration, so no invoice is made and nothing goes to
+the GST returns or to Tally, as with a stock write-off. The camp reports show the GST paid on what was given away
+("GST on cost" = given × cost × the GST rate): the input tax the accountant may have to reverse for goods given free
+(CGST Act s.17(5)(h)). Whether to reverse it, or instead to treat a camp as the pharmacy's supply to the hospital at cost
++ 10% (as an issue to a department is, see *The pharmacy's own GSTIN*), is the accountant's decision; nothing is posted
+until it is made.
+
+The reports **Camp medicines given free** (`camp-medicines-issued`: per camp, medicine and batch) and **Medical camp
+summary** (`camp-summary`: per camp) are in Analytics (*Pharmacy: stock*), by the camp's day, with the usual export and
+print.
+
 ### Dashboard
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
@@ -700,6 +736,7 @@ while SMS/WhatsApp consent is active.
 | `pharmacy.return` | `{FAC}SR{YY}{SEQ:6}` (a credit note; a GST series, at most 16 characters) |
 | `pharmacy.ward_indent` · `pharmacy.ip_issue` · `pharmacy.ward_return` | `{FAC}WI{YY}{SEQ:6}` · `{FAC}IPI{YY}{SEQ:6}` · `{FAC}WR{YY}{SEQ:6}` |
 | `pharmacy.refill` | `{FAC}RF{YY}{SEQ:6}` |
+| `pharmacy.camp` · `pharmacy.camp_issue` | `{FAC}MC{YY}{SEQ:4}` (a medical camp) · `{FAC}CI{YY}{SEQ:6}` (medicines sent to it) |
 
 ## Settings
 
@@ -758,7 +795,8 @@ Documents made before the date keep the hospital's GSTIN.
 `terminal_sale_id` of a payment taken on the terminal), `sale_returns` (unique `return_number`), `sale_return_items`,
 `ward_indents`, `ward_indent_lines`, `ip_issues`, `ip_issue_lines`, `ward_returns`, `ward_return_lines`,
 `controlled_drug_register` (unique `ledger_entry_id`), `refill_requests`, `narcotic_counts`, `narcotic_count_lines`,
-`adr_reports` (unique `number`; drugs as jsonb). Queue entries and sales use `xmin` optimistic concurrency. Foreign keys
+`adr_reports` (unique `number`; drugs as jsonb), `medical_camps` (unique `number`), `camp_issues` (unique `number`),
+`camp_issue_lines` (in the audit trail with their issue). Queue entries and sales use `xmin` optimistic concurrency. Foreign keys
 go to the Patients `Patient` table and to the SupplyChain store, item and stock-batch tables.
 
 ## Open items for maintainers
