@@ -296,13 +296,15 @@ function ExportsView({
           {
             key: 'date',
             header: 'Day',
-            width: 130,
+            width: 100,
+            fitContent: true,
             render: (e) => <Text weight="semibold">{formatDateOnly(e.date)}</Text>,
           },
           {
             key: 'status',
             header: 'Status',
-            width: 190,
+            // As wide as its badge needs (measured), no wider.
+            width: 140,
             render: (e) => (
               <StatusBadge
                 status={e.status}
@@ -311,18 +313,23 @@ function ExportsView({
               />
             ),
           },
-          { key: 'vouchers', header: 'Vouchers', width: 150, render: (e) => confirmedSummary(e) },
-          { key: 'checks', header: 'Reconciliation', width: 260, render: (e) => <CheckBadges day={e} /> },
+          { key: 'vouchers', header: 'Vouchers', width: 120, wrap: true, render: (e) => confirmedSummary(e) },
+          // The badges go onto a second line rather than widening the table.
+          { key: 'checks', header: 'Reconciliation', width: 200, render: (e) => <CheckBadges day={e} /> },
           {
             key: 'attempt',
             header: 'Last attempt',
             priority: 'low',
+            wrap: true,
             render: (e) => (e.lastAttemptAt ? `${formatDateTime(e.lastAttemptAt)} (${e.attempts})` : '—'),
           },
           {
             key: 'message',
             header: 'Message',
             priority: 'low',
+            // Why a posting failed is read whole: Status covered it at 1280x720 once Status was shown last (PC re-check
+            // of 76730216, 20 Dec 2026), so the columns before it give up width and it wraps.
+            wrap: true,
             render: (e) => e.message ?? (e.postedAt ? `Posted ${formatDateTime(e.postedAt)}` : '—'),
           },
         ]}

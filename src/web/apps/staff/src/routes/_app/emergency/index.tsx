@@ -115,7 +115,8 @@ function ErBoardPage() {
           size="small"
           emptyTitle="Nobody in the emergency department"
           columns={[
-            { key: 'level', header: 'Triage', width: 190, render: (r) => <LevelBadge level={r.level} /> },
+            // As wide as its badge needs (measured), no wider: at 190 px the table was too wide at 1280x720 (20 Dec 2026).
+            { key: 'level', header: 'Triage', width: 130, render: (r) => <LevelBadge level={r.level} /> },
             {
               key: 'patient',
               header: 'Patient',
@@ -143,9 +144,15 @@ function ErBoardPage() {
               key: 'doctor',
               header: 'Doctor',
               width: 170,
+              // The wait to be seen on a line of its own under the name: after it, "(20 min)" was covered by the MLC
+              // badge at 1280x720 (PC re-check of 76730216, 20 Dec 2026).
+              wrap: true,
               render: (r) =>
                 r.doctorName ? (
-                  `${r.doctorName} (${formatMinutes(r.doorToDoctorMinutes ?? 0)})`
+                  <span>
+                    {r.doctorName}
+                    <Caption1 block>Seen after {formatMinutes(r.doorToDoctorMinutes ?? 0)}</Caption1>
+                  </span>
                 ) : doctorWaitBreached(r.level, r.minutesInDepartment, false) ? (
                   <StatusBadge status="Waiting" tone="danger" label="Needs a doctor now" />
                 ) : (
@@ -155,7 +162,7 @@ function ErBoardPage() {
             {
               key: 'mlc',
               header: 'MLC',
-              width: 150,
+              width: 120,
               // A police case is kept in view at the table's edge: "MLC: police not told" ran past it at 1280x720
               // (19 Dec 2026).
               pin: 'end',
