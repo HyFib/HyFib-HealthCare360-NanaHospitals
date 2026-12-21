@@ -35,6 +35,10 @@ public sealed class GrantApprovalTests(HospitalServer server)
         var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var frontOffice = await RoleIdAsync(hospitalAdmin, SystemRoles.FrontOffice);
         var facility = await FacilityAsync(hospitalAdmin);
+
+        // The request names only the approvers who signed in last (GrantApprovals.ApproversNamed of them), and the run's
+        // other tests sign in more administrators than that, each once: the Super Administrator is made the latest.
+        await SignedInNowAsync(HospitalServer.Users.Admin);
         var created = await hospitalAdmin.PostAsync<TemporaryPasswordResponse>(UsersPath, NewUser(frontOffice, facility));
         var approval = created.ApprovalId.ShouldNotBeNull("a new user's roles are access given");
 
@@ -398,6 +402,17 @@ public sealed class GrantApprovalTests(HospitalServer server)
 
     private static async Task<UserListItem> FindUserAsync(ApiClient admin, string userName) =>
         (await admin.GetAsync<PagedResult<UserListItem>>($"{UsersPath}?search={userName}")).Items.Single(u => u.UserName == userName);
+
+    /// <summary>The account's last sign-in is now, by the server's clock, as if it had just signed in.</summary>
+    private async Task SignedInNowAsync(string userName)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+        var updated = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<User>().IgnoreQueryFilters()
+            .Where(u => u.UserName == userName)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.LastLoginAt, now), Ct);
+        updated.ShouldBe(1);
+    }
 
     private async Task<int> AuditCountAsync(string action, Guid entityId)
     {
