@@ -1,7 +1,7 @@
 import { Badge, Button, Caption1, Field, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
 import { AddRegular, BoxRegular, EditRegular, FoodRegular } from '@fluentui/react-icons';
 import { formatInr, isApiError } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -117,32 +117,39 @@ function CanteenMenuPage() {
               ),
             },
             { key: 'category', header: 'Category', wrap: true, width: 120, render: (m) => m.category },
+            // The HSN/SAC code is under the GST rate it goes with, and the price and stock are no wider than they need:
+            // at a 1280 px window the row buttons covered "On menu" (PC check of 21 Dec 2026).
             {
               key: 'price',
               header: 'Price',
-              width: 110,
+              width: 90,
               align: 'end',
               render: (m) => <Text weight="semibold">{formatInr(m.price)}</Text>,
             },
             {
               key: 'gst',
-              header: 'GST',
-              width: 120,
-              priority: 'low',
-              render: (m) => `${m.gstRate}% ${m.priceIncludesGst ? 'incl.' : 'extra'}`,
-            },
-            {
-              key: 'hsnSac',
-              header: 'HSN/SAC',
+              header: 'GST, HSN/SAC',
               width: 130,
               priority: 'low',
-              render: (m) =>
-                m.hsnSac ? <Text font="monospace">{m.hsnSac}</Text> : <Caption1>{CANTEEN_SAC} (default)</Caption1>,
+              render: (m) => (
+                <span>
+                  {`${m.gstRate}% ${m.priceIncludesGst ? 'incl.' : 'extra'}`}
+                  <Caption1 block>
+                    {m.hsnSac ? (
+                      <Text font="monospace" size={200}>
+                        <WholeText>{m.hsnSac}</WholeText>
+                      </Text>
+                    ) : (
+                      `${CANTEEN_SAC} (default)`
+                    )}
+                  </Caption1>
+                </span>
+              ),
             },
             {
               key: 'stock',
               header: 'Stock',
-              width: 100,
+              width: 90,
               align: 'end',
               render: (m) =>
                 m.trackStock ? (
