@@ -160,15 +160,21 @@ function RetentionPage() {
                   </span>
                 ),
               },
+              // What happens after the period is under it, not in a column of its own: with it, the table needed some
+              // 1,200 px, and at a 1280 px window Change, kept at the edge, covered "Why" and "Last clean-up" (PC check
+              // of round 5, 20 Dec 2026). Now about 900 px.
               {
                 key: 'period',
-                header: 'Kept for',
+                header: 'Kept for, then',
                 width: 200,
                 render: (r) => {
                   const fixed = retentionFixedReason(r);
                   return (
                     <span>
                       <Text weight="semibold">{retentionPeriodText(r.value, r.unit)}</Text>
+                      <span style={{ display: 'block', marginBlock: 2 }}>
+                        <RetentionActionBadge action={r.action} />
+                      </span>
                       {fixed ? (
                         <Caption1 block className={styles.fixed}>
                           <LockClosedRegular aria-hidden /> {fixed}
@@ -185,17 +191,11 @@ function RetentionPage() {
                   );
                 },
               },
-              {
-                key: 'action',
-                header: 'After that',
-                width: 190,
-                render: (r) => <RetentionActionBadge action={r.action} />,
-              },
               { key: 'basis', header: 'Why', priority: 'low', render: (r) => <Caption1>{r.basis}</Caption1> },
               {
                 key: 'last',
                 header: 'Last clean-up',
-                width: 150,
+                width: 140,
                 priority: 'low',
                 render: (r) =>
                   r.lastRemoved !== null ? (
