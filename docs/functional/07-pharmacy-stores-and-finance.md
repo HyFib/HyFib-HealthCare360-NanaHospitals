@@ -136,7 +136,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Purpose.** The statutory registers (Drugs and Cosmetics Rules, NDPS), kept automatically from every receipt, sale, issue, return, transfer and adjustment. Read-only.
 
-**What it shows.** Two tabs. **Controlled drugs (H1, X, NDPS)**: date and time, drug (schedule, batch, expiry), movement, in, out, running balance, patient (with UHID; hover shows the address), prescriber and registration number, document and prescription number, remarks and who recorded it. **Schedule H supplies**: date, document and source, patient, prescriber, prescription, drug, batch, quantity. Filters: **From**/**To** (defaults to the current month), **Pharmacy**, and on the controlled tab **Schedule** (H1 or X) and **Drug**.
+**What it shows.** Two tabs. **Controlled drugs (H1, X, NDPS)**: date and time (with the movement and who recorded it under it), drug (schedule, batch, expiry), in, out, running balance, patient (with UHID; hover shows the address), prescriber and registration number, document with prescription number and remarks. **Schedule H supplies**: date, document and source, patient, prescriber with prescription number, drug with batch, quantity. Filters: **From**/**To** (defaults to the current month), **Pharmacy**, and on the controlled tab **Schedule** (H1 or X) and **Drug**.
 
 **What you can do.** **Download CSV** for inspections (opens in Excel). A confirmation warns that the file contains patient names, UHIDs and addresses and that the download is recorded in the audit log with your name.
 

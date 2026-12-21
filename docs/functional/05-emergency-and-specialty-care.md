@@ -297,12 +297,12 @@ Rules and checks:
 **What it shows.**
 - **From** and **To** dates (not after today). Left empty, the register shows the last 30 days; the period can be up to a year.
 - Columns:
-  - **MLC no.**, **Identified**, **Patient** (name · UHID).
+  - **MLC no.**, with the time identified under it.
+  - **Patient** (name · UHID).
   - **Alleged cause**, with "a child (POCSO)" and "examined without the s.27 safeguards" where they apply.
-  - **Police station**.
-  - **Police informed**: the time and who received it, or **Not yet** / **Overdue**.
-  - **Examination report**: "Sent *time*", "Due *time*" or **Overdue**.
-  - **Doctor**, and a print icon.
+  - **Police informed**: the police station, and under it the time and who received it, or **Not yet** / **Overdue**.
+  - **Doctor, report**: the doctor, and under it "Report sent *time*", or **Due** / **Overdue** with the time.
+  - A print icon.
 - With no entries: "No medico-legal cases in these days".
 
 **What you can do.**
@@ -1259,11 +1259,10 @@ Rules and checks:
   - Columns:
     - **Serial no.**, with the time of death.
     - **Deceased**: name, UHID, sex, age.
-    - **Underlying cause**.
-    - **Manner**, with **MLC** for a medico-legal case.
-    - **Certified by**.
-    - **Report by**, with **Overdue** or **Not yet confirmed** where they apply.
-    - **Status**, **Reported on**, **Registration no.**
+    - **Underlying cause**, with the manner (and **MLC** for a medico-legal case) and "Certified by *doctor*" under it.
+    - **Report by**, with **Overdue** or **Not yet confirmed** under it where they apply.
+    - **Registration no.**, with "Reported *date*" under it.
+    - **Status**.
 
 **What you can do.**
 - **Certify a death** opens "Medical certificate of cause of death (Form 4)". It asks for:

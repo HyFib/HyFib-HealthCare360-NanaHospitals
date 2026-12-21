@@ -680,7 +680,7 @@ With each switch: what the feature does, what stops **When it is off**, which sw
 **Where:** Administration › Privacy › Retention · **Route:** `/privacy/retention` · **Used by:** Hospital admin (`privacy.retention.manage`); the audit-trail section needs `admin.system.manage`
 
 **Purpose.** How long each kind of data is kept and what happens after.
-**What it shows.** **How long data is kept** (what, kept for, after that, why, last clean-up), **Recent clean-ups**, the **Audit trail** period, and **Waiting for review** (out-patient and in-patient charts past retention, and erasure requests with records kept by law).
+**What it shows.** **How long data is kept** (what; kept for, with what happens after it; why; last clean-up), **Recent clean-ups**, the **Audit trail** period, and **Waiting for review** (out-patient and in-patient charts past retention, and erasure requests with records kept by law).
 **What you can do.** Change a period; **Preview clean-up** (what would be removed); **Run clean-up now**; **Ask to change** the audit-trail period (permanently, or 8 years at least) or **Ask to purge** old audit months.
 **Rules and checks.** Periods can be made longer, never shorter than law or policy allows. The clean-up runs every night after 2 am and cannot be undone. Medical records are never deleted automatically: the medical records team reviews them under Medical records. Audit period changes and purges wait for another super administrator, and months are exported first.
 
