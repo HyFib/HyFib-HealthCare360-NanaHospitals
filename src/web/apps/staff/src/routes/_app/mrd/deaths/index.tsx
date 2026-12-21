@@ -197,7 +197,7 @@ function DeathRegisterPage({ onCertify }: { onCertify?: () => void }) {
             {
               key: 'serial',
               header: 'Serial no.',
-              width: 150,
+              width: 130,
               render: (r) => (
                 <span>
                   <Link onClick={() => open(r)}>{r.serialNumber}</Link>
@@ -222,39 +222,51 @@ function DeathRegisterPage({ onCertify }: { onCertify?: () => void }) {
                 </span>
               ),
             },
-            { key: 'cause', header: 'Underlying cause', wrap: true, render: (r) => r.underlyingCause },
+            // The manner and the certifying doctor under the cause, and the day reported under the registration number,
+            // as on Births: as columns of their own the register was too wide at a 1280 px window, and Status covered
+            // "Report by" (PC check of round 5, 20 Dec 2026).
             {
-              key: 'manner',
-              header: 'Manner',
-              priority: 'low',
+              key: 'cause',
+              header: 'Underlying cause',
+              wrap: true,
               render: (r) => (
                 <span>
-                  {deathMannerLabel[r.manner]}
-                  {r.medicoLegal && (
-                    <Badge size="small" appearance="outline" style={{ marginLeft: 6 }}>
-                      MLC
-                    </Badge>
-                  )}
+                  {r.underlyingCause}
+                  <Caption1 block>
+                    {deathMannerLabel[r.manner]}
+                    {r.medicoLegal && (
+                      <Badge size="small" appearance="outline" style={{ marginLeft: 6 }}>
+                        MLC
+                      </Badge>
+                    )}
+                  </Caption1>
+                  {r.certifiedBy && <Caption1 block>Certified by {r.certifiedBy}</Caption1>}
                 </span>
               ),
             },
-            { key: 'certified', header: 'Certified by', priority: 'low', wrap: true, render: (r) => r.certifiedBy },
             {
               key: 'due',
               header: 'Report by',
-              width: 150,
+              // The date and its badges are read whole; the badges go under the date, so that "Not yet confirmed" does
+              // not make the column as wide as all three side by side.
+              width: 110,
+              fitContent: true,
               render: (r) => (
                 <span>
                   {formatDateOnly(r.dueBy)}
-                  {r.overdue && (
-                    <Badge size="small" appearance="filled" color="danger" style={{ marginLeft: 6 }}>
-                      Overdue
-                    </Badge>
-                  )}
-                  {r.awaitingConfirmation && (
-                    <Badge size="small" appearance="tint" color="warning" style={{ marginLeft: 6 }}>
-                      Not yet confirmed
-                    </Badge>
+                  {(r.overdue || r.awaitingConfirmation) && (
+                    <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
+                      {r.overdue && (
+                        <Badge size="small" appearance="filled" color="danger">
+                          Overdue
+                        </Badge>
+                      )}
+                      {r.awaitingConfirmation && (
+                        <Badge size="small" appearance="tint" color="warning">
+                          Not yet confirmed
+                        </Badge>
+                      )}
+                    </span>
                   )}
                 </span>
               ),
@@ -262,22 +274,22 @@ function DeathRegisterPage({ onCertify }: { onCertify?: () => void }) {
             {
               key: 'status',
               header: 'Status',
-              width: 140,
+              // As wide as its badge needs (measured), no wider.
+              width: 110,
               render: (r) => (
                 <StatusBadge status={r.status} tone={vitalStatusTone[r.status]} label={vitalStatusLabel[r.status]} />
               ),
             },
             {
-              key: 'reported',
-              header: 'Reported on',
-              priority: 'low',
-              render: (r) => (r.reportedOn ? formatDateOnly(r.reportedOn) : ''),
-            },
-            {
               key: 'registration',
               header: 'Registration no.',
               fitContent: true,
-              render: (r) => r.registrationNumber ?? '',
+              render: (r) => (
+                <span>
+                  <WholeText>{r.registrationNumber ?? ''}</WholeText>
+                  {r.reportedOn && <Caption1 block>Reported {formatDateOnly(r.reportedOn)}</Caption1>}
+                </span>
+              ),
             },
           ]}
           rowActions={(r) =>
