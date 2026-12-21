@@ -136,11 +136,13 @@ export function CorrectionsPanel({
           ariaLabel="Changes asked for"
           rows={request.corrections}
           getRowId={(c) => String(c.index)}
+          // A fifth of the table for the detail and 190 px for the buttons made it at least 698 px, in a box of some 584 px
+          // at a 1280 px window, so Decide was half out of view (PC check of 21 Dec 2026, 1280 px window). The detail now
+          // shares with the others, and Accept and Decline stack in 96 px.
           columns={[
             {
               key: 'detail',
               header: 'Detail',
-              width: '20%',
               render: (c) => (
                 <span>
                   <Text weight="semibold">{c.fieldLabel}</Text>
@@ -185,7 +187,7 @@ export function CorrectionsPanel({
                   {
                     key: 'actions',
                     header: <span className={styles.muted}>Decide</span>,
-                    width: 190,
+                    width: 96,
                     render: (c: CorrectionItemDto) => (
                       <span className={styles.actions}>
                         {c.decision !== 'Accepted' && (

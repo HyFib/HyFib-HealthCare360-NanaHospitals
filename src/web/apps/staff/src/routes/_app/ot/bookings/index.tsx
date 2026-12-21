@@ -1,4 +1,4 @@
-import { Button, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
+import { Button, Caption1, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
 import { CalendarAddRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatDateTime, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
@@ -128,17 +128,24 @@ function SurgeriesPage() {
           sort={filters.sort ? { key: filters.sort, desc: Boolean(filters.desc) } : undefined}
           onSortChange={(sort) => set({ sort: sort.key, desc: sort.desc || undefined })}
           columns={[
+            // Ten columns needed some 1,350 px, and at a 1280 px window the Status column covered Priority, with the WHO
+            // checklist, booking and billing out of view (PC check of 21 Dec 2026, 1280 px window). The theatre now sits
+            // under the time, the side and surgeon under the procedure, and billing under the status.
             {
               key: 'scheduledStart',
-              header: 'When',
+              header: 'When, theatre',
               sortable: true,
               width: 170,
-              render: (b) =>
-                b.scheduledStart
-                  ? formatDateTime(b.scheduledStart)
-                  : b.preferredDate
-                    ? `Prefers ${formatDateOnly(b.preferredDate)}`
-                    : 'No slot yet',
+              render: (b) => (
+                <span>
+                  {b.scheduledStart
+                    ? formatDateTime(b.scheduledStart)
+                    : b.preferredDate
+                      ? `Prefers ${formatDateOnly(b.preferredDate)}`
+                      : 'No slot yet'}
+                  {b.theatreCode && <Caption1 block>{b.theatreCode}</Caption1>}
+                </span>
+              ),
             },
             {
               key: 'patient',
@@ -153,18 +160,21 @@ function SurgeriesPage() {
                 </span>
               ),
             },
+            // The side badge starts its own line, so that the column is not made as wide as the name and the badge on
+            // one line; the surgeon's name is read whole (cut at 1280x720, 19 Dec 2026).
             {
               key: 'procedure',
-              header: 'Procedure',
+              header: 'Procedure, surgeon',
+              wrap: true,
               render: (b) => (
-                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                  {b.procedureName} <SideBadge laterality={b.laterality} size="small" />
+                <span>
+                  {b.procedureName}
+                  <Caption1 block>
+                    <SideBadge laterality={b.laterality} size="small" /> {b.surgeonName ?? '—'}
+                  </Caption1>
                 </span>
               ),
             },
-            { key: 'theatre', header: 'Theatre', width: 90, priority: 'low', render: (b) => b.theatreCode ?? '—' },
-            // The surgeon's name is read whole (cut at 1280x720, 19 Dec 2026).
-            { key: 'surgeon', header: 'Surgeon', priority: 'low', wrap: true, render: (b) => b.surgeonName ?? '—' },
             {
               key: 'priority',
               header: 'Priority',
@@ -189,7 +199,14 @@ function SurgeriesPage() {
               key: 'status',
               header: 'Status',
               sortable: true,
-              render: (b) => <SurgeryStatusBadge status={b.status} inRecovery={b.inRecovery} />,
+              render: (b) => (
+                <span>
+                  <SurgeryStatusBadge status={b.status} inRecovery={b.inRecovery} />
+                  <Caption1 block style={{ marginTop: 2 }}>
+                    <ChargeBadge status={b.chargeStatus} />
+                  </Caption1>
+                </span>
+              ),
             },
             {
               key: 'bookingNumber',
@@ -198,12 +215,6 @@ function SurgeriesPage() {
               priority: 'low',
               fitContent: true,
               render: (b) => <Text font="monospace">{b.bookingNumber}</Text>,
-            },
-            {
-              key: 'billing',
-              header: 'Billing',
-              priority: 'low',
-              render: (b) => <ChargeBadge status={b.chargeStatus} />,
             },
           ]}
           emptyTitle={filters.search ? 'No surgery matches your search' : 'No surgeries match these filters'}

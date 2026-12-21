@@ -19,6 +19,7 @@ import {
   Spinner,
   Text,
   Textarea,
+  tokens,
 } from '@fluentui/react-components';
 import {
   AddRegular,
@@ -82,7 +83,10 @@ export const Route = createFileRoute('/_app/mrd/requests')({
   component: RecordRequestsPage,
 });
 
-const useStyles = makeStyles({ form: { display: 'flex', flexDirection: 'column', gap: '12px' } });
+const useStyles = makeStyles({
+  form: { display: 'flex', flexDirection: 'column', gap: '12px' },
+  muted: { color: tokens.colorNeutralForeground3 },
+});
 
 function statusTone(status: RecordRequestStatus): 'warning' | 'brand' | 'success' | 'danger' | 'informative' {
   switch (status) {
@@ -381,6 +385,7 @@ function VerifyDialog({ open, onClose }: { open: boolean; onClose: () => void })
  * Sakshya Adhiniyam 2023 (s.63) that states their hashes, and a file brought back can be checked against it.
  */
 function RecordRequestsPage() {
+  const styles = useStyles();
   const filters = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const notify = useNotify();
@@ -503,12 +508,26 @@ function RecordRequestsPage() {
           onRetry={() => void requests.refetch()}
           getRowId={(r) => r.id}
           size="small"
+          // Eight columns and the buttons needed some 1,280 px, and at a 1280 px window Status and the buttons covered
+          // "Copy by" with "Return by" out of view (PC check of 21 Dec 2026, 1280 px window). Each fact now sits under the
+          // column it belongs with: when it was asked under the request, why under who asked, and when the file is due
+          // back under the copy's date.
           columns={[
             {
               key: 'number',
               header: 'Request',
-              width: 140,
-              render: (r) => <Text font="monospace">{r.requestNumber}</Text>,
+              width: 130,
+              wrap: true,
+              render: (r) => (
+                <span>
+                  <WholeText>
+                    <Text font="monospace">{r.requestNumber}</Text>
+                  </WholeText>
+                  <Caption1 block className={styles.muted}>
+                    {formatDateTime(r.requestedAt)}
+                  </Caption1>
+                </span>
+              ),
             },
             {
               key: 'patient',
@@ -535,33 +554,37 @@ function RecordRequestsPage() {
               key: 'by',
               header: 'Requested by',
               wrap: true,
-              render: (r) => `${r.requestedByName}${r.requestingDepartment ? ` · ${r.requestingDepartment}` : ''}`,
+              render: (r) => (
+                <span>
+                  {`${r.requestedByName}${r.requestingDepartment ? ` · ${r.requestingDepartment}` : ''}`}
+                  <Caption1 block className={styles.muted}>
+                    {purposeLabel[r.purpose]}
+                  </Caption1>
+                </span>
+              ),
             },
-            { key: 'purpose', header: 'Purpose', priority: 'low', render: (r) => purposeLabel[r.purpose] },
-            { key: 'at', header: 'Requested', priority: 'low', render: (r) => formatDateTime(r.requestedAt) },
             {
               key: 'copy',
               header: 'Copy by',
-              width: 190,
-              render: (r) =>
-                r.copyDueAt ? (
-                  <span>
-                    {formatDateTime(r.copyDueAt)}
-                    {r.copyLate && (
-                      <Badge size="small" color="danger" appearance="tint" style={{ marginLeft: 6 }}>
+              width: 150,
+              wrap: true,
+              render: (r) => (
+                <span>
+                  {r.copyDueAt ? formatDateTime(r.copyDueAt) : '—'}
+                  {r.copyDueAt && r.copyLate && (
+                    <Caption1 block>
+                      <Badge size="small" color="danger" appearance="tint">
                         Late
                       </Badge>
-                    )}
-                  </span>
-                ) : (
-                  '—'
-                ),
-            },
-            {
-              key: 'due',
-              header: 'Return by',
-              width: 120,
-              render: (r) => (r.dueBackOn ? formatDateOnly(r.dueBackOn) : '—'),
+                    </Caption1>
+                  )}
+                  {r.dueBackOn && (
+                    <Caption1 block className={styles.muted}>
+                      Return by {formatDateOnly(r.dueBackOn)}
+                    </Caption1>
+                  )}
+                </span>
+              ),
             },
             {
               key: 'status',

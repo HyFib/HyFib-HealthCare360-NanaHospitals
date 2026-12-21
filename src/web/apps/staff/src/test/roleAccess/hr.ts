@@ -606,7 +606,8 @@ const REGULARISATIONS: RegularisationDto[] = [
     date: dateIn(-1),
     kind: 'MissedPunch',
     requestedIn: null,
-    requestedOut: `${dateIn(-1)}T14:05:00+05:30`,
+    // The server sends a time of day (TimeOnly), as "14:05:00".
+    requestedOut: '14:05:00',
     reason: 'Terminal did not read my finger at the end of the shift.',
     status: 'Pending',
     createdAt: minutesAgo(60 * 5),

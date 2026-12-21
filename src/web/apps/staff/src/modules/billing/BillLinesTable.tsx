@@ -43,7 +43,7 @@ export function BillLinesTable({
       header: 'Service',
       // The amounts have widths of their own: without a minimum, where they fill the table's box (OP billing beside
       // the payment panel in a 1,280 px window) the service was left no width at all.
-      minWidth: 180,
+      minWidth: 160,
       render: (line) => (
         <span className={styles.service}>
           <span className={styles.name}>
@@ -73,96 +73,83 @@ export function BillLinesTable({
         </span>
       ),
     },
-    {
-      key: 'qty',
-      header: 'Qty',
-      align: 'end',
-      width: 70,
-      render: (line) => line.quantity.toLocaleString('en-IN', { maximumFractionDigits: 3 }),
-    },
-    {
-      key: 'rate',
-      header: 'Rate',
-      align: 'end',
-      width: 110,
-      priority: 'low',
-      render: (line) => <Amount value={line.unitPrice} />,
-    },
+    // The quantity and rate are under the amount they make, and the package's share and the GST under the net they
+    // go into: beside the payment panel at a 1280 px window, Discount was under the table's edge and Net out of view
+    // (PC check of 21 Dec 2026). The discount keeps its own column, read on its own when it is approved.
     {
       key: 'amount',
       header: 'Amount',
       align: 'end',
-      width: 120,
-      render: (line) => <Amount value={line.grossAmount} />,
+      width: 100,
+      render: (line) => (
+        <span>
+          <Amount value={line.grossAmount} />
+          <Caption1 block className={styles.muted}>
+            {line.quantity.toLocaleString('en-IN', { maximumFractionDigits: 3 })} × {formatInr(line.unitPrice)}
+          </Caption1>
+        </span>
+      ),
     },
-  ];
-  if (hasPackage) {
-    columns.push({
-      key: 'package',
-      header: 'Package covers',
+    {
+      key: 'discount',
+      header: 'Discount',
       align: 'end',
-      width: 130,
-      priority: 'low',
-      render: (line) => <Amount value={line.packageCoveredAmount} tone="muted" />,
-    });
-  }
-  columns.push({
-    key: 'discount',
-    header: 'Discount',
-    align: 'end',
-    width: 110,
-    render: (line) => {
-      const discount = discountOf(line);
-      return discount === 0 ? (
-        <Text className={styles.muted}>—</Text>
-      ) : (
-        <Tooltip
-          relationship="description"
-          content={`Tariff ${formatInr(line.tariffDiscountAmount)} · on the service ${formatInr(line.lineDiscountAmount)} · share of bill discount ${formatInr(line.billDiscountShare)}`}
-        >
-          <span>
-            <Amount value={discount} />
-          </span>
-        </Tooltip>
-      );
-    },
-  });
-  if (hasTax) {
-    columns.push({
-      key: 'gst',
-      header: 'GST',
-      align: 'end',
-      width: 130,
-      priority: 'low',
-      render: (line) =>
-        line.taxRate > 0 ? (
+      width: 90,
+      render: (line) => {
+        const discount = discountOf(line);
+        return discount === 0 ? (
+          <Text className={styles.muted}>—</Text>
+        ) : (
           <Tooltip
             relationship="description"
-            content={
-              line.igstAmount !== 0
-                ? `IGST ${formatInr(line.igstAmount)} on ${formatInr(line.taxableAmount)}`
-                : `CGST ${formatInr(line.cgstAmount)} + SGST ${formatInr(line.sgstAmount)} on ${formatInr(line.taxableAmount)}`
-            }
+            content={`Tariff ${formatInr(line.tariffDiscountAmount)} · on the service ${formatInr(line.lineDiscountAmount)} · share of bill discount ${formatInr(line.billDiscountShare)}`}
           >
             <span>
-              {formatPercent(line.taxRate)} ·{' '}
-              <Amount
-                value={fromPaise(toPaise(line.cgstAmount) + toPaise(line.sgstAmount) + toPaise(line.igstAmount))}
-              />
+              <Amount value={discount} />
             </span>
           </Tooltip>
-        ) : (
-          <Text className={styles.muted}>Exempt</Text>
-        ),
-    });
-  }
-  columns.push({
-    key: 'net',
-    header: 'Net',
-    align: 'end',
-    width: 120,
-    render: (line) => <Amount value={line.netAmount} strong tone={line.isReturn ? 'negative' : undefined} />,
-  });
+        );
+      },
+    },
+    {
+      key: 'net',
+      header: 'Net',
+      align: 'end',
+      width: 110,
+      render: (line) => (
+        <span>
+          <Amount value={line.netAmount} strong tone={line.isReturn ? 'negative' : undefined} />
+          {hasPackage && line.packageCoveredAmount !== 0 && (
+            <Tooltip content="What the package covers of this service" relationship="description">
+              <Caption1 block className={styles.muted}>
+                Package {formatInr(line.packageCoveredAmount)}
+              </Caption1>
+            </Tooltip>
+          )}
+          {hasTax &&
+            (line.taxRate > 0 ? (
+              <Tooltip
+                relationship="description"
+                content={
+                  line.igstAmount !== 0
+                    ? `IGST ${formatInr(line.igstAmount)} on ${formatInr(line.taxableAmount)}`
+                    : `CGST ${formatInr(line.cgstAmount)} + SGST ${formatInr(line.sgstAmount)} on ${formatInr(line.taxableAmount)}`
+                }
+              >
+                <Caption1 block className={styles.muted}>
+                  GST {formatPercent(line.taxRate)} ·{' '}
+                  {formatInr(fromPaise(toPaise(line.cgstAmount) + toPaise(line.sgstAmount) + toPaise(line.igstAmount)))}
+                </Caption1>
+              </Tooltip>
+            ) : (
+              <Caption1 block className={styles.muted}>
+                GST exempt
+              </Caption1>
+            ))}
+        </span>
+      ),
+    },
+  ];
 
   return (
     <DataTable

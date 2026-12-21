@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { DecisionButtons } from '@/modules/hr/ApprovalActions';
-import { hrApi, hrKeys, hrQueries } from '@/modules/hr/api';
+import { hrApi, hrKeys, hrQueries, type RegularisationDto } from '@/modules/hr/api';
 import {
   APPROVAL_STATUSES,
   HR_PERMISSIONS as P,
@@ -39,6 +39,18 @@ export const Route = createFileRoute('/_app/hr/attendance/regularisations')({
     </RequirePermission>
   ),
 });
+
+/** The times a correction asks for: "in 9:00 am · out 5:30 pm", or "—" for none. */
+function requestedTimesText(r: Pick<RegularisationDto, 'requestedIn' | 'requestedOut'>): string {
+  return (
+    [
+      r.requestedIn ? `in ${formatTimeOfDay(r.requestedIn)}` : '',
+      r.requestedOut ? `out ${formatTimeOfDay(r.requestedOut)}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ') || '—'
+  );
+}
 
 function CorrectionsPage() {
   const search = Route.useSearch();
@@ -99,18 +111,19 @@ function CorrectionsPage() {
                 </span>
               ),
             },
-            { key: 'date', header: 'Day', width: 120, render: (r) => formatDateOnly(r.date) },
-            { key: 'kind', header: 'Correction', render: (r) => regularisationKindLabel[r.kind] },
+            // At a 1280 px window (a box of about 970 px) the pinned Status and Approve / Reject covered "Asked" (PC check
+            // of 21 Dec 2026, 1280 px window). The times asked for now sit under the kind of correction, whose
+            // "Times asked for" heading alone held a column some 120 px wide.
+            { key: 'date', header: 'Day', width: 100, render: (r) => formatDateOnly(r.date) },
             {
-              key: 'times',
-              header: 'Times asked for',
-              render: (r) =>
-                [
-                  r.requestedIn ? `in ${formatTimeOfDay(r.requestedIn)}` : '',
-                  r.requestedOut ? `out ${formatTimeOfDay(r.requestedOut)}` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || '—',
+              key: 'kind',
+              header: 'Correction',
+              render: (r) => (
+                <span>
+                  {regularisationKindLabel[r.kind]}
+                  <Caption1 block>{requestedTimesText(r)}</Caption1>
+                </span>
+              ),
             },
             { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
             { key: 'raised', header: 'Asked', priority: 'low', render: (r) => formatDateTime(r.createdAt) },

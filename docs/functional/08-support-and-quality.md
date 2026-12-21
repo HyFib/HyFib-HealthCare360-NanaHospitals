@@ -81,7 +81,7 @@ In the staff menu, Support services, Engagement & quality (patient relations, fe
 **Where:** Support services › Canteen › Menu · **Route:** `/canteen/menu` · **Used by:** Canteen manager (`canteen.menu.manage`; billing staff can view)
 
 **Purpose.** Keep the menu, prices, GST, HSN/SAC codes and availability.
-**What it shows.** Items searchable by name or code and filtered by category, with price, availability and stock (**Not tracked** for items whose stock is not counted).
+**What it shows.** Items searchable by name or code and filtered by category, with price, GST (the HSN/SAC code under it), availability and stock (**Not tracked** for items whose stock is not counted).
 **What you can do.** **Add item** or edit one (code, name, category, price, GST rate 0/5/12/18/28, HSN/SAC, price includes GST, veg, available, track stock); the **Stock** button records a receipt, adjustment or wastage with a reason for stock-tracked items.
 **Rules and checks.** HSN/SAC must be 4, 6 or 8 digits; blank means SAC 996333 for food made in the canteen. A bill copies the name, price, rate and code at the time it is made, so later menu changes do not alter past bills.
 
@@ -330,7 +330,7 @@ In the staff menu, Support services, Engagement & quality (patient relations, fe
 **Where:** Engagement & quality › Quality and safety › Infection surveillance (HAI) · **Route:** `/quality/hai` · **Used by:** Quality manager (`quality.hai.manage`); Doctor, Nurse (`quality.hai.devices`)
 
 **Purpose.** Survey CLABSI, CAUTI, VAP and surgical site infections against the CDC/NHSN definitions, with device days.
-**What it shows.** **Cases** (suspected cases to review), **Rates, last 12 months** (per 1,000 device days; surgical site infections per 100 operations), and **Devices in place** (central lines, urinary catheters, ventilation). Nurses and doctors without management rights see only devices.
+**What it shows.** **Cases** (suspected cases to review), **Rates, last 12 months** (columns CLABSI, CAUTI, VAP, SSI, device use and to review; the note above the table says the first three are per 1,000 device days and surgical site infections per 100 operations), and **Devices in place** (central lines, urinary catheters, ventilation). Nurses and doctors without management rights see only devices.
 **What you can do.** **Record a device** when it goes in and when it comes out, with why; the infection team raises and reviews a case against its checklist, then confirms it or rules it out with a reason, and can reopen it.
 **Rules and checks.** A case can be confirmed only when the checklist meets the definition. A positive culture in a patient with a relevant device or recent operation raises a suspected case automatically and alerts the infection team. A device day is a calendar day with the device in place for any part of it, the day of insertion being day 1. Cases are clinical records: they open only for staff who may open the patient's chart.
 

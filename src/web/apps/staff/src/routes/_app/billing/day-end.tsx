@@ -1,5 +1,6 @@
 import {
   Button,
+  Caption1,
   Field,
   Input,
   makeStyles,
@@ -191,13 +192,14 @@ function DayEndPage() {
                 size="small"
                 columns={[
                   { key: 'mode', header: 'Mode', render: (m) => PAYMENT_MODE_LABEL[m.mode] },
+                  // What was refunded is under what was collected: in a column of its own, "Net" was past this narrow
+                  // table's edge at a 1280 px window (PC check of 21 Dec 2026).
                   {
                     key: 'collected',
                     header: 'Collected',
                     align: 'end',
-                    render: (m) => <Amount value={m.collected} />,
+                    render: (m) => <CollectedAmount collected={m.collected} refunded={m.refunded} />,
                   },
-                  { key: 'refunded', header: 'Refunded', align: 'end', render: (m) => <Amount value={m.refunded} /> },
                   { key: 'net', header: 'Net', align: 'end', render: (m) => <Amount value={m.net} strong /> },
                 ]}
                 emptyTitle="Nothing collected"
@@ -246,18 +248,13 @@ function DayEndPage() {
                       </span>
                     ),
                   },
+                  // As by payment mode, the refunds are under the collection: "Short / excess" was under the pinned
+                  // shift status at a 1280 px window (PC check of 21 Dec 2026).
                   {
                     key: 'collected',
                     header: 'Collected',
                     align: 'end',
-                    render: (s) => <Amount value={s.collected} />,
-                  },
-                  {
-                    key: 'refunded',
-                    header: 'Refunded',
-                    align: 'end',
-                    priority: 'low',
-                    render: (s) => <Amount value={s.refunded} />,
+                    render: (s) => <CollectedAmount collected={s.collected} refunded={s.refunded} />,
                   },
                   {
                     key: 'expected',
@@ -295,5 +292,20 @@ function DayEndPage() {
         </>
       )}
     </Page>
+  );
+}
+
+/** What a mode or a cashier collected, with what was refunded under it when there was any. */
+function CollectedAmount({ collected, refunded }: { collected: number; refunded: number }) {
+  const styles = useStyles();
+  return (
+    <span>
+      <Amount value={collected} />
+      {refunded !== 0 && (
+        <Caption1 block className={styles.muted}>
+          {formatInr(refunded)} refunded
+        </Caption1>
+      )}
+    </span>
   );
 }

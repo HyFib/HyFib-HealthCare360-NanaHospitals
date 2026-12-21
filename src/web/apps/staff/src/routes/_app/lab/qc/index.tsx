@@ -3,6 +3,7 @@ import {
   Button,
   Caption1,
   makeStyles,
+  mergeClasses,
   Menu,
   MenuItem,
   MenuList,
@@ -92,6 +93,9 @@ const useStyles = makeStyles({
   facts: { display: 'flex', gap: '8px 20px', flexWrap: 'wrap', color: tokens.colorNeutralForeground2 },
   muted: { color: tokens.colorNeutralForeground3 },
   cell: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
+  // A badge in a stacked cell is drawn at its own width, not stretched across the cell: stretched, the table measured
+  // the badge as wide as the cell, and the Westgard column kept whatever width it had (224 px at 1280, 21 Dec 2026).
+  stacked: { alignItems: 'flex-start' },
   mono: { fontFamily: tokens.fontFamilyMonospace },
   bad: { color: tokens.colorPaletteRedForeground1 },
 });
@@ -455,10 +459,13 @@ function QcPage() {
                   getRowId={(run) => run.id}
                   size="small"
                   columns={[
+                    // In the lot's panel at a 1280 px window the review button covered the Westgard rules, with the
+                    // review out of view (PC check of 21 Dec 2026, 1280 px window): the run and value columns are as
+                    // narrow as their text, and the review sits under the Westgard outcome it answers.
                     {
                       key: 'at',
                       header: 'Run',
-                      width: 150,
+                      width: 100,
                       render: (run: QcRunDto) => (
                         <span className={styles.cell}>
                           <Text>{formatTime(run.runAt)}</Text>
@@ -469,7 +476,7 @@ function QcPage() {
                     {
                       key: 'value',
                       header: 'Value',
-                      width: 140,
+                      width: 90,
                       render: (run: QcRunDto) => (
                         <span className={styles.cell}>
                           <Text weight="semibold">{run.value}</Text>
@@ -479,9 +486,10 @@ function QcPage() {
                     },
                     {
                       key: 'outcome',
-                      header: 'Westgard',
+                      header: 'Westgard, review',
+                      wrap: true,
                       render: (run: QcRunDto) => (
-                        <span className={styles.cell}>
+                        <span className={mergeClasses(styles.cell, styles.stacked)}>
                           <QcOutcomeBadge outcome={run.outcome} />
                           {run.violations.length > 0 && (
                             <Caption1>
@@ -489,26 +497,20 @@ function QcPage() {
                             </Caption1>
                           )}
                           {run.overridden && <Caption1 className={styles.muted}>Lock overridden</Caption1>}
+                          {run.reviewedAt ? (
+                            <>
+                              <Caption1>{run.correctiveAction ?? run.reviewNote ?? 'Reviewed'}</Caption1>
+                              <Caption1 className={styles.muted}>
+                                {run.reviewedBy ?? ''} · {formatDateTime(run.reviewedAt)}
+                              </Caption1>
+                            </>
+                          ) : run.outcome === 'Rejected' ? (
+                            <Caption1 className={styles.bad}>Corrective action due</Caption1>
+                          ) : (
+                            run.recordedBy && <Caption1 className={styles.muted}>By {run.recordedBy}</Caption1>
+                          )}
                         </span>
                       ),
-                    },
-                    {
-                      key: 'review',
-                      header: 'Review',
-                      priority: 'low',
-                      render: (run: QcRunDto) =>
-                        run.reviewedAt ? (
-                          <span className={styles.cell}>
-                            <Caption1>{run.correctiveAction ?? run.reviewNote ?? 'Reviewed'}</Caption1>
-                            <Caption1 className={styles.muted}>
-                              {run.reviewedBy ?? ''} · {formatDateTime(run.reviewedAt)}
-                            </Caption1>
-                          </span>
-                        ) : run.outcome === 'Rejected' ? (
-                          <Caption1 className={styles.bad}>Corrective action due</Caption1>
-                        ) : (
-                          <Caption1 className={styles.muted}>{run.recordedBy ? `By ${run.recordedBy}` : '—'}</Caption1>
-                        ),
                     },
                   ]}
                   rowActions={
