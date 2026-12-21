@@ -153,6 +153,10 @@ by R. Kumar. This is not the original."* The register counts the reprints and ke
 - **Which prints issue.** A finalized bill's A4 print or PDF (`bill.op`, `bill.ip`, `bill.interim`) and a credit note's.
   A draft bill prints an estimate, never issued. A bill cancelled or refunded before it was ever printed prints
   unmarked, as no original of anything; once issued, it prints as a reprint.
+- **A cancelled print is not counted.** The server enters a print when it makes the page, and no line is ever taken back.
+  So in HC360 Desktop the staff app has the printer chosen first, and closing the print dialog asks the server for
+  nothing. A browser does not say whether its print dialog was cancelled, so there, and on an HC360 Desktop from before
+  this, a cancelled print still counts, as does a page the printer then fails to print.
 
 ## Choosing at print time
 

@@ -1,4 +1,11 @@
-import { isApiError, printPrintableDocument, saveFile, type ApiError, type PrintableDocumentDto } from '@hc360/core';
+import {
+  choosePrinter,
+  isApiError,
+  printPrintableDocument,
+  saveFile,
+  type ApiError,
+  type PrintableDocumentDto,
+} from '@hc360/core';
 import { useNotify } from '@hc360/ui';
 import { useMutation } from '@tanstack/react-query';
 import { api } from './api';
@@ -53,9 +60,17 @@ export function documentUrl(request: DocumentRequest, kind: 'document' | 'pdf'):
   return `${path}/${kind}${search ? `?${search}` : ''}`;
 }
 
-/** Fetches the document and prints it as it is (its own paper size and orientation). */
+/**
+ * Fetches the document and prints it as it is (its own paper size and orientation). The printer is chosen first: fetching
+ * a bill enters it in the issued-document register, so a print cancelled in HC360 Desktop's print dialog fetches nothing
+ * and counts as neither the original nor a reprint.
+ */
 export async function printServerDocument(request: DocumentRequest): Promise<void> {
-  await printPrintableDocument(await api.get<PrintableDocumentDto>(documentUrl(request, 'document')));
+  const chosen = await choosePrinter();
+  if (chosen === null) {
+    return;
+  }
+  await printPrintableDocument(await api.get<PrintableDocumentDto>(documentUrl(request, 'document')), chosen);
 }
 
 /** Downloads the document's PDF under the name the server gave it. */
