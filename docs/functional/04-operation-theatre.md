@@ -265,14 +265,13 @@ The theatre posts these charges itself. A doctor orders the operation only: thea
 
 **What it shows.**
 - Columns:
-  - When: date and time, "Prefers *date*" or "No slot yet"
+  - When, theatre: date and time, "Prefers *date*" or "No slot yet", with the theatre under it
   - Patient (age/sex)
-  - Procedure, with a side badge
-  - Theatre, Surgeon, Priority
+  - Procedure, surgeon: the procedure, with the side badge and the surgeon under it
+  - Priority
   - WHO checklist: SI / TO / SO
-  - Status: shows **In recovery** from the Sign-out until discharge from recovery
+  - Status: shows **In recovery** from the Sign-out until discharge from recovery; the billing badge under it
   - Booking number
-  - Billing badge
 - 25 rows per page; sort by When, Priority, Status or Booking.
 
 **What you can do.**
