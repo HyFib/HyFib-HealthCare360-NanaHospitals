@@ -116,9 +116,11 @@ function CanteenMenuPage() {
                 </span>
               ),
             },
-            { key: 'category', header: 'Category', wrap: true, width: 120, render: (m) => m.category },
+            // The category wraps onto a second line rather than push "On menu" under the row buttons.
+            { key: 'category', header: 'Category', wrap: true, width: 100, render: (m) => m.category },
             // The HSN/SAC code is under the GST rate it goes with, and the price and stock are no wider than they need:
-            // at a 1280 px window the row buttons covered "On menu" (PC check of 21 Dec 2026).
+            // at a 1280 px window the row buttons covered "On menu" (PC checks of 21 Dec 2026; the second still found
+            // 19 px of it under them, so the category gave up 20 px).
             {
               key: 'price',
               header: 'Price',
