@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { hrApi, hrKeys, hrQueries, type LeaveRequestDto } from '@/modules/hr/api';
 import { formatDays } from '@/modules/hr/attendance';
 import { BalancesTable } from '@/modules/hr/EmployeeLeave';
-import { canCancelLeave, leavePeriodText } from '@/modules/hr/leave';
+import { canCancelLeave, dateTimeCellText, leavePeriodCellText, leavePeriodText } from '@/modules/hr/leave';
 import { SelfServicePage } from '@/modules/hr/SelfServicePage';
 import { currentMonth, dayHeader, yearOptions } from '@/modules/hr/shared/dates';
 import { ReasonDialog } from '@/modules/hr/shared/ReasonDialog';
@@ -95,10 +95,16 @@ function MyLeave() {
           getRowId={(r) => r.id}
           columns={[
             { key: 'type', header: 'Leave', width: 70, render: (r) => r.leaveTypeCode },
-            { key: 'period', header: 'Dates', render: (r) => leavePeriodText(r) },
+            { key: 'period', header: 'Dates', wrap: true, render: (r) => leavePeriodCellText(r) },
             { key: 'days', header: 'Days', width: 70, align: 'end', render: (r) => formatDays(r.days) },
             { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
-            { key: 'applied', header: 'Applied', priority: 'low', render: (r) => formatDateTime(r.appliedAt) },
+            {
+              key: 'applied',
+              header: 'Applied',
+              priority: 'low',
+              wrap: true,
+              render: (r) => dateTimeCellText(formatDateTime(r.appliedAt)),
+            },
             {
               key: 'status',
               header: 'Status',

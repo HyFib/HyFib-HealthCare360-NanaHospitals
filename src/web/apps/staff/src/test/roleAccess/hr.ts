@@ -869,6 +869,22 @@ const LEAVE_REQUESTS: LeaveRequestDto[] = [
     reason: 'Conference in Bengaluru',
     decidedAt: minutesAgo(60 * 48),
   }),
+  // Half days make the longest Dates text ("… (from the second half) to … (first half only)"), so the screens are drawn
+  // with one.
+  leave({
+    id: id('9a'),
+    status: 'Pending',
+    employeeId: id('e3'),
+    employeeCode: 'NH0533',
+    employeeName: 'Kavita Pawar',
+    fromDate: dateIn(9),
+    fromSession: 'SecondHalf',
+    toDate: dateIn(10),
+    toSession: 'FirstHalf',
+    days: 1,
+    reason: 'Child unwell',
+    appliedAt: minutesAgo(60 * 3),
+  }),
 ];
 
 // ------------------------------------------------------------------ payroll
