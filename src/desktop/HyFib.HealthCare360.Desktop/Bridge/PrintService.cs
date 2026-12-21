@@ -166,9 +166,11 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
     /// </summary>
     private PrintChoices? ChoosePrinter(PrintHtmlRequest request)
     {
+        // The classic dialog, not the extended one: Windows 11 replaces the extended one with its own, whose preview pane says
+        // "This app doesn't support print preview" for a desktop app, which reads as a fault to the person printing.
         using var dialog = new System.Windows.Forms.PrintDialog
         {
-            UseEXDialog = true,
+            UseEXDialog = false,
             AllowSomePages = false,
             AllowSelection = false,
             AllowCurrentPage = false,
