@@ -214,7 +214,24 @@ function RegistersPage() {
             getRowId={(r) => r.id}
             size="small"
             columns={[
-              { key: 'when', header: 'Date and time', width: 160, render: (r) => formatDateTime(r.occurredAt) },
+              // The movement and who recorded it are under the date and time: as columns of their own the register
+              // needed more than it had at a 1280 px window, and "Recorded by" was out of view past its edge (PC check of
+              // round 5, 20 Dec 2026).
+              {
+                key: 'when',
+                header: 'Date and time',
+                width: 150,
+                wrap: true,
+                render: (r) => (
+                  <span>
+                    {formatDateTime(r.occurredAt)}
+                    <Caption1 block>
+                      {movementLabel[r.movementType] ?? r.movementType}
+                      {r.recordedBy && ` · by ${r.recordedBy}`}
+                    </Caption1>
+                  </span>
+                ),
+              },
               {
                 key: 'drug',
                 header: 'Drug',
@@ -230,24 +247,27 @@ function RegistersPage() {
                   </span>
                 ),
               },
+              // Quantities are never shortened (aligned to the end), so each is as wide as its heading and its widest
+              // number, measured: not the 64 px a column gets otherwise.
               {
-                key: 'movement',
-                header: 'Movement',
-                wrap: true,
-                priority: 'low',
-                render: (r) => movementLabel[r.movementType] ?? r.movementType,
+                key: 'in',
+                header: 'In',
+                align: 'end',
+                minWidth: 40,
+                render: (r) => (r.quantityIn ? formatQty(r.quantityIn) : ''),
               },
-              { key: 'in', header: 'In', align: 'end', render: (r) => (r.quantityIn ? formatQty(r.quantityIn) : '') },
               {
                 key: 'out',
                 header: 'Out',
                 align: 'end',
+                minWidth: 40,
                 render: (r) => (r.quantityOut ? formatQty(r.quantityOut) : ''),
               },
               {
                 key: 'balance',
                 header: 'Balance',
                 align: 'end',
+                minWidth: 40,
                 render: (r) => <Text weight="semibold">{formatQty(r.balanceAfter)}</Text>,
               },
               {
@@ -300,7 +320,6 @@ function RegistersPage() {
                   </span>
                 ),
               },
-              { key: 'by', header: 'Recorded by', wrap: true, priority: 'low', render: (r) => r.recordedBy ?? '—' },
             ]}
             emptyTitle="No controlled-drug movements in this period"
             emptyDescription="Every receipt, sale, issue, return, transfer and adjustment of H1, X and NDPS medicines is written here automatically."
@@ -319,7 +338,9 @@ function RegistersPage() {
             getRowId={(r) => `${r.documentNumber}-${r.itemName}-${r.batchNumber}-${r.issuedAt}`}
             size="small"
             columns={[
-              { key: 'when', header: 'Date and time', width: 160, render: (r) => formatDateTime(r.issuedAt) },
+              // The prescription number under the prescriber and the batch under the drug, as on the controlled tab: as
+              // columns of their own this register too needed more than it has at a 1280 px window (20 Dec 2026).
+              { key: 'when', header: 'Date and time', width: 150, render: (r) => formatDateTime(r.issuedAt) },
               {
                 key: 'doc',
                 header: 'Document',
@@ -336,17 +357,27 @@ function RegistersPage() {
                 header: 'Prescriber',
                 wrap: true,
                 priority: 'low',
-                render: (r) => r.prescriberName ?? '—',
+                render: (r) => (
+                  <span>
+                    {r.prescriberName ?? '—'}
+                    {r.prescriptionNumber && <Caption1 block>Rx {r.prescriptionNumber}</Caption1>}
+                  </span>
+                ),
               },
-              { key: 'rx', header: 'Prescription', priority: 'low', render: (r) => r.prescriptionNumber ?? '—' },
-              { key: 'drug', header: 'Drug', wrap: true, render: (r) => <Text weight="semibold">{r.itemName}</Text> },
               {
-                key: 'batch',
-                header: 'Batch',
-                priority: 'low',
-                render: (r) => <Text font="monospace">{r.batchNumber}</Text>,
+                key: 'drug',
+                header: 'Drug',
+                wrap: true,
+                render: (r) => (
+                  <span>
+                    <Text weight="semibold">{r.itemName}</Text>
+                    <Caption1 block>
+                      Batch <Text font="monospace" size={200}>{r.batchNumber}</Text>
+                    </Caption1>
+                  </span>
+                ),
               },
-              { key: 'qty', header: 'Qty', align: 'end', render: (r) => formatQty(r.quantity) },
+              { key: 'qty', header: 'Qty', align: 'end', minWidth: 40, render: (r) => formatQty(r.quantity) },
             ]}
             emptyTitle="No Schedule H supplies in this period"
             emptyDescription="Schedule H medicines sold at the counters or issued to the wards appear here. H1 medicines are in the controlled register."
