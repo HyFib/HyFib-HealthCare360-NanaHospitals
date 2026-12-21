@@ -61,6 +61,6 @@ describe('drug register columns', SCREEN_TESTS, () => {
 
     expect(headings(table)).toEqual(['Date and time', 'Document', 'Patient', 'Prescriber', 'Drug', 'Qty']);
     expect(within(table).getByText('Rx RX2600311')).toBeInTheDocument();
-    expect(within(table).getByText('PTZ2502')).toBeInTheDocument();
+    expect(within(table).getByText('Batch PTZ2502')).toBeInTheDocument();
   });
 });
