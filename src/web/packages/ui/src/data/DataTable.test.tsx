@@ -356,6 +356,48 @@ describe('shareColumns', () => {
     expect(find(shared, 'c').width).toBeUndefined();
   });
 
+  it('wraps text columns down to their widest word before the table scrolls, and keeps whole what must stay whole', () => {
+    // Room 600 - 4 * 16 = 536. Needs: 120 each for the three text columns and 160 for the UHID: 520 fits.
+    const columns = [
+      column('name'),
+      column('reason'),
+      column('applied'),
+      column('uhid', { fitContent: true, minWidth: 160 }),
+    ];
+    const natural = { name: 150, reason: 300, applied: 140, uhid: 160 };
+    const shortest = { name: 70, reason: 90, applied: 80, uhid: 160 };
+    const roomy = shareColumns(columns, 600, undefined, new Set(), given('uhid'), natural, shortest);
+    expect(roomy.some((c) => c.wrap)).toBe(false);
+
+    // Room 500 - 64 = 436: the needs (520) no longer fit. The three text columns share what the UHID leaves, each no
+    // narrower than its widest word, and wrap; the UHID keeps its 160 and does not wrap.
+    const tight = shareColumns(columns, 500, undefined, new Set(), given('uhid'), natural, shortest);
+    expect(find(tight, 'uhid').width ?? find(tight, 'uhid').minWidth).toBe(160);
+    expect(find(tight, 'uhid').wrap).toBeUndefined();
+    for (const key of ['name', 'reason', 'applied']) {
+      expect(find(tight, key).wrap).toBe(true);
+      expect(find(tight, key).minWidth ?? find(tight, key).width).toBeLessThan(SHARED_TEXT_WIDTH);
+    }
+    expect(find(tight, 'reason').minWidth ?? find(tight, 'reason').width).toBeGreaterThanOrEqual(90);
+  });
+
+  it('does not wrap a column whose text cannot break narrower than its need', () => {
+    // "error" holds a caption that never wraps, 200 px wide: wrapped at 120 it would run over the next column.
+    const columns = [column('name'), column('error')];
+    const natural = { name: 300, error: 200 };
+    const shared = shareColumns(columns, 200, undefined, new Set(), new Set(), natural, { name: 80, error: 200 });
+    expect(find(shared, 'error').wrap).toBeUndefined();
+    expect(find(shared, 'error').minWidth ?? find(shared, 'error').width).toBe(SHARED_TEXT_WIDTH);
+    expect(find(shared, 'name').wrap).toBe(true);
+  });
+
+  it('leaves a column it has not measured, or whose minimum the screen gave, as it was when the table is short of room', () => {
+    const columns = [column('name'), column('reason', { minWidth: 120 })];
+    const shared = shareColumns(columns, 200, undefined, new Set(), given('reason'), { name: 200, reason: 200 }, {});
+    expect(shared.some((c) => c.wrap)).toBe(false);
+    expect(find(shared, 'name').minWidth ?? find(shared, 'name').width).toBe(SHARED_TEXT_WIDTH);
+  });
+
   it('counts the actions column and per-cent widths out of the room', () => {
     // 1000 * 0.8 - 3 * 16 - 100 = 652 for a and b: each would get 326, a needs 400.
     const columns = [column('pct', { width: '20%' }), column('a', { minWidth: 400 }), column('b')];

@@ -12,7 +12,7 @@ import {
 } from '@fluentui/react-components';
 import { AddRegular, GlobeRegular, VideoRegular } from '@fluentui/react-icons';
 import { formatInr, useSearchText } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useDepartments } from '@/lib/lookups';
@@ -160,17 +160,26 @@ function PractitionersPage() {
           getRowId={(p) => p.id}
           onRowClick={(p) => void navigate({ search: (prev) => ({ ...prev, edit: p.id }) })}
           columns={[
+            // At a 1280 px window the Status column covered the booking badges (PC check of 21 Dec 2026, 1280 px window):
+            // the code now sits under the name, before the qualification.
             {
               key: 'name',
-              header: 'Name',
+              header: 'Name, code',
+              wrap: true,
               render: (p) => (
                 <span className={styles.stack}>
                   <Text weight="semibold">{p.displayName}</Text>
-                  {p.qualification && <Caption1 className={styles.muted}>{p.qualification}</Caption1>}
+                  <Caption1 className={styles.muted}>
+                    <WholeText>
+                      <Text font="monospace" size={200}>
+                        {p.code}
+                      </Text>
+                    </WholeText>
+                    {p.qualification && ` · ${p.qualification}`}
+                  </Caption1>
                 </span>
               ),
             },
-            { key: 'code', header: 'Code', width: 100, render: (p) => <Text font="monospace">{p.code}</Text> },
             { key: 'role', header: 'Role', width: 160, render: (p) => PRACTITIONER_KIND_LABELS[p.kind] },
             {
               key: 'where',

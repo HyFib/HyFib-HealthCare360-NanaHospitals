@@ -318,9 +318,9 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
   - Admitted from / to.
   - **Include discharged**. It is disabled once a status is chosen.
 - **Columns:**
-  - IP number.
+  - IP number, admitted: the IP number, with the time admitted under it.
   - Patient: age/sex, UHID, and an MLC badge.
-  - Ward · bed, Consultant, Admitted.
+  - Ward · bed, Consultant.
   - Day: amber after day 10.
   - Payment, Status.
 - 25 rows per page.
@@ -544,8 +544,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 - **Columns:**
   - Bed and ward;
   - Reason: After discharge, After transfer, Cancelled admission, After maintenance, or Requested;
-  - Requested;
-  - Waiting, with a red "late" badge;
+  - Waiting, with a red "late" badge, and the time requested under it;
   - Status: Waiting, or Cleaning since;
   - Notes.
 - **When empty:** "Beds appear here automatically after a discharge, transfer or repair."
@@ -564,9 +563,8 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 
 **What it shows.**
 - **Wards table** (with a **Show closed** switch):
-  - Ward, code and type;
+  - Ward, with its code, type and tariff (or "No tariff") under the name, and a **Selected** badge;
   - Beds: occupied / total;
-  - Tariff;
   - Active or Closed;
   - Edit.
 - **The selected ward:**
