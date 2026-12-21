@@ -1432,6 +1432,9 @@ HC360 Desktop keeps each workstation's printers for every Windows account on it,
   nothing. WebView2's own print dialog is not used: it returns before anything is printed, so the document could be
   closed while the person was still choosing. The dialog is the classic one (`UseEXDialog = false`): Windows 11 replaces
   the extended one, and WebView2's, with its own, whose preview pane says "This app doesn't support print preview".
+  A document the server makes is fetched only after the dialog: `printer.choose` shows the dialog and answers with the
+  printer, copies, sides, colour and collation (nothing when closed), which the staff app sends with the document to
+  `printer.printHtml` (`choosePrinter` and `printServerDocument`).
 * **A page the printer has no paper for.** A printer refuses a page size it has no paper for (an 80 mm receipt sent to
   an A4 inkjet), and WebView2 then fails the job. So `printer.printHtml` asks for the page's size only where the
   printer lists a paper that fits, and otherwise prints on the printer's own paper at the page's size. A job WebView2

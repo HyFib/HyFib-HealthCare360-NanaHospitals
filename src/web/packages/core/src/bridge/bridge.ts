@@ -65,6 +65,19 @@ export interface PrintHtmlRequest {
   copies?: number;
   pageSize?: PageSize;
   landscape?: boolean;
+  /** Sides, colour and collation as `choosePrinter` returned them; left out, the printer's own defaults. */
+  duplex?: number | null;
+  color?: boolean | null;
+  collate?: boolean | null;
+}
+
+/** What the person chose in the Windows print dialog: hand it back in the `PrintHtmlRequest` as it is. */
+export interface ChosenPrinter {
+  printerName: string;
+  copies: number;
+  duplex: number;
+  color: boolean | null;
+  collate: boolean | null;
 }
 
 /**
@@ -293,6 +306,13 @@ export const bridge = {
   getScannerSetup: () => invoke<ScannerSetupInfo>('scanner.getSetup'),
   /** Saves this computer's serial scanner for everyone who uses it and listens to it; returns what was saved. */
   saveScannerSetup: (setup: WorkstationScanner) => invoke<WorkstationScanner>('scanner.saveSetup', { setup }),
+  /**
+   * Opens the Windows print dialog without a document and returns what the person chose, or null when they closed it. The
+   * dialog may stay open while the person sees to something else, so the call waits up to an hour. An HC360 Desktop older
+   * than this answers `method_not_found`.
+   */
+  choosePrinter: (request: { printerName?: string; copies?: number }) =>
+    invoke<ChosenPrinter | null>('printer.choose', request, 60 * 60_000),
   /**
    * Prints a document. HC360 Desktop answers once the spooler has the job; a print with no printer named first opens the
    * Windows print dialog, which the person may take a while over, so the call waits up to six minutes.

@@ -1,5 +1,5 @@
 import type * as Core from '@hc360/core';
-import { ApiError, printPrintableDocument, saveFile, type PrintableDocumentDto } from '@hc360/core';
+import { ApiError, choosePrinter, printPrintableDocument, saveFile, type PrintableDocumentDto } from '@hc360/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
@@ -18,6 +18,7 @@ import {
 vi.mock('./api', () => ({ api: { get: vi.fn(), download: vi.fn() } }));
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
+  choosePrinter: vi.fn(async () => ({})),
   printPrintableDocument: vi.fn(async () => undefined),
   saveFile: vi.fn(),
 }));
@@ -48,6 +49,7 @@ function wrapper({ children }: { children: ReactNode }) {
 beforeEach(() => {
   vi.mocked(api.get).mockReset();
   vi.mocked(api.download).mockReset();
+  vi.mocked(choosePrinter).mockReset().mockResolvedValue({});
   vi.mocked(printPrintableDocument).mockClear();
   vi.mocked(saveFile).mockClear();
   Object.values(notify).forEach((spy) => spy.mockClear());
@@ -60,7 +62,29 @@ describe('printServerDocument', () => {
     await printServerDocument(REPORT);
 
     expect(api.get).toHaveBeenCalledWith('/api/v1/lab/reports/r1/document');
-    expect(printPrintableDocument).toHaveBeenCalledWith(printable);
+    expect(printPrintableDocument).toHaveBeenCalledWith(printable, {});
+  });
+
+  it('chooses the printer before it fetches, which registers a bill as printed (TPL-03)', async () => {
+    vi.mocked(api.get).mockResolvedValue(printable);
+    const chosen = { printerName: 'EPSON L3250', copies: 1, silent: true };
+    vi.mocked(choosePrinter).mockImplementation(async () => {
+      expect(api.get).not.toHaveBeenCalled();
+      return chosen;
+    });
+
+    await printServerDocument(REPORT);
+
+    expect(printPrintableDocument).toHaveBeenCalledWith(printable, chosen);
+  });
+
+  it('fetches and prints nothing when the print dialog is closed, so a cancelled print is not counted', async () => {
+    vi.mocked(choosePrinter).mockResolvedValue(null);
+
+    await printServerDocument(REPORT);
+
+    expect(api.get).not.toHaveBeenCalled();
+    expect(printPrintableDocument).not.toHaveBeenCalled();
   });
 
   it('asks for the template and the copy chosen (TPL-04)', async () => {

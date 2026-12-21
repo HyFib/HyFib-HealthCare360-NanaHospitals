@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Bridge from '../bridge/bridge';
-import type { PrinterSetupInfo, PrintOutcome } from '../bridge/bridge';
+import type { ChosenPrinter, PrinterSetupInfo, PrintOutcome } from '../bridge/bridge';
 
 const desktop = vi.hoisted(() => ({
   isDesktop: true,
   getPrinterSetup: vi.fn<() => Promise<PrinterSetupInfo>>(),
   printHtml: vi.fn<() => Promise<PrintOutcome | null | undefined>>(async () => undefined),
   printRaw: vi.fn(async () => undefined),
+  choosePrinter: vi.fn<() => Promise<ChosenPrinter | null>>(),
 }));
 
 vi.mock('../bridge/bridge', async (importOriginal) => ({
@@ -15,7 +16,9 @@ vi.mock('../bridge/bridge', async (importOriginal) => ({
   bridge: desktop,
 }));
 
-const { desktopTarget, isQueuedBehindPrinter, onPrintQueued, printDocument, printHtml } = await import('./print');
+const { BridgeError } = await import('../bridge/bridge');
+const { choosePrinter, desktopTarget, isQueuedBehindPrinter, onPrintQueued, printDocument, printHtml } =
+  await import('./print');
 const { roleForPageSize } = await import('./printers');
 
 const counter: PrinterSetupInfo = {
@@ -26,6 +29,65 @@ const counter: PrinterSetupInfo = {
     receipts: { printer: 'EPSON TM-T82 Receipt' },
   },
 };
+
+describe('choosing the printer before the document is made', () => {
+  const chosen: ChosenPrinter = { printerName: 'EPSON L3250', copies: 2, duplex: 2, color: false, collate: true };
+
+  beforeEach(() => {
+    desktop.isDesktop = true;
+    desktop.getPrinterSetup.mockReset().mockResolvedValue(counter);
+    desktop.choosePrinter.mockReset();
+    desktop.printHtml.mockClear();
+  });
+
+  afterEach(() => {
+    desktop.isDesktop = true;
+  });
+
+  it('asks with the print dialog, and prints on what was chosen without asking again', async () => {
+    desktop.choosePrinter.mockResolvedValue(chosen);
+
+    const target = await choosePrinter();
+    expect(target).toEqual({ ...chosen, silent: true });
+
+    await printHtml('<p>bill</p>', { ...target, pageSize: 'A4' });
+    expect(desktop.printHtml).toHaveBeenCalledExactlyOnceWith({
+      ...chosen,
+      silent: true,
+      pageSize: 'A4',
+      html: '<p>bill</p>',
+    });
+  });
+
+  it('says the print was cancelled when the dialog is closed', async () => {
+    desktop.choosePrinter.mockResolvedValue(null);
+    expect(await choosePrinter()).toBeNull();
+  });
+
+  it('does not ask when this computer has a printer for documents', async () => {
+    desktop.getPrinterSetup.mockResolvedValue({
+      ...counter,
+      setup: { documents: { printer: 'HP LaserJet M404' } },
+    });
+    expect(await choosePrinter()).toEqual({ printerName: 'HP LaserJet M404', silent: true });
+    expect(desktop.choosePrinter).not.toHaveBeenCalled();
+  });
+
+  it('leaves the asking to the print itself on an HC360 Desktop too old to ask first, and in a browser', async () => {
+    desktop.choosePrinter.mockRejectedValue(new BridgeError('method_not_found', 'not supported'));
+    expect(await choosePrinter({ pageSize: 'A4' })).toEqual({ pageSize: 'A4' });
+
+    desktop.isDesktop = false;
+    desktop.choosePrinter.mockClear();
+    expect(await choosePrinter({ pageSize: 'A4' })).toEqual({ pageSize: 'A4' });
+    expect(desktop.choosePrinter).not.toHaveBeenCalled();
+  });
+
+  it('reports any other failure of the dialog instead of printing', async () => {
+    desktop.choosePrinter.mockRejectedValue(new BridgeError('failed', 'no'));
+    await expect(choosePrinter()).rejects.toThrow('no');
+  });
+});
 
 describe('printing on HC360 Desktop', () => {
   beforeEach(() => {
