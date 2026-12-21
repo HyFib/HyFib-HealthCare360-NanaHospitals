@@ -371,9 +371,7 @@ function RegistersPage() {
                 render: (r) => (
                   <span>
                     <Text weight="semibold">{r.itemName}</Text>
-                    <Caption1 block>
-                      Batch <Text font="monospace" size={200}>{r.batchNumber}</Text>
-                    </Caption1>
+                    <Caption1 block>Batch {r.batchNumber}</Caption1>
                   </span>
                 ),
               },
