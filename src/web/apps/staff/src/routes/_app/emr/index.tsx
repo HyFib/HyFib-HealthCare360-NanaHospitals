@@ -411,11 +411,13 @@ function WorklistPage() {
                         </WorklistPatient>
                       ),
                     },
-                    // The reason gives way to the patient: cut short with an ellipsis, the whole of it in the title.
+                    // The reason gives way to the patient: cut short with an ellipsis, the whole of it in the title. A fifth of
+                    // the table holds a usual reason ("Chest pain since morning") whole at a 1280 px window; at 15% it lost
+                    // 10 px once the patient's badges went under the name (PC check of 21 Dec 2026).
                     {
                       key: 'reason',
                       header: 'Reason',
-                      width: '15%',
+                      width: '20%',
                       priority: 'low',
                       render: (e) => <span title={e.chiefComplaint ?? undefined}>{e.chiefComplaint ?? '—'}</span>,
                     },

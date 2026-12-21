@@ -1,4 +1,4 @@
-import { Badge, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
+import { Badge, Caption1, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
 import { formatTime, humanize, todayIso, useRealtimeEvent, useSearchText, useSession } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -129,12 +129,18 @@ function VisitsPage() {
             void navigate({ to: '/patients/$patientId', params: { patientId: v.patientId }, search: { tab: 'visits' } })
           }
           columns={[
-            { key: 'time', header: 'Time', width: 90, render: (v) => formatTime(v.visitedAt) },
+            // At a 1280 px window the Status column and row buttons covered the payer (PC check of 21 Dec 2026, 1280 px
+            // window): the time of the visit now sits under the token.
             {
               key: 'token',
-              header: 'Token',
+              header: 'Token, time',
               width: 90,
-              render: (v) => (v.tokenLabel ? <Text weight="semibold">{v.tokenLabel}</Text> : '—'),
+              render: (v) => (
+                <span>
+                  {v.tokenLabel ? <Text weight="semibold">{v.tokenLabel}</Text> : '—'}
+                  <Caption1 block>{formatTime(v.visitedAt)}</Caption1>
+                </span>
+              ),
             },
             {
               key: 'patient',

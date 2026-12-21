@@ -173,9 +173,22 @@ function LeaveRequestsPage() {
                 </span>
               ),
             },
-            { key: 'type', header: 'Leave', width: 70, render: (r) => r.leaveTypeCode },
+            // At a 1280 px window the pinned Status and Approve / Reject covered "Applied" by 5 px (PC check of 21 Dec
+            // 2026, 1280 px window): the number of days now sits under the leave type, a column of its own less.
+            {
+              key: 'type',
+              header: 'Leave',
+              width: 70,
+              render: (r) => (
+                <span>
+                  {r.leaveTypeCode}
+                  <Caption1 block>
+                    {formatDays(r.days)} {r.days <= 1 ? 'day' : 'days'}
+                  </Caption1>
+                </span>
+              ),
+            },
             { key: 'period', header: 'Dates', render: (r) => leavePeriodText(r) },
-            { key: 'days', header: 'Days', width: 70, align: 'end', render: (r) => formatDays(r.days) },
             { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
             { key: 'applied', header: 'Applied', priority: 'low', render: (r) => formatDateTime(r.appliedAt) },
             {

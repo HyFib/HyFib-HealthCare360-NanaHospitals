@@ -149,19 +149,20 @@ function DonorsPage() {
               ),
             },
             { key: 'phone', header: 'Mobile', width: 140, priority: 'low', render: (d) => d.phoneMasked },
-            {
-              key: 'count',
-              header: 'Donations',
-              align: 'end',
-              width: 100,
-              priority: 'low',
-              render: (d) => d.donationCount,
-            },
+            // At a 1280 px window the Status column covered the last donation (PC check of 21 Dec 2026, 1280 px window):
+            // the number of donations now sits under it.
             {
               key: 'last',
               header: 'Last donated',
               priority: 'low',
-              render: (d) => (d.lastDonationAt ? formatDate(d.lastDonationAt) : 'Never'),
+              render: (d) => (
+                <span>
+                  {d.lastDonationAt ? formatDate(d.lastDonationAt) : 'Never'}
+                  <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                    {d.donationCount === 1 ? '1 donation' : `${d.donationCount} donations`}
+                  </Caption1>
+                </span>
+              ),
             },
             { key: 'status', header: 'Status', render: (d) => donorStatus(d, today) },
           ]}

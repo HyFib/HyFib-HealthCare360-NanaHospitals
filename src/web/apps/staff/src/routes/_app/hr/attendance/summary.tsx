@@ -183,32 +183,50 @@ function SummaryPage() {
                 </span>
               ),
             },
-            { key: 'days', header: 'Days', align: 'end', width: 70, priority: 'low', render: (r) => r.recordedDays },
-            { key: 'present', header: 'Present', align: 'end', width: 80, render: (r) => formatDays(r.presentDays) },
-            { key: 'leave', header: 'Paid leave', align: 'end', width: 90, render: (r) => formatDays(r.paidLeaveDays) },
+            // Fourteen columns needed some 1,530 px, and at a 1280 px window (a box of about 970 px) "OT-In to OT-Out" was
+            // cut and the short hours, night duties, shifts and missed punches were out of view (PC check of 21 Dec 2026,
+            // 1280 px window). Each fact now sits under the column it belongs with: the days recorded under the days
+            // present, unpaid leave under paid leave, days off under absences, OT-In to OT-Out under the overtime and
+            // night duties under the shifts worked: nine columns, about 880 px.
             {
-              key: 'unpaid',
-              header: 'Unpaid leave',
+              key: 'present',
+              header: 'Present',
               align: 'end',
-              width: 100,
-              priority: 'low',
-              render: (r) => formatDays(r.unpaidLeaveDays),
+              width: 80,
+              render: (r) => (
+                <span>
+                  {formatDays(r.presentDays)}
+                  <Caption1 block>of {r.recordedDays} days</Caption1>
+                </span>
+              ),
+            },
+            {
+              key: 'leave',
+              header: 'Leave',
+              align: 'end',
+              width: 80,
+              render: (r) => (
+                <span>
+                  Paid {formatDays(r.paidLeaveDays)}
+                  <Caption1 block>Unpaid {formatDays(r.unpaidLeaveDays)}</Caption1>
+                </span>
+              ),
             },
             {
               key: 'absent',
               header: 'Absent',
               align: 'end',
-              width: 80,
-              render: (r) =>
-                r.absentDays > 0 ? <Text weight="semibold">{formatDays(r.absentDays)}</Text> : formatDays(r.absentDays),
-            },
-            {
-              key: 'off',
-              header: 'Off',
-              align: 'end',
-              width: 60,
-              priority: 'low',
-              render: (r) => formatDays(r.offDays),
+              width: 70,
+              render: (r) => (
+                <span>
+                  {r.absentDays > 0 ? (
+                    <Text weight="semibold">{formatDays(r.absentDays)}</Text>
+                  ) : (
+                    formatDays(r.absentDays)
+                  )}
+                  <Caption1 block>Off {formatDays(r.offDays)}</Caption1>
+                </span>
+              ),
             },
             {
               key: 'late',
@@ -216,12 +234,18 @@ function SummaryPage() {
               priority: 'low',
               render: (r) => (r.lateDays ? `${r.lateDays} day(s), ${formatMinutes(r.lateMinutes)}` : '—'),
             },
-            { key: 'ot', header: 'Overtime', priority: 'low', render: (r) => formatMinutes(r.overtimeMinutes) },
             {
-              key: 'otWindow',
-              header: 'OT-In to OT-Out',
+              key: 'ot',
+              header: 'Overtime',
               priority: 'low',
-              render: (r) => formatMinutes(r.overtimeWindowMinutes),
+              render: (r) => (
+                <span>
+                  {formatMinutes(r.overtimeMinutes)}
+                  {r.overtimeWindowMinutes > 0 && (
+                    <Caption1 block>OT-In to OT-Out {formatMinutes(r.overtimeWindowMinutes)}</Caption1>
+                  )}
+                </span>
+              ),
             },
             {
               key: 'short',
@@ -237,17 +261,14 @@ function SummaryPage() {
                 ),
             },
             {
-              key: 'nights',
-              header: 'Night duties',
-              align: 'end',
-              width: 100,
-              render: (r) => (r.nightShifts > 0 ? r.nightShifts : '—'),
-            },
-            {
               key: 'shifts',
               header: 'Shifts worked',
-              priority: 'low',
-              render: (r) => shiftDaysText(r.shifts) ?? '—',
+              render: (r) => (
+                <span>
+                  {shiftDaysText(r.shifts) ?? '—'}
+                  {r.nightShifts > 0 && <Caption1 block>Night duties {r.nightShifts}</Caption1>}
+                </span>
+              ),
             },
             {
               key: 'missing',

@@ -297,12 +297,12 @@ Rules and checks:
 **What it shows.**
 - **From** and **To** dates (not after today). Left empty, the register shows the last 30 days; the period can be up to a year.
 - Columns:
-  - **MLC no.**, **Identified**, **Patient** (name · UHID).
+  - **MLC no.**, with the time identified under it.
+  - **Patient** (name · UHID).
   - **Alleged cause**, with "a child (POCSO)" and "examined without the s.27 safeguards" where they apply.
-  - **Police station**.
-  - **Police informed**: the time and who received it, or **Not yet** / **Overdue**.
-  - **Examination report**: "Sent *time*", "Due *time*" or **Overdue**.
-  - **Doctor**, and a print icon.
+  - **Police informed**: the police station, and under it the time and who received it, or **Not yet** / **Overdue**.
+  - **Doctor, report**: the doctor, and under it "Report sent *time*", or **Due** / **Overdue** with the time.
+  - A print icon.
 - With no entries: "No medico-legal cases in these days".
 
 **What you can do.**
@@ -411,7 +411,7 @@ Rules and checks:
 **Purpose.** Every unit (bag) with its status, screening and expiry, soonest expiry first: find a bag, reprint its label, discard it or release a hold.
 
 **What it shows.**
-- Columns: **Unit**, **Component** (with volume), **Group**, **Expiry** (Expired, Expires in n h, Expires in n days, or the date), **Status** (with **On hold (reaction)** and its reason), **Screening** (TTI pending, TTI cleared, or Reactive with the markers), **Stored at**.
+- Columns: **Unit, stored at** (the unit number, with where it is stored under it), **Component** (with volume), **Group**, **Expiry** (Expired, Expires in n h, Expires in n days, or the date), **Status** (with **On hold (reaction)** and its reason on a line under it), **Screening** (TTI pending, TTI cleared, or Reactive with the markers).
 - Filters: **Unit number** (scan or type), **Status**, **Component**, **Group**. 25 per page; updates live.
 
 **What you can do.**
@@ -429,7 +429,7 @@ Rules and checks:
 **Purpose.** The confidential donor register: find a donor, see whether they can donate, register new donors.
 
 **What it shows.**
-- Columns: **Donor** (donor number), **Name** (age / gender), **Group** ("not lab-confirmed" for a group the donor told us), **Mobile** (masked), **Donations**, **Last donated**, **Status** (**Can donate**, **Can donate from *date***, **Deferred until *date***, **Permanently deferred**).
+- Columns: **Donor** (donor number), **Name** (age / gender), **Group** ("not lab-confirmed" for a group the donor told us), **Mobile** (masked), **Last donated** (with the number of donations under it), **Status** (**Can donate**, **Can donate from *date***, **Deferred until *date***, **Permanently deferred**).
 - Filters: **Search** (donor number, name or mobile), **Group**, **Only donors not deferred**. 25 per page.
 
 **What you can do.**
@@ -570,7 +570,7 @@ Rules and checks:
 
 **What it shows.**
 - Filters: search ("Search by patient name, UHID or session number."), **From**, **To**, and **Status** (All, Scheduled, On dialysis, Completed, Cancelled, Missed (did not come)).
-- Columns: Date, Shift, Patient, UHID, Machine, On / off (times, or "running"), Status, Session (number), Billing (**Not billed yet** / **Billed** / **Billing failed** / **Charge withdrawn**). 25 rows per page.
+- Columns: Date, shift (the shift under the date), Patient (with the UHID under the name), Machine, On / off (times, or "running"), Status, Session (number), Billing (**Not billed yet** / **Billed** / **Billing failed** / **Charge withdrawn**). 25 rows per page.
 - When nothing matches: "No sessions match — Change the dates or status, or book a session from the board."
 
 **What you can do.**
@@ -760,7 +760,7 @@ Rules and checks:
 - **Referral**: Reason, Service ordered, Sessions prescribed, Encounter ("In-patient (charges go to the IP bill)" or "Out-patient visit"), Discharge summary, Closed.
 - **Assessments (n)**: each assessment, expandable.
 - **Treatment plan** (revision n): Modalities, Frequency, Start, Precautions, Goals, Exercise programme. Progress reads "x of N sessions given · y booked ahead · z missed · w left to book".
-- **Sessions (n)**: #, When, Status, Given / missed reason, Pain ("before → after (change)"), Progress note, Therapist, Billing.
+- **Sessions (n)**: #, When, Status (with an attended session's billing under it), Given / missed reason, Pain ("before → after (change)"), Progress note, Therapist.
 - **Pain over the course of treatment** chart, once two sessions are attended.
 
 **What you can do.** The main button follows the next step. The other actions are under the more-actions menu.
@@ -864,10 +864,10 @@ Rules and checks:
 - A warning when cases certified in the month are not yet done: "N cases certified this month are not yet done. Record the termination, or cancel the case, so the register is complete."
 - Register columns:
   - Serial no. (with the admitted date; click to open the case).
-  - Woman (name; UHID, age, religion, guardian).
-  - Address, Pregnancy (weeks), Reasons (grounds · category).
-  - Terminated (date and method, or "Not yet done"), Discharged (date · result).
-  - Opinion formed by, Performed by, Remarks.
+  - Woman (name; UHID, age, religion, guardian; address).
+  - Pregnancy (weeks; reasons: grounds · category).
+  - Terminated (date and method, or "Not yet done"; discharged date · result).
+  - Doctors ("Opinion:" who formed the opinion; "Performed:" who performed it), Remarks.
 - With no rows: "No terminations this month — A case enters the register once it is certified; its termination is recorded on the case."
 - **Monthly report (Form II)**: "N terminations done in the month, for the Chief Medical Officer of the district", with counts by Length of pregnancy, Religion, Age, Method and Reasons.
 
@@ -1051,12 +1051,11 @@ Rules and checks:
   - **Status**: **Requested**, **Issued**, **Overdue (not returned)**, **Returned**, **Cancelled**.
   - **Copies waiting past 72 hours**.
 - Columns:
-  - **Request** number.
+  - **Request** number, with when it was requested.
   - **Patient**, with **From portal** for a request the patient made in the portal.
-  - **Requested by** (· department).
-  - **Purpose**, **Requested**.
-  - **Copy by**, with **Late** when overdue.
-  - **Return by**, **Status**.
+  - **Requested by** (· department), with the purpose.
+  - **Copy by**, with **Late** when overdue, and "Return by *date*" for a file lent.
+  - **Status**.
 
 **What you can do.**
 - **New request** ("New record request") asks for:
@@ -1259,11 +1258,10 @@ Rules and checks:
   - Columns:
     - **Serial no.**, with the time of death.
     - **Deceased**: name, UHID, sex, age.
-    - **Underlying cause**.
-    - **Manner**, with **MLC** for a medico-legal case.
-    - **Certified by**.
-    - **Report by**, with **Overdue** or **Not yet confirmed** where they apply.
-    - **Status**, **Reported on**, **Registration no.**
+    - **Underlying cause**, with the manner (and **MLC** for a medico-legal case) and "Certified by *doctor*" under it.
+    - **Report by**, with **Overdue** or **Not yet confirmed** under it where they apply.
+    - **Registration no.**, with "Reported *date*" under it.
+    - **Status**.
 
 **What you can do.**
 - **Certify a death** opens "Medical certificate of cause of death (Form 4)". It asks for:

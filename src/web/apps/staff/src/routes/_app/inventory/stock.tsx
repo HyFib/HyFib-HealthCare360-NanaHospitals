@@ -1,7 +1,7 @@
 import { Badge, Button, Caption1, Field, SearchBox, Select, Switch, Text, tokens } from '@fluentui/react-components';
 import { HistoryRegular } from '@fluentui/react-icons';
 import { formatInr, useSearchText } from '@hc360/core';
-import { DataTable, EmptyState, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
+import { DataTable, EmptyState, FilterBar, Page, PageHeader, Section, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -129,16 +129,11 @@ function StockPage() {
             size="small"
             columns={[
               {
-                key: 'code',
-                header: 'Code',
-                width: 110,
-                priority: 'low',
-                render: (r) => <Text font="monospace">{r.itemCode}</Text>,
-              },
-              {
                 key: 'item',
                 header: 'Item',
-                // The medicine's name is read whole (cut at 1280x720, 19 Dec 2026).
+                // The medicine's name is read whole (cut at 1280x720, 19 Dec 2026). Its code is under it with the type:
+                // in a column of its own, "Value at cost" was under the table's edge at a 1280 px window (PC check of
+                // 21 Dec 2026).
                 wrap: true,
                 render: (r) => (
                   <span>
@@ -149,7 +144,10 @@ function StockPage() {
                       </Badge>
                     )}
                     <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
-                      {itemTypeLabel[r.type]}
+                      <Text font="monospace" size={200}>
+                        <WholeText>{r.itemCode}</WholeText>
+                      </Text>{' '}
+                      · {itemTypeLabel[r.type]}
                     </Caption1>
                   </span>
                 ),

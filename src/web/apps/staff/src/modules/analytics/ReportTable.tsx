@@ -34,6 +34,9 @@ const useStyles = makeStyles({
   },
   numeric: { textAlign: 'end', justifyContent: 'flex-end', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' },
   text: { minWidth: '120px' },
+  // A dashboard tile is narrower than the report page: at a 1280 px window a four-column tile was 9 px wider than its
+  // card and scrolled sideways (PC check of 21 Dec 2026, 1280 px window). Its text columns may narrow further, wrapping.
+  compactText: { minWidth: '80px' },
   headerLabel: { display: 'inline-flex', alignItems: 'center', gap: '4px' },
   lock: { color: tokens.colorPaletteMarigoldForeground1, display: 'inline-flex' },
   row: { cursor: 'pointer', ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover } },
@@ -99,7 +102,7 @@ export function ReportTable({ result, onSort, onPage, onPageSize, onDrill, compa
                     key={column.key}
                     className={mergeClasses(
                       styles.headerCell,
-                      isNumericType(column.type) ? styles.numeric : styles.text,
+                      isNumericType(column.type) ? styles.numeric : compact ? styles.compactText : styles.text,
                     )}
                     sortDirection={onSort && active ? (result.desc ? 'descending' : 'ascending') : undefined}
                     onClick={

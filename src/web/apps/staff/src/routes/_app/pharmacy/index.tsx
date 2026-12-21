@@ -13,7 +13,7 @@ import {
   ReceiptMoneyRegular,
 } from '@fluentui/react-icons';
 import { formatInr } from '@hc360/core';
-import { DataTable, ErrorState, KpiCard, Page, PageHeader, Section } from '@hc360/ui';
+import { DataTable, ErrorState, KpiCard, Page, PageHeader, Section, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
@@ -177,8 +177,23 @@ function PharmacyDashboardPage() {
                 getRowId={(b) => b.batchId}
                 size="small"
                 columns={[
-                  { key: 'item', header: 'Medicine', render: (b) => <Text weight="semibold">{b.itemName}</Text> },
-                  { key: 'batch', header: 'Batch', render: (b) => <Text font="monospace">{b.batchNumber}</Text> },
+                  // The batch is under the medicine it is a pack of: in a column of its own, "Store" was past this
+                  // table's edge at a 1280 px window (PC check of 21 Dec 2026).
+                  {
+                    key: 'item',
+                    header: 'Medicine',
+                    render: (b) => (
+                      <span>
+                        <Text weight="semibold">{b.itemName}</Text>
+                        <Caption1 block className={styles.muted}>
+                          Batch{' '}
+                          <Text font="monospace" size={200}>
+                            <WholeText>{b.batchNumber}</WholeText>
+                          </Text>
+                        </Caption1>
+                      </span>
+                    ),
+                  },
                   {
                     key: 'expiry',
                     header: 'Expiry',

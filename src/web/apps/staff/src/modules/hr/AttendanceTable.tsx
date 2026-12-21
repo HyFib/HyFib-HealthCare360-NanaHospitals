@@ -95,11 +95,46 @@ export function AttendanceTable({
       ),
     });
   }
+  // Twelve columns needed some 1,270 px, and at a 1280 px window (a box of about 970 px) the pinned Status and "Correct"
+  // covered "OT-In to OT-Out", with Short and Notes out of view (PC check of 21 Dec 2026, 1280 px window). The out time
+  // now sits under the in time, the short hours under the time worked, and the OT-In to OT-Out time under the overtime:
+  // nine columns, about 880 px.
   columns.push(
     { key: 'shift', header: 'Shift', width: 70, render: (d) => d.shiftCode ?? '—' },
-    { key: 'in', header: 'In', width: 90, render: (d) => formatTime(d.firstIn) },
-    { key: 'out', header: 'Out', width: 90, render: (d) => formatTime(d.lastOut) },
-    { key: 'worked', header: 'Worked', width: 100, render: (d) => formatMinutes(d.workedMinutes) },
+    {
+      key: 'inOut',
+      header: 'In / out',
+      width: 80,
+      render: (d) => (
+        <span>
+          {formatTime(d.firstIn)}
+          <Caption1 block>{formatTime(d.lastOut)}</Caption1>
+        </span>
+      ),
+    },
+    {
+      key: 'worked',
+      header: 'Worked',
+      // "Short 2 h 15 min" under the time worked.
+      width: 110,
+      render: (d) => (
+        <span>
+          {formatMinutes(d.workedMinutes)}
+          {d.shortfallMinutes === null ? (
+            <span style={{ display: 'block' }}>
+              <Caption1>Short </Caption1>
+              <Tooltip content={SHORTFALL_NOT_KNOWN_HINT} relationship="description">
+                <Badge appearance="outline" color="warning" size="small" tabIndex={0}>
+                  {formatShortfall(null)}
+                </Badge>
+              </Tooltip>
+            </span>
+          ) : d.shortfallMinutes > 0 ? (
+            <Caption1 block>Short {formatShortfall(d.shortfallMinutes)}</Caption1>
+          ) : null}
+        </span>
+      ),
+    },
     {
       key: 'late',
       header: 'Late / early',
@@ -112,29 +147,18 @@ export function AttendanceTable({
           .filter(Boolean)
           .join(' · ') || '—',
     },
-    { key: 'ot', header: 'Overtime', priority: 'low', width: 100, render: (d) => formatMinutes(d.overtimeMinutes) },
     {
-      key: 'otWindow',
-      header: 'OT-In to OT-Out',
+      key: 'ot',
+      header: 'Overtime',
       priority: 'low',
-      width: 120,
-      render: (d) => formatMinutes(d.overtimeWindowMinutes),
-    },
-    {
-      key: 'short',
-      header: 'Short',
-      priority: 'low',
-      width: 100,
-      render: (d) =>
-        d.shortfallMinutes === null ? (
-          <Tooltip content={SHORTFALL_NOT_KNOWN_HINT} relationship="description">
-            <Badge appearance="outline" color="warning" size="small" tabIndex={0}>
-              {formatShortfall(null)}
-            </Badge>
-          </Tooltip>
-        ) : (
-          formatShortfall(d.shortfallMinutes)
-        ),
+      render: (d) => (
+        <span>
+          {formatMinutes(d.overtimeMinutes)}
+          {d.overtimeWindowMinutes > 0 && (
+            <Caption1 block>OT-In to OT-Out {formatMinutes(d.overtimeWindowMinutes)}</Caption1>
+          )}
+        </span>
+      ),
     },
     {
       key: 'status',

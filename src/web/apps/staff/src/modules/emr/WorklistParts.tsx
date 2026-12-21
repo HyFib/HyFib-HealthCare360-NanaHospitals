@@ -4,12 +4,15 @@ import type { Gender } from '@hc360/core';
 import { Children, type ReactNode } from 'react';
 
 const useStyles = makeStyles({
-  // The name, then age, sex and UHID, then the badges: on one line where the cell is wide enough, each going onto a
-  // line of its own as it narrows. The name and the UHID never wrap within themselves; narrower than the cell, they end
+  // The name, then age, sex and UHID on one line where the cell is wide enough, each going onto a line of its own as it
+  // narrows; the badges under them. The name and the UHID never wrap within themselves; narrower than the cell, they end
   // in an ellipsis (the whole of them in the title) rather than spill out of it.
   root: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: '6px', rowGap: '2px' },
   line: { minWidth: 0 },
-  badges: { display: 'flex', flexWrap: 'wrap', gap: '4px', minWidth: 0 },
+  // The badges always start a line of their own. Beside the name and UHID, the table measured the badges' column as wide
+  // as all three on one line, and Today's queue drew the patient 372 px wide, so that the row buttons covered "Waiting"
+  // (PC check of 21 Dec 2026, 1280 px window).
+  badges: { display: 'flex', flexWrap: 'wrap', gap: '4px', minWidth: 0, flexBasis: '100%' },
 });
 
 /**

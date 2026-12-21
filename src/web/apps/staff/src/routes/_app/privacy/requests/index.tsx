@@ -250,14 +250,19 @@ function RequestsPage() {
           onRetry={() => void requests.refetch()}
           getRowId={(r) => r.id}
           onRowClick={(r) => void navigate({ to: '/privacy/requests/$requestId', params: { requestId: r.id } })}
+          // Eight columns needed some 1,170 px, and at a 1280 px window Status covered "Identity" with the owner out of
+          // view (PC check of 21 Dec 2026, 1280 px window). The date received now sits under the reply-by date, and the
+          // fixed widths are only what a request number and the identity check need.
           columns={[
             {
               key: 'number',
               header: 'Number',
-              width: 170,
+              width: 120,
               render: (r) => (
                 <span>
-                  <Text font="monospace">{r.requestNumber}</Text>
+                  <WholeText>
+                    <Text font="monospace">{r.requestNumber}</Text>
+                  </WholeText>
                   <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
                     {requestChannelLabel[r.channel]}
                   </Caption1>
@@ -267,7 +272,7 @@ function RequestsPage() {
             {
               key: 'type',
               header: 'Type',
-              width: 150,
+              wrap: true,
               render: (r) => (
                 <span>
                   <Text weight="semibold">{requestTypeLabel[r.type]}</Text>
@@ -301,19 +306,24 @@ function RequestsPage() {
                 </span>
               ),
             },
-            {
-              key: 'received',
-              header: 'Received',
-              width: 120,
-              priority: 'low',
-              render: (r) => formatDate(r.receivedAt),
-            },
             // "Overdue" was cut at 1280x720 (19 Dec 2026).
-            { key: 'due', header: 'Reply by', wrap: true, render: (r) => <ReplyBy r={r} now={now} /> },
+            {
+              key: 'due',
+              header: 'Reply by',
+              wrap: true,
+              render: (r) => (
+                <span>
+                  <ReplyBy r={r} now={now} />
+                  <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                    Received {formatDate(r.receivedAt)}
+                  </Caption1>
+                </span>
+              ),
+            },
             {
               key: 'identity',
               header: 'Identity',
-              width: 110,
+              width: 90,
               render: (r) => <IdentityState verified={r.identityVerified} type={r.type} />,
             },
             {
