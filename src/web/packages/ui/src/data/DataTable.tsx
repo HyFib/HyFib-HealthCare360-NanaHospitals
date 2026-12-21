@@ -391,6 +391,45 @@ function naturalColumnWidths(table: HTMLTableElement, keys: readonly string[]): 
 }
 
 /**
+ * The width each column's widest word needs, by column key: from the start of the cell's content to the end of its
+ * text laid out as narrow as it goes, breaking only between words. A column that wraps its text is never made narrower
+ * than this (shareColumns), so that no word, a name or a number, is broken or runs over the column beside it. Columns
+ * hidden on a narrow screen are not measured.
+ */
+function shortestColumnWidths(table: HTMLTableElement, keys: readonly string[]): Record<string, number> {
+  const widths: Record<string, number> = {};
+  const cells: { key: string; cell: HTMLTableCellElement; main: HTMLElement }[] = [];
+  for (const row of Array.from(table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr'))) {
+    Array.from(row.cells).forEach((cell, index) => {
+      const key = keys[index];
+      const main = cell.querySelector<HTMLElement>('.fui-TableCellLayout__main');
+      if (key && main && cell.offsetParent !== null) {
+        cells.push({ key, cell, main });
+      }
+    });
+  }
+  // As for the full widths: all laid out at once, measured, and put back.
+  for (const { main } of cells) {
+    main.style.width = 'min-content';
+    main.style.whiteSpace = 'normal';
+    main.style.overflowWrap = 'normal';
+  }
+  for (const { key, cell, main } of cells) {
+    const start = cell.getBoundingClientRect().left + (parseFloat(getComputedStyle(cell).paddingLeft) || 0);
+    const needed = Math.ceil(main.getBoundingClientRect().right - start) + 1;
+    if (needed > (widths[key] ?? 0)) {
+      widths[key] = needed;
+    }
+  }
+  for (const { main } of cells) {
+    main.style.width = '';
+    main.style.whiteSpace = '';
+    main.style.overflowWrap = '';
+  }
+  return widths;
+}
+
+/**
  * How far from the table's right edge each kept column sits (Column.pin), in pixels by column key: the widths of the
  * row buttons' column and of the kept columns to its right.
  */
@@ -477,6 +516,7 @@ export function shareColumns<T>(
   hidden: ReadonlySet<string> = new Set(),
   givenMinimum: ReadonlySet<string> = new Set(),
   natural: Readonly<Record<string, number>> = {},
+  shortest: Readonly<Record<string, number>> = {},
 ): Column<T>[] {
   const shown = columns.filter((column) => !hidden.has(column.key));
   const shared = shown.filter((column) => column.width === undefined);
@@ -503,16 +543,34 @@ export function shareColumns<T>(
     givenMinimum.has(column.key)
       ? (column.minWidth ?? MIN_COLUMN_WIDTH)
       : Math.max(column.minWidth ?? MIN_COLUMN_WIDTH, floor(column));
-  const level = shareLevel(shared.map(need), room);
+  // When even each column's need does not fit, the table would scroll sideways, and the columns kept in view at its
+  // right edge would cover the last ones: "Applied" on Leave, "Booking" on Health check-ups, "Billing" on Dialysis at a
+  // 1280 px window (PC check of 21 Dec 2026, some 50 screens). Before that, a column of text its screen gave no minimum
+  // wraps onto more lines, down to its widest word: a name or a date on two lines is read whole, where a column out of
+  // view is not read at all. Identifiers, amounts and other text that must stay whole (Column.fitContent, end-aligned
+  // columns) keep their width, and so does a minimum the screen gave. Its widest word is measured (shortestColumnWidths);
+  // a column not yet measured keeps its need.
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  const squeezable = (column: Column<T>) =>
+    !givenMinimum.has(column.key) && !keepsWhole(column) && shortest[column.key] !== undefined;
+  const squeeze = sum(shared.map(need)) > room && shared.some(squeezable);
+  const least = (column: Column<T>) =>
+    squeeze && squeezable(column)
+      ? Math.min(need(column), Math.max(column.minWidth ?? MIN_COLUMN_WIDTH, shortest[column.key]!))
+      : need(column);
+  const level = shareLevel(shared.map(least), room);
   const sharedKeys = new Set(shared.map((column) => column.key));
   return columns.map((column) => {
     if (!sharedKeys.has(column.key)) {
       return column;
     }
-    const needed = need(column);
+    const needed = least(column);
+    // A squeezed column narrower than its text on one line wraps it, rather than shortening it to "…".
+    const wraps =
+      squeeze && squeezable(column) && (natural[column.key] ?? 0) > Math.max(needed, level) ? { wrap: true } : {};
     // More than an equal share: given what it needs. Otherwise it shares the rest, and keeps its need as its minimum,
     // so that the table scrolls before it is narrowed past it.
-    return needed > level ? { ...column, width: needed } : { ...column, minWidth: needed };
+    return needed > level ? { ...column, ...wraps, width: needed } : { ...column, ...wraps, minWidth: needed };
   });
 }
 
@@ -547,6 +605,7 @@ function useMeasuredWidths(
   const pinList = pinKeys.join('\u0000');
   const pinRef = useRef<ReadonlySet<string>>(new Set());
   const [natural, setNatural] = useState<Record<string, number>>({});
+  const [shortest, setShortest] = useState<Record<string, number>>({});
   const [offsets, setOffsets] = useState<Record<string, number>>({});
   const keysRef = useRef<readonly string[]>([]);
   const fitRef = useRef<ReadonlySet<string>>(new Set());
@@ -566,6 +625,8 @@ function useMeasuredWidths(
     setNeeds((known) => (sameWidths(known, measured) ? known : measured));
     const full = naturalColumnWidths(table, keysRef.current);
     setNatural((known) => (sameWidths(known, full) ? known : full));
+    const words = shortestColumnWidths(table, keysRef.current);
+    setShortest((known) => (sameWidths(known, words) ? known : words));
     const pins = pinOffsets(table, keysRef.current, pinRef.current);
     setOffsets((known) => (sameWidths(known, pins) ? known : pins));
     // The width the table's box gives it, and which columns a narrow screen hides, for shareColumns.
@@ -628,7 +689,7 @@ function useMeasuredWidths(
     [measure],
   );
 
-  return [ref, width, needs, room, natural, offsets, placePins] as const;
+  return [ref, width, needs, room, natural, shortest, offsets, placePins] as const;
 }
 
 /**
@@ -662,7 +723,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   // on top of the columns after it, which then could not be read at any scroll (Reason on Recalls, the Overdue badge on
   // Births at 1280x720, PC re-check of 32f00273, 19 Dec 2026).
   const ordered = endPinned(props.columns);
-  const [tableRef, actionsWidth, neededWidths, room, natural, offsets, placePins] = useMeasuredWidths(
+  const [tableRef, actionsWidth, neededWidths, room, natural, shortest, offsets, placePins] = useMeasuredWidths(
     props.rows,
     props.rowActions,
     ordered.map((column) => column.key),
@@ -676,6 +737,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     room.hidden,
     new Set(ordered.filter((column) => column.minWidth !== undefined).map((column) => column.key)),
     natural,
+    shortest,
   );
   const layout = `${columns.map((column) => `${column.key}:${column.width ?? ''}:${column.minWidth ?? ''}`).join('|')}|${actionsWidth ?? ''}|${room.available}`;
   useLayoutEffect(() => placePins(), [placePins, layout]);
