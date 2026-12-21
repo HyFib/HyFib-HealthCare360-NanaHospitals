@@ -8,7 +8,7 @@ import { DecisionButtons } from '@/modules/hr/ApprovalActions';
 import { hrApi, hrKeys, hrQueries, type MyProfileDto } from '@/modules/hr/api';
 import { formatDays } from '@/modules/hr/attendance';
 import { regularisationKindLabel, type ApprovalStatus } from '@/modules/hr/labels';
-import { leavePeriodCellText } from '@/modules/hr/leave';
+import { dateTimeCellText, leavePeriodCellText } from '@/modules/hr/leave';
 import { SelfServicePage } from '@/modules/hr/SelfServicePage';
 import { formatTimeOfDay } from '@/modules/hr/shared/dates';
 import { Stack, Toolbar } from '@/modules/hr/shared/layout';
@@ -110,7 +110,13 @@ function Team({ profile }: { profile: MyProfileDto }) {
             },
             { key: 'period', header: 'Dates', wrap: true, render: (r) => leavePeriodCellText(r) },
             { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
-            { key: 'applied', header: 'Applied', priority: 'low', render: (r) => formatDateTime(r.appliedAt) },
+            {
+              key: 'applied',
+              header: 'Applied',
+              priority: 'low',
+              wrap: true,
+              render: (r) => dateTimeCellText(formatDateTime(r.appliedAt)),
+            },
             { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
           ]}
           rowActions={(r) =>

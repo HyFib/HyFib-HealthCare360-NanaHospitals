@@ -16,7 +16,7 @@ import { hrApi, hrKeys, hrQueries, type LeaveRequestDto } from '@/modules/hr/api
 import { formatDays } from '@/modules/hr/attendance';
 import { EmployeePicker, type PickedEmployee } from '@/modules/hr/EmployeePicker';
 import { APPROVAL_STATUSES, BALANCE_VIEWERS, HR_PERMISSIONS as P, type ApprovalStatus } from '@/modules/hr/labels';
-import { canCancelLeave, leavePeriodCellText, leavePeriodText } from '@/modules/hr/leave';
+import { canCancelLeave, dateTimeCellText, leavePeriodCellText, leavePeriodText } from '@/modules/hr/leave';
 import { LeaveOnBehalfDialog } from '@/modules/hr/LeaveOnBehalfDialog';
 import { LEAVE_NAV } from '@/modules/hr/nav';
 import { isIsoDate } from '@/modules/hr/shared/dates';
@@ -190,7 +190,13 @@ function LeaveRequestsPage() {
             },
             { key: 'period', header: 'Dates', wrap: true, render: (r) => leavePeriodCellText(r) },
             { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
-            { key: 'applied', header: 'Applied', priority: 'low', render: (r) => formatDateTime(r.appliedAt) },
+            {
+              key: 'applied',
+              header: 'Applied',
+              priority: 'low',
+              wrap: true,
+              render: (r) => dateTimeCellText(formatDateTime(r.appliedAt)),
+            },
             {
               key: 'status',
               header: 'Status',

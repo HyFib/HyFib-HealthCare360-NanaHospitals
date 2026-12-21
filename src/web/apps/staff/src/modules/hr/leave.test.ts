@@ -4,6 +4,7 @@ import {
   applicableLeaveTypes,
   balanceFor,
   canCancelLeave,
+  dateTimeCellText,
   daysText,
   estimateLeaveDays,
   leavePeriodCellText,
@@ -118,5 +119,11 @@ describe('leave period text', () => {
       toSession: 'FirstHalf',
     });
     expect(text).toBe('27\u00a0Dec\u00a02026 (from the second half) to 28\u00a0Dec\u00a02026 (first half only)');
+  });
+});
+
+describe('date and time in a table cell', () => {
+  it('breaks only after the comma, so the time keeps its am or pm', () => {
+    expect(dateTimeCellText('20 Dec 2026, 11:42 am')).toBe('20\u00a0Dec\u00a02026, 11:42\u00a0am');
   });
 });

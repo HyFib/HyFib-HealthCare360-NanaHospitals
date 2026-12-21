@@ -48,7 +48,7 @@ import { hrApi, hrKeys, hrQueries, type LeaveBalanceDto, type LeaveRequestDto } 
 import { formatDays } from './attendance';
 import type { PickedEmployee } from './EmployeePicker';
 import { BALANCE_VIEWERS, HR_PERMISSIONS } from './labels';
-import { canCancelLeave, leavePeriodCellText, leavePeriodText } from './leave';
+import { canCancelLeave, dateTimeCellText, leavePeriodCellText, leavePeriodText } from './leave';
 import { OwnLeaveNote } from './shared/ownLeave';
 import { useMyEmployeeId } from './shared/useMyEmployeeId';
 import { EncashLeaveDialog, EncashmentsTable } from './LeaveEncashment';
@@ -218,7 +218,13 @@ export function EmployeeLeave({ employee, readOnly }: { employee: PickedEmployee
               { key: 'days', header: 'Days', align: 'end', width: 70, render: (r) => formatDays(r.days) },
               { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
               { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-              { key: 'applied', header: 'Applied', priority: 'low', render: (r) => formatDateTime(r.appliedAt) },
+              {
+                key: 'applied',
+                header: 'Applied',
+                priority: 'low',
+                wrap: true,
+                render: (r) => dateTimeCellText(formatDateTime(r.appliedAt)),
+              },
             ]}
             rowActions={(r) => (
               <span style={{ display: 'inline-flex', gap: 4 }}>

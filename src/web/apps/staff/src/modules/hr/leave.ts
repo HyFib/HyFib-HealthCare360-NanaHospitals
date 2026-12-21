@@ -98,3 +98,14 @@ export function leavePeriodText(r: {
 export function leavePeriodCellText(r: Parameters<typeof leavePeriodText>[0]): string {
   return leavePeriodText(r).replace(/(\d{1,2}) (\p{L}+) (\d{4})/gu, '$1\u00a0$2\u00a0$3');
 }
+
+/**
+ * A date and time for a table cell that wraps, as "20 Dec 2026, 11:42 am": the line breaks only after the comma, so the
+ * time keeps its "am" or "pm". At a 1280 px window Applied lost it ("20 Dec 2026, 11:42…", PC check of 21 Dec 2026).
+ */
+export function dateTimeCellText(text: string): string {
+  return text
+    .split(', ')
+    .map((part) => part.replace(/ /g, '\u00a0'))
+    .join(', ');
+}
