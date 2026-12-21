@@ -551,13 +551,17 @@ export function shareColumns<T>(
   // columns) keep their width, and so does a minimum the screen gave. Its widest word is measured (shortestColumnWidths);
   // a column not yet measured keeps its need.
   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  // Only a column whose widest word is narrower than its need gains from wrapping: one whose text cannot break narrower
+  // (a nowrap caption, a long word) would run over the column beside it when it wraps (the error on Scheduled e-mails at
+  // a 1024 px window), so it keeps its need and is shortened to "…" as before.
   const squeezable = (column: Column<T>) =>
-    !givenMinimum.has(column.key) && !keepsWhole(column) && shortest[column.key] !== undefined;
+    !givenMinimum.has(column.key) &&
+    !keepsWhole(column) &&
+    shortest[column.key] !== undefined &&
+    shortest[column.key]! < need(column);
   const squeeze = sum(shared.map(need)) > room && shared.some(squeezable);
   const least = (column: Column<T>) =>
-    squeeze && squeezable(column)
-      ? Math.min(need(column), Math.max(column.minWidth ?? MIN_COLUMN_WIDTH, shortest[column.key]!))
-      : need(column);
+    squeeze && squeezable(column) ? Math.max(column.minWidth ?? MIN_COLUMN_WIDTH, shortest[column.key]!) : need(column);
   const level = shareLevel(shared.map(least), room);
   const sharedKeys = new Set(shared.map((column) => column.key));
   return columns.map((column) => {

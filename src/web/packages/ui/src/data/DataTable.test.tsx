@@ -381,6 +381,16 @@ describe('shareColumns', () => {
     expect(find(tight, 'reason').minWidth ?? find(tight, 'reason').width).toBeGreaterThanOrEqual(90);
   });
 
+  it('does not wrap a column whose text cannot break narrower than its need', () => {
+    // "error" holds a caption that never wraps, 200 px wide: wrapped at 120 it would run over the next column.
+    const columns = [column('name'), column('error')];
+    const natural = { name: 300, error: 200 };
+    const shared = shareColumns(columns, 200, undefined, new Set(), new Set(), natural, { name: 80, error: 200 });
+    expect(find(shared, 'error').wrap).toBeUndefined();
+    expect(find(shared, 'error').minWidth ?? find(shared, 'error').width).toBe(SHARED_TEXT_WIDTH);
+    expect(find(shared, 'name').wrap).toBe(true);
+  });
+
   it('leaves a column it has not measured, or whose minimum the screen gave, as it was when the table is short of room', () => {
     const columns = [column('name'), column('reason', { minWidth: 120 })];
     const shared = shareColumns(columns, 200, undefined, new Set(), given('reason'), { name: 200, reason: 200 }, {});
