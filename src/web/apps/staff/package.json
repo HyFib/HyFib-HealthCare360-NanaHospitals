@@ -16,11 +16,11 @@
   "dependencies": {
     "@fluentui/react-components": "9.75.3",
     "@fluentui/react-datepicker-compat": "0.6.42",
-    "@fluentui/react-icons": "2.0.347",
+    "@fluentui/react-icons": "2.0.348",
     "@hc360/core": "workspace:*",
     "@hc360/ui": "workspace:*",
-    "@hookform/resolvers": "7.0.12",
-    "@tanstack/react-query": "5.108.6",
+    "@hookform/resolvers": "7.0.16",
+    "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "echarts": "6.1.0",
     "qrcode.react": "4.2.0",
@@ -31,18 +31,18 @@
     "zustand": "5.1.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@tanstack/router-plugin": "1.170.1",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.14",
-    "@types/node": "26.6.11",
+    "@testing-library/user-event": "14.6.15",
+    "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
-    "jsdom": "31.0.1",
+    "jsdom": "31.3.0",
     "typescript": "6.0.3",
-    "vite": "8.4.1",
+    "vite": "8.4.2",
     "vitest": "5.1.2"
   }
 }
