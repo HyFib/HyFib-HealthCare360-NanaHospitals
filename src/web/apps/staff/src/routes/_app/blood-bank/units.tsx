@@ -1,7 +1,7 @@
-import { Button, Field, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
+import { Button, Caption1, Field, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
 import { DeleteRegular, LockOpenRegular, PrintRegular } from '@fluentui/react-icons';
 import { useSearchText, type BloodGroup } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, useNotify, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -142,10 +142,20 @@ function BloodUnitsPage() {
           onRetry={() => void units.refetch()}
           getRowId={(u) => u.id}
           columns={[
+            // At a 1280 px window the Status column and row buttons covered "Stored at" (PC check of 21 Dec 2026, 1280 px
+            // window): where the unit is stored now sits under its number, and "On hold" on a line under the status.
             {
               key: 'number',
-              header: 'Unit',
-              render: (u) => <Text style={{ fontFamily: tokens.fontFamilyMonospace }}>{u.unitNumber}</Text>,
+              header: 'Unit, stored at',
+              wrap: true,
+              render: (u) => (
+                <span>
+                  <WholeText>
+                    <Text style={{ fontFamily: tokens.fontFamilyMonospace }}>{u.unitNumber}</Text>
+                  </WholeText>
+                  {u.storageLocation && <Caption1 block>{u.storageLocation}</Caption1>}
+                </span>
+              ),
             },
             {
               key: 'component',
@@ -160,12 +170,15 @@ function BloodUnitsPage() {
               render: (u) => (
                 <span>
                   <UnitStatusBadge status={u.status} />
-                  <OnHoldBadge unit={u} />
+                  {u.isOnHold && (
+                    <span style={{ display: 'block', marginTop: 2 }}>
+                      <OnHoldBadge unit={u} />
+                    </span>
+                  )}
                 </span>
               ),
             },
             { key: 'tti', header: 'Screening', priority: 'low', render: (u) => <TtiBadge tti={u.tti} /> },
-            { key: 'store', header: 'Stored at', priority: 'low', render: (u) => u.storageLocation ?? '—' },
           ]}
           rowActions={(u) => (
             <span style={{ display: 'inline-flex', gap: 4 }}>

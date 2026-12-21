@@ -1,7 +1,7 @@
 import { Button, Caption1, Text } from '@fluentui/react-components';
 import { CheckmarkRegular, OpenRegular, PersonAddRegular } from '@fluentui/react-icons';
 import { formatRelative } from '@hc360/core';
-import { ConfirmDialog, DataTable, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import { ConfirmDialog, DataTable, Page, PageHeader, Section, StatusBadge, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -74,11 +74,22 @@ function AbhaSharesPage() {
             onRetry={() => void shares.refetch()}
             getRowId={(s) => s.id}
             columns={[
+              // At a 1280 px window the row buttons, some 300 px with "Take off queue", covered the time shared and the
+              // record (PC check of 21 Dec 2026, 1280 px window): the counter now sits under the token, and the time
+              // shared under the status.
               {
                 key: 'token',
                 header: 'Token',
                 width: 90,
-                render: (s) => <Text font="monospace">{tokenLabel(s.tokenNumber)}</Text>,
+                wrap: true,
+                render: (s) => (
+                  <span>
+                    <WholeText>
+                      <Text font="monospace">{tokenLabel(s.tokenNumber)}</Text>
+                    </WholeText>
+                    {s.counter && <Caption1 block>{s.counter}</Caption1>}
+                  </span>
+                ),
               },
               {
                 key: 'name',
@@ -104,16 +115,15 @@ function AbhaSharesPage() {
                   </>
                 ),
               },
-              { key: 'counter', header: 'Counter', priority: 'low', width: 100, render: (s) => s.counter },
-              { key: 'shared', header: 'Shared', width: 120, render: (s) => formatRelative(s.sharedAt) },
               {
                 key: 'record',
                 header: 'Record',
+                wrap: true,
                 render: (s) =>
                   s.patient ? (
                     <>
                       <Text>
-                        {s.patient.fullName} ({s.patient.uhid})
+                        {s.patient.fullName} (<WholeText>{s.patient.uhid}</WholeText>)
                       </Text>
                       {s.status === 'Waiting' && s.matchedBy && (
                         <Caption1 block>Matched by {matchedByLabel(s.matchedBy)}</Caption1>
@@ -123,7 +133,17 @@ function AbhaSharesPage() {
                     '—'
                   ),
               },
-              { key: 'status', header: 'Status', width: 110, render: (s) => <StatusBadge status={s.status} /> },
+              {
+                key: 'status',
+                header: 'Status',
+                width: 110,
+                render: (s) => (
+                  <span>
+                    <StatusBadge status={s.status} />
+                    <Caption1 block>Shared {formatRelative(s.sharedAt)}</Caption1>
+                  </span>
+                ),
+              },
             ]}
             rowActions={(s) =>
               s.status === 'Waiting' && (
