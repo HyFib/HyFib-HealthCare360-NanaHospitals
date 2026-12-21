@@ -89,3 +89,12 @@ export function leavePeriodText(r: {
   }
   return `${formatDateOnly(r.fromDate)}${sessionNote(r.fromSession, 'from')} to ${formatDateOnly(r.toDate)}${sessionNote(r.toSession, 'to')}`;
 }
+
+/**
+ * The leave period for a table cell, which wraps: each date keeps together ("27 Dec 2026", never "27 Dec / 2026"), and the
+ * line breaks only between the dates or before a half-day note. At a 1280 px window the cell cut the end date to
+ * "27 Dec 2026 to 28…", which an approver needs before pressing Approve (PC check of 21 Dec 2026).
+ */
+export function leavePeriodCellText(r: Parameters<typeof leavePeriodText>[0]): string {
+  return leavePeriodText(r).replace(/(\d{1,2}) (\p{L}+) (\d{4})/gu, '$1\u00a0$2\u00a0$3');
+}

@@ -6,6 +6,7 @@ import {
   canCancelLeave,
   daysText,
   estimateLeaveDays,
+  leavePeriodCellText,
   leavePeriodText,
   needsDocument,
   sessionNote,
@@ -107,5 +108,15 @@ describe('leave period text', () => {
         toSession: 'SecondHalf',
       }),
     ).toMatch(/28 Sep.*2026 \(from the second half\) to 30 Sep.*2026$/);
+  });
+
+  it('keeps each date together in a table cell, so the cell wraps only between the dates', () => {
+    const text = leavePeriodCellText({
+      fromDate: '2026-12-27',
+      fromSession: 'SecondHalf',
+      toDate: '2026-12-28',
+      toSession: 'FirstHalf',
+    });
+    expect(text).toBe('27\u00a0Dec\u00a02026 (from the second half) to 28\u00a0Dec\u00a02026 (first half only)');
   });
 });
