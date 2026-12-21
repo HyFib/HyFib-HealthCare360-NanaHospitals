@@ -34,7 +34,7 @@ import {
 } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { formatDateTime, isApiError } from '@hc360/core';
-import { applyServerErrors, DataTable, ErrorState, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import { applyServerErrors, DataTable, ErrorState, Page, PageHeader, Section, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { ErasureLedgerSection } from '@/modules/privacy/ErasureLedgerSection';
@@ -625,39 +625,47 @@ function ReviewSection() {
                 ? (h) => void navigate({ to: '/privacy/requests/$requestId', params: { requestId: h.requestId } })
                 : undefined
             }
+            // Five columns needed some 640 px in a box of about 446 px at a 1280 px window, and Review covered the UHID
+            // with "Kept" out of view (PC check of 21 Dec 2026, 1280 px window). How long the records are kept now sits
+            // under the request, and the UHID under the name, marked whole so that it is never cut.
             columns={[
               {
                 key: 'request',
                 header: 'Request',
-                width: 150,
-                render: (h) => <Text font="monospace">{h.requestNumber}</Text>,
+                width: 120,
+                wrap: true,
+                render: (h) => {
+                  const kept = keptUntilText(h.retainedUntil, h.retainedPermanently);
+                  return (
+                    <span>
+                      <WholeText>
+                        <Text font="monospace">{h.requestNumber}</Text>
+                      </WholeText>
+                      {kept !== '—' && (
+                        <Caption1 block className={styles.muted}>
+                          {`Kept ${kept.charAt(0).toLowerCase()}${kept.slice(1)}`}
+                        </Caption1>
+                      )}
+                    </span>
+                  );
+                },
               },
               {
                 key: 'patient',
                 header: 'Patient',
+                wrap: true,
                 render: (h) => (
                   <span>
                     <Text>{h.principalName}</Text>
-                    {!h.uhid && (
-                      <Caption1 block className={styles.muted}>
-                        Not a registered patient
-                      </Caption1>
-                    )}
+                    <Caption1 block className={styles.muted}>
+                      {h.uhid ? <WholeText>{h.uhid}</WholeText> : 'Not a registered patient'}
+                    </Caption1>
                   </span>
                 ),
               },
-              // In a column of its own that is never cut: under the name it lost its last digit at 1280x720 (19 Dec 2026).
-              {
-                key: 'uhid',
-                header: 'UHID',
-                fitContent: true,
-                render: (h) => (h.uhid ? <Text font="monospace">{h.uhid}</Text> : '—'),
-              },
-              { key: 'kept', header: 'Kept', render: (h) => keptUntilText(h.retainedUntil, h.retainedPermanently) },
               {
                 key: 'status',
                 header: 'Review',
-                width: 140,
                 render: (h) =>
                   h.isDue ? (
                     <Badge appearance="tint" color="warning">

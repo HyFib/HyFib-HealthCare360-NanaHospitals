@@ -148,6 +148,10 @@ function MtpRegisterPage() {
           onRetry={() => void register.refetch()}
           getRowId={(r) => r.id}
           size="small"
+          // Ten columns needed some 1,320 px, and at a 1280 px window the doctors and the remarks were past the edge (PC
+          // check of 21 Dec 2026, 1280 px window). Every entry of the register is still shown, under the column it belongs
+          // with: the address under the woman, the reasons under the pregnancy, the discharge under the termination, and
+          // the doctor who performed it under the one who formed the opinion.
           columns={[
             {
               key: 'serial',
@@ -179,49 +183,65 @@ function MtpRegisterPage() {
                       .map((part) => ` · ${String(part).trim()}`)
                       .join('')}
                   </Caption1>
+                  {r.address && (
+                    <Caption1 block className={styles.muted}>
+                      {r.address}
+                    </Caption1>
+                  )}
                 </span>
               ),
             },
-            { key: 'address', header: 'Address', priority: 'low', wrap: true, render: (r) => r.address },
-            { key: 'weeks', header: 'Pregnancy', render: (r) => `${r.weeksOfGestation} weeks` },
             {
-              key: 'reasons',
-              header: 'Reasons',
-              priority: 'low',
+              key: 'weeks',
+              header: 'Pregnancy',
               wrap: true,
-              render: (r) =>
-                [r.grounds.map((g) => mtpGroundLabel[g]).join('; '), r.category ? mtpCategoryLabel[r.category] : null]
+              render: (r) => {
+                const reasons = [
+                  r.grounds.map((g) => mtpGroundLabel[g]).join('; '),
+                  r.category ? mtpCategoryLabel[r.category] : null,
+                ]
                   .filter(Boolean)
-                  .join(' · '),
+                  .join(' · ');
+                return (
+                  <span>
+                    {`${r.weeksOfGestation} weeks`}
+                    {reasons && <Caption1 block>{reasons}</Caption1>}
+                  </span>
+                );
+              },
             },
             {
               key: 'terminated',
               header: 'Terminated',
-              render: (r) =>
-                r.terminatedOn ? (
+              wrap: true,
+              render: (r) => {
+                const discharged = [r.dischargedOn ? `Discharged ${formatDate(r.dischargedOn)}` : null, r.outcome]
+                  .filter(Boolean)
+                  .join(' · ');
+                return (
                   <span>
-                    {formatDate(r.terminatedOn)}
-                    <Caption1 block>{r.method ? mtpMethodLabel[r.method] : ''}</Caption1>
+                    {r.terminatedOn ? formatDate(r.terminatedOn) : 'Not yet done'}
+                    {r.terminatedOn && r.method && <Caption1 block>{mtpMethodLabel[r.method]}</Caption1>}
+                    {discharged && (
+                      <Caption1 block className={styles.muted}>
+                        {discharged}
+                      </Caption1>
+                    )}
                   </span>
-                ) : (
-                  'Not yet done'
-                ),
-            },
-            {
-              key: 'discharged',
-              header: 'Discharged',
-              priority: 'low',
-              render: (r) =>
-                [r.dischargedOn ? formatDate(r.dischargedOn) : null, r.outcome].filter(Boolean).join(' · '),
+                );
+              },
             },
             // Doctors' names are read whole (19 Dec 2026).
-            { key: 'opinion', header: 'Opinion formed by', priority: 'low', wrap: true, render: (r) => r.opinionBy },
             {
-              key: 'performed',
-              header: 'Performed by',
-              priority: 'low',
+              key: 'opinion',
+              header: 'Doctors',
               wrap: true,
-              render: (r) => r.performedBy ?? '',
+              render: (r) => (
+                <span>
+                  {`Opinion: ${r.opinionBy}`}
+                  {r.performedBy && <Caption1 block>{`Performed: ${r.performedBy}`}</Caption1>}
+                </span>
+              ),
             },
             { key: 'remarks', header: 'Remarks', priority: 'low', wrap: true, render: (r) => r.remarks ?? '' },
           ]}
