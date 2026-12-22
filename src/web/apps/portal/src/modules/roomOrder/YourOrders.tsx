@@ -2,7 +2,7 @@ import { Button, makeStyles, tokens } from '@fluentui/react-components';
 import { DismissRegular } from '@fluentui/react-icons';
 import { isApiError } from '@hc360/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { Tone } from '@/components/ListRow';
 import { RowCard } from '@/components/ListRow';
@@ -17,8 +17,15 @@ import { CANCELLED_KEY, FOR_KEY, STATUS_KEY } from './model';
 const useStyles = makeStyles({
   list: { display: 'flex', flexDirection: 'column', gap: '12px', margin: 0, padding: 0, listStyle: 'none' },
   heading: { margin: '0 0 8px', fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold },
-  order: { display: 'flex', flexDirection: 'column', gap: '6px' },
-  top: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' },
+  order: { display: 'flex', flexDirection: 'column', gap: '6px', flexGrow: 1, minWidth: 0 },
+  top: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+    ':focus-visible': { outline: `3px solid ${tokens.colorStrokeFocus2}`, outlineOffset: '2px' },
+  },
   number: { fontWeight: tokens.fontWeightSemibold, fontSize: tokens.fontSizeBase400 },
   muted: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
   lines: { margin: 0, paddingLeft: '18px' },
@@ -89,6 +96,23 @@ function OrderCard({ token, order }: { token: string; order: PublicRoomOrder }) 
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const summary = useRef<HTMLSpanElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  // The button goes once the order is cancelled or the kitchen takes it on. Focus on it moves to the order and where it
+  // has got to, rather than to nothing.
+  const handOnFocus = useCallback(
+    (actions: HTMLSpanElement | null) => () => {
+      if (actions?.contains(document.activeElement)) {
+        summary.current?.focus();
+      }
+    },
+    [],
+  );
+  // The question took focus from the button that asked it.
+  const close = () => {
+    setAsking(false);
+    (cancelButton.current ?? summary.current)?.focus();
+  };
 
   const cancel = async () => {
     setBusy(true);
@@ -96,20 +120,19 @@ function OrderCard({ token, order }: { token: string; order: PublicRoomOrder }) 
     try {
       const cancelled = await roomOrderApi.cancel(token, order.id);
       queryClient.setQueryData(roomOrderKeys.order(token, order.id), cancelled);
-      setAsking(false);
     } catch (caught) {
       setError(caught);
-      setAsking(false);
       void queryClient.invalidateQueries({ queryKey: roomOrderKeys.order(token, order.id) });
     } finally {
       setBusy(false);
+      close();
     }
   };
 
   return (
     <RowCard>
       <div className={styles.order}>
-        <span className={styles.top}>
+        <span ref={summary} tabIndex={-1} className={styles.top}>
           <span className={styles.number}>{order.orderNumber}</span>
           <StatusPill tone={TONE[order.status]}>{t(STATUS_KEY[order.status])}</StatusPill>
         </span>
@@ -137,8 +160,8 @@ function OrderCard({ token, order }: { token: string; order: PublicRoomOrder }) 
         )}
         {error !== null && <Notice intent="warning">{describeError(error, t, 'errors.saveTitle').message}</Notice>}
         {order.canCancel && (
-          <span className={styles.actions}>
-            <Button icon={<DismissRegular />} onClick={() => setAsking(true)}>
+          <span ref={handOnFocus} className={styles.actions}>
+            <Button ref={cancelButton} icon={<DismissRegular />} onClick={() => setAsking(true)}>
               {t('roomOrder.cancel')}
             </Button>
           </span>
@@ -152,7 +175,7 @@ function OrderCard({ token, order }: { token: string; order: PublicRoomOrder }) 
         destructive
         busy={busy}
         onConfirm={() => void cancel()}
-        onDismiss={() => setAsking(false)}
+        onDismiss={close}
       >
         {t('roomOrder.cancel.body')}
       </ConfirmDialog>

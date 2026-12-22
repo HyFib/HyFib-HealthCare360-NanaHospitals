@@ -11,6 +11,7 @@ import { useT } from '@/i18n';
 import { isWellFormedLinkToken } from '@/lib/linkToken';
 import { prepareProof } from '@/lib/proofOfWork';
 import {
+  isOver,
   ROOM_CLOSED_NO_PATIENT,
   roomOrderApi,
   roomOrderKeys,
@@ -37,6 +38,8 @@ const FEATURE_OFF = 'feature.disabled';
 
 const useStyles = makeStyles({
   place: { margin: 0, fontSize: tokens.fontSizeBase400, fontWeight: tokens.fontWeightSemibold },
+  // In one piece on a narrow phone: "GW-12-1" broken at its hyphen over two lines reads as another bed.
+  bed: { display: 'inline-block' },
   hospital: { margin: 0, color: tokens.colorNeutralForeground2 },
   page: { display: 'flex', flexDirection: 'column', gap: '24px' },
   heading: { margin: '0', fontSize: tokens.fontSizeBase500, fontWeight: tokens.fontWeightSemibold },
@@ -53,6 +56,9 @@ function RoomOrderPage() {
   const [placed, setPlaced] = useState<PublicRoomOrder | null>(null);
   const [lateInvalid, setLateInvalid] = useState(false);
   const [checking, setChecking] = useState(false);
+  // "The canteen will bring it" is said only while it is true: not once the order is delivered, cancelled or gone.
+  const latest = useQuery({ ...roomOrderQueries.order(token, placed?.id ?? ''), enabled: placed !== null });
+  const coming = placed && orderIds.includes(placed.id) && !isOver((latest.data ?? placed).status) ? placed : null;
   const open = Boolean(menu.data) && menu.data?.closed === null;
   // Solved while the order is put together, so placing it does not wait (SRS SEC-06); again after each order.
   useEffect(() => {
@@ -69,7 +75,8 @@ function RoomOrderPage() {
     const order = await roomOrderApi.place(token, request, setChecking);
     rememberOrder(token, order.id);
     queryClient.setQueryData(roomOrderKeys.order(token, order.id), order);
-    setOrderIds(rememberedOrders(token));
+    // Not read back from the phone's storage: a phone that keeps nothing still follows the order while the page is open.
+    setOrderIds((ids) => [order.id, ...ids.filter((id) => id !== order.id)]);
     setPlaced(order);
     // What has sold out may have changed with this order.
     void queryClient.invalidateQueries({ queryKey: roomOrderKeys.menu(token) });
@@ -100,18 +107,13 @@ function RoomOrderPage() {
       <div className={styles.page}>
         <div>
           <p className={styles.place}>
-            {[
-              data.ward,
-              data.room ? t('roomOrder.room', { room: data.room }) : null,
-              t('roomOrder.bed', { bed: data.bed }),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            {data.ward} · {data.room ? `${t('roomOrder.room', { room: data.room })} · ` : ''}
+            <span className={styles.bed}>{t('roomOrder.bed', { bed: data.bed })}</span>
           </p>
           <p className={styles.hospital}>{t('roomOrder.at', { hospital: data.hospital })}</p>
         </div>
-        {placed && (
-          <Notice intent="success" title={t('roomOrder.placed.title', { number: placed.orderNumber })}>
+        {coming && (
+          <Notice intent="success" title={t('roomOrder.placed.title', { number: coming.orderNumber })}>
             {t('roomOrder.placed.body')}
           </Notice>
         )}
@@ -120,7 +122,7 @@ function RoomOrderPage() {
           orderIds={orderIds}
           onForget={(id) => {
             forgetOrder(token, id);
-            setOrderIds(rememberedOrders(token));
+            setOrderIds((ids) => ids.filter((kept) => kept !== id));
           }}
         />
         {data.closed !== null ? (

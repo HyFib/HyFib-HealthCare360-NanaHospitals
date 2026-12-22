@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { useLanguageStore } from '@/i18n';
 import { useFeatureRefusals } from '@/lib/featureSwitches';
 import { clearPreparedProofs } from '@/lib/proofOfWork';
@@ -93,6 +93,7 @@ let menuAnswer: () => Response;
 /** The order as the server has it now (GET), and what placing an order answers. */
 let current: PublicRoomOrder;
 let placeAnswer: () => Response;
+let cancelAnswer: () => Response;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -135,8 +136,7 @@ const fakeServer = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): P
     return json(current);
   }
   if (path === `${base}/orders/${current.id}/cancel` && method === 'POST') {
-    current = { ...current, status: 'Cancelled', cancelledAs: 'Orderer', canCancel: false };
-    return json(current);
+    return cancelAnswer();
   }
   if (path.startsWith('/api/v1/auth/')) {
     return json({ title: 'Sign in', status: 401 }, 401);
@@ -179,6 +179,10 @@ beforeEach(() => {
   menuAnswer = () => json(MENU);
   current = order();
   placeAnswer = () => json(current);
+  cancelAnswer = () => {
+    current = { ...current, status: 'Cancelled', cancelledAs: 'Orderer', canCancel: false };
+    return json(current);
+  };
   localStorage.clear();
   useFeatureRefusals.getState().clear();
   clearPreparedProofs();
@@ -262,7 +266,7 @@ describe('room order page', () => {
     const history = openAt(`/portal/room-order/${TOKEN}`);
 
     expect(await screen.findByRole('heading', { name: 'Order food to the bed', level: 1 }, SLOW)).toBeInTheDocument();
-    expect(await screen.findByText('General Ward · Room 12 · Bed 1')).toBeInTheDocument();
+    expect((await screen.findByText('Bed 1')).parentElement).toHaveTextContent('General Ward · Room 12 · Bed 1');
     expect(screen.getByText('From the canteen of Nana Hospitals')).toBeInTheDocument();
     // The card is scanned again at the bed: its code stays in the address.
     expect(history.location.pathname).toBe(`/portal/room-order/${TOKEN}`);
@@ -337,6 +341,75 @@ describe('room order page', () => {
     expect(within(mine).getByText('You cancelled it. Nothing was charged for it.')).toBeInTheDocument();
     expect(sent('POST', `/api/v1/public/room-orders/${TOKEN}/orders/${ORDER_ID}/cancel`)).toHaveLength(1);
     expect(within(mine).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
+    // The button that asked is gone: a keyboard or screen reader goes on from the order and its new state.
+    expect(within(mine).getByText('NHRO26000050').parentElement).toHaveFocus();
+  });
+
+  it('goes back to the button when the order is kept', async () => {
+    rememberOrder(TOKEN, ORDER_ID);
+    openAt(`/portal/room-order/${TOKEN}`);
+
+    const mine = await screen.findByRole('region', { name: 'Your orders' }, SLOW);
+    await userEvent.click(await within(mine).findByRole('button', { name: 'Cancel order' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel order NHRO26000050?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep the order' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(within(mine).getByRole('button', { name: 'Cancel order' })).toHaveFocus();
+    expect(sent('POST', `/api/v1/public/room-orders/${TOKEN}/orders/${ORDER_ID}/cancel`)).toHaveLength(0);
+  });
+
+  it('says so when the kitchen took the order on as it was being cancelled, and shows where it is now', async () => {
+    const takenOn = "The kitchen has already taken this order on, so it can't be cancelled here.";
+    cancelAnswer = () => {
+      current = { ...current, status: 'Accepted', canCancel: false };
+      return json({ title: 'Not allowed', status: 422, code: 'roomorder.taken_on', detail: takenOn }, 422);
+    };
+    rememberOrder(TOKEN, ORDER_ID);
+    openAt(`/portal/room-order/${TOKEN}`);
+
+    const mine = await screen.findByRole('region', { name: 'Your orders' }, SLOW);
+    await userEvent.click(await within(mine).findByRole('button', { name: 'Cancel order' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel order NHRO26000050?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+
+    expect(await within(mine).findByText(takenOn)).toBeInTheDocument();
+    expect(await within(mine).findByText('Being made')).toBeInTheDocument();
+    expect(within(mine).queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
+    expect(within(mine).getByText('NHRO26000050').parentElement).toHaveFocus();
+  });
+
+  it('follows an order on a phone that keeps nothing (private browsing, full storage) until the page is closed', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+    onTestFinished(() => blocked.mockRestore());
+    openAt(`/portal/room-order/${TOKEN}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Idli (2)' }, SLOW));
+    await userEvent.click(screen.getByRole('radio', { name: 'The patient' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place order' }));
+
+    const mine = await screen.findByRole('region', { name: 'Your orders' }, SLOW);
+    expect(within(mine).getByText('NHRO26000050')).toBeInTheDocument();
+    expect(within(mine).getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
+    expect(rememberedOrders(TOKEN)).toEqual([]);
+  });
+
+  it('says the canteen will bring an order only while it is still coming', async () => {
+    openAt(`/portal/room-order/${TOKEN}`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Idli (2)' }, SLOW));
+    await userEvent.click(screen.getByRole('radio', { name: 'The patient' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place order' }));
+    expect(await screen.findByText('Order NHRO26000050 placed', {}, SLOW)).toBeInTheDocument();
+
+    const mine = screen.getByRole('region', { name: 'Your orders' });
+    await userEvent.click(within(mine).getByRole('button', { name: 'Cancel order' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel order NHRO26000050?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+
+    expect(await within(mine).findByText('Cancelled')).toBeInTheDocument();
+    expect(screen.queryByText('Order NHRO26000050 placed')).not.toBeInTheDocument();
   });
 
   it('shows what a delivered order added to the bill, without a way to cancel it', async () => {

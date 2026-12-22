@@ -75,6 +75,9 @@ export const roomOrderKeys = {
   order: (token: string, orderId: string) => ['public', 'room-order', token, 'order', orderId] as const,
 };
 
+/** Whether an order is over: delivered, or cancelled by whoever. Until then it can still change. */
+export const isOver = (status: RoomOrderStatus) => status === 'Delivered' || status === 'Cancelled';
+
 export const roomOrderQueries = {
   menu: (token: string) =>
     queryOptions({
@@ -92,7 +95,7 @@ export const roomOrderQueries = {
       // An order on its way is looked at again every half minute; a delivered or cancelled one no more.
       refetchInterval: (query) => {
         const status = query.state.data?.status;
-        return status === 'Delivered' || status === 'Cancelled' || query.state.error ? false : 30_000;
+        return (status && isOver(status)) || query.state.error ? false : 30_000;
       },
     }),
 };
