@@ -247,7 +247,8 @@ public sealed class IpBillingService(
             packageName, a.DischargeWithDuesApproved, a.DischargeApprovalReason, a.Notes, a.Version, await BillFreeTreatment.ReasonAsync(db, a.VisitId, ct),
             (await tariffs.ResolvePlanAsync(a.PayerType, a.PayerId, a.FacilityId, ct))?.Id, a.IsActive ? await stays.PendingAsync(a.Id, ct) : null,
             a.DischargeWithDuesApproved ? a.DischargeApprovedDues : null,
-            a.IsActive ? await packageChoices.PendingForStayAsync(a.Id, time.GetUtcNow(), ct) : null);
+            a.IsActive ? await packageChoices.PendingForStayAsync(a.Id, time.GetUtcNow(), ct) : null,
+            a.SurgeryEstimate);
     }
 
     public async Task<Result<RunningBill>> RunningBillAsync(Guid id, CancellationToken ct)

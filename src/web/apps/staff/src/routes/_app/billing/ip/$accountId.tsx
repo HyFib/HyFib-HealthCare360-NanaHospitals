@@ -171,6 +171,8 @@ function IpAccountPage() {
             uhid: a.uhid,
             depositBalance: a.depositBalance,
             estimatedAmount: a.estimatedAmount,
+            surgeryEstimate: a.surgeryEstimate,
+            version: a.version,
           }}
           open
           onClose={() => setDialog(null)}

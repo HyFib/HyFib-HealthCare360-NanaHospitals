@@ -74,6 +74,10 @@ public sealed class Receipt : AuditableEntity, IFacilityScoped
 
     public DateTimeOffset ReceivedAt { get; set; }
     public string? Notes { get; set; }
+
+    /// <summary>The stay's surgery estimate when an in-patient advance was taken, so a reprint says what the receipt said.</summary>
+    public decimal? SurgeryEstimate { get; set; }
+
     public List<ReceiptPayment> Payments { get; set; } = [];
 
     /// <summary>"Cash", "Card + Upi"… (single mode name, or modes joined for split payments).</summary>

@@ -17,7 +17,9 @@ public sealed record IpAccountListItem(
     DateTimeOffset? DischargedAt,
     decimal EstimatedAmount,
     decimal DepositBalance,
-    bool HasPackage);
+    bool HasPackage,
+    decimal? SurgeryEstimate,
+    uint Version);
 
 /// <param name="PendingPlan">The payer and plan asked for the stay, waiting for a second person.</param>
 /// <param name="DischargeApprovedDues">
@@ -62,7 +64,8 @@ public sealed record IpAccountDetail(
     Guid? PayerPlanId = null,
     PendingStayPlan? PendingPlan = null,
     decimal? DischargeApprovedDues = null,
-    PendingStayPackage? PendingPackage = null);
+    PendingStayPackage? PendingPackage = null,
+    decimal? SurgeryEstimate = null);
 
 /// <summary>
 /// Changes the payer/tariff of an admission (for example cash converted to cashless mid-stay). With
@@ -80,6 +83,15 @@ public sealed record UpdateIpAccountRequest(
     string? Notes,
     uint Version,
     string? Reason = null);
+
+/// <summary>The approximate cost of the surgery the family was told, for the stay's advance receipts; none or zero removes it.</summary>
+public sealed record SurgeryEstimateRequest(decimal? Amount, uint Version);
+
+public sealed class SurgeryEstimateRequestValidator : AbstractValidator<SurgeryEstimateRequest>
+{
+    public SurgeryEstimateRequestValidator() =>
+        RuleFor(x => x.Amount!.Value).NonNegativeAmount().When(x => x.Amount is not null).OverridePropertyName("amount");
+}
 
 /// <remarks><c>Reason</c> goes with the approval request a package choice raises; the approver reads it.</remarks>
 public sealed record AssignPackageRequest(Guid? PackageId, uint Version, string? Reason = null);

@@ -388,6 +388,8 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
       <div class="rule"></div>
       <table class="sum">${lines}<tr class="strong"><td>Total received</td><td class="num">${money(receipt.amount)}</td></tr>${reversalRows(receipt)}</table>
       ${words ? `<div class="words">${e(amountInWords(receipt.amount))}</div>` : ''}
+      ${advanceRows(receipt) && `<div class="rule"></div><table class="sum">${advanceRows(receipt)}</table>`}
+      ${variableCharges(receipt)}
       <div class="rule"></div>
       <div class="small">Received by ${e(receipt.receivedByName ?? '—')}${receipt.counter ? ` at ${e(receipt.counter)}` : ''}</div>
       ${notes ? `<div class="small">${e(notes)}</div>` : ''}
@@ -417,6 +419,8 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
     <table class="lines"><tr><th>Mode</th><th>Details</th><th class="num">Amount</th></tr>${rows}</table>
     <table class="totals"><tr class="strong"><td>Total received</td><td class="num">${money(receipt.amount)}</td></tr>${reversalRows(receipt)}</table>
     ${words ? `<div class="words">${e(amountInWords(receipt.amount))}</div>` : ''}
+    ${advanceRows(receipt) && `<table class="totals">${advanceRows(receipt)}</table>`}
+    ${variableCharges(receipt)}
     ${notes ? `<div class="foot">${e(notes)}</div>` : ''}
     ${showsSection(template, 'signature-lines') ? `<div class="sign"><div>Received by ${e(receipt.receivedByName ?? '')}${receipt.counter ? `, ${e(receipt.counter)}` : ''}</div><div>Authorised signatory</div></div>` : ''}
     <div class="foot">This is a computer-generated receipt. Cheque payments are subject to realisation.</div>
@@ -428,6 +432,29 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
     template,
   });
 }
+
+/** The hospital's words for the estimate (Nana Hospitals, 22 Dec 2026). */
+const VARIABLE_CHARGES =
+  "The estimated surgery cost is an approximate amount. The final amount may increase or decrease depending on the patient's medical condition, surgery complexity, duration and additional treatment required.";
+
+/**
+ * An IP advance: what the family has paid in advances so far and, once a surgery is estimated, its approximate cost and
+ * what is left of it. The hospital wants them on the advance receipt and not on the provisional bill.
+ */
+function advanceRows(receipt: ReceiptDto): string {
+  if (receipt.advancesPaid == null) {
+    return '';
+  }
+  const paid = `<tr><td>Advance paid so far</td><td class="num">${money(receipt.advancesPaid)}</td></tr>`;
+  if (!receipt.surgeryEstimate) {
+    return paid;
+  }
+  const left = Math.max(0, sumInr([receipt.surgeryEstimate, -receipt.advancesPaid]));
+  return `<tr><td>Estimated surgery cost (approx.)</td><td class="num">${money(receipt.surgeryEstimate)}</td></tr>${paid}<tr class="strong"><td>Balance (approx.)</td><td class="num">${money(left)}</td></tr>`;
+}
+
+const variableCharges = (receipt: ReceiptDto) =>
+  receipt.surgeryEstimate ? `<div class="small"><b>Variable charges:</b> ${e(VARIABLE_CHARGES)}</div>` : '';
 
 /** Day-end collection report (A4) for the accounts office. */
 export function buildDayEndHtml(

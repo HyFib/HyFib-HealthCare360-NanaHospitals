@@ -544,6 +544,10 @@ export interface ReceiptDto {
   reversedAmount?: number;
   /** The IPD number of the stay the money was taken for. */
   admissionNumber?: string | null;
+  /** An IP advance: the surgery's approximate cost, as told when it was taken. */
+  surgeryEstimate?: number | null;
+  /** An IP advance: what the family had paid in advances for the stay, this one included. */
+  advancesPaid?: number | null;
 }
 
 export interface ReceiptListItem {
@@ -584,6 +588,8 @@ export interface CollectPaymentRequest {
 export interface CollectDepositRequest {
   payments: PaymentLineInput[];
   notes: string | null;
+  /** The surgery's approximate cost, kept on the stay; null leaves the stay's as it is, 0 removes it. */
+  surgeryEstimate?: number | null;
 }
 
 export interface PatientAdvanceDto {

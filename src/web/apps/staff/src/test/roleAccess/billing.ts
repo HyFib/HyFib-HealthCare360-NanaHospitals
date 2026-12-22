@@ -377,6 +377,7 @@ const ACCOUNTS: IpAccountListItem[] = [
     estimatedAmount: 45_000,
     depositBalance: 20_000,
     hasPackage: false,
+    version: 1,
   },
   {
     id: id('52'),
@@ -393,6 +394,7 @@ const ACCOUNTS: IpAccountListItem[] = [
     estimatedAmount: 120_000,
     depositBalance: 10_000,
     hasPackage: true,
+    version: 1,
   },
 ];
 

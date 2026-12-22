@@ -67,8 +67,14 @@ public sealed class InterimBillTests(HospitalServer server)
         // Billing counter: takes an advance at admission.
         var shift = await OpenShiftAsync(billing);
         var deposit = await billing.PostAsync<ReceiptDto>($"/api/v1/billing/ip-accounts/{account.Id}/deposits",
-            new CollectDepositRequest([Cash(Advance)], "Advance at admission"));
+            new CollectDepositRequest([Cash(Advance)], "Advance at admission", SurgeryEstimate: 400_000m));
         deposit.Purpose.ShouldBe(ReceiptPurpose.Deposit);
+        (deposit.SurgeryEstimate, deposit.AdvancesPaid).ShouldBe((400_000m, Advance));
+
+        // Raised for an advance by payment link, the estimate is the stay's from then on; the receipt keeps what it said.
+        await billing.PutAsync($"/api/v1/billing/ip-accounts/{account.Id}/surgery-estimate", new SurgeryEstimateRequest(450_000m, (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}")).Version));
+        (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}")).SurgeryEstimate.ShouldBe(450_000m);
+        (await billing.GetAsync<ReceiptDto>($"/api/v1/billing/receipts/{deposit.Id}")).SurgeryEstimate.ShouldBe(400_000m);
         deposit.AdmissionNumber.ShouldBe(admission.AdmissionNumber, "the receipt prints the IPD number beside the UHID");
         await AdvanceIsListedAsync(billing, account, deposit);
 

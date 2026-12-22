@@ -1166,11 +1166,12 @@ The sections appear in this order:
 - **Collect** opens the "Collect IP advance" dialog:
   - It shows the patient, UHID, admission, advance held and estimate, and the **Advance amount**.
   - Split the amount across cash, card, UPI or cheque. Or use **Card / UPI terminal** or **Send payment link**.
+  - **Estimated surgery cost (approx.)** (optional): what the family was told the surgery may cost. It stays on the admission for the next advance; clear it to take it off.
   - **Note on the receipt** (optional).
   - Then **Collect ₹x** (Ctrl+Enter).
 - When the advance is received:
   - The dialog shows the amount, the receipt number and any change to give back.
-  - Print it on the **Receipt printer** or as an **A4 receipt**.
+  - Print it on the **Receipt printer** or as an **A4 receipt**. The receipt shows the advance paid so far. With a surgery estimate it also shows the approximate cost, the balance, and a note that the final amount may increase or decrease.
 
 **Rules and checks.**
 - **No open shift:** you see "No open shift — Open your cash counter shift so this advance is counted in your drawer." with **Open shift**, for users with `billing.shifts`.

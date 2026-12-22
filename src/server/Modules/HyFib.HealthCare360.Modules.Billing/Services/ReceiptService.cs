@@ -177,6 +177,12 @@ public sealed class ReceiptService(
         receipt.AdmissionId = account.AdmissionId;
         receipt.VisitId = account.VisitId;
         receipt.Notes = Clean(request.Notes);
+        if (request.SurgeryEstimate is { } estimate)
+        {
+            account.EstimateSurgery(estimate);
+        }
+
+        receipt.SurgeryEstimate = account.SurgeryEstimate;
         foreach (var line in lines.Value)
         {
             receipt.AddPayment(line);
@@ -262,6 +268,7 @@ public sealed class ReceiptService(
         receipt.VisitId = bill?.VisitId ?? account?.VisitId;
         receipt.AdmissionId = bill?.AdmissionId ?? account?.AdmissionId;
         receipt.IpAccountId = bill?.IpAccountId ?? account?.Id;
+        receipt.SurgeryEstimate = account?.SurgeryEstimate;
         receipt.AddPayment(line);
         var recorded = receipt.Record(receivedAt);
         if (recorded.IsFailure)

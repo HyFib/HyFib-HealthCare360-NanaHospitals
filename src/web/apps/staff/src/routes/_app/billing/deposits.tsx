@@ -104,6 +104,8 @@ function DepositsPage() {
                 uhid: a.uhid,
                 depositBalance: a.depositBalance,
                 estimatedAmount: a.estimatedAmount,
+                surgeryEstimate: a.surgeryEstimate,
+                version: a.version,
               })
             }
             columns={[
@@ -153,6 +155,8 @@ function DepositsPage() {
                     uhid: a.uhid,
                     depositBalance: a.depositBalance,
                     estimatedAmount: a.estimatedAmount,
+                    surgeryEstimate: a.surgeryEstimate,
+                    version: a.version,
                   })
                 }
               >

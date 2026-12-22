@@ -24,7 +24,8 @@ public sealed record PaymentLineInput(
 /// </param>
 public sealed record CollectPaymentRequest(Guid BillId, IReadOnlyList<PaymentLineInput> Payments, string? Notes, PaperNumber? Paper = null);
 
-public sealed record CollectDepositRequest(IReadOnlyList<PaymentLineInput> Payments, string? Notes);
+/// <param name="SurgeryEstimate">The approximate cost of the surgery, kept on the stay and printed on the receipt; none leaves the stay's as it is, zero removes it.</param>
+public sealed record CollectDepositRequest(IReadOnlyList<PaymentLineInput> Payments, string? Notes, decimal? SurgeryEstimate = null);
 
 /// <param name="Reversed">What reversals took back from this payment as money not received.</param>
 public sealed record ReceiptPaymentDto(
@@ -72,6 +73,8 @@ public sealed record ReverseReceiptRequest(IReadOnlyList<Guid> PaymentIds, Rever
 public sealed record ReverseRefundRequest(ReversalReason Reason, string Note);
 
 /// <param name="AdmissionNumber">The IPD number of the stay the money was taken for, which the receipt prints.</param>
+/// <param name="SurgeryEstimate">An in-patient advance: the surgery's approximate cost, as told when it was taken.</param>
+/// <param name="AdvancesPaid">An in-patient advance: what the family had paid in advances for the stay, this one included.</param>
 public sealed record ReceiptDto(
     Guid Id,
     string ReceiptNumber,
@@ -91,7 +94,9 @@ public sealed record ReceiptDto(
     IReadOnlyList<ReceiptPaymentDto> Payments,
     IReadOnlyList<ReceiptReversalDto>? Reversals = null,
     decimal ReversedAmount = 0m,
-    string? AdmissionNumber = null);
+    string? AdmissionNumber = null,
+    decimal? SurgeryEstimate = null,
+    decimal? AdvancesPaid = null);
 
 public sealed record ReceiptListItem(
     Guid Id,
@@ -202,6 +207,7 @@ public sealed class CollectDepositRequestValidator : AbstractValidator<CollectDe
         RuleFor(x => x.Payments).NotEmpty().WithMessage("Add at least one payment.").Must(p => p.Count <= 10).WithMessage("Split a payment into at most 10 modes.");
         RuleForEach(x => x.Payments).SetValidator(new PaymentLineInputValidator());
         RuleFor(x => x.Notes).SafeText(500);
+        RuleFor(x => x.SurgeryEstimate!.Value).NonNegativeAmount().When(x => x.SurgeryEstimate is not null).OverridePropertyName("surgeryEstimate");
     }
 }
 

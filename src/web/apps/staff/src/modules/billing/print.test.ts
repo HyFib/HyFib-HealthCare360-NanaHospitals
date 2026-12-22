@@ -503,6 +503,16 @@ describe('receipt prints', () => {
       expect(strip).toContain(`<td>Total received</td><td class="right">${formatInr(1250.5)}</td>`);
       expect(strip).toContain('<td>Received by</td><td class="right">Meena</td>');
       expect(buildReceiptHtml(receipt, facility, format)).not.toContain('Reception copy');
+
+      // What the family has paid so far, and the surgery's approximate cost in the hospital's words once it is estimated.
+      const paid = { ...advance, advancesPaid: 60_000 };
+      expect(buildReceiptHtml(paid, facility, format)).toContain('Advance paid so far');
+      expect(buildReceiptHtml(paid, facility, format)).not.toContain('approx');
+      const estimated = buildReceiptHtml({ ...paid, surgeryEstimate: 400_000 }, facility, format);
+      expect(estimated).toMatch(/Estimated surgery cost \(approx\.\).+4,00,000\.00/);
+      expect(estimated).toMatch(/Balance \(approx\.\).+3,40,000\.00/);
+      expect(estimated).toContain('may increase or decrease');
+      expect(buildReceiptHtml(receipt, facility, format)).not.toContain('Advance paid so far');
     }
   });
 

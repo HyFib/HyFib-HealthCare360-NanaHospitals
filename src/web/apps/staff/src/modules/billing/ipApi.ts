@@ -22,6 +22,9 @@ export interface IpAccountListItem {
   estimatedAmount: number;
   depositBalance: number;
   hasPackage: boolean;
+  /** The surgery's approximate cost, printed on the stay's advance receipts. */
+  surgeryEstimate?: number | null;
+  version: number;
 }
 
 export interface IpAccountDetail {
@@ -47,6 +50,8 @@ export interface IpAccountDetail {
   dischargedAt: string | null;
   status: IpAccountStatus;
   estimatedAmount: number;
+  /** The surgery's approximate cost, printed on the stay's advance receipts. */
+  surgeryEstimate?: number | null;
   depositReceived: number;
   depositAdjusted: number;
   depositRefunded: number;
@@ -386,6 +391,9 @@ export const ipQueries = {
 };
 
 export const ipApi = {
+  /** The surgery's approximate cost, for the stay's advance receipts; null or 0 removes it. */
+  estimateSurgery: (id: string, amount: number | null, version: number) =>
+    api.put<void>(`/api/v1/billing/ip-accounts/${id}/surgery-estimate`, { amount, version }),
   /** Nothing when saved; the request when a plan other than the payer's waits for a second person. */
   update: (id: string, request: UpdateIpAccountRequest) =>
     api.put<ApprovalRequestDto | undefined>(`/api/v1/billing/ip-accounts/${id}`, request),

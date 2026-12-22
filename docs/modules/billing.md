@@ -278,7 +278,8 @@ recorded as access to the record.
 | GET | `/api/v1/billing/receipts/{id}` | same | → `ReceiptDto` (each payment line's `id` and `reversed`; `reversals[]`, `reversedAmount`); restricted-record rule (403 `patient.restricted`), each look recorded as access to the record ("Viewed receipt …") |
 | POST | `/api/v1/billing/receipts/{id}/reversal` | `billing.refunds.request` | `ReverseReceiptRequest(paymentIds[], reason, note)` → 202 `ApprovalRequestDto` (kind `billing.receipt_reversal`; [money that did not move](#money-that-did-not-move)); 422 `billing.reversal_cash`, `billing.reversal_mode`, `billing.reversal_done`, `billing.reversal_payer_settlement`, `billing.reversal_adjustment`, `billing.reversal_exceeds_held`. Restricted-record rule on the receipt's patient; recorded as access when asked ("Asked to reverse receipt …") |
 | POST | `/api/v1/billing/receipts` | `billing.payments.collect` | `CollectPaymentRequest(billId, payments[], notes)` → 201 `ReceiptDto` (`{FAC}RC{YY}{SEQ:7}`; split modes; cash needs an open shift when `billing.shift.required`); 422 `payments.cash_limit` (the cash limit, above). Restricted-record rule on the bill's patient, checked before anything is taken; recorded as access ("Collected a payment") |
-| POST | `/api/v1/billing/ip-accounts/{id}/deposits` | `billing.deposits` | `CollectDepositRequest` → 201 `ReceiptDto`; 422 `payments.cash_limit`. Restricted-record rule on the stay's patient; recorded as access ("Collected an in-patient advance") |
+| POST | `/api/v1/billing/ip-accounts/{id}/deposits` | `billing.deposits` | `CollectDepositRequest` → 201 `ReceiptDto`; 422 `payments.cash_limit`. Restricted-record rule on the stay's patient; recorded as access ("Collected an in-patient advance"). `surgeryEstimate` sets the stay's surgery estimate (0 removes it) |
+| PUT | `/api/v1/billing/ip-accounts/{id}/surgery-estimate` | `billing.deposits` / `billing.ip.manage` | `{ amount, version }`: the surgery's approximate cost, for an advance taken on a terminal or by a link ([Receipts](#ip-advance-receipts)) |
 | GET | `/api/v1/billing/ip-advances?from&to&search` (paged) | `charges.read` / `payments.collect` / `deposits` | → `IpAdvanceList`: the IP advances taken in the period (today when none is given), newest first, by advance number, admission number, or the patient's name, UHID or mobile; each with the patient, age that day, stay, consultant, ward (now, or the last) and `reversedAmount`. `totalAmount` and `totalReversed` are of every advance found, not the page's. A restricted (VIP) patient is named by initials; each list is recorded as PHI access |
 | GET | `/api/v1/billing/ip-advances/export?from&to&search` | same | → `text/csv` `ip-advances-<from>-<to>.csv`, oldest first, ending with the total (`Documents/IpAdvanceFile.cs`); at most one year (422 on `from`). Audited (`ip_advance.exported`) |
 | GET | `/api/v1/billing/ip-advances/messages?status=Waiting\|Held\|Sent` (paged) | `advances.send` | → `IpAdvanceMessageList`: the advance receipts for WhatsApp, the oldest waiting first, each with the advance, the number it goes to (masked) and `takenByMe`; `inUse` and `everyMinutes`. PHI access |
@@ -2395,6 +2396,15 @@ the bill's day again, never to delete it.
   gateway; to holders of `billing.einvoice`: a document that did not get its IRN automatically, and the morning
   reminder of documents waiting too long for one.
 * Realtime: `billing.bill.changed`, `billing.pos.changed` (facility group).
+
+### IP advance receipts
+The receipt of an IP advance says what the family has paid in advances for the stay so far (`ReceiptDto.advancesPaid`,
+this one included, money reversed by then left out). Once a surgery is estimated (`IpAccount.SurgeryEstimate`) it adds
+the approximate cost, the balance left of it, and the hospital's note on variable charges: the final amount may increase
+or decrease depending on the patient's medical condition, the surgery's complexity and duration, and additional
+treatment. The hospital wants these on the cash receipt and not on the provisional bill (Nana Hospitals, 22 Dec 2026).
+The receipt keeps the estimate it was printed with (`Receipt.SurgeryEstimate`), so a reprint says the same. The surgery
+estimate is separate from the stay's estimate given at admission (`EstimatedAmount`).
 
 ### IP advance receipts on WhatsApp
 Someone checks and approves these receipts every hour before they go on WhatsApp (Nana Hospitals, 22 Dec 2026). The SMS of an
