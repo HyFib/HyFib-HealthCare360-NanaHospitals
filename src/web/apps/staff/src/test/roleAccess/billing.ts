@@ -1,4 +1,4 @@
-import type { IpAdvanceList } from '@/modules/billing/advancesApi';
+import type { IpAdvanceList, IpAdvanceMessageList } from '@/modules/billing/advancesApi';
 import type {
   BillDetail,
   DiscountApprovalDto,
@@ -94,6 +94,7 @@ const ADVANCES: IpAdvanceList = {
       modes: 'Cash + Card',
       amount: 20_000,
       reversedAmount: 0,
+      message: 'Waiting',
     },
   ],
   page: 1,
@@ -101,6 +102,25 @@ const ADVANCES: IpAdvanceList = {
   totalCount: 1,
   totalAmount: 20_000,
   totalReversed: 0,
+};
+
+const ADVANCE_MESSAGES: IpAdvanceMessageList = {
+  items: [
+    {
+      advance: ADVANCES.items[0]!,
+      phone: '+91******3210',
+      takenByMe: false,
+      heldReason: null,
+      decidedAt: null,
+      decidedByName: null,
+    },
+  ],
+  page: 1,
+  pageSize: 50,
+  totalCount: 1,
+  inUse: true,
+  everyMinutes: 60,
+  intervalVersion: null,
 };
 
 const receipt = (
@@ -1129,6 +1149,7 @@ export const ANSWERS: FakeAnswers = {
   [`GET /api/v1/billing/bills/${RECORD_ID}`]: BILL,
   'GET /api/v1/billing/receipts': paged(RECEIPTS),
   'GET /api/v1/billing/ip-advances': ADVANCES,
+  'GET /api/v1/billing/ip-advances/messages': ADVANCE_MESSAGES,
   [`GET /api/v1/billing/receipts/${id('01')}`]: RECEIPT,
   // In the status asked for (the billing home page lists those awaiting approval and those to pay separately).
   'GET /api/v1/billing/refunds': (request: FakeRequest) => {

@@ -94,7 +94,7 @@ internal static class IpAdvanceEndpoints
         return advances.Where(r => r.ReceiptNumber == number || accounts.Contains(r.IpAccountId) || patients.Contains(r.PatientId));
     }
 
-    private static async Task<List<IpAdvanceListItem>> ItemsAsync(
+    internal static async Task<List<IpAdvanceListItem>> ItemsAsync(
         IReadOnlyList<Receipt> receipts, HospitalDbContext db, IStayDetailsSource stays, PatientAccessGuard guard, CancellationToken ct)
     {
         var patientIds = receipts.Select(r => r.PatientId).Distinct().ToList();
@@ -112,7 +112,9 @@ internal static class IpAdvanceEndpoints
             })
             .ToDictionaryAsync(a => a.Id, ct);
         var wards = await stays.WardsAsync([.. accounts.Values.Select(a => a.AdmissionId)], ct);
-        var reversed = await BillQueries.ReversedAsync(db, [.. receipts.Select(r => r.Id)], ct);
+        var receiptIds = receipts.Select(r => r.Id).ToList();
+        var reversed = await BillQueries.ReversedAsync(db, receiptIds, ct);
+        var messages = await db.Set<AdvanceMessage>().Where(m => receiptIds.Contains(m.ReceiptId)).ToDictionaryAsync(m => m.ReceiptId, m => m.Status, ct);
 
         // A restricted (VIP) patient's name shows only to those who may open the record, as initials otherwise (R-3).
         var hidden = await guard.HiddenNamesAsync(patientIds, ct);
@@ -128,7 +130,8 @@ internal static class IpAdvanceEndpoints
                     r.Id, r.ReceiptNumber, r.ReceivedAt, r.ReceivedByName, r.Counter, r.PatientId, patient?.Uhid, name,
                     patient?.DateOfBirth is { } born && born <= day ? Age.Format(born, day) : null, patient?.Gender,
                     r.IpAccountId!.Value, account?.AdmissionNumber ?? string.Empty, account?.Doctor,
-                    account is null ? null : wards.GetValueOrDefault(account.AdmissionId), r.ModeSummary, r.Amount, reversed.GetValueOrDefault(r.Id));
+                    account is null ? null : wards.GetValueOrDefault(account.AdmissionId), r.ModeSummary, r.Amount, reversed.GetValueOrDefault(r.Id),
+                    messages.TryGetValue(r.Id, out var message) ? message : null);
             }),
         ];
     }

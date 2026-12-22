@@ -1,4 +1,15 @@
-import { Button, Caption1, Field, Input, SearchBox, Select, Text, tokens } from '@fluentui/react-components';
+import {
+  Button,
+  Caption1,
+  Field,
+  Input,
+  SearchBox,
+  Select,
+  Tab,
+  TabList,
+  Text,
+  tokens,
+} from '@fluentui/react-components';
 import { ArrowDownloadRegular, PrintRegular, WalletRegular } from '@fluentui/react-icons';
 import { formatDateTime, saveFile, todayIso, useSearchText, useSession } from '@hc360/core';
 import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, useNotify, WholeText } from '@hc360/ui';
@@ -7,7 +18,9 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
+import { AdvanceMessages } from '@/modules/billing/AdvanceMessages';
 import {
+  ADVANCE_MESSAGE_LABEL,
   ADVANCE_PERIOD_LABEL,
   ADVANCE_PERIODS,
   advanceDates,
@@ -31,6 +44,7 @@ interface AdvancesSearch {
   to?: string;
   page?: number;
   size?: number;
+  view?: 'whatsapp';
 }
 
 export const Route = createFileRoute('/_app/billing/advances')({
@@ -41,6 +55,7 @@ export const Route = createFileRoute('/_app/billing/advances')({
     to: dateParam(s.to),
     page: pageParam(s.page),
     size: PAGE_SIZES.find((size) => size === Number(s.size)),
+    view: s.view === 'whatsapp' ? 'whatsapp' : undefined,
   }),
   component: AdvancesPage,
 });
@@ -60,6 +75,8 @@ function AdvancesPage() {
   const canReprint = usePermission(['billing.charges.read', 'billing.payments.collect']);
   const canOpenAccount = usePermission(['billing.ip.manage', 'billing.charges.read']);
   const canCollect = usePermission('billing.deposits');
+  // Checks the receipts someone else took, and sends them on WhatsApp.
+  const canCheck = usePermission('billing.advances.send');
   const { printReceiptById } = useBillingPrint();
   const [confirming, setConfirming] = useState(false);
   const [term, setTerm] = useSearchText(search.q, (text) =>
@@ -67,13 +84,14 @@ function AdvancesPage() {
   );
   useBillingLive();
 
+  const view = canCheck && (search.view === 'whatsapp' || !canRead) ? 'whatsapp' : 'list';
   const today = todayIso();
   const period = search.period ?? 'today';
   const dates = advanceDates(period, today, search);
   const filters = { ...dates, search: search.q };
   const page = search.page ?? 1;
   const pageSize = search.size ?? PAGE_SIZES[0];
-  const list = useQuery({ ...ipAdvances({ ...filters, page, pageSize }), enabled: canRead });
+  const list = useQuery({ ...ipAdvances({ ...filters, page, pageSize }), enabled: canRead && view === 'list' });
   const set = (patch: Partial<AdvancesSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch, page: undefined }) });
 
@@ -95,7 +113,7 @@ function AdvancesPage() {
     onSettled: () => setConfirming(false),
   });
 
-  if (!canRead) {
+  if (!canRead && !canCheck) {
     return (
       <Page>
         <PageHeader title="IP advance list" />
@@ -115,12 +133,16 @@ function AdvancesPage() {
         icon={<WalletRegular />}
         actions={
           <>
-            <Button icon={<PrintRegular />} disabled={nothing || print.isPending} onClick={() => print.mutate()}>
+            <Button
+              icon={<PrintRegular />}
+              disabled={view !== 'list' || nothing || print.isPending}
+              onClick={() => print.mutate()}
+            >
               Print list
             </Button>
             <Button
               icon={<ArrowDownloadRegular />}
-              disabled={nothing || download.isPending}
+              disabled={view !== 'list' || nothing || download.isPending}
               onClick={() => setConfirming(true)}
             >
               Download for Excel
@@ -138,190 +160,218 @@ function AdvancesPage() {
         }
       />
       <Section flush>
-        <div style={{ padding: '0 16px 12px' }}>
-          <FilterBar>
-            <Field label="Search" style={{ flex: '1 1 260px' }}>
-              <SearchBox
-                value={term}
-                onChange={(_, d) => setTerm(d.value)}
-                placeholder="Advance no., IP no., UHID, mobile or name"
-              />
-            </Field>
-            <Field label="Period">
-              <Select
-                value={period}
-                onChange={(_, d) => {
-                  const next = d.value as AdvancePeriod;
-                  // Choosing dates starts from the period on screen.
-                  set({
-                    period: next === 'today' ? undefined : next,
-                    ...(next === 'dates' ? dates : { from: undefined, to: undefined }),
-                  });
-                }}
-              >
-                {ADVANCE_PERIODS.map((p) => (
-                  <option key={p} value={p}>
-                    {ADVANCE_PERIOD_LABEL[p]}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {period === 'dates' && (
-              <>
-                <Field label="From">
-                  <Input
-                    type="date"
-                    value={dates.from}
-                    max={today}
-                    onChange={(_, d) => set({ from: d.value || undefined })}
+        {canCheck && canRead && (
+          <div style={{ padding: '0 8px' }}>
+            <TabList
+              selectedValue={view}
+              onTabSelect={(_, d) => void navigate({ search: d.value === 'whatsapp' ? { view: 'whatsapp' } : {} })}
+            >
+              <Tab value="list">Advances</Tab>
+              <Tab value="whatsapp">Receipts for WhatsApp</Tab>
+            </TabList>
+          </div>
+        )}
+        {view === 'whatsapp' ? (
+          <AdvanceMessages />
+        ) : (
+          <>
+            <div style={{ padding: '0 16px 12px' }}>
+              <FilterBar>
+                <Field label="Search" style={{ flex: '1 1 260px' }}>
+                  <SearchBox
+                    value={term}
+                    onChange={(_, d) => setTerm(d.value)}
+                    placeholder="Advance no., IP no., UHID, mobile or name"
                   />
                 </Field>
-                <Field label="To">
-                  <Input
-                    type="date"
-                    value={dates.to}
-                    max={today}
-                    onChange={(_, d) => set({ to: d.value || undefined })}
-                  />
+                <Field label="Period">
+                  <Select
+                    value={period}
+                    onChange={(_, d) => {
+                      const next = d.value as AdvancePeriod;
+                      // Choosing dates starts from the period on screen.
+                      set({
+                        period: next === 'today' ? undefined : next,
+                        ...(next === 'dates' ? dates : { from: undefined, to: undefined }),
+                      });
+                    }}
+                  >
+                    {ADVANCE_PERIODS.map((p) => (
+                      <option key={p} value={p}>
+                        {ADVANCE_PERIOD_LABEL[p]}
+                      </option>
+                    ))}
+                  </Select>
                 </Field>
-              </>
-            )}
-            <Field label="Rows a page">
-              <Select
-                value={String(pageSize)}
-                onChange={(_, d) => set({ size: Number(d.value) === PAGE_SIZES[0] ? undefined : Number(d.value) })}
-              >
-                {PAGE_SIZES.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </FilterBar>
-          {data && data.totalCount > 0 && (
-            <Text>
-              Total of {data.totalCount} advance{data.totalCount === 1 ? '' : 's'}:{' '}
-              <Amount value={data.totalAmount} strong />
-              {data.totalReversed > 0 && (
-                <>
-                  {' '}
-                  · <Amount value={data.totalReversed} /> of it not received
-                </>
+                {period === 'dates' && (
+                  <>
+                    <Field label="From">
+                      <Input
+                        type="date"
+                        value={dates.from}
+                        max={today}
+                        onChange={(_, d) => set({ from: d.value || undefined })}
+                      />
+                    </Field>
+                    <Field label="To">
+                      <Input
+                        type="date"
+                        value={dates.to}
+                        max={today}
+                        onChange={(_, d) => set({ to: d.value || undefined })}
+                      />
+                    </Field>
+                  </>
+                )}
+                <Field label="Rows a page">
+                  <Select
+                    value={String(pageSize)}
+                    onChange={(_, d) => set({ size: Number(d.value) === PAGE_SIZES[0] ? undefined : Number(d.value) })}
+                  >
+                    {PAGE_SIZES.map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </FilterBar>
+              {data && data.totalCount > 0 && (
+                <Text>
+                  Total of {data.totalCount} advance{data.totalCount === 1 ? '' : 's'}:{' '}
+                  <Amount value={data.totalAmount} strong />
+                  {data.totalReversed > 0 && (
+                    <>
+                      {' '}
+                      · <Amount value={data.totalReversed} /> of it not received
+                    </>
+                  )}
+                </Text>
               )}
-            </Text>
-          )}
-        </div>
-        <DataTable
-          ariaLabel="IP advances"
-          rows={data?.items}
-          loading={list.isLoading}
-          error={list.error}
-          onRetry={() => void list.refetch()}
-          getRowId={(a) => a.id}
-          onRowClick={
-            canOpenAccount
-              ? (a) => void navigate({ to: '/billing/ip/$accountId', params: { accountId: a.ipAccountId } })
-              : undefined
-          }
-          columns={[
-            {
-              key: 'no',
-              header: 'Advance no.',
-              fitContent: true,
-              render: (a) => <Text font="monospace">{a.receiptNumber}</Text>,
-            },
-            {
-              key: 'at',
-              header: 'Date',
-              wrap: true,
-              render: (a) => (
-                <span>
-                  {formatDateTime(a.receivedAt)}
-                  <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
-                    {[a.receivedByName, a.counter].filter(Boolean).join(' · ') || '—'}
-                  </Caption1>
-                </span>
-              ),
-            },
-            {
-              key: 'patient',
-              header: 'Patient',
-              wrap: true,
-              render: (a) => (
-                <span>
-                  <Text weight="semibold">{a.patientName ?? '—'}</Text>
-                  <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
-                    {[a.age, a.gender].filter(Boolean).join(' / ') || '—'}
-                  </Caption1>
-                </span>
-              ),
-            },
-            {
-              key: 'ids',
-              header: 'UHID and IP no.',
-              fitContent: true,
-              render: (a) => (
-                <span>
-                  <WholeText>{a.uhid ?? '—'}</WholeText>
-                  <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
-                    <WholeText>{a.admissionNumber}</WholeText>
-                  </Caption1>
-                </span>
-              ),
-            },
-            {
-              key: 'doctor',
-              header: 'Doctor and ward',
-              wrap: true,
-              render: (a) => (
-                <span>
-                  {a.doctor ?? '—'}
-                  <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
-                    {a.ward ?? 'No bed yet'}
-                  </Caption1>
-                </span>
-              ),
-            },
-            { key: 'mode', header: 'Mode', priority: 'low', wrap: true, render: (a) => modeSummaryLabel(a.modes) },
-            {
-              key: 'amount',
-              header: 'Amount',
-              align: 'end',
-              render: (a) =>
-                a.reversedAmount > 0 ? (
-                  <span>
-                    <Amount value={a.amount} strong />
-                    <Caption1 block>
-                      <Amount value={a.reversedAmount} /> not received
-                    </Caption1>
-                  </span>
-                ) : (
-                  <Amount value={a.amount} strong />
-                ),
-            },
-          ]}
-          rowActions={
-            canReprint
-              ? (a) => (
-                  <Button
-                    size="small"
-                    appearance="subtle"
-                    icon={<PrintRegular />}
-                    aria-label={`Reprint ${a.receiptNumber}`}
-                    onClick={() => void printReceiptById(a.id)}
-                  />
-                )
-              : undefined
-          }
-          emptyTitle="No advances for this period"
-          emptyDescription="Choose another period, or search by advance number, IP number, UHID, mobile or name."
-          page={page}
-          pageSize={pageSize}
-          totalCount={data?.totalCount}
-          onPageChange={(next) => void navigate({ search: (prev) => ({ ...prev, page: next > 1 ? next : undefined }) })}
-          size="small"
-        />
+            </div>
+            <DataTable
+              ariaLabel="IP advances"
+              rows={data?.items}
+              loading={list.isLoading}
+              error={list.error}
+              onRetry={() => void list.refetch()}
+              getRowId={(a) => a.id}
+              onRowClick={
+                canOpenAccount
+                  ? (a) => void navigate({ to: '/billing/ip/$accountId', params: { accountId: a.ipAccountId } })
+                  : undefined
+              }
+              columns={[
+                {
+                  key: 'no',
+                  header: 'Advance no.',
+                  fitContent: true,
+                  render: (a) => (
+                    <span>
+                      <Text font="monospace">{a.receiptNumber}</Text>
+                      {a.message && (
+                        <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                          <WholeText>WhatsApp: {ADVANCE_MESSAGE_LABEL[a.message].toLowerCase()}</WholeText>
+                        </Caption1>
+                      )}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'at',
+                  header: 'Date',
+                  wrap: true,
+                  render: (a) => (
+                    <span>
+                      {formatDateTime(a.receivedAt)}
+                      <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                        {[a.receivedByName, a.counter].filter(Boolean).join(' · ') || '—'}
+                      </Caption1>
+                    </span>
+                  ),
+                },
+                {
+                  key: 'patient',
+                  header: 'Patient',
+                  wrap: true,
+                  render: (a) => (
+                    <span>
+                      <Text weight="semibold">{a.patientName ?? '—'}</Text>
+                      <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                        {[a.age, a.gender].filter(Boolean).join(' / ') || '—'}
+                      </Caption1>
+                    </span>
+                  ),
+                },
+                {
+                  key: 'ids',
+                  header: 'UHID and IP no.',
+                  fitContent: true,
+                  render: (a) => (
+                    <span>
+                      <WholeText>{a.uhid ?? '—'}</WholeText>
+                      <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                        <WholeText>{a.admissionNumber}</WholeText>
+                      </Caption1>
+                    </span>
+                  ),
+                },
+                {
+                  key: 'doctor',
+                  header: 'Doctor and ward',
+                  wrap: true,
+                  render: (a) => (
+                    <span>
+                      {a.doctor ?? '—'}
+                      <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                        {a.ward ?? 'No bed yet'}
+                      </Caption1>
+                    </span>
+                  ),
+                },
+                { key: 'mode', header: 'Mode', priority: 'low', wrap: true, render: (a) => modeSummaryLabel(a.modes) },
+                {
+                  key: 'amount',
+                  header: 'Amount',
+                  align: 'end',
+                  render: (a) =>
+                    a.reversedAmount > 0 ? (
+                      <span>
+                        <Amount value={a.amount} strong />
+                        <Caption1 block>
+                          <Amount value={a.reversedAmount} /> not received
+                        </Caption1>
+                      </span>
+                    ) : (
+                      <Amount value={a.amount} strong />
+                    ),
+                },
+              ]}
+              rowActions={
+                canReprint
+                  ? (a) => (
+                      <Button
+                        size="small"
+                        appearance="subtle"
+                        icon={<PrintRegular />}
+                        aria-label={`Reprint ${a.receiptNumber}`}
+                        onClick={() => void printReceiptById(a.id)}
+                      />
+                    )
+                  : undefined
+              }
+              emptyTitle="No advances for this period"
+              emptyDescription="Choose another period, or search by advance number, IP number, UHID, mobile or name."
+              page={page}
+              pageSize={pageSize}
+              totalCount={data?.totalCount}
+              onPageChange={(next) =>
+                void navigate({ search: (prev) => ({ ...prev, page: next > 1 ? next : undefined }) })
+              }
+              size="small"
+            />
+          </>
+        )}
       </Section>
       <ConfirmDialog
         open={confirming}

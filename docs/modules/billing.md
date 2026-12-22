@@ -111,6 +111,7 @@ medical records verified for a stay or visit through `IVerifiedCodingSource`, wh
 | `billing.refunds.request` | Request refunds, credit notes, write-offs, debit notes and the credit of returns on a bill, and ask to reverse money that did not move (a receipt not received, a refund not paid out) | Cashier, Billing, HospitalAdmin |
 | `billing.refunds.approve` | Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included, see [pharmacy.md](pharmacy.md)), credit notes, write-offs, debit notes, returns credited on a bill, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for | HospitalAdmin, Accountant |
 | `billing.deposits` | Collect IP advances | Cashier, Billing, HospitalAdmin |
+| `billing.advances.send` | Check the receipts of IP advances someone else took, and send them on WhatsApp or hold them back | HospitalAdmin, Accountant |
 | `billing.shifts` | Cashier shifts, day-end report | Cashier, Billing, FrontOffice, Accountant, HospitalAdmin |
 | `billing.tariffs.manage` | Tariff plans, prices, packages | Billing, HospitalAdmin |
 | `billing.tally.export` | Post and export the Tally day book, mark it imported and reconcile it with Tally | HospitalAdmin, Accountant |
@@ -280,6 +281,10 @@ recorded as access to the record.
 | POST | `/api/v1/billing/ip-accounts/{id}/deposits` | `billing.deposits` | `CollectDepositRequest` → 201 `ReceiptDto`; 422 `payments.cash_limit`. Restricted-record rule on the stay's patient; recorded as access ("Collected an in-patient advance") |
 | GET | `/api/v1/billing/ip-advances?from&to&search` (paged) | `charges.read` / `payments.collect` / `deposits` | → `IpAdvanceList`: the IP advances taken in the period (today when none is given), newest first, by advance number, admission number, or the patient's name, UHID or mobile; each with the patient, age that day, stay, consultant, ward (now, or the last) and `reversedAmount`. `totalAmount` and `totalReversed` are of every advance found, not the page's. A restricted (VIP) patient is named by initials; each list is recorded as PHI access |
 | GET | `/api/v1/billing/ip-advances/export?from&to&search` | same | → `text/csv` `ip-advances-<from>-<to>.csv`, oldest first, ending with the total (`Documents/IpAdvanceFile.cs`); at most one year (422 on `from`). Audited (`ip_advance.exported`) |
+| GET | `/api/v1/billing/ip-advances/messages?status=Waiting\|Held\|Sent` (paged) | `advances.send` | → `IpAdvanceMessageList`: the advance receipts for WhatsApp, the oldest waiting first, each with the advance, the number it goes to (masked) and `takenByMe`; `inUse` and `everyMinutes`. PHI access |
+| POST | `/api/v1/billing/ip-advances/messages/send` | same | `{ receiptIds }` (at most 200) → `{ sent, notSent }`: those that can go are sent, the others stay with the reason ([IP advance receipts on WhatsApp](#ip-advance-receipts-on-whatsapp)) |
+| POST | `/api/v1/billing/ip-advances/messages/{receiptId}/hold` | same | `{ reason }`; it can still be sent afterwards |
+| PUT | `/api/v1/billing/ip-advances/messages/interval` | same | `{ everyMinutes, version }`: 30, 60, 120 or 240; the version is the list's `intervalVersion` |
 | GET | `/api/v1/billing/patients/{patientId}/dues` | `payments.collect` / `charges.read` | → `PatientDues` (open bills, IP deposits + open patient advances, `advances[]`). What a patient owes, and on which bills, is opened as the bills are: restricted-record rule (403 `patient.restricted`, 404 for no such patient), and each look recorded as access to the record ("Viewed the patient's dues") |
 | GET | `/api/v1/billing/patients/{patientId}/advances?openOnly` | `payments.collect` / `charges.read` | → `PatientAdvanceDto[]` (amount, adjusted, refunded, balance, refund pending); restricted-record rule, each look recorded as access ("Viewed the patient's advances") |
 | GET | `/api/v1/billing/refunds?status&patientId&billId` (paged) | `refunds.request` / `refunds.approve` / `charges.read` | → `PagedResult<RefundDto>`; a restricted patient the user may not open is named by initials |
@@ -2351,6 +2356,8 @@ the bill's day again, never to delete it.
 * `billing.appointment.prepayment` — see above.
 * `billing.einvoice.generate` — asks the portal for a document's IRN once it is final, retried while the portal does not
   answer or a note's invoice waits for its IRN, not after a refusal; see [Automatic IRNs](#automatic-irns).
+* `billing.advance_messages.reminder` — tells those who check IP advance receipts how many wait, queued by
+  `AdvanceMessageReminderJob`; see [IP advance receipts on WhatsApp](#ip-advance-receipts-on-whatsapp). Local lane.
 * `billing.einvoice.reminder` — the morning reminder of documents waiting too long for an IRN, one per facility and day,
   queued by `EInvoiceReminderJob` from 09:00 where `PlatformOptions.RunsJobs`; see [The morning reminder](#the-morning-reminder).
 * `GatewayReconciliationJob` — re-checks open online payments, prepaid bookings and the orders they had before, follows
@@ -2388,6 +2395,20 @@ the bill's day again, never to delete it.
   gateway; to holders of `billing.einvoice`: a document that did not get its IRN automatically, and the morning
   reminder of documents waiting too long for one.
 * Realtime: `billing.bill.changed`, `billing.pos.changed` (facility group).
+
+### IP advance receipts on WhatsApp
+Someone checks and approves these receipts every hour before they go on WhatsApp (Nana Hospitals, 22 Dec 2026). The SMS of an
+IP advance goes when the money is taken, as for every receipt. Its WhatsApp message (`bill.receipt`) waits as an
+`AdvanceMessage` (`billing.advance_messages`, one per receipt), however the advance was paid, until a holder of
+`billing.advances.send` approves it or holds it back with a reason. Whoever took the money cannot do either
+(`billing.advance_message_own`); an advance paid online was taken by nobody. A receipt held back can be sent later, and
+one sent is never sent again. An advance with money reversed as not received, or of a patient with no mobile number, is
+not sent. A restricted (VIP) patient's is sent or held only by someone who may open the record. Nothing waits while the
+`bill.receipt` template is not in use on WhatsApp, as it is until Meta approves it.
+
+`AdvanceMessageReminderJob` tells the holders at the facility how many receipts wait: once the oldest has waited
+`billing.advances.whatsapp.everyMinutes` (an hour by default) and as often again while any waits, from 08:00 to 21:00.
+What is taken at night is looked through in the morning. Every approval and every hold is in the audit trail.
 
 ### Bills on WhatsApp (INT-WA)
 `BillSharing` sends the A4 bill on WhatsApp as template `bill.shared`, whose document header carries the PDF made by
@@ -2452,6 +2473,7 @@ Bills, credit notes and debit notes are GST series: their formats are held to 16
 | `billing.shift.shortageTolerance` | `0` | How much (₹) a drawer may be short and still close on the cashier's word; beyond it a supervisor accepts the shortage. Raising it waits for a second administrator |
 | `billing.tally.ledgers` | built-in names | `TallyLedgerMap` JSON (income by department, mode ledgers, payer and doctor ledgers, `pharmacy` and `canteen` ledgers, `salesLedgerPerGstRate`; for the settlement journal `gatewaySettlementBank` "Bank", `gatewayCharges` "Payment Gateway Charges", `gatewayInputGst` "Input GST", and the clearing ledger is `modeLedgers.PaymentGateway`, "Payment Gateway Clearing" by default; for the card and UPI settlement journal `posSettlementBank` "Bank" and `posCharges` "Card & UPI Charges (MDR)", GST on `gatewayInputGst`); set on the Tally screen |
 | `billing.tally.dailyPost.enabled` | `true` | Queue the daily Tally post |
+| `billing.advances.whatsapp.everyMinutes` | `60` | How often those who check the receipts of IP advances are told how many wait: 30, 60, 120 or 240 ([IP advance receipts on WhatsApp](#ip-advance-receipts-on-whatsapp)) |
 | `billing.bills.sendOnWhatsApp` | `true` | Send the bill's PDF on WhatsApp when a payment settles it ([Bills on WhatsApp](#bills-on-whatsapp-int-wa)); the desk can still send it by hand when off |
 | `billing.gateway.reconciliation` | `{ "enabled": true, "settlementDays": 3, "checkoutExpiryHours": 48 }` | Gateway reconciliation: read settlements and list exceptions (`enabled`); an online receipt not settled after `settlementDays` (1–30) is an exception; a portal checkout nobody paid is marked expired after `checkoutExpiryHours` (1–720) |
 | `billing.pos.recheck` | `{ "timeoutMinutes": 15 }` | Terminal sales: a sale still waiting for the customer after `timeoutMinutes` (2–240) is cancelled on the terminal and marked timed out by `PosRecheckJob` |

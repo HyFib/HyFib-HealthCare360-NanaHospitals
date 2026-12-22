@@ -1192,8 +1192,10 @@ The sections appear in this order:
 - **Print list** prints every advance of the period on A4, numbered, with the total.
 - **Download for Excel** saves the same list as a CSV file, at most one year at a time. The download is recorded in the audit log.
 - The print button on a row reprints that advance's receipt. Click a row to open the IP account.
+- **Receipts for WhatsApp** (`billing.advances.send`; the hospital administrator and accountants) lists the advance receipts waiting to go on WhatsApp. Choose the receipts you have checked, or **Choose all**, then **Approve and send**. **Hold** keeps one back, with a reason; it can be sent later from **Held back**. **Remind to check every** sets how often you are told that receipts wait: 30 minutes, 1 hour (the default), 2 hours or 4 hours.
 
 **Rules and checks.**
+- **WhatsApp:** the SMS of an advance goes when the money is taken; its WhatsApp receipt goes only after someone who did not take the money approves it. Under the advance number the list says whether it waits, was sent or is held back. Nothing waits while the "Payment receipt" message for WhatsApp is switched off in Notification templates.
 - An advance cannot be edited or cancelled here. Money that did not arrive is reversed on **Receipts**, with a second person's approval, and stays on the list with "not received" under the amount.
 - A restricted (VIP) patient is named by initials to anyone who may not open the record.
 

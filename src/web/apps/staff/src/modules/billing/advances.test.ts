@@ -23,6 +23,7 @@ const advance = (overrides: Partial<IpAdvanceListItem> = {}): IpAdvanceListItem 
   modes: 'Cash',
   amount: 10_000,
   reversedAmount: 0,
+  message: null,
   ...overrides,
 });
 

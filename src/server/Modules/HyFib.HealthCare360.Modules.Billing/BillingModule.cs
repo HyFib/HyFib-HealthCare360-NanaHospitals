@@ -110,6 +110,7 @@ public sealed class BillingModule : IModule
         services.AddScoped<PaymentDisputeService>();
         services.AddScoped<HbpService>();
         services.AddScoped<BillSharing>();
+        services.AddScoped<AdvanceMessageService>();
         services.AddScoped<INotificationDocumentSource, BillDocumentSource>();
 
         // Replace the Platform's "billing not installed" fallbacks; ChargeService is shared so a request has one unit of work.
@@ -122,6 +123,7 @@ public sealed class BillingModule : IModule
 
         services.AddHostedService<TallyDayBookScheduler>();
         services.AddHostedService<EInvoiceReminderJob>();
+        services.AddHostedService<AdvanceMessageReminderJob>();
         services.AddHostedService<GatewayReconciliationJob>();
         services.AddHostedService<PosRecheckJob>();
     }
@@ -144,6 +146,7 @@ public sealed class BillingModule : IModule
         ShiftEndpoints.Map(endpoints);
         IpEndpoints.Map(endpoints);
         IpAdvanceEndpoints.Map(endpoints);
+        IpAdvanceMessageEndpoints.Map(endpoints);
         PayerEndpoints.Map(endpoints);
         PreAuthEndpoints.Map(endpoints);
         VisitPayerEndpoints.Map(endpoints);

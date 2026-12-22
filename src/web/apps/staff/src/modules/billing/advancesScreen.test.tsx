@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis, type FakeRequest } from '@/test/appScreen';
-import type { IpAdvanceList } from './advancesApi';
+import type { IpAdvanceList, IpAdvanceMessageList } from './advancesApi';
 import type * as PrintModule from './print';
 import { sendToPrinter } from './print';
 
@@ -41,6 +41,7 @@ const LIST: IpAdvanceList = {
       modes: 'Cash',
       amount: 10_000,
       reversedAmount: 0,
+      message: 'Waiting',
     },
   ],
   page: 1,
@@ -94,6 +95,44 @@ describe('the IP advance list', SCREEN_TESTS, () => {
     await user.selectOptions(screen.getByLabelText('Period'), 'Yesterday');
     await waitFor(() => expect(asked.at(-1)!.get('from')! < today).toBe(true));
     await expectNoAxeViolations(document.body);
+  });
+
+  it('lets someone else check the receipts and send the ones chosen on WhatsApp', async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const mine = { ...LIST.items[0]!, id: '0192a000-0000-7000-8000-0000000000b1', receiptNumber: 'NHRC260000002' };
+    const decided = { phone: '+91******3210', heldReason: null, decidedAt: null, decidedByName: null };
+    fakeServer({
+      'GET /api/v1/billing/ip-advances': LIST,
+      'GET /api/v1/billing/ip-advances/messages': {
+        items: [
+          { advance: LIST.items[0]!, takenByMe: false, ...decided },
+          { advance: mine, takenByMe: true, ...decided },
+        ],
+        page: 1,
+        pageSize: 50,
+        totalCount: 2,
+        inUse: true,
+        everyMinutes: 60,
+        intervalVersion: null,
+      } satisfies IpAdvanceMessageList,
+      'POST /api/v1/billing/ip-advances/messages/send': (request: FakeRequest) => {
+        sent.push(request.body);
+        return { sent: 1, notSent: [] };
+      },
+    });
+    openScreen('/billing/advances?view=whatsapp');
+
+    const table = await screen.findByRole('table', { name: 'Advance receipts for WhatsApp' }, SLOW);
+    expect(await within(table).findByRole('checkbox', { name: 'Choose NHRC260000002' })).toBeDisabled();
+    expect(within(table).queryByRole('button', { name: 'Hold NHRC260000002' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Remind to check every')).toHaveDisplayValue('1 hour');
+    await expectNoAxeViolations(document.body);
+
+    await user.click(screen.getByRole('checkbox', { name: 'Choose all' }));
+    await user.click(screen.getByRole('button', { name: 'Approve and send 1' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Approve and send' }));
+    await waitFor(() => expect(sent).toEqual([{ receiptIds: [LIST.items[0]!.id] }]));
   });
 
   it('prints the period on screen', async () => {

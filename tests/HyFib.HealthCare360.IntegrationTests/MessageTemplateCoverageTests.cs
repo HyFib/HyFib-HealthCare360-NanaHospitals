@@ -27,7 +27,7 @@ public sealed class MessageTemplateCoverageTests(HospitalServer server)
         ("admission.admitted", AdmissionService.AdmittedChannels),
         (DischargeService.DischargedTemplate, [.. DischargeService.DischargedSmsChannels, .. DischargeService.DischargedWhatsAppChannels]),
         (DischargeService.DischargeSummaryTemplate, DischargeService.DischargedWhatsAppChannels),
-        ("bill.receipt", ReceiptService.ReceiptChannels(billOnWhatsApp: false)),
+        ("bill.receipt", ReceiptService.ReceiptChannels(onWhatsAppOtherwise: false)),
         (BillSharing.Template, [NotificationChannel.WhatsApp]),
         (FollowUpReminders.Template, FollowUpReminders.Channels),
         (FeedbackInvitationService.RequestTemplate, FeedbackInvitationService.Channels),

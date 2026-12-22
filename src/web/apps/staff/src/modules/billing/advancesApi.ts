@@ -5,6 +5,16 @@ import { billingKeys } from './api';
 
 /** The IP advance list: every advance taken in a period, with its patient, stay, doctor and ward. */
 
+/** Waiting to be checked, sent on WhatsApp, or held back with a reason. */
+export const ADVANCE_MESSAGE_STATUSES = ['Waiting', 'Held', 'Sent'] as const;
+export type AdvanceMessageStatus = (typeof ADVANCE_MESSAGE_STATUSES)[number];
+
+export const ADVANCE_MESSAGE_LABEL: Record<AdvanceMessageStatus, string> = {
+  Waiting: 'Waiting to be checked',
+  Held: 'Held back',
+  Sent: 'Sent',
+};
+
 /** One advance (mirrors `IpAdvanceListItem`); `ward` is the ward the patient is in, or was in last. */
 export interface IpAdvanceListItem {
   id: string;
@@ -25,6 +35,8 @@ export interface IpAdvanceListItem {
   amount: number;
   /** What a reversal took back as money not received (a cheque returned). */
   reversedAmount: number;
+  /** How its WhatsApp receipt stands; null when it was not to go there. */
+  message: AdvanceMessageStatus | null;
 }
 
 /** A page of the list; the totals are of every advance that matches, not only the page's. */
@@ -73,6 +85,56 @@ export async function allIpAdvances(filters: Omit<IpAdvanceFilters, 'page' | 'pa
 
 export const exportIpAdvances = (filters: Omit<IpAdvanceFilters, 'page' | 'pageSize'>): Promise<DownloadedFile> =>
   api.download(`${PATH}/export`, { query: { ...filters } });
+
+// ------------------------------------------------------------------ receipts for WhatsApp
+
+/** One receipt for WhatsApp; `phone` is masked, and `takenByMe` leaves it for someone else to check. */
+export interface IpAdvanceMessageItem {
+  advance: IpAdvanceListItem;
+  phone: string | null;
+  takenByMe: boolean;
+  heldReason: string | null;
+  decidedAt: string | null;
+  decidedByName: string | null;
+}
+
+export interface IpAdvanceMessageList extends Pick<
+  PagedResult<IpAdvanceMessageItem>,
+  'items' | 'page' | 'pageSize' | 'totalCount'
+> {
+  /** The WhatsApp receipt is switched on; while it is off nothing new waits. */
+  inUse: boolean;
+  everyMinutes: number;
+  /** The saved interval as it was read; null before it was first saved. */
+  intervalVersion: number | null;
+}
+
+/** How often those who check can be told that receipts wait. */
+export const REMIND_EVERY = [
+  { minutes: 30, label: '30 minutes' },
+  { minutes: 60, label: '1 hour' },
+  { minutes: 120, label: '2 hours' },
+  { minutes: 240, label: '4 hours' },
+];
+
+export const advanceMessages = (filters: { status: AdvanceMessageStatus; page: number; pageSize: number }) =>
+  queryOptions({
+    queryKey: [...billingKeys.receipts(), 'ip-advance-messages', filters],
+    queryFn: ({ signal }) => api.get<IpAdvanceMessageList>(`${PATH}/messages`, { query: { ...filters }, signal }),
+    placeholderData: keepPreviousData,
+  });
+
+export const sendAdvanceMessages = (receiptIds: string[]) =>
+  api.post<{ sent: number; notSent: { receiptId: string; receiptNumber: string; reason: string }[] }>(
+    `${PATH}/messages/send`,
+    { receiptIds },
+  );
+
+export const holdAdvanceMessage = (receiptId: string, reason: string) =>
+  api.post<void>(`${PATH}/messages/${receiptId}/hold`, { reason });
+
+export const setAdvanceMessageInterval = (request: { everyMinutes: number; version: number | null }) =>
+  api.put<void>(`${PATH}/messages/interval`, request);
 
 // ------------------------------------------------------------------ periods
 
