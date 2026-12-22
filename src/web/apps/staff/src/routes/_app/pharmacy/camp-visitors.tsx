@@ -89,7 +89,7 @@ function CampVisitorsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const camps = useQuery(campVisitorQueries.camps());
-  const listed = camps.data?.items ?? [];
+  const listed = camps.data ?? [];
   // Chosen once: a camp added meanwhile must not change the one people are being entered at.
   const [first, setFirst] = useState<string>();
   if (first === undefined && listed.length > 0) {
@@ -97,7 +97,7 @@ function CampVisitorsPage() {
   }
   const campId = search.camp ?? first;
   const camp = useQuery({ ...campVisitorQueries.camp(campId ?? ''), enabled: Boolean(campId) });
-  // A camp opened by its address may be older than those listed.
+  // A camp opened by its address may be a cancelled one, which is not listed.
   const choices = camp.data && !listed.some((c) => c.id === camp.data.id) ? [camp.data, ...listed] : listed;
 
   return (

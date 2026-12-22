@@ -159,6 +159,60 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
     expect(name).toHaveFocus();
   });
 
+  it('holds the form still while a person is being saved, so nothing typed then is lost unseen', async () => {
+    stubBrowserApis();
+    let answer: (saved: unknown) => void = () => undefined;
+    fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...PHARMACY_RECORDS,
+      [`POST ${VISITORS}`]: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const user = userEvent.setup();
+    openScreen('/pharmacy/camp-visitors');
+
+    const name = await screen.findByRole('textbox', { name: /^Name/ }, SLOW);
+    await user.type(name, 'Karuppasamy P.');
+    await user.type(screen.getByRole('spinbutton', { name: /^Age/ }), '58');
+    const phone = screen.getByRole('textbox', { name: /^Phone number/ });
+    await user.type(phone, '9800005555{Enter}');
+    await waitFor(() => expect(phone).toHaveAttribute('readonly'));
+    await user.type(phone, '7');
+    expect(phone).toHaveValue('9800005555');
+    expect(screen.getByRole('checkbox', { name: 'No phone' })).toBeDisabled();
+
+    answer({ id: 'new', serialNumber: 4, flags: [] });
+    expect(await screen.findByText(/Saved No\. 4/, {}, SLOW)).toBeInTheDocument();
+    await waitFor(() => expect(name).not.toHaveAttribute('readonly'));
+    expect(name).toHaveFocus();
+    await user.keyboard('Next');
+    expect(name).toHaveValue('Next');
+  });
+
+  it('offers every camp, however many there are', async () => {
+    stubBrowserApis();
+    const camps = Array.from({ length: 201 }, (_, i) => ({
+      ...CAMPS_FOR_VISITORS[0]!,
+      id: i === 0 ? RECORD_ID : `camp-${i}`,
+      name: `Camp ${i}`,
+    }));
+    fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...PHARMACY_RECORDS,
+      'GET /api/v1/pharmacy/camps/for-visitors': (request: { url: URL }) => {
+        const page = Number(request.url.searchParams.get('page'));
+        const pageSize = Number(request.url.searchParams.get('pageSize'));
+        return { items: camps.slice((page - 1) * pageSize, page * pageSize), page, pageSize, totalCount: camps.length };
+      },
+    });
+    openScreen('/pharmacy/camp-visitors');
+
+    const choice = await screen.findByRole('combobox', { name: 'Camp' }, SLOW);
+    expect(choice.querySelectorAll('option')).toHaveLength(201);
+  });
+
   it('asks before saving someone already recorded with the same name and number', async () => {
     stubBrowserApis();
     const server = fakeServer({

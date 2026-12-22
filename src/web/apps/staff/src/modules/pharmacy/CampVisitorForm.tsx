@@ -41,7 +41,8 @@ const useStyles = makeStyles({
 /**
  * A person seen at a camp, on one short form: name, age and phone number, then whichever vital signs were taken (the
  * chart's own, with its units and limits). Enter saves. What is missing is said once the person tries to save, so an
- * empty form for the next person is not full of complaints.
+ * empty form for the next person is not full of complaints. Nothing changes while a save is on its way: what was typed then
+ * would be in neither the saved person nor the next one's form.
  */
 export function CampVisitorForm({
   values,
@@ -105,6 +106,7 @@ export function CampVisitorForm({
         className={styles.grow}
       >
         <Input
+          readOnly={busy}
           type="number"
           inputMode="decimal"
           value={vitals[field] === null ? '' : String(vitals[field])}
@@ -147,6 +149,7 @@ export function CampVisitorForm({
       <FormGrid columns={3} minColumnWidth={200}>
         <Field label="Name" required {...personState('name')}>
           <Input
+            readOnly={busy}
             ref={nameRef ?? ownRef}
             value={person.name}
             maxLength={200}
@@ -158,6 +161,7 @@ export function CampVisitorForm({
         <div className={styles.inline}>
           <Field label="Age (years)" required className={styles.grow} {...personState('ageYears')}>
             <Input
+              readOnly={busy}
               type="number"
               inputMode="numeric"
               min={0}
@@ -169,6 +173,7 @@ export function CampVisitorForm({
           {asksMonths(person.ageYears) && (
             <Field label="Months" className={styles.grow} {...personState('ageMonths')}>
               <Input
+                readOnly={busy}
                 type="number"
                 inputMode="numeric"
                 min={0}
@@ -182,6 +187,7 @@ export function CampVisitorForm({
         <div>
           <Field label="Phone number" required={!person.noPhone} {...personState('phone')}>
             <Input
+              readOnly={busy}
               type="tel"
               inputMode="tel"
               value={person.noPhone ? '' : person.phone}
@@ -193,6 +199,7 @@ export function CampVisitorForm({
           </Field>
           <Checkbox
             label="No phone"
+            disabled={busy}
             checked={person.noPhone}
             onChange={(_, d) => setPerson({ noPhone: d.checked === true })}
           />
@@ -207,6 +214,7 @@ export function CampVisitorForm({
         >
           <div className={styles.bp}>
             <Input
+              readOnly={busy}
               type="number"
               aria-label="Systolic"
               placeholder="120"
@@ -217,6 +225,7 @@ export function CampVisitorForm({
             {/* Out of the field, so the two inputs never share the id its label points to (as in VitalsPanel). */}
             <FieldContextProvider value={undefined}>
               <Input
+                readOnly={busy}
                 type="number"
                 aria-label="Diastolic"
                 aria-describedby={bpMessage ? bpMessageId : undefined}
@@ -237,6 +246,7 @@ export function CampVisitorForm({
           })}
           <Field label="Unit">
             <Select
+              disabled={busy}
               value={vitals.temperatureUnit}
               onChange={(_, d) => switchUnit(d.value as VitalsValues['temperatureUnit'])}
               aria-label="Temperature unit"
@@ -255,6 +265,7 @@ export function CampVisitorForm({
           validationState={(vitalProblems.heightCm ?? serverFields.heightCm) ? 'error' : 'none'}
         >
           <Input
+            readOnly={busy}
             type="number"
             inputMode="decimal"
             step={0.5}
@@ -266,6 +277,7 @@ export function CampVisitorForm({
           {vital('bloodGlucose', 'Blood glucose')}
           <Field label="Taken">
             <Select
+              disabled={busy}
               value={vitals.glucoseTiming}
               onChange={(_, d) => setVitals({ glucoseTiming: d.value as GlucoseTiming })}
               aria-label="Glucose timing"

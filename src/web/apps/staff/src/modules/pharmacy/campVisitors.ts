@@ -97,12 +97,24 @@ export interface CampVisitorFilters {
 
 const BASE = '/api/v1/pharmacy/camps';
 
+/** Every camp to choose from, newest first: those who record visitors have no other screen to find an old one on. */
+async function allCamps(signal: AbortSignal): Promise<CampForVisitors[]> {
+  const camps: CampForVisitors[] = [];
+  for (let page = 1; ; page++) {
+    const next = await api.get<PagedResult<CampForVisitors>>(`${BASE}/for-visitors`, {
+      query: { page, pageSize: 200 },
+      signal,
+    });
+    camps.push(...next.items);
+    if (next.items.length === 0 || camps.length >= next.totalCount) return camps;
+  }
+}
+
 export const campVisitorQueries = {
   camps: () =>
     queryOptions({
       queryKey: [...campKeys.all, 'for-visitors'],
-      queryFn: ({ signal }) =>
-        api.get<PagedResult<CampForVisitors>>(`${BASE}/for-visitors`, { query: { pageSize: 50 }, signal }),
+      queryFn: ({ signal }) => allCamps(signal),
     }),
   camp: (campId: string) =>
     queryOptions({
