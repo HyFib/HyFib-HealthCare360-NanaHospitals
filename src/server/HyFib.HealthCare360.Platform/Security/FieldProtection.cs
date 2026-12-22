@@ -273,7 +273,8 @@ internal sealed class FieldProtector : IFieldProtector, IFieldKeyEscrow, IFieldK
             }
             while (ring.Keys.ContainsKey(id));
 
-            // The key is on disk before anything is encrypted with it, and it is current only once it is there.
+            // The key is on disk before anything is encrypted with it, and it is current only once it is there. If making it
+            // current fails, the ring here stays as it was, and the key left on disk encrypts nothing and can be retired.
             FieldKeyRing.Add(_directories, _wrapper, key);
             FieldKeyRing.SetCurrent(_directories, id);
             Volatile.Write(ref _ring, ring.With(id, key, FieldKeyRing.Stamp(_directories)));
@@ -685,9 +686,7 @@ public static class FieldKeyRing
         }
 
         Directory.CreateDirectory(DirectoryIn(directories));
-        var temp = KeyFiles.TempPath(path);
-        File.WriteAllText(temp, id);
-        File.Move(temp, path, overwrite: true);
+        KeyFiles.Replace(path, Encoding.UTF8.GetBytes(id));
     }
 
     /// <summary>When a key was made: when its file was written.</summary>
