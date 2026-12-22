@@ -40,6 +40,7 @@ public sealed class BillingModule : IModule
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<BillParticularsSource>();
         services.AddScoped<TariffService>();
         services.AddScoped<TariffApprovals>();
         services.AddScoped<PayerApprovals>();

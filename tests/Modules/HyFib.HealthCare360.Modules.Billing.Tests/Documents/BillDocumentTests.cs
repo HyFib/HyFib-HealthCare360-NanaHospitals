@@ -728,6 +728,38 @@ public sealed class BillDocumentTests
     }
 
     [Fact]
+    public void A_final_bill_shows_the_pharmacys_two_kinds_apart_and_adds_what_its_counter_is_owed()
+    {
+        var bill = Final();
+        var stay = Stay(bill);
+        Render(bill, stay).ShouldNotContain("<h3>Pharmacy</h3>");
+
+        var account = stay.Account! with
+        {
+            WardMedicines = 2140m,
+            PharmacyBills = [new CounterCreditBill("NHPH260000077", Created.AddDays(-1), 300m, 60m, 240m), new CounterCreditBill("NHPH260000081", Created, 400m, 0m, 400m)],
+        };
+        var html = Render(bill, stay with { Account = account });
+        html.ShouldContain("<h3>Pharmacy</h3>");
+        html.ShouldContain("<tr><td>Medicines issued to the ward (in the charges above)</td><td></td><td class=\"num\">₹2,140.00</td></tr>");
+        html.ShouldContain("<tr><td>Pharmacy counter credit bill NHPH260000077</td><td>24 Sep 2026</td><td class=\"num\">₹240.00</td></tr>");
+        html.ShouldContain("Balance to pay for the stay: Rupees Seven Thousand Seven Hundred Sixty Five Only");
+
+        // The ward's medicines are in the hospital's charges already; only the counter's dues are added.
+        BillDocument.StayTotals(bill, account).Select(r => (r.Label, r.Amount)).ShouldBe(
+        [
+            ("Overall hospital charges for the stay", 27125m),
+            ("Add: pharmacy counter credit bills", 640m),
+            ("Overall total for the stay", 27765m),
+            ("Less: advances received", -20000m),
+            ("Balance to pay for the stay", 7765m),
+        ]);
+        account.Balance.ShouldBe(7125m, "what the hospital's own bills are owed does not change");
+
+        BillDocument.StayTotals(bill, account with { AdvanceReceived = 30000m })[^1].ShouldBe(new BillTotalRow("Refundable to patient", 2235m, Strong: true));
+    }
+
+    [Fact]
     public void The_counters_bill_ends_with_the_reception_copy_which_nobody_signs()
     {
         const string strip = "<div class=\"reception keep\">";

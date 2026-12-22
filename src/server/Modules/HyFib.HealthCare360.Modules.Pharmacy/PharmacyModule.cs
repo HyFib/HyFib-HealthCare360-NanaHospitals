@@ -134,6 +134,7 @@ public sealed class PharmacyModule : IModule
 
         // The cash the counter takes, for the cash limit (s.269ST) that Billing's counters keep too.
         services.AddScoped<ICashReceiptSource, PharmacyCashReceipts>();
+        services.Replace(ServiceDescriptor.Scoped<ICounterCreditSource, CounterCreditSource>());
         services.AddHostedService<RefillReminderJob>();
     }
 

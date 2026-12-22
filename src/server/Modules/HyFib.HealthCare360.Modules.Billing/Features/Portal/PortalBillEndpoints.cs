@@ -95,7 +95,7 @@ internal static class PortalBillEndpoints
     /// <summary>The bill as a PDF: the same A4 document the counter prints, for the bills the patient can see above.</summary>
     private static async Task<IResult> Pdf(
         Guid id, PortalPatientScope scope, HospitalDbContext db, DocumentAssets assets, IPdfRenderer renderer, IAuditLogger audit, TimeProvider time, HttpContext http,
-        IEInvoiceRegister einvoices, IStayDetailsSource stays, IStayOperationsSource operations, CancellationToken ct)
+        IEInvoiceRegister einvoices, BillParticularsSource particulars, CancellationToken ct)
     {
         var bill = await FindVisibleAsync(db, scope, id, ct);
         if (bill.IsFailure)
@@ -110,7 +110,7 @@ internal static class PortalBillEndpoints
         }
 
         await audit.PatientRecordAccessedAsync(detail.PatientId, $"Downloaded bill {detail.BillNumber} as a PDF (patient portal)", ct);
-        return await (await BillDocument.BuildAsync(detail, db, assets, stays, operations, DocumentText.For(http.PatientLanguage()), ct)).ToPdfAsync(renderer, ct);
+        return await (await BillDocument.BuildAsync(detail, db, assets, particulars, DocumentText.For(http.PatientLanguage()), ct)).ToPdfAsync(renderer, ct);
     }
 
     /// <summary>Creates a hosted-checkout order for the bill's balance.</summary>

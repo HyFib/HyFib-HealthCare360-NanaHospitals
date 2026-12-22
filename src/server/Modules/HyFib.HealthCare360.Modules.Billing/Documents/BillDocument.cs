@@ -75,12 +75,12 @@ internal static class BillDocument
     /// own type's, else the bills template; issued to its payer when that is registered for GST, else to the patient.
     /// </summary>
     public static async Task<PrintableDocument> BuildAsync(
-        BillDetail bill, HospitalDbContext db, DocumentAssets assets, IStayDetailsSource stays, IStayOperationsSource operations, DocumentText text,
+        BillDetail bill, HospitalDbContext db, DocumentAssets assets, BillParticularsSource particulars, DocumentText text,
         CancellationToken cancellationToken, bool atTheCounter = false)
     {
         var letterhead = await assets.LetterheadAsync(bill.FacilityId, DocumentType(bill), cancellationToken);
         return Build(bill, letterhead, text, await RecipientAsync(db, bill, cancellationToken),
-            await BillParticularsQuery.LoadAsync(bill, db, stays, operations, cancellationToken), atTheCounter);
+            await particulars.LoadAsync(bill, cancellationToken), atTheCounter);
     }
 
     /// <summary>
@@ -112,10 +112,10 @@ internal static class BillDocument
     /// once issued, and else unmarked.
     /// </summary>
     public static Task<Result<PrintableDocument>> PrintAsync(
-        BillDetail bill, DocumentChoice? choice, DocumentPrinter printer, HospitalDbContext db, DocumentAssets assets, IStayDetailsSource stays,
-        IStayOperationsSource operations, CancellationToken cancellationToken)
+        BillDetail bill, DocumentChoice? choice, DocumentPrinter printer, HospitalDbContext db, DocumentAssets assets, BillParticularsSource particulars,
+        CancellationToken cancellationToken)
     {
-        Task<PrintableDocument> Build(CancellationToken ct) => BuildAsync(bill, db, assets, stays, operations, DocumentText.English, ct, atTheCounter: true);
+        Task<PrintableDocument> Build(CancellationToken ct) => BuildAsync(bill, db, assets, particulars, DocumentText.English, ct, atTheCounter: true);
         if (bill.Status == BillStatus.Draft || bill.BillNumber is not { } number)
         {
             return printer.PrintAsync(DocumentType(bill), bill.FacilityId, choice, Build, cancellationToken);
@@ -602,8 +602,8 @@ internal static class BillDocument
                   </table>
                 </section>
                 """);
-        var words = showsWords && account.Balance > 0
-            ? Html.Of($"<div class=\"words\">{text.Format("doc.bill.stay.balance_words", ("words", AmountInWords.Rupees(account.Balance)))}</div>")
+        var words = showsWords && account.BalanceWithPharmacy > 0
+            ? Html.Of($"<div class=\"words\">{text.Format("doc.bill.stay.balance_words", ("words", AmountInWords.Rupees(account.BalanceWithPharmacy)))}</div>")
             : Html.Empty;
         return Html.Of($"""
             <div class="stay-account">
@@ -614,12 +614,44 @@ internal static class BillDocument
                   <tbody>{bills}<tr class="all"><td colspan="3">{text["doc.bill.stay.charges"]}</td><td class="num">{DocumentFormat.Money(account.Charges)}</td></tr></tbody>
                 </table>
               </section>
+              {PharmacyBlock(account, text)}
               {advances}
               <div class="keep">
                 {Rows(StayTotals(bill, account, text))}
                 {words}
               </div>
             </div>
+            """);
+    }
+
+    /// <summary>
+    /// The stay's pharmacy, its two kinds apart: what was issued to the ward, which the hospital's bills charge, and the
+    /// counter's credit bills still owed, which are the pharmacy's own invoices. Nothing when the stay has neither.
+    /// </summary>
+    private static Html PharmacyBlock(StayAccount account, DocumentText text)
+    {
+        if (account.WardMedicines == 0 && account.PharmacyBills.Count == 0)
+        {
+            return Html.Empty;
+        }
+
+        var ward = account.WardMedicines == 0
+            ? Html.Empty
+            : Html.Of($"<tr><td>{text["doc.bill.stay.ward_medicines"]}</td><td></td><td class=\"num\">{DocumentFormat.Money(account.WardMedicines)}</td></tr>");
+        var counter = account.PharmacyBills.Select(b => Html.Of(
+            $"<tr><td>{text.Format("doc.bill.stay.counter_bill", ("number", b.InvoiceNumber))}</td><td>{DocumentFormat.Date(b.SoldAt)}</td><td class=\"num\">{DocumentFormat.Money(b.Due)}</td></tr>"));
+        var note = account.PharmacyBills.Count == 0
+            ? Html.Empty
+            : Html.Of($"<div class=\"muted\">{text["doc.bill.stay.counter_note"]}</div>");
+        return Html.Of($"""
+            <section class="keep">
+              <h3>{text["doc.bill.stay.pharmacy"]}</h3>
+              <table class="lines">
+                <thead><tr><th>{text["doc.bill.stay.services"]}</th><th>{text["doc.date"]}</th><th class="num">{text["doc.bill.amount"]}</th></tr></thead>
+                <tbody>{ward}{counter}</tbody>
+              </table>
+              {note}
+            </section>
             """);
     }
 
@@ -636,15 +668,21 @@ internal static class BillDocument
             }
         }
 
+        if (account.PharmacyDue != 0)
+        {
+            rows.Add(new(text["doc.bill.stay.add_pharmacy"], account.PharmacyDue));
+            rows.Add(new(text["doc.bill.stay.total"], account.Charges + account.PharmacyDue, Strong: true));
+        }
+
         Add(text.Format("doc.bill.stay.less_payer", ("payer", bill.PayerName ?? text["doc.bill.insurer"])), -account.PayerShare);
         Add(text["doc.bill.stay.debit_notes"], account.Debits);
         Add(text["doc.bill.credit_notes"], -account.Credits);
         Add(text["doc.bill.stay.less_advances"], -account.AdvanceReceived);
         Add(text["doc.bill.stay.advance_refunded"], account.AdvanceRefunded);
         Add(text["doc.bill.stay.less_payments"], -account.OtherPayments);
-        rows.Add(account.Balance < 0
-            ? new(text["doc.bill.refundable"], -account.Balance, Strong: true)
-            : new(text["doc.bill.stay.balance"], account.Balance, Strong: true));
+        rows.Add(account.BalanceWithPharmacy < 0
+            ? new(text["doc.bill.refundable"], -account.BalanceWithPharmacy, Strong: true)
+            : new(text["doc.bill.stay.balance"], account.BalanceWithPharmacy, Strong: true));
         return rows;
     }
 

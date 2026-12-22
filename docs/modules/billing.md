@@ -1028,8 +1028,13 @@ language*).
   by** and **Cashier**.
 * An IP **final** bill ends with the account of the **whole stay**: every interim bill and this one with the overall
   charges, the advances received, and the overall charges less the payer's share, the advances and other payments, to the
-  one balance to pay or refund. This bill's own totals then stop at its net amount, so two balances never print. Pharmacy
-  counter dues are not in it: whether they belong there is the hospital's to decide.
+  one balance to pay or refund. This bill's own totals then stop at its net amount, so two balances never print.
+* The pharmacy is in that account in two parts, as the hospital asked (Nana Hospitals, 22 Dec 2026): the medicines issued
+  to the ward, which are already charges of the bill, and each **counter credit bill** the pharmacy made for the patient
+  during the stay, with its number, date, amount, what was paid on it and what is due. What is due is added to the stay's
+  charges (**Overall total for the stay**) and to the balance. A counter credit bill stays the pharmacy's own invoice: it
+  takes no line or GST on this bill, and it is collected at the pharmacy counter against its own number
+  (`Platform/Contracts/CounterSalesContracts.cs`; `ICounterCreditSource`, which the pharmacy answers).
 * A bill printed at the counter ends with the **Reception copy**, a strip below a line to cut along on the same paper: the
   bill and its date, who billed it, the patient, the UHID with the OPD or IPD number, and the amounts from the net amount
   on (on a final bill, the stay's). Nobody signs it. The 80 mm bill ends the same, and so does an advance receipt, which

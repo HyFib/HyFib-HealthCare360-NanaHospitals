@@ -92,13 +92,27 @@ internal sealed record StayAccount(
     /// </summary>
     public decimal Balance =>
         Bills.Sum(b => b.Patient) + Debits - Credits - (AdvanceReceived - AdvanceRefunded) - OtherPayments;
+
+    /// <summary>The medicines and consumables issued to the ward, among the charges of the stay's bills.</summary>
+    public decimal WardMedicines { get; init; }
+
+    /// <summary>
+    /// The pharmacy counter's credit bills of the stay still owed (Nana Hospitals, 22 Dec 2026: both kinds of pharmacy, shown
+    /// apart). They are the pharmacy's own invoices, so they are in no amount above, and only what is due on them is added.
+    /// </summary>
+    public IReadOnlyList<CounterCreditBill> PharmacyBills { get; init; } = [];
+
+    public decimal PharmacyDue => PharmacyBills.Sum(b => b.Due);
+
+    /// <summary><see cref="Balance"/> with the pharmacy's credit bills: all the family has to pay, or gets back.</summary>
+    public decimal BalanceWithPharmacy => Balance + PharmacyDue;
 }
 
 /// <summary>Reads what a printed bill says of its patient, visit and stay (<see cref="BillParticulars"/>).</summary>
-internal static class BillParticularsQuery
+internal sealed class BillParticularsSource(
+    HospitalDbContext db, IStayDetailsSource stays, IStayOperationsSource operations, ICounterCreditSource credits)
 {
-    public static async Task<BillParticulars> LoadAsync(
-        BillDetail bill, HospitalDbContext db, IStayDetailsSource stays, IStayOperationsSource operations, CancellationToken cancellationToken)
+    public async Task<BillParticulars> LoadAsync(BillDetail bill, CancellationToken cancellationToken)
     {
         var patient = await db.Set<Patient>().AsNoTracking().Where(p => p.Id == bill.PatientId)
             .Select(p => new { p.Gender, p.DateOfBirth, p.Phone })
@@ -117,7 +131,7 @@ internal static class BillParticularsQuery
         if (bill.Type == BillType.InPatient)
         {
             return bill.IpAccountId is { } accountId
-                ? await StayAsync(particulars with { Mobile = patient?.Phone }, bill, accountId, db, stays, operations, cancellationToken)
+                ? await StayAsync(particulars with { Mobile = patient?.Phone }, bill, accountId, cancellationToken)
                 : particulars;
         }
 
@@ -131,9 +145,7 @@ internal static class BillParticularsQuery
         };
     }
 
-    private static async Task<BillParticulars> StayAsync(
-        BillParticulars particulars, BillDetail bill, Guid accountId, HospitalDbContext db, IStayDetailsSource stays,
-        IStayOperationsSource operations, CancellationToken ct)
+    private async Task<BillParticulars> StayAsync(BillParticulars particulars, BillDetail bill, Guid accountId, CancellationToken ct)
     {
         var account = await db.Set<IpAccount>().AsNoTracking().FirstOrDefaultAsync(a => a.Id == accountId, ct);
         if (account is null)
@@ -157,12 +169,12 @@ internal static class BillParticularsQuery
                 [.. done.Select(o => string.IsNullOrWhiteSpace(o.Side) ? o.Procedure : $"{o.Procedure} ({o.Side.ToLowerInvariant()})").Distinct(StringComparer.OrdinalIgnoreCase)]),
             // A cancelled bill is no part of the stay's account, so its print has none.
             Account = bill.IsFinalBill && bill.Status is not (BillStatus.Cancelled or BillStatus.Refunded)
-                ? await AccountAsync(db, bill, account, ct)
+                ? await AccountAsync(bill, account, ct)
                 : null,
         };
     }
 
-    private static async Task<StayAccount> AccountAsync(HospitalDbContext db, BillDetail bill, IpAccount account, CancellationToken ct)
+    private async Task<StayAccount> AccountAsync(BillDetail bill, IpAccount account, CancellationToken ct)
     {
         var bills = await db.Set<Bill>().AsNoTracking()
             .Where(b => b.IpAccountId == account.Id
@@ -172,6 +184,11 @@ internal static class BillParticularsQuery
                 b.Id, b.BillNumber, b.FinalizedAt, b.CreatedAt, b.IsFinalBill, b.NetAmount, b.PayerAmount, b.PatientAmount, b.DebitAmount, b.CreditAmount,
                 b.PaidAmount, b.RefundedAmount, From = b.Lines.Min(l => (DateTimeOffset?)l.ServiceDate), To = b.Lines.Max(l => (DateTimeOffset?)l.ServiceDate),
             })
+            .ToListAsync(ct);
+        var billIds = bills.Select(b => b.Id).ToList();
+        var wardLines = await db.Set<BillLine>().AsNoTracking().Where(l => billIds.Contains(l.BillId))
+            .GroupBy(l => l.ServiceCode)
+            .Select(g => new { ServiceCode = g.Key, Net = g.Sum(l => l.NetAmount) })
             .ToListAsync(ct);
         var receipts = await db.Set<Receipt>().AsNoTracking().Include(r => r.Payments)
             .Where(r => r.IpAccountId == account.Id && r.Purpose == ReceiptPurpose.Deposit)
@@ -191,7 +208,11 @@ internal static class BillParticularsQuery
             ],
             account.DepositReceived,
             account.DepositAdjusted,
-            account.DepositRefunded);
+            account.DepositRefunded)
+        {
+            WardMedicines = wardLines.Where(l => BillHeads.IsWardIssue(l.ServiceCode)).Sum(l => l.Net),
+            PharmacyBills = await credits.OwedAsync(account.PatientId, account.AdmittedAt, account.DischargedAt, ct),
+        };
     }
 
     private static async Task<(string? Name, string? Department)> DoctorAsync(HospitalDbContext db, Guid? practitionerId, CancellationToken ct)

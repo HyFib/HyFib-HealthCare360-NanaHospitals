@@ -650,3 +650,9 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 30 | `doc.bill.reception_copy` | Reception copy | रिसेप्शन की प्रति | |
 | 31 | `doc.bill.balance_due_words` | Balance due: {words} | बकाया राशि (शब्दों में): {words} | |
 | 32 | `doc.bill.paid_by_patient_words` | Paid by patient: {words} | रोगी द्वारा भुगतान किया गया (शब्दों में): {words} | |
+| 33 | `doc.bill.stay.pharmacy` | Pharmacy | फार्मेसी | |
+| 34 | `doc.bill.stay.ward_medicines` | Medicines issued to the ward (in the charges above) | वार्ड को दी गई दवाएँ (ऊपर के शुल्क में शामिल) | |
+| 35 | `doc.bill.stay.counter_bill` | Pharmacy counter credit bill {number} | फार्मेसी काउंटर का उधार बिल {number} | |
+| 36 | `doc.bill.stay.counter_note` | The counter credit bills are the pharmacy's own invoices and show what is still due on them. | काउंटर के उधार बिल फार्मेसी के अपने बिल हैं; यहाँ उनकी बकाया राशि दिखाई गई है। | |
+| 37 | `doc.bill.stay.add_pharmacy` | Add: pharmacy counter credit bills | जोड़ें: फार्मेसी काउंटर के उधार बिल | |
+| 38 | `doc.bill.stay.total` | Overall total for the stay | पूरी भर्ती की कुल राशि | |
