@@ -32,7 +32,8 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.sales` | Counter sales, GST invoices, collection of dues | Pharmacist, HospitalAdmin |
 | `pharmacy.returns` | Sales returns and same-day invoice cancellation; a cancellation, and a return paying money out or writing stock off, waits for someone who approves refunds | Pharmacist, HospitalAdmin |
 | `pharmacy.ip.issue` | Issue to admitted patients, ward returns, cancel ward indents; approve another pharmacist's ward return not restocked | Pharmacist, HospitalAdmin |
-| `pharmacy.ip.refund` | Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward, and approve and pay another pharmacist's request | Pharmacist, HospitalAdmin |
+| `pharmacy.ip.refund` | Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward | Pharmacist, HospitalAdmin |
+| `pharmacy.ip.refund.approve` | Approve a cash refund at the IP pharmacy counter that a pharmacist asked for | HospitalAdmin |
 | `billing.refunds.approve` (Billing's) | Approve a pharmacy cancellation, and a return paying money out or writing stock off, someone else asked for, as every other refund | Accountant, HospitalAdmin |
 | `pharmacy.ip.indent` | Raise ward indents for admitted patients | Pharmacist, HospitalAdmin, **Nurse** |
 | `pharmacy.registers` | View/export the controlled-drug and Schedule H registers, and the NDPS accounts | Pharmacist, HospitalAdmin |
@@ -355,9 +356,10 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
   the stock ledger only.
 * **Cash refund of paid medicine returned from the ward.** When the medicine was billed and the patient paid, the return's
   credit sits on no bill: the patient is owed it in cash. A holder of `pharmacy.ip.refund` asks for it from the return's
-  row (`pharmacy.ip_return_refund`, reason required); another holder approves it, never the one who asked, and must be
-  able to open the patient's record. The approval makes a self-pay bill of the return's credit lines in Billing, finalized
-  with its own number, and a refund on it approved by the asker and paid in cash by the approver at counter `Pharmacy`, so
+  row (`pharmacy.ip_return_refund`, reason required); a holder of `pharmacy.ip.refund.approve` approves it, by default
+  only the hospital administrator (Nana Hospitals, 22 Dec 2026), never the one who asked, and must be able to open the
+  patient's record. The pharmacist then hands over the cash with the receipt. The approval makes a self-pay bill of the return's credit lines in Billing, finalized
+  with its own number, and a refund on it approved by the asker and paid in cash, in the approver's name, at counter `Pharmacy`, so
   it shows in the day-end report by counter and goes to Tally as a cash refund. The cash paid is capped at the cash the
   stay paid in (else 422 `billing.return_refund_cash`, settled at the billing desk). The amount is what the patient paid
   for the returned units, not their price: less their share of the sale line's and the sale bill's discount, rounded to the
@@ -366,8 +368,15 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
   return already; the refund only moves money. Each return says where it stands (`refund.state`): `Refundable`,
   `OffTheBill` (taken off before billing, nothing paid), `ToThePayer` (an insurer or company settled the bill and gets
   the credit), `AtTheBillingDesk` (the stay still owes, or the credit is on a bill), `Refunded` (with the refund and bill
-  numbers, and the 80 mm receipt the pharmacist prints for the patient to sign). A stay closed after its final bill can
-  still take returns: the late credits make a supplementary bill at the billing desk instead.
+  numbers, and the 80 mm receipt the pharmacist prints: the patient's receipt, and below a line to cut along the
+  hospital's copy, which the patient signs). A stay whose account is closed after its final bill can still take returns
+  while the patient is in: the late credits make a supplementary bill at the billing desk instead.
+* **No returns after the discharge** (Nana Hospitals, 22 Dec 2026). Once the patient is discharged, a ward return is refused
+  (422 `pharmacy.return_after_discharge`), asked again under the stay's lock. So that nothing is left open, a planned
+  discharge waits for the stay's returns (`MedicineReturnDischargeHolds`): 422 `discharge.medicine_return_open` while a
+  ward return waits for approval, and `discharge.medicine_refund_open` while a paid return (`Refundable`) is not handed
+  back or billed yet. Neither can be overridden, and neither holds a death or a patient who left against advice or
+  absconded: what was asked for before they left can still be approved.
 
 ### In-patient pharmacy — `/ward-indents`, `/ip-issues` (PH-03)
 | Method | Path | Permission | Request → response |
@@ -378,7 +387,7 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 | GET | `/ip-issues?page&admissionId&patientId` · `/ip-issues/{id}` | same | → paged `IpIssueListItem` · `IpIssueDetail` (lines with charge ids, returns with their `refund` standing, `pending`: a ward return or a cash refund waiting for a second pharmacist) |
 | POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?, laterBatchReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); 400 on `admissionId` and 422 `admission.closed` / `admission.cancelled` as for an indent, whatever the issue is against (a direct issue's patient and admission, an indent's, a prescription's); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue). A batch named out of expiry order is refused as at the counter (422 `stock.expiry_order`, *Batches in expiry order*). A medicine no doctor ordered that the allergy and interaction check blocks is refused (422 `medication.order_required`, *A medicine no doctor ordered*) |
 | POST | `/ip-issues/{id}/returns` | `pharmacy.ip.issue` | `WardReturnRequest` (lines[ipIssueLineId, quantity, restock], reason; each line once) → 201 `WardReturnCreated` (id, number, creditAmount) when every line is restocked; otherwise 202 `ApprovalRequestDto` (kind `pharmacy.ward_return`) for a second pharmacist |
-| POST | `/ip-issues/{id}/returns/{returnId}/refund` | `pharmacy.ip.refund` | `{ reason }` → 202 `ApprovalRequestDto` (kind `pharmacy.ip_return_refund`) for a second pharmacist; 422 when the return is not `Refundable` (its standing's reason) or a request already waits |
+| POST | `/ip-issues/{id}/returns/{returnId}/refund` | `pharmacy.ip.refund` | `{ reason }` → 202 `ApprovalRequestDto` (kind `pharmacy.ip_return_refund`) for the hospital administrator; 422 when the return is not `Refundable` (its standing's reason) or a request already waits |
 
 **The patient's own stay.** The ward names the patient and the admission an indent or a direct issue is for, and what
 the pharmacy issues is charged to that stay. So the stay must be the patient's own, in the facility the pharmacy serves,

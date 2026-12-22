@@ -1291,7 +1291,8 @@ The sections appear in this order:
   - **Restock**. An expired batch shows "Expired: not restocked".
   - the Credit.
 
-  **Reason** is required (for example "Patient discharged, medicine stopped"). Then confirm.
+  **Reason** is required (for example "Going home, medicine stopped"). Then confirm.
+- **Refund in cash** (`pharmacy.ip.refund`), on a return of medicine the patient has paid for. Give the reason and ask for approval. The hospital administrator approves it in Approvals (`pharmacy.ip.refund.approve`). Then hand over the cash and **Print receipt**: the patient's receipt, and below a line to cut along the hospital's copy, which the patient or attendant signs.
 
 **Rules and checks.**
 - **Everything restocked:** the return is recorded at once, and the credit goes to the IP account.
@@ -1300,6 +1301,7 @@ The sections appear in this order:
   - Nothing is credited or written off until a second pharmacist approves.
   - A controlled drug is entered in the register (→ see 07-pharmacy-stores-and-finance.md, Drug registers).
   - While a return waits, **Take back from the ward** is disabled.
+- **No returns after the discharge:** "The patient was discharged from admission …. No medicine is taken back after the discharge." So a planned discharge waits until every return is decided and every refund of paid medicine is handed over or billed.
 
 ### 18. Diet orders
 **Where:** Support services › Dietary › Diet orders · **Route:** `/dietary` · **Used by:**

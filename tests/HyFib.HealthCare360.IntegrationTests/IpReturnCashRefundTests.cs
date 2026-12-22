@@ -11,6 +11,7 @@ using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
+using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 using HyFib.HealthCare360.Modules.SupplyChain.Features.Stores;
@@ -32,9 +33,10 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// A cash refund at the IP pharmacy counter of paid medicine returned from the ward, over the real API and PostgreSQL. A
 /// patient bought five days of tablets, which were billed and paid; the fever settled after two days and the ward sent the
 /// other three days back. The return restocks the batch and credits the stay, but with the bill paid the credit sits on no
-/// bill. A pharmacist asks for it in cash; a second pharmacist approves it, never the one who asked, and the approval makes a
+/// bill. A pharmacist asks for it in cash; the hospital administrator approves it, no pharmacist, and the approval makes a
 /// bill of the returns and pays its refund in cash at counter "Pharmacy". The cash paid out is capped at the cash the stay
-/// paid in; a return taken off the charges before billing has nothing to hand back. A stay closed after its final bill can
+/// paid in; a return taken off the charges before billing has nothing to hand back. The patient leaves only once it is paid, and
+/// nothing is returned after that. A stay closed after its final bill can
 /// still have its late returns billed, on a supplementary bill.
 /// </summary>
 public sealed class IpReturnCashRefundTests(HospitalServer server)
@@ -44,10 +46,11 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Paid_medicine_returned_from_the_ward_is_handed_back_in_cash_once_a_second_pharmacist_approves()
+    public async Task Paid_medicine_returned_from_the_ward_is_handed_back_in_cash_once_the_administrator_approves()
     {
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
         var second = await server.SignInAsync(Users.SecondPharmacist);
+        var admin = await server.SignInAsync(Users.HospitalAdmin);
         var billing = await server.SignInAsync(Users.Billing);
         var stay = await IssuedAndPaidAsync(PaymentMode.Cash, 5m);
 
@@ -79,10 +82,12 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
         (await RefusalAsync(second, path, new PharmacyReasonRequest("Asked again"))).Code.ShouldBe("approval.already_requested");
         var billsBefore = await BillsAsync(billing, stay.AdmissionId);
 
-        // The pharmacist who asked does not approve it; the second pharmacist approves and pays.
+        // No pharmacist approves it, neither the one who asked nor another: the hospital administrator does.
         (await RefusalAsync(pharmacist, $"{Approvals}/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
-            .ShouldBe((HttpStatusCode.Forbidden, "approval.self"));
-        await MakerChecker.ApproveAsync(second, asked);
+            .Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await RefusalAsync(second, $"{Approvals}/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
+            .Status.ShouldBe(HttpStatusCode.Forbidden);
+        await MakerChecker.ApproveAsync(admin, asked);
 
         // The return is refunded, with the refund and the bill of the returns it was paid against.
         var refunded = (await pharmacist.GetAsync<IpIssueDetail>(stay.Path)).Returns.Single(r => r.Id == returned.Id).Refund.ShouldNotBeNull();
@@ -104,16 +109,16 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
         (refund.RefundNumber, refund.Status, refund.Mode, refund.Amount).ShouldBe((refunded.RefundNumber, RefundStatus.Paid, (PaymentMode?)PaymentMode.Cash, refunded.Amount));
         bill.RefundableAmount.ShouldBe(0m);
 
-        // The second pharmacist paid it at counter Pharmacy, on behalf of the one who asked; both are on the record.
-        var secondId = await UserIdAsync(second);
+        // The administrator's approval paid it at counter Pharmacy, for the pharmacist who asked; both are on the record.
+        var adminId = await UserIdAsync(admin);
         var pharmacistId = await UserIdAsync(pharmacist);
         await using (var scope = server.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
             var paid = await db.Set<Refund>().IgnoreQueryFilters().AsNoTracking().SingleAsync(r => r.Id == refund.Id, Ct);
-            (paid.Counter, paid.PaidBy, paid.RequestedBy).ShouldBe(("Pharmacy", (Guid?)secondId, (Guid?)pharmacistId));
+            (paid.Counter, paid.PaidBy, paid.RequestedBy).ShouldBe(("Pharmacy", (Guid?)adminId, (Guid?)pharmacistId));
             (await db.Set<AuditEvent>().AsNoTracking().SingleAsync(a => a.Action == "pharmacy.ip_return_refunded" && a.EntityId == returned.Id.ToString(), Ct))
-                .UserId.ShouldBe(secondId);
+                .UserId.ShouldBe(adminId);
         }
 
         // Paid once: the return cannot be asked for again.
@@ -124,7 +129,7 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
     public async Task A_return_of_medicine_sold_with_a_bill_discount_hands_back_what_the_patient_paid_and_the_receipt_says_so()
     {
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
-        var second = await server.SignInAsync(Users.SecondPharmacist);
+        var approver = await server.SignInAsync(Users.HospitalAdmin);
         var billing = await server.SignInAsync(Users.Billing);
         var stay = await IssuedAsync(5m);
 
@@ -156,7 +161,7 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
         // The approval asks for that amount, and that is what is paid and printed.
         var asked = await pharmacist.PostAsync<ApprovalRequestDto>($"{stay.Path}/returns/{returned.Id}/refund", new PharmacyReasonRequest("Fever settled"));
         Detail(asked, "Hand back in cash").ShouldStartWith(DocumentText.Money(refundable.Amount));
-        await MakerChecker.ApproveAsync(second, asked);
+        await MakerChecker.ApproveAsync(approver, asked);
         var refunded = (await pharmacist.GetAsync<IpIssueDetail>(stay.Path)).Returns.Single(r => r.Id == returned.Id).Refund.ShouldNotBeNull();
         (refunded.State, refunded.Amount).ShouldBe((ReturnRefundState.Refunded, refundable.Amount));
         var bill = (await BillsAsync(billing, stay.AdmissionId)).Single(b => b.BillNumber == refunded.BillNumber);
@@ -169,7 +174,7 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
     public async Task A_return_the_stay_paid_for_by_upi_is_not_paid_out_of_the_till_and_goes_to_the_billing_desk()
     {
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
-        var second = await server.SignInAsync(Users.SecondPharmacist);
+        var approver = await server.SignInAsync(Users.HospitalAdmin);
         var billing = await server.SignInAsync(Users.Billing);
         var stay = await IssuedAndPaidAsync(PaymentMode.Upi, 5m);
         var returned = await pharmacist.PostAsync<WardReturnCreated>($"{stay.Path}/returns",
@@ -178,7 +183,7 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
         var billsBefore = await BillsAsync(billing, stay.AdmissionId);
 
         // No cash came in for the stay, so none goes out of the pharmacy till: the approval fails and nothing is billed.
-        (await RefusalAsync(second, $"{Approvals}/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
+        (await RefusalAsync(approver, $"{Approvals}/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
             .ShouldBe((HttpStatusCode.UnprocessableEntity, "billing.return_refund_cash"));
         (await BillsAsync(billing, stay.AdmissionId)).Select(b => b.Id).ShouldBe(billsBefore.Select(b => b.Id), ignoreOrder: true);
         (await pharmacist.GetAsync<IpIssueDetail>(stay.Path)).Returns.Single(r => r.Id == returned.Id).Refund.ShouldNotBeNull()
@@ -198,6 +203,41 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
             .State.ShouldBe(ReturnRefundState.OffTheBill);
         var refused = await RefusalAsync(pharmacist, $"{stay.Path}/returns/{returned.Id}/refund", new PharmacyReasonRequest("Dose reduced"));
         refused.ShouldBe((HttpStatusCode.UnprocessableEntity, "pharmacy.ip_return_not_refundable"));
+    }
+
+    [Fact]
+    public async Task The_patient_leaves_only_once_the_refund_is_paid_and_nothing_is_returned_after_that()
+    {
+        var pharmacist = await server.SignInAsync(Users.Pharmacist);
+        var approver = await server.SignInAsync(Users.HospitalAdmin);
+        var stay = await IssuedAndPaidAsync(PaymentMode.Cash, 5m);
+        (await HoldsAsync(stay.AdmissionId)).ShouldBeEmpty();
+
+        // A strip came back open: its return waits for another pharmacist, and so does the discharge.
+        var opened = await pharmacist.PostAsync<ApprovalRequestDto>($"{stay.Path}/returns",
+            new WardReturnRequest([new WardReturnLineInput(stay.LineId, 1m, false)], "Strip opened on the ward"));
+        (await HoldsAsync(stay.AdmissionId)).ShouldBe(["discharge.medicine_return_open"]);
+        await MakerChecker.ApproveAsync(await server.SignInAsync(Users.SecondPharmacist), opened);
+
+        // Made, it is owed to the patient in cash: the discharge waits for that instead, until the refund is approved.
+        (await HoldsAsync(stay.AdmissionId)).ShouldBe(["discharge.medicine_refund_open"]);
+        var returned = (await pharmacist.GetAsync<IpIssueDetail>(stay.Path)).Returns.ShouldHaveSingleItem();
+        await MakerChecker.ApproveAsync(approver,
+            await pharmacist.PostAsync<ApprovalRequestDto>($"{stay.Path}/returns/{returned.Id}/refund", new PharmacyReasonRequest("Strip opened, not used")));
+        (await HoldsAsync(stay.AdmissionId)).ShouldBeEmpty();
+
+        // The patient has gone home: neither a sealed nor an opened strip comes back.
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Admission>().IgnoreQueryFilters()
+                .Where(a => a.Id == stay.AdmissionId).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AdmissionStatus.Discharged), Ct)).ShouldBe(1);
+        }
+
+        foreach (var sealedStrip in new[] { true, false })
+        {
+            (await RefusalAsync(pharmacist, $"{stay.Path}/returns", new WardReturnRequest([new WardReturnLineInput(stay.LineId, 1m, sealedStrip)], "Brought back from home")))
+                .ShouldBe((HttpStatusCode.UnprocessableEntity, "pharmacy.return_after_discharge"));
+        }
     }
 
     [Fact]
@@ -322,6 +362,15 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
         var text = await response.Content.ReadAsStringAsync(Ct);
         using var problem = JsonDocument.Parse(text.Length == 0 ? "{}" : text);
         return (response.StatusCode, problem.RootElement.ValueKind == JsonValueKind.Object && problem.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null);
+    }
+
+    /// <summary>The codes of what the pharmacy holds the stay's planned discharge for.</summary>
+    private async Task<IReadOnlyList<string>> HoldsAsync(Guid admissionId)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        var holds = await scope.ServiceProvider.GetServices<IDischargeHoldSource>().OfType<MedicineReturnDischargeHolds>().Single().HoldsAsync(admissionId, Ct);
+        holds.ShouldAllBe(h => h.PlannedDischargeOnly && !h.Overridable);
+        return [.. holds.Select(h => h.Code)];
     }
 
     private static async Task<Guid> UserIdAsync(ApiClient user) => (await user.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("id").GetGuid();
