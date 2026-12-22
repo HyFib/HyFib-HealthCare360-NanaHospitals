@@ -1006,14 +1006,32 @@ language*).
   and the cancellation date and reason.
 * Header: logo, legal name, address, phone and e-mail, GSTIN and PAN, registration number; the title, bill number and
   date on the right.
-* Patient, UHID, status, payer, tariff, package and co-pay; every line with service code, doctor, date, SAC code, quantity, rate,
-  package cover (when a package covers anything), discount and, on a tax invoice, taxable value, GST rate, CGST and SGST
+* Patient, age and sex, UHID, status, payer, tariff, package and co-pay. The UHID is the main number: an OP bill adds the
+  **OPD number** (the visit's), a bill of a stay the **IPD number**. A self-paying patient's **OP** bill prints the
+  **pay mode** in place of the status and the payer, in the hospital's two words: **Full paid**, or **Hold** while any
+  amount is due. The amounts paid and due stay in the totals, and how it was paid in the payments. A bill of a **stay**
+  adds the mobile number, the admission and discharge, the bed (with the earlier ones after a transfer), the consultant,
+  the department and the **procedure done** (the stay's completed operations). The final bill is usually made before the
+  patient leaves: until the discharge is recorded it prints when the discharge was advised, never as the date of
+  discharge (`Documents/BillParticulars.cs`).
+* Every line with service code, doctor, date, SAC code, quantity, rate, package cover (when a package covers anything),
+  discount (the column prints only when a line has one) and, on a tax invoice, taxable value, GST rate, CGST and SGST
   (or IGST, with the place of supply, on a bill finalized as a supply to another state before every bill was placed in
   the hospital's state).
 * Totals from the gross amount to the net amount, the payer's and the patient's share, credit notes, paid, refunded,
   and the balance due or the refund due; the patient's share in words (Indian system, "Rupees … Only").
 * On a tax invoice, the GST summary by SAC code and rate. Then the payments received (advances adjusted included), the
-  bill's notes, signature lines for the patient and the authorised signatory, and the facility's letterhead note.
+  bill's notes, the signature lines and the facility's letterhead note. An OP bill is signed by the
+  authorised signatory; a bill of a stay by **Billed by** (the name of whoever finalized it, printed by itself), **Checked
+  by** and **Cashier**.
+* An IP **final** bill ends with the account of the **whole stay**: every interim bill and this one with the overall
+  charges, the advances received, and the overall charges less the payer's share, the advances and other payments, to the
+  one balance to pay or refund. This bill's own totals then stop at its net amount, so two balances never print. Pharmacy
+  counter dues are not in it: whether they belong there is the hospital's to decide.
+* A bill printed at the counter ends with the **Reception copy**, a strip below a line to cut along on the same paper: the
+  bill and its date, who billed it, the patient, the UHID with the OPD or IPD number, and the amounts from the net amount
+  on (on a final bill, the stay's). Nobody signs it. The 80 mm bill ends the same, and so does an advance receipt, which
+  has no bill to carry it. The patient's own PDF has no strip, nor has an estimate or a bill that was cancelled or refunded.
 * A B2B tax invoice of e-invoicing's time carries its IRN, acknowledgement and signed QR code below the patient's box;
   while it has no IRN, a notice in their place says it is not yet a valid tax invoice for the buyer (GST rule 48(5)),
   in the bill's language ([GST e-invoicing](#gst-e-invoicing)). The 80 mm bill says the same.

@@ -64,6 +64,7 @@ public sealed class InterimBillTests(HospitalServer server)
         var deposit = await billing.PostAsync<ReceiptDto>($"/api/v1/billing/ip-accounts/{account.Id}/deposits",
             new CollectDepositRequest([Cash(Advance)], "Advance at admission"));
         deposit.Purpose.ShouldBe(ReceiptPurpose.Deposit);
+        deposit.AdmissionNumber.ShouldBe(admission.AdmissionNumber, "the receipt prints the IPD number beside the UHID");
         await AdvanceIsListedAsync(billing, account, deposit);
 
         // The stay: every midnight spent in the bed is charged a bed day and a nursing day, and the consultant's visits
@@ -135,6 +136,7 @@ public sealed class InterimBillTests(HospitalServer server)
         final.Lines.ShouldHaveSingleItem().ChargeId.ShouldBe(dressing.Id, "no service is billed twice");
         final = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{final.Id}/finalize", new BillVersionRequest(final.Version));
         final.DueAmount.ShouldBe(dressing.NetAmount);
+        (final.AdmissionNumber, final.VisitNumber).ShouldBe((admission.AdmissionNumber, null));
 
         // The advance pays finalized bills only: settled now, it would leave today's visit unpaid and refund the rest. The
         // account is settled once the draft interim bill is finalized.
@@ -157,6 +159,7 @@ public sealed class InterimBillTests(HospitalServer server)
         printed.ShouldContain($"₹{Money.FormatInr(Advance - second.DueAmount - final.DueAmount)}", customMessage: "what is left of the advance is the patient's");
         printed.ShouldContain("Discharge advised");
         printed.ShouldNotContain("Discharged:", customMessage: "he has not left yet");
+        printed.ShouldContain("<div class=\"title\">Reception copy</div>", customMessage: "the counter's print ends with the copy it keeps");
         (await billing.GetAsync<PrintableDocumentDto>($"/api/v1/billing/bills/{interim.Id}/document")).Html
             .ShouldNotContain("Stay summary", customMessage: "an interim bill is of its own days");
 

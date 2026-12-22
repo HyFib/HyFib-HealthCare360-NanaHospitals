@@ -15,7 +15,9 @@ namespace HyFib.HealthCare360.Modules.Billing.Documents;
 /// expires.
 /// </summary>
 internal sealed class BillDocumentSource(
-    HospitalDbContext db, DocumentAssets assets, IPdfRenderer renderer, IPatientLanguageSource languages, TimeProvider time, IEInvoiceRegister einvoices)
+    HospitalDbContext db, DocumentAssets assets, IPdfRenderer renderer, IPatientLanguageSource languages, TimeProvider time, IEInvoiceRegister einvoices,
+    IStayDetailsSource stays,
+    IStayOperationsSource operations)
     : INotificationDocumentSource
 {
     public const string DocumentKind = "billing.bill";
@@ -31,7 +33,7 @@ internal sealed class BillDocumentSource(
         }
 
         var language = await languages.LanguageOfAsync(bill.PatientId, cancellationToken);
-        var document = await BillDocument.BuildAsync(bill, db, assets, DocumentText.For(language), cancellationToken);
+        var document = await BillDocument.BuildAsync(bill, db, assets, stays, operations, DocumentText.For(language), cancellationToken);
         return new NotificationFile($"{document.FileName}.pdf", await renderer.RenderAsync(document.ToPdfSource(), cancellationToken), "application/pdf");
     }
 }
