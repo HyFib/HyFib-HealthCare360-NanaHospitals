@@ -49564,6 +49564,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_room_orders");
 
+                    b.HasIndex("CancelledAt")
+                        .HasDatabaseName("ix_room_orders_cancelled_at");
+
+                    b.HasIndex("DeliveredAt")
+                        .HasDatabaseName("ix_room_orders_delivered_at");
+
                     b.HasIndex("FacilityId")
                         .HasDatabaseName("ix_room_orders_facility_id");
 

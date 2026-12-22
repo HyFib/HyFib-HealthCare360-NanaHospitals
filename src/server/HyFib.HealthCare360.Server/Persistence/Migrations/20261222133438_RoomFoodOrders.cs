@@ -167,6 +167,18 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                 columns: new[] { "admission_id", "business_date" });
 
             migrationBuilder.CreateIndex(
+                name: "ix_room_orders_cancelled_at",
+                schema: "supportservices",
+                table: "room_orders",
+                column: "cancelled_at");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_room_orders_delivered_at",
+                schema: "supportservices",
+                table: "room_orders",
+                column: "delivered_at");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_room_orders_facility_id",
                 schema: "supportservices",
                 table: "room_orders",

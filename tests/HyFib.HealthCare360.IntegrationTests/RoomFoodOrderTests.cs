@@ -7,8 +7,11 @@ using HyFib.HealthCare360.Modules.SupportServices.Domain.Canteen;
 using HyFib.HealthCare360.Modules.SupportServices.Domain.Dietary;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Canteen;
 using HyFib.HealthCare360.Modules.SupportServices.Features.Dietary;
+using HyFib.HealthCare360.Platform.Contracts;
+using HyFib.HealthCare360.Platform.Persistence;
 using HyFib.HealthCare360.Platform.Settings;
 using HyFib.HealthCare360.SharedKernel;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HyFib.HealthCare360.IntegrationTests;
@@ -82,6 +85,19 @@ public sealed class RoomFoodOrderTests(HospitalServer server)
         (seen.Status, seen.CanCancel).ShouldBe((RoomOrderStatus.Delivered, false));
         seen.ChargedAmount.ShouldBe(100m);
 
+        // Placed before midnight and delivered after it: the order is among the day's delivered ones, not the day's before.
+        var today = DateOnly.FromDateTime(order.DeliveredAt.ShouldNotBeNull().ToOffset(TimeSpan.FromHours(5.5)).DateTime);
+        var before = today.AddDays(-1);
+        await using (var scope = server.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE supportservices.room_orders SET placed_at = placed_at - interval '1 day', business_date = {before} WHERE id = {order.Id}", Ct);
+        }
+
+        order = (await canteen.GetAsync<List<RoomOrderDto>>($"{Orders}?view=Delivered&date={today:yyyy-MM-dd}")).Single(o => o.Id == placed.Id);
+        order.BusinessDate.ShouldBe(before);
+        (await canteen.GetAsync<List<RoomOrderDto>>($"{Orders}?view=Delivered&date={before:yyyy-MM-dd}")).ShouldNotContain(o => o.Id == placed.Id);
+
         // Delivering it again is refused, and charges nothing more.
         using (var again = await canteen.SendRawAsync(HttpMethod.Post, $"{Orders}/{order.Id}/deliver", new RoomOrderStepRequest(order.Version)))
         {
@@ -145,6 +161,39 @@ public sealed class RoomFoodOrderTests(HospitalServer server)
         (await room.GetAsync<PublicRoomMenuDto>($"{Room}/{token}")).Closed.ShouldBe(RoomMenuClosed.NoPatient);
         using var gone = await room.SendRawAsync(HttpMethod.Get, $"{Room}/{token}/orders/{kept.Id}");
         gone.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task An_order_placed_as_the_stay_ends_waits_for_it_and_is_refused()
+    {
+        await using var portal = await PortalAddressAsync();
+        var canteen = await server.SignInAsync(HospitalServer.Users.CanteenManager);
+        var tea = await MenuItemAsync(canteen, "Masala tea", MenuCategory.Beverages, 15m, 5m, stock: null);
+        await using var stay = await BillingStay.AdmitAsync(server);
+        var token = await TokenForAsync(await BedOfAsync(stay.AdmissionId));
+        var room = server.AnonymousOnPortal();
+
+        // A discharge holds the stay's lock: it has read the stay's open orders (none) and closes the stay.
+        await using var discharge = await HeldTransaction.HoldAsync(server, $"SELECT pg_advisory_xact_lock({EncounterLocks.Key(stay.AdmissionId)})");
+        await discharge.ExecuteAsync($"UPDATE inpatient.admissions SET status = 'Discharged', discharged_at = now() WHERE id = {stay.AdmissionId}");
+
+        // The attendant orders at that moment. The order waits for the discharge, then finds nobody admitted in the bed: none is left
+        // for the kitchen to make and never be able to charge.
+        var ordering = room.SendRawAsync(HttpMethod.Post, $"{Room}/{token}/orders", Tea(tea, RoomOrderFor.Attendant));
+        await HeldTransaction.WaitUntilWaitedForAsync(server, EncounterLocks.Key(stay.AdmissionId), 1, "the stay's lock");
+        await discharge.CommitAsync();
+        using (var refused = await ordering)
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync(Ct));
+            (await PatientLanguageTests.ProblemOf(refused)).GetProperty("code").GetString().ShouldBe("roomorder.no_patient");
+        }
+
+        (await canteen.GetAsync<List<RoomOrderDto>>($"{Orders}?view=Open")).ShouldNotContain(o => o.AdmissionId == stay.AdmissionId);
+
+        // Open again, so the stay's own clean-up can cancel it and free the bed.
+        await using var scope = server.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Database.ExecuteSqlAsync(
+            $"UPDATE inpatient.admissions SET status = 'Admitted', discharged_at = NULL WHERE id = {stay.AdmissionId}", Ct);
     }
 
     [Fact]

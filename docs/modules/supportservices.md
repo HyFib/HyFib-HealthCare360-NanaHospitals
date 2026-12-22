@@ -370,10 +370,13 @@ an order cancelled or turned down at the bed.
   code and only while the stay it was placed for is the bed's.
 * **The patient's diet.** An order for the patient is refused while the patient's current diet keeps them from food (nil
   by mouth, enteral feeding: 422 `roomorder.patient_diet`); one for the attendant is not. The board shows the diet of an
-  open order for the patient, with "Check with the ward" when it is not a regular diet or names restrictions or
-  allergies, and the room's isolation.
+  open order for the patient with its food, marked **Check diet** ("Ask the ward before serving") when it is not a
+  regular diet or names restrictions or allergies, and the room's isolation.
 * **Transfers and discharge.** An order follows the admission: the board shows the bed the patient is in now, and the
   bed it was ordered from. Discharge or a cancelled admission cancels the stay's open orders (`StayEnded`), at no charge.
+  Placing an order, moving it on, delivering and cancelling it take their turn on the stay (`EncounterLocks`) with its
+  transfer, discharge and cancellation, and read the stay once they hold it: an order placed as the stay ends is either
+  cancelled with it or refused (`roomorder.no_patient`), never left open or charged to a stay that has ended.
 * **How a line is charged.** Under the room-order service of the item's GST rate (`FOOD-ROOM-0`, `-5`, `-12`, `-18`,
   `-28`: SAC 996333, no discount, price not editable; seeded), as one unit at the line's taxable value, so Billing's GST
   brings it to the menu's amount: the menu price × quantity for a price with GST added, and for one that includes it the
@@ -386,7 +389,7 @@ an order cancelled or turned down at the bed.
 | GET | `/canteen/room-qr?wardId` | `canteen.roomqr.manage` | → `RoomQrListDto` (`portalReady`, the beds with ward, room, bed, critical care and isolation, and each bed's code: id, url, in use, issued at, version) |
 | POST | `/canteen/room-qr/generate` | `canteen.roomqr.manage` | `{bedIds}` (at most 1,000) → the codes made, one for each bed without one |
 | POST | `/canteen/room-qr/{id}/rotate` · `/activate` · `/deactivate` | `canteen.roomqr.manage` | `{version}` → the code: a new token (the old card stops working), back in use, or retired |
-| GET | `/canteen/room-orders?view&date` | `canteen.roomorders.manage` | → `RoomOrderDto[]`: the open orders, oldest first, or a day's `Delivered` or `Cancelled` ones (today's by default; at most 500), with the bed to deliver to, the bed ordered from, the patient (a restricted patient by the initials, as in the other worklists), the diet, the lines and amounts |
+| GET | `/canteen/room-orders?view&date` | `canteen.roomorders.manage` | → `RoomOrderDto[]`: the open orders, oldest first, or those `Delivered` or `Cancelled` on a hospital day, whenever they were placed (today's by default; at most 500), with the bed to deliver to, the bed ordered from, the patient (a restricted patient by the initials, as in the other worklists), the diet, the lines and amounts |
 | GET | `/canteen/room-orders/{id}` | `canteen.roomorders.manage` | → `RoomOrderDto` |
 | POST | `/canteen/room-orders/{id}/accept` · `/dispatch` · `/deliver` | `canteen.roomorders.manage` | `{version}` → `RoomOrderDto`. Placed → Accepted → OnTheWay → Delivered; delivering charges the stay (`chargedAmount`) |
 | POST | `/canteen/room-orders/{id}/cancel` | `canteen.roomorders.manage` | `{reason (3 to 300), notAccepted, version}` → `RoomOrderDto`: the kitchen cannot make it, or (`notAccepted`, not for an order still placed: `roomorder.not_sent`) it was taken to the bed and turned down there |

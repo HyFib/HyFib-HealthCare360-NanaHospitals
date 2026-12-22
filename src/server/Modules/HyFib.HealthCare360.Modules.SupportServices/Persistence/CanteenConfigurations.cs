@@ -47,6 +47,8 @@ internal sealed class RoomOrderConfiguration : IEntityTypeConfiguration<RoomOrde
         b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.RoomOrderId).OnDelete(DeleteBehavior.Cascade);
         b.HasIndex(x => x.OrderNumber).IsUnique();
         b.HasIndex(x => new { x.Status, x.PlacedAt });
+        b.HasIndex(x => x.DeliveredAt);
+        b.HasIndex(x => x.CancelledAt);
         b.HasIndex(x => new { x.AdmissionId, x.BusinessDate });
         b.HasIndex(x => new { x.PointId, x.Status });
         b.HasIndex(x => x.PatientId);

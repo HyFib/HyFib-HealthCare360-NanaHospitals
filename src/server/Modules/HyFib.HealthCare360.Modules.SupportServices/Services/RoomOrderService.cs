@@ -42,6 +42,9 @@ public sealed class RoomOrderService(
 
     private static Error OrderNotFound { get; } = new("roomorder.not_found", "This order was not found.", ErrorType.NotFound);
 
+    private static Error NoPatient { get; } = Error.Rule("roomorder.no_patient",
+        "Food can't be ordered from this bed now: nobody is admitted in it. Please ask at the nurses' station.");
+
     // ------------------------------------------------------------------ the room
 
     /// <summary>The menu a bed's QR code opens, and whether an order can be placed from it now.</summary>
@@ -94,7 +97,7 @@ public sealed class RoomOrderService(
 
         if (bed.Stay is not { } stay)
         {
-            return Error.Rule("roomorder.no_patient", "Food can't be ordered from this bed now: nobody is admitted in it. Please ask at the nurses' station.");
+            return NoPatient;
         }
 
         var today = time.Today();
@@ -146,9 +149,14 @@ public sealed class RoomOrderService(
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
-        // One order at a time per stay, so two phones at the bed cannot both pass the limits below.
-        var lockKey = $"canteen.roomorder:{stay.AdmissionId:N}";
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+        // Under the stay's lock, held to the commit, which its discharge, cancellation or move takes too (EncounterLocks): a stay that ended or
+        // left the bed at the same moment is found so here, and one that ends later finds this order and cancels it. It is also one order at
+        // a time per stay, so two phones at the bed cannot both pass the limits below.
+        await EncounterLocks.LockAsync(db, [stay.AdmissionId], ct);
+        if (await StayInBedAsync(stay.AdmissionId, bed.Point, ct) is null)
+        {
+            return NoPatient;
+        }
 
         var open = await db.Set<RoomOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .CountAsync(o => o.PointId == bed.Point.Id && (o.Status == RoomOrderStatus.Placed || o.Status == RoomOrderStatus.Accepted
@@ -206,6 +214,7 @@ public sealed class RoomOrderService(
     /// <summary>Cancels an order from the bed, while the kitchen has not taken it on.</summary>
     public async Task<Result<PublicRoomOrderDto>> CancelFromRoomAsync(string token, Guid orderId, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var found = await FindRoomOrderAsync(token, orderId, tracked: true, ct);
         if (found.IsFailure)
         {
@@ -225,16 +234,8 @@ public sealed class RoomOrderService(
             return cancelled.Error!;
         }
 
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // The kitchen took it on as it was being cancelled.
-            return RoomOrderRules.TakenOn;
-        }
-
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await realtime.ToFacilityAsync(order.FacilityId, ChangedEvent, new { order.Id, order.Status }, ct);
         return ToPublic(order);
     }
@@ -242,18 +243,20 @@ public sealed class RoomOrderService(
     // ------------------------------------------------------------------ the kitchen
 
     /// <summary>
-    /// The orders still to take to the beds, oldest first, or a day's delivered or cancelled ones, newest first (today's when
-    /// no day is given).
+    /// The orders still to take to the beds, oldest first, or those delivered or cancelled on a day (today when none is given),
+    /// newest first: an order placed before midnight and delivered after it is the next day's.
     /// </summary>
     public async Task<IReadOnlyList<RoomOrderDto>> ListAsync(RoomOrderView view, DateOnly? date, CancellationToken ct)
     {
         var orders = db.Set<RoomOrder>().AsNoTracking().Include(o => o.Lines).AsQueryable();
         var day = date ?? time.Today();
+        var dayStart = IndiaClock.StartOfDayUtc(day);
+        var dayEnd = IndiaClock.StartOfDayUtc(day.AddDays(1));
         orders = view switch
         {
-            RoomOrderView.Delivered => orders.Where(o => o.Status == RoomOrderStatus.Delivered && o.BusinessDate == day)
+            RoomOrderView.Delivered => orders.Where(o => o.Status == RoomOrderStatus.Delivered && o.DeliveredAt >= dayStart && o.DeliveredAt < dayEnd)
                 .OrderByDescending(o => o.DeliveredAt),
-            RoomOrderView.Cancelled => orders.Where(o => o.Status == RoomOrderStatus.Cancelled && o.BusinessDate == day)
+            RoomOrderView.Cancelled => orders.Where(o => o.Status == RoomOrderStatus.Cancelled && o.CancelledAt >= dayStart && o.CancelledAt < dayEnd)
                 .OrderByDescending(o => o.CancelledAt),
             _ => orders.Where(o => o.Status == RoomOrderStatus.Placed || o.Status == RoomOrderStatus.Accepted || o.Status == RoomOrderStatus.OnTheWay)
                 .OrderBy(o => o.PlacedAt),
@@ -283,6 +286,8 @@ public sealed class RoomOrderService(
     /// </summary>
     public async Task<Result<RoomOrderDto>> DeliverAsync(Guid id, uint version, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockStayOfAsync(id, ct);
         var order = await db.Set<RoomOrder>().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == id, ct);
         if (order is null)
         {
@@ -370,6 +375,7 @@ public sealed class RoomOrderService(
                 "The order or the canteen's stock changed meanwhile (the counter may have sold the same item). Refresh the list and deliver it again.");
         }
 
+        await transaction.CommitAsync(ct);
         await realtime.ToFacilityAsync(order.FacilityId, ChangedEvent, new { order.Id, order.Status }, ct);
         return (await ToDtosAsync([order], ct))[0];
     }
@@ -407,8 +413,21 @@ public sealed class RoomOrderService(
 
     // ------------------------------------------------------------------ helpers
 
+    /// <summary>
+    /// Takes the lock of the stay an order is for (<see cref="EncounterLocks"/>), in the caller's transaction, before the order is
+    /// read to be changed. The end of a stay cancels its open orders under the same lock, so it never finds one changed under it
+    /// and is not held up by the canteen, and an order it has cancelled is found cancelled here.
+    /// </summary>
+    private async Task LockStayOfAsync(Guid orderId, CancellationToken ct)
+    {
+        var admissionId = await db.Set<RoomOrder>().Where(o => o.Id == orderId).Select(o => (Guid?)o.AdmissionId).FirstOrDefaultAsync(ct);
+        await EncounterLocks.LockAsync(db, [admissionId], ct);
+    }
+
     private async Task<Result<RoomOrderDto>> StepAsync(Guid id, uint version, Func<RoomOrder, Result> step, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockStayOfAsync(id, ct);
         var order = await db.Set<RoomOrder>().Include(o => o.Lines).FirstOrDefaultAsync(o => o.Id == id, ct);
         if (order is null)
         {
@@ -423,6 +442,7 @@ public sealed class RoomOrderService(
         }
 
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await realtime.ToFacilityAsync(order.FacilityId, ChangedEvent, new { order.Id, order.Status }, ct);
         return (await ToDtosAsync([order], ct))[0];
     }
@@ -461,6 +481,10 @@ public sealed class RoomOrderService(
         return services;
     }
 
+    /// <summary>
+    /// An order of the stay now in the code's bed. <paramref name="tracked"/> reads it to be changed: in the caller's transaction,
+    /// under the stay's lock (<see cref="LockStayOfAsync"/> says why).
+    /// </summary>
     private async Task<Result<RoomOrder>> FindRoomOrderAsync(string token, Guid orderId, bool tracked, CancellationToken ct)
     {
         if (await FindBedAsync(token, ct) is not { } bed)
@@ -471,6 +495,11 @@ public sealed class RoomOrderService(
         if (bed.Stay is not { } stay)
         {
             return OrderNotFound;
+        }
+
+        if (tracked)
+        {
+            await EncounterLocks.LockAsync(db, [stay.AdmissionId], ct);
         }
 
         var orders = db.Set<RoomOrder>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Include(o => o.Lines).AsQueryable();
@@ -510,15 +539,17 @@ public sealed class RoomOrderService(
             ? await db.Set<Room>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
                 .Where(r => r.Id == roomId).Select(r => r.Number).FirstOrDefaultAsync(ct)
             : null;
-        var stay = bed.CurrentAdmissionId is { } admissionId
-            ? await db.Set<Admission>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
-                .Where(a => a.Id == admissionId && a.FacilityId == point.FacilityId && a.BedId == point.BedId
-                    && (a.Status == AdmissionStatus.Admitted || a.Status == AdmissionStatus.DischargeInitiated))
-                .Select(a => new RoomStay(a.Id, a.PatientId))
-                .FirstOrDefaultAsync(ct)
-            : null;
+        var stay = bed.CurrentAdmissionId is { } admissionId ? await StayInBedAsync(admissionId, point, ct) : null;
         return new RoomBed(point, bed.WardName, room, bed.Label, stay);
     }
+
+    /// <summary>The stay, while its patient is admitted in the code's bed; null once it has ended or moved to another bed.</summary>
+    private Task<RoomStay?> StayInBedAsync(Guid admissionId, RoomOrderPoint point, CancellationToken ct) =>
+        db.Set<Admission>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(a => a.Id == admissionId && a.FacilityId == point.FacilityId && a.BedId == point.BedId
+                && (a.Status == AdmissionStatus.Admitted || a.Status == AdmissionStatus.DischargeInitiated))
+            .Select(a => new RoomStay(a.Id, a.PatientId))
+            .FirstOrDefaultAsync(ct);
 
     /// <summary>
     /// The canteen switched off at the bed's facility. The endpoints' switch is read hospital-wide for a caller who is not
