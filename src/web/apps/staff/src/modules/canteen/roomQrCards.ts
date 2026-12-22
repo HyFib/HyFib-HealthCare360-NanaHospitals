@@ -1,4 +1,4 @@
-import { escapeHtml, formatDateOnly, printDocument, printHtml } from '@hc360/core';
+import { escapeHtml, formatDate, printDocument, printHtml } from '@hc360/core';
 import { barcodeSvg } from '@hc360/ui';
 import { placeLabel, type RoomQrBedDto } from './roomOrders';
 
@@ -24,6 +24,7 @@ export const ROOM_QR_CARD_STYLES = `
 .how { font-size: 12px; color: #222; max-width: 74mm; }
 .bill { font-size: 11px; color: #444; max-width: 74mm; }
 .place { font-size: 15px; font-weight: 700; margin-top: auto; }
+.bed { display: inline-block; }
 .foot { font-size: 9px; color: #666; }
 `;
 
@@ -44,6 +45,13 @@ export function cardsOf(beds: readonly RoomQrBedDto[]): RoomQrCard[] {
   );
 }
 
+/** Where the card goes up, its bed in one piece: "GW-12-1" broken at its hyphen reads as another bed. */
+function placeHtml(c: RoomQrCard): string {
+  const room = placeLabel({ wardName: c.wardName, roomNumber: c.roomNumber, bedLabel: null });
+  const bed = placeLabel({ wardName: null, roomNumber: null, bedLabel: c.bedLabel });
+  return `${room ? `${escapeHtml(room)} · ` : ''}<span class="bed">${escapeHtml(bed)}</span>`;
+}
+
 /**
  * The cards, four to a page, to put up at the beds. Every text is escaped; the QR SVGs, one for each card in the same
  * order, come from the local encoder.
@@ -55,8 +63,8 @@ export function roomQrCardsHtml(facilityName: string, cards: readonly RoomQrCard
   <div class="qr">${qrSvgs[index] ?? ''}</div>
   <div class="how">Scan with your phone camera, choose from the canteen menu and order. The canteen brings it to the bed.</div>
   <div class="bill">What is delivered is added to the patient's hospital bill.</div>
-  <div class="place">${escapeHtml(placeLabel({ wardName: c.wardName, roomNumber: c.roomNumber, bedLabel: c.bedLabel }))}</div>
-  <div class="foot">Menu in English · हिन्दी · தமிழ் · Card of ${escapeHtml(formatDateOnly(c.issuedAt))}</div>
+  <div class="place">${placeHtml(c)}</div>
+  <div class="foot">Menu in English · हिन्दी · தமிழ் · Card of ${escapeHtml(formatDate(c.issuedAt))}</div>
 </div>`;
   const sheets: string[] = [];
   for (let start = 0; start < cards.length; start += CARDS_PER_PAGE) {

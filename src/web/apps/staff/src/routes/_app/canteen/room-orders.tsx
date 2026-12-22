@@ -20,7 +20,17 @@ import {
   useRealtimeEvent,
   useSession,
 } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify, type StatusTone } from '@hc360/ui';
+import {
+  DataTable,
+  FilterBar,
+  Page,
+  PageHeader,
+  Section,
+  StatusBadge,
+  useNotify,
+  WholeText,
+  type StatusTone,
+} from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
@@ -37,6 +47,7 @@ import {
   roomOrderKeys,
   roomOrderQueries,
   type RoomOrderDto,
+  type RoomOrderPlace,
   type RoomOrderStatus,
   type RoomOrderView,
 } from '@/modules/canteen/roomOrders';
@@ -69,6 +80,20 @@ const STATUS_TONE: Record<RoomOrderStatus, StatusTone> = {
 };
 
 const itemsOf = (order: RoomOrderDto) => order.lines.map((l) => `${l.quantity} × ${l.itemName}`).join(', ');
+
+/** A place as `placeLabel` writes it, its bed in one piece: "GW-12-1" broken at its hyphen reads as another bed. */
+function PlaceText({ place }: { place: RoomOrderPlace }) {
+  const room = placeLabel({ ...place, bedLabel: null });
+  const bed = placeLabel({ wardName: null, roomNumber: null, bedLabel: place.bedLabel });
+  return (
+    <>
+      {room}
+      {room && bed && ' · '}
+      {bed && <WholeText>{bed}</WholeText>}
+      {!room && !bed && '—'}
+    </>
+  );
+}
 
 /**
  * The canteen's board of the food ordered with the beds' QR codes (CAN-05). New orders arrive live; each is accepted,
@@ -159,34 +184,39 @@ function RoomOrdersPage() {
     </span>
   );
 
+  // Who the food is for is shown with the bed, and the diet with the food: in columns of their own a narrow window would
+  // hide them, and with them whom to serve and what to check first. The badges are short because a badge does not wrap:
+  // a long one keeps its column too wide to fit beside the status and the buttons.
   const placeCell = (o: RoomOrderDto) => (
     <span>
       <Text weight="semibold" block>
-        {placeLabel(o.deliverTo) || '—'}
+        <PlaceText place={o.deliverTo} />
       </Text>
-      {o.orderedFrom && <Caption1 block>Ordered from {placeLabel(o.orderedFrom)}: the patient has moved</Caption1>}
-      {o.deliverTo.isIsolation && (
-        <Badge appearance="tint" color="danger" size="small">
-          Isolation: follow the ward’s precautions
-        </Badge>
-      )}
-    </span>
-  );
-
-  const patientCell = (o: RoomOrderDto) => (
-    <span>
       <Text block>{o.patientName}</Text>
       <Caption1 block>
         {[o.uhid, o.admissionNumber].filter(Boolean).join(' · ')}
         {o.uhid || o.admissionNumber ? ' · ' : ''}
         {ROOM_ORDER_FOR_LABEL[o.for]}
       </Caption1>
+      {o.orderedFrom && (
+        <Caption1 block>
+          Ordered from <PlaceText place={o.orderedFrom} />: the patient has moved
+        </Caption1>
+      )}
+      {o.deliverTo.isIsolation && (
+        <>
+          <Badge appearance="tint" color="danger">
+            Isolation
+          </Badge>
+          <Caption1 block>Follow the ward’s precautions</Caption1>
+        </>
+      )}
     </span>
   );
 
-  const dietCell = (o: RoomOrderDto): ReactNode => {
+  const dietNote = (o: RoomOrderDto): ReactNode => {
     if (!o.diet) {
-      return o.for === 'Attendant' ? <Caption1>Attendant’s food</Caption1> : <Caption1>No diet order</Caption1>;
+      return <Caption1 block>{o.for === 'Attendant' ? 'Attendant’s food' : 'No diet order'}</Caption1>;
     }
     const detail = [
       DIET_CATEGORY_LABEL[o.diet.category],
@@ -197,16 +227,18 @@ function RoomOrdersPage() {
       .filter(Boolean)
       .join(' · ');
     return (
-      <span>
-        {o.diet.check ? (
+      <>
+        {o.diet.check && (
           <Badge appearance="tint" color="warning">
-            Check with the ward: {o.diet.dietName}
+            Check diet
           </Badge>
-        ) : (
-          <Text block>{o.diet.dietName}</Text>
         )}
+        <Caption1 block>
+          {o.diet.check ? 'Ask the ward before serving: ' : 'Diet: '}
+          {o.diet.dietName}
+        </Caption1>
         <Caption1 block>{detail}</Caption1>
-      </span>
+      </>
     );
   };
 
@@ -217,45 +249,43 @@ function RoomOrdersPage() {
     </span>
   );
 
+  const toServeCell = (o: RoomOrderDto) => (
+    <span>
+      {itemsCell(o)}
+      {dietNote(o)}
+      <Caption1 block>{formatInr(o.amount)}</Caption1>
+    </span>
+  );
+
   const columns =
     view === 'Open'
       ? [
           {
             key: 'order',
             header: 'Order',
-            width: 150,
+            wrap: true,
             render: (o: RoomOrderDto) => orderCell(o, o.placedAt, 'Placed'),
           },
           {
             key: 'status',
             header: 'Status',
-            width: 120,
+            width: 100,
             render: (o: RoomOrderDto) => (
               <StatusBadge status={o.status} tone={STATUS_TONE[o.status]} label={ROOM_ORDER_STATUS_LABEL[o.status]} />
             ),
           },
-          { key: 'place', header: 'Deliver to', render: placeCell },
-          { key: 'patient', header: 'Patient', render: patientCell, priority: 'low' as const },
-          { key: 'items', header: 'Items', render: itemsCell, wrap: true },
-          { key: 'diet', header: 'Diet', render: dietCell, priority: 'low' as const },
-          {
-            key: 'amount',
-            header: 'Amount',
-            width: 110,
-            align: 'end' as const,
-            render: (o: RoomOrderDto) => formatInr(o.amount),
-          },
+          { key: 'place', header: 'Deliver to', render: placeCell, wrap: true },
+          { key: 'items', header: 'Items and diet', render: toServeCell, wrap: true },
         ]
       : view === 'Delivered'
         ? [
             {
               key: 'order',
               header: 'Order',
-              width: 150,
+              wrap: true,
               render: (o: RoomOrderDto) => orderCell(o, o.deliveredAt, 'Delivered'),
             },
-            { key: 'place', header: 'Delivered to', render: placeCell },
-            { key: 'patient', header: 'Patient', render: patientCell },
+            { key: 'place', header: 'Delivered to', render: placeCell, wrap: true },
             { key: 'items', header: 'Items', render: itemsCell, wrap: true },
             {
               key: 'by',
@@ -275,11 +305,10 @@ function RoomOrdersPage() {
             {
               key: 'order',
               header: 'Order',
-              width: 150,
+              wrap: true,
               render: (o: RoomOrderDto) => orderCell(o, o.cancelledAt, 'Cancelled'),
             },
-            { key: 'place', header: 'For', render: placeCell },
-            { key: 'patient', header: 'Patient', render: patientCell, priority: 'low' as const },
+            { key: 'place', header: 'For', render: placeCell, wrap: true },
             { key: 'items', header: 'Items', render: itemsCell, wrap: true },
             {
               key: 'why',

@@ -49,7 +49,8 @@ describe('room QR cards', () => {
       roomNumber: `${10 + index}`,
       bedLabel: `B${index + 1}`,
       url: `https://portal.example.test/portal/room-order/t${index}`,
-      issuedAt: '2026-12-10T04:30:00Z',
+      // Two in the morning of the 10th at the hospital.
+      issuedAt: '2026-12-09T20:30:00Z',
     }));
     const svgs = cards.map((_, index) => `<svg data-card="${index}"></svg>`);
     const html = roomQrCardsHtml('Nana <Hospitals>', cards, svgs);
@@ -74,6 +75,10 @@ describe('room QR cards', () => {
       'General Ward · Room 13 · Bed B4',
       'General Ward · Room 14 · Bed B5',
     ]);
+    // Never broken over two lines, where "GW-12-1" would read as another bed.
+    expect(page.querySelector('.place .bed')!.textContent).toBe('Bed B1');
+    // The day the code was made, by the hospital's clock.
+    expect(page.querySelector('.foot')!.textContent).toBe('Menu in English · हिन्दी · தமிழ் · Card of 10 Dec 2026');
     expect(page.querySelector('.hospital')!.textContent).toBe('Nana <Hospitals>');
     expect(html).not.toContain('<A>');
     expect(html).not.toContain('<Hospitals>');

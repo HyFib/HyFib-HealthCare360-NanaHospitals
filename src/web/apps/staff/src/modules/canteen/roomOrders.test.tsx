@@ -1,4 +1,5 @@
 import type * as Core from '@hc360/core';
+import { formatDate } from '@hc360/core';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -63,16 +64,19 @@ describe('room orders board', SCREEN_TESTS, () => {
     const table = await screen.findByRole('table', { name: 'Room orders to deliver' }, SLOW);
     const placed = (await within(table).findByText(NEW_ORDER.orderNumber, {}, SLOW)).closest('tr')!;
     expect(within(placed).getByText('New')).toBeInTheDocument();
-    expect(within(placed).getByText('Check with the ward: Diabetic diet')).toBeInTheDocument();
-    expect(within(placed).getByText('General Ward · Room 12 · Bed GW-12-1')).toBeInTheDocument();
+    // Whom to serve and what to check first are in columns a narrow window keeps, the patient's with the bed.
+    expect(within(placed).getByText('Check diet')).toBeInTheDocument();
+    expect(within(placed).getByText('Ask the ward before serving: Diabetic diet')).toBeInTheDocument();
+    expect(placed).toHaveTextContent('General Ward · Room 12 · Bed GW-12-1');
+    expect(within(placed).getByText('Bed GW-12-1').closest('td')).toHaveTextContent(NEW_ORDER.patientName);
     expect(screen.getByRole('tab', { name: 'To deliver (2)' })).toBeInTheDocument();
 
     const going = within(table).getByText(ON_THE_WAY.orderNumber).closest('tr')!;
-    expect(within(going).getByText('General Ward · Room 14 · Bed GW-14-2')).toBeInTheDocument();
-    expect(
-      within(going).getByText('Ordered from General Ward · Room 9 · Bed GW-9-1: the patient has moved'),
-    ).toBeInTheDocument();
-    expect(within(going).getByText('Isolation: follow the ward’s precautions')).toBeInTheDocument();
+    expect(going).toHaveTextContent('General Ward · Room 14 · Bed GW-14-2');
+    expect(going).toHaveTextContent('Ordered from General Ward · Room 9 · Bed GW-9-1: the patient has moved');
+    expect(within(going).getByText('Isolation')).toBeInTheDocument();
+    expect(within(going).getByText('Follow the ward’s precautions')).toBeInTheDocument();
+    expect(within(going).queryByText('Check diet')).not.toBeInTheDocument();
     expect(within(going).getByText('Attendant’s food')).toBeInTheDocument();
     expect(within(going).getByText('Note: Less sugar in the tea')).toBeInTheDocument();
 
@@ -140,7 +144,9 @@ describe('bed QR codes', SCREEN_TESTS, () => {
 
     const table = await screen.findByRole('table', { name: 'Beds and their food ordering QR codes' }, SLOW);
     const first = (await within(table).findByText('GW-12-1', {}, SLOW)).closest('tr')!;
+    expect(within(first).getByText('General Ward · Room 12')).toBeInTheDocument();
     expect(within(first).getByText('In use')).toBeInTheDocument();
+    expect(within(first).getByText(`Since ${formatDate(inUse!.code!.issuedAt)}`)).toBeInTheDocument();
     expect(within(within(table).getByText('GW-12-2').closest('tr')!).getByText('Retired')).toBeInTheDocument();
     const isolation = within(table).getByText('GW-14-2').closest('tr')!;
     expect(within(isolation).getByText('No code')).toBeInTheDocument();

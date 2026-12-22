@@ -18,13 +18,29 @@ import {
   PrintRegular,
   QrCodeRegular,
 } from '@fluentui/react-icons';
-import { formatDateOnly, useSession } from '@hc360/core';
-import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import { formatDate, useSession } from '@hc360/core';
+import {
+  ConfirmDialog,
+  DataTable,
+  FilterBar,
+  Page,
+  PageHeader,
+  Section,
+  StatusBadge,
+  useNotify,
+  WholeText,
+} from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { cardsOf, printRoomQrCards, type RoomQrCard } from '@/modules/canteen/roomQrCards';
-import { roomOrderApi, roomOrderKeys, roomOrderQueries, type RoomQrBedDto } from '@/modules/canteen/roomOrders';
+import {
+  placeLabel,
+  roomOrderApi,
+  roomOrderKeys,
+  roomOrderQueries,
+  type RoomQrBedDto,
+} from '@/modules/canteen/roomOrders';
 import { inpatientQueries } from '@/modules/inpatient/api';
 
 interface RoomQrSearch {
@@ -217,24 +233,33 @@ function RoomQrPage() {
           onRetry={() => void codes.refetch()}
           getRowId={(b) => b.bedId}
           columns={[
-            { key: 'ward', header: 'Ward', render: (b) => b.wardName },
-            { key: 'room', header: 'Room', width: 100, render: (b) => b.roomNumber ?? '—' },
             {
+              // One column, so that a narrow window has room for the bed's whole name beside the buttons that change its
+              // code: cut short, GW-12-1 and GW-12-2 are the same bed.
               key: 'bed',
               header: 'Bed',
-              width: 200,
+              wrap: true,
               render: (b) => (
-                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Text weight="semibold">{b.bedLabel}</Text>
-                  {b.isCriticalCare && (
-                    <Badge appearance="outline" color="warning" size="small">
-                      Critical care
-                    </Badge>
-                  )}
-                  {b.isIsolation && (
-                    <Badge appearance="outline" color="danger" size="small">
-                      Isolation
-                    </Badge>
+                <span>
+                  <Text weight="semibold" block>
+                    <WholeText>{b.bedLabel}</WholeText>
+                  </Text>
+                  <Caption1 block>
+                    {placeLabel({ wardName: b.wardName, roomNumber: b.roomNumber, bedLabel: null })}
+                  </Caption1>
+                  {(b.isCriticalCare || b.isIsolation) && (
+                    <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+                      {b.isCriticalCare && (
+                        <Badge appearance="outline" color="warning" size="small">
+                          Critical care
+                        </Badge>
+                      )}
+                      {b.isIsolation && (
+                        <Badge appearance="outline" color="danger" size="small">
+                          Isolation
+                        </Badge>
+                      )}
+                    </span>
                   )}
                 </span>
               ),
@@ -242,14 +267,14 @@ function RoomQrPage() {
             {
               key: 'status',
               header: 'Code',
-              width: 170,
+              width: 130,
               render: (b) =>
                 !b.code ? (
                   <StatusBadge status="None" tone="subtle" label="No code" />
                 ) : b.code.isActive ? (
                   <span>
                     <StatusBadge status="Active" tone="success" label="In use" />
-                    <Caption1 block>Since {formatDateOnly(b.code.issuedAt)}</Caption1>
+                    <Caption1 block>Since {formatDate(b.code.issuedAt)}</Caption1>
                   </span>
                 ) : (
                   <StatusBadge status="Retired" tone="danger" label="Retired" />
