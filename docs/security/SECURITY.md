@@ -185,7 +185,10 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
     refresh. The refresh itself does not count, since the app refreshes every few minutes in the background. A video
     consultation in progress counts as use on the portal.
   - **Idle lock:** staff screens lock after 10 minutes unused (the `ui.idleLockMinutes` setting; 0 turns it off), and
-    staff unlock with a PIN or their password. The server keeps the lock: until the session is unlocked, its requests
+    staff unlock with a PIN or their password. HC360 Desktop also comes back locked each time it is opened, and locks
+    when Windows is locked or the terminal's session is disconnected, so where staff share a Windows account the next
+    person never finds a colleague's session open (kiosks excepted; with the idle lock off it opens unlocked). The
+    server keeps the lock: until the session is unlocked, its requests
     are refused (423) and live updates stop, so hiding the lock screen opens nothing. The server also locks a session
     the app did not lock, at the next refresh that reports 10 minutes unused. Five wrong PINs or passwords end the
     session. A PIN is 4 to 6 digits, not all the same or in sequence, and setting one needs the password; an
@@ -303,8 +306,12 @@ What they all share:
   stored as they are: feedback form tokens, and report and prescription verification codes.
 - An unknown account, device or code gets the same answer as a wrong one.
 - Each secret allows a set number of tries, and tries sent at once are judged one at a time, so the limit holds
-  however they arrive. Requests are limited per address as well: 10 a minute for sign-in, codes, PINs and password
-  prompts, 5 portal code requests in 15 minutes, 60 a minute for patient links, and an allowance per device for devices.
+  however they arrive. Requests are limited as well: 10 failed staff sign-ins and 10 portal codes a minute per address,
+  10 PINs and password prompts a minute per signed-in user, 5 portal code requests in 15 minutes and 60 patient links a
+  minute per address, and an allowance per device for devices.
+  Only failed sign-ins count, so that the staff at the terminals of one computer, who share its address, can sign in
+  together. No more are judged at once than could all fail within the limit, and the others wait, so an address gets no
+  more guesses than when every sign-in counted; with several servers every one still does.
   An IPv6 address from outside the hospital counts by its /64 (Rate limits, below).
 - Every pathway but the analyser and modality connections is HTTPS only.
 
