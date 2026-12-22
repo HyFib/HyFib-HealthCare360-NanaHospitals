@@ -19,6 +19,7 @@ const desktop = vi.hoisted(() => {
   };
 });
 import { idleLockMinutes, useLockSync, useLockWhenLeft } from './lockSync';
+import { LockedOfflineCopy } from './OfflineCopy';
 
 const user = (restriction: AuthUser['restriction'] = null): AuthUser => ({
   id: 'u1',
@@ -156,5 +157,18 @@ describe('idle lock', () => {
     useSession.setState({ locked: false });
     act(() => desktop.say('session.left'));
     expect(useSession.getState().locked).toBe(false);
+  });
+
+  it('closes an offline copy opened on the locked screen when the person leaves the Windows session', () => {
+    const onClose = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <LockedOfflineCopy userId="u1" onClose={onClose} />
+      </QueryClientProvider>,
+    );
+    expect(onClose).not.toHaveBeenCalled();
+
+    act(() => desktop.say('session.left'));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

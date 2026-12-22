@@ -1,6 +1,6 @@
 import { auth, onBridgeEvent, useSession } from '@hc360/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 /** Minutes without use before the screen locks when the hospital has not set `ui.idleLockMinutes`. */
 export const DEFAULT_IDLE_LOCK_MINUTES = 10;
@@ -79,20 +79,26 @@ export function useLockSync(): void {
 }
 
 /**
- * Locks the screen when the person leaves their Windows session: Windows was locked, or the terminal was switched off or
- * taken away (HC360 Desktop's `session.left`, SharedScreen.cs). Where staff share a Windows account, on a computer that
- * serves several terminals say, the next person takes up that session as it was: HC360 then asks who is there. An older
- * HC360 Desktop does not say, and the screen locks after the idle time, as before.
+ * Calls `onLeft` when the person leaves their Windows session: Windows was locked, or the terminal was switched off or
+ * taken away (HC360 Desktop's `session.left`, SharedScreen.cs). An older HC360 Desktop does not say.
+ */
+export function useWhenLeft(onLeft: () => void): void {
+  const latest = useRef(onLeft);
+  useEffect(() => {
+    latest.current = onLeft;
+  }, [onLeft]);
+  useEffect(() => onBridgeEvent('session.left', () => latest.current()), []);
+}
+
+/**
+ * Locks the screen when the person leaves their Windows session. Where staff share a Windows account, on a computer that
+ * serves several terminals say, the next person takes up that session as it was: HC360 then asks who is there.
  */
 export function useLockWhenLeft(): void {
-  useEffect(
-    () =>
-      onBridgeEvent('session.left', () => {
-        const { status, user, locked, setLocked } = useSession.getState();
-        if (status === 'authenticated' && user && !user.restriction && !locked) {
-          setLocked(true);
-        }
-      }),
-    [],
-  );
+  useWhenLeft(() => {
+    const { status, user, locked, setLocked } = useSession.getState();
+    if (status === 'authenticated' && user && !user.restriction && !locked) {
+      setLocked(true);
+    }
+  });
 }
