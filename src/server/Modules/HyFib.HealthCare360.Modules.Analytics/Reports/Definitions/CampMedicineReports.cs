@@ -164,7 +164,7 @@ internal sealed class CampSummaryReport : ReportDefinition
         ReportCategory.Stock,
         "The medical camps held in the period, one row each: where, who organised it and the doctor, how many people it saw, and the medicines it gave free of cost, valued at cost and at MRP.",
         "Camps held in the period (by the camp's day), whatever their state: open, closed or cancelled. Medicines = the different medicines given; quantity given = issued less taken back unused, in base units (tablets, ml); " +
-        "value at cost, at MRP and GST on cost as in the report Camp medicines given free. Cost per person = value at cost ÷ people seen, for a camp whose count was entered. " +
+        "value at cost, at MRP and GST on cost as in the report Camp medicines given free. Cost per person = value at cost ÷ people seen, for a camp with a count: the number staff entered, or the people recorded by name when those are more. " +
         "With a store chosen, only what went from that store is counted.",
         Audience.Stock,
         [P.Period(), P.Facility(), P.Store()],
@@ -188,18 +188,23 @@ internal sealed class CampSummaryReport : ReportDefinition
         new ReportChartHint(ReportChartType.Bar, "name", ["cost", "mrp"]),
         DefaultSort: "campDate");
 
-    private sealed record Camp(Guid Id, DateOnly CampDate, string Number, string Name, string Place, string? Organiser, string? Doctor, MedicalCampStatus Status, int? People);
+    private sealed record Camp(Guid Id, DateOnly CampDate, string Number, string Name, string Place, string? Organiser, string? Doctor, MedicalCampStatus Status, int? Counted, int Recorded)
+    {
+        /// <summary>The count staff wrote, or the people recorded by name when those are more, as the camp screen shows it.</summary>
+        public int? People => MedicalCamp.CountSeen(Counted, Recorded);
+    }
 
     private sealed record Given(Guid CampId, int Issues, int Medicines, decimal Quantity, decimal Cost, decimal Mrp, decimal Gst);
 
     public override async Task<ReportData> RunAsync(ReportContext ctx, CancellationToken ct)
     {
         var (from, to) = (ctx.Args.From, ctx.Args.To);
+        var recorded = ctx.Db.Set<CampVisitor>().NotRemoved().Where(v => !v.IsEnteredInError);
         var camps = await ctx.ListAsync(
             ctx.Db.Set<MedicalCamp>().NotRemoved().AsNoTracking()
                 .Where(c => c.CampDate >= from && c.CampDate <= to)
                 .OrderBy(c => c.CampDate).ThenBy(c => c.Number)
-                .Select(c => new Camp(c.Id, c.CampDate, c.Number, c.Name, c.Place, c.Organiser, c.DoctorName, c.Status, c.PeopleSeen)),
+                .Select(c => new Camp(c.Id, c.CampDate, c.Number, c.Name, c.Place, c.Organiser, c.DoctorName, c.Status, c.PeopleSeen, recorded.Count(v => v.CampId == c.Id))),
             ct);
 
         // What each camp gave, summed in the database: one row a camp, whatever the number of lines behind it.

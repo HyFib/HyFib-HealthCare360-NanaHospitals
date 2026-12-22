@@ -65,15 +65,22 @@ internal static class CampEndpoints
 
         var lines = db.Set<CampIssueLine>();
         var issues = db.Set<CampIssue>();
+        var visitors = db.Set<CampVisitor>();
         var result = await camps
             .OrderByDescending(c => c.CampDate).ThenByDescending(c => c.Number)
             .Select(c => new MedicalCampListItem(
                 c.Id, c.Number, c.Name, c.CampDate, c.Place, c.Organiser, c.DoctorName, c.Status, c.PeopleSeen,
+                visitors.Count(v => v.CampId == c.Id && !v.IsEnteredInError),
                 issues.Count(i => i.CampId == c.Id),
                 lines.Where(l => issues.Any(i => i.Id == l.CampIssueId && i.CampId == c.Id)).Sum(l => (l.Quantity - l.ReturnedQuantity) * l.UnitCost),
                 lines.Where(l => issues.Any(i => i.Id == l.CampIssueId && i.CampId == c.Id)).Sum(l => (l.Quantity - l.ReturnedQuantity) * l.UnitMrp)))
             .ToPagedResultAsync(page, ct);
-        return TypedResults.Ok(result.Map(c => c with { CostValue = Money.Round(c.CostValue), MrpValue = Money.Round(c.MrpValue) }));
+        return TypedResults.Ok(result.Map(c => c with
+        {
+            PeopleSeen = MedicalCamp.CountSeen(c.PeopleSeen, c.PeopleRecorded),
+            CostValue = Money.Round(c.CostValue),
+            MrpValue = Money.Round(c.MrpValue),
+        }));
     }
 
     private static async Task<IResult> Get(Guid id, HospitalDbContext db, CancellationToken ct)
@@ -88,6 +95,7 @@ internal static class CampEndpoints
             .Where(i => i.CampId == id)
             .OrderBy(i => i.IssuedAt)
             .ToListAsync(ct);
+        var recorded = await CampVisitorService.CountAsync(db, id, ct);
         var storeIds = issues.Select(i => i.StoreId).Append(camp.StoreId).Distinct().ToList();
         var stores = await db.Set<Store>().AsNoTracking().Where(s => storeIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
         var userIds = issues.Select(i => i.IssuedByUserId).Append(camp.ClosedByUserId).OfType<Guid>().Distinct().ToList();
@@ -104,7 +112,7 @@ internal static class CampEndpoints
 
         return TypedResults.Ok(new MedicalCampDetail(
             camp.Id, camp.Number, camp.Name, camp.CampDate, camp.Place, camp.Organiser, camp.DoctorName, camp.StoreId, stores.GetValueOrDefault(camp.StoreId),
-            camp.PeopleSeen, camp.Notes, camp.Status, camp.ClosedAt, camp.ClosedByUserId is { } closer ? users.GetValueOrDefault(closer) : null, camp.CancelReason,
+            MedicalCamp.CountSeen(camp.PeopleSeen, recorded), camp.PeopleSeen, recorded, camp.Notes, camp.Status, camp.ClosedAt, camp.ClosedByUserId is { } closer ? users.GetValueOrDefault(closer) : null, camp.CancelReason,
             allLines.Sum(l => l.CostValue), allLines.Sum(l => l.MrpValue), allLines.Sum(l => l.InputGst),
             items,
             issues.Select(i => new CampIssueDto(
