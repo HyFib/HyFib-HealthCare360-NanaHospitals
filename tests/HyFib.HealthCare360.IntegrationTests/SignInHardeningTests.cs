@@ -273,9 +273,9 @@ public sealed class SignInHardeningTests(HospitalServer server)
         await client.PostAsync("/api/v1/auth/pin", new SetPinRequest("2580", server.Password));
         await client.PostAsync("/api/v1/auth/lock");
 
-        // Ten wrong PINs at once, as a script on the locked workstation could send them: each reads the session before any
-        // of the others is counted.
-        var answers = await Task.WhenAll(Enumerable.Range(0, 10).Select(async i =>
+        // Eight wrong PINs at once, as a script on the locked workstation could send them: each reads the session before any
+        // of the others is counted. (With the two passwords given above, as many as the user may give in a minute.)
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(async i =>
         {
             var guesser = server.AnonymousFrom(NewAddress());
             guesser.Http.DefaultRequestHeaders.Authorization = client.Http.DefaultRequestHeaders.Authorization;
@@ -286,7 +286,7 @@ public sealed class SignInHardeningTests(HospitalServer server)
 
         // Four are told the PIN is wrong, the fifth ends the session, and the rest find it ended.
         answers.Count(a => a == HttpStatusCode.BadRequest).ShouldBe(4);
-        answers.Count(a => a == HttpStatusCode.Unauthorized).ShouldBe(6);
+        answers.Count(a => a == HttpStatusCode.Unauthorized).ShouldBe(4);
         var user = await UserAsync(name);
         await using var scope = server.Services.CreateAsyncScope();
         var ended = await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<UserSession>().AsNoTracking()
@@ -302,8 +302,9 @@ public sealed class SignInHardeningTests(HospitalServer server)
         await server.CreateStaffAccountAsync(name, SystemRoles.Billing);
         var (client, _) = await server.SignInNewSessionAsync(name);
 
-        // Someone at a workstation left signed in guesses the password where an action asks for it again, ten at once.
-        var answers = await Task.WhenAll(Enumerable.Range(0, 10).Select(async i =>
+        // Someone at a workstation left signed in guesses the password where an action asks for it again, eight at once: with
+        // the others here, as many as the user may give in a minute, whichever computers they come from.
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(async i =>
         {
             var guesser = server.AnonymousFrom(NewAddress());
             guesser.Http.DefaultRequestHeaders.Authorization = client.Http.DefaultRequestHeaders.Authorization;
