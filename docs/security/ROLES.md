@@ -66,18 +66,18 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-306 permissions are declared. 1902 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+306 permissions are declared. 1904 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1902 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 220 | 1382 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1904 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 220 | 1384 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 558 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 89 | 592 | If the user sets it up | Yes |
-| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 353 | If the user sets it up | Yes |
-| `Billing` | OP/IP billing and charge management | 29 | 257 | If the user sets it up | Yes |
-| `Cashier` | Payments, receipts and day-end closing | 22 | 203 | If the user sets it up | Yes |
-| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 22 | 229 | If the user sets it up | Yes |
+| `FrontOffice` | Registration, visits, queue and enquiries | 45 | 355 | If the user sets it up | Yes |
+| `Billing` | OP/IP billing and charge management | 29 | 259 | If the user sets it up | Yes |
+| `Cashier` | Payments, receipts and day-end closing | 22 | 205 | If the user sets it up | Yes |
+| `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 22 | 231 | If the user sets it up | Yes |
 | `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 40 | 263 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 20 | 163 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 21 | 174 | If the user sets it up | Yes |
@@ -99,7 +99,7 @@ all-access); the table shows the defaults.
 | `HrManager` | Employees, attendance, leave and payroll | 19 | 228 | Required (role) | Yes |
 | `CrmExecutive` | Leads, follow-ups, campaigns and feedback | 26 | 183 | Required (administers) | Yes |
 | `QualityManager` | Incidents, risk register and quality indicators | 40 | 310 | Required (administers) | Yes |
-| `Accountant` | Accounts hand-off, doctor fees and Tally | 32 | 276 | Required (role) | Yes |
+| `Accountant` | Accounts hand-off, doctor fees and Tally | 32 | 278 | Required (role) | Yes |
 | `MisAnalyst` | MIS reports and BI dashboards | 13 | 112 | If the user sets it up | Yes |
 | `Patient` | Patient portal user | 1 | 65 | If the user sets it up | No, always in use |
 

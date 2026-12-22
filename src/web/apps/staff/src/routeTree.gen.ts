@@ -41,6 +41,7 @@ import { Route as AppAssetsMaintenanceRouteImport } from './routes/_app/assets/m
 import { Route as AppAssetsRegisterRouteImport } from './routes/_app/assets/register'
 import { Route as AppAssetsTicketsRouteImport } from './routes/_app/assets/tickets'
 import { Route as AppBillingIndexRouteImport } from './routes/_app/billing/index'
+import { Route as AppBillingAdvancesRouteImport } from './routes/_app/billing/advances'
 import { Route as AppBillingCardSettlementsRouteImport } from './routes/_app/billing/card-settlements'
 import { Route as AppBillingDayEndRouteImport } from './routes/_app/billing/day-end'
 import { Route as AppBillingDepositsRouteImport } from './routes/_app/billing/deposits'
@@ -534,6 +535,11 @@ const AppAssetsTicketsRoute = AppAssetsTicketsRouteImport.update({
 const AppBillingIndexRoute = AppBillingIndexRouteImport.update({
   id: '/billing/',
   path: '/billing/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppBillingAdvancesRoute = AppBillingAdvancesRouteImport.update({
+  id: '/billing/advances',
+  path: '/billing/advances',
   getParentRoute: () => AppRoute,
 } as any)
 const AppBillingCardSettlementsRoute =
@@ -2297,6 +2303,7 @@ export interface FileRoutesByFullPath {
   '/assets/maintenance': typeof AppAssetsMaintenanceRoute
   '/assets/register': typeof AppAssetsRegisterRoute
   '/assets/tickets': typeof AppAssetsTicketsRoute
+  '/billing/advances': typeof AppBillingAdvancesRoute
   '/billing/card-settlements': typeof AppBillingCardSettlementsRoute
   '/billing/day-end': typeof AppBillingDayEndRoute
   '/billing/deposits': typeof AppBillingDepositsRoute
@@ -2662,6 +2669,7 @@ export interface FileRoutesByTo {
   '/assets/maintenance': typeof AppAssetsMaintenanceRoute
   '/assets/register': typeof AppAssetsRegisterRoute
   '/assets/tickets': typeof AppAssetsTicketsRoute
+  '/billing/advances': typeof AppBillingAdvancesRoute
   '/billing/card-settlements': typeof AppBillingCardSettlementsRoute
   '/billing/day-end': typeof AppBillingDayEndRoute
   '/billing/deposits': typeof AppBillingDepositsRoute
@@ -3029,6 +3037,7 @@ export interface FileRoutesById {
   '/_app/assets/maintenance': typeof AppAssetsMaintenanceRoute
   '/_app/assets/register': typeof AppAssetsRegisterRoute
   '/_app/assets/tickets': typeof AppAssetsTicketsRoute
+  '/_app/billing/advances': typeof AppBillingAdvancesRoute
   '/_app/billing/card-settlements': typeof AppBillingCardSettlementsRoute
   '/_app/billing/day-end': typeof AppBillingDayEndRoute
   '/_app/billing/deposits': typeof AppBillingDepositsRoute
@@ -3396,6 +3405,7 @@ export interface FileRouteTypes {
     | '/assets/maintenance'
     | '/assets/register'
     | '/assets/tickets'
+    | '/billing/advances'
     | '/billing/card-settlements'
     | '/billing/day-end'
     | '/billing/deposits'
@@ -3761,6 +3771,7 @@ export interface FileRouteTypes {
     | '/assets/maintenance'
     | '/assets/register'
     | '/assets/tickets'
+    | '/billing/advances'
     | '/billing/card-settlements'
     | '/billing/day-end'
     | '/billing/deposits'
@@ -4127,6 +4138,7 @@ export interface FileRouteTypes {
     | '/_app/assets/maintenance'
     | '/_app/assets/register'
     | '/_app/assets/tickets'
+    | '/_app/billing/advances'
     | '/_app/billing/card-settlements'
     | '/_app/billing/day-end'
     | '/_app/billing/deposits'
@@ -4697,6 +4709,13 @@ declare module '@tanstack/react-router' {
       path: '/billing'
       fullPath: '/billing/'
       preLoaderRoute: typeof AppBillingIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/billing/advances': {
+      id: '/_app/billing/advances'
+      path: '/billing/advances'
+      fullPath: '/billing/advances'
+      preLoaderRoute: typeof AppBillingAdvancesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/billing/card-settlements': {
@@ -7050,6 +7069,7 @@ interface AppRouteChildren {
   AppAssetsMaintenanceRoute: typeof AppAssetsMaintenanceRoute
   AppAssetsRegisterRoute: typeof AppAssetsRegisterRoute
   AppAssetsTicketsRoute: typeof AppAssetsTicketsRoute
+  AppBillingAdvancesRoute: typeof AppBillingAdvancesRoute
   AppBillingCardSettlementsRoute: typeof AppBillingCardSettlementsRoute
   AppBillingDayEndRoute: typeof AppBillingDayEndRoute
   AppBillingDepositsRoute: typeof AppBillingDepositsRoute
@@ -7414,6 +7434,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAssetsMaintenanceRoute: AppAssetsMaintenanceRoute,
   AppAssetsRegisterRoute: AppAssetsRegisterRoute,
   AppAssetsTicketsRoute: AppAssetsTicketsRoute,
+  AppBillingAdvancesRoute: AppBillingAdvancesRoute,
   AppBillingCardSettlementsRoute: AppBillingCardSettlementsRoute,
   AppBillingDayEndRoute: AppBillingDayEndRoute,
   AppBillingDepositsRoute: AppBillingDepositsRoute,

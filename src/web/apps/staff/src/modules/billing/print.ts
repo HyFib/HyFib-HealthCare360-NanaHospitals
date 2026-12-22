@@ -12,6 +12,7 @@ import {
   type PrintTemplateKey,
 } from '@hc360/core';
 import { gstStateName } from '../inventory/gst';
+import type { IpAdvanceList } from './advancesApi';
 import type { BillDetail, DayEndReport, ReceiptDto, ReceiptPaymentDto, RefundDto } from './api';
 import { deviceDetailsText } from './device';
 import { missingIrnNotice, type EInvoiceStamp, type MissingIrn } from './einvoiceApi';
@@ -396,6 +397,52 @@ export function buildDayEndHtml(
     title: `Day-end report ${report.date}`,
     pageSize: 'A4',
     styles: A4_STYLES,
+    template: templateFor(letterhead, 'other'),
+  });
+}
+
+/** The IP advance list on A4: every advance of the period in the order taken, numbered, with the total. */
+export function buildAdvanceListHtml(
+  list: Pick<IpAdvanceList, 'items' | 'totalAmount' | 'totalReversed'>,
+  period: { from: string; to: string },
+  letterhead: Letterhead,
+  printedBy: string,
+  printedAt: string,
+): string {
+  const dates =
+    period.from === period.to
+      ? formatDateOnly(period.from)
+      : `${formatDateOnly(period.from)} to ${formatDateOnly(period.to)}`;
+  const under = (first: string, second: string) => `${e(first)}<div class="sub">${e(second)}</div>`;
+  const rows = list.items
+    .map(
+      (a, index) => `<tr><td>${index + 1}</td><td class="keep">${e(a.receiptNumber)}</td>
+        <td>${under(formatDateTime(a.receivedAt), [a.receivedByName, a.counter].filter(Boolean).join(' · '))}</td>
+        <td class="keep">${under(a.uhid ?? '—', a.admissionNumber)}</td>
+        <td>${under(a.patientName ?? '—', [a.age, a.gender].filter(Boolean).join(' / '))}</td>
+        <td>${under(a.doctor ?? '—', a.ward ?? '')}</td><td>${e(modeSummaryLabel(a.modes))}</td>
+        <td class="num">${money(a.amount)}${a.reversedAmount > 0 ? `<div class="sub">${money(a.reversedAmount)} not received</div>` : ''}</td></tr>`,
+    )
+    .join('');
+  const received = fromPaise(toPaise(list.totalAmount) - toPaise(list.totalReversed));
+  const reversed =
+    list.totalReversed > 0
+      ? `<tr><td colspan="7">Less: not received</td><td class="num">−${money(list.totalReversed)}</td></tr>
+        <tr class="all"><td colspan="7">Received</td><td class="num">${money(received)}</td></tr>`
+      : '';
+  const body = `${header(letterhead, 'other', 'IP advance list', [['Period', dates]], { compact: false, ids: false })}
+    <table class="lines"><thead><tr><th>No.</th><th>Advance no.</th><th>Date, received by</th><th>UHID, IP no.</th><th>Patient</th><th>Doctor, ward</th><th>Mode</th><th class="num">Amount</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="8">No advances.</td></tr>'}
+    <tr class="all"><td colspan="7">Total (${e(list.items.length)})</td><td class="num">${money(list.totalAmount)}</td></tr>${reversed}</tbody></table>
+    <div class="foot">Printed by ${e(printedBy)} on ${e(formatDateTime(printedAt))}.</div>`;
+  return printDocument(body, {
+    title: `IP advance list ${dates}`,
+    pageSize: 'A4',
+    styles: `${A4_STYLES}
+  .sub { color: #555; font-size: 9.5px; }
+  .keep { white-space: nowrap; }
+  tr { break-inside: avoid; }
+  .all td { font-weight: 700; border-top: 1px solid #555; }`,
     template: templateFor(letterhead, 'other'),
   });
 }

@@ -142,6 +142,7 @@ public sealed class BillingModule : IModule
         PaymentDisputeEndpoints.Map(endpoints);
         ShiftEndpoints.Map(endpoints);
         IpEndpoints.Map(endpoints);
+        IpAdvanceEndpoints.Map(endpoints);
         PayerEndpoints.Map(endpoints);
         PreAuthEndpoints.Map(endpoints);
         VisitPayerEndpoints.Map(endpoints);

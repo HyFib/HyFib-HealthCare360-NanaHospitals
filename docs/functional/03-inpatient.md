@@ -1174,6 +1174,26 @@ The sections appear in this order:
 - **Terminal without a receipt:** "Paid on the terminal, but no receipt yet … do not take the money again."
 - **Users who cannot list admissions** see "Your role cannot list admissions. Collect the advance from the patient's IP account screen."
 
+#### IP advance list
+**Where:** Billing & finance › Billing › IP advance list, or **IP advance list** on Collect IP advance · **Route:** `/billing/advances` · **Used by:** the front office, billing, cashiers, the insurance desk and accountants (`billing.charges.read`, `billing.payments.collect` or `billing.deposits`)
+
+**Purpose.** Every advance taken for in-patients in a period, laid out as the hospital's earlier system had it.
+
+**What it shows.**
+- **Search:** "Advance no., IP no., UHID, mobile or name".
+- **Period:** Today (the default), Yesterday, This week (from Monday), This month, or Choose dates. **Rows a page:** 25, 50 or 100.
+- **Total** of every advance found, not only the page's, with what of it was not received.
+- **Columns:** Advance no.; Date, with who took it and at which counter; Patient, with age and sex; UHID and IP no.; Doctor and ward (the ward the patient is in, or was in last); Mode; Amount.
+
+**What you can do.**
+- **Print list** prints every advance of the period on A4, numbered, with the total.
+- **Download for Excel** saves the same list as a CSV file, at most one year at a time. The download is recorded in the audit log.
+- The print button on a row reprints that advance's receipt. Click a row to open the IP account.
+
+**Rules and checks.**
+- An advance cannot be edited or cancelled here. Money that did not arrive is reversed on **Receipts**, with a second person's approval, and stays on the list with "not received" under the amount.
+- A restricted (VIP) patient is named by initials to anyone who may not open the record.
+
 ### 15. Ward indents
 **Where:** Pharmacy & stores › Pharmacy › Ward indents · **Route:** `/pharmacy/ward-indents` · **Used by:**
 - raising indents: nurses and pharmacists (`pharmacy.ip.indent`);

@@ -4,7 +4,7 @@
   "totals": {
     "roles": 32,
     "permissions": 306,
-    "guardedEndpoints": 1902,
+    "guardedEndpoints": 1904,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1902,
+      "endpoints": 1904,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -253,7 +253,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1382,
+      "endpoints": 1384,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -506,7 +506,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 353,
+      "endpoints": 355,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -544,7 +544,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 257,
+      "endpoints": 259,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -575,7 +575,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 203,
+      "endpoints": 205,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -606,7 +606,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 229,
+      "endpoints": 231,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1279,7 +1279,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 276,
+      "endpoints": 278,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1735,7 +1735,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 38
+      "endpoints": 40
     },
     {
       "name": "billing.deposits",
@@ -1747,7 +1747,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 7
+      "endpoints": 9
     },
     {
       "name": "billing.discounts.approve",
@@ -1831,7 +1831,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 25
+      "endpoints": 27
     },
     {
       "name": "billing.refunds.approve",

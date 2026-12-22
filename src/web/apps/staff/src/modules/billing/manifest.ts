@@ -53,6 +53,12 @@ const manifest: ModuleManifest = {
       keywords: ['deposit', 'advance', 'ip advance'],
     },
     {
+      label: 'IP advance list',
+      to: '/billing/advances',
+      permission: ['billing.charges.read', 'billing.payments.collect', 'billing.deposits'],
+      keywords: ['advance list', 'deposit list', 'advances collected', 'ip advance', 'advance report'],
+    },
+    {
       label: 'GST e-invoices',
       to: '/billing/einvoices',
       permission: 'billing.einvoice',
