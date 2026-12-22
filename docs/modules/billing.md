@@ -1041,6 +1041,11 @@ language*).
   charges (**Overall total for the stay**) and to the balance. A counter credit bill stays the pharmacy's own invoice: it
   takes no line or GST on this bill, and it is collected at the pharmacy counter against its own number
   (`Platform/Contracts/CounterSalesContracts.cs`; `ICounterCreditSource`, which the pharmacy answers).
+* With counter credit bills due, the balance is followed by what to pay at each: **Pay at the billing counter** (what the
+  hospital's own bills are owed after the advances and other payments) and **Pay at the pharmacy counter**. The two always
+  come to the balance. An advance pays the hospital's bills only and what is left of it is refunded when the account is
+  settled, so with more advance than charges the first is **Refund at the billing counter** and the pharmacy's bills are
+  still paid in full; no amount in words prints then, as no one amount changes hands. The reception copy has the same rows.
 * A bill printed at the counter ends with the **Reception copy**, a strip below a line to cut along on the same paper: the
   bill and its date, who billed it, the patient, the UHID with the OPD or IPD number, and the amounts from the net amount
   on (on a final bill, the stay's). Nobody signs it. The 80 mm bill ends the same, and so does an advance receipt, which

@@ -181,7 +181,11 @@ public sealed class InterimBillTests(HospitalServer server)
         printed.ShouldContain($"₹{Money.FormatInr(overall)}");
         printed.ShouldContain($"Pharmacy counter credit bill {counterBill.InvoiceNumber}");
         printed.ShouldContain($"₹{Money.FormatInr(overall + 56m)}", customMessage: "the stay's total adds what the pharmacy counter is owed");
-        printed.ShouldContain($"₹{Money.FormatInr(Advance - second.DueAmount - final.DueAmount - 56m)}", customMessage: "what is left of the advance, less the pharmacy's credit bill, is the patient's");
+        // The advance is more than the hospital's bills: billing gives the rest of it back, and the pharmacy is still paid.
+        var unusedAdvance = Advance - second.DueAmount - final.DueAmount;
+        printed.ShouldContain($"<td>Net refund for the stay, both counters together</td><td class=\"num\">₹{Money.FormatInr(unusedAdvance - 56m)}</td>");
+        printed.ShouldContain($"<td>Refund at the billing counter</td><td class=\"num\">₹{Money.FormatInr(unusedAdvance)}</td>");
+        printed.ShouldContain("<td>Pay at the pharmacy counter</td><td class=\"num\">₹56.00</td>");
         printed.ShouldContain("Discharge advised");
         printed.ShouldNotContain("Discharged:", customMessage: "he has not left yet");
         printed.ShouldContain("<div class=\"title\">Reception copy</div>", customMessage: "the counter's print ends with the copy it keeps");
@@ -208,6 +212,8 @@ public sealed class InterimBillTests(HospitalServer server)
         settled.RemainingDue.ShouldBe(0m);
         settled.RefundId.ShouldNotBeNull();
         settled.RefundRequested.ShouldBe(Advance - settled.AdvanceAdjusted);
+        settled.RefundRequested.ShouldBe(unusedAdvance, "the refund asked for is the one the final bill printed; the pharmacy's bill takes none of it");
+        (await billing.GetAsync<RunningBill>(Path(account, "running-bill"))).PharmacyCredits.ShouldNotBeNull().ShouldHaveSingleItem().Due.ShouldBe(56m);
         foreach (var bill in new[] { second, final })
         {
             var paid = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{bill.Id}");

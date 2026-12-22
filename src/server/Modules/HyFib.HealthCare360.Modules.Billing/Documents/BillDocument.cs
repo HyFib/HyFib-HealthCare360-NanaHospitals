@@ -602,7 +602,8 @@ internal static class BillDocument
                   </table>
                 </section>
                 """);
-        var words = showsWords && account.BalanceWithPharmacy > 0
+        // Where one counter refunds and the other is paid, no one amount is what changes hands, so none is put in words.
+        var words = showsWords && account.BalanceWithPharmacy > 0 && !account.RefundBesidePharmacyDue
             ? Html.Of($"<div class=\"words\">{text.Format("doc.bill.stay.balance_words", ("words", AmountInWords.Rupees(account.BalanceWithPharmacy)))}</div>")
             : Html.Empty;
         return Html.Of($"""
@@ -655,7 +656,10 @@ internal static class BillDocument
             """);
     }
 
-    /// <summary>From what the hospital charged for the stay to what is left to pay for it, or to refund.</summary>
+    /// <summary>
+    /// From what the hospital charged for the stay to what is left to pay for it, or to refund. With the pharmacy's credit
+    /// bills in it, what to pay or get back at each counter follows; the two always come to that balance.
+    /// </summary>
     public static IReadOnlyList<BillTotalRow> StayTotals(BillDetail bill, StayAccount account, DocumentText? text = null)
     {
         text ??= DocumentText.English;
@@ -680,9 +684,21 @@ internal static class BillDocument
         Add(text["doc.bill.stay.less_advances"], -account.AdvanceReceived);
         Add(text["doc.bill.stay.advance_refunded"], account.AdvanceRefunded);
         Add(text["doc.bill.stay.less_payments"], -account.OtherPayments);
+        if (account.PharmacyDue == 0)
+        {
+            rows.Add(account.Balance < 0
+                ? new(text["doc.bill.refundable"], -account.Balance, Strong: true)
+                : new(text["doc.bill.stay.balance"], account.Balance, Strong: true));
+            return rows;
+        }
+
         rows.Add(account.BalanceWithPharmacy < 0
-            ? new(text["doc.bill.refundable"], -account.BalanceWithPharmacy, Strong: true)
-            : new(text["doc.bill.stay.balance"], account.BalanceWithPharmacy, Strong: true));
+            ? new(text["doc.bill.stay.net_refund"], -account.BalanceWithPharmacy)
+            : new(text["doc.bill.stay.balance"], account.BalanceWithPharmacy, Strong: !account.RefundBesidePharmacyDue));
+        rows.Add(account.Balance < 0
+            ? new(text["doc.bill.stay.refund_at_billing"], -account.Balance, Strong: true)
+            : new(text["doc.bill.stay.pay_at_billing"], account.Balance, Strong: true));
+        rows.Add(new(text["doc.bill.stay.pay_at_pharmacy"], account.PharmacyDue, Strong: true));
         return rows;
     }
 

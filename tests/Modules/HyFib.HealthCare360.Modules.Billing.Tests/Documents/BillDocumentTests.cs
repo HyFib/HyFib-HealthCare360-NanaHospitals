@@ -753,17 +753,55 @@ public sealed class BillDocumentTests
             ("Overall total for the stay", 27765m),
             ("Less: advances received", -20000m),
             ("Balance to pay for the stay", 7765m),
+            ("Pay at the billing counter", 7125m),
+            ("Pay at the pharmacy counter", 640m),
         ]);
         account.Balance.ShouldBe(7125m, "what the hospital's own bills are owed does not change");
 
-        BillDocument.StayTotals(bill, account with { AdvanceReceived = 30000m })[^1].ShouldBe(new BillTotalRow("Refundable to patient", 2235m, Strong: true));
+        // The counter's own copy says it too.
+        var kept = Strip(bill, stay with { Account = account });
+        kept.ShouldContain("Pay at the billing counter: <b>₹7,125.00</b>");
+        kept.ShouldContain("Pay at the pharmacy counter: <b>₹640.00</b>");
+
+        // With nothing owed at the pharmacy there is one counter, and one balance.
+        Render(bill, stay).ShouldNotContain("counter</td>");
+    }
+
+    /// <summary>
+    /// The advance pays the hospital's bills only and the rest of it is refunded, so it never pays the pharmacy's. Charges of
+    /// ₹27,125 and ₹640 due at the pharmacy, with an advance below, at and above the charges.
+    /// </summary>
+    [Theory]
+    [InlineData(20000, "Balance to pay for the stay", 7765, "Pay at the billing counter", 7125, true)]
+    [InlineData(27125, "Balance to pay for the stay", 640, "Pay at the billing counter", 0, true)]
+    [InlineData(27325, "Balance to pay for the stay", 440, "Refund at the billing counter", 200, false)]
+    [InlineData(27765, "Balance to pay for the stay", 0, "Refund at the billing counter", 640, false)]
+    [InlineData(30000, "Net refund for the stay, both counters together", 2235, "Refund at the billing counter", 2875, false)]
+    public void What_is_paid_at_each_counter_comes_to_the_balance(
+        int advance, string balanceLabel, int balance, string billingLabel, int billing, bool inWords)
+    {
+        var bill = Final();
+        var stay = Stay(bill);
+        var account = stay.Account! with
+        {
+            AdvanceReceived = advance,
+            PharmacyBills = [new CounterCreditBill("NHPH260000077", Created.AddDays(-1), 300m, 60m, 240m), new CounterCreditBill("NHPH260000081", Created, 400m, 0m, 400m)],
+        };
+
+        var rows = BillDocument.StayTotals(bill, account);
+        rows.TakeLast(3).Select(r => (r.Label, r.Amount)).ShouldBe([(balanceLabel, balance), (billingLabel, billing), ("Pay at the pharmacy counter", 640m)]);
+
+        decimal Signed(BillTotalRow row) => row.Label.Contains("efund", StringComparison.Ordinal) ? -row.Amount : row.Amount;
+        (Signed(rows[^2]) + Signed(rows[^1])).ShouldBe(Signed(rows[^3]), "the two counters come to the balance");
+
+        // The words name one amount to pay, so they print only when nothing is handed back.
+        Render(bill, stay with { Account = account }).Contains("Balance to pay for the stay: Rupees", StringComparison.Ordinal).ShouldBe(inWords);
     }
 
     [Fact]
     public void The_counters_bill_ends_with_the_reception_copy_which_nobody_signs()
     {
-        const string strip = "<div class=\"reception keep\">";
-        Render(Final(), Stay()).ShouldNotContain(strip, Case.Sensitive, "only the counter keeps one");
+        Render(Final(), Stay()).ShouldNotContain(ReceptionStrip, Case.Sensitive, "only the counter keeps one");
 
         var stay = Strip(Final(), Stay());
         foreach (var text in new[] { "Reception copy", "NHIB26000045", "25 Sep 2026", "Kavitha R", "Ravi Kumar", "NH26000123", "IPD no.", "NHIP26000052", "₹27,125.00", "₹7,125.00" })
@@ -783,15 +821,7 @@ public sealed class BillDocumentTests
         // An estimate and a bill that no longer stands have nothing for the counter to keep.
         foreach (var status in new[] { BillStatus.Draft, BillStatus.Cancelled })
         {
-            BillDocument.Build(Bill() with { Status = status }, Letterhead, atTheCounter: true).ToHtml().ShouldNotContain(strip);
-        }
-
-        static string Strip(BillDetail bill, BillParticulars particulars)
-        {
-            var html = BillDocument.Build(bill, Letterhead, particulars: particulars, atTheCounter: true).ToHtml();
-            var parts = html.Split(strip);
-            parts.Length.ShouldBe(2, "one strip, on the bill's own page");
-            return parts[1];
+            BillDocument.Build(Bill() with { Status = status }, Letterhead, atTheCounter: true).ToHtml().ShouldNotContain(ReceptionStrip);
         }
     }
 
@@ -809,6 +839,16 @@ public sealed class BillDocumentTests
 
         html.ShouldNotContain("<script>");
         html.Split("</style>").Length.ShouldBe(2);
+    }
+
+    private const string ReceptionStrip = "<div class=\"reception keep\">";
+
+    // What the counter keeps of the bill it prints.
+    private static string Strip(BillDetail bill, BillParticulars particulars)
+    {
+        var parts = BillDocument.Build(bill, Letterhead, particulars: particulars, atTheCounter: true).ToHtml().Split(ReceptionStrip);
+        parts.Length.ShouldBe(2, "one strip, on the bill's own page");
+        return parts[1];
     }
 
     private static string Render(BillDetail bill, BillParticulars particulars) => BillDocument.Build(bill, Letterhead, particulars: particulars).ToHtml();

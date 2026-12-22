@@ -664,3 +664,7 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 36 | `doc.bill.stay.counter_note` | The counter credit bills are the pharmacy's own invoices and show what is still due on them. | கவுண்டர் கடன் பில்கள் மருந்தகத்தின் சொந்த பில்கள்; அவற்றில் செலுத்த வேண்டிய மீதி இங்கே காட்டப்படுகிறது. | |
 | 37 | `doc.bill.stay.add_pharmacy` | Add: pharmacy counter credit bills | கூட்டல்: மருந்தக கவுண்டர் கடன் பில்கள் | |
 | 38 | `doc.bill.stay.total` | Overall total for the stay | முழு அனுமதிக் காலத்திற்கான மொத்தத் தொகை | |
+| 39 | `doc.bill.stay.net_refund` | Net refund for the stay, both counters together | முழு அனுமதிக் காலத்திற்கான நிகரத் திருப்பித் தொகை, இரண்டு கவுண்டர்களும் சேர்த்து | |
+| 40 | `doc.bill.stay.pay_at_billing` | Pay at the billing counter | பில்லிங் கவுண்டரில் செலுத்த வேண்டியது | |
+| 41 | `doc.bill.stay.refund_at_billing` | Refund at the billing counter | பில்லிங் கவுண்டரில் திருப்பித் தரப்படும் தொகை | |
+| 42 | `doc.bill.stay.pay_at_pharmacy` | Pay at the pharmacy counter | மருந்தகக் கவுண்டரில் செலுத்த வேண்டியது | |

@@ -682,7 +682,7 @@ export function buildProvisionalBillHtml(
         ${estimate}
       </table>
     </div>
-    <div class="foot">Provisional, for services up to the time above: not a final bill or a tax invoice. The final bill may differ.${credits.length ? " The counter credit bills are the pharmacy's own invoices." : ''}</div>`;
+    <div class="foot">Provisional, for services up to the time above: not a final bill or a tax invoice. The final bill may differ.${credits.length ? " The counter credit bills are the pharmacy's own invoices, to be paid at the pharmacy counter." : ''}</div>`;
   return printDocument(body, {
     title: `Provisional bill ${bill.admissionNumber}`,
     pageSize: 'A4',

@@ -104,8 +104,16 @@ internal sealed record StayAccount(
 
     public decimal PharmacyDue => PharmacyBills.Sum(b => b.Due);
 
-    /// <summary><see cref="Balance"/> with the pharmacy's credit bills: all the family has to pay, or gets back.</summary>
+    /// <summary>
+    /// <see cref="Balance"/> with the pharmacy's credit bills: all the family has to pay, or gets back. It is settled at two
+    /// counters: <see cref="Balance"/> at billing and <see cref="PharmacyDue"/> at the pharmacy. The advance pays the hospital's
+    /// bills only and what is left of it is refunded (<c>IpBillingService.SettleAsync</c>), so it never lowers what the
+    /// pharmacy is owed: a family can be due a refund at the one and a payment at the other.
+    /// </summary>
     public decimal BalanceWithPharmacy => Balance + PharmacyDue;
+
+    /// <summary>The family gets money back at billing while the pharmacy's credit bills are still to be paid.</summary>
+    public bool RefundBesidePharmacyDue => Balance < 0 && PharmacyDue > 0;
 }
 
 /// <summary>Reads what a printed bill says of its patient, visit and stay (<see cref="BillParticulars"/>).</summary>

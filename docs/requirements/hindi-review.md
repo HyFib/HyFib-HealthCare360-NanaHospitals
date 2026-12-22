@@ -656,3 +656,7 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 36 | `doc.bill.stay.counter_note` | The counter credit bills are the pharmacy's own invoices and show what is still due on them. | काउंटर के उधार बिल फार्मेसी के अपने बिल हैं; यहाँ उनकी बकाया राशि दिखाई गई है। | |
 | 37 | `doc.bill.stay.add_pharmacy` | Add: pharmacy counter credit bills | जोड़ें: फार्मेसी काउंटर के उधार बिल | |
 | 38 | `doc.bill.stay.total` | Overall total for the stay | पूरी भर्ती की कुल राशि | |
+| 39 | `doc.bill.stay.net_refund` | Net refund for the stay, both counters together | पूरी भर्ती की शुद्ध वापसी राशि, दोनों काउंटर मिलाकर | |
+| 40 | `doc.bill.stay.pay_at_billing` | Pay at the billing counter | बिलिंग काउंटर पर भुगतान करें | |
+| 41 | `doc.bill.stay.refund_at_billing` | Refund at the billing counter | बिलिंग काउंटर से वापसी राशि | |
+| 42 | `doc.bill.stay.pay_at_pharmacy` | Pay at the pharmacy counter | फार्मेसी काउंटर पर भुगतान करें | |
