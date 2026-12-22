@@ -93,6 +93,8 @@
   "doc.bill.insurer": "insurer",
   "doc.bill.payable_by_patient": "Payable by patient",
   "doc.bill.payable_by_patient_words": "Payable by patient: {words}",
+  "doc.bill.balance_due_words": "Balance due: {words}",
+  "doc.bill.paid_by_patient_words": "Paid by patient: {words}",
   "doc.bill.credit_notes": "Credit notes / write-off",
   "doc.bill.paid": "Paid",
   "doc.bill.refunded": "Refunded",

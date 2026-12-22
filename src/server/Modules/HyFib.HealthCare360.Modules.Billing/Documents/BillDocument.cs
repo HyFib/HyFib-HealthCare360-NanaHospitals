@@ -147,7 +147,7 @@ internal static class BillDocument
             : Html.Of($"<div class=\"foot\">{Html.Lines(bill.Notes)}</div>");
         var showsWords = template.Shows(PrintTemplateCatalog.SectionAmountInWords);
         var words = showsWords
-            ? Html.Of($"<div class=\"words\">{text.Format("doc.bill.payable_by_patient_words", ("words", AmountInWords.Rupees(bill.PatientAmount)))}</div>")
+            ? Html.Of($"<div class=\"words\">{InWords(bill, particulars.Account is not null, text)}</div>")
             : Html.Empty;
         var sign = template.Shows(PrintTemplateCatalog.SectionSignatureLines)
             ? SignatureLines(bill, particulars, text)
@@ -405,6 +405,25 @@ internal static class BillDocument
               </td>
             </tr></table>
             """);
+    }
+
+    /// <summary>
+    /// The amount in words, which says what the totals above it end on: the balance due once a payment or a credit note has
+    /// left part of the bill to pay, what the patient paid when nothing is, and otherwise what the patient is to pay. A final
+    /// bill that prints the account of the stay (<paramref name="hasStayAccount"/>) stops at its net amount, as an estimate
+    /// and a bill that no longer stands do.
+    /// </summary>
+    public static string InWords(BillDetail bill, bool hasStayAccount, DocumentText? text = null)
+    {
+        text ??= DocumentText.English;
+        var (label, amount) = (hasStayAccount || bill.Status is BillStatus.Draft or BillStatus.Cancelled or BillStatus.Refunded, bill.DueAmount) switch
+        {
+            (true, _) => ("doc.bill.payable_by_patient_words", bill.PatientAmount),
+            (_, <= 0m) when bill.PaidAmount > 0 => ("doc.bill.paid_by_patient_words", bill.PaidAmount),
+            (_, var due) when due != bill.PatientAmount => ("doc.bill.balance_due_words", due),
+            _ => ("doc.bill.payable_by_patient_words", bill.PatientAmount),
+        };
+        return text.Format(label, ("words", AmountInWords.Rupees(amount)));
     }
 
     /// <summary>"Cash + Upi" (a receipt's mode summary) as words: "Cash + UPI".</summary>

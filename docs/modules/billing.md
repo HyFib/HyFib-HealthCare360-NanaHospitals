@@ -1019,7 +1019,9 @@ language*).
   (or IGST, with the place of supply, on a bill finalized as a supply to another state before every bill was placed in
   the hospital's state).
 * Totals from the gross amount to the net amount, the payer's and the patient's share, credit notes, paid, refunded,
-  and the balance due or the refund due; the patient's share in words (Indian system, "Rupees … Only").
+  and the balance due or the refund due; the amount in words (Indian system, "Rupees … Only")
+  says what those totals end on: **Balance due** once part of the bill is paid, **Paid by patient** when nothing is due,
+  **Payable by patient** while nothing is paid. The 80 mm bill prints the same line.
 * On a tax invoice, the GST summary by SAC code and rate. Then the payments received (advances adjusted included), the
   bill's notes, the signature lines and the facility's letterhead note. An OP bill is signed by the
   authorised signatory; a bill of a stay by **Billed by** (the name of whoever finalized it, printed by itself), **Checked

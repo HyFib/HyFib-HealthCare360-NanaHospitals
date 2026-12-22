@@ -1,7 +1,14 @@
 import { DEFAULT_PRINT_TEMPLATE, formatInr, type Letterhead, type PrintTemplate } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
 import type { BillDetail, BillLineDto, ReceiptDto, RefundDto } from './api';
-import { billPayMode, billTitle, buildCounterBillHtml, buildReceiptHtml, buildRefundVoucherHtml } from './print';
+import {
+  billInWords,
+  billPayMode,
+  billTitle,
+  buildCounterBillHtml,
+  buildReceiptHtml,
+  buildRefundVoucherHtml,
+} from './print';
 
 const facility: Letterhead = {
   name: 'Nana Hospitals',
@@ -173,6 +180,20 @@ describe('bill prints', () => {
     for (const status of ['Draft', 'Cancelled'] as const) {
       expect(buildCounterBillHtml(bill({ status }), facility)).not.toContain('Reception copy');
     }
+  });
+
+  it('says in words what the totals end on', () => {
+    const held = bill({ status: 'PartiallyPaid', netAmount: 800, patientAmount: 800, paidAmount: 500, dueAmount: 300 });
+    const html = buildCounterBillHtml(held, facility);
+    expect(html).toContain('<div class="words">Balance due: Rupees Three Hundred Only</div>');
+    expect(html).not.toContain('Rupees Eight Hundred Only');
+    expect(billInWords(bill())).toBe('Paid by patient: Rupees Five Hundred Only');
+    expect(billInWords(bill({ status: 'Finalized', paidAmount: 0, dueAmount: 500 }))).toBe(
+      'Payable by patient: Rupees Five Hundred Only',
+    );
+    expect(billInWords(bill({ status: 'Draft', paidAmount: 0, dueAmount: 0 }))).toBe(
+      'Payable by patient: Rupees Five Hundred Only',
+    );
   });
 
   it("calls a self-paying patient's OP bill full paid, or on hold while any of it is due", () => {

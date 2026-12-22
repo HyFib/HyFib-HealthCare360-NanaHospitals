@@ -109,7 +109,7 @@ public sealed class BillDocumentTests
         html.ShouldContain("<tr><td>Less: covered by package</td><td class=\"num\">-₹1,000.00</td></tr>");
         html.ShouldContain("<tr class=\"strong\"><td>Payable by patient</td><td class=\"num\">₹20,500.00</td></tr>");
         html.ShouldContain("<tr class=\"strong\"><td>Balance due</td><td class=\"num\">₹500.00</td></tr>");
-        html.ShouldContain("Payable by patient: Rupees Twenty Thousand Five Hundred Only");
+        html.ShouldContain("Balance due: Rupees Five Hundred Only");
         html.ShouldContain("<div>Payer: Star Health</div>");
         html.ShouldContain("<div>Co-pay: 10%</div>");
         html.ShouldContain("<div>Package: Cataract surgery (one eye)</div>");
@@ -308,7 +308,7 @@ public sealed class BillDocumentTests
         html.ShouldContain("<h3>GST सारांश</h3>");
         html.ShouldContain("<h3>प्राप्त भुगतान</h3>");
         html.ShouldContain("<div>भुगतानकर्ता: स्वयं भुगतान</div>");
-        html.ShouldContain("रोगी द्वारा देय (शब्दों में): Rupees");
+        html.ShouldContain("रोगी द्वारा भुगतान किया गया (शब्दों में): Rupees");
         html.ShouldContain("<div>जाँचकर्ता</div>");
         html.ShouldContain("यह कंप्यूटर द्वारा बनाया गया कर बीजक (Tax invoice) · आईपी अंतिम बिल है। Subject to Pune jurisdiction.");
         html.ShouldContain("GSTIN 27AAACN1234F1Z5");
@@ -508,7 +508,7 @@ public sealed class BillDocumentTests
         var bill = Taxed() with { Notes = "Collect the reports on Monday", Package = null };
         var full = Render(bill);
         full.ShouldContain("<h3>Payments received</h3>", Case.Sensitive);
-        full.ShouldContain("Payable by patient: Rupees", Case.Sensitive);
+        full.ShouldContain("Paid by patient: Rupees", Case.Sensitive);
         full.ShouldContain("<div>Tariff: General</div>", Case.Sensitive);
         full.ShouldContain("Collect the reports on Monday", Case.Sensitive);
         full.ShouldContain("<div class=\"sign one\">", Case.Sensitive);
@@ -526,7 +526,7 @@ public sealed class BillDocumentTests
         var html = BillDocument.Build(bill, letterhead).ToHtml();
 
         html.ShouldNotContain("<h3>Payments received</h3>", Case.Sensitive);
-        html.ShouldNotContain("Payable by patient: Rupees", Case.Sensitive);
+        html.ShouldNotContain("class=\"words\"", Case.Sensitive);
         html.ShouldNotContain("<div>Tariff: General</div>", Case.Sensitive);
         html.ShouldNotContain("Collect the reports on Monday", Case.Sensitive);
         html.ShouldNotContain("<div class=\"sign", Case.Sensitive);
@@ -562,6 +562,26 @@ public sealed class BillDocumentTests
         var insured = Render(Bill() with { PayerType = PayerType.Insurance, PayerName = "Star Health" });
         insured.ShouldContain("<div>Status: Paid</div><div>Payer: Star Health</div>");
         insured.ShouldNotContain("Pay mode");
+    }
+
+    [Fact]
+    public void The_amount_in_words_says_what_the_totals_end_on()
+    {
+        var held = Bill() with { Status = BillStatus.PartiallyPaid, NetAmount = 800m, PatientAmount = 800m, PaidAmount = 500m, DueAmount = 300m };
+        var html = Render(held);
+        html.ShouldContain("<div class=\"words\">Balance due: Rupees Three Hundred Only</div>");
+        html.ShouldNotContain("Rupees Eight Hundred Only");
+        BillDocument.InWords(held, false, DocumentText.Hindi).ShouldBe("बकाया राशि (शब्दों में): Rupees Three Hundred Only");
+        BillDocument.InWords(held, false, DocumentText.For("ta")).ShouldBe("செலுத்த வேண்டிய மீதித் தொகை (எழுத்தில்): Rupees Three Hundred Only");
+
+        BillDocument.InWords(Bill(), false).ShouldBe("Paid by patient: Rupees Five Hundred Only");
+        BillDocument.InWords(Bill() with { Status = BillStatus.Finalized, PaidAmount = 0m, DueAmount = 500m }, false).ShouldBe("Payable by patient: Rupees Five Hundred Only");
+        BillDocument.InWords(Bill() with { Status = BillStatus.Finalized, PaidAmount = 0m, CreditAmount = 100m, DueAmount = 400m }, false)
+            .ShouldBe("Balance due: Rupees Four Hundred Only", "a credit note leaves less to pay");
+
+        // The stay's own balance follows a final bill's words, and an estimate or a cancelled bill has no balance.
+        BillDocument.InWords(held, hasStayAccount: true).ShouldBe("Payable by patient: Rupees Eight Hundred Only");
+        BillDocument.InWords(held with { Status = BillStatus.Cancelled }, false).ShouldBe("Payable by patient: Rupees Eight Hundred Only");
     }
 
     [Fact]

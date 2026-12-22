@@ -215,6 +215,22 @@ export function billPayMode(
 }
 
 /**
+ * The amount in words, labelled with what it is: the balance due once part of the bill is paid, what the patient paid when
+ * nothing is due, otherwise what the patient is to pay (as the server's A4 bill).
+ */
+export function billInWords(bill: Pick<BillDetail, 'status' | 'patientAmount' | 'paidAmount' | 'dueAmount'>): string {
+  if (!watermark(bill)) {
+    if (bill.dueAmount <= 0 && bill.paidAmount > 0) {
+      return `Paid by patient: ${amountInWords(bill.paidAmount)}`;
+    }
+    if (bill.dueAmount !== bill.patientAmount) {
+      return `Balance due: ${amountInWords(bill.dueAmount)}`;
+    }
+  }
+  return `Payable by patient: ${amountInWords(bill.patientAmount)}`;
+}
+
+/**
  * The reception copy: a strip at the end of the same paper, below a line to cut along, that the counter keeps. Nobody signs
  * it (Nana Hospitals, 22 Dec 2026; the server's A4 bill ends the same).
  */
@@ -265,7 +281,7 @@ export function buildCounterBillHtml(bill: BillDetail, letterhead: Letterhead): 
       <table class="items">${items}</table>
       <div class="rule"></div>
       <table class="sum">${sums}</table>
-      <div class="words">${e(amountInWords(bill.patientAmount))}</div>
+      <div class="words">${e(billInWords(bill))}</div>
       ${bill.eInvoice ? einvoiceBlock(bill.eInvoice) : bill.missingIrn ? missingIrnBlock(bill.missingIrn) : ''}
       ${bill.receipts.length ? `<div class="rule"></div>${bill.receipts.map((r) => `<div class="small">${e(r.receiptNumber)} · ${e(modeSummaryLabel(r.modes))} · ${money(r.amount)}</div>`).join('')}` : ''}
       <div class="rule"></div>

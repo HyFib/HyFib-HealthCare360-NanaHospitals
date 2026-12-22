@@ -93,6 +93,8 @@
   "doc.bill.insurer": "காப்பீட்டு நிறுவனம்",
   "doc.bill.payable_by_patient": "நோயாளி செலுத்த வேண்டியது",
   "doc.bill.payable_by_patient_words": "நோயாளி செலுத்த வேண்டியது (எழுத்தில்): {words}",
+  "doc.bill.balance_due_words": "செலுத்த வேண்டிய மீதித் தொகை (எழுத்தில்): {words}",
+  "doc.bill.paid_by_patient_words": "நோயாளி செலுத்தியது (எழுத்தில்): {words}",
   "doc.bill.credit_notes": "கிரெடிட் நோட் / கணக்கிலிருந்து நீக்கியது (write-off)",
   "doc.bill.paid": "செலுத்தப்பட்டது",
   "doc.bill.refunded": "திருப்பித் தரப்பட்டது",

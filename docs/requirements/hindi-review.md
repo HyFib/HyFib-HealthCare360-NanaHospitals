@@ -648,3 +648,5 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 28 | `doc.bill.sign_checked_by` | Checked by | जाँचकर्ता | |
 | 29 | `doc.bill.sign_cashier` | Cashier | कैशियर | |
 | 30 | `doc.bill.reception_copy` | Reception copy | रिसेप्शन की प्रति | |
+| 31 | `doc.bill.balance_due_words` | Balance due: {words} | बकाया राशि (शब्दों में): {words} | |
+| 32 | `doc.bill.paid_by_patient_words` | Paid by patient: {words} | रोगी द्वारा भुगतान किया गया (शब्दों में): {words} | |

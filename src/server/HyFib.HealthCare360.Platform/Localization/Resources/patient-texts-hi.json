@@ -93,6 +93,8 @@
   "doc.bill.insurer": "बीमा कंपनी",
   "doc.bill.payable_by_patient": "रोगी द्वारा देय",
   "doc.bill.payable_by_patient_words": "रोगी द्वारा देय (शब्दों में): {words}",
+  "doc.bill.balance_due_words": "बकाया राशि (शब्दों में): {words}",
+  "doc.bill.paid_by_patient_words": "रोगी द्वारा भुगतान किया गया (शब्दों में): {words}",
   "doc.bill.credit_notes": "क्रेडिट नोट / बट्टे खाते में",
   "doc.bill.paid": "भुगतान किया गया",
   "doc.bill.refunded": "वापस किया गया",

@@ -656,3 +656,5 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 28 | `doc.bill.sign_checked_by` | Checked by | சரிபார்த்தவர் | |
 | 29 | `doc.bill.sign_cashier` | Cashier | காசாளர் | |
 | 30 | `doc.bill.reception_copy` | Reception copy | வரவேற்பு நகல் | |
+| 31 | `doc.bill.balance_due_words` | Balance due: {words} | செலுத்த வேண்டிய மீதித் தொகை (எழுத்தில்): {words} | |
+| 32 | `doc.bill.paid_by_patient_words` | Paid by patient: {words} | நோயாளி செலுத்தியது (எழுத்தில்): {words} | |
