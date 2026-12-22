@@ -436,6 +436,7 @@ const RUNNING_BILL: RunningBill = {
       billId: null,
       practitionerName: null,
       isReturn: false,
+      head: 'Rooms',
     },
     {
       chargeId: id('72'),
@@ -450,6 +451,7 @@ const RUNNING_BILL: RunningBill = {
       billId: null,
       practitionerName: 'Dr. Meera Iyer',
       isReturn: false,
+      head: 'Laboratory',
     },
   ],
   grossTotal: 13_450,

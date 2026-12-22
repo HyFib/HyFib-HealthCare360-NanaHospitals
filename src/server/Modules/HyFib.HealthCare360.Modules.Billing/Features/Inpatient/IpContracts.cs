@@ -113,7 +113,8 @@ public sealed record RunningBillLine(
     bool IsReturn,
     DeviceDetails? Device = null,
     bool CancelNeedsApproval = false,
-    DateTimeOffset? CancellationAskedAt = null);
+    DateTimeOffset? CancellationAskedAt = null,
+    BillHead Head = BillHead.General);
 
 public sealed record PackageLineStatus(Guid ChargeId, string ServiceCode, string Description, decimal Gross, decimal Covered, decimal Excess);
 
@@ -133,6 +134,9 @@ public sealed record PackageStatus(
 public sealed record InsuranceEstimate(Guid? PayerId, string? PayerName, decimal? CoverageLimit, decimal CoPayPercent, decimal PayerShare, decimal PatientShare, string? Note = null);
 
 /// <summary>The IP running bill (IPB-02): every service so far by category and by day, with deposits and estimates.</summary>
+/// <param name="PharmacyCredits">
+/// The pharmacy counter's credit bills of the stay still owed: in none of the amounts here, which are the hospital's.
+/// </param>
 public sealed record RunningBill(
     Guid IpAccountId,
     string AdmissionNumber,
@@ -154,7 +158,8 @@ public sealed record RunningBill(
     PackageStatus? Package,
     InsuranceEstimate? Insurance,
     decimal ReturnsNet,
-    string? FreeTreatmentReason = null);
+    string? FreeTreatmentReason = null,
+    IReadOnlyList<CounterCreditBill>? PharmacyCredits = null);
 
 public sealed record CreateInterimBillRequest(DateOnly? UpTo);
 

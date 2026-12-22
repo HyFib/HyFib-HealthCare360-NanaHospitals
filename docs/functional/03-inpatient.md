@@ -1050,7 +1050,10 @@ The sections appear in this order:
   - **Admission cancelled**: "No new advance or package can be added…". Any advance held is refunded through the refund flow.
 
 **What you can do.**
-- **Print running bill** prints it on A4.
+- **Print provisional bill** prints the stay's charges so far on A4, for the family: "Provisional, for services up to the time above: not a final bill or a tax invoice."
+  - Every charge is listed under its head: **General**, **Lab**, **Pharmacy**, **Rooms** and **X-ray and scan**. Charges of the theatre, the ICU, the doctors, nursing and diet are under General.
+  - The pharmacy's part shows the medicines issued to the ward and the patient's credit bills at the pharmacy counter separately.
+  - It ends with an abstract: the total of each head, and the overall total. It shows no advance and no balance; those are on the advance receipt.
 - **Advance by link** (`billing.payments.collect` or `billing.deposits`) sends the family a payment link (→ see 07-pharmacy-stores-and-finance.md, Payment links).
 - **Collect advance** (`billing.deposits`) opens the advance dialog (see screen 14).
 

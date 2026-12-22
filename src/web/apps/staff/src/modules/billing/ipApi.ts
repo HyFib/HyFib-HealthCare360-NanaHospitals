@@ -144,6 +144,20 @@ export interface RunningBillLine {
   cancelNeedsApproval?: boolean;
   /** When its cancellation was asked for, while that waits for approval. */
   cancellationAskedAt?: string | null;
+  /** The head of the family's provisional bill it goes under. */
+  head: BillHead;
+}
+
+/** The heads of the family's provisional bill: intensive care, theatre, doctor visits and diet are all general. */
+export type BillHead = 'General' | 'Laboratory' | 'Pharmacy' | 'Rooms' | 'Imaging';
+
+/** A credit bill of the pharmacy's counter with a balance still due: the pharmacy's own invoice, never billed again here. */
+export interface CounterCreditBill {
+  invoiceNumber: string;
+  soldAt: string;
+  net: number;
+  paid: number;
+  due: number;
 }
 
 export interface PackageLineStatus {
@@ -201,6 +215,8 @@ export interface RunningBill {
   returnsNet: number;
   /** Why the stay is free of cost by law: the estimate the patient pays is nothing. */
   freeTreatmentReason?: string | null;
+  /** The pharmacy counter's credit bills of the stay still owed: in none of the amounts above, which are the hospital's. */
+  pharmacyCredits?: CounterCreditBill[] | null;
 }
 
 export interface SettlementResult {

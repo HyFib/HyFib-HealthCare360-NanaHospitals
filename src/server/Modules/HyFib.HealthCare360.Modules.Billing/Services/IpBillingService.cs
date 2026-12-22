@@ -33,7 +33,8 @@ public sealed class IpBillingService(
     IOutbox outbox,
     TimeProvider time,
     ILogger<IpBillingService> logger,
-    PatientAccessGuard guard)
+    PatientAccessGuard guard,
+    ICounterCreditSource credits)
 {
     private const string WaitingCode = "approval.already_requested";
 
@@ -289,7 +290,8 @@ public sealed class IpBillingService(
             all.Select(c => new RunningBillLine(
                 c.Id, c.ServiceDate, c.ServiceCode, c.Description, c.Category, c.Quantity, c.UnitPrice, c.NetAmount, c.Status, c.BillId,
                 c.PractitionerId is { } pid ? doctors.GetValueOrDefault(pid) : null, c.IsCredit, c.Device,
-                ChargeService.CancelNeedsApproval(c, cancelAbove), cancelsAsked.TryGetValue(c.Id, out var asked) ? asked : null)).ToList(),
+                ChargeService.CancelNeedsApproval(c, cancelAbove), cancelsAsked.TryGetValue(c.Id, out var asked) ? asked : null,
+                BillHeads.For(c.ServiceCode, c.Category, c.Room))).ToList(),
             GrossTotal: all.Sum(c => c.GrossAmount),
             DiscountTotal: all.Sum(c => c.DiscountAmount),
             TaxTotal: all.Sum(c => c.TaxAmount),
@@ -307,7 +309,8 @@ public sealed class IpBillingService(
                     await OtherPolicyNoteAsync(account, terms, ct))
                 : null,
             ReturnsNet: all.Where(c => c.IsCredit).Sum(c => c.NetAmount),
-            FreeTreatmentReason: free);
+            FreeTreatmentReason: free,
+            PharmacyCredits: await credits.OwedAsync(account.PatientId, account.AdmittedAt, account.DischargedAt, ct));
     }
 
     public async Task<Result<PackageStatus?>> PackageStatusAsync(Guid id, CancellationToken ct)

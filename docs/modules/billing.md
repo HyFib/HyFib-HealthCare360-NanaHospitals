@@ -462,7 +462,7 @@ the status, the page, how many matched and the patients shown).
 |---|---|---|---|
 | GET | `/?status` (paged, `search`) · `/{id}` · `/by-admission/{admissionId}` | readers | → `IpAccountListItem` / `IpAccountDetail`. `IpAccountDetail.pendingPlan` and `pendingPackage` hold the payer and plan, and the package, asked for the stay and waiting for a second person; `dischargeApprovedDues` the dues management's standing approval to discharge with dues was given for |
 | PUT | `/{id}` | `billing.ip.manage` | `UpdateIpAccountRequest` (payer, policy, plan, estimate; unbilled charges re-priced) → 204; another kind of payer, or a plan other than the payer's → 202 `ApprovalRequestDto` (`billing.ip_plan`, [the stay's plan](#the-plan-a-stay-is-billed-on)); 409 `approval.already_requested` while another waits |
-| GET | `/{id}/running-bill` | readers | → `RunningBill` (by category, by day, lines with `isReturn`, `returnsNet`, package vs actuals, insurance estimate, deposit, estimated balance); guarded + audited |
+| GET | `/{id}/running-bill` | readers | → `RunningBill` (by category, by day, lines with their `head` and `isReturn`, `pharmacyCredits`, `returnsNet`, package vs actuals, insurance estimate, deposit, estimated balance); guarded + audited |
 | GET | `/{id}/package-status` | readers | → `PackageStatus` |
 | PUT | `/{id}/package` | `billing.ip.manage` | `AssignPackageRequest(packageId?, version)`: a package chosen → **202** `ApprovalRequestDto` (`billing.ip_package`, [a package waits for a second person](#a-package-waits-for-a-second-person)), and the stay keeps billing each service at its own price until it is approved (`IpAccountDetail.pendingPackage` names it meanwhile). Taken off (`null`) at once → 204. 400 `packageId` for a package for out-patient visits only, or one priced for another tariff plan than the stay's; 409 when the account changed since it was read, or `approval.already_requested` while one waits; 422 `billing.final_bill_finalized` once the final bill is finalized |
 | POST | `/{id}/interim-bills` | `billing.ip.manage` | `CreateInterimBillRequest(upTo?)` → 201 `BillDetail`: the services not billed yet up to the end of `upTo` (today when empty). Self-pay, non-package stays only; 422 `billing.interim_insured`, `billing.interim_package`, `billing.ip_account_inactive`, `billing.nothing_to_bill` ([Interim bills](#interim-bills-ipb-05)) |
@@ -1045,7 +1045,7 @@ language*).
 * Every page's foot names the patient, UHID and bill number, with "Page X of Y".
 * The **Bills** print template (Hospital setup › Print templates) decides the rest: on pre-printed stationery the
   header keeps only the GSTIN and PAN line with the title, number and date, and the page leaves the blank space set for
-  the stationery; the logo can be left off; a closing note ends the bill. The 80 mm counter bill and the IP running bill
+  the stationery; the logo can be left off; a closing note ends the bill. The 80 mm counter bill and the IP provisional bill
   follow the same template (an 80 mm roll always prints the letterhead); receipts and refund vouchers follow
   **Receipts and refund vouchers**. See `docs/modules/print-templates.md`.
 

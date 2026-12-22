@@ -1,11 +1,13 @@
 import { DEFAULT_PRINT_TEMPLATE, formatInr, type Letterhead, type PrintTemplate } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
 import type { BillDetail, BillLineDto, ReceiptDto, RefundDto } from './api';
+import type { BillHead, RunningBill, RunningBillLine } from './ipApi';
 import {
   billInWords,
   billPayMode,
   billTitle,
   buildCounterBillHtml,
+  buildProvisionalBillHtml,
   buildReceiptHtml,
   buildRefundVoucherHtml,
 } from './print';
@@ -353,6 +355,94 @@ describe('bill prints', () => {
     expect(registered).toContain(`IRN ${'b'.repeat(64)}`);
     expect(registered).not.toContain('class="einvoice-due"');
     expect(buildCounterBillHtml(bill(taxed), facility)).not.toContain('class="einvoice-due"');
+  });
+});
+
+describe("the family's provisional bill", () => {
+  const line = (head: BillHead, description: string, netAmount: number, more: Partial<RunningBillLine> = {}) =>
+    ({
+      chargeId: description,
+      serviceDate: '2026-09-23T06:30:00Z',
+      serviceCode: description,
+      description,
+      category: 'Miscellaneous',
+      quantity: 1,
+      unitPrice: netAmount,
+      netAmount,
+      status: 'Unbilled',
+      billId: null,
+      practitionerName: null,
+      isReturn: false,
+      head,
+      ...more,
+    }) satisfies RunningBillLine;
+  const stay = {
+    admissionNumber: 'NHIP26000052',
+    lines: [
+      line('General', 'ICU bed', 6000),
+      line('General', 'Nursing care', 400),
+      line('General', 'Nursing care', 400, { serviceDate: '2026-09-25T06:30:00Z' }),
+      line('Laboratory', 'Complete blood count', 350),
+      line('Pharmacy', 'Paracetamol 650', 40.1),
+      line('Rooms', 'General ward bed', 1500),
+      line('Imaging', 'Chest X-ray', 500),
+    ],
+    netTotal: 9190.1,
+    discountTotal: 0,
+    depositBalance: 5000,
+    estimatedBalance: 4190.1,
+    estimatedPatientPayable: 9190.1,
+    pharmacyCredits: [{ invoiceNumber: 'NHPH260000077', soldAt: '2026-09-24T06:30:00Z', net: 300, paid: 60, due: 240 }],
+  } as unknown as RunningBill;
+  const account = {
+    patientName: 'Ravi Kumar',
+    uhid: 'NH26000123',
+    admittedAt: '2026-09-23T04:30:00Z',
+    attendingPractitionerName: 'Dr. R. Arun',
+  };
+  const print = (changes: Partial<RunningBill> = {}) =>
+    buildProvisionalBillHtml({ ...stay, ...changes }, account, facility, '2026-09-25T08:00:00Z');
+
+  it("totals each of the hospital's heads in the abstract, with the pharmacy's two kinds apart", () => {
+    const html = print();
+    expect([...html.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1])).toEqual([
+      'General',
+      'Lab',
+      'Pharmacy',
+      'Rooms',
+      'X-ray and scan',
+      'Abstract',
+    ]);
+    const abstract = html.slice(html.indexOf('<h3>Abstract</h3>'));
+    for (const [label, amount] of [
+      ['General', 6800],
+      ['Lab', 350],
+      ['Pharmacy: issued to the ward', 40.1],
+      ['Pharmacy: counter credit bills', 240],
+      ['Rooms', 1500],
+      ['X-ray and scan', 500],
+      ['Total', 9430.1],
+    ] as const) {
+      expect(abstract).toContain(`<td>${label}</td><td class="num">${formatInr(amount)}</td>`);
+    }
+    expect(html).toContain('NHPH260000077');
+    // The two days' nursing is one row, with its days and quantity.
+    expect(html.split('<td>Nursing care</td>')).toHaveLength(2);
+    expect(html).toContain(`<td>Nursing care</td><td class="num">2</td>`);
+  });
+
+  it('says nothing of the advance or the balance, nor of a discount there is none of', () => {
+    expect(print()).not.toMatch(/advance|balance|discount/i);
+    expect(print({ pharmacyCredits: [] })).not.toContain('<th>Pharmacy counter credit bill</th>');
+  });
+
+  it("shows the payer's share, and what the family is to pay with its counter bills", () => {
+    const html = print({
+      insurance: { payerName: 'Star Health', payerShare: 9000 } as RunningBill['insurance'],
+      estimatedPatientPayable: 190.1,
+    });
+    expect(html).toContain(`<td>Estimated share of Star Health</td><td class="num">${formatInr(9000)}</td>`);
+    expect(html).toContain(formatInr(430.1));
   });
 });
 

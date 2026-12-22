@@ -14,7 +14,7 @@ import { ipQueries } from '@/modules/billing/ipApi';
 import { IpBillsPanel, IpDischargePanel, IpPackagePanel, IpPayerPanel } from '@/modules/billing/IpPanels';
 import { IpRunningBill } from '@/modules/billing/IpRunningBill';
 import { PaymentLinkDialog } from '@/modules/billing/PaymentLinkDialog';
-import { buildRunningBillHtml, sendToPrinter } from '@/modules/billing/print';
+import { buildProvisionalBillHtml, sendToPrinter } from '@/modules/billing/print';
 import { ShiftBar } from '@/modules/billing/ShiftControls';
 import { IpStatusBadge, NoAccess } from '@/modules/billing/ui';
 
@@ -77,15 +77,12 @@ function IpAccountPage() {
   const active = a.status === 'Open' || a.status === 'DischargeInitiated';
   const free = Boolean(a.freeTreatmentReason);
 
-  const printRunningBill = async () => {
+  const printProvisionalBill = async () => {
     try {
       const bill = await queryClient.fetchQuery(ipQueries.runningBill(a.id));
-      await sendToPrinter(
-        buildRunningBillHtml(bill, letterhead, { name: a.patientName ?? '', uhid: a.uhid }, new Date().toISOString()),
-        'A4',
-      );
+      await sendToPrinter(buildProvisionalBillHtml(bill, a, letterhead, new Date().toISOString()), 'A4');
     } catch (error) {
-      notify.error(error, 'Could not print the running bill');
+      notify.error(error, 'Could not print the provisional bill');
     }
   };
 
@@ -107,8 +104,8 @@ function IpAccountPage() {
         ]}
         actions={
           <>
-            <Button icon={<PrintRegular />} onClick={() => void printRunningBill()}>
-              Print running bill
+            <Button icon={<PrintRegular />} onClick={() => void printProvisionalBill()}>
+              Print provisional bill
             </Button>
             {canLink && active && !free && (
               <Button icon={<LinkRegular />} onClick={() => setDialog('link')}>

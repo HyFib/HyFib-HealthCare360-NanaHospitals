@@ -1,5 +1,6 @@
 import {
   escapeHtml,
+  formatDate,
   formatDateOnly,
   formatDateTime,
   formatInr,
@@ -16,14 +17,8 @@ import type { IpAdvanceList } from './advancesApi';
 import type { BillDetail, DayEndReport, ReceiptDto, ReceiptPaymentDto, RefundDto } from './api';
 import { deviceDetailsText } from './device';
 import { missingIrnNotice, type EInvoiceStamp, type MissingIrn } from './einvoiceApi';
-import type { RunningBill } from './ipApi';
-import {
-  PAYMENT_MODE_LABEL,
-  RECEIPT_PURPOSE_LABEL,
-  REFUND_PURPOSE_LABEL,
-  SERVICE_CATEGORY_LABEL,
-  modeSummaryLabel,
-} from './labels';
+import type { BillHead, IpAccountDetail, RunningBill, RunningBillLine } from './ipApi';
+import { PAYMENT_MODE_LABEL, RECEIPT_PURPOSE_LABEL, REFUND_PURPOSE_LABEL, modeSummaryLabel } from './labels';
 import { amountInWords, formatPercent, fromPaise, toPaise } from './money';
 
 /**
@@ -559,49 +554,114 @@ export function buildRefundVoucherHtml(refund: RefundDto, letterhead: Letterhead
   });
 }
 
-/** In-patient running bill: an interim statement for the patient's family (not a bill). */
-export function buildRunningBillHtml(
+/** The heads of the provisional bill, in the hospital's order and words. */
+const BILL_HEADS: [BillHead, string][] = [
+  ['General', 'General'],
+  ['Laboratory', 'Lab'],
+  ['Pharmacy', 'Pharmacy'],
+  ['Rooms', 'Rooms'],
+  ['Imaging', 'X-ray and scan'],
+];
+
+const sumInr = (amounts: number[]): number => fromPaise(amounts.reduce((sum, amount) => sum + toPaise(amount), 0n));
+
+/** The lines of a head, each service at one rate on one row with the days it was given: a week's nursing is one row, not seven. */
+function headRows(lines: RunningBillLine[]): string {
+  const rows = new Map<string, RunningBillLine[]>();
+  for (const line of lines) {
+    const key = [line.serviceCode, line.description, line.unitPrice, line.isReturn].join('|');
+    rows.set(key, [...(rows.get(key) ?? []), line]);
+  }
+  return [...rows.values()]
+    .map((group) => {
+      const first = group[0]!;
+      const days = [...new Set([first, group[group.length - 1]!].map((l) => formatDate(l.serviceDate)))].join(' – ');
+      const quantity = group.reduce((sum, l) => sum + l.quantity, 0);
+      return `<tr><td>${e(days)}</td><td>${e(first.description)}${first.isReturn ? ' (return)' : ''}</td><td class="num">${e(quantity)}</td><td class="num">${money(first.unitPrice)}</td><td class="num">${money(sumInr(group.map((l) => l.netAmount)))}</td></tr>`;
+    })
+    .join('');
+}
+
+/**
+ * The provisional bill for the patient's family while the stay goes on (not a bill): every service under the hospital's
+ * heads, then the abstract with each head's total. The pharmacy's ward issues and its counter credit bills are shown apart.
+ * It says nothing of the advance or the balance, which the hospital shows on its receipts (Nana Hospitals, 22 Dec 2026).
+ */
+export function buildProvisionalBillHtml(
   bill: RunningBill,
+  account: Pick<IpAccountDetail, 'patientName' | 'uhid' | 'admittedAt' | 'attendingPractitionerName'>,
   letterhead: Letterhead,
-  patient: { name: string; uhid: string | null },
   printedAt: string,
 ): string {
-  const meta: [string, string][] = [
-    ['Admission', bill.admissionNumber],
-    ['As on', formatDateTime(printedAt)],
-  ];
-  const categories = bill.byCategory
-    .map(
-      (c) =>
-        `<tr><td>${e(SERVICE_CATEGORY_LABEL[c.category])}</td><td class="num">${e(c.items)}</td><td class="num">${money(c.gross)}</td><td class="num">${money(c.discount)}</td><td class="num">${money(c.tax)}</td><td class="num">${money(c.net)}</td></tr>`,
+  const meta: [string, string][] = [['As on', formatDateTime(printedAt)]];
+  const credits = bill.pharmacyCredits ?? [];
+  const creditsDue = sumInr(credits.map((c) => c.due));
+  const heads = BILL_HEADS.map(([head, label]) => {
+    const lines = bill.lines.filter((l) => l.head === head);
+    return { head, label, lines, total: sumInr(lines.map((l) => l.netAmount)) };
+  });
+  const lineHead =
+    '<tr><th>Date</th><th>Service</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr>';
+  const totalRow = (label: string, amount: number) =>
+    `<tr class="head-total"><td colspan="4">${e(label)}</td><td class="num">${money(amount)}</td></tr>`;
+  const sections = heads
+    .map(({ head, label, lines, total }) => {
+      if (lines.length === 0 && (head !== 'Pharmacy' || credits.length === 0)) {
+        return '';
+      }
+      const services = lines.length
+        ? `<table class="lines">${lineHead}${headRows(lines)}${totalRow(head === 'Pharmacy' ? 'Issued to the ward' : `${label} total`, total)}</table>`
+        : '';
+      const counter =
+        head === 'Pharmacy' && credits.length
+          ? `<table class="lines"><tr><th>Date</th><th>Pharmacy counter credit bill</th><th class="num">Bill</th><th class="num">Paid</th><th class="num">Due</th></tr>${credits
+              .map(
+                (c) =>
+                  `<tr><td>${e(formatDate(c.soldAt))}</td><td>${e(c.invoiceNumber)}</td><td class="num">${money(c.net)}</td><td class="num">${money(c.paid)}</td><td class="num">${money(c.due)}</td></tr>`,
+              )
+              .join('')}${totalRow('Counter credit bills due', creditsDue)}</table>`
+          : '';
+      return `<h3>${e(label)}</h3>${services}${counter}`;
+    })
+    .join('');
+  const abstract = heads
+    .map(({ head, label, total }) =>
+      head === 'Pharmacy'
+        ? `<tr><td>Pharmacy: issued to the ward</td><td class="num">${money(total)}</td></tr><tr><td>Pharmacy: counter credit bills</td><td class="num">${money(creditsDue)}</td></tr>`
+        : `<tr><td>${e(label)}</td><td class="num">${money(total)}</td></tr>`,
     )
     .join('');
-  const days = bill.byDate
-    .map(
-      (d) =>
-        `<tr><td>${e(formatDateOnly(d.date))}</td><td class="num">${e(d.items)}</td><td class="num">${money(d.net)}</td></tr>`,
-    )
-    .join('');
-  const body = `${header(letterhead, 'bill', 'Running bill (interim statement)', meta, { compact: false })}
-    <div class="box grid"><div>Patient: <b>${e(patient.name)}</b></div><div>UHID: <b>${e(patient.uhid ?? '—')}</b></div></div>
-    <h3>By category</h3>
-    <table class="lines"><tr><th>Category</th><th class="num">Items</th><th class="num">Amount</th><th class="num">Discount</th><th class="num">GST</th><th class="num">Net</th></tr>${categories}</table>
-    <h3>By day</h3>
-    <table class="lines"><tr><th>Date</th><th class="num">Items</th><th class="num">Net</th></tr>${days}</table>
-    <table class="totals">
-      <tr><td>Services so far</td><td class="num">${money(bill.netTotal)}</td></tr>
-      ${bill.returnsNet !== 0 ? `<tr><td>Of which returns</td><td class="num">${money(bill.returnsNet)}</td></tr>` : ''}
-      ${bill.insurance ? `<tr><td>Estimated insurer share</td><td class="num">${money(bill.insurance.payerShare)}</td></tr>` : ''}
-      <tr><td>Estimated payable by patient</td><td class="num">${money(bill.estimatedPatientPayable)}</td></tr>
-      <tr><td>Paid on bills</td><td class="num">${money(bill.paidOnBills)}</td></tr>
-      <tr><td>Advance balance</td><td class="num">${money(bill.depositBalance)}</td></tr>
-      <tr class="strong"><td>${bill.estimatedBalance >= 0 ? 'Estimated balance to pay' : 'Estimated refund'}</td><td class="num">${money(Math.abs(bill.estimatedBalance))}</td></tr>
-    </table>
-    <div class="foot">This statement is an estimate while the patient is in hospital. The final bill may differ (package, insurer approval, pending services).</div>`;
+  // A payer, a package or the law may take part of it, so what the family is to pay is another amount.
+  const shared = bill.insurance || bill.package || bill.freeTreatmentReason;
+  const estimate = shared
+    ? `${bill.insurance ? `<tr><td>Estimated share of ${e(bill.insurance.payerName ?? 'the insurer')}</td><td class="num">${money(bill.insurance.payerShare)}</td></tr>` : ''}
+      <tr><td>Estimated payable by patient, pharmacy counter bills included</td><td class="num">${money(sumInr([bill.estimatedPatientPayable, creditsDue]))}</td></tr>`
+    : '';
+  const body = `${header(letterhead, 'bill', 'Provisional bill', meta, { compact: false })}
+    <div class="box grid">
+      <div>Patient: <b>${e(account.patientName ?? '—')}</b></div>
+      <div>UHID: <b>${e(account.uhid ?? '—')}</b></div>
+      <div>IPD no.: <b>${e(bill.admissionNumber)}</b></div>
+      <div>Admitted: ${e(formatDateTime(account.admittedAt))}</div>
+      ${account.attendingPractitionerName ? `<div>Doctor: ${e(account.attendingPractitionerName)}</div>` : ''}
+    </div>
+    ${sections}
+    <div class="abstract">
+      <h3>Abstract</h3>
+      <table class="totals">
+        ${abstract}
+        <tr class="strong"><td>Total</td><td class="num">${money(sumInr([bill.netTotal, creditsDue]))}</td></tr>
+        ${bill.discountTotal !== 0 ? `<tr><td>Discounts already taken off</td><td class="num">${money(bill.discountTotal)}</td></tr>` : ''}
+        ${estimate}
+      </table>
+    </div>
+    <div class="foot">Provisional, for services up to the time above: not a final bill or a tax invoice. The final bill may differ.${credits.length ? " The counter credit bills are the pharmacy's own invoices." : ''}</div>`;
   return printDocument(body, {
-    title: `Running bill ${bill.admissionNumber}`,
+    title: `Provisional bill ${bill.admissionNumber}`,
     pageSize: 'A4',
-    styles: A4_STYLES,
+    styles: `${A4_STYLES}
+  .head-total td { font-weight: 700; }
+  .abstract { break-inside: avoid; }`,
     template: templateFor(letterhead, 'bill'),
   });
 }

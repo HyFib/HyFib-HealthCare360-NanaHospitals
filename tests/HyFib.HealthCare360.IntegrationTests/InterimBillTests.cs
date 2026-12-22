@@ -23,6 +23,11 @@ using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
+using CounterSaleLine = HyFib.HealthCare360.Modules.Pharmacy.Features.Sales.CounterSaleLine;
+using CounterSaleRequest = HyFib.HealthCare360.Modules.Pharmacy.Features.Sales.CounterSaleRequest;
+using PharmacyPaymentMode = HyFib.HealthCare360.Modules.Pharmacy.Domain.PaymentMode;
+using PharmacySaleCreated = HyFib.HealthCare360.Modules.Pharmacy.Features.Sales.PharmacySaleCreated;
+using SalePayment = HyFib.HealthCare360.Modules.Pharmacy.Domain.SalePayment;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -107,7 +112,19 @@ public sealed class InterimBillTests(HospitalServer server)
         interim.Status.ShouldBe(BillStatus.Finalized);
         interim.BillNumber.ShouldNotBeNull().ShouldMatch(@"IB\d{8}$", "in-patient bills are numbered {FAC}IB{YY}{SEQ:6}, within the 16 characters of GST rule 46");
         interim.DueAmount.ShouldBe(interim.PatientAmount);
+        // Pharmacy counter: the family buys medicine on credit during the stay, part paid. The bills of the stay show it.
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist, tablets: 10m, mrp: 32m);
+        var counterBill = await pharmacist.PostAsync<PharmacySaleCreated>("/api/v1/pharmacy/sales/counter", new CounterSaleRequest(
+            medicine.StoreId, patientId, null, null, null, [new CounterSaleLine(medicine.ItemId, 3m, medicine.Batch.BatchId)], 0m,
+            [new SalePayment(PharmacyPaymentMode.Cash, 40m, null), new SalePayment(PharmacyPaymentMode.Credit, 56m, null)], false));
+
         var running = await billing.GetAsync<RunningBill>(Path(account, "running-bill"));
+        var owed = running.PharmacyCredits.ShouldNotBeNull().ShouldHaveSingleItem();
+        (owed.InvoiceNumber, owed.Net, owed.Paid, owed.Due).ShouldBe((counterBill.InvoiceNumber, 96m, 40m, 56m));
+        running.NetTotal.ShouldBe(charges.Sum(c => c.NetAmount), "the counter's bill is the pharmacy's own, in none of the hospital's amounts");
+        running.Lines.ToDictionary(l => l.ServiceCode + l.ChargeId, l => l.Head).Where(l => l.Value == BillHead.Rooms).ShouldAllBe(l => l.Key.StartsWith("BED-GEN"));
+        running.Lines.Count(l => l.Head == BillHead.Rooms).ShouldBe(charges.Count(c => c.ServiceCode == "BED-GEN"));
         running.Lines.Where(l => l.BillId == interim.Id).Select(l => (l.ChargeId, l.Status)).Order().ToArray()
             .ShouldBe(upToYesterday.Select(c => (c.Id, ChargeStatus.Billed)).Order().ToArray());
         running.UnbilledNet.ShouldBe(todaysVisit.NetAmount);
@@ -156,7 +173,9 @@ public sealed class InterimBillTests(HospitalServer server)
         }
 
         printed.ShouldContain($"₹{Money.FormatInr(overall)}");
-        printed.ShouldContain($"₹{Money.FormatInr(Advance - second.DueAmount - final.DueAmount)}", customMessage: "what is left of the advance is the patient's");
+        printed.ShouldContain($"Pharmacy counter credit bill {counterBill.InvoiceNumber}");
+        printed.ShouldContain($"₹{Money.FormatInr(overall + 56m)}", customMessage: "the stay's total adds what the pharmacy counter is owed");
+        printed.ShouldContain($"₹{Money.FormatInr(Advance - second.DueAmount - final.DueAmount - 56m)}", customMessage: "what is left of the advance, less the pharmacy's credit bill, is the patient's");
         printed.ShouldContain("Discharge advised");
         printed.ShouldNotContain("Discharged:", customMessage: "he has not left yet");
         printed.ShouldContain("<div class=\"title\">Reception copy</div>", customMessage: "the counter's print ends with the copy it keeps");
