@@ -75,8 +75,13 @@ describe('room QR cards', () => {
       'General Ward · Room 13 · Bed B4',
       'General Ward · Room 14 · Bed B5',
     ]);
-    // Never broken over two lines, where "GW-12-1" would read as another bed.
-    expect(page.querySelector('.place .bed')!.textContent).toBe('Bed B1');
+    // The room and the bed are never broken over two lines, where "GW-12-1" would read as another bed.
+    expect([...page.querySelectorAll('.card:first-child .place .whole')].map((part) => part.textContent)).toEqual([
+      'Room 10',
+      'Bed B1',
+      'Room 14',
+      'Bed B5',
+    ]);
     // The day the code was made, by the hospital's clock.
     expect(page.querySelector('.foot')!.textContent).toBe('Menu in English · हिन्दी · தமிழ் · Card of 10 Dec 2026');
     expect(page.querySelector('.hospital')!.textContent).toBe('Nana <Hospitals>');

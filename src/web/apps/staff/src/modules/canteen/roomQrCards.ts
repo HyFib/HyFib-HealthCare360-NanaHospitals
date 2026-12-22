@@ -14,17 +14,23 @@ export interface RoomQrCard {
 /** Cards to a printed A4 page, two across and two down, to cut along the dashed lines. */
 export const CARDS_PER_PAGE = 4;
 
+/**
+ * The cards' styles. A QR code needs four of its squares clear on every side for a phone to find it. One is in the
+ * picture; the card's gap and the code's margin, 5 mm, hold the other three at the largest a square gets (1.6 mm, for
+ * the shortest address a portal can have).
+ */
 export const ROOM_QR_CARD_STYLES = `
-.sheet { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 132mm; break-after: page; page-break-after: always; }
+.sheet { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 135mm; break-after: page; page-break-after: always; }
 .sheet:last-child { break-after: auto; page-break-after: auto; }
-.card { border: 1px dashed #999; padding: 7mm 6mm 5mm; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2.5mm; overflow: hidden; break-inside: avoid; }
+.card { border: 1px dashed #999; padding: 5mm 6mm; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2.5mm; overflow: hidden; break-inside: avoid; }
 .hospital { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: #0f6cbd; }
 .headline { font-size: 22px; font-weight: 700; line-height: 1.15; }
+.qr { margin: 2.5mm 0; }
 .qr svg { width: 56mm; height: 56mm; display: block; }
-.how { font-size: 12px; color: #222; max-width: 74mm; }
-.bill { font-size: 11px; color: #444; max-width: 74mm; }
+.how { font-size: 12px; color: #222; }
+.bill { font-size: 11px; color: #444; }
 .place { font-size: 15px; font-weight: 700; margin-top: auto; }
-.bed { display: inline-block; }
+.whole { display: inline-block; }
 .foot { font-size: 9px; color: #666; }
 `;
 
@@ -45,11 +51,15 @@ export function cardsOf(beds: readonly RoomQrBedDto[]): RoomQrCard[] {
   );
 }
 
-/** Where the card goes up, its bed in one piece: "GW-12-1" broken at its hyphen reads as another bed. */
+/**
+ * Where the card goes up, its room and its bed each in one piece: "GW-12-1" broken at its hyphen reads as another bed.
+ */
 function placeHtml(c: RoomQrCard): string {
-  const room = placeLabel({ wardName: c.wardName, roomNumber: c.roomNumber, bedLabel: null });
+  const ward = placeLabel({ wardName: c.wardName, roomNumber: null, bedLabel: null });
+  const room = placeLabel({ wardName: null, roomNumber: c.roomNumber, bedLabel: null });
   const bed = placeLabel({ wardName: null, roomNumber: null, bedLabel: c.bedLabel });
-  return `${room ? `${escapeHtml(room)} · ` : ''}<span class="bed">${escapeHtml(bed)}</span>`;
+  const whole = (text: string) => (text ? `<span class="whole">${escapeHtml(text)}</span>` : '');
+  return [escapeHtml(ward), whole(room), whole(bed)].filter(Boolean).join(' · ');
 }
 
 /**
