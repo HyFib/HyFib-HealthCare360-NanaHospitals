@@ -1,4 +1,4 @@
-import { auth, useSession } from '@hc360/core';
+import { auth, onBridgeEvent, useSession } from '@hc360/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
@@ -76,4 +76,23 @@ export function useLockSync(): void {
       channel.close();
     };
   }, [queryClient]);
+}
+
+/**
+ * Locks the screen when the person leaves their Windows session: Windows was locked, or the terminal was switched off or
+ * taken away (HC360 Desktop's `session.left`, SharedScreen.cs). Where staff share a Windows account, on a computer that
+ * serves several terminals say, the next person takes up that session as it was: HC360 then asks who is there. An older
+ * HC360 Desktop does not say, and the screen locks after the idle time, as before.
+ */
+export function useLockWhenLeft(): void {
+  useEffect(
+    () =>
+      onBridgeEvent('session.left', () => {
+        const { status, user, locked, setLocked } = useSession.getState();
+        if (status === 'authenticated' && user && !user.restriction && !locked) {
+          setLocked(true);
+        }
+      }),
+    [],
+  );
 }

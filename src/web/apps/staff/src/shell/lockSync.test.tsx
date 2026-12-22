@@ -2,7 +2,23 @@ import { auth, markActivity, useIdle, useSession, type AuthUser } from '@hc360/c
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { idleLockMinutes, useLockSync } from './lockSync';
+
+// HC360 Desktop's side of the bridge, there before the app's modules look for it.
+const desktop = vi.hoisted(() => {
+  let listener: ((event: MessageEvent) => void) | undefined;
+  window.chrome = {
+    webview: {
+      postMessage: () => undefined,
+      addEventListener: (_type, added) => {
+        listener = added;
+      },
+    },
+  };
+  return {
+    say: (name: string) => listener?.({ data: { type: 'event', name, payload: null } } as MessageEvent),
+  };
+});
+import { idleLockMinutes, useLockSync, useLockWhenLeft } from './lockSync';
 
 const user = (restriction: AuthUser['restriction'] = null): AuthUser => ({
   id: 'u1',
@@ -117,5 +133,28 @@ describe('idle lock', () => {
 
     expect(useSession.getState().locked).toBe(false);
     otherWindow.close();
+  });
+
+  it('locks when HC360 Desktop says the person left the Windows session, and only a session someone is signed in to', () => {
+    function Window() {
+      useLockWhenLeft();
+      return null;
+    }
+    const { unmount } = render(<Window />);
+
+    act(() => desktop.say('session.left'));
+    expect(useSession.getState().locked).toBe(false);
+
+    useSession.setState({ status: 'authenticated', accessToken: 'token', user: user(), locked: false });
+    act(() => desktop.say('network.changed'));
+    expect(useSession.getState().locked).toBe(false);
+
+    act(() => desktop.say('session.left'));
+    expect(useSession.getState().locked).toBe(true);
+
+    unmount();
+    useSession.setState({ locked: false });
+    act(() => desktop.say('session.left'));
+    expect(useSession.getState().locked).toBe(false);
   });
 });
