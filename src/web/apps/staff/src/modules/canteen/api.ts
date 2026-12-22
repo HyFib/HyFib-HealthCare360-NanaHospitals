@@ -73,6 +73,8 @@ export interface MenuItemDto {
   displayOrder: number;
   description: string | null;
   version: number;
+  /** Can be ordered from the beds' food-ordering QR codes (CAN-05). */
+  offeredToRooms: boolean;
 }
 
 export interface SaveMenuItemRequest {
@@ -89,6 +91,8 @@ export interface SaveMenuItemRequest {
   displayOrder: number;
   description: string | null;
   version: number | null;
+  /** Null keeps the item's setting (a new item is offered to the rooms). */
+  offeredToRooms?: boolean | null;
 }
 
 export interface CreateSaleRequest {
@@ -367,6 +371,7 @@ export function menuItemBody(item: MenuItemDto, patch: Partial<SaveMenuItemReque
     displayOrder: item.displayOrder,
     description: item.description,
     version: item.version,
+    offeredToRooms: item.offeredToRooms,
     ...patch,
   };
 }

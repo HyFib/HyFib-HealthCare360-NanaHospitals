@@ -12,8 +12,57 @@ internal sealed class MenuItemConfiguration : IEntityTypeConfiguration<MenuItem>
         b.Property(x => x.GstRate).HasPrecision(5, 2);
         b.Property(x => x.HsnSac).HasMaxLength(8);
         b.Property(x => x.Description).HasMaxLength(300);
+
+        // Added with room orders (CAN-05): items already on the menu are offered to the rooms until the canteen says not.
+        b.Property(x => x.OfferedToRooms).HasDefaultValue(true).HasSentinel(true);
         b.HasIndex(x => new { x.FacilityId, x.Code }).IsUnique();
         b.HasIndex(x => new { x.Category, x.IsAvailable });
+    }
+}
+
+internal sealed class RoomOrderPointConfiguration : IEntityTypeConfiguration<RoomOrderPoint>
+{
+    public void Configure(EntityTypeBuilder<RoomOrderPoint> b)
+    {
+        b.ToTable("room_order_points", SupportServicesSchema.Name);
+        b.Property(x => x.Token).HasMaxLength(RoomOrderPoint.TokenMaxLength);
+        b.HasIndex(x => x.Token).IsUnique();
+
+        // One code per bed, in use or not: a new card is the same code with a new token.
+        b.HasIndex(x => x.BedId).IsUnique();
+    }
+}
+
+internal sealed class RoomOrderConfiguration : IEntityTypeConfiguration<RoomOrder>
+{
+    public void Configure(EntityTypeBuilder<RoomOrder> b)
+    {
+        b.ToTable("room_orders", SupportServicesSchema.Name);
+        b.Property(x => x.OrderNumber).HasMaxLength(24);
+        b.Property(x => x.Notes).HasMaxLength(RoomOrderRules.NotesMaxLength);
+        b.Property(x => x.DeliveredByName).HasMaxLength(200);
+        b.Property(x => x.CancelReason).HasMaxLength(RoomOrderRules.ReasonMaxLength);
+        b.Property(x => x.CancelledByName).HasMaxLength(200);
+        b.HasOne<RoomOrderPoint>().WithMany().HasForeignKey(x => x.PointId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.RoomOrderId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => x.OrderNumber).IsUnique();
+        b.HasIndex(x => new { x.Status, x.PlacedAt });
+        b.HasIndex(x => new { x.AdmissionId, x.BusinessDate });
+        b.HasIndex(x => new { x.PointId, x.Status });
+        b.HasIndex(x => x.PatientId);
+    }
+}
+
+internal sealed class RoomOrderLineConfiguration : IEntityTypeConfiguration<RoomOrderLine>
+{
+    public void Configure(EntityTypeBuilder<RoomOrderLine> b)
+    {
+        b.ToTable("room_order_lines", SupportServicesSchema.Name);
+        b.HasKey(x => x.Id);
+        b.Property(x => x.ItemName).HasMaxLength(100);
+        b.Property(x => x.HsnSac).HasMaxLength(8);
+        b.Property(x => x.GstRate).HasPrecision(5, 2);
+        b.HasIndex(x => x.MenuItemId);
     }
 }
 

@@ -16,11 +16,26 @@ interface RefusalState {
   clear(): void;
 }
 
-/** What the server refused. An answer that names no feature came from the portal's own API. */
+/**
+ * The portal switch a refusal is about. An answer that names no feature came from the portal's own API. Another
+ * feature's refusal (the canteen, behind the food ordering card at a bed) says nothing about the portal: the page that
+ * asked explains it.
+ */
+function portalFeatureOf(feature: string | undefined): PortalFeature | null {
+  if (feature === 'telehealth') {
+    return 'telehealth';
+  }
+  return feature === undefined || feature === 'patientPortal' ? 'patientPortal' : null;
+}
+
+/** What the server refused. */
 export const useFeatureRefusals = create<RefusalState>((set) => ({
   refused: {},
   refuse: (feature) => {
-    const key: PortalFeature = feature === 'telehealth' ? 'telehealth' : 'patientPortal';
+    const key = portalFeatureOf(feature);
+    if (key === null) {
+      return;
+    }
     set((state) => (state.refused[key] ? state : { refused: { ...state.refused, [key]: true } }));
   },
   clear: () => set({ refused: {} }),

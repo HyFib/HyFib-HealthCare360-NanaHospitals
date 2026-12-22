@@ -18,6 +18,7 @@ const water: MenuItemDto = {
   displayOrder: 270,
   description: null,
   version: 7,
+  offeredToRooms: true,
 };
 
 const tea: MenuItemDto = {
@@ -82,5 +83,12 @@ describe('menu item form', () => {
       version: 7,
     });
     expect(menuItemBody(tea).hsnSac).toBeNull();
+  });
+
+  it('offers a new item to the rooms, and keeps an item’s choice when it is saved or switched from the list', () => {
+    expect(menuFormValues(null).offeredToRooms).toBe(true);
+    const counterOnly: MenuItemDto = { ...tea, offeredToRooms: false };
+    expect(menuItemRequest(menuFormValues(counterOnly), counterOnly).offeredToRooms).toBe(false);
+    expect(menuItemBody(counterOnly, { isAvailable: false }).offeredToRooms).toBe(false);
   });
 });

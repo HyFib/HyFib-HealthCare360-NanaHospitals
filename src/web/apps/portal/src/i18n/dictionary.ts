@@ -16,6 +16,7 @@ import { profileMessages } from './messages/profile';
 import { rateMessages } from './messages/rates';
 import { recordMessages } from './messages/records';
 import { reportMessages } from './messages/reports';
+import { roomOrderMessages } from './messages/roomOrder';
 import { verifyMessages } from './messages/verify';
 import { videoMessages } from './messages/video';
 
@@ -36,6 +37,7 @@ export const MESSAGE_SETS = {
   rates: rateMessages,
   records: recordMessages,
   feedback: feedbackMessages,
+  roomOrder: roomOrderMessages,
   profile: profileMessages,
   family: familyMessages,
   confirm: confirmMessages,

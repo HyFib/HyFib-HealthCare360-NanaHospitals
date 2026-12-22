@@ -39,6 +39,9 @@ Points we would most like checked:
 * The replies to a save sent twice (rows 156 to 166) use "दर्ज" for *saved* and "अनुरोध" for *request*, as the other
   messages do. Patients see rows 159 to 166 after a weak connection; rows 156 to 158 name the Idempotency-Key and reach
   a patient only if the app itself goes wrong.
+* Food ordered from the QR code at a bed (rows 206 to 218), read by the patient's family on their own phone: "मँगाना"
+  for *to order* food, "ऑर्डर" for *an order*, "रसोई" for the *kitchen*, "कैंटीन के कर्मचारी" for the *canteen staff*
+  and "नर्सिंग स्टेशन" for the *nurses' station*. The item names in `{item}` stay as the canteen typed them.
 
 ## Document labels (bills, prescriptions, reports, discharge summaries)
 
@@ -459,6 +462,19 @@ Points we would most like checked:
 | 203 | `message.feature.ai_assistant_off_title` | The AI assistant is turned off | AI सहायक बंद है | |
 | 204 | `message.feature.remote_monitoring_off_title` | Remote monitoring is turned off | रिमोट मॉनिटरिंग की सुविधा बंद है | |
 | 205 | `message.feature.fhir_api_off_title` | The FHIR API is turned off | FHIR API बंद है | |
+| 206 | `message.roomorder.no_patient` | Food can't be ordered from this bed now: nobody is admitted in it. Please ask at the nurses' station. | इस बिस्तर से अभी खाना नहीं मँगाया जा सकता: इस पर कोई रोगी भर्ती नहीं है। कृपया नर्सिंग स्टेशन पर पूछें। | |
+| 207 | `message.roomorder.patient_diet` | Food can't be ordered for the patient right now. Please ask the nurse. You can still order for yourself. | अभी रोगी के लिए खाना नहीं मँगाया जा सकता। कृपया नर्स से पूछें। अपने लिए आप अब भी खाना मँगा सकते हैं। | |
+| 208 | `message.roomorder.item_gone` | One of the items you chose is no longer on the menu. Please refresh the menu and order again. | आपकी चुनी हुई एक चीज़ अब मेन्यू में नहीं है। कृपया मेन्यू दोबारा खोलें और फिर से ऑर्डर करें। | |
+| 209 | `message.roomorder.item_unavailable` | {item} is no longer on the menu. Please refresh the menu and order again. | {item} अब मेन्यू में नहीं है। कृपया मेन्यू दोबारा खोलें और फिर से ऑर्डर करें। | |
+| 210 | `message.roomorder.sold_out` | {item} has run out. Please choose something else. | {item} खत्म हो गया है। कृपया कुछ और चुनें। | |
+| 211 | `message.roomorder.few_left` | Only {count} {item} left. Please order fewer. | {item}: केवल {count} बचे हैं। कृपया कम मँगाएँ। | |
+| 212 | `message.roomorder.too_many_open` | This bed already has {count} orders on the way. Please wait for one to arrive before ordering more. | इस बिस्तर के {count} ऑर्डर पहले से आ रहे हैं। और मँगाने से पहले कृपया उनमें से एक के पहुँचने तक रुकें। | |
+| 213 | `message.roomorder.daily_limit` | This order would take today's room orders past ₹{amount}, the most the hospital allows in a day. Please ask at the nurses' station, or order at the canteen counter. | इस ऑर्डर से आज के कमरे के ऑर्डर ₹{amount} से ज़्यादा हो जाएँगे, जो अस्पताल एक दिन में ज़्यादा से ज़्यादा मँगाने देता है। कृपया नर्सिंग स्टेशन पर पूछें, या कैंटीन के काउंटर पर ऑर्डर करें। | |
+| 214 | `message.roomorder.taken_on` | The kitchen has already taken this order on, so it can't be cancelled here. Please tell the canteen staff. | रसोई ने यह ऑर्डर पहले ही ले लिया है, इसलिए इसे यहाँ से रद्द नहीं किया जा सकता। कृपया कैंटीन के कर्मचारियों को बताएँ। | |
+| 215 | `message.roomorder.add_item` | Add at least one item. | कम से कम एक चीज़ चुनें। | |
+| 216 | `message.roomorder.max_lines` | An order can have at most {count} items. | एक ऑर्डर में ज़्यादा से ज़्यादा {count} चीज़ें हो सकती हैं। | |
+| 217 | `message.roomorder.each_once` | Each item once, with how many you want. | हर चीज़ एक ही बार चुनें, और बताएँ कि कितनी चाहिए। | |
+| 218 | `message.roomorder.quantity` | Order 1 to {count} of each item. | हर चीज़ 1 से {count} तक मँगाएँ। | |
 
 ## Portal text for confirming records on a number
 

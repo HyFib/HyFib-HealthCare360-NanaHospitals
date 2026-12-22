@@ -1,23 +1,28 @@
 # Support Services module (`supportservices`)
 
 CSSD (sterile instrument supply with recall by load), dietary (diet orders, ward-wise meal plans, kitchen production,
-delivery tracking, optional diet charges), the canteen (POS with GST, staff credit with payroll deduction), bio-medical
-waste, the mortuary, the ambulance fleet, linen and laundry, and housekeeping beyond the bed turnaround.
-SRS **CSSD-01..05**, **DIET-01..05**, **CAN-01..04**. Maker-checker: a canteen bill's cancellation and an ambulance
+delivery tracking, optional diet charges), the canteen (POS with GST, staff credit with payroll deduction, food ordered
+from a QR card at the bed and charged to the stay), bio-medical waste, the mortuary, the ambulance fleet, linen and
+laundry, and housekeeping beyond the bed turnaround.
+SRS **CSSD-01..05**, **DIET-01..05**, **CAN-01..05**. Maker-checker: a canteen bill's cancellation and an ambulance
 trip's waiver wait for a second person (see *Second person* below).
 
 Project: `src/server/Modules/HyFib.HealthCare360.Modules.SupportServices` (references Patients and Inpatient — layer 6 → 5,
 for the admission's current ward and bed). Schema `supportservices`.
 Tests: `tests/Modules/HyFib.HealthCare360.Modules.SupportServices.Tests` (223 unit tests; the CSSD biological monitoring
-in `SterilizerMonitoringTests`), and in `tests/HyFib.HealthCare360.IntegrationTests` `DietChargeTests` (diet charges on the
-IP bill with the setting on, and none with it off), `CanteenCancellationApprovalTests`, `AmbulanceWaiverApprovalTests`,
+in `SterilizerMonitoringTests`, food ordered from the beds in `RoomOrderTests`), and in `tests/HyFib.HealthCare360.IntegrationTests` `DietChargeTests` (diet charges on the
+IP bill with the setting on, and none with it off), `CanteenCancellationApprovalTests`, `RoomFoodOrderTests` (a bed's QR
+card ordered from without signing in, delivered and charged to the IP bill; a card renewed, retired or on an empty bed),
+`AmbulanceWaiverApprovalTests`,
 `BioMedicalWasteTests`, `HousekeepingTests` and `CssdBiologicalMonitoringTests` (a failed BI's look-back recall through the
 API; an implant load held for its BI and released early; requalification only by empty BI test cycles run after the
 failure, and no BI result on a load the look-back failed; a new sterilizer name's qualification; two facilities with a
 sterilizer of one name; a released load with an invalid cycle record recalling its own packs; a BI unread past the longest
 incubation; a release racing a failed BI on the sterilizer's lock; the CSSD tests that load a sterilizer qualify it first,
 `CssdSterilizers`); screen tests in
-`src/web/apps/staff/src/modules/housekeeping/supportServices.test.tsx` and `src/web/apps/staff/src/modules/cssd/*.test.tsx`.
+`src/web/apps/staff/src/modules/housekeeping/supportServices.test.tsx`, `src/web/apps/staff/src/modules/cssd/*.test.tsx` and
+`src/web/apps/staff/src/modules/canteen/roomOrders.test.tsx` (the room orders board and the bed QR codes), and the portal's
+bed ordering page in `src/web/apps/portal/src/modules/roomOrder/roomOrder.test.tsx`.
 
 ## Permissions
 
@@ -39,6 +44,8 @@ incubation; a release racing a failed BI on the sterilizer's lock; the CSSD test
 | `canteen.menu.manage` | Menu, prices, stock | CanteenManager, HospitalAdmin |
 | `canteen.reports.read` | Sales reports | CanteenManager, HospitalAdmin, Accountant |
 | `canteen.credit.manage` | Staff credit balances, statements, payroll export and settlement | CanteenManager, HrManager, HospitalAdmin |
+| `canteen.roomqr.manage` | Make, print, renew and retire the food-ordering QR codes at the beds | HospitalAdmin |
+| `canteen.roomorders.manage` | The room orders board: take on, send out, hand over at the bed (charges the stay) and cancel food ordered from the beds | CanteenManager, HospitalAdmin |
 | `bmw.record` | Weigh and bar-code bags of bio-medical waste where it is generated | Nurse, LabTechnician, CssdTechnician, OtCoordinator, QualityManager, HospitalAdmin |
 | `bmw.manage` | Hand waste over to the treatment facility, the register and the annual report (Form IV) | QualityManager, HospitalAdmin |
 | `mortuary.manage` | Receive and release bodies, the mortuary register and the release slip | Nurse, HospitalAdmin |
@@ -334,6 +341,60 @@ active employees in the HR directory (unknown codes → field error on `employee
 `canteen.employee_inactive`); the bill carries the employee's name from HR, and the outstanding balance must stay within
 `supportservices.canteen.staffCreditLimit`.
 
+### Food ordered from the beds — `/api/v1/canteen/room-qr`, `/api/v1/canteen/room-orders`, `/api/v1/public/room-orders` (CAN-05)
+
+An administrator makes a food-ordering QR code for each bed, for a whole ward at once (a room with four beds gets four
+codes, so every order belongs to one stay), and prints them as cards for the rooms, four to an A4 sheet: the hospital,
+"Order food to this bed", the code, how to order, "What is delivered is added to the patient's hospital bill.", the ward,
+room and bed, and the date of the card. A code holds the patient portal's page for its bed,
+`{portal.baseUrl}/portal/room-order/{token}` (16 random bytes, base64url), so codes print only once `portal.baseUrl` is
+set (`portalReady`). Whoever has the card orders from the canteen's menu on their own phone without signing in, for the
+patient or for the attendant staying with them. The canteen works the orders from the room orders board (staff app,
+Canteen › Room orders; it updates itself on the facility's `canteen.roomOrder.changed` event): it takes an order on,
+sends it out and hands it over at the bed. Handing it over takes the items out of the canteen's stock and charges each
+line to the stay of the patient admitted in the bed, in one transaction. Nothing is charged before that, and nothing for
+an order cancelled or turned down at the bed.
+
+* **What a card opens.** The menu (the items available and offered to the rooms, `MenuItem.offeredToRooms`, on unless
+  the item is kept for the counter; an item whose tracked stock is 0 shows as sold out) with the bed's ward, room and
+  bed, and never the patient. An order is for the stay of whoever is admitted in the bed when it is placed; a bed with
+  nobody in it shows the menu as `closed: "noPatient"` and takes no order. A code renewed, retired, unknown or
+  malformed gets one 404 (`roomorder.invalid_link`), so codes cannot be probed. The whole group needs the Canteen
+  feature (503 `feature.disabled` while it is off) and is under the "public" rate limit; placing an order also takes a
+  proof of work (`roomorder`, SRS SEC-06).
+* **What limits a card's photo.** Someone admitted in the bed, at most 3 orders open for the bed
+  (`roomorder.too_many_open`), the stay's orders from the bed within `supportservices.roomOrders.dailyLimit` a hospital
+  day (`roomorder.daily_limit`), and delivery to the bed itself, where an order nobody asked for is turned down at no
+  charge. The phone that placed an order follows it and may cancel it while the kitchen has not taken it on
+  (`roomorder.taken_on` after); it keeps only the orders' ids, for a day, and an order is answered only with the bed's
+  code and only while the stay it was placed for is the bed's.
+* **The patient's diet.** An order for the patient is refused while the patient's current diet keeps them from food (nil
+  by mouth, enteral feeding: 422 `roomorder.patient_diet`); one for the attendant is not. The board shows the diet of an
+  open order for the patient, with "Check with the ward" when it is not a regular diet or names restrictions or
+  allergies, and the room's isolation.
+* **Transfers and discharge.** An order follows the admission: the board shows the bed the patient is in now, and the
+  bed it was ordered from. Discharge or a cancelled admission cancels the stay's open orders (`StayEnded`), at no charge.
+* **How a line is charged.** Under the room-order service of the item's GST rate (`FOOD-ROOM-0`, `-5`, `-12`, `-18`,
+  `-28`: SAC 996333, no discount, price not editable; seeded), as one unit at the line's taxable value, so Billing's GST
+  brings it to the menu's amount: the menu price × quantity for a price with GST added, and for one that includes it the
+  price with the GST taken out, a paisa lower where Billing's GST on it would come to more (`RoomOrderPricing`). The
+  charge never comes to more than the menu said, and the IP bill prints it as "Masala dosa × 2 (room order …)". A room
+  order is not a GST document: the in-patient bill is the invoice.
+
+| Method | Path | Permission | Request → Response |
+|---|---|---|---|
+| GET | `/canteen/room-qr?wardId` | `canteen.roomqr.manage` | → `RoomQrListDto` (`portalReady`, the beds with ward, room, bed, critical care and isolation, and each bed's code: id, url, in use, issued at, version) |
+| POST | `/canteen/room-qr/generate` | `canteen.roomqr.manage` | `{bedIds}` (at most 1,000) → the codes made, one for each bed without one |
+| POST | `/canteen/room-qr/{id}/rotate` · `/activate` · `/deactivate` | `canteen.roomqr.manage` | `{version}` → the code: a new token (the old card stops working), back in use, or retired |
+| GET | `/canteen/room-orders?view&date` | `canteen.roomorders.manage` | → `RoomOrderDto[]`: the open orders, oldest first, or a day's `Delivered` or `Cancelled` ones (today's by default; at most 500), with the bed to deliver to, the bed ordered from, the patient (a restricted patient by the initials, as in the other worklists), the diet, the lines and amounts |
+| GET | `/canteen/room-orders/{id}` | `canteen.roomorders.manage` | → `RoomOrderDto` |
+| POST | `/canteen/room-orders/{id}/accept` · `/dispatch` · `/deliver` | `canteen.roomorders.manage` | `{version}` → `RoomOrderDto`. Placed → Accepted → OnTheWay → Delivered; delivering charges the stay (`chargedAmount`) |
+| POST | `/canteen/room-orders/{id}/cancel` | `canteen.roomorders.manage` | `{reason (3 to 300), notAccepted, version}` → `RoomOrderDto`: the kitchen cannot make it, or (`notAccepted`, not for an order still placed: `roomorder.not_sent`) it was taken to the bed and turned down there |
+| GET | `/public/room-orders/{token}` | anonymous | → `PublicRoomMenuDto` (hospital, ward, room, bed, `closed`, `dailyLimit`, `maxLines` 20, `maxQuantity` 20, items with price, GST rate, whether the price includes it, veg, sold out) |
+| POST | `/public/room-orders/{token}/orders` | anonymous, proof of work | `PlaceRoomOrderRequest` (`for` Patient/Attendant, lines of menu item and quantity 1 to 20, each item once, at most 20; notes up to 200) → `PublicRoomOrderDto` (number, status, amount, lines; `canCancel`) |
+| GET | `/public/room-orders/{token}/orders/{orderId}` | anonymous | → `PublicRoomOrderDto` (with `chargedAmount` once delivered, `cancelledAs` once cancelled) |
+| POST | `/public/room-orders/{token}/orders/{orderId}/cancel` | anonymous | → `PublicRoomOrderDto` (only while placed) |
+
 ## Bio-medical waste — `/api/v1/bmw` (BMW Management Rules 2016, as amended in 2018)
 Each bag or container is weighed and bar-coded where the waste is generated (`bmw-bag` number), in its Schedule I
 colour: yellow (anatomical, soiled, discarded medicines, chemical, lab and cytotoxic; each yellow bag also names its
@@ -563,8 +624,9 @@ Not built: assigning a cleaner to an area or a shift, stock of cleaning material
 |---|---|---|
 | `ServiceOrderPlaced` (Category `Dietary`, with `AdmissionId`) | handled | creates the diet order (service code `DIET-DIABETIC` or `DIABETIC` → diet type; otherwise NORMAL flagged for review), supersedes the current order, replans today; idempotent per order item |
 | `ServiceOrderCancelled` | handled | stops the diet order created from that order item and cancels meals not yet served |
-| `PatientDischarged` | handled | completes active diet orders and cancels meals served after the discharge time |
-| `PatientsMerged` (Patients) | handled | re-points patient ids on diet orders, planned meals, pack issues and canteen bills |
+| `PatientDischarged` | handled | completes active diet orders and cancels meals served after the discharge time; cancels the stay's open room orders |
+| `AdmissionCancelled` | handled | cancels the stay's open room orders |
+| `PatientsMerged` (Patients) | handled | re-points patient ids on diet orders, planned meals, pack issues, canteen bills and room orders |
 
 No integration events are raised.
 
@@ -572,14 +634,15 @@ No integration events are raised.
 | SourceModule | SourceReference | When |
 |---|---|---|
 | `supportservices.ambulance` | `{tripId}:base`, `{tripId}:km` | when a trip for a registered patient is completed and not waived: the base fare for the vehicle's kind, and `AMB-KM` × kilometres beyond the first 10 |
+| `supportservices.roomorder` | `{orderId}:{lineId}` | when the canteen hands a room order over at the bed: each line under the room-order service of its GST rate, at its taxable value (see *Food ordered from the beds*) |
 | `supportservices.diet` | `{dietOrderId}:{yyyy-MM-dd}` | once per admission per day when facility setting `supportservices.diet.chargesEnabled` is true and the diet type has a charge service; a day already charged under an earlier order of the same admission is skipped, also when that order was superseded the same day (checked with `IBillingStatusProvider.GetStatesAsync`). Posted and saved when the day's plan is generated (`DailyMealPlanJob` or `POST /meal-plans/generate`) |
 
 ## Settings, numbers, notifications, jobs, seed
-* Settings: `cssd.biIntervalDays` (whole days a sterilizer's BI test cycle covers the loads without a BI of their own after it, 1 to 7, default 1; lengthening it waits for a second administrator), `cssd.requalificationPasses` (empty BI test cycles in a row that must pass after a failed BI, 1 to 10, default 1; the count in force when a failure is recorded applies to it; AAMI ST79 advises 3 after a failure with no cause found; lowering it waits for a second administrator), `cssd.biMaxIncubationHours` (hours within which a BI is read, 1 to 168, default 48; one unread past it no longer counts as its sterilizer's BI test and CSSD is told; raising it waits for a second administrator), `supportservices.diet.chargesEnabled` (bool, default false; explained on the staff app's Settings page), `supportservices.canteen.staffCreditLimit` (decimal, default 3000; 0 = no limit), `bmw.authorisationNumber`, `bmw.cbwtf`, `bmw.hcfId` (the HCF identifier on every bag's label), `ambulance.waiverApproval` (bool, on unless false; switching it off waits for a second administrator).
-* Number series (yearly): `cssd-wash` → `{FAC}CW{YY}{SEQ:6}`, `cssd-cycle` → `{FAC}CS{YY}{SEQ:6}`, `cssd-request` → `{FAC}CQ{YY}{SEQ:6}`, `canteen-bill` → `{FAC}CN{YY}{SEQ:7}`, `mortuary-body` → `{FAC}MB{YY}{SEQ:5}`, `ambulance-trip` → `{FAC}AT{YY}{SEQ:6}`, `linen-movement` → `{FAC}LN{YY}{SEQ:6}`. Every number is taken in the transaction of the record it numbers (the bio-medical waste bags and handovers, the mortuary register, ambulance trips and linen movements included), so a save refused or failed after the number was drawn gives it back and leaves no gap in the register (`WasteHandoverNumberTests`, `SupportRegisterNumberTests`).
+* Settings: `cssd.biIntervalDays` (whole days a sterilizer's BI test cycle covers the loads without a BI of their own after it, 1 to 7, default 1; lengthening it waits for a second administrator), `cssd.requalificationPasses` (empty BI test cycles in a row that must pass after a failed BI, 1 to 10, default 1; the count in force when a failure is recorded applies to it; AAMI ST79 advises 3 after a failure with no cause found; lowering it waits for a second administrator), `cssd.biMaxIncubationHours` (hours within which a BI is read, 1 to 168, default 48; one unread past it no longer counts as its sterilizer's BI test and CSSD is told; raising it waits for a second administrator), `supportservices.diet.chargesEnabled` (bool, default false; explained on the staff app's Settings page), `supportservices.canteen.staffCreditLimit` (decimal, default 3000; 0 = no limit), `supportservices.roomOrders.dailyLimit` (decimal, default 2000: the most a stay's orders from its bed may come to in a hospital day, GST included; 0 = no limit; raising it waits for a second administrator), `bmw.authorisationNumber`, `bmw.cbwtf`, `bmw.hcfId` (the HCF identifier on every bag's label), `ambulance.waiverApproval` (bool, on unless false; switching it off waits for a second administrator).
+* Number series (yearly): `cssd-wash` → `{FAC}CW{YY}{SEQ:6}`, `cssd-cycle` → `{FAC}CS{YY}{SEQ:6}`, `cssd-request` → `{FAC}CQ{YY}{SEQ:6}`, `canteen-bill` → `{FAC}CN{YY}{SEQ:7}`, `canteen-room-order` → `{FAC}RO{YY}{SEQ:6}`, `mortuary-body` → `{FAC}MB{YY}{SEQ:5}`, `ambulance-trip` → `{FAC}AT{YY}{SEQ:6}`, `linen-movement` → `{FAC}LN{YY}{SEQ:6}`. Every number is taken in the transaction of the record it numbers (the bio-medical waste bags and handovers, the mortuary register, ambulance trips and linen movements included), so a save refused or failed after the number was drawn gives it back and leaves no gap in the register (`WasteHandoverNumberTests`, `SupportRegisterNumberTests`).
 * Notifications: in-app only — CSSD recall (critical, to the failed load's facility; one per failed BI, for its whole look-back: how far back it goes, the loads recalled and failed, packs and issues, the patients, the loads released early with the patients their packs were used on, and the sterilizer out of use; or, for a released load whose cycle record does not show a valid cycle, its own packs) and count discrepancy (warning) to `cssd.recalls`; a BI unread past the longest incubation (warning, once per load) to `cssd.release`; urgent request (warning) to `cssd.process`. The recall alert and the unread-BI alert go through the outbox (`supportservices.cssd-alert`, local lane), queued in the transaction of the recall or of the mark that the BI's holders were told: neither is saved without its alert, and an alert that fails to go out is tried again.
 * Jobs: `DailyMealPlanJob` — at start-up and hourly when `PlatformOptions.RunsJobs`: generates/refreshes today's and tomorrow's plans for every facility and posts today's diet charges when enabled. `BiologicalIndicatorOverdueJob` — at start-up and every 15 minutes when `PlatformOptions.RunsJobs`: tells each facility's `cssd.release` holders of each BI a load carries that is still unread past `cssd.biMaxIncubationHours`, once.
-* Seed `SupportServicesSeeder` (Order 170, every installation, idempotent by code): service items `DIET-STD` (Rs. 300/day), `DIET-THER` (Rs. 450/day), `DIET-ENT` (Rs. 400/day), and the ambulance fares `AMB-BLS` (Rs. 1,000), `AMB-ALS` (Rs. 2,500), `AMB-PTS` (Rs. 800), `AMB-HEARSE` (Rs. 1,200) and `AMB-KM` (Rs. 25 a km), SAC 999315; 13 diet types (NORMAL, SOFT, SEMI-SOLID, LIQUID, CLEAR-LIQUID, DIABETIC, RENAL, CARDIAC, HIGH-PROTEIN, LOW-FAT, BLAND, RT-FEED, NPO); a linen list for the default facility (bed sheet, draw sheet, pillow cover, patient gown, OT gown, towel, blanket, with their expected washes); 8 instrument sets for the default facility (MAJOR-TRAY, MINOR-TRAY, LSCS-SET, DELIVERY-SET, DRESSING-SET, SUTURE-SET, CATH-SET, LAPARO-SET); a 28-item canteen menu (idli, dosa, meals, thali, biryani, tea, coffee, snacks, juices, sweets, packaged water and biscuits with tracked stock; HSN 220190 for water, 190531 for biscuits and 080119 for tender coconut, SAC 996333 for everything made in the canteen).
+* Seed `SupportServicesSeeder` (Order 170, every installation, idempotent by code): service items `DIET-STD` (Rs. 300/day), `DIET-THER` (Rs. 450/day), `DIET-ENT` (Rs. 400/day), and the ambulance fares `AMB-BLS` (Rs. 1,000), `AMB-ALS` (Rs. 2,500), `AMB-PTS` (Rs. 800), `AMB-HEARSE` (Rs. 1,200) and `AMB-KM` (Rs. 25 a km), SAC 999315; the room-order services `FOOD-ROOM-0`, `-5`, `-12`, `-18` and `-28` (no price of their own, SAC 996333); 13 diet types (NORMAL, SOFT, SEMI-SOLID, LIQUID, CLEAR-LIQUID, DIABETIC, RENAL, CARDIAC, HIGH-PROTEIN, LOW-FAT, BLAND, RT-FEED, NPO); a linen list for the default facility (bed sheet, draw sheet, pillow cover, patient gown, OT gown, towel, blanket, with their expected washes); 8 instrument sets for the default facility (MAJOR-TRAY, MINOR-TRAY, LSCS-SET, DELIVERY-SET, DRESSING-SET, SUTURE-SET, CATH-SET, LAPARO-SET); a 28-item canteen menu (idli, dosa, meals, thali, biryani, tea, coffee, snacks, juices, sweets, packaged water and biscuits with tracked stock; HSN 220190 for water, 190531 for biscuits and 080119 for tender coconut, SAC 996333 for everything made in the canteen).
 
 ## Tables (schema `supportservices`)
 
@@ -608,4 +671,10 @@ before it; `class5_integrator`, `early_release`, `early_release_reason`, `recall
 `requalification_passes` and `requalified_at`; `bi_overdue_alerted_at`, with a partial index on `completed_at` of the BIs
 still to read), `sterile_packs` (with `wash_cycle_id`, `released_early`),
 `set_issues`, `diet_types`, `diet_orders`,
-`planned_meals`, `menu_items`, `canteen_stock_movements`, `canteen_sales`, `canteen_sale_lines`, `staff_credit_entries`.
+`planned_meals`, `menu_items` (`offered_to_rooms`), `canteen_stock_movements`, `canteen_sales`, `canteen_sale_lines`,
+`staff_credit_entries`.
+
+Food ordered from the beds: `room_order_points` (a bed's QR code: unique `token` and unique `bed_id`, in use or retired),
+`room_orders` (unique `order_number`; the admission, patient and bed it was placed from, `for`, status and its times,
+`business_date`, notes, who delivered or cancelled it and why), `room_order_lines` (item name, HSN/SAC, price, GST rate
+and amount as ordered).

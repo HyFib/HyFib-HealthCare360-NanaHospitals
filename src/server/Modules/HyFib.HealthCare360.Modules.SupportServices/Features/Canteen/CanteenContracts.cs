@@ -17,9 +17,11 @@ public sealed record MenuItemDto(
     int StockOnHand,
     int DisplayOrder,
     string? Description,
-    uint Version);
+    uint Version,
+    bool OfferedToRooms);
 
 /// <param name="HsnSac">HSN code of packaged goods or a SAC; empty for prepared food, which is billed under SAC 996333.</param>
+/// <param name="OfferedToRooms">Whether the menu from the rooms' QR codes offers it (CAN-05); left out, it stays as it is (on for a new item).</param>
 public sealed record SaveMenuItemRequest(
     string Code,
     string Name,
@@ -33,7 +35,8 @@ public sealed record SaveMenuItemRequest(
     bool TrackStock,
     int DisplayOrder,
     string? Description,
-    uint? Version);
+    uint? Version,
+    bool? OfferedToRooms = null);
 
 public sealed record StockMovementRequest(StockMovementKind Kind, int Quantity, string? Reason);
 

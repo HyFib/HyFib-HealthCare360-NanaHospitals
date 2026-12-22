@@ -17,5 +17,6 @@ internal sealed class SupportServicesPatientMergeMap : IPatientMergeMap
             .Moves<CanteenSale>(nameof(CanteenSale.PatientId), typeof(SupportServicesPatientsMergedHandler))
             .Moves<DietOrder>(nameof(DietOrder.PatientId), typeof(SupportServicesPatientsMergedHandler))
             .Moves<PlannedMeal>(nameof(PlannedMeal.PatientId), typeof(SupportServicesPatientsMergedHandler))
+            .Moves<RoomOrder>(nameof(RoomOrder.PatientId), typeof(SupportServicesPatientsMergedHandler))
             .Moves<SetIssue>(nameof(SetIssue.PatientId), typeof(SupportServicesPatientsMergedHandler));
 }

@@ -1486,6 +1486,20 @@
      ]
     },
     {
+     "label": "Room orders",
+     "to": "/canteen/room-orders",
+     "permission": [
+      "canteen.roomorders.manage"
+     ]
+    },
+    {
+     "label": "Room QR codes",
+     "to": "/canteen/room-qr",
+     "permission": [
+      "canteen.roomqr.manage"
+     ]
+    },
+    {
      "label": "Day report",
      "to": "/canteen/report",
      "permission": [
@@ -3876,6 +3890,20 @@
        ]
       },
       {
+       "label": "Room orders",
+       "to": "/canteen/room-orders",
+       "permission": [
+        "canteen.roomorders.manage"
+       ]
+      },
+      {
+       "label": "Room QR codes",
+       "to": "/canteen/room-qr",
+       "permission": [
+        "canteen.roomqr.manage"
+       ]
+      },
+      {
        "label": "Day report",
        "to": "/canteen/report",
        "permission": [
@@ -4995,6 +5023,14 @@
     {
      "name": "canteen.reports.read",
      "description": "View canteen sales reports"
+    },
+    {
+     "name": "canteen.roomorders.manage",
+     "description": "Take food ordered from the rooms to the beds; delivering it charges the patient's stay"
+    },
+    {
+     "name": "canteen.roomqr.manage",
+     "description": "Make, print, renew and retire the food-ordering QR codes at the beds"
     },
     {
      "name": "canteen.sales.cancel",
@@ -6950,6 +6986,20 @@
        "permission": [
         "canteen.menu.manage",
         "canteen.sales.create"
+       ]
+      },
+      {
+       "label": "Room orders",
+       "to": "/canteen/room-orders",
+       "permission": [
+        "canteen.roomorders.manage"
+       ]
+      },
+      {
+       "label": "Room QR codes",
+       "to": "/canteen/room-qr",
+       "permission": [
+        "canteen.roomqr.manage"
        ]
       },
       {
@@ -17998,6 +18048,10 @@
      "description": "View canteen sales reports"
     },
     {
+     "name": "canteen.roomorders.manage",
+     "description": "Take food ordered from the rooms to the beds; delivering it charges the patient's stay"
+    },
+    {
      "name": "canteen.sales.cancel",
      "description": "Ask for today's canteen bills to be cancelled"
     },
@@ -18233,6 +18287,13 @@
        "permission": [
         "canteen.menu.manage",
         "canteen.sales.create"
+       ]
+      },
+      {
+       "label": "Room orders",
+       "to": "/canteen/room-orders",
+       "permission": [
+        "canteen.roomorders.manage"
        ]
       },
       {
