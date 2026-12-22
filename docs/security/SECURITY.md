@@ -1792,7 +1792,9 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
 ### Application hardening
 - **Separate addresses** (ASVS V3.5.4). The staff app, the patient portal, the API reference and the executive dashboard
   outside the hospital each have an origin of their own, so script running on one cannot read the others' pages or
-  storage, or use their sessions:
+  storage, or use their sessions. Each address sends only its own app's files, asked for by their own names: the other
+  spellings Windows takes (a backslash for a slash, a dot after a folder's name, a folder's short name) find none. The
+  addresses:
   - The staff app, HC360 Desktop and the integrations: port 7360 (`HealthCare360:HttpsPort`).
   - The patient portal: port 7361 (`HealthCare360:PortalHttpsPort`). The portal runs third-party script, the payment
     checkout. Its address serves the portal's pages and API and the few endpoints it shares with the staff app

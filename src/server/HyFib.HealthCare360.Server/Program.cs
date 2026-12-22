@@ -7,7 +7,6 @@ using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.Server;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Microsoft.AspNetCore.StaticFiles;
 using Scalar.AspNetCore;
 using Serilog;
 using Serilog.Events;
@@ -181,31 +180,10 @@ app.Use((context, next) =>
 });
 app.UseResponseCompression();
 
-var contentTypes = new FileExtensionContentTypeProvider();
-contentTypes.Mappings[".webmanifest"] = "application/manifest+json";
-// The web apps' text files are UTF-8 (Vite's output): saying so leaves the browser nothing to guess.
-foreach (var (extension, type) in new[] { (".html", "text/html"), (".js", "text/javascript"), (".css", "text/css"), (".json", "application/json"), (".svg", "image/svg+xml") })
-{
-    contentTypes.Mappings[extension] = type + "; charset=utf-8";
-}
-
 // A worker node (--role worker) serves no app: only its health checks (UseServerApplication).
 if (platformOptions.ServesApi)
 {
-    app.UseDefaultFiles();
-    app.UseStaticFiles(new StaticFileOptions
-    {
-        ContentTypeProvider = contentTypes,
-        OnPrepareResponse = static context =>
-        {
-            // Vite emits content-hashed assets: cache them for a year; always revalidate HTML.
-            var headers = context.Context.Response.Headers;
-            var path = context.Context.Request.Path;
-            headers.CacheControl = path.StartsWithSegments("/assets") || path.StartsWithSegments("/portal/assets") || path.StartsWithSegments("/executive/assets")
-                ? "public, max-age=31536000, immutable"
-                : "no-cache";
-        },
-    });
+    app.UseAppFiles();
 }
 
 app.UseSerilogRequestLogging(logging =>
@@ -259,8 +237,8 @@ if (platformOptions.ServesApi)
     }).AllowAnonymous();
     app.MapFallback(async context =>
     {
-        // The executive dashboard's address is on the internet: the staff app's page is not sent there either.
-        if (Listeners.Of(context) == Listener.Executive)
+        // The staff app's page is sent at its own address alone: the portal's and the executive dashboard's are on the internet.
+        if (Listeners.Of(context) != Listener.Staff)
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
