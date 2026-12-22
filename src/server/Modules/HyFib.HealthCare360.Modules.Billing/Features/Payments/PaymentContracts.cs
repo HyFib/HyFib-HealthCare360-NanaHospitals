@@ -71,6 +71,7 @@ public sealed record ReverseReceiptRequest(IReadOnlyList<Guid> PaymentIds, Rever
 /// <summary>Why a refund recorded as paid out did not reach the patient, and how that was found.</summary>
 public sealed record ReverseRefundRequest(ReversalReason Reason, string Note);
 
+/// <param name="AdmissionNumber">The IPD number of the stay the money was taken for, which the receipt prints.</param>
 public sealed record ReceiptDto(
     Guid Id,
     string ReceiptNumber,
@@ -89,7 +90,8 @@ public sealed record ReceiptDto(
     string? Notes,
     IReadOnlyList<ReceiptPaymentDto> Payments,
     IReadOnlyList<ReceiptReversalDto>? Reversals = null,
-    decimal ReversedAmount = 0m);
+    decimal ReversedAmount = 0m,
+    string? AdmissionNumber = null);
 
 public sealed record ReceiptListItem(
     Guid Id,

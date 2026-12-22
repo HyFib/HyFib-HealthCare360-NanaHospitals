@@ -312,6 +312,10 @@ export interface BillDetail {
   eInvoice?: EInvoiceStamp | null;
   /** Set when the bill is due an IRN and has none: its prints say it is not a valid tax invoice for the buyer. */
   missingIrn?: MissingIrn | null;
+  /** The OPD number the bill prints beside the UHID; none on a bill of a stay. */
+  visitNumber?: string | null;
+  /** The IPD number a bill of a stay prints beside the UHID. */
+  admissionNumber?: string | null;
   /**
    * Returns that came back after the bill was finalized and wait to be credited on it: a payer or a package shared the
    * bill, so they go on no other bill, where the patient would be refunded what the payer or the package paid.
@@ -538,6 +542,8 @@ export interface ReceiptDto {
   payments: ReceiptPaymentDto[];
   reversals?: ReceiptReversalDto[] | null;
   reversedAmount?: number;
+  /** The IPD number of the stay the money was taken for. */
+  admissionNumber?: string | null;
 }
 
 export interface ReceiptListItem {

@@ -409,7 +409,10 @@ internal static class PaymentEndpoints
             r.Payments.Select(p => new ReceiptPaymentDto(
                 p.Mode, p.Amount, p.Reference, p.CardLast4, p.CardNetwork, p.ChequeNumber, p.ChequeBank, p.ChequeDate, p.Id, reversed.GetValueOrDefault(p.Id))).ToList(),
             reversals.Select(x => new ReceiptReversalDto(x.Id, x.Number, x.Amount, x.Reason, x.Note, x.RequestedByName, x.ApprovedByName, x.ReversedAt, x.CausedById)).ToList(),
-            reversals.Sum(x => x.Amount));
+            reversals.Sum(x => x.Amount),
+            r.IpAccountId is { } accountId
+                ? await db.Set<IpAccount>().Where(a => a.Id == accountId).Select(a => a.AdmissionNumber).FirstOrDefaultAsync(ct)
+                : null);
     }
 
     private static RefundDto ToDto(Refund r, PatientSummary? patient, RefundReversalDto? notPaidOut) => new(

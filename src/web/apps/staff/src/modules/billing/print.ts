@@ -70,7 +70,13 @@ function header(
   return letterheadHtml(letterhead, template, { taxIds: ids, registration: ids, aside });
 }
 
-const A4_STYLES = `
+const RECEPTION_STYLES = `
+  .reception { border-top: 1px dashed #333; margin-top: 14px; padding-top: 6px; break-inside: avoid; }
+  .reception .title { font-weight: 700; text-transform: uppercase; }`;
+
+const A4_STYLES = `${RECEPTION_STYLES}
+  .reception .meta { width: auto; }
+  .reception .meta td { padding-right: 16px; text-align: left; }
   .h-title { font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
   .box { border: 1px solid #bbb; border-radius: 4px; padding: 6px 8px; margin: 8px 0; }
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 16px; }
@@ -87,7 +93,7 @@ const A4_STYLES = `
   .foot { margin-top: 12px; font-size: 9.5px; color: #555; }
   h3 { margin-top: 10px; font-size: 12px; }`;
 
-const RECEIPT80_STYLES = `
+const RECEIPT80_STYLES = `${RECEPTION_STYLES}
   body { width: 72mm; }
   .h-title { font-size: 12px; font-weight: 700; text-transform: uppercase; margin: 2px 0; }
   .small { font-size: 9.5px; }
@@ -195,11 +201,47 @@ export function missingIrnBlock(missing: MissingIrn): string {
   return `<div class="einvoice-due">${e(missingIrnNotice(missing))}</div>`;
 }
 
-/** Compact bill for the counter's 80 mm receipt printer (the A4 bill is made by the server). */
+/**
+ * Whether a self-paying patient's OP bill is paid: "Full paid", or "Hold" while any of it is due, the hospital's only two
+ * words for it (as the server's A4 bill). Null for a bill of a stay, a payer's, an estimate or one that no longer stands.
+ */
+export function billPayMode(
+  bill: Pick<BillDetail, 'type' | 'status' | 'payerType' | 'payerId' | 'payerName' | 'dueAmount'>,
+): 'Full paid' | 'Hold' | null {
+  if (bill.type !== 'OutPatient' || watermark(bill) || bill.payerType !== 'Self' || bill.payerId || bill.payerName) {
+    return null;
+  }
+  return bill.dueAmount > 0 ? 'Hold' : 'Full paid';
+}
+
+/**
+ * The reception copy: a strip at the end of the same paper, below a line to cut along, that the counter keeps. Nobody signs
+ * it (Nana Hospitals, 22 Dec 2026; the server's A4 bill ends the same).
+ */
+function receptionCopy(rows: [string, string][]): string {
+  return `<div class="reception"><div class="title">Reception copy</div>
+      <table class="meta">${rows.map(([label, value]) => `<tr><td>${e(label)}</td><td class="right">${e(value)}</td></tr>`).join('')}</table></div>`;
+}
+
+/**
+ * Compact bill for the counter's 80 mm receipt printer (the A4 bill is made by the server), ending with the reception copy
+ * unless it is an estimate or a bill that no longer stands.
+ */
 export function buildCounterBillHtml(bill: BillDetail, letterhead: Letterhead): string {
   const title = billTitle(bill);
   const stamp = watermark(bill);
   const patient = `${bill.patientName ?? ''}${bill.uhid ? ` (UHID ${bill.uhid})` : ''}`;
+  const payMode = billPayMode(bill);
+  // The UHID is the main number; the visit's or the stay's stands beside it.
+  const who: [string, string][] = [['Patient', patient]];
+  if (bill.admissionNumber) {
+    who.push(['IPD no.', bill.admissionNumber]);
+  } else if (bill.visitNumber) {
+    who.push(['OPD no.', bill.visitNumber]);
+  }
+  if (payMode) {
+    who.push(['Pay mode', payMode]);
+  }
   const items = bill.lines
     .map(
       (line) => `<tr><td colspan="2" class="desc">${e(line.description)}${line.isReturn ? ' (return)' : ''}</td></tr>
@@ -213,8 +255,12 @@ export function buildCounterBillHtml(bill: BillDetail, letterhead: Letterhead): 
         `<tr class="${strong ? 'strong' : ''}"><td>${e(label)}</td><td class="num">${money(value)}</td></tr>`,
     )
     .join('');
+  const totals = totalsRows(bill);
+  const kept = totals
+    .slice(totals.findIndex(([label]) => label === 'Net amount'))
+    .map(([label, value]): [string, string] => [label, formatInr(value)]);
   const body = `${stamp ? `<div class="stamp">${e(stamp)}</div>` : ''}
-      ${header(letterhead, 'bill', title, [...billMeta(bill), ['Patient', patient]], { compact: true })}
+      ${header(letterhead, 'bill', title, [...billMeta(bill), ...who], { compact: true })}
       <div class="rule"></div>
       <table class="items">${items}</table>
       <div class="rule"></div>
@@ -223,7 +269,8 @@ export function buildCounterBillHtml(bill: BillDetail, letterhead: Letterhead): 
       ${bill.eInvoice ? einvoiceBlock(bill.eInvoice) : bill.missingIrn ? missingIrnBlock(bill.missingIrn) : ''}
       ${bill.receipts.length ? `<div class="rule"></div>${bill.receipts.map((r) => `<div class="small">${e(r.receiptNumber)} · ${e(modeSummaryLabel(r.modes))} · ${money(r.amount)}</div>`).join('')}` : ''}
       <div class="rule"></div>
-      <div class="center small">Thank you. Get well soon.</div>`;
+      <div class="center small">Thank you. Get well soon.</div>
+      ${stamp ? '' : receptionCopy([...billMeta(bill), ...who, ...kept])}`;
   return printDocument(body, {
     title: `${title} ${bill.billNumber ?? ''}`.trim(),
     pageSize: 'Receipt80',
@@ -303,6 +350,21 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
     meta.push(['Against bill', receipt.billNumber]);
   }
   const patient = `${receipt.patientName ?? ''}${receipt.uhid ? ` (UHID ${receipt.uhid})` : ''}`;
+  const who: [string, string][] = [['Patient', patient]];
+  if (receipt.admissionNumber) {
+    who.push(['IPD no.', receipt.admissionNumber]);
+  }
+  // An advance has no bill to carry the counter's copy, so its receipt does.
+  const keptCopy =
+    receipt.purpose === 'Deposit' || receipt.purpose === 'Advance'
+      ? receptionCopy([
+          ...meta,
+          ...who,
+          ...receipt.payments.map((p): [string, string] => [PAYMENT_MODE_LABEL[p.mode], formatInr(p.amount)]),
+          ['Total received', formatInr(receipt.amount)],
+          ['Received by', receipt.receivedByName ?? '—'],
+        ])
+      : '';
 
   if (format === 'Receipt80') {
     const lines = receipt.payments
@@ -311,14 +373,15 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
         return `<tr><td>${e(PAYMENT_MODE_LABEL[p.mode])}${detail ? `<div class="small">${e(detail)}</div>` : ''}</td><td class="num">${money(p.amount)}</td></tr>`;
       })
       .join('');
-    const body = `${header(letterhead, 'receipt', title, [...meta, ['Patient', patient]], { compact: true, type: PAYMENT_RECEIPT })}
+    const body = `${header(letterhead, 'receipt', title, [...meta, ...who], { compact: true, type: PAYMENT_RECEIPT })}
       <div class="rule"></div>
       <table class="sum">${lines}<tr class="strong"><td>Total received</td><td class="num">${money(receipt.amount)}</td></tr>${reversalRows(receipt)}</table>
       ${words ? `<div class="words">${e(amountInWords(receipt.amount))}</div>` : ''}
       <div class="rule"></div>
       <div class="small">Received by ${e(receipt.receivedByName ?? '—')}${receipt.counter ? ` at ${e(receipt.counter)}` : ''}</div>
       ${notes ? `<div class="small">${e(notes)}</div>` : ''}
-      <div class="center small">Please keep this receipt for refunds and claims.</div>`;
+      <div class="center small">Please keep this receipt for refunds and claims.</div>
+      ${keptCopy}`;
     return printDocument(body, {
       title: `${title} ${receipt.receiptNumber}`,
       pageSize: 'Receipt80',
@@ -337,6 +400,7 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
     <div class="box grid">
       <div>Received from: <b>${e(receipt.patientName ?? '—')}</b></div>
       <div>UHID: <b>${e(receipt.uhid ?? '—')}</b></div>
+      ${receipt.admissionNumber ? `<div>IPD no.: <b>${e(receipt.admissionNumber)}</b></div>` : ''}
       <div>Towards: ${e(RECEIPT_PURPOSE_LABEL[receipt.purpose])}${receipt.billNumber ? ` (bill ${e(receipt.billNumber)})` : ''}</div>
     </div>
     <table class="lines"><tr><th>Mode</th><th>Details</th><th class="num">Amount</th></tr>${rows}</table>
@@ -344,7 +408,8 @@ export function buildReceiptHtml(receipt: ReceiptDto, letterhead: Letterhead, fo
     ${words ? `<div class="words">${e(amountInWords(receipt.amount))}</div>` : ''}
     ${notes ? `<div class="foot">${e(notes)}</div>` : ''}
     ${showsSection(template, 'signature-lines') ? `<div class="sign"><div>Received by ${e(receipt.receivedByName ?? '')}${receipt.counter ? `, ${e(receipt.counter)}` : ''}</div><div>Authorised signatory</div></div>` : ''}
-    <div class="foot">This is a computer-generated receipt. Cheque payments are subject to realisation.</div>`;
+    <div class="foot">This is a computer-generated receipt. Cheque payments are subject to realisation.</div>
+    ${keptCopy}`;
   return printDocument(body, {
     title: `${title} ${receipt.receiptNumber}`,
     pageSize: 'A4',

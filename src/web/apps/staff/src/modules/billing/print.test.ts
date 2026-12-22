@@ -1,7 +1,7 @@
 import { DEFAULT_PRINT_TEMPLATE, formatInr, type Letterhead, type PrintTemplate } from '@hc360/core';
 import { describe, expect, it } from 'vitest';
 import type { BillDetail, BillLineDto, ReceiptDto, RefundDto } from './api';
-import { billTitle, buildCounterBillHtml, buildReceiptHtml, buildRefundVoucherHtml } from './print';
+import { billPayMode, billTitle, buildCounterBillHtml, buildReceiptHtml, buildRefundVoucherHtml } from './print';
 
 const facility: Letterhead = {
   name: 'Nana Hospitals',
@@ -146,6 +146,45 @@ describe('bill prints', () => {
     expect(html).toContain('Rupees Five Hundred Only');
     expect(html).toContain('Cash + UPI');
     expect(html).toContain('size: 80mm auto');
+  });
+
+  it('ends the 80 mm bill with the reception copy, which nobody signs', () => {
+    const held = buildCounterBillHtml(
+      bill({ status: 'PartiallyPaid', paidAmount: 200, dueAmount: 300, visitNumber: 'NHV260000903' }),
+      facility,
+    );
+    const [patients, receptions, ...more] = held.split('<div class="reception">');
+    expect(more).toEqual([]);
+    expect(patients).toContain('Get well soon');
+    expect(receptions).toContain('Reception copy');
+    for (const [label, value] of [
+      ['Bill no.', 'NHOB260000001'],
+      ['Patient', 'Ravi Kumar (UHID NH26000123)'],
+      ['OPD no.', 'NHV260000903'],
+      ['Pay mode', 'Hold'],
+      ['Net amount', formatInr(500)],
+      ['Paid', formatInr(200)],
+      ['Balance due', formatInr(300)],
+    ]) {
+      expect(receptions).toContain(`<tr><td>${label}</td><td class="right">${value}</td></tr>`);
+    }
+    expect(held).not.toMatch(/signature of patient/i);
+
+    for (const status of ['Draft', 'Cancelled'] as const) {
+      expect(buildCounterBillHtml(bill({ status }), facility)).not.toContain('Reception copy');
+    }
+  });
+
+  it("calls a self-paying patient's OP bill full paid, or on hold while any of it is due", () => {
+    expect(billPayMode(bill())).toBe('Full paid');
+    expect(billPayMode(bill({ status: 'PartiallyPaid', paidAmount: 200, dueAmount: 300 }))).toBe('Hold');
+    expect(billPayMode(bill({ status: 'Finalized', paidAmount: 0, dueAmount: 500 }))).toBe('Hold');
+    expect(billPayMode(bill({ type: 'InPatient' }))).toBeNull();
+    expect(billPayMode(bill({ payerType: 'Insurance', payerName: 'Star Health' }))).toBeNull();
+    for (const status of ['Draft', 'Cancelled', 'Refunded'] as const) {
+      expect(billPayMode(bill({ status }))).toBeNull();
+    }
+    expect(buildCounterBillHtml(bill(), facility)).toContain('<td>Pay mode</td><td class="right">Full paid</td>');
   });
 
   it('shows the GST rate of taxed services and the CGST and SGST totals', () => {
@@ -336,6 +375,25 @@ describe('receipt prints', () => {
       },
     ],
   };
+
+  it('ends an advance receipt with the reception copy, and leaves a bill payment to its bill', () => {
+    const advance: ReceiptDto = {
+      ...receipt,
+      purpose: 'Deposit',
+      billId: null,
+      billNumber: null,
+      admissionNumber: 'NHIP26000052',
+    };
+    for (const format of ['Receipt80', 'A4'] as const) {
+      const strip = buildReceiptHtml(advance, facility, format).split('<div class="reception">')[1];
+      expect(strip).toContain('NHRC260000001');
+      expect(strip).toContain('Ravi Kumar (UHID NH26000123)');
+      expect(strip).toContain('<td>IPD no.</td><td class="right">NHIP26000052</td>');
+      expect(strip).toContain(`<td>Total received</td><td class="right">${formatInr(1250.5)}</td>`);
+      expect(strip).toContain('<td>Received by</td><td class="right">Meena</td>');
+      expect(buildReceiptHtml(receipt, facility, format)).not.toContain('Reception copy');
+    }
+  });
 
   it('prints each mode with its evidence and the total in words', () => {
     const html = buildReceiptHtml(receipt, facility, 'Receipt80');
