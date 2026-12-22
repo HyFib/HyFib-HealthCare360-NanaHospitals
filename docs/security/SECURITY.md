@@ -2259,10 +2259,13 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     `package.json`. Held now:
     - body-parser at 2.4.0 under cdxgen 12.9.3 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
       run, is where it is used);
-    - tar at 8.1.2 under cdxgen 12.9.3, the one hold outside its major version: every 7.x has high advisories
+    - tar at 8.1.2 under cdxgen 12.9.3, outside its major version: every 7.x has high advisories
       (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and others), fixed
       only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
       reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
+    - parse5 at 8.1.1 under cdxgen 12.9.3, outside its major version too: GHSA-wp8c-jm64-5g84 (22 December 2026) is in
+      7.0.0 to 8.1.0 and has no 7.x fix, and cheerio, which cdxgen reads HTML with, asks for 7.3. cdxgen reads no HTML
+      for a pnpm lockfile, and CI's SBOM job checks each file it makes;
     - ws at 8.23.0 under wrangler 4.171.0 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x). miniflare pinned 8.21.0, but the
       one wrangler 4.171.0 brings, 5.20261201.0-beta, asks for 8.23.1 itself, so this hold is no longer needed: it keeps
       ws one patch behind what miniflare asks for.
