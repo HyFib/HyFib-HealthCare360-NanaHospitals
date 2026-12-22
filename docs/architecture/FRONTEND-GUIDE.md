@@ -294,8 +294,8 @@ out colour contrast (axe could only say "cannot tell") and target size (every bo
 would call each control covered by the next, and pass it), and they cannot see focus rings, clipping or overlap.
 Playwright checks those in Chromium (`src/web/playwright.config.ts`, CI job "Accessibility in a browser"):
 
-* It builds the staff app and the portal into their own `dist` folders (never the server's `wwwroot`) and serves them
-  with `vite preview` on 127.0.0.1:5380 and :5381. No HC360 Server is needed: `serveFakeApi` (from
+* It builds the staff app, the portal and the executive dashboard into their own `dist` folders (never the server's
+  `wwwroot`) and serves them with `vite preview` on 127.0.0.1:5380, :5381 and :5382. No HC360 Server is needed: `serveFakeApi` (from
   `@hc360/ui/testing/browser`) answers `/api`, `/health` and the SignalR hub in the browser (`page.route`,
   `page.routeWebSocket`) with the fixtures the jsdom tests use, through `createFakeFetch`
   (`@hc360/ui/testing/fake-api`). The session comes back from a canned `POST /api/v1/auth/refresh`, as after a reload.
@@ -324,6 +324,7 @@ Playwright checks those in Chromium (`src/web/playwright.config.ts`, CI job "Acc
 | Staff app, light, dark and high contrast at 1280 px: sign-in, a front desk's home page, patient search, registration, the patient chart, queue, appointments, the appointment calendar, the doctor's worklist, a consultation with the patient banner, OP billing (a draft bill), bills, system health; the frame (top bar and navigation), the command palette, notifications, the account menu. At 768 px: registration, queue, worklist, OP billing, the navigation opened over the screen | `apps/staff/a11y/screens.spec.ts` |
 | Text that stays on the lines it was laid out for (`wrappedText`, `wrappedBadges`): the flag chips on the lab result sheet, the session cards on Doctor schedules (the bookings button adds no line and covers no text, at 1280 to 1920 px), Backups' two buttons beside its title. Text that is not cut off (`clippedText`, `clippedBadges`): the status badges on Purchase orders, the purchase overview and Requisitions, at 1024 and 1366 px | `apps/staff/a11y/layout.spec.ts` |
 | Portal on a phone, light, dark and forced colours: sign-in and the code step, home and its More menu, appointments, find a doctor, a doctor's page with a time chosen, booking, bills, reports, profile, messages from the hospital (preferences). On a computer: sign-in, home, appointments, a doctor's page, bills, reports | `apps/portal/a11y/pages.spec.ts` |
+| Executive dashboard outside the hospital, on a phone in light, dark and forced colours, and on a computer: sign-in, the code step and a code refused, the notice once Cloudflare's sign-in has run out, the dashboard with every kind of card and the table of its days open. Nothing is wider than the phone, its charts show in forced colours, choosing a figure brings its trend into view, and *Open again* opens the page | `apps/executive/a11y/pages.spec.ts` |
 
 Run it with `cd src/web && pnpm test:a11y` (a minute to build, three or four to check). The report opens by itself
 when something fails; `pnpm exec playwright show-report` opens it again. Locally Playwright uses the Chromium that
@@ -384,5 +385,5 @@ The React Compiler lint rules (eslint-plugin-react-hooks 7) reject two common pa
   effects and event handlers.
 
 Do **not** run `vite build` or the dev server (several people work in the app at once and the build output is
-shared). `pnpm test:a11y` is fine: it builds into each app's own `dist` folder and serves on ports of its own (5380,
-5381). Keep tests for pure functions (calculators, mappers, validators) next to the code as `*.test.ts`.
+shared). `pnpm test:a11y` is fine: it builds into each app's own `dist` folder and serves on ports of its own (5380 to
+5382). Keep tests for pure functions (calculators, mappers, validators) next to the code as `*.test.ts`.

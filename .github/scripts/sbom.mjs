@@ -1,12 +1,14 @@
 // CycloneDX SBOMs of what HC360 ships (SRS SEC-11; docs/security/SECURITY.md, "SBOMs"): one for each package of a
 // release, and one for each web app.
 //
-//   HC360-Server-<version>-win-x64.cdx.json     the server package: the server, and the staff app and portal it serves
+//   HC360-Server-<version>-win-x64.cdx.json     the server package: the server, and the staff app, portal and executive
+//                                               dashboard it serves
 //   HC360-Desktop-<version>-win-x64.cdx.json    HC360 Desktop, with its updater
 //   HC360-LabAgent-<version>-win-x64.cdx.json   the lab agent
 //   HC360-Setup-<version>-win-x64.cdx.json      HC360-Setup.exe, which starts the server's installation from the bundle
 //   HC360-Staff-<version>.cdx.json              the staff app on its own (it ships inside the server package)
 //   HC360-Portal-<version>.cdx.json             the patient portal on its own (likewise)
+//   HC360-Executive-<version>.cdx.json          the executive dashboard on its own (likewise)
 //
 // .NET: each project is restored for win-x64, self-contained, as Publish-HC360.ps1 publishes it, and the CycloneDX .NET
 // tool (.config/dotnet-tools.json) lists the NuGet packages of that restore. The tool leaves out the .NET runtime that a
@@ -278,18 +280,20 @@ function main() {
     const workspace = workspaceBom(work);
     const staff = appBom(workspace, '@hc360/staff', { name: 'HC360 staff app', version, description: 'The staff app, served by the HC360 server and shown in HC360 Desktop.' }, workspaceLinks('staff'));
     const portal = appBom(workspace, '@hc360/portal', { name: 'HC360 Patient Portal', version, description: 'The patient portal, served by the HC360 server at /portal.' }, workspaceLinks('portal'));
+    const executive = appBom(workspace, '@hc360/executive', { name: 'HC360 Executive dashboard', version, description: 'The executive dashboard for use outside the hospital, served by the HC360 server at /executive on an address of its own.' }, workspaceLinks('executive'));
     const server = dotnetBom(projects.server, 'HC360 Server', version, work);
     const desktop = dotnetBom(projects.desktop, 'HC360 Desktop', version, work);
     const updater = dotnetBom(projects.updater, 'HC360 Desktop updater', version, work);
     const labAgent = dotnetBom(projects.labAgent, 'HC360 lab agent', version, work);
     const setup = dotnetBom(projects.setup, 'HC360 setup', version, work);
     const sboms = {
-      [`HC360-Server-${version}-${runtime}.cdx.json`]: combine(server, [staff, portal]),
+      [`HC360-Server-${version}-${runtime}.cdx.json`]: combine(server, [staff, portal, executive]),
       [`HC360-Desktop-${version}-${runtime}.cdx.json`]: combine(desktop, [updater]),
       [`HC360-LabAgent-${version}-${runtime}.cdx.json`]: labAgent,
       [`HC360-Setup-${version}-${runtime}.cdx.json`]: setup,
       [`HC360-Staff-${version}.cdx.json`]: staff,
       [`HC360-Portal-${version}.cdx.json`]: portal,
+      [`HC360-Executive-${version}.cdx.json`]: executive,
     };
     const rows = [];
     for (const [name, bom] of Object.entries(sboms)) {

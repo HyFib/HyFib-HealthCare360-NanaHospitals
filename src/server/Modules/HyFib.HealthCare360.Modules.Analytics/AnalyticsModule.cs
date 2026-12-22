@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Analytics.Features.Dashboards;
+using HyFib.HealthCare360.Modules.Analytics.Features.Executive;
 using HyFib.HealthCare360.Modules.Analytics.Features.Journeys;
 using HyFib.HealthCare360.Modules.Analytics.Features.KpiTargets;
 using HyFib.HealthCare360.Modules.Analytics.Features.Reports;
@@ -58,5 +59,6 @@ public sealed class AnalyticsModule : IModule
         ScheduleEndpoints.Map(endpoints);
         KpiTargetEndpoints.Map(endpoints);
         JourneyEndpoints.Map(endpoints);
+        ExecutiveEndpoints.Map(endpoints);
     }
 }

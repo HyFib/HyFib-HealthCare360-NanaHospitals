@@ -10,6 +10,7 @@ internet to work; SMS/WhatsApp, payment gateways, ABDM and the AI assistant use 
   │  Server Node (Windows 11 Pro / Server 2022+)                                │
   │   ├─ HC360Server service  :7360 HTTPS (staff app and API)                   │
   │   │                       :7361 HTTPS (patient portal)                      │
+  │   │                       :7363 HTTPS (executive dashboard, localhost only) │
   │   ├─ PostgreSQL           localhost only                                    │
   │   ├─ Data  %ProgramData%\HyFib\HealthCare360 (keys, certs, documents, logs) │
   │   └─ UPS (USB)  ·  second disk / NAS for backups                            │
@@ -151,6 +152,9 @@ use the report for one hospital.
   (7360)**: it serves staff sign-in and the staff API. Partners that read the FHIR API (SMART on FHIR apps and backend
   services) use it from the hospital network or over a VPN to 7360, limited to their addresses: an app's authorization
   signs a staff member in on the staff app, which the portal's address never serves.
+- **The executive dashboard outside the hospital needs no port forwarded**: a tunnel's agent on the server reaches out,
+  on port 7844 (UDP and TCP) and HTTPS for Cloudflare Tunnel (section 6, "The executive dashboard from outside the
+  hospital").
 - Multicast DNS (UDP 5353) should pass between the hospital's switches and access points so HC360 Desktop can find the
   server automatically. If it can't, staff type the server name once, or IT pre-configures it (step 5).
 
@@ -305,7 +309,8 @@ The installer:
 - Has PostgreSQL started again if it stops without being shut down, within a minute, through the scheduled task
   *HC360 database watchdog* (see "When PostgreSQL stops" below).
 - Opens the firewall, for Private networks only: HTTPS for the staff app (7360) and the patient portal (7361), and
-  mDNS.
+  mDNS. The executive dashboard's port (7363), off until it is turned on, answers the server machine alone and is
+  never opened.
 - Keeps the machine from sleeping or hibernating, its disk from stopping and its WiFi adapter from saving power, on
   mains and on the UPS's battery: in a power cut Windows switches to its battery settings, just when the UPS is keeping
   the hospital running. What Windows does when the battery is nearly empty is left as it is, so the server can still
@@ -1400,6 +1405,163 @@ Each refresh replaces the file whole, so the BI tool never reads half a file. If
 and the people who manage schedules are told in HC360. With more than one HC360 server (`HealthCare360:Role`), set the
 same shared folder, as a UNC path such as `\\NAS\HC360-BI`, on every server, and give each server's computer account
 (`HOSPITAL\HC360-SRV$`) *Modify* on it.
+
+### The executive dashboard from outside the hospital
+
+The hospital's leaders can see the Executive dashboard's figures on their own phone or computer, wherever they are.
+HC360 serves them from the hospital's server as a small web app of its own: the KPIs of a period and a facility, with
+their targets and daily trends, to read only. It shows no patient, no report, and nothing else of HC360. It is off until
+the hospital turns it on.
+
+**How it is reached.** HC360 answers it on a port of its own, 7363, on the server machine alone
+(`https://localhost:7363/executive/`). A tunnel's agent on the same machine reaches out to its provider, and visitors
+come in through that. So nothing is opened, on the router or in Windows' firewall, the hospital needs no fixed internet
+address, and the staff app (7360) stays on the hospital network. There are two ways:
+
+| | Cloudflare Tunnel with Cloudflare Access (recommended) | Tailscale |
+|---|---|---|
+| Opened with | Any browser, at an address of the hospital's such as `https://dashboard.nanahospitals.in` | A device with the Tailscale app, let into the hospital's tailnet |
+| Who reaches its sign-in page | The people Cloudflare Access lets in, by their e-mail address | The people whose devices the tailnet's rules let in |
+| Who else handles what passes | Cloudflare: it opens the encryption to pass the pages on, so the figures, and the user name, password and code as they are typed, go through it readable | Nobody: it is encrypted from the device to the server |
+| Needs | A domain of the hospital's on Cloudflare, and Cloudflare Zero Trust (the Free plan takes up to 50 people) | The app on every device |
+
+The hospital decides whether Cloudflare may handle that, as with any other processor, before step 1. Cloudflare also
+keeps the e-mail addresses of the people let in, and when they signed in.
+
+**What stands in front of the figures**, from the outside in:
+1. **Cloudflare Access** lets through only the e-mail addresses the hospital lists, each signed in to it first.
+2. **HC360 checks the pass Access gives each request**: signed by the hospital's team, for this application, and in date.
+   A second address put on the tunnel by mistake, with no Access in front of it, opens nothing.
+3. **HC360's own sign-in**: the user name and password, and a code from the authenticator app every time. Only an account
+   given the permission by name can sign in, a Super Administrator's included. Anyone else gets the answer a wrong
+   password gets, and their password is not even tried.
+4. **A session there opens these figures alone**, never the staff app or its API, and ends after 15 minutes without use
+   (`HealthCare360:ExecutiveDashboard:SessionIdleMinutes` in `hc360.settings.json`, up to 60).
+
+**1. The domain and the Zero Trust organisation, once.** Sign in to Cloudflare (dash.cloudflare.com) with an account of
+the hospital's, not a person's own, with two-step verification on.
+- The address is under a domain that uses Cloudflare's name servers. **Moving the hospital's present domain there moves
+  the DNS records of its website and e-mail with it**: whoever looks after them checks every record Cloudflare found
+  before the name servers are changed. A new domain, bought for this alone, touches neither.
+- Under **Zero Trust**, choose a team name and the Free plan (it asks for a payment method, and charges nothing). The team
+  domain is then `<team>.cloudflareaccess.com`.
+- People sign in to Access with a Cloudflare account of their own, unless the hospital adds another way. The simplest is
+  a code by e-mail: Zero Trust › Integrations › Identity providers › Add new identity provider › **One-time PIN**.
+
+**2. The Access application, before anything is published**, so that the address is never open without it:
+1. Zero Trust › Access controls › Applications › Create new application › **Self-hosted and private** › Add public
+   hostname: the dashboard's address, such as `dashboard` in `nanahospitals.in`. Keep it one level under the domain,
+   which is what Cloudflare's free certificate covers, and never the bare domain: a browser that has opened HC360 insists
+   on HTTPS for a year at its address and every name under it, the hospital's other sites then included.
+2. Access policies › Create new policy: the action **Allow**, and an *Include* rule with the selector **Emails** and
+   each person's own address. Not *Emails ending in*, unless everyone with such an address may reach the sign-in page,
+   and never *Everyone* or the action *Bypass*.
+3. Create it. Then open it again (Edit › Additional settings) and copy its **Application Audience (AUD) Tag**, 64
+   characters. It stays the same for as long as the application exists.
+
+**3. HC360**, in an elevated PowerShell in the `deploy` folder, at a quiet time: HC360 is away for a minute or so while it
+starts again.
+
+```powershell
+.\Enable-HC360ExecutiveDashboard.ps1 -AccessTeamDomain '<team>.cloudflareaccess.com' -AccessAudience '<AUD tag>'
+```
+
+It reads the team's keys from Cloudflare, writes `HealthCare360:ExecutiveDashboard` in `hc360.settings.json`, starts
+HC360 again, and checks that the dashboard answers with HC360's certificate and turns away whoever did not pass Access.
+If HC360 does not come up, it puts the settings back as they were and starts HC360 on them. It asks for no password or
+token. Run without parameters, it checks the set-up and prints what to enter in Cloudflare again. If port 7363 is taken,
+give another with `-Port`.
+
+**4. The tunnel.** Networking › Tunnels › Create a tunnel, with a name such as `hc360-dashboard`. Choose Windows,
+install cloudflared on the server as it says, and run the command it gives there in an elevated prompt. It makes the
+Windows service `Cloudflared`, which starts with the server.
+- **That command holds the tunnel's token: whoever has it can run the tunnel.** Paste it on the server and nowhere
+  else, not in an e-mail or a ticket. If someone saw it: the tunnel › Overview › Tunnel token › **Rotate token**, with
+  *Also disconnect existing replicas*, then on the server `cloudflared.exe service uninstall` and
+  `cloudflared.exe service install <new token>`.
+- The server must be let out to the internet on port 7844 (UDP and TCP) for cloudflared, and to
+  `<team>.cloudflareaccess.com` over HTTPS (443) for HC360.
+
+**5. The route**: the tunnel › Routes › Add route › **Published application**. The script prints these values too:
+
+| Field | Value |
+|---|---|
+| Hostname | The Access application's, exactly |
+| Service URL | `https://localhost:7363` |
+| Additional application settings › TLS › CA Pool | `C:\ProgramData\HyFib\HealthCare360\certs\hc360-hospital-ca.crt` |
+| … › Origin Server Name | Leave it empty |
+| … › Disable TLS certificate verification | Leave it off |
+
+**Publish nothing else on this tunnel.** Its agent runs on the server, so a route could open anything the server reaches:
+never the staff app (7360), PostgreSQL or Remote Desktop. Where HC360 uses a certificate of the hospital's own
+(`HealthCare360:Network:CertificatePath`), CA Pool is a PEM file of that certificate's issuer, and Origin Server Name a
+name on the certificate.
+
+**6. Who may sign in**, in HC360 at the hospital:
+1. In Administration › Roles and permissions, the Super Administrator makes a role, such as *Executive dashboard
+   outside*, with `analytics.executive.remote`, and with `analytics.mis.read` for the KPIs and `analytics.finance.read`
+   for revenue and collections. Someone who has those two already, as a hospital administrator does, needs the first
+   alone.
+2. Give it to each person in Administration › Users. As with any access, a second administrator approves it (section 4,
+   step 6).
+3. **Each person signs in once more at the hospital**, in the staff app: HC360 asks them to set up an authenticator app
+   if they have none, and to replace a temporary password. Neither can be done from outside.
+
+**7. Check it from outside**, on a phone on mobile data and not on the hospital's WiFi:
+- a person let in by both gets Cloudflare's sign-in, then HC360's, then the same figures as at the hospital;
+- an e-mail address that is not in the policy gets no further than Cloudflare;
+- an HC360 account without the permission is refused, with its right password too.
+
+**Every day.** Cloudflare asks again after a day (the application's Session Duration), and HC360 after 15 minutes without
+use.
+- "**Open the dashboard again**" on the page: Cloudflare's sign-in ran out while it was open. *Open again* asks for it.
+- On a computer that is not their own, a person signs out of HC360 with *Sign out*, and of Cloudflare at
+  `https://<the address>/cdn-cgi/access/logout`.
+- My account and security › Signed-in devices, in the staff app, lists a person's sessions there as *Executive dashboard
+  (over the internet)* and ends them. A new password ends them too, and taking the role away does within ten minutes. The
+  audit trail has each sign-in, with the address it came from.
+- **A phone lost or stolen**: Administration › Users › the person › **Sign out everywhere**. In Cloudflare, take their
+  address out of the policy *and* revoke their sessions (Zero Trust › Team & Resources › Users › Action › Revoke):
+  taken out alone, a sign-in already made works until it runs out. Then they change their password, and *Reset two-step
+  verification* lets them set up the new phone at the hospital, once a second administrator approves it.
+
+**To cut off everyone outside at once**, whatever the reason: `Stop-Service Cloudflared` on the server. HC360 and the
+hospital go on as before.
+
+**System health says:**
+- `executive.no_access_check`: the dashboard is on for Cloudflare, and HC360 does not check that visitors passed Access.
+  Run the script with the team domain and the audience tag, or with `-Remove`.
+- `executive.access_keys_unread`: the team's keys cannot be read. Nobody can open the dashboard until they are, or once
+  Cloudflare changes them. Let the server reach the team domain over HTTPS, and check its spelling.
+
+HC360 does not watch the tunnel itself. Cloudflare can: add its **Tunnel Health Alert** under Notifications in the
+dashboard, to the e-mail address of whoever looks after the server.
+
+**Later:**
+- *An upgrade of HC360* keeps all this. *cloudflared* is Cloudflare's program and does not update itself on Windows: once
+  a month, `cloudflared update` in an elevated prompt, then `Restart-Service Cloudflared`.
+- *The warm standby* (section 9): run the script there too, with the same values. HC360 does not run there, so it only
+  writes the settings, which a failover keeps. Install cloudflared there with the same tunnel's command and keep it off:
+  `Stop-Service Cloudflared; Set-Service Cloudflared -StartupType Manual`. Two agents on one tunnel share its visitors,
+  and the standby's would send them to a server where HC360 does not run.
+- *Several servers* (section 10): turn it on for one API node, and run the tunnel's agent on that machine.
+- *A rollover or replacement of the hospital CA* ([CA-ROLLOVER.md](CA-ROLLOVER.md)): HC360 writes the new CA to the same
+  file. Restart the `Cloudflared` service after the switch. The script without parameters says whether HC360's
+  certificate checks against the file.
+- *Turning it off*: `.\Enable-HC360ExecutiveDashboard.ps1 -Remove`. Then delete the route and the Access application in
+  Cloudflare, and remove the agent: `cloudflared.exe service uninstall`.
+
+**With Tailscale instead**, where every leader's device can have its app:
+1. Make the hospital's tailnet, with *device approval* on. **Change its access rules before the server joins**: a new
+   tailnet lets every device reach every port of every other one, and Tailscale opens Windows' firewall for it, so the
+   staff app and Remote Desktop too. Let only the leaders' devices reach the server, and only on port 443.
+2. Turn on *HTTPS Certificates* on the admin console's DNS page. The server's name in the tailnet then shows in the
+   public certificate logs: call it something that tells nothing. Install Tailscale on the server and on each device.
+3. `.\Enable-HC360ExecutiveDashboard.ps1 -Tailscale`, then the command it prints in an elevated prompt:
+   `tailscale serve --bg --https=443 https+insecure://localhost:7363`. That shows the address to open. *Insecure* means
+   that it does not check HC360's certificate, between two programs of the same machine. Never `tailscale funnel`,
+   which opens the address to the whole internet with nothing in front.
+4. Steps 6 and 7, with the tailnet in Cloudflare's place. `tailscale serve --https=443 off` cuts everyone off.
 
 ## 7. Upgrades
 
@@ -2645,6 +2807,9 @@ machine only. The standby holds every patient record: protect it as the primary 
    whenever the standby cannot confirm saves.
 10. **Fill its documents folder from OneDrive**, where the documents are copied there (section 8, "Documents in
     OneDrive"): on the standby, `.\Enable-HC360DocumentCopy.ps1 -Standby` with the primary's tenant, client and drive IDs.
+11. **Get the executive dashboard's address ready**, where it is published outside the hospital (section 6): on the
+    standby, `Enable-HC360ExecutiveDashboard.ps1` with the primary's values, and the tunnel's agent installed and kept
+    off ("Later" there says how).
 
 **Upgrades.** Upgrade the standby whenever the primary is upgraded (section 7), with the same package:
 `.\Install-HC360Server.ps1 -Standby`. The database's own changes reach the standby through replication. After upgrading
@@ -2917,7 +3082,8 @@ password. On the standby, in an elevated PowerShell in the `deploy` folder:
    Where the primary archived the WAL, set it up here too: `.\Enable-HC360Replication.ps1 -WalArchive`; HC360 then takes
    a base backup of the new timeline within a quarter of an hour. With the copy to OneDrive, run
    `.\Enable-HC360DocumentCopy.ps1` here, without `-Standby`: this server copies each document from then on, and the
-   standby's task goes.
+   standby's task goes. Where the executive dashboard is published through a tunnel (section 6), start its agent here,
+   once the old primary's is off: `Set-Service Cloudflared -StartupType Automatic; Start-Service Cloudflared`.
 5. **Workstations** follow by themselves: when HC360 Desktop cannot reach the old primary, it looks on the network for
    a server announcing the same CA, connects to the standby and says so from the tray. Staff sign in again. Where
    multicast does not pass between access points, or IT fixed a workstation's server (`-ServerUrl`, the machine policy),
@@ -2948,7 +3114,9 @@ timeline, and keeps its own database aside:
 
 1. On the new primary (the promoted standby), let the old one in: `.\Enable-HC360Replication.ps1 -StandbyAddress
    10.0.5.11`, with the replication password (or a new one). Copy its `hc360-server.crt`.
-2. On the old primary, with its network back, start its PostgreSQL again (HC360 stays disabled):
+2. On the old primary, before its network is back, keep the agent of the executive dashboard's tunnel off, where there
+   is one (section 6): `Stop-Service Cloudflared; Set-Service Cloudflared -StartupType Manual`. It runs on the new
+   primary now. With the network back, start its PostgreSQL again (HC360 stays disabled):
    `Set-Service postgresql-x64-17 -StartupType Automatic; Start-Service postgresql-x64-17`. Then
    `.\New-HC360Standby.ps1 -PrimaryAddress 10.0.5.12 -PrimaryCertificate E:\hc360-server.crt -ReplaceExistingData`. Its
    own database, which holds data, is kept aside, not deleted.
@@ -3310,6 +3478,11 @@ they keep the audit trail for a period (8 years at the least), after it exports 
 | WhatsApp refuses the report message (error 132012) | The WhatsApp template has no document header but "Document header" is ticked in HC360, or the other way round. Make them match |
 | A modality cannot read the worklist | Administration › Integrations › Modality worklist: is it listening, and what is the last error? The modality's AE title and IP address must match its entry exactly, and the firewall rule must list its address. Refusals are logged once per ten minutes per network, so wait or look at the refused count |
 | An analyser or the modality worklist shows "Port … is used by the HC360 server itself" | It was given a port the server listens on, such as the patient portal's 7361 (see 7, Upgrades). Choose another port, in HC360 and on the analyser or the modalities, and open it in the firewall as described in 6 |
+| The executive dashboard outside the hospital shows Cloudflare's *Error 1033* | The tunnel's agent is not connected: on the server, `Get-Service Cloudflared`, and start it. Is the internet up, and port 7844 open going out? Networking › Tunnels says whether the tunnel is healthy |
+| It shows Cloudflare's *502 Bad Gateway* | The agent runs and cannot reach HC360: is `HC360Server` running, and is the route's Service URL `https://localhost:7363`? Otherwise the certificate: run `Enable-HC360ExecutiveDashboard.ps1` without parameters, which says whether HC360's checks against the route's CA Pool file. After a switch of the hospital CA, restart `Cloudflared`. Never turn on *Disable TLS certificate verification* to get past it |
+| The browser shows *HTTP ERROR 403* there, or an empty page | HC360 turned the request away because it did not pass Cloudflare Access; the server log says why ("Refused a request to the executive dashboard"). "It carried no Access token": the route's hostname is not the Access application's. "Its Access token was not valid": the audience tag is another application's, as after it was deleted and made again: run the script with the new one |
+| Someone gets past Cloudflare, and HC360's sign-in on the dashboard refuses the right password | Their account lacks `analytics.executive.remote`, by name (a Super Administrator's too), or waits for a second administrator's approval; or it has no authenticator app or a temporary password: they sign in at the hospital once first. A role IT limited to enrolled workstations (`Security:EnrolledDeviceRequiredRoles`) cannot sign in there at all. The audit log has the reason (`auth.executive_refused`) |
+| "The Cloudflare Access keys cannot be read from …" (System health, `executive.access_keys_unread`) | Let the server reach that address over HTTPS (port 443), and check that the team domain is right. Nobody opens the dashboard until the keys have been read once |
 | "HC360 cannot write the extract folder" (Analytics › BI extracts), or an extract is "Not refreshing" | The message gives the Windows error. Does the folder set as `HealthCare360:Analytics:ExtractDirectory` in `hc360.settings.json` exist (a machine environment variable `HC360_HealthCare360__Analytics__ExtractDirectory` overrides it), and does `NT SERVICE\HC360Server` (or the server's computer account, for a share) have *Modify* on it? Is the disk full? A file the BI tool keeps open can also stop a refresh: close Power BI Desktop and press *Refresh now* |
 | Images are not linked with PACS | Press "Link images from PACS" on the study: the message says why. "Under another patient ID", "without a patient ID" or "several studies" must be corrected in PACS; "not reached PACS yet" usually means the modality has not sent the images, or sent them without the worklist's accession number |
 | "The warm standby (replication slot hc360_standby) is not connected" (System health) | Is the standby on, and its PostgreSQL service running? Its log (`log\` in its data folder) says why it does not connect: the primary's address changed, its certificate was made again (copy the new `hc360-server.crt` and run `New-HC360Standby.ps1` again), or the network. The primary keeps what the standby needs up to `-StandbyWalLimitGB` |

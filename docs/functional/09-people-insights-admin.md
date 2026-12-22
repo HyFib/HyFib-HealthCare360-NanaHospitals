@@ -368,6 +368,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **What it shows.** KPI tiles compared with the previous period, a **Daily trend** chart of the chosen figure, **Reports for this period** and **Dashboards**. The figures depend on the reader's role; someone without any gets **No headline figures for your role**.
 **What you can do.** Choose a period (default this month to date); refresh; click a figure to open the report behind it; go to **Dashboards**, **KPI definitions** or **MIS reports**.
 **Rules and checks.** Pharmacy-only readers are not given the headline figures.
+**Outside the hospital.** Where IT has published it, the people given it by name (`analytics.executive.remote`) open the same figures, with their targets and daily trends, on their own phone or computer, at an address of its own. They pass Cloudflare's sign-in (or are on the hospital's Tailscale network), then sign in with their HC360 user name, password and authenticator code. It shows nothing else of HC360 and ends after 15 minutes without use. Signed-in devices, under My account and security, lists it as *Executive dashboard (over the internet)*.
 
 ### 36. MIS reports
 **Where:** Insights › Analytics › MIS reports · **Route:** `/analytics/reports` and `/analytics/reports/$reportId` · **Used by:** any analytics reader (`analytics.mis.read`, `.finance.read`, `.clinical.read`, `.pharmacy.read`, `.pharmacy.patients.read`); also a home quick action

@@ -260,7 +260,22 @@ public sealed class AuthService(
     /// never replaces the other's session in the same browser.
     /// </summary>
     public const string PortalRefreshCookieName = "hc360_prt";
+
+    /// <summary>
+    /// The executive dashboard's refresh cookie, kept apart for the same reason: its address reads only this one, and the
+    /// staff app's and the portal's addresses never read it.
+    /// </summary>
+    public const string ExecutiveRefreshCookieName = "hc360_ert";
     public const string RefreshCookiePath = "/api/v1/auth";
+
+    /// <summary>The client type of the patient portal's sessions.</summary>
+    public const string PortalClient = "portal";
+
+    /// <summary>
+    /// The client type of the executive dashboard's sessions (<see cref="Listener.Executive"/>). They are signed in only on
+    /// its address, with an authenticator code every time, and their tokens work only there (<see cref="HcClaims.Client"/>).
+    /// </summary>
+    public const string ExecutiveClient = "executive";
     public const string ClientHeader = "X-HC360-Client";
     public const string RestrictionPasswordChange = "password";
     public const string RestrictionMfaSetup = "mfa-setup";
@@ -326,6 +341,16 @@ public sealed class AuthService(
     private static readonly Error TemporaryPasswordExpired = new(
         "auth.temporary_password_expired", "This temporary password has expired. Ask an administrator for a new one.", ErrorType.Unauthorized);
 
+    // The executive dashboard's address is on the internet and answers nothing but the dashboard, so an account is put
+    // right at the hospital: two-step verification set up, a new password chosen.
+    private static readonly Error ExecutiveMfaRequired = Error.Forbidden("auth.executive_mfa_required",
+        "The executive dashboard asks for a code from your authenticator app at every sign-in. Set up two-step verification in HC360 at the hospital first.");
+    private static readonly Error ExecutivePasswordChange = Error.Forbidden("auth.executive_password_change",
+        "Your password must be changed before you can use the executive dashboard. Sign in to HC360 at the hospital to change it.");
+
+    /// <summary>Why, for the audit trail; whoever asked is told only what a wrong password is told.</summary>
+    private const string ExecutiveNotGiven = "the account is not given the executive dashboard";
+
     private SecurityOptions Security => options.Value.Security;
 
     // ---------------------------------------------------------------- password sign-in
@@ -336,6 +361,7 @@ public sealed class AuthService(
         using var bookkeeping = db.CommitLocally();
         var now = time.GetUtcNow();
         var normalized = User.Normalize(request.UserName ?? string.Empty);
+        var clientType = ClientTypeOf(http);
         var user = await LoadUserAsync(u => u.NormalizedUserName == normalized && u.Type != UserType.Patient, ct);
 
         if (user?.PasswordHash is null || !user.IsActive)
@@ -346,6 +372,21 @@ public sealed class AuthService(
             {
                 UserId = user?.Id,
                 UserName = Truncate(normalized, 64),
+                Severity = AuditSeverity.Warning,
+            }, ct);
+            return InvalidCredentials;
+        }
+
+        if (clientType == ExecutiveClient && !await IsGivenExecutiveDashboardAsync(user, ct))
+        {
+            // The executive dashboard's address is on the internet. For an account not given the dashboard, the password is
+            // not checked, so nobody can test one there, and not counted, so nobody outside can lock the account of someone
+            // at work in the hospital. The same work and the same answer as a wrong password.
+            hashing.Verify(_dummyHash ??= hashing.Hash("hc360-timing-equaliser"), request.Password ?? string.Empty);
+            await audit.WriteAsync(new AuditEntry(AuditCategories.Auth, "auth.executive_refused", $"Sign-in to the executive dashboard refused: {ExecutiveNotGiven}")
+            {
+                UserId = user.Id,
+                UserName = user.UserName,
                 Severity = AuditSeverity.Warning,
             }, ct);
             return InvalidCredentials;
@@ -422,7 +463,21 @@ public sealed class AuthService(
         }
 
         var roles = RoleNames(user);
-        var deviceId = await VerifyDeviceAsync(request.DeviceId, request.DeviceSecret, ct);
+        if (clientType == ExecutiveClient && await ExecutiveRefusalAsync(user, ct) is { } refusal)
+        {
+            // Saved with what the password check changed: a new hash, or a password found among breached ones, holds either way.
+            audit.Add(new AuditEntry(AuditCategories.Auth, "auth.executive_refused", $"Sign-in to the executive dashboard refused: {refusal.Reason}")
+            {
+                UserId = user.Id,
+                UserName = user.UserName,
+                Severity = AuditSeverity.Warning,
+            });
+            await db.SaveChangesAsync(ct);
+            return refusal.Error;
+        }
+
+        // The executive dashboard's address is no workstation: device credentials sent there count for nothing.
+        var deviceId = clientType == ExecutiveClient ? null : await VerifyDeviceAsync(request.DeviceId, request.DeviceSecret, ct);
         if (deviceId is null && roles.Any(r => Security.EnrolledDeviceRequiredRoles.Contains(r, StringComparer.OrdinalIgnoreCase)))
         {
             return Error.Forbidden("auth.device_required", "This account can sign in only from an enrolled HC360 Desktop workstation.");
@@ -434,7 +489,7 @@ public sealed class AuthService(
             return facility.Error!;
         }
 
-        var clientType = ClientTypeOf(http);
+        // Always so on the executive dashboard's address (ExecutiveRefusalAsync).
         if (user.MfaEnabled)
         {
             var challenge = new AuthChallenge
@@ -461,6 +516,13 @@ public sealed class AuthService(
         var now = time.GetUtcNow();
         var challenge = await db.Set<AuthChallenge>().FirstOrDefaultAsync(c => c.Id == request.ChallengeId && c.Kind == AuthChallengeKind.Mfa, ct);
         if (challenge is null || challenge.ConsumedAt is not null || challenge.ExpiresAt <= now || challenge.Attempts >= MaxChallengeAttempts || challenge.UserId is null)
+        {
+            return ChallengeExpired;
+        }
+
+        // A sign-in begun on the executive dashboard's address finishes there, and one begun elsewhere does not: that
+        // address's own checks were made, or not, where the password was given.
+        if ((challenge.ClientType == ExecutiveClient) != (ClientTypeOf(http) == ExecutiveClient))
         {
             return ChallengeExpired;
         }
@@ -707,7 +769,7 @@ public sealed class AuthService(
         {
             Kind = AuthChallengeKind.Otp,
             Phone = phone,
-            ClientType = "portal",
+            ClientType = PortalClient,
             CreatedAt = now,
             ExpiresAt = now + OtpLifetime,
         };
@@ -806,7 +868,7 @@ public sealed class AuthService(
             return Error.Forbidden("auth.inactive", "This portal account is disabled. Please contact the hospital.");
         }
 
-        return await IssueSessionAsync(user, [SystemRoles.Patient], null, null, "portal", null, http, ct);
+        return await IssueSessionAsync(user, [SystemRoles.Patient], null, null, PortalClient, null, http, ct);
     }
 
     // ---------------------------------------------------------------- refresh / sign-out
@@ -894,6 +956,19 @@ public sealed class AuthService(
             return await EndedAsync(session, transaction, http, ct);
         }
 
+        // An executive dashboard session is renewed only while its account may still sign in there.
+        if (session.ClientType == ExecutiveClient && await ExecutiveRefusalAsync(user, ct) is { } refusal)
+        {
+            session.RevokedAt = now;
+            session.RevokedReason = "executive_not_allowed";
+            audit.Add(new AuditEntry(AuditCategories.Auth, "auth.executive_session_ended", $"Executive dashboard session ended: {refusal.Reason}")
+            {
+                UserId = user.Id,
+                UserName = user.UserName,
+            });
+            return await EndedAsync(session, transaction, http, ct);
+        }
+
         // Nobody has used the app for too long: the session ends (ASVS V7.3.1). Use is what the app reports, since the
         // refresh itself happens in the background; a locked screen's reports are not use, as nobody has unlocked it, and
         // neither is a page that knows of no use: it has just opened, and the computer kept no last use of the session
@@ -901,7 +976,13 @@ public sealed class AuthService(
         // is on, whatever its last use (a reload by its own user finds the last use kept, so only a page whose storage is
         // cleared or blocked asks for the PIN), and any session ends past the idle limit. So a session its user left, or
         // signed out of while the server could not be reached, is not open to whoever reloads it.
-        var used = session.LockedAt is not null || RecordActivity(session, http, now);
+        //
+        // A page of the executive dashboard in use renews its session before its access token runs out. One that has not for
+        // the idle limit and a token's life was closed or asleep all that time, on a device outside the hospital: the use it
+        // reports now is that of whoever opened it again, and does not bring the session back.
+        var left = session.ClientType == ExecutiveClient
+                   && now - session.LastSeenAt > IdleLimit(session) + TimeSpan.FromMinutes(Security.AccessTokenMinutes);
+        var used = session.LockedAt is not null || (!left && RecordActivity(session, http, now));
 
         if (now - session.LastActiveAt > IdleLimit(session))
         {
@@ -938,7 +1019,7 @@ public sealed class AuthService(
         SetRefreshCookie(http, session.ClientType, next.Raw, next.Entity.ExpiresAt);
         var restriction = RestrictionFor(user, roles, session);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction, session), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     public async Task<Result> LogoutAsync(HttpContext http, CancellationToken ct)
@@ -1020,7 +1101,7 @@ public sealed class AuthService(
 
         var restriction = RestrictionFor(user, roles);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction, session), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     public async Task<Result<AuthResult>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct)
@@ -1071,7 +1152,7 @@ public sealed class AuthService(
         var roles = RoleNames(user);
         var restriction = RestrictionFor(user, roles);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction, session), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     // ---------------------------------------------------------------- idle lock screen
@@ -1097,8 +1178,8 @@ public sealed class AuthService(
 
     /// <summary>
     /// Locks the screen of this session, as the app does after the idle lock time or when asked to (Ctrl+Shift+L).
-    /// Until it is unlocked, the session's tokens reach nothing else (<see cref="SessionLock"/>). Patient portal sessions
-    /// have no lock screen: they end after a quiet spell instead.
+    /// Until it is unlocked, the session's tokens reach nothing else (<see cref="SessionLock"/>). Patient portal and
+    /// executive dashboard sessions have no lock screen: they end after a quiet spell instead.
     /// </summary>
     public async Task<Result> LockAsync(CancellationToken ct)
     {
@@ -1109,7 +1190,7 @@ public sealed class AuthService(
             return SessionEnded;
         }
 
-        if (session.LockedAt is null && IsStaffSession(session) && RestrictionFor(user, RoleNames(user)) is null)
+        if (session.LockedAt is null && LocksScreen(session) && RestrictionFor(user, RoleNames(user)) is null)
         {
             Lock(session, user, time.GetUtcNow(), "Screen locked");
             await db.SaveChangesAsync(ct);
@@ -1197,7 +1278,7 @@ public sealed class AuthService(
             var roles = RoleNames(user);
             var restriction = RestrictionFor(user, roles);
             var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-            return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
+            return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction, session), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
         }
 
         session.FailedUnlockAttempts++;
@@ -1285,7 +1366,7 @@ public sealed class AuthService(
         var roles = RoleNames(user);
         var restriction = RestrictionFor(user, roles);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, session.FacilityId, session.DeviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction, session), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     public async Task<Result> DisableMfaAsync(MfaDisableRequest request, CancellationToken ct)
@@ -1485,7 +1566,7 @@ public sealed class AuthService(
 
         SetRefreshCookie(http, clientType, refresh.Raw, refresh.Entity.ExpiresAt);
         var access = tokens.CreateAccessToken(Subject(user, roles, session, restriction));
-        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, facility?.Id, deviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
+        return new AuthResult(access.Token, access.ExpiresAt, await BuildAuthUserAsync(user, roles, facility?.Id, deviceId, restriction, ct), Restriction: restriction, DraftKey: DraftKeyFor(user, restriction, session), IdleMinutes: (int)IdleLimit(session).TotalMinutes);
     }
 
     private (string Raw, RefreshToken Entity) CreateRefreshToken(UserSession session, DateTimeOffset now)
@@ -1518,7 +1599,8 @@ public sealed class AuthService(
         user.PractitionerId,
         user.PatientId,
         RolesInUse(user, roles),
-        restriction);
+        restriction,
+        session.ClientType == ExecutiveClient ? ExecutiveClient : null);
 
     private async Task<AuthUser> BuildAuthUserAsync(User user, IReadOnlyList<string> roles, Guid? facilityId, Guid? deviceId, string? restriction, CancellationToken ct)
     {
@@ -1662,10 +1744,13 @@ public sealed class AuthService(
     /// The key the staff app encrypts this user's drafts with on the computer (SRS DED-10, audit P10). It is the same in
     /// each of the user's sessions, so a draft typed before a crash or an outage opens again once they sign in again, and
     /// only the server can make it: someone else signed in on the same Windows account is given their own. None while
-    /// the session may not be used (<paramref name="restriction"/>).
+    /// the session may not be used (<paramref name="restriction"/>), nor to the executive dashboard, which keeps no drafts
+    /// and runs on computers and phones outside the hospital.
     /// </summary>
-    private string? DraftKeyFor(User user, string? restriction) =>
-        restriction is null ? Convert.ToBase64String(HMACSHA256.HashData(protector.DeriveKey("draft-keys"), user.Id.ToByteArray())) : null;
+    private string? DraftKeyFor(User user, string? restriction, UserSession session) =>
+        restriction is null && session.ClientType != ExecutiveClient
+            ? Convert.ToBase64String(HMACSHA256.HashData(protector.DeriveKey("draft-keys"), user.Id.ToByteArray()))
+            : null;
 
     private bool RequiresMfa(User user, IReadOnlyList<string> roles) =>
         SignInPolicy.RequiresMfa(Security, roles, user.Roles.SelectMany(r => r.Role?.Permissions ?? []).Select(p => p.Permission));
@@ -1720,12 +1805,49 @@ public sealed class AuthService(
         return false;
     }
 
-    /// <summary>Staff sessions (browser and HC360 Desktop) lock; patient portal sessions end instead.</summary>
-    private static bool IsStaffSession(UserSession session) => session.ClientType != "portal";
+    /// <summary>
+    /// Whether sessions of <paramref name="clientType"/> lock: the staff app's (browser and HC360 Desktop) do; the patient
+    /// portal's and the executive dashboard's end after a quiet spell instead.
+    /// </summary>
+    internal static bool LocksScreen(string clientType) => clientType is not (PortalClient or ExecutiveClient);
+
+    private static bool LocksScreen(UserSession session) => LocksScreen(session.ClientType);
 
     /// <summary>How long a session may go unused before it ends.</summary>
-    private TimeSpan IdleLimit(UserSession session) =>
-        TimeSpan.FromMinutes(IsStaffSession(session) ? Security.SessionIdleMinutes : Security.PortalSessionIdleMinutes);
+    private TimeSpan IdleLimit(UserSession session) => TimeSpan.FromMinutes(session.ClientType switch
+    {
+        PortalClient => Security.PortalSessionIdleMinutes,
+        ExecutiveClient => options.Value.ExecutiveDashboard.SessionIdleMinutes,
+        _ => Security.SessionIdleMinutes,
+    });
+
+    /// <summary>
+    /// Whether a role gives the account the executive dashboard by name (<see cref="PlatformPermissions.ExecutiveDashboard"/>).
+    /// A Super Admin's right to everything is not enough: the account that can do most, whose name is the first an attacker
+    /// tries, is neither signed in to nor locked from the internet unless the hospital gives it the dashboard as well.
+    /// </summary>
+    private async Task<bool> IsGivenExecutiveDashboardAsync(User user, CancellationToken ct) =>
+        user.Type == UserType.Staff && (await permissions.GetPermissionsAsync(user.Id, ct)).Contains(PlatformPermissions.ExecutiveDashboard);
+
+    /// <summary>
+    /// Why the account may not use the executive dashboard now, or null when it may: it must be given the dashboard
+    /// (<see cref="IsGivenExecutiveDashboardAsync"/>), have two-step verification on, as every sign-in there asks for a code,
+    /// and need no new password, which is chosen at the hospital.
+    /// </summary>
+    private async Task<(Error Error, string Reason)?> ExecutiveRefusalAsync(User user, CancellationToken ct)
+    {
+        if (!await IsGivenExecutiveDashboardAsync(user, ct))
+        {
+            return (InvalidCredentials, ExecutiveNotGiven);
+        }
+
+        if (!user.MfaEnabled)
+        {
+            return (ExecutiveMfaRequired, "the account has no two-step verification, which every sign-in there asks for");
+        }
+
+        return user.MustChangePassword ? (ExecutivePasswordChange, "the account must change its password first, at the hospital") : null;
+    }
 
     /// <summary>Not ended, expired, or left unused past the idle limit (which the next refresh would end).</summary>
     private bool IsOpen(UserSession session, DateTimeOffset now) =>
@@ -1868,11 +1990,11 @@ public sealed class AuthService(
 
     /// <summary>
     /// The idle lock time of a staff session (the <see cref="IdleLockMinutesSetting"/> of its facility, else the
-    /// hospital's), or 0 when it does not lock: a portal session, or a session that must first change its password or
-    /// set up two-step verification (it shows only that screen).
+    /// hospital's), or 0 when it does not lock: a portal or executive dashboard session, or a session that must first
+    /// change its password or set up two-step verification (it shows only that screen).
     /// </summary>
     private async Task<int> IdleLockMinutesAsync(User user, IReadOnlyList<string> roles, UserSession session, CancellationToken ct) =>
-        IsStaffSession(session) && RestrictionFor(user, roles) is null
+        LocksScreen(session) && RestrictionFor(user, roles) is null
             ? await IntSettingAsync(IdleLockMinutesSetting, session.FacilityId, DefaultIdleLockMinutes, ct)
             : 0;
 
@@ -2006,20 +2128,28 @@ public sealed class AuthService(
     }
 
     /// <summary>A request to the patient portal's address, which refreshes and signs out the portal's own sessions.</summary>
-    internal static bool IsPortalRequest(HttpRequest request) => ClientTypeOf(request.HttpContext) == "portal";
+    internal static bool IsPortalRequest(HttpRequest request) => ClientTypeOf(request.HttpContext) == PortalClient;
 
     /// <summary>
-    /// The app a request comes from. The portal is told by the address the request came to, not by what the request says
-    /// (ASVS V3.5.4): browsers send the staff app's cookie to the portal's address too, and script on a portal page must
-    /// not be able to present it as the staff app. Nothing on the staff app's address is the portal either.
+    /// The app a request comes from. The portal and the executive dashboard are told by the address the request came to,
+    /// not by what the request says (ASVS V3.5.4): browsers send the staff app's cookie to the portal's address too, and
+    /// script on a portal page must not be able to present it as the staff app. Nothing on the staff app's address is the
+    /// portal or the executive dashboard either.
     /// </summary>
-    private static string ClientTypeOf(HttpContext http) =>
-        Listeners.Of(http) == Listener.Portal ? "portal"
-        : http.Request.Headers[ClientHeader].ToString() == "desktop" ? "desktop"
-        : "web";
+    private static string ClientTypeOf(HttpContext http) => Listeners.Of(http) switch
+    {
+        Listener.Portal => PortalClient,
+        Listener.Executive => ExecutiveClient,
+        _ => http.Request.Headers[ClientHeader].ToString() == "desktop" ? "desktop" : "web",
+    };
 
-    /// <summary>The refresh cookie of an app: the portal's, or the staff app's (browser and HC360 Desktop).</summary>
-    internal static string RefreshCookieFor(string clientType) => clientType == "portal" ? PortalRefreshCookieName : RefreshCookieName;
+    /// <summary>The refresh cookie of an app: the portal's, the executive dashboard's, or the staff app's (browser and HC360 Desktop).</summary>
+    internal static string RefreshCookieFor(string clientType) => clientType switch
+    {
+        PortalClient => PortalRefreshCookieName,
+        ExecutiveClient => ExecutiveRefreshCookieName,
+        _ => RefreshCookieName,
+    };
 
     private static void SetRefreshCookie(HttpContext http, string clientType, string token, DateTimeOffset expires) =>
         http.Response.Cookies.Append(RefreshCookieFor(clientType), token, new CookieOptions

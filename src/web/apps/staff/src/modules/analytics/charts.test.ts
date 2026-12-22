@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReportChartData } from './api';
-import { availableViews, defaultView, kpiTrendOption, reportChartOption, sparklinePaths } from './charts';
+import { availableViews, defaultView, kpiTrendOption, reportChartOption } from './charts';
 
 const ranking: ReportChartData = {
   type: 'Bar',
@@ -100,7 +100,7 @@ describe('report charts', () => {
   });
 });
 
-describe('KPI trends and sparklines', () => {
+describe('KPI trends', () => {
   it('uses bars for counts and money with an average line', () => {
     const option = kpiTrendOption({
       label: 'OP visits',
@@ -112,22 +112,6 @@ describe('KPI trends and sparklines', () => {
     }) as unknown as AnyOption;
     expect(option.series[0]?.type).toBe('bar');
     expect((option.series[0]?.markLine as { data: { yAxis: number }[] }).data[0]?.yAxis).toBe(150);
-  });
-
-  it('builds sparkline paths and needs two points', () => {
-    const paths = sparklinePaths([1, 3, 2], 100, 20);
-    expect(paths?.line).toBe('M2,18 L50,2 L98,10');
-    expect(paths?.area.endsWith('Z')).toBe(true);
-    expect(sparklinePaths([5], 100, 20)).toBeNull();
-    expect(sparklinePaths([5, 5], 100, 20)?.line).toBe('M2,10 L98,10');
-    expect(sparklinePaths([1, 3, 2], 100, 20)?.referenceY).toBeNull();
-  });
-
-  it('widens the sparkline to hold the daily target line', () => {
-    // Values 1..3 and a target of 5: the scale runs 1..5, so 5 is at the top and 3 half way down.
-    const paths = sparklinePaths([1, 3], 100, 20, 2, 5);
-    expect(paths?.referenceY).toBe(2);
-    expect(paths?.line).toBe('M2,18 L98,10');
   });
 
   it('marks the daily target under the trend when one is set', () => {

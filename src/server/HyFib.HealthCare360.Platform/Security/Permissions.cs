@@ -148,6 +148,15 @@ public static class PlatformPermissions
     public const string FilesRead = "files.read";
     public const string FilesWrite = "files.write";
 
+    /// <summary>
+    /// Sign in to the executive dashboard from outside the hospital, over the internet (<see cref="Http.Listener.Executive"/>),
+    /// with a code from an authenticator app every time. Given to no role: the hospital chooses who may, a Super Admin
+    /// included (<see cref="Identity.AuthService"/>), and those who hold it must use two-step verification
+    /// (<see cref="Identity.SignInPolicy"/>). Which figures the dashboard shows still goes by the holder's Analytics
+    /// permissions. Defined here, not by Analytics, because sign-in checks it.
+    /// </summary>
+    public const string ExecutiveDashboard = "analytics.executive.remote";
+
     private static readonly string[] Admins = [SystemRoles.HospitalAdmin];
     private static readonly string[] PriceApprovers = [SystemRoles.Accountant, SystemRoles.HospitalAdmin];
 
@@ -194,5 +203,6 @@ public static class PlatformPermissions
         new(PricesApprove, "Masters", "Approve the changes another person makes to a service's price, GST and use, to tariff plans, packages and payers' terms, and to the PM-JAY HBP master", PriceApprovers),
         new(FilesRead, "Documents", "Download stored documents", AllStaff),
         new(FilesWrite, "Documents", "Upload documents", AllStaff),
+        new(ExecutiveDashboard, "Analytics", "Sign in to the executive dashboard from outside the hospital, over the internet (an authenticator code every time; a Super Admin needs this too)"),
     ];
 }

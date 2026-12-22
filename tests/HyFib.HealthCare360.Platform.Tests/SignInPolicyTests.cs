@@ -36,6 +36,16 @@ public sealed class SignInPolicyTests
     public void So_must_anyone_holding_an_administrative_permission_whatever_the_role(string permission) =>
         SignInPolicy.RequiresMfa(new SecurityOptions(), ["Night supervisors"], ["clinical.notes.write", permission]).ShouldBeTrue();
 
+    // Every sign-in to the executive dashboard, over the internet, asks for a code: those given it set it up at the hospital.
+    [Fact]
+    public void So_must_anyone_given_the_executive_dashboard_whatever_the_other_settings()
+    {
+        SignInPolicy.RequiresMfa(new SecurityOptions(), ["Board members"], ["analytics.mis.read", PlatformPermissions.ExecutiveDashboard]).ShouldBeTrue();
+        SignInPolicy.RequiresMfa(new SecurityOptions { MfaForAdministration = false }, ["Board members"], [PlatformPermissions.ExecutiveDashboard])
+            .ShouldBeTrue();
+        SignInPolicy.RequiresMfa(new SecurityOptions(), ["Board members"], ["analytics.mis.read"]).ShouldBeFalse();
+    }
+
     [Fact]
     public void Both_can_be_turned_off()
     {

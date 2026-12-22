@@ -45,6 +45,11 @@ function Get-ScriptVariableSpellings([string] $Path) {
     return $spellings
 }
 
+# Those spelled more than one way. (Not the hashtable's .Values: when the script has a variable $values, that is its entry.)
+function Get-SpellingClashes([string] $Path) {
+    (Get-ScriptVariableSpellings $Path).GetEnumerator() | Where-Object { $_.Value.Count -gt 1 } | ForEach-Object { '$' + (@($_.Value) -join ' / $') }
+}
+
 $script:failures = 0
 function Assert([bool] $Condition, [string] $Message) {
     if ($Condition) { Write-Host "  ok    $Message" }
@@ -53,11 +58,12 @@ function Assert([bool] $Condition, [string] $Message) {
 
 Write-Host 'The check finds a variable spelled two ways'
 $sample = Join-Path ([System.IO.Path]::GetTempPath()) ("hc360-spellings-" + [guid]::NewGuid().ToString('N') + '.ps1')
-[System.IO.File]::WriteAllText($sample, "param([string] `$Service)`n`$Port = 1`nif (`$true) { `$service = Get-Item . }`nfunction F { `$port = 2 }`n`$x = { `$PORT = 3 }`n")
+[System.IO.File]::WriteAllText($sample, "param([string] `$Service)`n`$Port = 1`nif (`$true) { `$service = Get-Item . }`nfunction F { `$port = 2 }`n`$x = { `$PORT = 3 }`n`$values = 4`n")
 try {
     $found = Get-ScriptVariableSpellings $sample
     Assert ((@($found['service']) -join ',') -ceq 'Service,service') 'a parameter and a variable assigned in an if block at script scope'
     Assert ($found['port'].Count -eq 1) 'not one in a function, or in a script block, which have scopes of their own'
+    Assert ((@(Get-SpellingClashes $sample) -join '; ') -ceq '$Service / $service') 'and names it, in a script with a variable called $values too'
 }
 finally {
     Remove-Item -LiteralPath $sample -Force -ErrorAction SilentlyContinue
@@ -65,7 +71,7 @@ finally {
 
 Write-Host 'Each deploy script spells each of its own variables one way'
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows') -Filter '*.ps1' | Sort-Object Name) {
-    $clashes = @((Get-ScriptVariableSpellings $file.FullName).Values | Where-Object { $_.Count -gt 1 } | ForEach-Object { '$' + (@($_) -join ' / $') })
+    $clashes = @(Get-SpellingClashes $file.FullName)
     Assert ($clashes.Count -eq 0) "$($file.Name)$(if ($clashes.Count) { ': ' + ($clashes -join '; ') })"
 }
 

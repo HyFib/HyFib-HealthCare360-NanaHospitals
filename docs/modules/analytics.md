@@ -7,7 +7,8 @@ export) and **BI-01..05** (executive dashboard, saved dashboards, drill-down, sc
 scheduled data extracts for external BI tools such as Power BI, with data-refresh monitoring).
 
 Staff app: `src/web/apps/staff/src/modules/analytics` (manifest section *Insights*) and
-`src/web/apps/staff/src/routes/_app/analytics`.
+`src/web/apps/staff/src/routes/_app/analytics`. The executive dashboard outside the hospital is an app of its own,
+`src/web/apps/executive` (see *The executive dashboard outside the hospital*).
 
 The module also holds the **patient journeys** (the pipeline of where each patient is: their out-patient visit, casualty
 stay, stay, operations and lab orders, and the board of patients in the hospital), a live read model over every module's records
@@ -25,6 +26,7 @@ that only this layer may read (see *Patient journeys*). Its screens are the fron
 | `analytics.dashboards.manage` | HospitalAdmin, MisAnalyst | Create, change, copy and delete dashboards |
 | `analytics.schedules.manage` | HospitalAdmin, MisAnalyst | Scheduled report e-mails and their delivery files, and BI extracts |
 | `analytics.kpi_targets.manage` | HospitalAdmin | Each KPI's target, amber and red thresholds and owner role for the signed-in facility |
+| `analytics.executive.remote` | none: given by name | Sign in to the executive dashboard outside the hospital, on top of a permission above that gives its figures. A platform permission (`PlatformPermissions.ExecutiveDashboard`), as sign-in goes by it |
 
 Every read endpoint needs *any* of the three read permissions; each report then checks its own audience:
 
@@ -283,6 +285,31 @@ The definitions (label, unit, direction, formula, data source, drill-down report
 `Services/KpiDefinitions.cs`; `KpiService` builds the tiles from them and `GET /kpi-definitions` lists them, so the
 dashboard's tooltips and the catalogue cannot differ. Targets are set per facility (*KPI targets*).
 
+## The executive dashboard outside the hospital
+
+The same KPIs, to read only, for the hospital's leaders on their own phones and computers: a small web app
+(`src/web/apps/executive`, `@hc360/executive`) the server serves at `/executive/` on an address of its own, port 7363 on
+the server machine alone, for Cloudflare Tunnel or Tailscale to publish. Off by default. Setting it up is in
+DEPLOYMENT.md section 6, what guards it in SECURITY.md ("Separate addresses", "Sign-in pathways"), and why it is built so
+in ADR-017.
+
+| Method | Path | Answers |
+|---|---|---|
+| GET | `/api/v1/executive/kpis?from&to&facilityId` | The `KpiSet` of `GET /kpis` above, by the same rules: revenue and collections to a finance reader only, `facilityId=all` only to someone who may see every facility |
+| GET | `/api/v1/executive/facilities` | `ExecutiveFacilitiesDto {facilities: LookupItem[], allFacilities, currentFacilityId}`: the facilities the person may choose, whether all together is one of them, and the one they signed in to |
+
+Both need `analytics.executive.remote` **and** a permission that gives the figures (`AnalyticsPermissions.KpiRead`), and
+answer on that address alone; the rest of this module's API does not answer there. They are off with the *MIS and
+analytics* switch, as the module is (`Features/Executive/ExecutiveEndpoints.cs`).
+
+The app has one screen: a period (today to this financial year) and a facility, a card per KPI with its change and
+target in words, and the chosen KPI's daily trend, as a chart and as a table. It reads the figures again every five
+minutes and keeps nothing on the device. The words and numbers come from `@hc360/core` (`format/kpi.ts`), which the
+staff app's dashboard uses too, and its periods mean the same dates there, so both show the same. Left unused for the
+session's idle limit, which the server gives with the session, the page signs out and drops the figures, on waking if
+the device slept meanwhile; reading them again by itself is no use of it. Once Cloudflare Access's sign-in has run out,
+it says so and offers *Open again*.
+
 ## KPI targets (BI-01)
 
 An administrator (`analytics.kpi_targets.manage`, Analytics › KPI targets) sets, for the signed-in facility, each KPI's
@@ -510,6 +537,10 @@ have it.
 |---|---|---|
 | `ConnectionStrings:Analytics` (or `ConnectionStrings:Reporting`) | not set | Read replica for reports and KPIs (BI-05) |
 | `HealthCare360:Analytics:ExtractDirectory` (server configuration: `hc360.settings.json`) | `bi-extracts` in the data folder | Folder BI extracts are written to (*BI extracts*) |
+| `HealthCare360:ExecutiveDashboard:Enabled`, `Port` (server configuration; `Enable-HC360ExecutiveDashboard.ps1` writes this section) | `false`, 7363 | The executive dashboard outside the hospital, and its port on the server machine |
+| `HealthCare360:ExecutiveDashboard:CloudflareAccessTeamDomain`, `CloudflareAccessAudience` | not set | The Access application whose token each request must carry |
+| `HealthCare360:ExecutiveDashboard:ClientAddressHeader` | `CF-Connecting-IP` | The header the tunnel's agent names the visitor's address in; `X-Forwarded-For` for Tailscale |
+| `HealthCare360:ExecutiveDashboard:SessionIdleMinutes` | 15 (at most 60) | Minutes without use before a session there ends |
 | `analytics.schedules.allowedEmailDomains` (setting, string[]) | not set = any | Only these e-mail domains may receive scheduled reports, e.g. `["nanahospitals.in"]` |
 | `analytics.deliveries.retentionDays` (setting, int) | 30 | Days a delivered file can be downloaded again |
 
@@ -537,6 +568,8 @@ ageing).
 | `analytics.delivery.downloaded` | Data | a delivered file downloaded again |
 | `patient.accessed` "Viewed where the patient is in their visit, stay, operations and lab orders" | PhiAccess | each read of a patient's journeys |
 | data audit | Data | dashboards, schedules and KPI targets (create/change/delete) via the platform interceptor |
+| `auth.executive_refused` | Auth | a sign-in to the executive dashboard outside the hospital refused, with why (the platform's) |
+| `auth.executive_session_ended` | Auth | a session there ended because its account may no longer sign in there (the platform's) |
 
 ## Staff app
 
@@ -553,6 +586,8 @@ ageing).
 | `/analytics/extracts` | BI extracts: active, late and failing extracts and the last refresh; the facility's folder and the refresh log (with copy buttons) and how to connect Power BI, or why HC360 cannot write the folder; list with file, schedule, data as of and state; the same drawer with a file name instead of recipients (CSV only, hourly allowed); refresh now, pause/resume, refresh history, delete |
 
 Home widget *Hospital at a glance* (this month's first four KPIs) for any analytics reader.
+
+`/executive/`, on its own address, is the executive dashboard outside the hospital: an app of its own, above.
 
 The patient journeys are shown by the front office's module (`src/web/apps/staff/src/modules/front-office/journeys.ts`,
 `JourneyCard.tsx`) with the shared `Pipeline` of `@hc360/ui`:
@@ -586,7 +621,14 @@ integration tests seeds February 2019 (a bill and a credit note, four claims of 
 checks each report's figures through the API, and sets a target, reads it on the KPIs and runs the breach check twice
 (one notification); `ScheduledReportEmailTests` (*Scheduled delivery*).
 Web: `format.test.ts`, `params.test.ts`, `charts.test.ts`, `schedule-form.test.ts`, `targets.test.ts` and the screen
-test `kpiTargets.test.tsx` (with the accessibility check) in the module folder.
+test `kpiTargets.test.tsx` (with the accessibility check) in the module folder; `format/kpi.test.ts` in `@hc360/core`
+for the KPIs' words and numbers, which both dashboards show.
+The executive dashboard outside the hospital: `ExecutiveDashboardTests` in the integration tests (who may sign in and
+what each may read, what the address serves, sessions and tokens kept to their own address, the end of a session that
+nobody uses or whose account lost the dashboard, Cloudflare Access's token), `CloudflareAccessTests`,
+`ListenerPathsTests` and `SignInPolicyTests` in the platform's, `ExecutiveAddressTests` in the architecture tests, the
+app's own unit tests and its checks in a browser (`apps/executive/a11y`), and
+`tests/deploy/Test-ExecutiveDashboardScript.ps1`.
 Patient journeys: every stage rule in `Domain/Journeys` (`JourneyStagesTests`, `OutpatientJourneyTests`, `EmergencyJourneyTests`,
 `InpatientJourneyTests`, `SurgeryJourneyTests`, `LabJourneyTests`: current, skipped, not applicable, cancelled and
 finished journeys); `PatientPipelineTests` in the integration tests drives a patient through registration, the OPD, the

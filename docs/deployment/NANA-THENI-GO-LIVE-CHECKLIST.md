@@ -40,6 +40,7 @@ Read from the repository on that date, not from the site:
 | Server name | `DESKTOP-RMI9PCM`, the name the server has, kept: it is not renamed (the hospital's decision, 25 November 2026). Check it with `hostname` on the server, and use what it says if it differs. Never rename the server once HC360 is installed | Readiness, section 4 step 3 |
 | Staff address | `https://DESKTOP-RMI9PCM:7360/` | DEPLOYMENT.md section 1 |
 | Patient portal | `https://DESKTOP-RMI9PCM:7361/portal/`, switched off in wave 1 | Release report, section 5 |
+| Executive dashboard outside the hospital | Off until the hospital asks for it. Its address then: ____________ | DEPLOYMENT.md section 6 |
 | Facility | Code `NH`, name `Nana Hospitals` | The installer's defaults |
 | Staff using HC360 at once | 40; the load test runs 75 | Readiness, section 6 |
 | Second copy of the backups | `D:\OneDrive - Nana Hospitals\HC360-Backups`, the folder OneDrive syncs as `hc360backup` (staging folder `D:\HC360-Staging`), brought down by the lab PC, which keeps a vault (`C:\HC360-Vault`): no USB disk (the hospital's answer of 5 December 2026) | Readiness, section 4 step 7; DEPLOYMENT.md section 8 |
@@ -86,7 +87,7 @@ records the evidence.
 - [ ] Going out from the server: NTP (UDP 123) to NPL and NIC, and HTTPS to the SMS gateway, the heartbeat monitor
   and the off-site bucket (G6, H1). From the server and the lab PC, HTTPS to Microsoft 365, for OneDrive (C4, H2).
 - [ ] From the internet: port 7360 never forwarded; 7361 only when the patient portal goes live, in wave 7
-  (DEPLOYMENT.md section 1).
+  (DEPLOYMENT.md section 1). The executive dashboard outside the hospital needs no port forwarded (section 6).
 
 **Windows on the server**
 - [ ] Windows 11 Pro, or Windows Server 2022 or later, activated with the hospital's licence (C4, C6).
@@ -697,5 +698,5 @@ None of these rests on HyFib's word, or on this list's:
 | The register reconciliation | K2, K4 | The pharmacist-in-charge, then the Drugs Inspector |
 
 Left to their own documents, for later: upgrades (DEPLOYMENT.md section 7), a warm standby (section 9), several servers
-(section 10), PACS, card terminals and BI (section 6), and the waves after the first
-(MODULE-ROLLOUT-PLAN.md).
+(section 10), PACS, card terminals, BI and the executive dashboard outside the hospital (section 6), and the waves
+after the first (MODULE-ROLLOUT-PLAN.md).

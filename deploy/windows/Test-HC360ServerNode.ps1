@@ -571,7 +571,7 @@ Invoke-Section 'Network' 'Network connection' {
 }
 
 Invoke-Section 'Network' 'Ports' {
-    $wanted = @{ 7360 = 'staff app and API'; 7361 = 'patient portal'; 5432 = 'PostgreSQL'; 7362 = 'API reference, if IT turns it on' }
+    $wanted = @{ 7360 = 'staff app and API'; 7361 = 'patient portal'; 5432 = 'PostgreSQL'; 7362 = 'API reference, if IT turns it on'; 7363 = 'executive dashboard, if IT turns it on' }
     $listening = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
             Where-Object { $wanted.ContainsKey([int]$_.LocalPort) } | Sort-Object -Property LocalPort -Unique)
     $lines = @()
@@ -589,9 +589,10 @@ Invoke-Section 'Network' 'Ports' {
             if ($verdict -eq 'Pass') { $verdict = 'Info' }
             $notes += 'A PostgreSQL already runs on 5432. If it belongs to other software, give HC360 one of its own: Install-PostgreSQL.ps1 -Port 5433, then Install-HC360Server.ps1 -PostgresPort 5433.'
         }
-        elseif ($port -eq 7362) {
+        elseif ($port -in 7362, 7363) {
             if ($verdict -in 'Pass', 'Info') { $verdict = 'Warn' }
-            $notes += "Port 7362 is used by $($process): choose another port for the API reference if IT turns it on."
+            $feature = if ($port -eq 7362) { 'the API reference' } else { 'the executive dashboard' }
+            $notes += "Port $port is used by $($process): choose another port for $feature if IT turns it on."
         }
         else {
             $verdict = 'Fail'
@@ -600,7 +601,7 @@ Invoke-Section 'Network' 'Ports' {
     }
     $facts.Ports = $lines
     $found = if ($lines.Count -gt 0) { $lines -join '; ' } else { 'All free' }
-    Add-Check 'Network' 'Ports' $found '7360, 7361 and 5432 free (7362 if the API reference is on)' $verdict ($notes -join ' ')
+    Add-Check 'Network' 'Ports' $found '7360, 7361 and 5432 free (7362 if the API reference is on, 7363 if the executive dashboard is)' $verdict ($notes -join ' ')
 }
 
 Invoke-Section 'Software' 'Database engines' {

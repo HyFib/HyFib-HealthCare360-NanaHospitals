@@ -100,6 +100,13 @@ builder.WebHost.ConfigureKestrel(kestrel =>
         kestrel.ListenLocalhost(platformOptions.ApiReferencePort, Https);
     }
 
+    if (platformOptions.ExecutiveDashboard.Enabled)
+    {
+        // The server machine only, for the tunnel agent beside it (cloudflared, or Tailscale) to publish: nothing is opened
+        // in the firewall, and the staff app's address stays on the hospital network (DEPLOYMENT.md).
+        kestrel.ListenLocalhost(platformOptions.ExecutiveDashboard.Port, Https);
+    }
+
     if (platformOptions.HttpRedirectPort > 0)
     {
         kestrel.ListenAnyIP(platformOptions.HttpRedirectPort);
@@ -193,7 +200,8 @@ if (platformOptions.ServesApi)
         {
             // Vite emits content-hashed assets: cache them for a year; always revalidate HTML.
             var headers = context.Context.Response.Headers;
-            headers.CacheControl = context.Context.Request.Path.StartsWithSegments("/assets") || context.Context.Request.Path.StartsWithSegments("/portal/assets")
+            var path = context.Context.Request.Path;
+            headers.CacheControl = path.StartsWithSegments("/assets") || path.StartsWithSegments("/portal/assets") || path.StartsWithSegments("/executive/assets")
                 ? "public, max-age=31536000, immutable"
                 : "no-cache";
         },
@@ -242,8 +250,22 @@ if (platformOptions.ServesApi)
             context.Response.StatusCode = StatusCodes.Status404NotFound;
         }
     }).AllowAnonymous().WithSensitivePath();
+    app.MapFallback("/executive/{**path}", async context =>
+    {
+        if (!await TrySendAppPageAsync(context, app.Environment, "executive/index.html"))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
+    }).AllowAnonymous();
     app.MapFallback(async context =>
     {
+        // The executive dashboard's address is on the internet: the staff app's page is not sent there either.
+        if (Listeners.Of(context) == Listener.Executive)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
         if (await TrySendAppPageAsync(context, app.Environment, "index.html"))
         {
             return;
@@ -263,8 +285,9 @@ if (platformOptions.ServesApi)
 await app.RunAsync();
 return 0;
 
-// The single-page apps' shell (staff app or portal), never cached, so a new release is picked up at once. It is read
-// through the web root's file provider, as static files are (in development that includes the project's wwwroot).
+// The single-page apps' shell (staff app, portal or executive dashboard), never cached, so a new release is picked up at
+// once. It is read through the web root's file provider, as static files are (in development that includes the project's
+// wwwroot).
 static async Task<bool> TrySendAppPageAsync(HttpContext context, IWebHostEnvironment environment, string page)
 {
     var file = environment.WebRootFileProvider.GetFileInfo(page);

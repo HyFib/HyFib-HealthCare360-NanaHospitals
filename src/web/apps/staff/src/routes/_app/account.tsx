@@ -22,6 +22,7 @@ import { api } from '@/lib/api';
 import { DeviceUnlock } from '@/modules/account/DeviceUnlock';
 import { PasswordConfirmDialog } from '@/modules/account/PasswordConfirmDialog';
 import { ChangePasswordForm, MfaSetup, PinForm, reloadCurrentUser } from '@/modules/account/security';
+import { sessionName } from '@/modules/account/sessionName';
 
 export const Route = createFileRoute('/_app/account')({
   component: AccountPage,
@@ -207,7 +208,7 @@ function Sessions() {
             render: (s) => (
               <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
                 {s.clientType === 'portal' ? <PhoneRegular /> : <DesktopRegular />}
-                {s.deviceName ?? (s.clientType === 'desktop' ? 'HC360 Desktop' : 'Web browser')}
+                {sessionName(s)}
                 {s.isCurrent && (
                   <Badge appearance="tint" color="success">
                     This device

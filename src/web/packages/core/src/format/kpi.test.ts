@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import {
+  describeRange,
+  formatInrCompact,
+  formatKpi,
+  formatKpiFull,
+  formatMinutes,
+  kpiChange,
+  kpiTargetSummary,
+  sparklinePaths,
+} from './kpi';
+
+describe('periods', () => {
+  it('shows a range by its two dates, and a single day by its one', () => {
+    expect(describeRange('2026-09-01', '2026-09-15')).toMatch(/^01 Sept? 2026 – 15 Sept? 2026$/);
+    expect(describeRange('2026-12-22', '2026-12-22')).toBe('22 Dec 2026');
+    expect(describeRange('2026-12-22', null)).toBe('—');
+  });
+});
+
+describe('turnaround minutes', () => {
+  it('uses minutes, then hours, then days', () => {
+    expect(formatMinutes(42.5)).toBe('42.5 min');
+    expect(formatMinutes(125)).toBe('2 h 05 min');
+    expect(formatMinutes(3 * 1440 + 240)).toBe('3 d 4 h');
+    expect(formatMinutes(-30)).toBe('−30 min');
+  });
+});
+
+describe('rupees', () => {
+  it('abbreviates in thousands, lakhs and crores', () => {
+    expect(formatInrCompact(950)).toBe('₹950');
+    expect(formatInrCompact(8_500)).toBe('₹8.5 K');
+    expect(formatInrCompact(1_234_567)).toBe('₹12.35 L');
+    expect(formatInrCompact(123_456_789)).toBe('₹12.35 Cr');
+    expect(formatInrCompact(-250_000)).toBe('−₹2.5 L');
+    expect(formatInrCompact(null)).toBe('—');
+  });
+});
+
+describe('KPIs', () => {
+  it('formats a KPI in its unit', () => {
+    expect(formatKpi(1234, 'count')).toBe('1,234');
+    expect(formatKpi(78.44, 'percent')).toBe('78.4%');
+    expect(formatKpi(4.2, 'days')).toBe('4.2 days');
+    expect(formatKpi(3_456_789, 'inr')).toBe('₹34.57 L');
+    expect(formatKpi(42, 'score')).toBe('+42');
+    expect(formatKpi(-5, 'score')).toBe('−5');
+    expect(formatKpi(null, 'count')).toBe('—');
+  });
+
+  it('gives rupees in full where there is room for them', () => {
+    expect(formatKpiFull(3_456_789.5, 'inr')).toMatch(/34,56,789\.50/);
+    expect(formatKpiFull(78.44, 'percent')).toBe('78.4%');
+    expect(formatKpiFull(null, 'inr')).toBe('—');
+  });
+
+  it('judges a rise as good or bad by the KPI direction', () => {
+    const visits = kpiChange({ value: 1100, previous: 1000, changePercent: 10, higherIsBetter: true, unit: 'count' });
+    expect(visits).toMatchObject({ text: '+10%', direction: 'up', tone: 'good' });
+    expect(visits?.description).toContain('better');
+
+    const alos = kpiChange({ value: 5, previous: 4, changePercent: 25, higherIsBetter: false, unit: 'days' });
+    expect(alos).toMatchObject({ text: '+25%', direction: 'up', tone: 'bad' });
+  });
+
+  it('shows rates and scores as a change in points', () => {
+    const occupancy = kpiChange({
+      value: 82.5,
+      previous: 80,
+      changePercent: 3.1,
+      higherIsBetter: true,
+      unit: 'percent',
+    });
+    expect(occupancy).toMatchObject({ text: '+2.5 pts', tone: 'good' });
+    const nps = kpiChange({ value: 30, previous: 40, changePercent: -25, higherIsBetter: true, unit: 'score' });
+    expect(nps).toMatchObject({ text: '−10 pts', direction: 'down', tone: 'bad' });
+  });
+
+  it('has no change without a previous value, and a flat change is neutral', () => {
+    expect(
+      kpiChange({ value: 10, previous: null, changePercent: null, higherIsBetter: true, unit: 'count' }),
+    ).toBeNull();
+    expect(kpiChange({ value: 10, previous: 10, changePercent: 0, higherIsBetter: true, unit: 'count' })).toMatchObject(
+      { tone: 'neutral', direction: 'flat' },
+    );
+  });
+});
+
+describe('KPI against its target', () => {
+  const kpi = {
+    value: 2_100,
+    unit: 'count' as const,
+    higherIsBetter: true,
+    target: {
+      target: 2_761.64,
+      amber: 2_301.37,
+      red: 1_841.1,
+      prorated: true,
+      status: 'Amber' as const,
+      ownerRole: 'HospitalAdmin',
+      dailyTarget: 98.63,
+    },
+  };
+
+  it('says where the figure stands in words, with the prorated target', () => {
+    expect(kpiTargetSummary(kpi)).toEqual({
+      tone: 'warning',
+      label: 'Needs attention',
+      text: 'Target 2,762 for the period',
+      description:
+        'Needs attention: 2,100 against a target of 2,762 (the monthly target prorated to the period). Amber at 2,301 or below, red at 1,841 or below.',
+    });
+  });
+
+  it('marks green and red, a KPI without a figure, and none without a target', () => {
+    expect(kpiTargetSummary({ ...kpi, target: { ...kpi.target, status: 'Green' } })?.label).toBe('On target');
+    expect(kpiTargetSummary({ ...kpi, target: { ...kpi.target, status: 'Red' } })?.tone).toBe('bad');
+    expect(kpiTargetSummary({ ...kpi, value: null, target: { ...kpi.target, status: null } })?.label).toBe(
+      'No figure yet',
+    );
+    expect(kpiTargetSummary({ ...kpi, target: null })).toBeNull();
+    const alos = {
+      value: 5.5,
+      unit: 'days' as const,
+      higherIsBetter: false,
+      target: { ...kpi.target, target: 4, amber: 5, red: 6, prorated: false },
+    };
+    expect(kpiTargetSummary(alos)?.text).toBe('Target 4.0 days');
+    expect(kpiTargetSummary(alos)?.description).toContain('Amber at 5.0 days or above, red at 6.0 days or above.');
+  });
+});
+
+describe('sparklines', () => {
+  it('builds sparkline paths and needs two points', () => {
+    const paths = sparklinePaths([1, 3, 2], 100, 20);
+    expect(paths?.line).toBe('M2,18 L50,2 L98,10');
+    expect(paths?.area.endsWith('Z')).toBe(true);
+    expect(sparklinePaths([5], 100, 20)).toBeNull();
+    expect(sparklinePaths([5, 5], 100, 20)?.line).toBe('M2,10 L98,10');
+    expect(sparklinePaths([1, 3, 2], 100, 20)?.referenceY).toBeNull();
+  });
+
+  it('widens the sparkline to hold the daily target line', () => {
+    // Values 1..3 and a target of 5: the scale runs 1..5, so 5 is at the top and 3 half way down.
+    const paths = sparklinePaths([1, 3], 100, 20, 2, 5);
+    expect(paths?.referenceY).toBe(2);
+    expect(paths?.line).toBe('M2,18 L98,10');
+  });
+});

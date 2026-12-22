@@ -11,7 +11,7 @@ import {
 } from './errors';
 import { forgetKey, rememberedKey, rememberKey, requestFingerprint } from './rememberedKeys';
 
-export type ClientType = 'web' | 'desktop' | 'portal';
+export type ClientType = 'web' | 'desktop' | 'portal' | 'executive';
 
 export type QueryValue = string | number | boolean | null | undefined | readonly (string | number)[];
 
@@ -74,6 +74,11 @@ export interface ApiClientConfig {
    * user's same write. Defaults to the signed-in user of `useSession`.
    */
   getUserId?: () => string | null | undefined;
+  /**
+   * Sends the requests: the browser's `fetch` when left out. An app published behind a sign-in of another's (the executive
+   * dashboard, behind Cloudflare Access) gives one that tells that sign-in's answers from the server's.
+   */
+  fetch?: typeof fetch;
 }
 
 /** A downloaded file, the name the server gave it (Content-Disposition) and the response headers (notices). */
@@ -243,7 +248,13 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
 
       let response: Response;
       try {
-        response = await fetch(url, { method, headers, body: payload, signal, credentials: 'same-origin' });
+        response = await (config.fetch ?? fetch)(url, {
+          method,
+          headers,
+          body: payload,
+          signal,
+          credentials: 'same-origin',
+        });
       } catch (error) {
         if (options.signal?.aborted) {
           throw error;

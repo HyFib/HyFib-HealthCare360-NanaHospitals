@@ -10,14 +10,23 @@ namespace HyFib.HealthCare360.Platform.Identity;
 internal static class SignInPolicy
 {
     /// <summary>
-    /// Two-step verification is required of the roles in <see cref="SecurityOptions.MfaRequiredRoles"/> and, with
-    /// <see cref="SecurityOptions.MfaForAdministration"/>, of anyone holding an administrative permission, whatever their
-    /// roles are called.
+    /// Two-step verification is required of the roles in <see cref="SecurityOptions.MfaRequiredRoles"/>, with
+    /// <see cref="SecurityOptions.MfaForAdministration"/> of anyone holding an administrative permission, whatever their
+    /// roles are called, and of anyone given the executive dashboard (<see cref="PlatformPermissions.ExecutiveDashboard"/>),
+    /// whose every sign-in there asks for a code: they set it up at the hospital, at their next sign-in.
     /// </summary>
-    public static bool RequiresMfa(SecurityOptions security, IEnumerable<string> roles, IEnumerable<string> permissions) =>
-        security.EnforceMfa
-        && (roles.Any(r => security.MfaRequiredRoles.Contains(r, StringComparer.OrdinalIgnoreCase))
-            || (security.MfaForAdministration && permissions.Any(PlatformPermissions.IsAdministrative)));
+    public static bool RequiresMfa(SecurityOptions security, IEnumerable<string> roles, IEnumerable<string> permissions)
+    {
+        if (!security.EnforceMfa)
+        {
+            return false;
+        }
+
+        var held = permissions as IReadOnlyCollection<string> ?? permissions.ToList();
+        return roles.Any(r => security.MfaRequiredRoles.Contains(r, StringComparer.OrdinalIgnoreCase))
+               || (security.MfaForAdministration && held.Any(PlatformPermissions.IsAdministrative))
+               || held.Contains(PlatformPermissions.ExecutiveDashboard, StringComparer.Ordinal);
+    }
 
     /// <summary>
     /// Counts a wrong password or authenticator code against the account. Every <see cref="SecurityOptions.MaxFailedLogins"/>

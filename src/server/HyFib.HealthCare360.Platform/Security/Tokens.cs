@@ -20,7 +20,8 @@ public sealed record AccessTokenSubject(
     Guid? PractitionerId,
     Guid? PatientId,
     IReadOnlyCollection<string> Roles,
-    string? Restriction = null);
+    string? Restriction = null,
+    string? Client = null);
 
 public sealed record IssuedToken(string Token, DateTimeOffset ExpiresAt);
 
@@ -328,6 +329,11 @@ public sealed class TokenService(SigningKeyStore keys, IOptions<PlatformOptions>
         if (subject.Restriction is { } restriction)
         {
             claims[HcClaims.Restriction] = restriction;
+        }
+
+        if (subject.Client is { } client)
+        {
+            claims[HcClaims.Client] = client;
         }
 
         var descriptor = new SecurityTokenDescriptor

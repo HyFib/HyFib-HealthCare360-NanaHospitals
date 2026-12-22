@@ -4,13 +4,15 @@ using HyFib.HealthCare360.Platform.Http;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace HyFib.HealthCare360.Platform.Tests;
 
 /// <summary>
-/// ASVS V3.5.4: the staff app, the patient portal and the API reference each have an address of their own, and each address
-/// serves only its own app (<see cref="ListenerPaths"/>).
+/// ASVS V3.5.4: the staff app, the patient portal, the API reference and the executive dashboard each have an address of
+/// their own, and each address serves only its own app (<see cref="ListenerPaths"/>).
 /// </summary>
 public sealed class ListenerPathsTests
 {
@@ -143,6 +145,66 @@ public sealed class ListenerPathsTests
     public void The_api_references_address_serves_the_reference_and_the_api_it_describes(string path, ListenerRoute route) =>
         ListenerPaths.Decide(Listener.ApiReference, path).ShouldBe(route);
 
+    // A tunnel publishes this address to the internet: the dashboard's pages and API, and the sign-in it uses.
+    [Theory]
+    [InlineData("/executive")]
+    [InlineData("/executive/")]
+    [InlineData("/executive/assets/index-1a2b.js")]
+    [InlineData("/executive/manifest.webmanifest")]
+    [InlineData("/api/v1/executive/kpis")]
+    [InlineData("/api/v1/executive/facilities")]
+    [InlineData("/api/v1/auth/login")]
+    [InlineData("/api/v1/auth/login/")]
+    [InlineData("/api/v1/auth/mfa")]
+    [InlineData("/api/v1/auth/refresh")]
+    [InlineData("/api/v1/auth/logout")]
+    [InlineData("/api/v1/auth/me")]
+    public void The_executive_dashboards_address_serves_the_dashboard_and_its_sign_in(string path) =>
+        ListenerPaths.Decide(Listener.Executive, path).ShouldBe(ListenerRoute.Serve);
+
+    [Theory]
+    [InlineData("/index.html")]
+    [InlineData("/assets/index-1a2b.js")]
+    [InlineData("/analytics/executive")]
+    [InlineData("/executivex")]
+    [InlineData("/api/v1/executivex")]
+    [InlineData("/api/v1/analytics/kpis")]
+    [InlineData("/api/v1/patients")]
+    [InlineData("/api/v1/admin/users")]
+    [InlineData("/api/v1/auth/mfa/setup")]
+    [InlineData("/api/v1/auth/mfa/disable")]
+    [InlineData("/api/v1/auth/password")]
+    [InlineData("/api/v1/auth/unlock")]
+    [InlineData("/api/v1/auth/otp/request")]
+    [InlineData("/api/v1/system/info")]
+    [InlineData("/api/v1/public/doctors")]
+    [InlineData("/api/v1/portal/profiles")]
+    [InlineData("/api/v1/billing/webhooks/payment-gateway")]
+    [InlineData("/api/v3/hip/token/on-generate-token")]
+    [InlineData("/portal/")]
+    [InlineData("/hubs/events")]
+    [InlineData("/hubs/telehealth")]
+    [InlineData("/health/live")]
+    [InlineData("/docs")]
+    [InlineData("/openapi/v1.json")]
+    [InlineData("/fhir/r4/metadata")]
+    [InlineData("/iclock/cdata")]
+    public void Nothing_else_answers_on_the_executive_dashboards_address(string path) =>
+        ListenerPaths.Decide(Listener.Executive, path).ShouldBe(ListenerRoute.NotFound);
+
+    [Fact]
+    public void The_executive_dashboards_address_opens_on_the_dashboard() =>
+        ListenerPaths.Decide(Listener.Executive, "/").ShouldBe(ListenerRoute.ToExecutiveHome);
+
+    [Theory]
+    [InlineData(Listener.Staff)]
+    [InlineData(Listener.Portal)]
+    public void The_executive_dashboard_answers_on_no_address_the_hospitals_network_reaches(Listener listener)
+    {
+        ListenerPaths.Decide(listener, "/executive/").ShouldBe(ListenerRoute.NotFound);
+        ListenerPaths.Decide(listener, "/api/v1/executive/kpis").ShouldBe(ListenerRoute.NotFound);
+    }
+
     [Fact]
     public void An_address_is_told_by_the_port_it_listens_on_not_by_what_the_client_says()
     {
@@ -152,6 +214,8 @@ public sealed class ListenerPathsTests
         Listeners.ForPort(7361, options).ShouldBe(Listener.Portal);
         Listeners.ForPort(7362, options).ShouldBe(Listener.ApiReference);
         Listeners.ForPort(8080, options).ShouldBe(Listener.Staff);
+        Listeners.ForPort(7363, options).ShouldBe(Listener.Staff, "nothing listens there while the executive dashboard is off");
+        Listeners.ForPort(7363, Executive()).ShouldBe(Listener.Executive);
     }
 
     [Fact]
@@ -167,6 +231,14 @@ public sealed class ListenerPathsTests
         // The reference's port is only listened on while the reference is on.
         Listeners.PortProblem(new PlatformOptions { ApiReferencePort = 7361 }, apiReferenceOn: false).ShouldBeNull();
         Listeners.PortProblem(new PlatformOptions { ApiReferencePort = 7361 }, apiReferenceOn: true).ShouldNotBeNull();
+
+        // Nor is the executive dashboard's while it is off.
+        Listeners.PortProblem(Executive(enabled: false, port: 7361), apiReferenceOn: false).ShouldBeNull();
+        Listeners.PortProblem(Executive(), apiReferenceOn: true).ShouldBeNull();
+        Listeners.PortProblem(Executive(port: 7361), apiReferenceOn: false)
+            .ShouldBe("HealthCare360:PortalHttpsPort and HealthCare360:ExecutiveDashboard:Port are both 7361: each needs a port of its own.");
+        Listeners.PortProblem(Executive(port: 0), apiReferenceOn: false)
+            .ShouldBe("HealthCare360:ExecutiveDashboard:Port must be a port between 1 and 65535, not 0.");
     }
 
     [Theory]
@@ -188,6 +260,9 @@ public sealed class ListenerPathsTests
         Listeners.ServerPortUse(7362, new PlatformOptions(), apiReferenceOn: false).ShouldBeNull();
         Listeners.ServerPortUse(80, new PlatformOptions(), apiReferenceOn: false).ShouldBeNull();
         Listeners.ServerPortUse(80, new PlatformOptions { HttpRedirectPort = 80 }, apiReferenceOn: false).ShouldBe("the redirect from plain HTTP");
+
+        Listeners.ServerPortUse(7363, new PlatformOptions(), apiReferenceOn: false).ShouldBeNull();
+        Listeners.ServerPortUse(7363, Executive(), apiReferenceOn: false).ShouldBe("the executive dashboard");
     }
 
     [Fact]
@@ -263,6 +338,81 @@ public sealed class ListenerPathsTests
         }
     }
 
+    [Fact]
+    public async Task The_executive_dashboards_address_opens_the_dashboard_and_serves_nothing_else()
+    {
+        var home = Request(7363, "dashboard.example.org", "/");
+        (await RunAsync(home, executive: new ExecutiveDashboardOptions { Enabled = true })).ShouldBeFalse();
+        home.Response.StatusCode.ShouldBe(StatusCodes.Status302Found);
+        home.Response.Headers.Location.ToString().ShouldBe("/executive/");
+
+        var staff = Request(7363, "dashboard.example.org", "/api/v1/patients");
+        (await RunAsync(staff, executive: new ExecutiveDashboardOptions { Enabled = true })).ShouldBeFalse();
+        staff.Response.StatusCode.ShouldBe(StatusCodes.Status404NotFound);
+
+        var figures = Request(7363, "dashboard.example.org", "/api/v1/executive/kpis");
+        (await RunAsync(figures, executive: new ExecutiveDashboardOptions { Enabled = true })).ShouldBeTrue();
+        Listeners.Of(figures).ShouldBe(Listener.Executive);
+    }
+
+    // The tunnel agent runs on the server, so without its header every visitor would share one sign-in budget and the audit
+    // trail would show the server's own address.
+    [Theory]
+    [InlineData("CF-Connecting-IP", "CF-Connecting-IP", "203.0.113.7", "203.0.113.7")]
+    [InlineData("CF-Connecting-IP", "CF-Connecting-IP", "2001:db8::7", "2001:db8::7")]
+    [InlineData("X-Forwarded-For", "X-Forwarded-For", "198.51.100.9, 203.0.113.7", "203.0.113.7")]
+    [InlineData("CF-Connecting-IP", "X-Forwarded-For", "203.0.113.7", "127.0.0.1")]
+    [InlineData("CF-Connecting-IP", "CF-Connecting-IP", "unknown", "127.0.0.1")]
+    [InlineData("", "CF-Connecting-IP", "203.0.113.7", "127.0.0.1")]
+    public async Task A_request_to_the_executive_dashboard_is_from_the_visitor_the_tunnel_names(
+        string setting, string header, string value, string expected)
+    {
+        var context = Request(7363, "dashboard.example.org", "/api/v1/auth/login");
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        context.Request.Headers[header] = value;
+
+        (await RunAsync(context, executive: new ExecutiveDashboardOptions { Enabled = true, ClientAddressHeader = setting })).ShouldBeTrue();
+
+        context.Connection.RemoteIpAddress.ShouldBe(IPAddress.Parse(expected));
+    }
+
+    // Anyone on the hospital's network can send the header to the other addresses, so there it says nothing.
+    [Theory]
+    [InlineData(7360, "/api/v1/auth/login")]
+    [InlineData(7361, "/api/v1/auth/otp/request")]
+    public async Task The_tunnels_header_names_nobody_on_the_other_addresses(int port, string path)
+    {
+        var context = Request(port, $"hc360-server:{port}", path);
+        context.Connection.RemoteIpAddress = IPAddress.Parse("10.20.0.5");
+        context.Request.Headers["CF-Connecting-IP"] = "203.0.113.7";
+
+        (await RunAsync(context, executive: new ExecutiveDashboardOptions { Enabled = true })).ShouldBeTrue();
+
+        context.Connection.RemoteIpAddress.ShouldBe(IPAddress.Parse("10.20.0.5"));
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/executive/")]
+    [InlineData("/api/v1/auth/login")]
+    public async Task With_cloudflare_access_in_front_a_request_that_did_not_pass_it_gets_nothing(string path)
+    {
+        const string audience = "4714c1358e65fe4b408ad6d432a5f878f08194bdb4752441fd56faefa9b2b6f2";
+        var context = Request(7363, "dashboard.example.org", path);
+
+        (await RunAsync(context, executive: new ExecutiveDashboardOptions
+        {
+            Enabled = true,
+            CloudflareAccessTeamDomain = "nanahospitals.cloudflareaccess.com",
+            CloudflareAccessAudience = audience,
+        })).ShouldBeFalse();
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+    }
+
+    private static PlatformOptions Executive(bool enabled = true, int port = ExecutiveDashboardOptions.DefaultPort) =>
+        new() { ExecutiveDashboard = new ExecutiveDashboardOptions { Enabled = enabled, Port = port } };
+
     private static DefaultHttpContext Request(int port, string host, string path, string query = "")
     {
         var context = new DefaultHttpContext();
@@ -274,8 +424,10 @@ public sealed class ListenerPathsTests
     }
 
     /// <summary>Runs the gate; true when it passed the request on.</summary>
-    private static async Task<bool> RunAsync(HttpContext context, string environment = "Development", bool enableApiReference = false)
+    private static async Task<bool> RunAsync(
+        HttpContext context, string environment = "Development", bool enableApiReference = false, ExecutiveDashboardOptions? executive = null)
     {
+        var options = Options.Create(new PlatformOptions { EnableApiReference = enableApiReference, ExecutiveDashboard = executive ?? new() });
         var reached = false;
         var gate = new ListenerGateMiddleware(
             _ =>
@@ -283,8 +435,9 @@ public sealed class ListenerPathsTests
                 reached = true;
                 return Task.CompletedTask;
             },
-            Options.Create(new PlatformOptions { EnableApiReference = enableApiReference }),
-            new TestEnvironment(environment));
+            options,
+            new TestEnvironment(environment),
+            new CloudflareAccess(Substitute.For<IHttpClientFactory>(), options, TimeProvider.System, NullLogger<CloudflareAccess>.Instance));
 
         await gate.InvokeAsync(context);
         return reached;

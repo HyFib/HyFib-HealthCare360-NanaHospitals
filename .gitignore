@@ -44,7 +44,8 @@ appsettings.*.local.json
 secrets.json
 
 # Server-embedded web build output (produced during publish)
-# Web builds are copied into the server's wwwroot by `pnpm build` (staff app at /, portal at /portal).
+# Web builds are copied into the server's wwwroot by `pnpm build` (staff app at /, portal at /portal, executive
+# dashboard at /executive).
 src/server/HyFib.HealthCare360.Server/wwwroot/
 
 # What the demo's scripts write (src/web/demo/README.md): the story's outcome, the recordings, the built demo.

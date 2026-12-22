@@ -129,9 +129,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'A security advisory is past its patch window, not recorded, or could not be checked (see above).' }
 
       # The SBOMs (CycloneDX) of what this release ships, beside the packages and in SHA256SUMS.txt: one per package (the
-      # server's with the staff app and portal it serves) and one per web app (.github/scripts/sbom.mjs; the tools at their
-      # pinned versions; docs/security/SECURITY.md, "SBOMs"). They go into SHA256SUMS.txt here, and HC360 Desktop's manifest
-      # and signature in the bundle job, once signed, so every file the release attaches can be checked
+      # server's with the staff app, portal and executive dashboard it serves) and one per web app (.github/scripts/sbom.mjs;
+      # the tools at their pinned versions; docs/security/SECURITY.md, "SBOMs"). They go into SHA256SUMS.txt here, and HC360
+      # Desktop's manifest and signature in the bundle job, once signed, so every file the release attaches can be checked
       # (docs/deployment/DEPLOYMENT.md, section 1).
       - name: Make the SBOMs
         shell: pwsh

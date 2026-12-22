@@ -35,7 +35,14 @@ describe('session', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
-    useSession.setState({ status: 'unknown', accessToken: null, expiresAt: null, user: null, locked: false });
+    useSession.setState({
+      status: 'unknown',
+      accessToken: null,
+      expiresAt: null,
+      user: null,
+      locked: false,
+      idleMinutes: null,
+    });
   });
 
   it('tells the server how long nobody has used the app when it refreshes in the background', async () => {
@@ -52,6 +59,13 @@ describe('session', () => {
 
     const headers = new Headers((fetchMock.mock.calls[0]![1] as RequestInit).headers);
     expect(headers.get('X-HC360-Idle')).toBe('270');
+  });
+
+  it("knows the session's idle limit as the server gave it, and keeps it while an answer names none", () => {
+    expect(useSession.getState().idleMinutes).toBeNull();
+    auth.apply({ accessToken: 't1', expiresAt: null, user: user(), idleMinutes: 15 });
+    auth.apply({ accessToken: 't2', expiresAt: null, user: user() });
+    expect(useSession.getState().idleMinutes).toBe(15);
   });
 
   it('asks for and checks a portal sign-in code in the language given, and names none when none is given', async () => {

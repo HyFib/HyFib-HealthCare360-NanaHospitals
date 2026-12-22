@@ -58,6 +58,12 @@ public sealed class PlatformOptions
 
     public NetworkOptions Network { get; set; } = new();
 
+    /// <summary>
+    /// The executive dashboard: the hospital's headline figures for its leaders away from the hospital, on an address of its
+    /// own on the server machine that a tunnel publishes (off by default; <see cref="ExecutiveDashboardOptions"/>).
+    /// </summary>
+    public ExecutiveDashboardOptions ExecutiveDashboard { get; set; } = new();
+
     /// <summary>The oldest HC360 Desktop and lab agent supported (<see cref="ClientVersionOptions"/>).</summary>
     public ClientVersionOptions Clients { get; set; } = new();
 
@@ -212,6 +218,99 @@ public sealed class NetworkOptions
     public string[] LocalNetworks { get; set; } = [];
 
     public bool BehindReverseProxy => KnownProxies.Length > 0 || KnownNetworks.Length > 0;
+}
+
+/// <summary>
+/// The executive dashboard's address (<see cref="Http.Listener.Executive"/>): the Executive dashboard's KPIs, to read only,
+/// for the hospital's leaders away from the hospital. It listens on the server machine alone (localhost), for a tunnel agent
+/// on the same machine to publish (Cloudflare Tunnel's cloudflared, or Tailscale), so nothing is opened in the firewall
+/// and the staff app's address stays on the hospital network. It answers its own app, its sign-in and the KPIs, and nothing
+/// else (<see cref="Http.ListenerPaths"/>); signing in there takes an authenticator code, always
+/// (<see cref="Identity.AuthService"/>). docs/deployment/DEPLOYMENT.md, "The executive dashboard from outside the hospital".
+/// </summary>
+public sealed class ExecutiveDashboardOptions
+{
+    public const int DefaultPort = 7363;
+
+    /// <summary>The header Cloudflare names the visitor's address in.</summary>
+    public const string CloudflareClientAddressHeader = "CF-Connecting-IP";
+
+    /// <summary>The longest a session of the dashboard may go unused (<see cref="SessionIdleMinutes"/>).</summary>
+    public const int MaxSessionIdleMinutes = 60;
+
+    private const string AccessDomainSuffix = ".cloudflareaccess.com";
+
+    /// <summary>Listen on <see cref="Port"/>. Off by default: nothing answers there.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>The HTTPS port on localhost the tunnel agent forwards to.</summary>
+    public int Port { get; set; } = DefaultPort;
+
+    /// <summary>
+    /// The header the tunnel agent names the visitor's address in. Every request comes from the agent on this machine, so
+    /// without it all visitors would share one sign-in budget and the audit trail would show the server's own address.
+    /// Cloudflare's <c>CF-Connecting-IP</c> by default; <c>X-Forwarded-For</c> for Tailscale Serve, whose last address is
+    /// taken. It is read on this address only, which nothing but a program on the server machine can reach. Empty: none.
+    /// </summary>
+    public string? ClientAddressHeader { get; set; } = CloudflareClientAddressHeader;
+
+    /// <summary>Minutes without use before a session of the dashboard ends (it has no lock screen); at most 60.</summary>
+    public int SessionIdleMinutes { get; set; } = 15;
+
+    /// <summary>
+    /// The Cloudflare Zero Trust team domain whose Access application stands in front of the dashboard, such as
+    /// <c>nanahospitals.cloudflareaccess.com</c>. With <see cref="CloudflareAccessAudience"/>, every request must carry the
+    /// token Access signs for that application (<see cref="Http.CloudflareAccess"/>), so a request that did not pass
+    /// Access is refused: one through a second public hostname that Access does not cover, or from a program on this machine.
+    /// </summary>
+    public string? CloudflareAccessTeamDomain { get; set; }
+
+    /// <summary>The Access application's audience tag (AUD), from its Additional settings in Cloudflare Zero Trust.</summary>
+    public string? CloudflareAccessAudience { get; set; }
+
+    /// <summary>Whether every request must carry a Cloudflare Access token (either setting given; both are needed).</summary>
+    public bool RequiresCloudflareAccess =>
+        !string.IsNullOrWhiteSpace(CloudflareAccessTeamDomain) || !string.IsNullOrWhiteSpace(CloudflareAccessAudience);
+
+    /// <summary>The team domain's host name, as given with or without <c>https://</c> and a closing slash.</summary>
+    public string? CloudflareAccessHost =>
+        CloudflareAccessTeamDomain?.Trim() is { Length: > 0 } domain
+            ? (domain.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? domain[8..] : domain).TrimEnd('/').ToLowerInvariant()
+            : null;
+
+    /// <summary>The settings that cannot work, for the start-up check (the port's own is <see cref="Http.Listeners.PortProblem"/>).</summary>
+    public IReadOnlyList<string> Problems()
+    {
+        var problems = new List<string>();
+        if (SessionIdleMinutes is < 1 or > MaxSessionIdleMinutes)
+        {
+            problems.Add($"HealthCare360:ExecutiveDashboard:SessionIdleMinutes is {SessionIdleMinutes}; it must be between 1 and {MaxSessionIdleMinutes}.");
+        }
+
+        if (ClientAddressHeader is { Length: > 0 } header && !header.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+        {
+            problems.Add($"HealthCare360:ExecutiveDashboard:ClientAddressHeader is '{header}', which is not the name of a header such as {CloudflareClientAddressHeader}.");
+        }
+
+        if (RequiresCloudflareAccess)
+        {
+            var host = CloudflareAccessHost;
+            if (host is null || !host.EndsWith(AccessDomainSuffix, StringComparison.Ordinal) || host.Length == AccessDomainSuffix.Length
+                || Uri.CheckHostName(host) != UriHostNameType.Dns)
+            {
+                problems.Add("HealthCare360:ExecutiveDashboard:CloudflareAccessTeamDomain must be the Zero Trust team domain, such as " +
+                             $"nanahospitals{AccessDomainSuffix} (Cloudflare Zero Trust › Settings), not '{CloudflareAccessTeamDomain}'.");
+            }
+
+            if (string.IsNullOrWhiteSpace(CloudflareAccessAudience) || CloudflareAccessAudience.Any(char.IsWhiteSpace))
+            {
+                problems.Add("HealthCare360:ExecutiveDashboard:CloudflareAccessAudience must be the Access application's audience tag (AUD), " +
+                             "from its Additional settings in Cloudflare Zero Trust.");
+            }
+        }
+
+        return problems;
+    }
 }
 
 /// <summary>
