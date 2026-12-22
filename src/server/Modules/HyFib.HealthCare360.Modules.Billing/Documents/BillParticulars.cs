@@ -189,8 +189,20 @@ internal sealed class BillParticularsSource(
                 && (b.Id == bill.Id || b.Status == BillStatus.Finalized || b.Status == BillStatus.PartiallyPaid || b.Status == BillStatus.Paid))
             .Select(b => new
             {
-                b.Id, b.BillNumber, b.FinalizedAt, b.CreatedAt, b.IsFinalBill, b.NetAmount, b.PayerAmount, b.PatientAmount, b.DebitAmount, b.CreditAmount,
-                b.PaidAmount, b.RefundedAmount, From = b.Lines.Min(l => (DateTimeOffset?)l.ServiceDate), To = b.Lines.Max(l => (DateTimeOffset?)l.ServiceDate),
+                b.Id,
+                b.BillNumber,
+                b.FinalizedAt,
+                b.CreatedAt,
+                b.IsFinalBill,
+                b.NetAmount,
+                b.PayerAmount,
+                b.PatientAmount,
+                b.DebitAmount,
+                b.CreditAmount,
+                b.PaidAmount,
+                b.RefundedAmount,
+                From = b.Lines.Min(l => (DateTimeOffset?)l.ServiceDate),
+                To = b.Lines.Max(l => (DateTimeOffset?)l.ServiceDate),
             })
             .ToListAsync(ct);
         var billIds = bills.Select(b => b.Id).ToList();

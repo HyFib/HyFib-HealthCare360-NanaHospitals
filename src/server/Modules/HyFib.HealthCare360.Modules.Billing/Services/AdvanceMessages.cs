@@ -122,7 +122,8 @@ public sealed class AdvanceMessageService(
                 TimeSpan.FromDays(1),
                 message.FacilityId);
             await audit.WriteAsync(new AuditEntry(AuditCategories.Data, "billing.advance_message.sent",
-                $"Approved advance receipt {receipt.ReceiptNumber} for WhatsApp") { PatientId = receipt.PatientId }, ct);
+                $"Approved advance receipt {receipt.ReceiptNumber} for WhatsApp")
+            { PatientId = receipt.PatientId }, ct);
             sent++;
         }
 
@@ -153,7 +154,8 @@ public sealed class AdvanceMessageService(
         }
 
         await audit.WriteAsync(new AuditEntry(AuditCategories.Data, "billing.advance_message.held",
-            $"Held advance receipt {receipt.ReceiptNumber} back from WhatsApp: {message.HeldReason}") { PatientId = receipt.PatientId }, ct);
+            $"Held advance receipt {receipt.ReceiptNumber} back from WhatsApp: {message.HeldReason}")
+        { PatientId = receipt.PatientId }, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

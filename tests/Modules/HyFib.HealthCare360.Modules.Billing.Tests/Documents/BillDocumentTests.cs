@@ -832,7 +832,11 @@ public sealed class BillDocumentTests
         var stay = Stay(bill);
         var html = BillDocument.Build(bill, Letterhead, atTheCounter: true, particulars: stay with
         {
-            Age = Hostile, Mobile = Hostile, OpNumber = Hostile, Doctor = Hostile, BilledBy = Hostile,
+            Age = Hostile,
+            Mobile = Hostile,
+            OpNumber = Hostile,
+            Doctor = Hostile,
+            BilledBy = Hostile,
             Stay = stay.Stay! with { AdmissionNumber = Hostile, Department = Hostile, Beds = [Hostile], Procedures = [Hostile] },
             Account = stay.Account! with { Bills = [stay.Account.Bills[0] with { Number = Hostile }], Advances = [stay.Account.Advances[0] with { ReceiptNumber = Hostile, Modes = Hostile }] },
         }).ToHtml();
@@ -859,8 +863,18 @@ public sealed class BillDocumentTests
         var line = Line() with { UnitPrice = 12775m, GrossAmount = 12775m, TaxableAmount = 12775m, NetAmount = 12775m };
         return Bill() with
         {
-            BillNumber = "NHIB26000045", Type = BillType.InPatient, IsFinalBill = true, Status = BillStatus.Finalized, Lines = [line], GrossAmount = 12775m,
-            TaxableAmount = 12775m, NetAmount = 12775m, PatientAmount = 12775m, PaidAmount = 0m, DueAmount = 12775m, Receipts = [],
+            BillNumber = "NHIB26000045",
+            Type = BillType.InPatient,
+            IsFinalBill = true,
+            Status = BillStatus.Finalized,
+            Lines = [line],
+            GrossAmount = 12775m,
+            TaxableAmount = 12775m,
+            NetAmount = 12775m,
+            PatientAmount = 12775m,
+            PaidAmount = 0m,
+            DueAmount = 12775m,
+            Receipts = [],
         };
     }
 
