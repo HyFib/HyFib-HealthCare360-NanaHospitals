@@ -34,6 +34,8 @@ public sealed record CampReturnLineInput(Guid CampIssueLineId, decimal Quantity)
 
 public sealed record CampReturnRequest(IReadOnlyList<CampReturnLineInput> Lines, string Reason);
 
+/// <param name="PeopleSeen">The count staff wrote, or the people recorded by name when those are more.</param>
+/// <param name="PeopleRecorded">The people recorded by name (a number only: who they are needs its own permission).</param>
 public sealed record MedicalCampListItem(
     Guid Id,
     string Number,
@@ -44,6 +46,7 @@ public sealed record MedicalCampListItem(
     string? DoctorName,
     MedicalCampStatus Status,
     int? PeopleSeen,
+    int PeopleRecorded,
     int Issues,
     decimal CostValue,
     decimal MrpValue);
@@ -80,6 +83,9 @@ public sealed record CampIssueDto(
 /// <summary>A medicine's total at the camp, over all its issues and batches.</summary>
 public sealed record CampItemTotal(Guid ItemId, string ItemName, decimal Issued, decimal Returned, decimal Given, decimal CostValue, decimal MrpValue, decimal InputGst);
 
+/// <param name="PeopleSeen">The count staff wrote, or the people recorded by name when those are more.</param>
+/// <param name="PeopleCounted">The count staff wrote, as it is edited.</param>
+/// <param name="PeopleRecorded">The people recorded by name (a number only: who they are needs its own permission).</param>
 public sealed record MedicalCampDetail(
     Guid Id,
     string Number,
@@ -91,6 +97,8 @@ public sealed record MedicalCampDetail(
     Guid StoreId,
     string? StoreName,
     int? PeopleSeen,
+    int? PeopleCounted,
+    int PeopleRecorded,
     string? Notes,
     MedicalCampStatus Status,
     DateTimeOffset? ClosedAt,

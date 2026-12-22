@@ -26,7 +26,7 @@ public sealed class PharmacyModelTests
     {
         var entities = Model.Value.GetEntityTypes().Where(e => e.ClrType.Namespace == typeof(PharmacySale).Namespace).ToList();
 
-        entities.Count.ShouldBe(21);
+        entities.Count.ShouldBe(22);
         entities.ShouldAllBe(e => e.GetSchema() == "pharmacy");
     }
 
@@ -69,21 +69,24 @@ public sealed class PharmacyModelTests
     }
 
     [Fact]
-    public void Nurses_can_only_raise_ward_indents_count_narcotics_and_report_reactions_by_default()
+    public void Nurses_can_only_raise_ward_indents_count_narcotics_report_reactions_and_record_camp_visitors_by_default()
     {
         var permissions = new PharmacyModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(14);
-        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(14);
+        permissions.Count.ShouldBe(15);
+        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(15);
         permissions.Where(p => p.DefaultRoles!.Contains("Nurse")).Select(p => p.Name)
-            .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport]);
-        permissions.Where(p => p.Name != PharmacyPermissions.GstConfigure).ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));
+            .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport, PharmacyPermissions.CampVisitors]);
+        permissions.Where(p => p.Name is not (PharmacyPermissions.GstConfigure or PharmacyPermissions.CampVisitors)).ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));
 
         // The pharmacy's GSTIN is the hospital's tax setup, set by its administration, not at the counter.
         permissions.Single(p => p.Name == PharmacyPermissions.GstConfigure).DefaultRoles.ShouldBe(["HospitalAdmin"]);
 
+        // Who came to a camp, with their vital signs: those who record vital signs on the chart, not the counter or the administration.
+        permissions.Single(p => p.Name == PharmacyPermissions.CampVisitors).DefaultRoles.ShouldBe(["Doctor", "Nurse"]);
+
         // The shift count is made by those who hold the narcotics, and reactions are reported by those who see them, not by the administration.
         permissions.Where(p => !p.DefaultRoles!.Contains("HospitalAdmin")).Select(p => p.Name)
-            .ShouldBe([PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport]);
+            .ShouldBe([PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport, PharmacyPermissions.CampVisitors]);
     }
 }

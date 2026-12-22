@@ -33207,6 +33207,159 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.ToTable("camp_issue_lines", "pharmacy");
                 });
 
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampVisitor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("AgeMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("age_months");
+
+                    b.Property<int>("AgeYears")
+                        .HasColumnType("integer")
+                        .HasColumnName("age_years");
+
+                    b.Property<decimal?>("BloodGlucose")
+                        .HasPrecision(6, 1)
+                        .HasColumnType("numeric(6,1)")
+                        .HasColumnName("blood_glucose");
+
+                    b.Property<decimal?>("Bmi")
+                        .HasPrecision(5, 1)
+                        .HasColumnType("numeric(5,1)")
+                        .HasColumnName("bmi");
+
+                    b.Property<Guid>("CampId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("camp_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<int?>("DiastolicBp")
+                        .HasColumnType("integer")
+                        .HasColumnName("diastolic_bp");
+
+                    b.Property<string>("EnteredInErrorReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("entered_in_error_reason");
+
+                    b.Property<Guid>("FacilityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("facility_id");
+
+                    b.Property<string>("GlucoseTiming")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("glucose_timing");
+
+                    b.Property<decimal?>("HeightCm")
+                        .HasPrecision(5, 1)
+                        .HasColumnType("numeric(5,1)")
+                        .HasColumnName("height_cm");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<bool>("IsEnteredInError")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_entered_in_error");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<int?>("Pulse")
+                        .HasColumnType("integer")
+                        .HasColumnName("pulse");
+
+                    b.Property<int?>("RespiratoryRate")
+                        .HasColumnType("integer")
+                        .HasColumnName("respiratory_rate");
+
+                    b.Property<int>("SerialNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("serial_number");
+
+                    b.Property<int?>("SpO2")
+                        .HasColumnType("integer")
+                        .HasColumnName("sp_o2");
+
+                    b.Property<int?>("SystolicBp")
+                        .HasColumnType("integer")
+                        .HasColumnName("systolic_bp");
+
+                    b.Property<decimal?>("Temperature")
+                        .HasPrecision(5, 1)
+                        .HasColumnType("numeric(5,1)")
+                        .HasColumnName("temperature");
+
+                    b.Property<string>("TemperatureUnit")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("temperature_unit");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<decimal?>("WeightKg")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("weight_kg");
+
+                    b.HasKey("Id")
+                        .HasName("pk_camp_visitors");
+
+                    b.HasIndex("FacilityId")
+                        .HasDatabaseName("ix_camp_visitors_facility_id");
+
+                    b.HasIndex("IsDeleted")
+                        .HasDatabaseName("ix_camp_visitors_is_deleted");
+
+                    b.HasIndex("CampId", "SerialNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_camp_visitors_camp_id_serial_number");
+
+                    b.ToTable("camp_visitors", "pharmacy");
+                });
+
             modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.ControlledDrugRegisterEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -59485,6 +59638,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_camp_issue_lines_items_item_id");
+                });
+
+            modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.CampVisitor", b =>
+                {
+                    b.HasOne("HyFib.HealthCare360.Modules.Pharmacy.Domain.MedicalCamp", null)
+                        .WithMany()
+                        .HasForeignKey("CampId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_camp_visitors_medical_camp_camp_id");
                 });
 
             modelBuilder.Entity("HyFib.HealthCare360.Modules.Pharmacy.Domain.IpIssue", b =>

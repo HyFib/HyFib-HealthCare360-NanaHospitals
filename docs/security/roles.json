@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 305,
-    "guardedEndpoints": 1895,
+    "permissions": 306,
+    "guardedEndpoints": 1902,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1895,
+      "endpoints": 1902,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -331,6 +331,7 @@
         "patients.sensitive.mental_health",
         "patients.sensitive.sexual_violence",
         "pharmacy.adr.report",
+        "pharmacy.camps.visitors",
         "physio.read",
         "physio.referrals.manage",
         "quality.hai.devices",
@@ -353,7 +354,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 551,
+      "endpoints": 558,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -429,6 +430,7 @@
         "patients.sensitive.mental_health",
         "patients.sensitive.sexual_violence",
         "pharmacy.adr.report",
+        "pharmacy.camps.visitors",
         "pharmacy.ip.indent",
         "pharmacy.ndps.count",
         "physio.read",
@@ -450,7 +452,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 585,
+      "endpoints": 592,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -4144,6 +4146,17 @@
       ],
       "administrative": false,
       "endpoints": 8
+    },
+    {
+      "name": "pharmacy.camps.visitors",
+      "area": "Pharmacy",
+      "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs",
+      "defaultRoles": [
+        "Doctor",
+        "Nurse"
+      ],
+      "administrative": false,
+      "endpoints": 7
     },
     {
       "name": "pharmacy.dispense",

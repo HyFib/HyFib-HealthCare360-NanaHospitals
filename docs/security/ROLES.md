@@ -66,14 +66,14 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-305 permissions are declared. 1895 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+306 permissions are declared. 1902 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1895 | Required (role) | No, always in use |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1902 | Required (role) | No, always in use |
 | `HospitalAdmin` | Hospital administration, masters, users and reports | 220 | 1382 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 91 | 551 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 88 | 585 | If the user sets it up | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 558 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 89 | 592 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 45 | 353 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 29 | 257 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 22 | 203 | If the user sets it up | Yes |
@@ -167,7 +167,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (91 permissions)</summary>
+<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (92 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -194,7 +194,7 @@ Each permission is listed with its name, by the area that declares it.
 | Nursing | Nursing notes, handovers, intake/output, risk assessments and consultant visits (`nursing.chart`); Medication chart and medication administration record (MAR) (`nursing.mar`); Order, renew and end a patient's restraint (a doctor's order, for at most four hours at a time) (`nursing.restraint.order`) |
 | Operation Theatre | Write the anaesthesia record (`ot.anaesthesia.record`); Book, schedule, postpone and cancel surgeries (`ot.bookings.manage`); Record the pre-operative and WHO surgical safety checklists (`ot.checklists.record`); Record implants and consumables used in surgery (billed to the patient) (`ot.materials.record`); View theatres, the OT calendar and surgery records (`ot.read`); Start and complete surgery, write operation notes and post-op orders (`ot.surgery.perform`) |
 | Patients | Emergency access to restricted records (audited) (`patients.break_glass`); Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Open the clinical record of patients in the HIV category (`patients.sensitive.hiv`); Put a patient's record in a sensitive category (HIV, mental health, MTP, sexual violence) or take it out (`patients.sensitive.manage`); Open the clinical record of patients in the mental health category (`patients.sensitive.mental_health`); Open the clinical record of patients in the sexual-violence category (`patients.sensitive.sexual_violence`) |
-| Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`) |
+| Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Record the people seen at medical camps, and see them: name, age, phone number and vital signs (`pharmacy.camps.visitors`) |
 | Physiotherapy | View physiotherapy referrals, plans and sessions (`physio.read`); Refer patients to physiotherapy and cancel referrals (`physio.referrals.manage`) |
 | Quality | Record central lines, urinary catheters and ventilation put in and taken out (device days for infection surveillance) (`quality.hai.devices`); Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Radiology | View radiology images from PACS, in HC360 and in the PACS viewer (`radiology.images.view`); View imaging studies and released radiology reports (`radiology.studies.read`) |
@@ -207,7 +207,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Nurse</strong>: Nursing care, vitals, ward operations (88 permissions)</summary>
+<summary><strong>Nurse</strong>: Nursing care, vitals, ward operations (89 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -241,7 +241,7 @@ Each permission is listed with its name, by the area that declares it.
 | Nursing | Nursing notes, handovers, intake/output, risk assessments and consultant visits (`nursing.chart`); Medication chart and medication administration record (MAR) (`nursing.mar`) |
 | Operation Theatre | Record the pre-operative and WHO surgical safety checklists (`ot.checklists.record`); Record implants and consumables used in surgery (billed to the patient) (`ot.materials.record`); View theatres, the OT calendar and surgery records (`ot.read`) |
 | Patients | Emergency access to restricted records (audited) (`patients.break_glass`); Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`); Open the clinical record of patients in the HIV category (`patients.sensitive.hiv`); Open the clinical record of patients in the mental health category (`patients.sensitive.mental_health`); Open the clinical record of patients in the sexual-violence category (`patients.sensitive.sexual_violence`) |
-| Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Count the narcotic drugs at a change of shift, and witness another's count (`pharmacy.ndps.count`) |
+| Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Record the people seen at medical camps, and see them: name, age, phone number and vital signs (`pharmacy.camps.visitors`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Count the narcotic drugs at a change of shift, and witness another's count (`pharmacy.ndps.count`) |
 | Physiotherapy | View physiotherapy referrals, plans and sessions (`physio.read`) |
 | Quality | Record central lines, urinary catheters and ventilation put in and taken out (device days for infection surveillance) (`quality.hai.devices`); Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Radiology | View imaging studies and released radiology reports (`radiology.studies.read`) |

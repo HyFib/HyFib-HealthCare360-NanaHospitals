@@ -43,7 +43,10 @@ public sealed class MedicalCamp : AuditableEntity, IFacilityScoped
     /// <summary>The pharmacy store its medicines go out from, offered first on its issues.</summary>
     public Guid StoreId { get; private set; }
 
-    /// <summary>How many people the camp saw, written when it is closed (or before).</summary>
+    /// <summary>
+    /// How many people the camp saw, as staff counted them: written when it is closed (or before). It may be more than the
+    /// people recorded by name (<see cref="CampVisitor"/>), never fewer: read it through <see cref="CountSeen"/>.
+    /// </summary>
     public int? PeopleSeen { get; private set; }
 
     public string? Notes { get; private set; }
@@ -95,10 +98,17 @@ public sealed class MedicalCamp : AuditableEntity, IFacilityScoped
     }
 
     /// <summary>
-    /// Closes the camp: its issues and what came back are then final. Unused medicines are taken back before closing; whatever is
-    /// still out counts as given at the camp.
+    /// How many people a camp saw: the count staff wrote, or the people recorded by name when those are more (or no count was
+    /// written). Null when it has neither. A camp kept with only a count, from before people were recorded, keeps that count.
     /// </summary>
-    public Result Close(int? peopleSeen, Guid? userId, DateTimeOffset now)
+    public static int? CountSeen(int? counted, int recorded) => recorded > (counted ?? 0) ? recorded : counted;
+
+    /// <summary>
+    /// Closes the camp: its issues and what came back are then final, and no one is added to the people recorded at it
+    /// (<paramref name="recorded"/> of them). Unused medicines are taken back before closing; whatever is still out counts as
+    /// given at the camp. The count of people seen is never fewer than those recorded; without one, it is theirs.
+    /// </summary>
+    public Result Close(int? peopleSeen, int recorded, Guid? userId, DateTimeOffset now)
     {
         if (!IsOpen)
         {
@@ -110,7 +120,13 @@ public sealed class MedicalCamp : AuditableEntity, IFacilityScoped
             return Error.Field("peopleSeen", "The number of people seen cannot be negative.");
         }
 
-        PeopleSeen = peopleSeen ?? PeopleSeen;
+        if (peopleSeen < recorded)
+        {
+            return Error.Field("peopleSeen",
+                $"{recorded} {(recorded == 1 ? "person is" : "people are")} recorded at this camp, so the number seen cannot be less. Leave it empty to use {recorded}.");
+        }
+
+        PeopleSeen = CountSeen(peopleSeen ?? PeopleSeen, recorded);
         Status = MedicalCampStatus.Closed;
         ClosedAt = now;
         ClosedByUserId = userId;
@@ -119,9 +135,10 @@ public sealed class MedicalCamp : AuditableEntity, IFacilityScoped
 
     /// <summary>
     /// Cancels a camp that did not take place. Only while nothing is left issued to it (<paramref name="netIssued"/>, issued less
-    /// returned): medicines already sent are taken back first, so the stock is whole again.
+    /// returned): medicines already sent are taken back first, so the stock is whole again. Nor while people are recorded at it
+    /// (<paramref name="recorded"/>): it took place.
     /// </summary>
-    public Result Cancel(string reason, decimal netIssued, Guid? userId, DateTimeOffset now)
+    public Result Cancel(string reason, decimal netIssued, int recorded, Guid? userId, DateTimeOffset now)
     {
         if (!IsOpen)
         {
@@ -132,6 +149,12 @@ public sealed class MedicalCamp : AuditableEntity, IFacilityScoped
         {
             return Error.Rule("camp.has_issues",
                 $"Medicines are still issued to camp {Number}: take back what was not given out first. A camp that took place is closed, not cancelled.");
+        }
+
+        if (recorded > 0)
+        {
+            return Error.Rule("camp.has_visitors",
+                $"{recorded} {(recorded == 1 ? "person is" : "people are")} recorded at camp {Number}: a camp that took place is closed, not cancelled.");
         }
 
         Status = MedicalCampStatus.Cancelled;
