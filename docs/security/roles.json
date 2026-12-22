@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 306,
-    "guardedEndpoints": 1904,
+    "permissions": 308,
+    "guardedEndpoints": 1909,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1904,
+      "endpoints": 1909,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -62,6 +62,7 @@
         "assets.read",
         "beds.housekeeping",
         "beds.manage",
+        "billing.advances.send",
         "billing.bills.cancel",
         "billing.bills.finalize",
         "billing.charges.manage",
@@ -202,6 +203,7 @@
         "pharmacy.ip.indent",
         "pharmacy.ip.issue",
         "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "pharmacy.queue.read",
         "pharmacy.refills",
         "pharmacy.registers",
@@ -253,7 +255,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1384,
+      "endpoints": 1389,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -544,7 +546,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 259,
+      "endpoints": 260,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -575,7 +577,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 205,
+      "endpoints": 206,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -606,7 +608,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 231,
+      "endpoints": 232,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1249,6 +1251,7 @@
         "ambulance.waivers.approve",
         "analytics.finance.read",
         "analytics.mis.read",
+        "billing.advances.send",
         "billing.bills.cancel",
         "billing.charges.read",
         "billing.discounts.approve",
@@ -1279,7 +1282,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 278,
+      "endpoints": 282,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1690,6 +1693,17 @@
       "endpoints": 15
     },
     {
+      "name": "billing.advances.send",
+      "area": "Billing",
+      "description": "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back",
+      "defaultRoles": [
+        "Accountant",
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 4
+    },
+    {
       "name": "billing.bills.cancel",
       "area": "Billing",
       "description": "Approve and perform the cancellation of finalized bills",
@@ -1747,7 +1761,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 9
+      "endpoints": 10
     },
     {
       "name": "billing.discounts.approve",
@@ -1805,7 +1819,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 46
+      "endpoints": 47
     },
     {
       "name": "billing.op.create",
@@ -4205,13 +4219,23 @@
     {
       "name": "pharmacy.ip.refund",
       "area": "Pharmacy",
-      "description": "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward, and approve and pay another pharmacist's request",
+      "description": "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward",
       "defaultRoles": [
         "HospitalAdmin",
         "Pharmacist"
       ],
       "administrative": false,
       "endpoints": 1
+    },
+    {
+      "name": "pharmacy.ip.refund.approve",
+      "area": "Pharmacy",
+      "description": "Approve a cash refund at the IP pharmacy counter that a pharmacist asked for",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 0
     },
     {
       "name": "pharmacy.ndps.count",
@@ -5489,7 +5513,7 @@
     {
       "kind": "pharmacy.ip_return_refund",
       "title": "Cash refund of returned IP medicine",
-      "approvePermission": "pharmacy.ip.refund"
+      "approvePermission": "pharmacy.ip.refund.approve"
     },
     {
       "kind": "pharmacy.sale_cancel",
