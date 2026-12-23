@@ -409,11 +409,12 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **What it shows.** GRN number, received date, vendor, vendor invoice, store, value, status (**Draft**, **Posted**, **Cancelled**). Filters: GRN or invoice number, status, received from/to. The detail shows items with their batch, expiry and MRP under them, quantity (and free), rate, GST rate with its CGST and SGST (or IGST) under it, amount and what goes into stock (unit cost).
 
 **What you can do.**
-- **Receive goods** — vendor (or choose **Against a purchase order**, which fills in pending items), receiving store, invoice number and date, received on, **Invoice total (as printed)** for comparison. For each item: batch number, manufacturing and expiry dates, quantity and free quantity, rate, MRP, discount, GST rate. **Send for approval** or **Save as draft**; the invoice value and the difference from the printed total are shown.
+- **Receive goods** — vendor (or choose **Against a purchase order**, which fills in pending items; the bill's other items, not on the order, are added to the same entry and marked **Not on the order**), receiving store, invoice number and date, received on, **Invoice total (as printed)** for comparison. For each item: batch number, manufacturing and expiry dates, quantity and free quantity, rate, MRP, discount, GST rate. **Send for approval** or **Save as draft**; the invoice value and the difference from the printed total are shown.
 - On a draft: **Send for approval**, **Cancel draft**. On a posted receipt: **Print**, **Print tags**, **Purchase order**.
 
 **Rules and checks.**
 - Nothing goes into stock until someone other than the person who entered the receipt checks it against the supplier's invoice and approves it; once sent it cannot be edited (cancel and re-enter).
+- One supplier bill is one entry, with every item on it. Items that are not on the purchase order are listed to whoever approves the receipt; an item that is on it is entered against its order line, up to what is pending.
 - Duplicate vendor invoice numbers are refused. An expired or missing drug licence blocks medicines. The receipt date cannot be in the future.
 - Short-dated receipts need **Accept short expiry**. Rates above the purchase order's net cost are refused unless a reason is given and a second person accepts the variance. Medicines cannot be received above their NPPA ceiling price.
 

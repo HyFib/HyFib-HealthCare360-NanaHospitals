@@ -18,8 +18,8 @@ using HyFib.HealthCare360.SharedKernel;
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// A receipt against a purchase order is checked against the order: every line names a line of the order for the same item,
-/// and one whose net unit cost (rate less discount, over the quantity and free quantity) is above the order's is refused
+/// A receipt against a purchase order is checked against the order: a line for an ordered item names the order's line for it
+/// (an item that is not on the order goes in beside them), and one whose net unit cost (rate less discount, over the quantity and free quantity) is above the order's is refused
 /// unless a second person who approves purchases, neither the asker nor whoever raised the order, accepts those quantities
 /// and rates for that invoice. The approval is used up by the receipt entered on it.
 /// </summary>
@@ -38,7 +38,7 @@ public sealed class GoodsReceiptRateVarianceTests(HospitalServer server)
         var approver = await server.SignInAsync(HospitalServer.Users.Admin);
         var order = await OrderAsync(raiser, approver);
 
-        // A line that names no line of the order is refused, as is one naming a line of another item on the same order.
+        // A line for an ordered item that names no line of the order is refused, as is one naming a line of another item on the same order.
         var invoice = $"INV-{Letters(10)}";
         (await RefusalAsync(keeper, GoodsReceipts.Path, order.Receipt(invoice, 50m, 10m, unnamed: true))).ShouldBe((HttpStatusCode.UnprocessableEntity, "grn.order_line_mismatch"));
         (await RefusalAsync(keeper, GoodsReceipts.Path, order.Receipt(invoice, 50m, 10m, orderLine: order.OtherLine))).ShouldBe((HttpStatusCode.UnprocessableEntity, "grn.order_line_mismatch"));
@@ -199,6 +199,45 @@ public sealed class GoodsReceiptRateVarianceTests(HospitalServer server)
         var created = await keeper.PostAsync<GoodsReceiptCreated>(GoodsReceipts.Path, direct);
         var approval = await approver.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{created.ApprovalId.ShouldNotBeNull()}");
         approval.Details.ShouldContain(d => d.Label.Contains("Receivable orders") && d.Value.Contains(line.OrderNumber) && d.Value.Contains("45"));
+    }
+
+    [Fact]
+    public async Task An_invoice_with_an_item_that_is_not_on_the_order_is_one_receipt_and_the_approver_is_told_which_item()
+    {
+        await server.CreateStaffAccountAsync("it-grnrate-extrakeeper", SystemRoles.StoreKeeper);
+        var keeper = await server.SignInAsync("it-grnrate-extrakeeper");
+        var raiser = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var approver = await server.SignInAsync(HospitalServer.Users.Admin);
+        var order = await OrderAsync(raiser, approver);
+        var extra = await MedicineAsync(raiser, "Domperidone 10 mg Tablet");
+
+        var ordered = order.Receipt($"INV-{Letters(10)}", 50m, 10m);
+        var request = ordered with
+        {
+            Lines = [ordered.Lines[0], ordered.Lines[0] with { ItemId = extra, PurchaseOrderLineId = null, BatchNumber = $"GRN{Letters(8)}", Quantity = 7m, Rate = 33m, DiscountPercent = 0m }],
+            SendForApproval = true,
+        };
+
+        // It cannot be passed off as a line of the order it is not on.
+        (await RefusalAsync(keeper, GoodsReceipts.Path, request with { Lines = [request.Lines[0], request.Lines[1] with { PurchaseOrderLineId = order.Line }] }))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "grn.order_line_mismatch"));
+
+        var created = await keeper.PostAsync<GoodsReceiptCreated>(GoodsReceipts.Path, request);
+        var approval = await approver.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{created.ApprovalId.ShouldNotBeNull()}");
+        var told = approval.Details.Single(d => d.Label.Contains("not on the purchase order")).Value;
+        told.ShouldContain("Domperidone");
+        told.ShouldContain("33");
+        told.ShouldNotContain("Cetirizine");
+        (await GoodsReceipts.ApproveAsync(approver, approval.Id)).Status.ShouldBe(ApprovalStatus.Approved);
+
+        // Both items are in stock from the one receipt, and the order counts only its own line.
+        var posted = await approver.GetAsync<GoodsReceiptDetail>($"{GoodsReceipts.Path}/{created.Id}");
+        posted.Status.ShouldBe(GoodsReceiptStatus.Posted);
+        posted.Lines.Count.ShouldBe(2);
+        posted.Lines.ShouldAllBe(l => l.StockBatchId != null);
+        posted.Lines.Single(l => l.ItemId == extra).PurchaseOrderLineId.ShouldBeNull();
+        var after = await raiser.GetAsync<PurchaseOrderDetail>($"/api/v1/purchase/orders/{order.Id}");
+        after.Lines.Sum(l => l.ReceivedQuantity).ShouldBe(10m);
     }
 
     [Fact]

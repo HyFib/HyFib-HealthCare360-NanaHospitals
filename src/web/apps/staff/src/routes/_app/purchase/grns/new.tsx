@@ -76,6 +76,7 @@ import { GstSplitNote, PurchaseTotals } from '@/modules/purchase/GstSplitNote';
 import { useFacilityGstin } from '@/modules/purchase/hooks';
 import { OpenOrdersNotice } from '@/modules/purchase/OpenOrdersNotice';
 import {
+  addedToOrder,
   anotherBatch,
   batchesPerOrderLine,
   enteredPerOrderLine,
@@ -336,11 +337,11 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
 
   const update = (key: string, patch: Partial<GrnLine>) =>
     setLines(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const addItem = (item: ItemLookup) =>
+  const addUnordered = (item: ItemLookup) =>
     setLines([
       ...lines,
       {
-        key: `${item.id}-${lines.length}`,
+        key: `${item.id}-${lines.length}-${Date.now().toString(36)}`,
         itemId: item.id,
         itemName: item.name,
         itemType: item.type,
@@ -376,6 +377,23 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
     const line = order?.lines.find((l) => l.id === orderLineId);
     if (line) {
       setLines([...lines, lineFromOrder(line)]);
+    }
+  };
+
+  // An item picked from the bill: on an entry against an order, one the order has goes in against its line.
+  const addItem = (item: ItemLookup) => {
+    const added = order ? addedToOrder(item.id, order.lines, lines) : null;
+    if (added?.kind === 'orderLine') {
+      setLines([...lines, lineFromOrder(added.line)]);
+    } else if (added?.kind === 'anotherBatch') {
+      addBatch(added.rowKey);
+    } else if (added?.kind === 'received') {
+      notify.warning(
+        `${item.name} is already received in full on ${order!.number}`,
+        'More than was ordered cannot be entered against the order. Ask the supplier, or cancel the draft that took it.',
+      );
+    } else {
+      addUnordered(item);
     }
   };
 
@@ -448,7 +466,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
         title={order ? `Convert ${order.number} to a purchase entry` : 'Receive goods'}
         subtitle={
           order
-            ? `Purchase order ${order.number} (${orderStatusLabel[order.status]}): enter the supplier's invoice, with batch, expiry and MRP for each line. A line that came in two batches takes a row each.`
+            ? `Purchase order ${order.number} (${orderStatusLabel[order.status]}): enter the supplier's invoice, with batch, expiry and MRP for each line. Enter every item on the bill, those not on the order too. A line that came in two batches takes a row each.`
             : 'Enter the vendor invoice line by line: batch, expiry, MRP and free goods'
         }
         breadcrumbs={
@@ -611,11 +629,14 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
             description="Quantities, free goods and rates per purchase unit. MRP as printed on one purchase unit (GST included)."
             flush
           >
-            {!order && (
-              <div style={{ padding: '0 16px 12px' }}>
-                <ItemPicker storeId={effectiveStore} onPick={addItem} label="Add item" showStock={false} />
-              </div>
-            )}
+            <div style={{ padding: '0 16px 12px' }}>
+              <ItemPicker
+                storeId={effectiveStore}
+                onPick={addItem}
+                label={order ? 'Add an item on the bill that is not on the order' : 'Add item'}
+                showStock={false}
+              />
+            </div>
             {order && notOnEntry.length > 0 && (
               <div style={{ padding: '0 16px 12px' }}>
                 <Field
@@ -645,7 +666,7 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                   title="No items yet"
                   description={
                     order
-                      ? 'Everything on this order has been received.'
+                      ? 'Everything on this order has been received. Search above to add an item that is not on it.'
                       : 'Search above to add each line of the invoice.'
                   }
                 />
@@ -664,6 +685,11 @@ function ReceiveForm({ order }: { order: PurchaseOrderDetail | null }) {
                           : ''}
                         {p.line.pending !== null ? ` · ${formatQty(p.line.pending)} pending on the order` : ''}
                       </Caption1>
+                      {order && p.line.poLineId === null && (
+                        <Caption1 block className={styles.warn}>
+                          Not on the order
+                        </Caption1>
+                      )}
                       {p.problem && (p.line.batchNumber !== '' || p.line.mrp !== '' || p.line.expiryDate !== '') && (
                         <Caption1 block className={styles.problem}>
                           {p.problem}

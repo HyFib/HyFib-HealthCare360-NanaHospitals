@@ -168,10 +168,14 @@ and goods receipt for purchase returns. On the shelf it is one lot: an issue pin
 batch) takes what that row lacks from the lot's other usable rows, and their reservations for the same document, unless the
 picked row itself is held or expired, when the issue is refused (`StockBatch.IsSameLot`, `SplitLotTests`).
 
-**A receipt against a purchase order is checked against it.** When `purchaseOrderId` is given, every line must name a
-line of that order for the same item (`purchaseOrderLineId`; otherwise `grn.order_line_mismatch`, 422: an item the
-invoice bills that is not on the order cannot be added to it, since an approved order is not edited and an invoice is
-entered once: the supplier invoices it separately, to be received on its own order or as a direct purchase). What each unit received costs is compared with what the order line says it costs: the **net unit
+**One entry per supplier invoice, with every item on it.** A receipt against a purchase order also takes the items the
+invoice bills that are not on the order: their lines name no order line, are compared with no order's rate, change
+nothing on the order, and are listed to the second person who posts the receipt ("On the invoice but not on the
+purchase order"), with the supplier's other receivable orders for them, if any.
+
+**A receipt against a purchase order is checked against it.** When `purchaseOrderId` is given, a line for an item the
+order has must name the order's line for it (`purchaseOrderLineId`; otherwise `grn.order_line_mismatch`, 422, so an
+ordered item never escapes the quantity and rate checks by leaving its line out). What each unit received costs is compared with what the order line says it costs: the **net unit
 cost**, the rate less the line's discount percent, spread over the quantity and the free (scheme) quantity (`rate × (1 −
 discount %) × quantity ÷ (quantity + free quantity)`), so a higher rate hidden by a smaller discount is caught, and a
 higher rate with a larger discount is not. The rate and discount are compared on every receipt; the free quantity is

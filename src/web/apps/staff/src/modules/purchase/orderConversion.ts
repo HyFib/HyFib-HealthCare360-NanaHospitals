@@ -73,6 +73,34 @@ export function anotherBatch<T extends OrderRow & BatchFields>(row: T, rows: rea
   };
 }
 
+/**
+ * What adding an item to an entry against an order does. The supplier's bill is entered once, with every item on it: an
+ * item the order does not have goes in as a row of its own; one it has goes in against its order line (as another batch
+ * when the line is already on the entry), so its quantity and rate are checked; one already received in full is refused.
+ */
+export type AddedItem =
+  | { kind: 'notOnOrder' }
+  | { kind: 'orderLine'; line: PurchaseOrderLineDto }
+  | { kind: 'anotherBatch'; rowKey: string }
+  | { kind: 'received' };
+
+export function addedToOrder(
+  itemId: string,
+  lines: readonly PurchaseOrderLineDto[],
+  rows: readonly OrderRow[],
+): AddedItem {
+  const ordered = lines.filter((l) => l.itemId === itemId);
+  if (ordered.length === 0) {
+    return { kind: 'notOnOrder' };
+  }
+  const missing = orderLinesNotOnEntry(ordered, rows)[0];
+  if (missing) {
+    return { kind: 'orderLine', line: missing };
+  }
+  const row = rows.find((r) => r.poLineId !== null && ordered.some((l) => l.id === r.poLineId));
+  return row ? { kind: 'anotherBatch', rowKey: row.key } : { kind: 'received' };
+}
+
 interface BatchFields {
   batchNumber: string;
   manufactureDate: string;
