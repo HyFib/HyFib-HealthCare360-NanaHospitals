@@ -1016,6 +1016,13 @@
      "permission": [
       "pharmacy.refills"
      ]
+    },
+    {
+     "label": "GST registration",
+     "to": "/pharmacy/gst-registration",
+     "permission": [
+      "pharmacy.gst.configure"
+     ]
     }
    ]
   },
@@ -3442,6 +3449,13 @@
        "to": "/pharmacy/refills",
        "permission": [
         "pharmacy.refills"
+       ]
+      },
+      {
+       "label": "GST registration",
+       "to": "/pharmacy/gst-registration",
+       "permission": [
+        "pharmacy.gst.configure"
        ]
       }
      ]
@@ -6637,6 +6651,13 @@
        "to": "/pharmacy/refills",
        "permission": [
         "pharmacy.refills"
+       ]
+      },
+      {
+       "label": "GST registration",
+       "to": "/pharmacy/gst-registration",
+       "permission": [
+        "pharmacy.gst.configure"
        ]
       }
      ]

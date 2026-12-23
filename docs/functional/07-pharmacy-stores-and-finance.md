@@ -194,6 +194,19 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 - **Reject** — with a reason the patient sees on the portal.
 - **Open refill** — jumps to the queue entry (see 02-op-doctors-desk.md).
 
+### 8a. GST registration
+**Where:** Pharmacy & stores › Pharmacy › GST registration · **Route:** `/pharmacy/gst-registration` · **Used by:** Hospital admin (`pharmacy.gst.configure`)
+
+**Purpose.** The pharmacy's own GSTIN, the names its tax invoices print, and the day it starts selling under them instead of the hospital's GSTIN.
+
+**What it shows.** Whether a registration is set, planned for a later day or in use, and the four fields: **GSTIN**, **Start date**, **Legal name** and **Trade name** (only when it differs from the legal name).
+
+**What you can do.**
+- **Save** — the GSTIN, legal name and start date together. Starting today asks first: it cannot be taken back.
+- **Cancel a planned registration** — before its start date, empty every field and save.
+
+**Rules and checks.** The hospital's own GSTIN must be set first. The pharmacy's must be a valid GSTIN of the same state, and not the hospital's. The start date is today or later. From that day the GSTIN and the date cannot change; the names can. The pharmacy's invoices then take their own number series. Its Tally company is set apart, under **Tally export › Ledgers and voucher types**.
+
 ### 9. Medical camps
 **Where:** Pharmacy & stores › Pharmacy › Medical camps · **Route:** `/pharmacy/camps` · **Used by:** Pharmacist (`pharmacy.camps`)
 
@@ -584,7 +597,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Purpose.** The day book of bills, receipts, refunds, credit notes, doctor fees, pharmacy, canteen and purchases, posted to Tally every night and checked against it.
 
-**What it shows.** Tabs **Posting log**, **Day book preview** and **Ledgers and voucher types**. The log lists each day, status (**Waiting to post**, **Posted to Tally**, **Waiting for file import**, **Failed**, **Imported from file**), vouchers, reconciliation badges (**Records** and **Tally**: not checked, matched, differences, could not check), last attempt and message. The preview shows each voucher's debits and credits. The ledger tab holds the ledger names for income by department, CGST/SGST/IGST, discounts, round-off, the voucher types to create in Tally, and whether patient names appear in narrations (VIP and protected patients are always UHID only).
+**What it shows.** Tabs **Posting log**, **Day book preview** and **Ledgers and voucher types**. The log lists each day, status (**Waiting to post**, **Posted to Tally**, **Waiting for file import**, **Failed**, **Imported from file**), vouchers, reconciliation badges (**Records** and **Tally**: not checked, matched, differences, could not check), last attempt and message. The preview shows each voucher's debits and credits. The ledger tab holds the ledger names for income by department, CGST/SGST/IGST, discounts, round-off, the voucher types to create in Tally, whether patient names appear in narrations (VIP and protected patients are always UHID only), and **Pharmacy's Tally company**: the company the pharmacy's documents go to from the day it sells under its own GST registration (empty: the hospital's company).
 
 **What you can do.** **Post to Tally** for a day or a range; **Post again**; **Open the day**; **Download the import file** (for when Tally is not connected). Ledger names are edited by `billing.tally.configure`.
 

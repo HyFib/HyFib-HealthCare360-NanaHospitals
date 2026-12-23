@@ -16,6 +16,8 @@ export const PHARMACY_PERMISSIONS = {
   camps: 'pharmacy.camps',
   /** Health details, so held as the chart's vital signs are (doctors and nurses). */
   campVisitors: 'pharmacy.camps.visitors',
+  /** The pharmacy's own GST registration (hospital administrators by default). */
+  gstConfigure: 'pharmacy.gst.configure',
 } as const;
 
 /** "Counter staff" in the module doc: stock look-ups and batch lists at the pharmacy counters. */

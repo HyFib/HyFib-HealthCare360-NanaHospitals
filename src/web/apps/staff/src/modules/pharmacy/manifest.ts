@@ -110,6 +110,12 @@ const manifest: ModuleManifest = {
       permission: P.refills,
       keywords: ['chronic', 'repeat prescription', 'portal'],
     },
+    {
+      label: 'GST registration',
+      to: '/pharmacy/gst-registration',
+      permission: P.gstConfigure,
+      keywords: ['gstin', 'gst number', 'legal name', 'trade name', 'tax invoice', 'own registration'],
+    },
   ],
   quickActions: [
     {

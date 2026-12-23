@@ -800,7 +800,8 @@ hours (default 72, 1 to 336; lengthening it waits for a second administrator). S
 
 ## The pharmacy's own GSTIN
 
-`pharmacy.gst.registration` (per facility; `GET`/`PUT /api/v1/pharmacy/gst-registration`, saved only there): the GSTIN,
+`pharmacy.gst.registration` (per facility; `GET`/`PUT /api/v1/pharmacy/gst-registration`, saved only there; the staff
+screen is Pharmacy › GST registration, `/pharmacy/gst-registration`): the GSTIN,
 legal name, trade name and the date the pharmacy starts supplying under its own registration. Nothing changes until all
 of it is set. The GSTIN must be valid, in the hospital's state and not the hospital's own; the start date cannot be in
 the past, and once it has come neither it nor the GSTIN can change (the names can).
