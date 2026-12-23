@@ -1408,6 +1408,8 @@
     "/api/v1/emr/templates/{id:guid} clinical.emr.read|clinical.templates.manage",
     "/api/v1/emr/vaccines clinical.immunizations.record",
     "/api/v1/emr/worklist clinical.emr.read",
+    "/api/v1/executive/facilities analytics.executive.remote,analytics.mis.read|analytics.clinical.read|analytics.finance.read",
+    "/api/v1/executive/kpis analytics.executive.remote,analytics.mis.read|analytics.clinical.read|analytics.finance.read",
     "/api/v1/feedback/analytics feedback.read",
     "/api/v1/feedback/complaints feedback.complaints.manage",
     "/api/v1/feedback/complaints/{id:guid} feedback.complaints.manage",
