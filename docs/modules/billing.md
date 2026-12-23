@@ -2310,6 +2310,9 @@ types"): beside the ledger names, `voucherTypes` (`inPatient`, `outPatient`, `la
 one line of at most 32 characters, what a voucher's record keeps), `patientInNarration`, `bankLedgers` (null, or at most
 50 names), `gstLedgerPerRate`, `pharmacyPerInvoice`, `purchases`, `purchasesFrom` and the supplier ledgers
 (`purchaseReturns`, `inputCgst`, `inputSgst`, `inputIgst`, `vendorAdjustments`, `ledgerPerVendor`, `sundryCreditors`).
+`pharmacyGst` holds the pharmacy's own Tally company, ledgers and voucher types for when it sells under its own GSTIN; the
+screen edits its `company` and sends its other names back as they were. A `PUT` replaces the whole map: a client must send
+`pharmacyGst` back too, or its names return to the built-in ones and its documents to the hospital's company.
 The accountant's steps in Tally before the first post are in
 [NANA-THENI-ANSWERS-ACCOUNTS.md](../deployment/NANA-THENI-ANSWERS-ACCOUNTS.md#3-the-accountants-steps-in-tally-before-go-live).
 

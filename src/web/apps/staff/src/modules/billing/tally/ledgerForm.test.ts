@@ -44,6 +44,23 @@ const map: TallyLedgerMap = {
     modeLedgers: { Cash: 'Pharmacy Cash' },
   },
   canteen: { include: false, sales: 'Canteen Sales', onAccount: 'Staff Canteen Recoverable', modeLedgers: {} },
+  pharmacyGst: {
+    company: null,
+    outputCgst: 'Pharmacy Output CGST',
+    outputSgst: 'Pharmacy Output SGST',
+    outputIgst: 'Pharmacy Output IGST',
+    inputCgst: 'Pharmacy Input CGST',
+    inputSgst: 'Pharmacy Input SGST',
+    inputIgst: 'Pharmacy Input IGST',
+    purchaseType: 'Pharmacy Purchase',
+    debitNoteType: 'Pharmacy Debit Note',
+    dueToPharmacy: 'Pharmacy Account',
+    hospitalAccount: 'Hospital In-patient Account',
+    packageMedicines: 'Medicines Used in Packages',
+    creditNoteType: 'Pharmacy Credit Note',
+    receiptType: 'Pharmacy Receipt',
+    salesType: 'Pharmacy GSTIN Sales',
+  },
   salesLedgerPerGstRate: true,
   purchaseReturns: 'Purchase Returns',
   inputCgst: 'Input CGST',
@@ -89,7 +106,7 @@ describe('ledger names form', () => {
   });
 
   it('saves the same map it was given', () => {
-    const saved = toLedgerMap(ledgerFormSchema.parse(toLedgerForm(map)));
+    const saved = toLedgerMap(ledgerFormSchema.parse(toLedgerForm(map)), map);
 
     expect(saved.incomeByDepartment).toEqual({ LAB: 'Laboratory Income', RAD: 'Radiology Income' });
     expect(saved.modeLedgers).toEqual({ Card: 'HDFC Card Settlement' });
@@ -131,12 +148,12 @@ describe('ledger names form', () => {
     expect(blank.success).toBe(false);
     expect(blank.error!.issues.map((issue) => issue.path.join('.'))).toEqual(['doctorPayablePrefix']);
 
-    const saved = toLedgerMap(ledgerFormSchema.parse({ ...form, doctorPayablePrefix: '  Dr Payable - ' }));
+    const saved = toLedgerMap(ledgerFormSchema.parse({ ...form, doctorPayablePrefix: '  Dr Payable - ' }), map);
     expect(saved.doctorPayablePrefix).toBe('Dr Payable - ');
   });
 
   it('keeps the voucher types, the narration, purchases and the supplier ledgers as they are', () => {
-    const saved = toLedgerMap(ledgerFormSchema.parse(toLedgerForm(map)));
+    const saved = toLedgerMap(ledgerFormSchema.parse(toLedgerForm(map)), map);
 
     expect(saved.voucherTypes).toEqual(map.voucherTypes);
     expect(saved.patientInNarration).toBe('NameAndUhid');
@@ -173,7 +190,7 @@ describe('ledger names form', () => {
       ]),
     );
     expect(
-      toLedgerMap(ledgerFormSchema.parse({ ...form, voucherTypes: { ...form.voucherTypes, outPatient: ' OP ' } }))
+      toLedgerMap(ledgerFormSchema.parse({ ...form, voucherTypes: { ...form.voucherTypes, outPatient: ' OP ' } }), map)
         .voucherTypes.outPatient,
     ).toBe('OP');
   });
@@ -186,9 +203,10 @@ describe('ledger names form', () => {
         ...form,
         bankLedgers: [{ ledger: ' HDFC Current Account ' }, { ledger: 'Cheques in Hand' }],
       }),
+      map,
     );
     expect(listed.bankLedgers).toEqual(['HDFC Current Account', 'Cheques in Hand']);
-    expect(toLedgerMap(ledgerFormSchema.parse({ ...form, bankLedgers: [] })).bankLedgers).toEqual([]);
+    expect(toLedgerMap(ledgerFormSchema.parse({ ...form, bankLedgers: [] }), map).bankLedgers).toEqual([]);
 
     const wrong = ledgerFormSchema.safeParse({
       ...form,
@@ -208,7 +226,7 @@ describe('ledger names form', () => {
 
     // While the defaults are used, rows left from before are neither checked nor saved.
     const byDefault = ledgerFormSchema.parse({ ...form, bankLedgersDefault: true, bankLedgers: [{ ledger: '' }] });
-    expect(toLedgerMap(byDefault).bankLedgers).toBeNull();
+    expect(toLedgerMap(byDefault, map).bankLedgers).toBeNull();
   });
 
   it("shows a facility's own bank ledgers as listed", () => {

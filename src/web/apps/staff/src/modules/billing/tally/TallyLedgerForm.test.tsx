@@ -49,6 +49,23 @@ const map: TallyLedgerMap = {
   posCharges: 'Card & UPI Charges (MDR)',
   pharmacy: { include: true, sales: 'Pharmacy Sales', onAccount: 'Pharmacy Receivables', modeLedgers: {} },
   canteen: { include: true, sales: 'Canteen Sales', onAccount: 'Staff Canteen Recoverable', modeLedgers: {} },
+  pharmacyGst: {
+    company: null,
+    outputCgst: 'Pharmacy Output CGST',
+    outputSgst: 'Pharmacy Output SGST',
+    outputIgst: 'Pharmacy Output IGST',
+    inputCgst: 'Pharmacy Input CGST',
+    inputSgst: 'Pharmacy Input SGST',
+    inputIgst: 'Pharmacy Input IGST',
+    purchaseType: 'Pharmacy Purchase',
+    debitNoteType: 'Pharmacy Debit Note',
+    dueToPharmacy: 'Pharmacy Account',
+    hospitalAccount: 'Hospital In-patient Account',
+    packageMedicines: 'Medicines Used in Packages',
+    creditNoteType: 'Pharmacy Credit Note',
+    receiptType: 'Pharmacy Receipt',
+    salesType: 'Pharmacy GSTIN Sales',
+  },
   salesLedgerPerGstRate: true,
   purchaseReturns: 'Purchase Returns',
   inputCgst: 'Input CGST',
@@ -144,6 +161,51 @@ describe('TallyLedgerForm', () => {
     expect(screen.getByRole('switch', { name: 'The ledgers HC360 posts bank money to' })).toBeDisabled();
     expect(screen.getByRole('combobox', { name: 'Goods receipts posted as purchases' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Save ledger names' })).not.toBeInTheDocument();
+  });
+});
+
+describe("TallyLedgerForm: the pharmacy's own Tally company", () => {
+  const renamed: TallyLedgerMap = {
+    ...map,
+    pharmacyGst: { ...map.pharmacyGst, company: 'Test Pharmacy Books', outputCgst: 'Medicines CGST' },
+  };
+
+  it("keeps the pharmacy's company and its other names when something else is changed", async () => {
+    vi.mocked(tallyApi.saveLedgers).mockClear();
+    renderForm(true, renamed);
+    expect(screen.getByRole('textbox', { name: "Pharmacy's Tally company" })).toHaveValue('Test Pharmacy Books');
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Round off' }), 's');
+    await save();
+
+    expect(tallyApi.saveLedgers).toHaveBeenCalledWith(
+      expect.objectContaining({ roundOff: 'Round Offs', pharmacyGst: renamed.pharmacyGst }),
+    );
+  });
+
+  it('is empty until the hospital names it, then saves the name', async () => {
+    vi.mocked(tallyApi.saveLedgers).mockClear();
+    renderForm();
+    const company = screen.getByRole('textbox', { name: "Pharmacy's Tally company" });
+    expect(company).toHaveValue('');
+
+    await userEvent.type(company, ' Test Pharmacy Books ');
+    await save();
+
+    expect(tallyApi.saveLedgers).toHaveBeenCalledWith(
+      expect.objectContaining({ pharmacyGst: { ...map.pharmacyGst, company: 'Test Pharmacy Books' } }),
+    );
+  });
+
+  it("goes back to the hospital's company when emptied, the other names kept", async () => {
+    vi.mocked(tallyApi.saveLedgers).mockClear();
+    renderForm(true, renamed);
+    await userEvent.clear(screen.getByRole('textbox', { name: "Pharmacy's Tally company" }));
+    await save();
+
+    expect(tallyApi.saveLedgers).toHaveBeenCalledWith(
+      expect.objectContaining({ pharmacyGst: { ...renamed.pharmacyGst, company: null } }),
+    );
   });
 });
 

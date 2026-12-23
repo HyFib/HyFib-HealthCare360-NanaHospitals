@@ -156,6 +156,7 @@ public sealed class TallyLedgerMapValidator : AbstractValidator<TallyLedgerMap>
             .WithMessage("Each payment mode needs a known mode and a ledger name of at most 100 characters.");
         RuleFor(x => x.Pharmacy).NotNull().SetValidator(new CounterValidator());
         RuleFor(x => x.Canteen).NotNull().SetValidator(new CounterValidator());
+        RuleFor(x => x.PharmacyGst).NotNull().SetValidator(new PharmacyGstValidator());
         RuleFor(x => x.VoucherTypes).NotNull().SetValidator(new VoucherTypesValidator());
         RuleFor(x => x.BankLedgers).Must(list => list is null || list.Count <= MaxBankLedgers).WithMessage($"List at most {MaxBankLedgers} bank ledgers.");
         RuleForEach(x => x.BankLedgers).Must(BeALedgerName).WithMessage(LedgerMessage);
@@ -175,6 +176,30 @@ public sealed class TallyLedgerMapValidator : AbstractValidator<TallyLedgerMap>
 
     internal static bool BeAVoucherType(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Trim().Length <= MaxVoucherType && !value.Any(char.IsControl);
+
+    /// <summary>The pharmacy's own company (none: the hospital's), ledgers and voucher types.</summary>
+    private sealed class PharmacyGstValidator : AbstractValidator<TallyPharmacyGst>
+    {
+        public PharmacyGstValidator()
+        {
+            RuleFor(x => x.Company).Must(name => string.IsNullOrWhiteSpace(name) || BeALedgerName(name))
+                .WithMessage($"Enter the company's name as it is in Tally, on one line and at most {MaxName} characters.");
+            RuleFor(x => x.OutputCgst).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.OutputSgst).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.OutputIgst).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.InputCgst).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.InputSgst).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.InputIgst).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.DueToPharmacy).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.HospitalAccount).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.PackageMedicines).Must(BeALedgerName).WithMessage(LedgerMessage);
+            RuleFor(x => x.PurchaseType).Must(BeAVoucherType).WithMessage(VoucherTypeMessage);
+            RuleFor(x => x.DebitNoteType).Must(BeAVoucherType).WithMessage(VoucherTypeMessage);
+            RuleFor(x => x.CreditNoteType).Must(BeAVoucherType).WithMessage(VoucherTypeMessage);
+            RuleFor(x => x.ReceiptType).Must(BeAVoucherType).WithMessage(VoucherTypeMessage);
+            RuleFor(x => x.SalesType).Must(BeAVoucherType).WithMessage(VoucherTypeMessage);
+        }
+    }
 
     private sealed class VoucherTypesValidator : AbstractValidator<TallyVoucherTypes>
     {
