@@ -392,15 +392,24 @@ function ReferralView({ referral: r }: { referral: PhysioReferralDetail }) {
           columns={[
             { key: 'n', header: '#', width: 50, render: (s) => s.sessionNumber },
             { key: 'when', header: 'When', render: (s) => formatDateTime(s.scheduledAt) },
+            // At a 1280 px window the row buttons covered the billing column (PC check of 21 Dec 2026, 1280 px window):
+            // an attended session's billing now sits under its status.
             {
               key: 'status',
               header: 'Status',
               render: (s) => (
-                <StatusBadge
-                  status={s.status}
-                  tone={physioSessionStatusTone[s.status]}
-                  label={physioSessionStatusLabel[s.status]}
-                />
+                <span>
+                  <StatusBadge
+                    status={s.status}
+                    tone={physioSessionStatusTone[s.status]}
+                    label={physioSessionStatusLabel[s.status]}
+                  />
+                  {s.status === 'Attended' && (
+                    <span style={{ display: 'block', marginTop: 2 }}>
+                      <ChargeBadge status={s.chargeStatus} />
+                    </span>
+                  )}
+                </span>
               ),
             },
             {
@@ -425,12 +434,6 @@ function ReferralView({ referral: r }: { referral: PhysioReferralDetail }) {
             },
             { key: 'note', header: 'Progress note', priority: 'low', render: (s) => s.progressNote ?? '' },
             { key: 'by', header: 'Therapist', priority: 'low', render: (s) => s.therapistName ?? '—' },
-            {
-              key: 'bill',
-              header: 'Billing',
-              priority: 'low',
-              render: (s) => (s.status === 'Attended' ? <ChargeBadge status={s.chargeStatus} /> : '—'),
-            },
           ]}
           rowActions={
             canTreat

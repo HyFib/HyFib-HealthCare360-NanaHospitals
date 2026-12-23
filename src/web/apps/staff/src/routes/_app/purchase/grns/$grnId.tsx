@@ -10,17 +10,27 @@ import {
 } from '@fluentui/react-components';
 import { DismissCircleRegular, SendRegular, OpenRegular, PrintRegular, TagRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatDateTime, formatInr, isApiError } from '@hc360/core';
-import { ConfirmDialog, DataTable, ErrorState, LoadingState, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import {
+  ConfirmDialog,
+  DataTable,
+  ErrorState,
+  LoadingState,
+  Page,
+  PageHeader,
+  Section,
+  useNotify,
+  WholeText,
+} from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
 import { PendingApprovals } from '@/modules/approvals/PendingApprovals';
-import { formatPercent, formatQty } from '@/modules/inventory/format';
+import { formatExpiry, formatPercent, formatQty } from '@/modules/inventory/format';
 import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
 import { ReasonDialog } from '@/modules/inventory/ReasonDialog';
-import { Detail, DetailGrid, DocStatus, ExpiryText } from '@/modules/inventory/StockBits';
+import { Detail, DetailGrid, DocStatus } from '@/modules/inventory/StockBits';
 import { PrintTagsDialog } from '@/modules/pharmacy/PrintTagsDialog';
 import type { PharmacyTag } from '@/modules/pharmacy/tags';
 import { purchaseApi, purchaseKeys, purchaseQueries, type GoodsReceiptLineDto } from '@/modules/purchase/api';
@@ -225,20 +235,26 @@ function GrnPage() {
               rows={g.lines}
               getRowId={(l) => l.id}
               size="small"
+              // Beside the invoice value, eight columns were some 140 px too wide at a 1280 px window, and "Into stock"
+              // was out of view (PC check of 21 Dec 2026). The expiry is now under the batch, and the tax split under
+              // the GST rate it comes from.
               columns={[
                 {
                   key: 'item',
                   header: 'Item',
+                  wrap: true,
                   render: (l) => (
                     <span>
                       <Text weight="semibold">{l.itemName}</Text>
                       <Caption1 block className={styles.muted}>
-                        Batch {l.batchNumber} · MRP {formatInr(l.mrp)}
+                        Batch <WholeText>{l.batchNumber}</WholeText> · expires {formatExpiry(l.expiryDate)}
+                      </Caption1>
+                      <Caption1 block className={styles.muted}>
+                        MRP {formatInr(l.mrp)}
                       </Caption1>
                     </span>
                   ),
                 },
-                { key: 'exp', header: 'Expiry', render: (l) => <ExpiryText date={l.expiryDate} /> },
                 {
                   key: 'qty',
                   header: 'Qty',
@@ -258,16 +274,23 @@ function GrnPage() {
                   render: (l) =>
                     `${formatInr(l.rate)}${l.discountPercent ? ` − ${formatPercent(l.discountPercent)}` : ''}`,
                 },
-                { key: 'gst', header: 'GST', align: 'end', width: 70, render: (l) => formatPercent(l.gstRate) },
                 {
-                  key: 'tax',
-                  header: g.isInterState ? 'IGST' : 'CGST + SGST',
+                  key: 'gst',
+                  header: 'GST',
                   align: 'end',
-                  priority: 'low',
-                  render: (l) =>
-                    g.isInterState
-                      ? formatInr(l.igstAmount)
-                      : `${formatInr(l.cgstAmount)} + ${formatInr(l.sgstAmount)}`,
+                  render: (l) => (
+                    <span>
+                      {formatPercent(l.gstRate)}
+                      {g.isInterState ? (
+                        <Caption1 block>IGST {formatInr(l.igstAmount)}</Caption1>
+                      ) : (
+                        <>
+                          <Caption1 block>CGST {formatInr(l.cgstAmount)}</Caption1>
+                          <Caption1 block>SGST {formatInr(l.sgstAmount)}</Caption1>
+                        </>
+                      )}
+                    </span>
+                  ),
                 },
                 {
                   key: 'total',

@@ -72,8 +72,15 @@ function SupplierPaymentsPage() {
           onPageChange={setPage}
           emptyTitle="No payment recorded yet"
           columns={[
-            { key: 'number', header: 'Payment', width: 150, render: (p) => <Text font="monospace">{p.number}</Text> },
-            { key: 'date', header: 'Paid on', width: 110, render: (p) => formatDateOnly(p.paidOn) },
+            // The number as wide as it is, never cut, and the date and status no wider than they need, with the advance
+            // shorter under the amount: at a 1280 px window the pinned Status covered the amount (PC check of 21 Dec 2026).
+            {
+              key: 'number',
+              header: 'Payment',
+              fitContent: true,
+              render: (p) => <Text font="monospace">{p.number}</Text>,
+            },
+            { key: 'date', header: 'Paid on', width: 90, render: (p) => formatDateOnly(p.paidOn) },
             { key: 'vendor', header: 'Supplier', render: (p) => <Text weight="semibold">{p.vendorName}</Text> },
             {
               key: 'mode',
@@ -100,14 +107,14 @@ function SupplierPaymentsPage() {
               render: (p) => (
                 <span>
                   {formatInr(p.amount)}
-                  {p.advance > 0 && <Caption1 block>of which advance {formatInr(p.advance)}</Caption1>}
+                  {p.advance > 0 && <Caption1 block>{formatInr(p.advance)} advance</Caption1>}
                 </span>
               ),
             },
             {
               key: 'status',
               header: 'Status',
-              width: 110,
+              width: 90,
               render: (p) =>
                 p.status === 'Cancelled' ? (
                   <Badge color="danger" title={p.cancelReason ?? undefined}>

@@ -228,6 +228,13 @@ internal sealed class BridgeHost(
                     shown);
             }
 
+            case "printer.choose":
+            {
+                // Null when the person closed the dialog. Older HC360 Desktops answer method_not_found.
+                var request = parameters?.Deserialize<ChoosePrinterRequest>(Json) ?? new ChoosePrinterRequest();
+                return await printing.ChooseAsync(request);
+            }
+
             case "printer.printHtml":
             {
                 var request = Required(parameters).Deserialize<PrintHtmlRequest>(Json) ?? throw new BridgeException("bad_request", "Nothing to print.");

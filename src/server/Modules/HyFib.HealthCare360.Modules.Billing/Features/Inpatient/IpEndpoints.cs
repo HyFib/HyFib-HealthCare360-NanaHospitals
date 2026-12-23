@@ -29,6 +29,9 @@ internal static class IpEndpoints
         group.MapGet("/{id:guid}", Get).RequireAnyPermission(Readers);
         group.MapGet("/by-admission/{admissionId:guid}", GetByAdmission).RequireAnyPermission(Readers);
         group.MapPut("/{id:guid}", Update).RequirePermission(BillingPermissions.IpManage).WithValidation<UpdateIpAccountRequest>();
+        group.MapPut("/{id:guid}/surgery-estimate", EstimateSurgery)
+            .RequireAnyPermission(BillingPermissions.Deposits, BillingPermissions.IpManage)
+            .WithValidation<SurgeryEstimateRequest>();
         group.MapGet("/{id:guid}/running-bill", RunningBill).RequireAnyPermission(Readers);
         group.MapGet("/{id:guid}/package-status", PackageStatus).RequireAnyPermission(Readers);
         group.MapPut("/{id:guid}/package", AssignPackage).RequirePermission(BillingPermissions.IpManage).WithValidation<AssignPackageRequest>();
@@ -86,6 +89,8 @@ internal static class IpEndpoints
                 a.EstimatedAmount,
                 DepositBalance = a.DepositReceived - a.DepositAdjusted - a.DepositRefunded,
                 HasPackage = a.PackageId != null,
+                a.SurgeryEstimate,
+                a.Version,
                 PayerName = db.Set<Payer>().Where(p => p.Id == a.PayerId).Select(p => p.Name).FirstOrDefault(),
             })
             .ToPagedResultAsync(page, ct);
@@ -114,7 +119,7 @@ internal static class IpEndpoints
             var name = patient?.FullName is { } fullName && hidden.Contains(a.PatientId) ? PatientNames.Restricted(fullName) : patient?.FullName;
             return new IpAccountListItem(
                 a.Id, a.AdmissionId, a.AdmissionNumber, a.PatientId, patient?.Uhid, name, a.PayerType, a.PayerName, a.Status, a.AdmittedAt,
-                a.DischargedAt, a.EstimatedAmount, a.DepositBalance, a.HasPackage);
+                a.DischargedAt, a.EstimatedAmount, a.DepositBalance, a.HasPackage, a.SurgeryEstimate, a.Version);
         }));
     }
 
@@ -149,6 +154,32 @@ internal static class IpEndpoints
 
         // Another kind of payer, or another plan than the payer's, waits for a second person: the request is returned, as asked for.
         return updated.Value is { } approval ? TypedResults.Accepted($"/api/v1/approvals/{approval.Id}", approval) : TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// The surgery's approximate cost, for the advance receipts of a stay whose advance is taken on a card terminal or by a
+    /// payment link; the counter sends it with the advance itself.
+    /// </summary>
+    private static async Task<IResult> EstimateSurgery(
+        Guid id, SurgeryEstimateRequest request, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct)
+    {
+        var (stay, refused) = await OpenAsync(id, db, guard, ct);
+        if (stay is null)
+        {
+            return refused!;
+        }
+
+        var account = await db.Set<IpAccount>().FirstAsync(a => a.Id == id, ct);
+        if (!account.IsActive)
+        {
+            return Error.Rule("billing.ip_account_inactive", "The patient has been discharged: no more advances are taken.").ToProblem();
+        }
+
+        db.SetExpectedVersion(account, request.Version);
+        account.EstimateSurgery(request.Amount);
+        await db.SaveChangesAsync(ct);
+        await audit.PatientRecordAccessedAsync(stay.PatientId, $"Changed the surgery estimate of admission {stay.AdmissionNumber}", ct);
+        return TypedResults.NoContent();
     }
 
     private static async Task<IResult> RunningBill(Guid id, IpBillingService ip, HospitalDbContext db, PatientAccessGuard guard, IAuditLogger audit, CancellationToken ct) =>

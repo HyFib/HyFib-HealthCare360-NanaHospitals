@@ -66,7 +66,11 @@ approvals, the audit trail, backups, System health, the patient register (UHID, 
 privacy (MODULE-ROLLOUT-PLAN.md, section 3.2).
 
 **Enforced so far.** The patient portal, video consultations, ABDM health records, dialysis and the blood bank are
-enforced as the next table says. The other department switches are recorded, keep what they need and are audited from
+enforced as the next table says. Food ordered from the beds was put under the canteen switch when it was built: while
+the canteen is off, the beds' QR codes (`/api/v1/canteen/room-qr`), the room orders (`/api/v1/canteen/room-orders`) and
+the page a bed's card opens (`/api/v1/public/room-orders`) answer 503, but the counter, the menu and staff credit still
+wait for the switch and keep working. As the canteen now has endpoints under its switch, the Features screen no longer
+says "Not enforced yet" under it. The other department switches are recorded, keep what they need and are audited from
 the start, but their endpoints are put under them module by module (MODULE-ROLLOUT-PLAN.md, section 9, item 2): until
 a switch's endpoints carry it, its screens and API keep working while it is off, and the Features screen says so under
 it ("Not enforced yet", from `endpoints` of the admin list). `DepartmentSwitchTests` lists the route groups that wait

@@ -47,6 +47,21 @@ internal sealed class PatientAdvanceConfiguration : IEntityTypeConfiguration<Pat
     }
 }
 
+internal sealed class AdvanceMessageConfiguration : IEntityTypeConfiguration<AdvanceMessage>
+{
+    public void Configure(EntityTypeBuilder<AdvanceMessage> b)
+    {
+        b.ToTable("advance_messages", BillingSchema.Name);
+        b.Property(x => x.HeldReason).HasMaxLength(AdvanceMessage.ReasonMaxLength);
+        b.Property(x => x.DecidedByName).HasMaxLength(200);
+        b.HasOne<Receipt>().WithMany().HasForeignKey(x => x.ReceiptId).OnDelete(DeleteBehavior.Restrict);
+
+        // One message per advance, however many times its payment is reported.
+        b.HasIndex(x => x.ReceiptId).IsUnique();
+        b.HasIndex(x => new { x.FacilityId, x.Status, x.CreatedAt });
+    }
+}
+
 internal sealed class ReceiptPaymentConfiguration : IEntityTypeConfiguration<ReceiptPayment>
 {
     public void Configure(EntityTypeBuilder<ReceiptPayment> b)

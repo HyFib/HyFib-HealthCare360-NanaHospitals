@@ -431,12 +431,14 @@ describe('short hours on the attendance sheet', () => {
       />,
     );
     const table = await screen.findByRole('table', { name: 'Attendance' }, SLOW);
-    expect(within(table).getByRole('columnheader', { name: 'Short' })).toBeInTheDocument();
-    expect(within(table).getByRole('columnheader', { name: 'OT-In to OT-Out' })).toBeInTheDocument();
+    // The short hours sit under the time worked and the OT-In to OT-Out time under the overtime (1280 px window).
+    expect(within(table).getByRole('columnheader', { name: 'Worked' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Overtime' })).toBeInTheDocument();
     const rowOf = (name: string) => within(table).getByText(name).closest('tr') as HTMLElement;
     expect(within(rowOf('Meena Raghavan')).queryByText('Not known')).not.toBeInTheDocument();
-    expect(within(rowOf('Meena Raghavan')).getByText('45 min')).toBeInTheDocument();
-    expect(within(rowOf('Arun Nair')).getByText('2 h 15 min')).toBeInTheDocument();
+    expect(within(rowOf('Meena Raghavan')).queryByText(/^Short/)).not.toBeInTheDocument();
+    expect(within(rowOf('Meena Raghavan')).getByText('OT-In to OT-Out 45 min')).toBeInTheDocument();
+    expect(within(rowOf('Arun Nair')).getByText('Short 2 h 15 min')).toBeInTheDocument();
     const unknown = within(rowOf('Divya Rao')).getByText('Not known');
     expect(within(rowOf('Arun Nair')).queryByText('Not known')).not.toBeInTheDocument();
     await user.hover(unknown);
@@ -506,8 +508,9 @@ describe('short hours on the attendance sheet', () => {
     const table = await screen.findByRole('table', { name: 'Attendance summary' }, SLOW);
     expect(await within(table).findByText('3 h 45 min (2 days not known)', {}, SLOW)).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: 'Short hours' })).toBeInTheDocument();
-    expect(within(table).getByRole('columnheader', { name: 'OT-In to OT-Out' })).toBeInTheDocument();
-    expect(within(table).getAllByText('2 h')).not.toHaveLength(0);
+    // The OT-In to OT-Out time sits under the overtime (1280 px window).
+    expect(within(table).getByRole('columnheader', { name: 'Overtime' })).toBeInTheDocument();
+    expect(within(table).getAllByText('OT-In to OT-Out 2 h')).toHaveLength(2);
   });
 });
 

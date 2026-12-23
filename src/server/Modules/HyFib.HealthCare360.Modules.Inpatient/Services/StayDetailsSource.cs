@@ -84,6 +84,25 @@ internal sealed class StayDetailsSource(HospitalDbContext db, ISettingsService s
         return declaration is null ? record : WithDeclaration(record, declaration);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> WardsAsync(IReadOnlyCollection<Guid> admissionIds, CancellationToken cancellationToken)
+    {
+        if (admissionIds.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var beds = await db.Set<BedAssignment>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+            .Where(b => admissionIds.Contains(b.AdmissionId))
+            .Select(b => new { b.AdmissionId, b.WardId, b.FromAt })
+            .ToListAsync(cancellationToken);
+        var last = beds.GroupBy(b => b.AdmissionId).ToDictionary(g => g.Key, g => g.MaxBy(b => b.FromAt)!.WardId);
+        var wardIds = last.Values.Distinct().ToList();
+        var wards = await db.Set<Ward>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter, HospitalDbContext.SoftDeleteFilter]).AsNoTracking()
+            .Where(w => wardIds.Contains(w.Id))
+            .ToDictionaryAsync(w => w.Id, w => w.Name, cancellationToken);
+        return last.Where(stay => wards.ContainsKey(stay.Value)).ToDictionary(stay => stay.Key, stay => wards[stay.Value]);
+    }
+
     /// <summary>
     /// The stay's days as its bill charges them (<see cref="BedDayCalculator.DueDays"/>), counted to <see cref="EndOfCount"/>:
     /// a discharge the summary records for later today or after counts to it, as the final bill will once it comes. A day is

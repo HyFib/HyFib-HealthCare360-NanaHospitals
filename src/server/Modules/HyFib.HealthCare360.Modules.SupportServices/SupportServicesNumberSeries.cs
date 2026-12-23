@@ -19,6 +19,13 @@ public static class SupportServicesNumberSeries
     public static NumberSeriesDefinition CanteenBill { get; } =
         new("canteen-bill", "Canteen bill", "Canteen", "{FAC}CN{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24) { GstDocument = true };
 
+    /// <summary>
+    /// Food ordered from a room's QR code (CAN-05). Not a GST document: what is delivered is charged to the stay, and the
+    /// in-patient bill is the invoice.
+    /// </summary>
+    public static NumberSeriesDefinition RoomFoodOrder { get; } =
+        new("canteen-room-order", "Room food order", "Canteen", "{FAC}RO{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24);
+
     /// <summary>The bar code on each bag of bio-medical waste, printed where it is weighed (BMW Rules 2016, as amended in 2018).</summary>
     public static NumberSeriesDefinition WasteBag { get; } =
         new("bmw-bag", "Bio-medical waste bag", "Bio-medical waste", "{FAC}BW{YY}{SEQ:7}", NumberResetPolicy.Yearly, MaxLength: 24);
@@ -38,5 +45,5 @@ public static class SupportServicesNumberSeries
         new("linen-movement", "Linen movement", "Linen", "{FAC}LN{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24);
 
     internal static IEnumerable<NumberSeriesDefinition> All { get; } =
-        [CssdRequest, WashCycle, SterilisationCycle, CanteenBill, WasteBag, WasteHandover, MortuaryBody, AmbulanceTrip, LinenMovement];
+        [CssdRequest, WashCycle, SterilisationCycle, CanteenBill, RoomFoodOrder, WasteBag, WasteHandover, MortuaryBody, AmbulanceTrip, LinenMovement];
 }

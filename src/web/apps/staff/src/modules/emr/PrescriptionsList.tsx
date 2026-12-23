@@ -33,7 +33,7 @@ import {
   PrintRegular,
 } from '@fluentui/react-icons';
 import { formatDateTime, isApiError, useSession } from '@hc360/core';
-import { DataTable, LoadingState, StatusBadge, useNotify } from '@hc360/ui';
+import { DataTable, LoadingState, StatusBadge, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -307,23 +307,27 @@ export function PrescriptionsList({
         onRowClick={(p) => open(p.id)}
         size="small"
         columns={[
+          // In the encounter's panel at a 1280 px window the Status column covered the doctor, with the setting out of
+          // view (PC check of 21 Dec 2026, 1280 px window): the date and the setting now sit under the number.
           {
             key: 'number',
-            header: 'Prescription',
+            header: 'Prescription, date',
             width: 150,
-            render: (p) => <Text font="monospace">{p.prescriptionNumber}</Text>,
+            wrap: true,
+            render: (p) => (
+              <span>
+                <WholeText>
+                  <Text font="monospace">{p.prescriptionNumber}</Text>
+                </WholeText>
+                <Caption1 block>
+                  {formatDateTime(p.signedAt ?? p.prescribedAt)} · {p.isInpatient ? 'IP' : 'OP'}
+                </Caption1>
+              </span>
+            ),
           },
-          { key: 'date', header: 'Date', width: 170, render: (p) => formatDateTime(p.signedAt ?? p.prescribedAt) },
           { key: 'status', header: 'Status', width: 110, render: (p) => <StatusBadge status={p.status} /> },
-          { key: 'drugs', header: 'Medicines', render: (p) => p.drugs.join(', ') },
-          { key: 'doctor', header: 'Doctor', priority: 'low', render: (p) => p.practitionerName ?? '—' },
-          {
-            key: 'setting',
-            header: 'Setting',
-            priority: 'low',
-            width: 90,
-            render: (p) => (p.isInpatient ? 'IP' : 'OP'),
-          },
+          { key: 'drugs', header: 'Medicines', wrap: true, render: (p) => p.drugs.join(', ') },
+          { key: 'doctor', header: 'Doctor', priority: 'low', wrap: true, render: (p) => p.practitionerName ?? '—' },
         ]}
         rowActions={(p) => (
           <Menu>

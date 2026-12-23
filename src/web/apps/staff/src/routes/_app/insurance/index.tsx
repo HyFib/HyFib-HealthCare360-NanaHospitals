@@ -1,4 +1,4 @@
-import { Button, makeStyles } from '@fluentui/react-components';
+import { Button, Caption1, makeStyles } from '@fluentui/react-components';
 import { AddRegular, DocumentCheckmarkRegular, ShieldCheckmarkRegular } from '@fluentui/react-icons';
 import { formatRelative } from '@hc360/core';
 import { DataTable, KpiCard, Page, PageHeader, Section, StatusBadge } from '@hc360/ui';
@@ -108,19 +108,29 @@ function InsuranceDeskPage() {
               onRowClick={(p) => void navigate({ to: '/insurance/preauths/$preAuthId', params: { preAuthId: p.id } })}
               size="small"
               columns={[
-                { key: 'patient', header: 'Patient', render: (p) => p.patientName ?? p.uhid ?? '—' },
-                { key: 'payer', header: 'Insurer', priority: 'low', render: (p) => p.payerName ?? '—' },
+                // In its narrow card at a 1280 px window the Status column covered the time submitted (PC check of 21
+                // Dec 2026, 1280 px window): the insurer now sits under the patient, and the time under the amount.
+                {
+                  key: 'patient',
+                  header: 'Patient, insurer',
+                  wrap: true,
+                  render: (p) => (
+                    <span>
+                      {p.patientName ?? p.uhid ?? '—'}
+                      {p.payerName && <Caption1 block>{p.payerName}</Caption1>}
+                    </span>
+                  ),
+                },
                 {
                   key: 'amount',
                   header: 'Requested',
                   align: 'end',
-                  render: (p) => <Amount value={p.requestedAmount} />,
-                },
-                {
-                  key: 'when',
-                  header: 'Submitted',
-                  priority: 'low',
-                  render: (p) => formatRelative(p.submittedAt ?? p.createdAt),
+                  render: (p) => (
+                    <span>
+                      <Amount value={p.requestedAmount} />
+                      <Caption1 block>Submitted {formatRelative(p.submittedAt ?? p.createdAt)}</Caption1>
+                    </span>
+                  ),
                 },
                 {
                   key: 'status',

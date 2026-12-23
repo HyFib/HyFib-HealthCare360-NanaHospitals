@@ -109,6 +109,13 @@ export function IpRunningBill({ account }: { account: IpAccountDetail }) {
           insurer share {formatInr(bill.insurance.payerShare)}, patient share {formatInr(bill.insurance.patientShare)}
         </Caption1>
       )}
+      {bill.pharmacyCredits && bill.pharmacyCredits.length > 0 && (
+        <Caption1 className={styles.muted}>
+          Pharmacy counter credit bills still due:{' '}
+          {bill.pharmacyCredits.map((c) => `${c.invoiceNumber} ${formatInr(c.due)}`).join(', ')}. They are not in the
+          amounts above; the provisional bill adds them.
+        </Caption1>
+      )}
       {bill.insurance?.note && <Caption1 className={styles.muted}>{bill.insurance.note}</Caption1>}
 
       <Section flush>

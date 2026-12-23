@@ -16,6 +16,7 @@ import {
   DevicesTable,
   HaiCaseDialog,
   HaiCasesTable,
+  HAI_RATES_NOTE,
   HaiRatesTable,
   InsertDeviceDialog,
   RemoveDeviceDialog,
@@ -91,7 +92,7 @@ function HaiPage() {
                 onOpen={(id) => void navigate({ search: (prev) => ({ ...prev, case: id }), replace: true })}
               />
             </Section>
-            <Section flush title="Rates, last 12 months">
+            <Section flush title="Rates, last 12 months" description={HAI_RATES_NOTE}>
               <HaiRatesTable />
             </Section>
           </>

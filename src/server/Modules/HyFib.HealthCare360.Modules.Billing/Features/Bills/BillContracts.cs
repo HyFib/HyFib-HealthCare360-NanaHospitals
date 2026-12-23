@@ -107,6 +107,8 @@ public sealed record DiscountApprovalDto(
 /// Set when the bill is due an IRN and has no live one (the e-invoice register's own test): its prints say it is not a
 /// valid tax invoice for the buyer (GST rule 48(5)) in place of the IRN.
 /// </param>
+/// <param name="VisitNumber">The OPD number the bill prints beside the UHID; null on a bill of a stay.</param>
+/// <param name="AdmissionNumber">The IPD number a bill of a stay prints beside the UHID.</param>
 public sealed record BillDetail(
     Guid Id,
     string? BillNumber,
@@ -180,7 +182,9 @@ public sealed record BillDetail(
     decimal PayerDebitAmount = 0m,
     string? GstFilingWarning = null,
     MissingIrn? MissingIrn = null,
-    IReadOnlyList<ReturnToCreditDto>? ReturnsToCredit = null);
+    IReadOnlyList<ReturnToCreditDto>? ReturnsToCredit = null,
+    string? VisitNumber = null,
+    string? AdmissionNumber = null);
 
 /// <summary>
 /// A return that came back after the bill was finalized and waits to be credited on it (a payer or a package shared the

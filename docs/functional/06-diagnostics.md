@@ -528,7 +528,7 @@ Screens are grouped by department, with one numbering for the whole part. A pers
 - The lot detail:
   - its facts and a **Period** of 7–365 days;
   - the Levey-Jennings chart;
-  - the **Runs** table: value and z-score, Westgard rules broken, and **Corrective action due**.
+  - the **Runs** table: run time and date, value and z-score, and **Westgard, review**: the outcome, the rules broken, and under them the review or **Corrective action due**.
 
 **What you can do.**
 - **Register control lot** (qc) or **Edit lot**. The fields are:
@@ -940,8 +940,9 @@ Screens are grouped by department, with one numbering for the whole part. A pers
   - **Form**: the number, which opens the study, and the scan date, "Not completed" or "Scan cancelled".
   - **Woman**: name, with UHID · age · living sons and daughters.
   - **Pregnancy**: weeks, or LMP.
-  - **Referred by**, **Indications** and **Result**.
-  - **MTP indicated** and **Doctor**.
+  - **Referred by** and **Indications**.
+  - **Result**, with "MTP indicated: Yes" or "No" once the form is completed.
+  - **Doctor**.
 
 **What you can do.**
 - **Download CSV**, after confirming "Download the register?". The confirmation reads: "The file contains the women's names, UHIDs and the results of their scans. The download is recorded in the audit log with your name. Keep it on a secure computer and delete it once it has been sent."

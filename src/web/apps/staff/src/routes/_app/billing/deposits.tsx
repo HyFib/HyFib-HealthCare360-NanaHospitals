@@ -1,5 +1,5 @@
 import { Button, Caption1, Field, SearchBox, Text, tokens } from '@fluentui/react-components';
-import { BedRegular, PrintRegular, WalletRegular } from '@fluentui/react-icons';
+import { BedRegular, PrintRegular, TextBulletListRegular, WalletRegular } from '@fluentui/react-icons';
 import { formatDate, formatTime, todayIso, useDebouncedValue } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -58,11 +58,16 @@ function DepositsPage() {
         subtitle="Advance (deposit) for an admitted patient, in any payment mode"
         icon={<WalletRegular />}
         actions={
-          canReadAccounts && (
-            <Button icon={<BedRegular />} onClick={() => void navigate({ to: '/billing/ip' })}>
-              All IP accounts
+          <>
+            <Button icon={<TextBulletListRegular />} onClick={() => void navigate({ to: '/billing/advances' })}>
+              IP advance list
             </Button>
-          )
+            {canReadAccounts && (
+              <Button icon={<BedRegular />} onClick={() => void navigate({ to: '/billing/ip' })}>
+                All IP accounts
+              </Button>
+            )}
+          </>
         }
       />
       <ShiftBar />
@@ -99,6 +104,8 @@ function DepositsPage() {
                 uhid: a.uhid,
                 depositBalance: a.depositBalance,
                 estimatedAmount: a.estimatedAmount,
+                surgeryEstimate: a.surgeryEstimate,
+                version: a.version,
               })
             }
             columns={[
@@ -148,6 +155,8 @@ function DepositsPage() {
                     uhid: a.uhid,
                     depositBalance: a.depositBalance,
                     estimatedAmount: a.estimatedAmount,
+                    surgeryEstimate: a.surgeryEstimate,
+                    version: a.version,
                   })
                 }
               >

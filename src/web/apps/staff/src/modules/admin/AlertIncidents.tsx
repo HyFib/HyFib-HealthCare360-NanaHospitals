@@ -94,11 +94,14 @@ export function AlertIncidents() {
           ariaLabel={`Alerts of the last ${REPORT_DAYS} days`}
           rows={past}
           getRowId={(a) => a.id}
+          // Four columns with widths, 1,084 px in all, sat in a card of 310 to 446 px on System health, so most of the
+          // table was out of view at 1366 and 1280 (PC check of 21 Dec 2026, 1280 px window). The alert and its outcome
+          // now share and wrap, with when it cleared under when it was raised.
           columns={[
             {
               key: 'alert',
               header: 'Alert',
-              width: 360,
+              wrap: true,
               render: (a) => (
                 <span>
                   <Text>{a.message}</Text>
@@ -108,15 +111,23 @@ export function AlertIncidents() {
                 </span>
               ),
             },
-            { key: 'raised', header: 'Raised', width: 180, render: (a) => formatDateTime(a.raisedAt) },
-            { key: 'outcome', header: 'Outcome', width: 300, render: (a) => <Status alert={a} /> },
             {
-              key: 'cleared',
-              header: 'Cleared',
-              width: 180,
-              priority: 'low',
-              render: (a) => (a.clearedAt ? formatDateTime(a.clearedAt) : '—'),
+              key: 'raised',
+              header: 'Raised',
+              width: 150,
+              wrap: true,
+              render: (a) => (
+                <span>
+                  {formatDateTime(a.raisedAt)}
+                  {a.clearedAt && (
+                    <Caption1 block className={styles.muted}>
+                      Cleared {formatDateTime(a.clearedAt)}
+                    </Caption1>
+                  )}
+                </span>
+              ),
             },
+            { key: 'outcome', header: 'Outcome', wrap: true, render: (a) => <Status alert={a} /> },
           ]}
           emptyTitle="No alert cleared"
           emptyDescription={`None in the last ${REPORT_DAYS} days.`}

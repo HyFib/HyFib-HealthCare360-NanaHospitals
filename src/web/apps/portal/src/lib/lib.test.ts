@@ -289,6 +289,13 @@ describe('feature switches', () => {
     expect(useFeatureRefusals.getState().refused).toEqual({});
   });
 
+  it("leaves the portal on when another feature is refused (the canteen, behind a bed's food ordering card)", () => {
+    useFeatureRefusals.getState().refuse('canteen');
+    expect(useFeatureRefusals.getState().refused).toEqual({});
+    useFeatureRefusals.getState().refuse('patientPortal');
+    expect(useFeatureRefusals.getState().refused).toEqual({ patientPortal: true });
+  });
+
   it('leaves video consultations out of the menu while they are off', () => {
     const withoutVideo = visibleNavItems((feature) => feature !== 'telehealth');
     expect(withoutVideo.map((item) => item.to)).not.toContain('/video');

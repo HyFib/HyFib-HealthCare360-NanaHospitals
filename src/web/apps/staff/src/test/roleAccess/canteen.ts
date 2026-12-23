@@ -6,8 +6,9 @@ import type {
   StaffBalanceDto,
   StaffStatement,
 } from '@/modules/canteen/api';
+import type { RoomOrderDto, RoomQrListDto } from '@/modules/canteen/roomOrders';
 import { paged, type FakeAnswers, type FakeRequest } from '../fakeApi';
-import { RECORD_ID } from '../roleAccessIds';
+import { RECORD_ID, WARD_ID } from '../roleAccessIds';
 
 // The staff canteen: today's menu (food made in the kitchen, and packaged goods whose stock is tracked), today's bills
 // (completed and cancelled), the day report and staff credit balances.
@@ -37,6 +38,7 @@ const item = (
   displayOrder: 0,
   description: null,
   version: 1,
+  offeredToRooms: true,
   ...overrides,
 });
 
@@ -240,6 +242,141 @@ const STATEMENT: StaffStatement = {
   ],
 };
 
+// Food ordered with the beds' QR codes (CAN-05): one new order for a patient on a diabetic diet, one on its way to an
+// attendant in an isolation room after the patient moved, and the codes of a ward's beds (one retired, one not made).
+const roomOrder = (
+  overrides: Partial<RoomOrderDto> & Pick<RoomOrderDto, 'id' | 'orderNumber' | 'status' | 'for'>,
+): RoomOrderDto => ({
+  placedAt: minutesAgo(6),
+  businessDate: today,
+  admissionId: id('301'),
+  admissionNumber: 'IP2600231',
+  patientId: id('302'),
+  uhid: 'NH2600123',
+  patientName: 'Kamala Devi',
+  deliverTo: { wardId: WARD_ID, wardName: 'General Ward', roomNumber: '12', bedLabel: 'GW-12-1', isIsolation: false },
+  orderedFrom: null,
+  notes: null,
+  amount: 80,
+  chargedAmount: null,
+  diet: null,
+  acceptedAt: null,
+  dispatchedAt: null,
+  deliveredAt: null,
+  deliveredByName: null,
+  cancelledAt: null,
+  cancelledAs: null,
+  cancelReason: null,
+  cancelledByName: null,
+  lines: [
+    {
+      id: id('311'),
+      menuItemId: IDLI,
+      itemName: 'Idli (2 pcs)',
+      quantity: 2,
+      unitPrice: 40,
+      gstRate: 5,
+      priceIncludesGst: true,
+      amount: 80,
+      chargedAmount: null,
+    },
+  ],
+  version: 1,
+  ...overrides,
+});
+
+const ROOM_ORDERS: RoomOrderDto[] = [
+  roomOrder({
+    id: id('201'),
+    orderNumber: 'NHRO26000041',
+    status: 'Placed',
+    for: 'Patient',
+    diet: {
+      dietName: 'Diabetic diet',
+      category: 'Therapeutic',
+      preference: 'Vegetarian',
+      restrictions: ['No added sugar'],
+      allergyNotes: null,
+      check: true,
+    },
+  }),
+  roomOrder({
+    id: id('202'),
+    orderNumber: 'NHRO26000039',
+    status: 'OnTheWay',
+    for: 'Attendant',
+    placedAt: minutesAgo(25),
+    acceptedAt: minutesAgo(22),
+    dispatchedAt: minutesAgo(4),
+    admissionId: id('303'),
+    admissionNumber: 'IP2600228',
+    patientId: id('304'),
+    uhid: 'NH2600098',
+    patientName: 'Ravi Kumar',
+    deliverTo: { wardId: WARD_ID, wardName: 'General Ward', roomNumber: '14', bedLabel: 'GW-14-2', isIsolation: true },
+    orderedFrom: { wardId: WARD_ID, wardName: 'General Ward', roomNumber: '9', bedLabel: 'GW-9-1', isIsolation: false },
+    notes: 'Less sugar in the tea',
+    amount: 40,
+    lines: [
+      {
+        id: id('312'),
+        menuItemId: CHAI,
+        itemName: 'Masala chai',
+        quantity: 2,
+        unitPrice: 20,
+        gstRate: 5,
+        priceIncludesGst: true,
+        amount: 40,
+        chargedAmount: null,
+      },
+    ],
+  }),
+];
+
+const bedCode = (suffix: string, isActive: boolean) => ({
+  id: id(suffix),
+  url: `https://portal.nanahospitals.test/portal/room-order/AbCdEfGhIjKlMnOpQrSt${suffix.slice(-2)}`,
+  isActive,
+  issuedAt: minutesAgo(60 * 24 * 12),
+  version: 1,
+});
+
+const ROOM_QR: RoomQrListDto = {
+  portalReady: true,
+  beds: [
+    {
+      bedId: id('401'),
+      bedLabel: 'GW-12-1',
+      wardId: WARD_ID,
+      wardName: 'General Ward',
+      roomNumber: '12',
+      isCriticalCare: false,
+      isIsolation: false,
+      code: bedCode('411', true),
+    },
+    {
+      bedId: id('402'),
+      bedLabel: 'GW-12-2',
+      wardId: WARD_ID,
+      wardName: 'General Ward',
+      roomNumber: '12',
+      isCriticalCare: false,
+      isIsolation: false,
+      code: bedCode('412', false),
+    },
+    {
+      bedId: id('403'),
+      bedLabel: 'GW-14-2',
+      wardId: WARD_ID,
+      wardName: 'General Ward',
+      roomNumber: '14',
+      isCriticalCare: false,
+      isIsolation: true,
+      code: null,
+    },
+  ],
+};
+
 export const ANSWERS: FakeAnswers = {
   'GET /api/v1/canteen/menu': MENU,
   'GET /api/v1/canteen/sales': paged(SALES),
@@ -247,4 +384,6 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/canteen/reports/daily': DAILY,
   'GET /api/v1/canteen/staff-credit/balances': BALANCES,
   'GET /api/v1/canteen/staff-credit/statement': STATEMENT,
+  'GET /api/v1/canteen/room-orders': ROOM_ORDERS,
+  'GET /api/v1/canteen/room-qr': ROOM_QR,
 };

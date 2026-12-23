@@ -178,11 +178,19 @@ function AdmissionsPage() {
           getRowId={(a) => a.id}
           onRowClick={(a) => void navigate({ to: '/inpatient/admissions/$admissionId', params: { admissionId: a.id } })}
           columns={[
+            // Eight columns needed some 1,140 px, and at a 1280 px window the Status column covered the day and the
+            // payment (PC check of 21 Dec 2026, 1280 px window). The time admitted now sits under the IP number, as the
+            // day reported does on Births, and Status is only as wide as its badge.
             {
               key: 'number',
-              header: 'IP number',
-              width: 150,
-              render: (a) => <Text font="monospace">{a.admissionNumber}</Text>,
+              header: 'IP number, admitted',
+              width: 160,
+              render: (a) => (
+                <span>
+                  <Text font="monospace">{a.admissionNumber}</Text>
+                  <Caption1 block>{formatDateTime(a.admittedAt)}</Caption1>
+                </span>
+              ),
             },
             {
               key: 'patient',
@@ -217,13 +225,6 @@ function AdmissionsPage() {
               render: (a) => a.consultantName ?? '—',
             },
             {
-              key: 'admitted',
-              header: 'Admitted',
-              width: 170,
-              priority: 'low',
-              render: (a) => formatDateTime(a.admittedAt),
-            },
-            {
               key: 'los',
               header: 'Day',
               width: 70,
@@ -250,7 +251,8 @@ function AdmissionsPage() {
             {
               key: 'status',
               header: 'Status',
-              width: 170,
+              // Widened to its widest badge ("Discharge initiated").
+              width: 110,
               render: (a) => (
                 <StatusBadge
                   status={a.status}

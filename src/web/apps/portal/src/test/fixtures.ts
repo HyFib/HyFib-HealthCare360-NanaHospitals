@@ -20,6 +20,7 @@ import type {
   PublicSlotDay,
   RateLine,
 } from '@/lib/types';
+import type { PublicRoomMenu, PublicRoomOrder } from '@/modules/roomOrder/api';
 
 // The portal's pages with canned data, for the accessibility checks in jsdom (accessibility.test.tsx) and in a real
 // browser (a11y/*.spec.ts). No test framework in here.
@@ -440,6 +441,71 @@ export const RATE_LIST: PublicRateList = {
   },
 };
 
+/** The code on a bed's food-ordering card (CAN-05), made up. */
+export const BED_CARD = 'Bed_0123456789abcdefgh';
+
+export const ROOM_MENU: PublicRoomMenu = {
+  hospital: 'Nana Hospitals',
+  ward: 'General Ward',
+  room: '12',
+  bed: 'GW-12-1',
+  closed: null,
+  dailyLimit: 2000,
+  maxLines: 20,
+  maxQuantity: 20,
+  items: [
+    {
+      id: '0199b0c4-0000-7000-8000-000000000001',
+      name: 'Idli (2 pcs)',
+      category: 'Breakfast',
+      price: 40,
+      gstRate: 5,
+      priceIncludesGst: true,
+      isVeg: true,
+      description: 'With sambar and coconut chutney',
+      soldOut: false,
+    },
+    {
+      id: '0199b0c4-0000-7000-8000-000000000002',
+      name: 'Chicken curry meals',
+      category: 'Meals',
+      price: 160,
+      gstRate: 5,
+      priceIncludesGst: true,
+      isVeg: false,
+      description: null,
+      soldOut: false,
+    },
+    {
+      id: '0199b0c4-0000-7000-8000-000000000003',
+      name: 'Masala chai',
+      category: 'Beverages',
+      price: 20,
+      gstRate: 5,
+      priceIncludesGst: false,
+      isVeg: true,
+      description: null,
+      soldOut: true,
+    },
+  ],
+};
+
+/** The order the canteen has once two plates of idli are ordered from the bed. */
+export const ROOM_ORDER: PublicRoomOrder = {
+  id: '0199b0c4-0000-7000-8000-0000000000a1',
+  orderNumber: 'NHRO26000050',
+  status: 'Placed',
+  for: 'Patient',
+  placedAt: hours(-0.1),
+  deliveredAt: null,
+  cancelledAs: null,
+  notes: null,
+  amount: 80,
+  chargedAmount: null,
+  canCancel: true,
+  lines: [{ name: 'Idli (2 pcs)', quantity: 2, amount: 80 }],
+};
+
 export const PORTAL_ANSWERS: FakeAnswers = {
   'GET /api/v1/system/info': { facilityName: 'Nana Hospitals', features: { patientPortal: true, telehealth: true } },
   // The anti-automation check (lib/proofOfWork): a challenge with almost no work, which this server does not check.
@@ -468,4 +534,7 @@ export const PORTAL_ANSWERS: FakeAnswers = {
   [`GET /api/v1/public/doctors/${DOCTOR_ID}/slots`]: SLOT_DAYS,
   'GET /api/v1/public/rate-list': [RATE_FACILITY],
   [`GET /api/v1/public/rate-list/${RATE_FACILITY.id}`]: RATE_LIST,
+  [`GET /api/v1/public/room-orders/${BED_CARD}`]: ROOM_MENU,
+  [`POST /api/v1/public/room-orders/${BED_CARD}/orders`]: ROOM_ORDER,
+  [`GET /api/v1/public/room-orders/${BED_CARD}/orders/${ROOM_ORDER.id}`]: ROOM_ORDER,
 };

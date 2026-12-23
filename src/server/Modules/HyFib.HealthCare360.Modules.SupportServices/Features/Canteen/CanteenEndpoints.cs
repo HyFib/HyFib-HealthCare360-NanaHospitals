@@ -152,5 +152,6 @@ internal static class CanteenEndpoints
         item.TrackStock = request.TrackStock;
         item.DisplayOrder = request.DisplayOrder;
         item.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        item.OfferedToRooms = request.OfferedToRooms ?? item.OfferedToRooms;
     }
 }

@@ -8,7 +8,7 @@ import { FacilityMovedNotice } from '@/shell/FacilityMovedNotice';
 import { facilityChanged } from '@/shell/facilitySwitch';
 import { LockScreen } from '@/shell/LockScreen';
 import { RestrictedSession } from '@/shell/RestrictedSession';
-import { useLockSync } from '@/shell/lockSync';
+import { useLockSync, useLockWhenLeft } from '@/shell/lockSync';
 
 /** Every staff screen lives under this layout: it requires a session and renders the application frame. */
 export const Route = createFileRoute('/_app')({
@@ -31,6 +31,7 @@ function AppLayout() {
   const router = useRouter();
   const queryClient = useQueryClient();
   useLockSync();
+  useLockWhenLeft();
 
   // Session ended elsewhere (signed out, revoked by an administrator, idle timeout on the server), or here from the
   // account menu. Once, when it ends: the screen is read then, not followed. This layout stays on screen until the

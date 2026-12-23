@@ -178,6 +178,7 @@ internal sealed class SupportServicesPatientsMergedHandler(HospitalDbContext db)
         await RepointAsync<PlannedMeal>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<SetIssue>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
         await RepointAsync<CanteenSale>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
+        await RepointAsync<RoomOrder>(x => x.PatientId == from, x => x.PatientId = to, cancellationToken);
 
         // The ambulance's trips and the mortuary's body record are the patient's (review of 4 December 2026): a death the
         // merge carries to the record kept (MergeCarryOver) has its body there too.

@@ -80,7 +80,8 @@ const RECEIPT_STYLES = `
   .gst th, .gst td { font-size: 9px; padding: 0 2px; text-align: right; }
   .gst th:first-child, .gst td:first-child { text-align: left; }
   .cancelled { border: 2px solid #b00; color: #b00; font-weight: 800; text-align: center; margin: 4px 0; }
-  .einvoice-due { font-weight: 800; font-size: 10.5px; border: 1.5px solid #000; padding: 2px 4px; margin: 4px 0; }`;
+  .einvoice-due { font-weight: 800; font-size: 10.5px; border: 1.5px solid #000; padding: 2px 4px; margin: 4px 0; }
+  .hospital-copy { border-top: 1px dashed #333; margin-top: 14px; padding-top: 6px; break-inside: avoid; }`;
 
 /**
  * 80 mm GST invoice / cash memo for a pharmacy sale (OP dispensing or counter sale), with the pharmacy invoice's template.
@@ -312,8 +313,9 @@ export function buildIpIssueSlipHtml(issue: IpIssueDetail, letterhead: Letterhea
 
 /**
  * 80 mm receipt for the cash handed back at the IP pharmacy counter for paid medicine returned from the ward: the refund
- * and bill numbers the billing module gave it, what came back, the amount, and a line for the patient or attendant to sign
- * for the cash. Only a return whose refund is paid prints one.
+ * and bill numbers the billing module gave it, what came back and the amount. The same paper ends with the hospital's copy,
+ * below a line to cut along, which the patient or attendant signs for the cash (Nana Hospitals, 22 Dec 2026). Only a return
+ * whose refund is paid prints one.
  */
 export function buildIpReturnRefundReceiptHtml(
   issue: IpIssueDetail,
@@ -358,8 +360,19 @@ export function buildIpReturnRefundReceiptHtml(
         <tr class="net"><td>Refunded in cash</td><td class="right">${escapeHtml(formatInr(refund.amount))}</td></tr>
       </table>
       <div class="dash"></div>
-      <div class="small" style="margin-top:14px">Received by (patient / attendant): ____________________</div>
       <div class="small center" style="margin-top:6px">Paid at the IP pharmacy counter.</div>
+      <div class="hospital-copy">
+        <div class="center title">HOSPITAL COPY</div>
+        <table class="small">
+          <tr><td>Refund</td><td class="right"><b>${escapeHtml(refund.refundNumber ?? '')}</b></td></tr>
+          <tr><td>Bill of the returns</td><td class="right">${escapeHtml(refund.billNumber ?? '')}</td></tr>
+          <tr><td>Paid</td><td class="right">${escapeHtml(refund.refundedAt ? formatDateTime(refund.refundedAt) : '')}</td></tr>
+          <tr><td>Patient</td><td class="right">${escapeHtml(issue.patient.fullName)} (${escapeHtml(issue.patient.uhid)})</td></tr>
+          <tr><td>Ward return</td><td class="right">${escapeHtml(ret.number)}</td></tr>
+          <tr><td>Refunded in cash</td><td class="right"><b>${escapeHtml(formatInr(refund.amount))}</b></td></tr>
+        </table>
+        <div class="small" style="margin-top:22px">Received by (patient / attendant): ____________________</div>
+      </div>
     </div>`;
   return printDocument(body, {
     title: `Refund ${refund.refundNumber ?? ret.number}`,
