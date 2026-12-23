@@ -449,7 +449,8 @@ public sealed class WebAuthnUnlockService(
     /// <summary>Why the session may not use a device to unlock (and its server name when it may).</summary>
     private async Task<(RelyingParty? RelyingParty, Error? Error)> RefusalAsync(User user, UserSession session, HttpContext http, CancellationToken ct)
     {
-        if (user.Type != UserType.Staff || session.ClientType == "portal" || auth.IsRestricted(user))
+        // Only a session with a lock screen has anything to unlock: not the portal's or the executive dashboard's.
+        if (user.Type != UserType.Staff || !AuthService.LocksScreen(session.ClientType) || auth.IsRestricted(user))
         {
             return (null, StaffOnly);
         }

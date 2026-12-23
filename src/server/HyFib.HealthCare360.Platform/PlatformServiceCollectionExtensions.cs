@@ -219,9 +219,18 @@ public static class PlatformServiceCollectionExtensions
                     return Task.CompletedTask;
                 },
                 // Ended sessions (sign-out, theft detection, admin action, the session limit) stop working immediately,
-                // and a locked one can only be unlocked.
+                // and a locked one can only be unlocked. The executive dashboard's tokens work on its address alone, and
+                // no other token works there: one taken from the staff app reaches nothing from the internet, and one
+                // signed in from the internet reaches nothing else.
                 OnTokenValidated = async context =>
                 {
+                    var executiveToken = context.Principal?.FindFirst(HcClaims.Client)?.Value == AuthService.ExecutiveClient;
+                    if (executiveToken != (Listeners.Of(context.HttpContext) == Listener.Executive))
+                    {
+                        context.Fail(executiveToken ? "This token is for the executive dashboard only." : "This token is not for the executive dashboard.");
+                        return;
+                    }
+
                     var validator = context.HttpContext.RequestServices.GetRequiredService<ISessionValidator>();
                     var state = Guid.TryParse(context.Principal?.FindFirst(HcClaims.Session)?.Value, out var sessionId)
                         ? await validator.GetStateAsync(sessionId, context.HttpContext.RequestAborted)
@@ -428,6 +437,18 @@ public static class PlatformServiceCollectionExtensions
         services.TryAddSingleton<IScratchDatabase, PostgresTools>();
         services.AddSingleton<WifiLinkState>();
         services.AddSingleton<ServedAddresses>();
+
+        // The executive dashboard's address takes only requests that passed Cloudflare Access, when the site uses it: the
+        // token Access signs is checked against the team's keys, read over https.
+        services.AddSingleton<CloudflareAccess>();
+        services.AddScoped<IHealthWarningSource, ExecutiveDashboardWarnings>();
+        services.AddHttpClient(CloudflareAccess.HttpClientName, client =>
+            {
+                client.Timeout = CloudflareAccess.RequestTimeout;
+                client.MaxResponseContentBufferSize = CloudflareAccess.MaxKeySetBytes;
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("HyFib-HC360-Access");
+            })
+            .ConfigurePrimaryHttpMessageHandler(OutboundHttp.CreateHandler);
 
         // HC360 Desktop's self-update (SRS DED-18): packages are checked against the release keys built in.
         services.TryAddSingleton(ReleaseTrust.BuiltIn);

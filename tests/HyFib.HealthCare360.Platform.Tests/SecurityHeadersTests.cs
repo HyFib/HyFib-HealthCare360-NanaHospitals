@@ -46,6 +46,25 @@ public sealed class SecurityHeadersTests
         headers["Cross-Origin-Opener-Policy"].ToString().ShouldBe("same-origin");
     }
 
+    // Published to the internet: figures and a sign-in form, and nothing a page there could be made to reach.
+    [Fact]
+    public async Task The_executive_dashboard_may_use_nothing_but_the_server()
+    {
+        var headers = await HeadersFor("/executive/");
+
+        var csp = headers.ContentSecurityPolicy.ToString();
+        csp.ShouldContain("script-src 'self';");
+        csp.ShouldContain("connect-src 'self';");
+        csp.ShouldContain("frame-ancestors 'none'");
+        csp.ShouldContain("base-uri 'none'");
+        csp.ShouldNotContain("https:");
+        csp.ShouldNotContain("blob:");
+        headers["Permissions-Policy"].ToString()
+            .ShouldBe("camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()");
+        headers["Cross-Origin-Opener-Policy"].ToString().ShouldBe("same-origin");
+        headers["Referrer-Policy"].ToString().ShouldBe("no-referrer");
+    }
+
     private static async Task<IHeaderDictionary> HeadersFor(string path)
     {
         var response = new StartingResponseFeature();

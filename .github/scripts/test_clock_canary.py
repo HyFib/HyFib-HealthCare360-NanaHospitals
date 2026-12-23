@@ -147,12 +147,13 @@ class Running(unittest.TestCase):
 
     def test_the_long_suites_run_in_parts_and_every_one_starts_at_the_instant(self):
         report, started = self.canary("--parts", "2", minutes=7)
-        suites = started[:8]
+        suites = started[:9]
         left_out = [argument for test in cc.WAIT_FOR_MIDNIGHT for argument in ("-method-", test)]
         self.assertEqual([(name, arguments) for name, arguments, _ in suites], [
             ("HyFib.HealthCare360.IntegrationTests-1-of-2", ["-class", "N.A", "-class", "N.C", *left_out]),
             ("HyFib.HealthCare360.IntegrationTests-2-of-2", ["-class", "N.B", *left_out]),
             ("Other.Tests", []),
+            ("web-apps-executive", []),
             ("web-apps-portal", []),
             ("web-apps-staff-1-of-2", ["--shard=1/2"]),
             ("web-apps-staff-2-of-2", ["--shard=2/2"]),
@@ -160,8 +161,9 @@ class Running(unittest.TestCase):
             ("web-packages-ui", []),
         ])
         self.assertEqual({clock for _, _, clock in suites}, {self.INSTANT})
-        self.assertEqual(report["totals"], {"dotnet:HyFib.HealthCare360.IntegrationTests": 8, "dotnet:Other.Tests": 4, "web:apps/portal": 1,
-                                            "web:apps/staff": 2, "web:packages/core": 1, "web:packages/ui": 1})
+        self.assertEqual(report["totals"], {"dotnet:HyFib.HealthCare360.IntegrationTests": 8, "dotnet:Other.Tests": 4,
+                                            "web:apps/executive": 1, "web:apps/portal": 1, "web:apps/staff": 2, "web:packages/core": 1,
+                                            "web:packages/ui": 1})
         self.assertEqual((report["not_run"], report["past_midnight"]), ([], []))
 
     def test_a_part_of_the_integration_tests_that_runs_past_midnight_runs_again_in_two_halves_and_counts_once(self):

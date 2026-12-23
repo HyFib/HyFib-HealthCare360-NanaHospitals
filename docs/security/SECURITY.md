@@ -61,8 +61,9 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
     most) the staff app could still use such a connection.
 - Browsers keep to HTTPS for a year after their first visit (HSTS).
 - The firewall opens only the HTTPS ports of the staff app (7360) and the patient portal (7361), and mDNS, and only on
-  Private/Domain networks. PostgreSQL listens on localhost only. Network lab analysers need their own ports, which the
-  installer opens only when asked (`-LabPorts`), limited to the analysers' addresses.
+  Private/Domain networks. PostgreSQL listens on localhost only, as do the API reference (7362) and the executive
+  dashboard outside the hospital (7363), both off until IT turns them on. Network lab analysers need their own ports,
+  which the installer opens only when asked (`-LabPorts`), limited to the analysers' addresses.
 - **A warm standby** (SRS DED-20, optional) is the one machine let in to PostgreSQL from the network, and only once
   `Enable-HC360Replication.ps1` names its address: `pg_hba.conf` and the firewall take the account `hc360_replicator`
   from that address alone, over TLS (`hostssl`), with a SCRAM password; the account can stream the database and open
@@ -136,6 +137,8 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
     these four and cannot remove them.
   - Required of anyone holding an administrative permission (all-access, or any `admin.` permission), whatever their
     roles are called (`MfaForAdministration`), so a custom role with administrative rights needs it too.
+  - Required of anyone given the executive dashboard outside the hospital (`analytics.executive.remote`): every sign-in
+    there asks for a code.
   - Until it is set up, such an account can do nothing else after signing in, and it cannot be turned off.
 - **Temporary passwords** (account recovery: there is no self-service reset) are 12 random characters, or the
   administrator's choice when creating an account. They must be replaced at first sign-in, and stop working after 72
@@ -165,10 +168,12 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
 - Access tokens:
   - ES256-signed, valid for 10 minutes, held only in memory.
   - Refresh tokens are opaque and rotate on every use, in an HttpOnly, Secure, SameSite=Strict cookie.
-  - The staff app and the patient portal have addresses of their own ("Separate addresses" below) and separate refresh
-    cookies (`hc360_rt` and `hc360_prt`), so signing in to one never replaces the other's session. Browsers send a
-    host's cookies to every port of it, so each address reads only its own app's cookie: the portal's address renews
-    only portal sessions, and nothing there can renew a staff session.
+  - The staff app, the patient portal and the executive dashboard outside the hospital have addresses of their own
+    ("Separate addresses" below) and separate refresh cookies (`hc360_rt`, `hc360_prt` and `hc360_ert`), so signing in to
+    one never replaces another's session. Browsers send a host's cookies to every port of it, so each address reads only
+    its own app's cookie: the portal's address renews only portal sessions, and nothing there can renew a staff session.
+    The executive dashboard's address renews only its own sessions, whose access tokens are marked as such (`cli`): they
+    are refused at every other address, and no other token works there.
   - A refresh token presented after it was spent ends the whole session, and is audited as critical. A retry within
     60 seconds (a response lost on the WiFi link) is re-issued a token once. The token it replaces is retired, so if a
     copy was being replayed, the real client's next refresh ends the session for both. The app's windows on one
@@ -177,13 +182,18 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
     could keep the retired one and sign everyone out.
 - **Sessions** (ASVS V7):
   - **How long:** a session ends 12 hours after sign-in (one clinical shift), or after 2 hours nobody has used it. A
-    patient portal session ends after 20 minutes unused, because portals run on shared and family phones. Together
-    with the lock below, these meet NIST SP 800-63B at AAL2: sign in again within 12 hours, and give a secret again
+    patient portal session ends after 20 minutes unused, because portals run on shared and family phones, and one of the
+    executive dashboard outside the hospital, which has no lock screen, after 15
+    (`HealthCare360:ExecutiveDashboard:SessionIdleMinutes`, at most 60). Together with the lock below, these meet NIST SP
+    800-63B at AAL2: sign in again within 12 hours, and give a secret again
     after 30 minutes unused. The server will not start with `HealthCare360:Security:SessionHours` above 12 or
     `AccessTokenMinutes` above 15 (SRS SEC-02); it names the setting to change (`PlatformOptionsValidator`).
   - **What counts as use:** a key press, click, touch or scroll in the app, which the app reports with each token
     refresh. The refresh itself does not count, since the app refreshes every few minutes in the background. A video
-    consultation in progress counts as use on the portal.
+    consultation in progress counts as use on the portal. A phone or computer that slept was not in use: on waking, the
+    app looks how long that was before it counts the first touch. The executive dashboard's pages run on devices outside
+    the hospital, so there the server keeps the time itself as well: a session not refreshed for the idle limit and an
+    access token's life (10 minutes) ends, whatever use the page then reports.
   - **Idle lock:** staff screens lock after 10 minutes unused (the `ui.idleLockMinutes` setting; 0 turns it off), and
     staff unlock with a PIN or their password. HC360 Desktop also comes back locked each time it is opened, and locks
     when Windows is locked or the terminal's session is disconnected, so where staff share a Windows account the next
@@ -244,7 +254,7 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
       critical) even when the unlock then finds the session ended.
   - **How many at once:** a staff account may have 3 sessions at once (the `security.maxSessionsPerUser` setting; 0
     for no limit). Signing in once more signs out the session used least recently, audited as `auth.session_limit`.
-    Patient portal accounts have no limit.
+    A session of the executive dashboard outside the hospital counts among them. Patient portal accounts have no limit.
   - **Other devices:** under My account › Signed-in devices, staff see their sessions, when each was last used and
     whether it is locked. They can sign out one of the others, or all of them, after giving their password again.
   - **Everybody:** an administrator with `admin.system.manage` can sign out every session but their own, staff and
@@ -252,6 +262,9 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
     password list. It is audited as critical.
   - **Credential changes:** changing the password, or turning two-step verification on or off, signs out the
     account's other sessions. Setting up two-step verification asks for the password first.
+  - **The executive dashboard outside the hospital** is checked again at each renewal, every 10 minutes at most: a
+    session whose account was taken off it since, or no longer has two-step verification, or must change its password,
+    ends (`auth.executive_session_ended`).
 - **Administration needs an enrolled device** (SRS SEC-08). The administrative permissions (`admin.*` and all-access:
   users and roles, settings, devices, backups, integrations, the audit log, the server's own credentials) work only in
   HC360 Desktop on a workstation or tablet IT enrolled; a kiosk or queue display signs staff in, but administers
@@ -318,7 +331,8 @@ What they all share:
 | Pathway | Proof, and its strength | What stops guessing |
 |---|---|---|
 | **Staff sign-in** (staff app, HC360 Desktop) | Username and password: at least 12 characters, none from breach lists. The SuperAdmin, HospitalAdmin, Accountant and HrManager roles, and anyone holding an administrative permission, also give a 6-digit authenticator code (TOTP): two factors (NIST AAL2) for them, one (AAL1) for other staff. Administration works only in HC360 Desktop on an enrolled computer. A role can be limited to enrolled HC360 Desktops for every sign-in; none is by default | The account locks after 5 wrong passwords or codes in a row, for 15 minutes, doubling up to 24 hours |
-| **Renewing a session** | The refresh cookie: 256 random bits, replaced on every use, sent with the `X-HC360-Client` header. A spent one presented again, past a minute's grace for a lost response, ends the session. Sessions end 12 hours after sign-in, or after 2 hours unused (portal: 20 minutes) | Too large to guess |
+| **Executive dashboard outside the hospital** (off by default; DEPLOYMENT.md section 6) | Published through Cloudflare Tunnel, first Cloudflare Access: an identity it signs in, on the hospital's list of e-mail addresses. HC360 checks the token Access signs on every request, the pages' included (RS256, by the hospital's team, for this application, in date), and answers 403 without it. Through Tailscale, a device the hospital let into its tailnet. Then a username, password and 6-digit authenticator code, at every sign-in. Only an account given `analytics.executive.remote` by name, a Super Admin's included, with two-step verification on and no password waiting to be changed. The session opens the headline KPIs alone | As staff sign-in, by the visitor's own address as the tunnel names it. For an account not given the dashboard the password is neither checked nor counted, so nobody outside can test it or lock the account; the answer is a wrong password's, after the same work (`auth.executive_refused` in the audit trail) |
+| **Renewing a session** | The refresh cookie: 256 random bits, replaced on every use, sent with the `X-HC360-Client` header. A spent one presented again, past a minute's grace for a lost response, ends the session. Sessions end 12 hours after sign-in, or after 2 hours unused (portal: 20 minutes; executive dashboard outside the hospital: 15) | Too large to guess |
 | **Lock screen** | The PIN (4 to 6 digits, not all the same or in sequence), the password, or, where the hospital turned it on, a device set up for it: a WebAuthn signature of a one-time challenge by the device's Windows Hello or fingerprint reader, which verifies the person first. It opens only the session it locked | 5 wrong ones (PINs, passwords and refused device answers together) end the session |
 | **Password prompts** before sensitive actions | The password again, from a signed-in staff member | Wrong ones count toward the account lock |
 | **Patient portal sign-in** | A 6-digit code sent by SMS to the registered number, valid 5 minutes: one factor (AAL1), as strong as the phone number | 5 tries per code; 3 codes per number in 15 minutes (the refusal, `auth.otp_throttled`, gives `retryAfterSeconds` until the next is allowed, and the portal counts down to it); a proof of work for asking for a code and for giving it (Anti-automation, below) |
@@ -1780,24 +1794,40 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
   for any edit without a version. The screens send the version their form was filled from, not one fetched since.
 
 ### Application hardening
-- **Separate addresses** (ASVS V3.5.4). The staff app, the patient portal and the API reference each have an origin of
-  their own, so script running on one cannot read the others' pages or storage, or use their sessions:
+- **Separate addresses** (ASVS V3.5.4). The staff app, the patient portal, the API reference and the executive dashboard
+  outside the hospital each have an origin of their own, so script running on one cannot read the others' pages or
+  storage, or use their sessions. Each address sends only its own app's files, asked for by their own names: the other
+  spellings Windows takes (a backslash for a slash, a dot after a folder's name, a folder's short name) find none. The
+  addresses:
   - The staff app, HC360 Desktop and the integrations: port 7360 (`HealthCare360:HttpsPort`).
   - The patient portal: port 7361 (`HealthCare360:PortalHttpsPort`). The portal runs third-party script, the payment
     checkout. Its address serves the portal's pages and API and the few endpoints it shares with the staff app
     (renewing and ending a session, public links, report and prescription checks, the server's name and switches,
     video consultations, health probes and provider webhooks). Nothing else answers there: no staff sign-in, page or
     endpoint. An architecture test fails if an endpoint needing a staff permission ever does.
-  - It is the one address a hospital opens to the internet, so what services outside the hospital call answers there
-    too: provider webhooks, the ABDM gateway's callbacks and the records other providers push (`/api/v3`), and consent
-    managers' events (`/api/v1/consent-managers`). Each is anonymous and proves its sender with a signature or the
-    gateway's token. The FHIR API and SMART on FHIR's OAuth endpoints stay on the staff app's address: an app's
-    authorization hands the browser to the staff sign-in, and the FHIR API reads as a staff account. Partners outside
-    the hospital reach them over a VPN (DEPLOYMENT.md, "Network checklist").
+  - It is the one address a hospital forwards a port to from the internet, so what services outside the hospital call
+    answers there too: provider webhooks, the ABDM gateway's callbacks and the records other providers push
+    (`/api/v3`), and consent managers' events (`/api/v1/consent-managers`). Each is anonymous and proves its sender with
+    a signature or the gateway's token. The FHIR API and SMART on FHIR's OAuth endpoints stay on the staff app's address:
+    an app's authorization hands the browser to the staff sign-in, and the FHIR API reads as a staff account. Partners
+    outside the hospital reach them over a VPN (DEPLOYMENT.md, "Network checklist").
   - The staff app's address sends `/portal/...` to the same page on the portal's address, so links in messages sent,
     and QR codes printed, before the portal moved keep working. It does not serve the portal's own API or sign-in.
   - The API reference, while it is on: port 7362 (`HealthCare360:ApiReferencePort`), listening on the server machine
     only. It runs third-party script too, so its address takes no cookies and sets none.
+  - The executive dashboard outside the hospital, while it is on: port 7363 (`HealthCare360:ExecutiveDashboard`),
+    listening on the server machine only, for a tunnel's agent there to publish (DEPLOYMENT.md section 6; ADR-017). So
+    the hospital opens no port, and the staff app stays on its network.
+    - It serves the dashboard's pages and API, which read the headline KPIs, and the five endpoints its sign-in needs
+      (the password, the code, renewing and ending the session, who is signed in). Nothing else answers there: no health
+      check, public link, webhook or change to an account. The dashboard answers at no other address. Two architecture
+      tests hold both.
+    - Behind Cloudflare Access, it refuses each request without Access's own token (`CloudflareAccess`), so a second
+      hostname put on the tunnel by mistake opens nothing. System health warns while it is set for Cloudflare without
+      that check (`executive.no_access_check`), and when the keys to check with cannot be read
+      (`executive.access_keys_unread`).
+    - The visitor's address, for the sign-in limits and the audit trail, comes from the header the tunnel's agent names it
+      in. The header is read at this address alone, which only a program on the server machine can reach.
   - Each address is told by the port a request arrived on, never by what the request says (its Host or
     `X-HC360-Client` header).
 - Security headers:
@@ -1807,6 +1837,8 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
     - The one exception is patient-portal pages, which may load Razorpay Standard Checkout: the `checkout.razorpay.com`
       and `cdn.razorpay.com` scripts, the `api.razorpay.com` payment frame, and the checkout's calls to
       `api.razorpay.com` and `lumberjack.razorpay.com`. Their opener policy allows the pop-ups some payment methods open.
+    - The executive dashboard's pages, which go out to the internet, may load no media, worker or frame, and their
+      Permissions-Policy allows no camera, microphone or payment.
   - X-Frame-Options through `frame-ancestors 'none'`.
   - `nosniff`, a strict referrer policy, and a Permissions-Policy that allows only camera/microphone for video consults.
   - `no-store` on API responses.
@@ -2252,9 +2284,10 @@ CI runs these checks on every pull request and on main. A pull request cannot me
   - The script's tests use saved audit output and dates (`.github/scripts/test_patch_windows.py`), and run in CI.
 - **SBOMs**: every release attaches a CycloneDX 1.6 SBOM for each package it ships, listed in `SHA256SUMS.txt`
   with the packages. CI makes the same files on every change and keeps them with the run.
-  - `HC360-Server-<version>-win-x64.cdx.json` covers the server and the staff app and portal it serves.
-    `HC360-Desktop-…` covers HC360 Desktop and its updater, and `HC360-LabAgent-…` the lab agent. The staff app and
-    the portal also get one each (`HC360-Staff-…`, `HC360-Portal-…`).
+  - `HC360-Server-<version>-win-x64.cdx.json` covers the server and the staff app, portal and executive dashboard it
+    serves. `HC360-Desktop-…` covers HC360 Desktop and its updater, and `HC360-LabAgent-…` the lab agent. The staff
+    app, the portal and the executive dashboard also get one each (`HC360-Staff-…`, `HC360-Portal-…`,
+    `HC360-Executive-…`).
   - The .NET SBOMs come from the CycloneDX .NET tool (`.config/dotnet-tools.json`), with the .NET runtime packs a
     self-contained package carries added. The web ones come from cdxgen reading `src/web/pnpm-lock.yaml`
     (`tools/sbom/package-lock.json`), without development-only packages. Both tools are pinned, and Dependabot
@@ -2483,6 +2516,13 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     - billing and the insurance desk can no longer open a restricted patient's policy by its id, as they already could
       not open the stay it is shown on.
     The app already refused each of them the page these actions are on, so no screen they use changes.
+17. Before publishing the executive dashboard outside the hospital (DEPLOYMENT.md section 6), decide whether Cloudflare may
+    handle what passes: it opens the encryption to pass the pages on, so the figures, and the sign-in as it is typed, go
+    through it readable. Through Tailscale nobody else can read them. Set up Cloudflare Access before the address exists,
+    list people by their own e-mail address, and publish nothing else on that tunnel. Give `analytics.executive.remote`
+    only to those who need the figures outside, and review them and Access's list with the roles every quarter. Keep the
+    tunnel's token as you keep a password, and update the tunnel's agent every month. `Stop-Service Cloudflared` on the
+    server cuts everyone outside off at once.
 
 ## 4. Reporting a vulnerability
 

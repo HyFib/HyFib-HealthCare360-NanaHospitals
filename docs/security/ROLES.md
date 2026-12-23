@@ -66,11 +66,11 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-310 permissions are declared. 1920 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+311 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1920 | Required (role) | No, always in use |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1922 | Required (role) | No, always in use |
 | `HospitalAdmin` | Hospital administration, masters, users and reports | 224 | 1400 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 558 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 89 | 592 | If the user sets it up | Yes |
@@ -787,7 +787,7 @@ Each permission is listed with its name, by the area that declares it.
 
 </details>
 
-### The 5 permissions no built-in role holds by default
+### The 6 permissions no built-in role holds by default
 
 Only the Super Administrator has them on a new installation, until an administrator who holds them gives them to a role.
 
@@ -797,6 +797,7 @@ Only the Super Administrator has them on a new installation, until an administra
 | `admin.integrations.manage` | Administration | Configure integrations and credentials | 15 |
 | `admin.roles.manage` | Administration | Create roles and assign permissions | 4 |
 | `admin.system.manage` | Administration | Change the server's database password and keys, make backup recovery keys, sign everybody out, and set how long the audit trail is kept and purge it (with a second person) | 15 |
+| `analytics.executive.remote` | Analytics | Sign in to the executive dashboard from outside the hospital, over the internet (an authenticator code every time; a Super Admin needs this too) | 2 |
 | `mtp.certify` | Termination of pregnancy | Record the woman's consent (Form C), the doctors' opinion (Form I) and the termination (Form III) | 9 |
 
 <!-- roles-inventory:end -->

@@ -165,3 +165,26 @@ truth for the days it covers; one that does not sees no change. A doctor rostere
 another. A shift whose hours or OPD flag change does not look again at bookings already made. The front office's stranded
 lists stay per Scheduling leave and session: bookings HR's changes strand are told and stop getting reminders, but are
 not listed there yet.
+
+## ADR-017 — The executive dashboard leaves the hospital through a tunnel, on an address of its own
+**Status:** Accepted (SRS BI-01, away from the hospital)
+**Context:** The hospital's leaders want the Executive dashboard's figures away from the hospital. HC360 runs on one server
+on the hospital network (ADR-001), often behind an internet line with no fixed address. Its staff app opens every patient
+record and must not leave that network. Forwarding a port to it would put every endpoint within anyone's reach. A copy of
+the figures in a cloud would be a second system to secure and keep in step.
+**Decision:** The server serves the dashboard as a small web app of its own, at an address of its own
+(`Listener.Executive`, port 7363), listening on the server machine alone and off by default. That address answers the
+app, its two read-only endpoints and the five sign-in endpoints it needs, and nothing else. A tunnel's agent on the same
+machine publishes it by calling out to its provider, so nothing is opened on the router or in the firewall. Cloudflare
+Tunnel with Cloudflare Access in front is the recommended way: a visitor needs only a browser, and HC360 checks Access's
+signed token on every request itself, so a mistake in Cloudflare's settings opens nothing. Tailscale is the other way,
+for a hospital that wants no third party able to read what passes. Signing in there takes a permission given by name
+(`analytics.executive.remote`), which a Super Admin's right to everything does not cover, and an authenticator code every
+time. Its sessions are a client type of their own: their cookie and tokens work at that address alone, and they end after
+15 minutes unused.
+**Consequences:** Patient records and the staff app stay on the hospital network whatever happens to this address: whoever
+gets past everything in front of it reaches one account's view of the headline figures. Through Cloudflare, the provider
+can read what passes, which the hospital must accept first. Its settings there are the hospital's to make; HC360 checks
+only their result. The tunnel's agent is one more program on the server to keep up to date. The app repeats some of the
+staff app's dashboard; the words and numbers both show are made in one place (`@hc360/core`), so they cannot differ.
+Anything else wanted from outside is a new decision, not one more path at this address.

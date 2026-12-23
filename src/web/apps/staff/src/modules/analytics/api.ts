@@ -1,4 +1,4 @@
-import type { LookupItem, PagedResult } from '@hc360/core';
+import type { KpiSet, KpiStatus, KpiUnit, KpiValue, LookupItem, PagedResult } from '@hc360/core';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 
@@ -202,43 +202,9 @@ export type ExportFormat = 'Xlsx' | 'Csv' | 'Pdf';
 
 // ------------------------------------------------------------------------------------------------ KPIs
 
-export type KpiUnit = 'count' | 'percent' | 'days' | 'minutes' | 'inr' | 'score';
-
-export interface KpiPoint {
-  date: string;
-  value: number;
-}
-
-export interface KpiValue {
-  key: string;
-  label: string;
-  unit: KpiUnit;
-  value: number | null;
-  previous: number | null;
-  changePercent: number | null;
-  higherIsBetter: boolean;
-  reportId: string | null;
-  definition: string;
-  trend: KpiPoint[] | null;
-  /** The facility's target for this period, when one is set (none for a consolidated view). */
-  target?: KpiTargetView | null;
-}
-
-export type KpiStatus = 'Green' | 'Amber' | 'Red';
-
-/**
- * A KPI's target as it applies to the period shown: counts and money are prorated from their monthly target
- * (`prorated`), and `dailyTarget` is drawn under the daily trend.
- */
-export interface KpiTargetView {
-  target: number;
-  amber: number;
-  red: number;
-  prorated: boolean;
-  status: KpiStatus | null;
-  ownerRole: string;
-  dailyTarget: number | null;
-}
+// The KPIs as the server sends them, shared with the executive dashboard reached from outside the hospital
+// (apps/executive).
+export type { KpiSet, KpiStatus, KpiUnit, KpiValue };
 
 /** A facility's stored target (monthly for counts and money). */
 export interface KpiTargetDto {
@@ -277,17 +243,6 @@ export interface SaveKpiTargetRequest {
   redThreshold: number;
   ownerRole: string;
   version?: number;
-}
-
-export interface KpiSet {
-  from: string;
-  to: string;
-  previousFrom: string;
-  previousTo: string;
-  facilityName: string;
-  kpis: KpiValue[];
-  generatedAt: string;
-  dataSource: string;
 }
 
 /** What one KPI means (GET /kpi-definitions): the same definitions the dashboard's tooltips read. */

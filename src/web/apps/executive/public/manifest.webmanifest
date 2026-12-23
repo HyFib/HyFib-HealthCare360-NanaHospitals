@@ -1,0 +1,11 @@
+{
+  "name": "HC360 Executive dashboard",
+  "short_name": "Dashboard",
+  "description": "The hospital's headline figures",
+  "start_url": "/executive/",
+  "scope": "/executive/",
+  "display": "standalone",
+  "background_color": "#FAFAFA",
+  "theme_color": "#0A7CA7",
+  "icons": [{ "src": "/executive/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 310,
-    "guardedEndpoints": 1920,
+    "permissions": 311,
+    "guardedEndpoints": 1922,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1920,
+      "endpoints": 1922,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -1555,7 +1555,7 @@
         "QualityManager"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 14
     },
     {
       "name": "analytics.dashboards.manage",
@@ -1569,6 +1569,14 @@
       "endpoints": 4
     },
     {
+      "name": "analytics.executive.remote",
+      "area": "Analytics",
+      "description": "Sign in to the executive dashboard from outside the hospital, over the internet (an authenticator code every time; a Super Admin needs this too)",
+      "defaultRoles": [],
+      "administrative": false,
+      "endpoints": 2
+    },
+    {
       "name": "analytics.finance.read",
       "area": "Analytics",
       "description": "View revenue, collections, dues, discounts, refunds and doctor-fee reports",
@@ -1577,7 +1585,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 14
     },
     {
       "name": "analytics.kpi_targets.manage",
@@ -1599,7 +1607,7 @@
         "MisAnalyst"
       ],
       "administrative": false,
-      "endpoints": 12
+      "endpoints": 14
     },
     {
       "name": "analytics.pharmacy.patients.read",

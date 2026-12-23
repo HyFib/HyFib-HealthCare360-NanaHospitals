@@ -7,7 +7,6 @@ using HyFib.HealthCare360.Platform.Security;
 using HyFib.HealthCare360.Server;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Microsoft.AspNetCore.StaticFiles;
 using Scalar.AspNetCore;
 using Serilog;
 using Serilog.Events;
@@ -100,6 +99,13 @@ builder.WebHost.ConfigureKestrel(kestrel =>
         kestrel.ListenLocalhost(platformOptions.ApiReferencePort, Https);
     }
 
+    if (platformOptions.ExecutiveDashboard.Enabled)
+    {
+        // The server machine only, for the tunnel agent beside it (cloudflared, or Tailscale) to publish: nothing is opened
+        // in the firewall, and the staff app's address stays on the hospital network (DEPLOYMENT.md).
+        kestrel.ListenLocalhost(platformOptions.ExecutiveDashboard.Port, Https);
+    }
+
     if (platformOptions.HttpRedirectPort > 0)
     {
         kestrel.ListenAnyIP(platformOptions.HttpRedirectPort);
@@ -174,30 +180,10 @@ app.Use((context, next) =>
 });
 app.UseResponseCompression();
 
-var contentTypes = new FileExtensionContentTypeProvider();
-contentTypes.Mappings[".webmanifest"] = "application/manifest+json";
-// The web apps' text files are UTF-8 (Vite's output): saying so leaves the browser nothing to guess.
-foreach (var (extension, type) in new[] { (".html", "text/html"), (".js", "text/javascript"), (".css", "text/css"), (".json", "application/json"), (".svg", "image/svg+xml") })
-{
-    contentTypes.Mappings[extension] = type + "; charset=utf-8";
-}
-
 // A worker node (--role worker) serves no app: only its health checks (UseServerApplication).
 if (platformOptions.ServesApi)
 {
-    app.UseDefaultFiles();
-    app.UseStaticFiles(new StaticFileOptions
-    {
-        ContentTypeProvider = contentTypes,
-        OnPrepareResponse = static context =>
-        {
-            // Vite emits content-hashed assets: cache them for a year; always revalidate HTML.
-            var headers = context.Context.Response.Headers;
-            headers.CacheControl = context.Context.Request.Path.StartsWithSegments("/assets") || context.Context.Request.Path.StartsWithSegments("/portal/assets")
-                ? "public, max-age=31536000, immutable"
-                : "no-cache";
-        },
-    });
+    app.UseAppFiles();
 }
 
 app.UseSerilogRequestLogging(logging =>
@@ -242,8 +228,22 @@ if (platformOptions.ServesApi)
             context.Response.StatusCode = StatusCodes.Status404NotFound;
         }
     }).AllowAnonymous().WithSensitivePath();
+    app.MapFallback("/executive/{**path}", async context =>
+    {
+        if (!await TrySendAppPageAsync(context, app.Environment, "executive/index.html"))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
+    }).AllowAnonymous();
     app.MapFallback(async context =>
     {
+        // The staff app's page is sent at its own address alone: the portal's and the executive dashboard's are on the internet.
+        if (Listeners.Of(context) != Listener.Staff)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
         if (await TrySendAppPageAsync(context, app.Environment, "index.html"))
         {
             return;
@@ -263,8 +263,9 @@ if (platformOptions.ServesApi)
 await app.RunAsync();
 return 0;
 
-// The single-page apps' shell (staff app or portal), never cached, so a new release is picked up at once. It is read
-// through the web root's file provider, as static files are (in development that includes the project's wwwroot).
+// The single-page apps' shell (staff app, portal or executive dashboard), never cached, so a new release is picked up at
+// once. It is read through the web root's file provider, as static files are (in development that includes the project's
+// wwwroot).
 static async Task<bool> TrySendAppPageAsync(HttpContext context, IWebHostEnvironment environment, string page)
 {
     var file = environment.WebRootFileProvider.GetFileInfo(page);

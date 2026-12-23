@@ -43,7 +43,7 @@ LIBFAKETIME = Path("/usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1")
 # libfaketime on, the date unchanged: a test that fails here fails because of the tool or the machine, not the date.
 CONTROL_SECONDS = 120
 
-WEB_SUITES = ("apps/portal", "apps/staff", "packages/core", "packages/ui")
+WEB_SUITES = ("apps/executive", "apps/portal", "apps/staff", "packages/core", "packages/ui")
 INTEGRATION_ASSEMBLY = "HyFib.HealthCare360.IntegrationTests"
 
 # The suites --parts splits: 41 and 32 minutes on the workflow's runner in December 2026, where no other takes two.

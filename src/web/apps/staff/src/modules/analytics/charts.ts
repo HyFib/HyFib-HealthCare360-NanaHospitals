@@ -324,37 +324,5 @@ function kpiAxisLabel(value: number, unit: KpiUnit): string {
 
 // ------------------------------------------------------------------------------------------------ sparkline
 
-/** SVG paths for a tiny trend line and its shaded area inside a `width`×`height` box. */
-export function sparklinePaths(
-  values: readonly number[],
-  width: number,
-  height: number,
-  padding = 2,
-  reference?: number | null,
-): { line: string; area: string; referenceY: number | null } | null {
-  const finite = values.filter((v) => Number.isFinite(v));
-  if (finite.length < 2) {
-    return null;
-  }
-  // A reference (the daily target) widens the scale so its line is always inside the box.
-  const hasReference = reference !== null && reference !== undefined && Number.isFinite(reference);
-  const scale = hasReference ? [...finite, reference] : finite;
-  const min = Math.min(...scale);
-  const max = Math.max(...scale);
-  const span = max - min || 1;
-  const stepX = (width - padding * 2) / (finite.length - 1);
-  const yOf = (value: number) =>
-    max === min ? height / 2 : padding + (1 - (value - min) / span) * (height - padding * 2);
-  const points = finite.map((value, index) => {
-    const x = padding + index * stepX;
-    // A flat series sits in the middle rather than on the floor.
-    return `${round(x)},${round(yOf(value))}`;
-  });
-  const line = `M${points.join(' L')}`;
-  const area = `${line} L${round(padding + (finite.length - 1) * stepX)},${height} L${padding},${height} Z`;
-  return { line, area, referenceY: hasReference ? round(yOf(reference)) : null };
-}
-
-function round(value: number): number {
-  return Math.round(value * 10) / 10;
-}
+// Shared with the executive dashboard reached from outside the hospital (apps/executive).
+export { sparklinePaths } from '@hc360/core';

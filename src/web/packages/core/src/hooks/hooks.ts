@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useState, type RefObject } from 'react';
 import { draftStorage, draftStorageKey } from '../auth/drafts';
-import { lastActivityAt, useSession } from '../auth/session';
+import { beforeActivity, lastActivityAt, useSession } from '../auth/session';
 
 /** Debounces a fast-changing value (search boxes). */
 export function useDebouncedValue<T>(value: T, delayMs = 300): T {
@@ -66,6 +66,9 @@ export function useDraft<T>(key: string | null, value: T, options: { intervalMs?
  * another such spell. Use is what the server is told at each refresh (`markActivity`): a key press, click, touch or
  * scroll in this window or another of the app's windows, or use the app reports itself, such as a video call. The
  * time it is switched on counts as use.
+ *
+ * A phone or computer that sleeps may stop the timer, so a spell is looked for as well when the page is shown again, and
+ * at the next use, before that use would hide it.
  */
 export function useIdle(timeoutMs: number, onIdle: () => void, enabled = true): void {
   const fireIdle = useEffectEvent(onIdle);
@@ -75,9 +78,11 @@ export function useIdle(timeoutMs: number, onIdle: () => void, enabled = true): 
       return;
     }
     const since = Date.now();
+    let usedAt = since;
     let fired = false;
     let timer: ReturnType<typeof setTimeout>;
     const check = () => {
+      clearTimeout(timer);
       const activeAt = Math.max(lastActivityAt(), since);
       const idleMs = Date.now() - activeAt;
       if (idleMs < timeoutMs) {
@@ -93,7 +98,26 @@ export function useIdle(timeoutMs: number, onIdle: () => void, enabled = true): 
       timer = setTimeout(check, Math.min(timeoutMs, 15_000));
     };
     timer = setTimeout(check, timeoutMs);
-    return () => clearTimeout(timer);
+
+    const onShown = () => {
+      if (document.visibilityState === 'visible') {
+        check();
+      }
+    };
+    document.addEventListener('visibilitychange', onShown);
+    const stopListening = beforeActivity(() => {
+      const now = Date.now();
+      if (now - usedAt >= timeoutMs) {
+        check();
+      }
+      usedAt = now;
+      fired = false;
+    });
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onShown);
+      stopListening();
+    };
   }, [timeoutMs, enabled]);
 }
 

@@ -9,6 +9,7 @@ export * from './bridge/fingerprint';
 export * from './bridge/scans';
 export * from './connection/connection';
 export * from './format/format';
+export * from './format/kpi';
 export * from './hooks/hooks';
 export * from './hooks/searchText';
 export * from './print/documents';

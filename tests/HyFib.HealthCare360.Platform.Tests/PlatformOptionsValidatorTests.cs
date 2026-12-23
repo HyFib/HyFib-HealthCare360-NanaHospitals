@@ -65,6 +65,60 @@ public sealed class PlatformOptionsValidatorTests
         problems.ShouldContain(p => p.StartsWith("HealthCare360:RateLimits:PerUser ", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("nanahospitals.cloudflareaccess.com")]
+    [InlineData("https://nanahospitals.cloudflareaccess.com/")]
+    [InlineData("NanaHospitals.CloudflareAccess.com")]
+    public void The_executive_dashboard_may_stand_behind_cloudflare_access(string teamDomain)
+    {
+        var executive = Executive(e => (e.CloudflareAccessTeamDomain, e.CloudflareAccessAudience) = (teamDomain, "4714c1358e65fe4b"));
+
+        PlatformOptionsValidator.Problems(executive).ShouldBeEmpty();
+        executive.ExecutiveDashboard.RequiresCloudflareAccess.ShouldBeTrue();
+        executive.ExecutiveDashboard.CloudflareAccessHost.ShouldBe("nanahospitals.cloudflareaccess.com");
+    }
+
+    // Half of the Access settings must not leave the dashboard open as if there were none.
+    [Theory]
+    [InlineData("nanahospitals.cloudflareaccess.com", null, "CloudflareAccessAudience")]
+    [InlineData("nanahospitals.cloudflareaccess.com", "4714c 1358", "CloudflareAccessAudience")]
+    [InlineData(null, "4714c1358e65fe4b", "CloudflareAccessTeamDomain")]
+    [InlineData("nanahospitals.example.org", "4714c1358e65fe4b", "CloudflareAccessTeamDomain")]
+    [InlineData(".cloudflareaccess.com", "4714c1358e65fe4b", "CloudflareAccessTeamDomain")]
+    [InlineData("evil.example/x.cloudflareaccess.com", "4714c1358e65fe4b", "CloudflareAccessTeamDomain")]
+    [InlineData("http://nanahospitals.cloudflareaccess.com", "4714c1358e65fe4b", "CloudflareAccessTeamDomain")]
+    public void Cloudflare_access_settings_that_cannot_work_are_refused(string? teamDomain, string? audience, string setting) =>
+        PlatformOptionsValidator.Problems(Executive(e => (e.CloudflareAccessTeamDomain, e.CloudflareAccessAudience) = (teamDomain, audience)))
+            .ShouldHaveSingleItem().ShouldContain($"HealthCare360:ExecutiveDashboard:{setting}");
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(60, true)]
+    [InlineData(0, false)]
+    [InlineData(61, false)]
+    public void An_executive_dashboard_session_may_go_unused_for_an_hour_at_most(int minutes, bool accepted)
+    {
+        var problems = PlatformOptionsValidator.Problems(Executive(e => e.SessionIdleMinutes = minutes));
+
+        if (accepted)
+        {
+            problems.ShouldBeEmpty();
+        }
+        else
+        {
+            problems.ShouldHaveSingleItem().ShouldContain("HealthCare360:ExecutiveDashboard:SessionIdleMinutes");
+        }
+    }
+
+    [Fact]
+    public void The_visitors_address_is_taken_from_a_header_that_can_exist()
+    {
+        PlatformOptionsValidator.Problems(Executive(e => e.ClientAddressHeader = "X-Forwarded-For")).ShouldBeEmpty();
+        PlatformOptionsValidator.Problems(Executive(e => e.ClientAddressHeader = "")).ShouldBeEmpty();
+        PlatformOptionsValidator.Problems(Executive(e => e.ClientAddressHeader = "CF Connecting IP")).ShouldHaveSingleItem()
+            .ShouldContain("HealthCare360:ExecutiveDashboard:ClientAddressHeader");
+    }
+
     [Fact]
     public void The_options_fail_validation_when_the_server_reads_them()
     {
@@ -85,6 +139,13 @@ public sealed class PlatformOptionsValidatorTests
 
     private static PlatformOptions Options(int accessTokenMinutes = 10, int sessionHours = 12) =>
         new() { Security = { AccessTokenMinutes = accessTokenMinutes, SessionHours = sessionHours } };
+
+    private static PlatformOptions Executive(Action<ExecutiveDashboardOptions> set)
+    {
+        var options = new PlatformOptions { ExecutiveDashboard = { Enabled = true } };
+        set(options.ExecutiveDashboard);
+        return options;
+    }
 
     private static ServiceProvider Services(string environment, int accessTokenMinutes)
     {

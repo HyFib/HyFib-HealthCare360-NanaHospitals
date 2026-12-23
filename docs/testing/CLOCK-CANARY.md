@@ -24,7 +24,7 @@ From today in India, each run checks:
 | Tomorrow, 23:45 IST | The day is about to turn: a test that needs something a little ahead of now to be today |
 
 Each instant runs twice, as two jobs: the .NET test projects that build on Linux, with PostgreSQL, and the web apps'
-vitest suites (staff, portal, core, ui). Every suite starts at the instant: the clock is set back to it before each.
+vitest suites (staff, portal, executive dashboard, core, ui). Every suite starts at the instant: the clock is set back to it before each.
 
 ### Late in the evening
 

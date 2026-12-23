@@ -1,5 +1,9 @@
-import { formatDateOnly, formatDateTime, formatInr } from '@hc360/core';
-import type { CellValue, KpiStatus, KpiUnit, KpiValue, ReportValueType } from './api';
+import { formatDateOnly, formatDateTime, formatInr, formatInrCompact, formatMinutes } from '@hc360/core';
+import type { CellValue, ReportValueType } from './api';
+
+// The KPI formatting is shared with the executive dashboard reached from outside the hospital (apps/executive), so it
+// lives in @hc360/core; the analytics screens keep importing it from here.
+export { describeRange, formatKpi, formatKpiFull, kpiChange, kpiTargetSummary, type TargetTone } from '@hc360/core';
 
 /**
  * Display formatting for report values, KPI tiles and chart axes (pure, unit-tested). Money uses Indian grouping and
@@ -69,50 +73,6 @@ function formatCalendarDate(value: string): string {
 /** An instant as "09 Dec 2026, 11:10 am" in IST. */
 function formatInstant(value: string): string {
   return Number.isNaN(Date.parse(value)) ? value : formatDateTime(value);
-}
-
-/** "01 Sept 2026 – 15 Sept 2026", or one date when the range is a single day. */
-export function describeRange(from: string | null | undefined, to: string | null | undefined): string {
-  if (!from || !to) {
-    return '—';
-  }
-  return from === to ? formatDateOnly(from) : `${formatDateOnly(from)} – ${formatDateOnly(to)}`;
-}
-
-/** Minutes as "42 min", "2 h 05 min" or "3 d 4 h" (turnaround times). */
-export function formatMinutes(minutes: number): string {
-  const sign = minutes < 0 ? '−' : '';
-  const value = Math.abs(minutes);
-  if (value < 120) {
-    return `${sign}${upToOne.format(value)} min`;
-  }
-  const total = Math.round(value);
-  if (total < 48 * 60) {
-    const hours = Math.floor(total / 60);
-    return `${sign}${hours} h ${String(total % 60).padStart(2, '0')} min`;
-  }
-  const days = Math.floor(total / 1440);
-  return `${sign}${days} d ${Math.round((total % 1440) / 60)} h`;
-}
-
-/** ₹12.35 L / ₹1.2 Cr / ₹8.5 K: rupees abbreviated the Indian way (tiles, axes). */
-export function formatInrCompact(value: number | null | undefined, digits = 2): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return '—';
-  }
-  const abs = Math.abs(value);
-  const sign = value < 0 ? '−' : '';
-  const fmt = new Intl.NumberFormat('en-IN', { maximumFractionDigits: digits });
-  if (abs >= 1e7) {
-    return `${sign}₹${fmt.format(abs / 1e7)} Cr`;
-  }
-  if (abs >= 1e5) {
-    return `${sign}₹${fmt.format(abs / 1e5)} L`;
-  }
-  if (abs >= 1e3) {
-    return `${sign}₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 }).format(abs / 1e3)} K`;
-  }
-  return `${sign}₹${integer.format(abs)}`;
 }
 
 /**
@@ -195,113 +155,6 @@ export function formatCategory(value: string, type: ReportValueType): string {
     default:
       return value;
   }
-}
-
-// ------------------------------------------------------------------------------------------------ KPIs
-
-/** The KPI value in its unit (₹ values abbreviated; the tile shows the full amount on hover). */
-export function formatKpi(value: number | null | undefined, unit: KpiUnit): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return '—';
-  }
-  switch (unit) {
-    case 'count':
-      return integer.format(value);
-    case 'percent':
-      return `${oneDecimal.format(value)}%`;
-    case 'days':
-      return `${oneDecimal.format(value)} ${value === 1 ? 'day' : 'days'}`;
-    case 'minutes':
-      return formatMinutes(value);
-    case 'inr':
-      return formatInrCompact(value);
-    case 'score':
-      return `${value > 0 ? '+' : value < 0 ? '−' : ''}${upToOne.format(Math.abs(value))}`;
-    default:
-      return upToTwo.format(value);
-  }
-}
-
-/** The full KPI value (₹ with paise) for tooltips and screen readers. */
-export function formatKpiFull(value: number | null | undefined, unit: KpiUnit): string {
-  return unit === 'inr' ? formatInr(value ?? null) : formatKpi(value, unit);
-}
-
-export type ChangeTone = 'good' | 'bad' | 'neutral';
-
-export interface KpiChange {
-  /** "+12.4%" or "+3.2 pts" (percentages and scores change in points, not percent of percent). */
-  text: string;
-  direction: 'up' | 'down' | 'flat';
-  tone: ChangeTone;
-  /** "Up 12.4% on the previous period, which is better" (for screen readers and tooltips). */
-  description: string;
-}
-
-/** How a KPI moved against the previous period of the same length, and whether that is good. */
-export function kpiChange(
-  kpi: Pick<KpiValue, 'value' | 'previous' | 'changePercent' | 'higherIsBetter' | 'unit'>,
-): KpiChange | null {
-  if (kpi.value === null || kpi.previous === null) {
-    return null;
-  }
-  const inPoints = kpi.unit === 'percent' || kpi.unit === 'score';
-  const delta = inPoints ? kpi.value - kpi.previous : kpi.changePercent;
-  if (delta === null || !Number.isFinite(delta)) {
-    return null;
-  }
-  const rounded = Math.round(delta * 10) / 10;
-  const direction = rounded > 0 ? 'up' : rounded < 0 ? 'down' : 'flat';
-  const tone: ChangeTone =
-    direction === 'flat' ? 'neutral' : (direction === 'up') === kpi.higherIsBetter ? 'good' : 'bad';
-  const magnitude = `${upToOne.format(Math.abs(rounded))}${inPoints ? ' pts' : '%'}`;
-  const text = direction === 'flat' ? `0${inPoints ? ' pts' : '%'}` : `${direction === 'up' ? '+' : '−'}${magnitude}`;
-  const verdict = tone === 'good' ? ', which is better' : tone === 'bad' ? ', which is worse' : '';
-  const description =
-    direction === 'flat'
-      ? 'No change on the previous period'
-      : `${direction === 'up' ? 'Up' : 'Down'} ${magnitude} on the previous period${verdict}`;
-  return { text, direction, tone, description };
-}
-
-export type TargetTone = 'good' | 'warning' | 'bad' | 'neutral';
-
-export interface KpiTargetSummary {
-  tone: TargetTone;
-  /** "On target", "Needs attention", "Target missed" or "No figure yet": words, never colour alone. */
-  label: string;
-  /** "Target 2,762 for the period". */
-  text: string;
-  /** The whole comparison for screen readers and tooltips. */
-  description: string;
-}
-
-const TARGET_STATUS: Record<KpiStatus, { tone: TargetTone; label: string }> = {
-  Green: { tone: 'good', label: 'On target' },
-  Amber: { tone: 'warning', label: 'Needs attention' },
-  Red: { tone: 'bad', label: 'Target missed' },
-};
-
-/** Where a KPI stands against the facility's target for the period shown, or null when no target is set. */
-export function kpiTargetSummary(
-  kpi: Pick<KpiValue, 'value' | 'unit' | 'higherIsBetter' | 'target'>,
-): KpiTargetSummary | null {
-  const target = kpi.target;
-  if (!target) {
-    return null;
-  }
-  const status = target.status ? TARGET_STATUS[target.status] : { tone: 'neutral' as const, label: 'No figure yet' };
-  const basis = target.prorated ? ' for the period' : '';
-  const side = kpi.higherIsBetter ? 'or below' : 'or above';
-  return {
-    tone: status.tone,
-    label: status.label,
-    text: `Target ${formatKpi(target.target, kpi.unit)}${basis}`,
-    description:
-      `${status.label}: ${formatKpiFull(kpi.value, kpi.unit)} against a target of ${formatKpiFull(target.target, kpi.unit)}` +
-      `${target.prorated ? ' (the monthly target prorated to the period)' : ''}. ` +
-      `Amber at ${formatKpiFull(target.amber, kpi.unit)} ${side}, red at ${formatKpiFull(target.red, kpi.unit)} ${side}.`,
-  };
 }
 
 /** "1.2 MB" for delivery files. */

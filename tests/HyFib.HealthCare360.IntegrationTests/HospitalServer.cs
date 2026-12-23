@@ -264,6 +264,7 @@ public sealed class HospitalServer : IAsyncLifetime
             ["HealthCare360:Security:AccessTokenMinutes"] = "120",
             ["HealthCare360:Network:EnableMdns"] = "false",
             ["HealthCare360:Network:EnableWifiMonitor"] = "false",
+            ["HealthCare360:ExecutiveDashboard:Enabled"] = "true",
             ["HealthCare360:TimeSync:Enabled"] = "false",
             ["HealthCare360:Backup:Enabled"] = "false",
             ["HealthCare360:Backup:BeforeMigrations"] = "false",
@@ -424,6 +425,12 @@ public sealed class HospitalServer : IAsyncLifetime
 
     /// <summary>The API reference's address (<see cref="ListenerPaths"/>), on because the test server runs as development.</summary>
     public Uri ApiReferenceAddress => new($"https://localhost:{Platform.ApiReferencePort}/");
+
+    /// <summary>
+    /// The executive dashboard's address (<see cref="ListenerPaths"/>), on in the test server, with no Cloudflare Access in
+    /// front of it (what Access lets through is CloudflareAccessTests').
+    /// </summary>
+    public Uri ExecutiveAddress => new($"https://localhost:{Platform.ExecutiveDashboard.Port}/");
 
     private PlatformOptions Platform => Services.GetRequiredService<IOptions<PlatformOptions>>().Value;
 
@@ -684,6 +691,9 @@ public sealed class HospitalServer : IAsyncLifetime
 
     /// <summary>The portal's refresh cookie a response set, as <c>name=value</c>; null when it set none (or cleared it).</summary>
     public static string? PortalRefreshCookieOf(HttpResponseMessage response) => CookieOf(response, AuthService.PortalRefreshCookieName);
+
+    /// <summary>The executive dashboard's refresh cookie a response set, as <c>name=value</c>; null when it set none (or cleared it).</summary>
+    public static string? ExecutiveRefreshCookieOf(HttpResponseMessage response) => CookieOf(response, AuthService.ExecutiveRefreshCookieName);
 
     private static string? CookieOf(HttpResponseMessage response, string name) =>
         response.Headers.TryGetValues("Set-Cookie", out var cookies)

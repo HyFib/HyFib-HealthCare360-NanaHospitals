@@ -73,6 +73,8 @@ interface SessionState {
   user: AuthUser | null;
   /** Screen locked after inactivity (session still valid; requires PIN/password to continue). */
   locked: boolean;
+  /** The idle limit, in minutes, of the session this page holds or last held, as the server gave it with the session. */
+  idleMinutes: number | null;
   setAuth(result: AuthResult): void;
   setUser(user: AuthUser): void;
   setLocked(locked: boolean): void;
@@ -98,6 +100,7 @@ export const useSession = create<SessionState>((set, get) => ({
   expiresAt: null,
   user: null,
   locked: false,
+  idleMinutes: null,
   // A result never unlocks the screen by itself: only unlocking does (setLocked). The server locks a session left
   // unused even when the app did not, and says so with the "locked" restriction.
   setAuth: (result) => {
@@ -107,6 +110,7 @@ export const useSession = create<SessionState>((set, get) => ({
       expiresAt: result.expiresAt ? Date.parse(result.expiresAt) : state.expiresAt,
       user: result.user ?? state.user,
       locked: state.locked || result.user?.restriction === 'locked',
+      idleMinutes: result.idleMinutes ?? state.idleMinutes,
     }));
     const userId = get().user?.id;
     if (result.draftKey && userId) {
@@ -158,6 +162,7 @@ export function hasPermission(
 }
 
 let clientType: ClientType = 'web';
+let transport: typeof fetch | undefined;
 let refreshing: Promise<string | null> | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let lastActivity = Date.now();
@@ -206,8 +211,10 @@ export function lastUserHere(): string | null {
 /** Sign-outs in this window, or told by another: an answer that left before one is not taken up after it. */
 let signOuts = 0;
 
-export function configureAuth(options: { clientType: ClientType }): void {
+/** `fetch`: sends the sign-in's requests in place of the browser's own, as `ApiClientConfig.fetch` does the app's. */
+export function configureAuth(options: { clientType: ClientType; fetch?: typeof fetch }): void {
   clientType = options.clientType;
+  transport = options.fetch;
 }
 
 // The app's windows on this computer (browser tabs, HC360 Desktop's second windows) share one session, so use of any of
@@ -257,6 +264,17 @@ function forgetUse(): void {
   }
 }
 
+const activityListeners = new Set<() => void>();
+
+/**
+ * Calls `listener` at each use of the app in this window, before the use is noted: it can still read when the last one was
+ * (`lastActivityAt`), for `useIdle`. Answers the unsubscribe.
+ */
+export function beforeActivity(listener: () => void): () => void {
+  activityListeners.add(listener);
+  return () => activityListeners.delete(listener);
+}
+
 /**
  * Notes that someone is using the app now. Key presses, clicks, touches and scrolling count by themselves; an app calls
  * this for use the browser does not see, such as a video consultation in progress. It counts for the app's other
@@ -264,6 +282,9 @@ function forgetUse(): void {
  */
 export function markActivity(): void {
   const now = Date.now();
+  for (const listener of activityListeners) {
+    listener();
+  }
   lastActivity = now;
   if (now - lastShared >= ACTIVITY_SHARE_MS) {
     lastShared = now;
@@ -293,9 +314,12 @@ if (typeof window !== 'undefined') {
   }
 }
 
-/** When someone last used the app, in this window or another of its windows (milliseconds since the epoch). */
+/**
+ * When someone last used the app, in this window or another of its windows (milliseconds since the epoch). The use kept
+ * on this computer counts too: a window the browser froze in the background has not heard yet of use in another.
+ */
 export function lastActivityAt(): number {
-  return lastActivity;
+  return Math.max(lastActivity, keptUse() ?? 0);
 }
 
 /**
@@ -345,7 +369,7 @@ async function authFetch(
   headers?: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<AuthResult> {
-  const response = await fetch(`/api/v1/auth/${path}`, {
+  const response = await (transport ?? fetch)(`/api/v1/auth/${path}`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: {
@@ -386,9 +410,6 @@ const SIGN_OUT_WAIT_MS = 8_000;
  * given (a session taken up from an older server), a day: longer than a session lasts.
  */
 const SIGN_OUT_PENDING_FALLBACK_MS = 24 * 3600_000;
-
-/** The idle limit of the session this page last held, in milliseconds, as the server gave it. */
-let idleLimitMs: number | null = null;
 
 /** A sign-out the server has not had: when it was made, and how long it is kept. */
 interface PendingSignOut {
@@ -441,7 +462,11 @@ function signOutPending(): boolean {
 
 function keepSignOutPending(pending: boolean): void {
   signOutPendingHere = null;
-  const signOut: PendingSignOut = { at: Date.now(), keep: idleLimitMs ?? SIGN_OUT_PENDING_FALLBACK_MS };
+  const { idleMinutes } = useSession.getState();
+  const signOut: PendingSignOut = {
+    at: Date.now(),
+    keep: idleMinutes ? idleMinutes * 60_000 : SIGN_OUT_PENDING_FALLBACK_MS,
+  };
   try {
     if (pending) {
       localStorage.setItem(SIGN_OUT_PENDING, JSON.stringify(signOut));
@@ -528,9 +553,6 @@ function otpHeaders({ language, headers }: OtpOptions): Record<string, string> |
 }
 
 function accept(result: AuthResult): AuthResult {
-  if (result.idleMinutes) {
-    idleLimitMs = result.idleMinutes * 60_000;
-  }
   if (result.accessToken) {
     useSession.getState().setAuth(result);
     scheduleRefresh();

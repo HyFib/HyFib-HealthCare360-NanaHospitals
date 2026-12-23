@@ -20,6 +20,12 @@ public static class HcClaims
     /// <summary>Present on tokens that may only complete a mandatory step (for example MFA enrolment).</summary>
     public const string Restriction = "rst";
 
+    /// <summary>
+    /// Present on the executive dashboard's tokens, which work only on its address (<see cref="Http.Listener.Executive"/>),
+    /// as tokens without it work only elsewhere. The value is <see cref="Identity.AuthService.ExecutiveClient"/>.
+    /// </summary>
+    public const string Client = "cli";
+
     public const string StaffType = "staff";
     public const string PatientType = "patient";
 }

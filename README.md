@@ -49,7 +49,7 @@ See `docs/architecture/ARCHITECTURE.md` and `docs/architecture/DECISIONS.md`.
 
 ```
 src/server/                 HC360 server: Platform, SharedKernel, Integrations, Server host, Modules/*
-src/web/                    pnpm workspace: apps/staff, apps/portal, packages/core, packages/ui
+src/web/                    pnpm workspace: apps/staff, apps/portal, apps/executive, packages/core, packages/ui
 src/desktop/                HC360 Desktop (WPF + WebView2)
 src/shared/                 Windows interop (Native WiFi)
 tests/                      xUnit v3 test projects (one per module), desktop tests
@@ -95,6 +95,10 @@ cd src/web && pnpm install && pnpm dev
 - The staff app runs at `http://localhost:5360`, with `/api` proxied to the server's staff address. The patient portal
   (`pnpm --filter @hc360/portal dev`) runs at `http://localhost:5361/portal/`, with `/api` proxied to the server's
   portal address.
+- The executive dashboard for leaders outside the hospital is off by default. With
+  `HealthCare360:ExecutiveDashboard:Enabled` set to `true`, the server also listens on `https://localhost:7363/executive/`,
+  and `pnpm --filter @hc360/executive dev` runs it at `http://localhost:5363/executive/`. Publishing it through Cloudflare
+  Tunnel or Tailscale is in `docs/deployment/DEPLOYMENT.md`, section 6.
 - HC360 Desktop can point at either address: `dotnet run --project src/desktop/HyFib.HealthCare360.Desktop`.
 
 Tests and checks:

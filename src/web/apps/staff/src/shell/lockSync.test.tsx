@@ -1,7 +1,7 @@
 import { auth, markActivity, useIdle, useSession, type AuthUser } from '@hc360/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // HC360 Desktop's side of the bridge, there before the app's modules look for it.
 const desktop = vi.hoisted(() => {
@@ -75,6 +75,58 @@ describe('idle lock', () => {
     expect(onIdle).toHaveBeenCalledTimes(1);
     act(() => vi.advanceTimersByTime(30 * 60_000));
     expect(onIdle).toHaveBeenCalledTimes(1);
+  });
+
+  describe('on a computer or phone that slept, which may have stopped the timer', () => {
+    const touch = () => act(() => void window.dispatchEvent(new Event('touchstart')));
+    const show = () => act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    // The clock goes on while no timer runs.
+    const sleep = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
+    let onIdle: ReturnType<typeof vi.fn<() => void>>;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      onIdle = vi.fn<() => void>();
+      function Shell() {
+        useIdle(10 * 60_000, onIdle);
+        return null;
+      }
+      render(<Shell />);
+      touch();
+    });
+    afterEach(() => localStorage.clear());
+
+    it('locks as soon as the page is shown again', () => {
+      sleep(9);
+      show();
+      expect(onIdle).not.toHaveBeenCalled();
+      sleep(1);
+      show();
+      expect(onIdle).toHaveBeenCalledTimes(1);
+    });
+
+    it('locks at the first touch, which does not hide how long there was none, and again after another such spell', () => {
+      sleep(9);
+      touch();
+      expect(onIdle).not.toHaveBeenCalled();
+      sleep(10);
+      touch();
+      expect(onIdle).toHaveBeenCalledTimes(1);
+      touch();
+      expect(onIdle).toHaveBeenCalledTimes(1);
+      sleep(10);
+      touch();
+      expect(onIdle).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not lock a window the browser froze while another was in use', () => {
+      sleep(60);
+      // Kept by the other window, whose word of it has not reached this one yet.
+      localStorage.setItem('hc360:last-use', String(Date.now() - 5_000));
+      show();
+      touch();
+      expect(onIdle).not.toHaveBeenCalled();
+    });
   });
 
   it("locks and unlocks the app's other windows with this one", async () => {

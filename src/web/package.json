@@ -2,7 +2,7 @@
   "name": "hc360-web",
   "private": true,
   "type": "module",
-  "description": "HyFib HealthCare360 web front-ends: staff app (rendered inside HC360 Desktop / tablets) and patient portal.",
+  "description": "HyFib HealthCare360 web front-ends: staff app (rendered inside HC360 Desktop / tablets), patient portal and executive dashboard.",
   "packageManager": "pnpm@10.33.0",
   "engines": {
     "node": ">=22"
@@ -11,6 +11,7 @@
     "dev": "pnpm --filter @hc360/staff dev",
     "dev:staff": "pnpm --filter @hc360/staff dev",
     "dev:portal": "pnpm --filter @hc360/portal dev",
+    "dev:executive": "pnpm --filter @hc360/executive dev",
     "build": "pnpm -r --filter ./apps/** build",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",

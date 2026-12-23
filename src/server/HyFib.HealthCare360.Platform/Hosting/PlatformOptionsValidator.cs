@@ -9,8 +9,8 @@ namespace HyFib.HealthCare360.Platform.Hosting;
 /// so the server refuses to start and says which setting to change instead. Development machines are exempt: the
 /// integration tests keep one sign-in for a whole run, longer than any production token may last. The process role must
 /// be one the server knows (SCAL-05), keys shared by several nodes must be protected by a certificate (SCAL-01), the
-/// partition settings must be in range (SCAL-04), and the proxies and networks the network settings name must be addresses
-/// and networks.
+/// partition settings must be in range (SCAL-04), the proxies and networks the network settings name must be addresses
+/// and networks, and the executive dashboard's settings must be ones it can work with.
 /// </summary>
 public sealed class PlatformOptionsValidator(IHostEnvironment environment) : IValidateOptions<PlatformOptions>
 {
@@ -51,6 +51,7 @@ public sealed class PlatformOptionsValidator(IHostEnvironment environment) : IVa
         problems.AddRange(OffServerLogProblems(options));
         problems.AddRange(Http.ReverseProxy.Problems(options.Network));
         problems.AddRange(Http.ClientAddresses.Problems(options.Network));
+        problems.AddRange(options.ExecutiveDashboard.Problems());
         problems.AddRange(PartitionProblems(options.Partitions));
         problems.AddRange(options.RateLimits.Problems());
         problems.AddRange(options.DocumentCopy.Problems());
