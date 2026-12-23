@@ -17,13 +17,13 @@ internal static class AuthEndpoints
         group.MapPost("/login", async (LoginRequest request, AuthService auth, HttpContext http, CancellationToken ct) =>
                 (await auth.LoginAsync(request, http, ct)).ToOk())
             .AllowAnonymous()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireSignInAttemptLimit()
             .WithValidation<LoginRequest>();
 
         group.MapPost("/mfa", async (MfaVerifyRequest request, AuthService auth, HttpContext http, CancellationToken ct) =>
                 (await auth.VerifyMfaAsync(request, http, ct)).ToOk())
             .AllowAnonymous()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireSignInAttemptLimit()
             .WithValidation<MfaVerifyRequest>();
 
         // The patient portal's sign-in, which also registers a new number: off while the portal is switched off. Both
@@ -52,7 +52,7 @@ internal static class AuthEndpoints
         group.MapPost("/refresh", async (AuthService auth, HttpContext http, CancellationToken ct) =>
                 (await auth.RefreshAsync(http, ct)).ToOk())
             .AllowAnonymous()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Refresh)
             .RequireFeature(FeatureKeys.PatientPortal, AuthService.IsPortalRequest);
 
         group.MapPost("/logout", async (AuthService auth, HttpContext http, CancellationToken ct) =>
@@ -70,13 +70,13 @@ internal static class AuthEndpoints
         group.MapPost("/change-password", async (ChangePasswordRequest request, AuthService auth, CancellationToken ct) =>
                 (await auth.ChangePasswordAsync(request, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<ChangePasswordRequest>();
 
         group.MapPost("/pin", async (SetPinRequest request, AuthService auth, CancellationToken ct) =>
                 (await auth.SetPinAsync(request, ct)).ToNoContent())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<SetPinRequest>();
 
         // A second member of staff gives their own user name and password at the signed-in user's screen to witness what
@@ -85,7 +85,7 @@ internal static class AuthEndpoints
         group.MapPost("/witness", async (ConfirmWitnessRequest request, AuthService auth, CancellationToken ct) =>
                 (await auth.ConfirmWitnessAsync(request, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireSignInAttemptLimit()
             .WithValidation<ConfirmWitnessRequest>();
 
         // Locking and unlocking are among the few things a locked session may do (SessionLock).
@@ -95,7 +95,7 @@ internal static class AuthEndpoints
         group.MapPost("/unlock", async (UnlockRequest request, AuthService auth, HttpContext http, CancellationToken ct) =>
                 (await auth.UnlockAsync(request, http, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<UnlockRequest>();
 
         // Quick unlock with the device's Windows Hello, fingerprint or face (WebAuthn), allowed while locked too. It only
@@ -103,12 +103,12 @@ internal static class AuthEndpoints
         group.MapPost("/unlock/webauthn/options", async (WebAuthnUnlockService webAuthn, HttpContext http, CancellationToken ct) =>
                 (await webAuthn.BeginUnlockAsync(http, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn);
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate);
 
         group.MapPost("/unlock/webauthn", async (WebAuthnUnlockRequest request, WebAuthnUnlockService webAuthn, HttpContext http, CancellationToken ct) =>
                 (await webAuthn.UnlockAsync(request, http, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<WebAuthnUnlockRequest>();
 
         // The devices set up for it: listed, added after the password is given again, and removed by their owner.
@@ -119,13 +119,13 @@ internal static class AuthEndpoints
         group.MapPost("/webauthn/credentials/options", async (WebAuthnRegistrationRequest request, WebAuthnUnlockService webAuthn, HttpContext http, CancellationToken ct) =>
                 (await webAuthn.BeginRegistrationAsync(request, http, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<WebAuthnRegistrationRequest>();
 
         group.MapPost("/webauthn/credentials", async (WebAuthnRegisterRequest request, WebAuthnUnlockService webAuthn, HttpContext http, CancellationToken ct) =>
                 (await webAuthn.RegisterAsync(request, http, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<WebAuthnRegisterRequest>();
 
         group.MapDelete("/webauthn/credentials/{id:guid}", async (Guid id, WebAuthnUnlockService webAuthn, CancellationToken ct) =>
@@ -135,35 +135,35 @@ internal static class AuthEndpoints
         group.MapPost("/mfa/setup", async (MfaSetupRequest request, AuthService auth, CancellationToken ct) =>
                 (await auth.BeginMfaSetupAsync(request, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<MfaSetupRequest>();
 
         group.MapPost("/mfa/enable", async (MfaEnableRequest request, AuthService auth, CancellationToken ct) =>
                 (await auth.EnableMfaAsync(request, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<MfaEnableRequest>();
 
         group.MapPost("/mfa/disable", async (MfaDisableRequest request, AuthService auth, CancellationToken ct) =>
                 (await auth.DisableMfaAsync(request, ct)).ToNoContent())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<MfaDisableRequest>();
 
         group.MapGet("/sessions", async (AuthService auth, CancellationToken ct) => TypedResults.Ok(await auth.ListSessionsAsync(ct)))
             .RequireAuthorization();
 
-        // Ending sessions asks for the password again (ASVS V7.5.2), so these share sign-in's limit on guesses.
+        // Ending sessions asks for the password again (ASVS V7.5.2), so these have sign-in's limit on guesses, for the user.
         group.MapPost("/sessions/{id:guid}/end", async (Guid id, ReauthenticateRequest request, AuthService auth, CancellationToken ct) =>
                 (await auth.EndSessionAsync(id, request, ct)).ToNoContent())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<ReauthenticateRequest>();
 
         group.MapPost("/sessions/end-others", async (ReauthenticateRequest request, AuthService auth, CancellationToken ct) =>
                 (await auth.EndOtherSessionsAsync(request, ct)).ToOk())
             .RequireAuthorization()
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<ReauthenticateRequest>();
 
         // Signs out everybody but the administrator who asks: for a suspected break-in (ASVS V7.4.5).
@@ -171,7 +171,7 @@ internal static class AuthEndpoints
                 (await auth.EndAllSessionsAsync(request, ct)).ToOk())
             .WithTags("Administration")
             .RequirePermission(PlatformPermissions.SystemManage)
-            .RequireAddressRateLimit(ClusterRateLimits.SignIn)
+            .RequireAddressRateLimit(ClusterRateLimits.Reauthenticate)
             .WithValidation<ReauthenticateRequest>();
     }
 

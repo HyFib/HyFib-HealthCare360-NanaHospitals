@@ -16,7 +16,7 @@ import { hrApi, hrKeys, hrQueries, type LeaveRequestDto } from '@/modules/hr/api
 import { formatDays } from '@/modules/hr/attendance';
 import { EmployeePicker, type PickedEmployee } from '@/modules/hr/EmployeePicker';
 import { APPROVAL_STATUSES, BALANCE_VIEWERS, HR_PERMISSIONS as P, type ApprovalStatus } from '@/modules/hr/labels';
-import { canCancelLeave, leavePeriodText } from '@/modules/hr/leave';
+import { canCancelLeave, dateTimeCellText, leavePeriodCellText, leavePeriodText } from '@/modules/hr/leave';
 import { LeaveOnBehalfDialog } from '@/modules/hr/LeaveOnBehalfDialog';
 import { LEAVE_NAV } from '@/modules/hr/nav';
 import { isIsoDate } from '@/modules/hr/shared/dates';
@@ -173,11 +173,30 @@ function LeaveRequestsPage() {
                 </span>
               ),
             },
-            { key: 'type', header: 'Leave', width: 70, render: (r) => r.leaveTypeCode },
-            { key: 'period', header: 'Dates', render: (r) => leavePeriodText(r) },
-            { key: 'days', header: 'Days', width: 70, align: 'end', render: (r) => formatDays(r.days) },
+            // At a 1280 px window the pinned Status and Approve / Reject covered "Applied" by 5 px (PC check of 21 Dec
+            // 2026, 1280 px window): the number of days now sits under the leave type, a column of its own less.
+            {
+              key: 'type',
+              header: 'Leave',
+              width: 70,
+              render: (r) => (
+                <span>
+                  {r.leaveTypeCode}
+                  <Caption1 block>
+                    {formatDays(r.days)} {r.days <= 1 ? 'day' : 'days'}
+                  </Caption1>
+                </span>
+              ),
+            },
+            { key: 'period', header: 'Dates', wrap: true, render: (r) => leavePeriodCellText(r) },
             { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
-            { key: 'applied', header: 'Applied', priority: 'low', render: (r) => formatDateTime(r.appliedAt) },
+            {
+              key: 'applied',
+              header: 'Applied',
+              priority: 'low',
+              wrap: true,
+              render: (r) => dateTimeCellText(formatDateTime(r.appliedAt)),
+            },
             {
               key: 'status',
               header: 'Status',

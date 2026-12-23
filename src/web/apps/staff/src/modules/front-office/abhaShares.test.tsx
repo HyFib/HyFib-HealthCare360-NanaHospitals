@@ -165,6 +165,22 @@ describe('the scan-and-share queue', SCREEN_TESTS, () => {
     await waitFor(() => expect(posted().map((p) => p.path)).toEqual([`/api/v1/abdm/shares/${NEW_PATIENT.id}/dismiss`]));
   });
 
+  // At a 1280 px window the row buttons covered the time shared and the record (PC check of 21 Dec 2026): the counter
+  // now sits under the token, and the time shared under the status.
+  it('puts the counter under the token and the time shared under the status', async () => {
+    openScreen('/front-office/abha-shares', DESK);
+    const table = await screen.findByRole('table', { name: 'ABHA profiles shared today' }, SLOW);
+    expect(await within(table).findByText('0007', {}, SLOW)).toBeInTheDocument();
+    const headings = within(table)
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent)
+      .filter(Boolean);
+    expect(headings).toEqual(['Token', 'Name', 'ABHA', 'Record', 'Status']);
+    expect(within(table).getAllByText('REG-1')).toHaveLength(2);
+    expect(within(table).getAllByText(/^Shared \d+ min ago$/)).toHaveLength(2);
+    expect(within(table).getByText('NH26000123')).toBeInTheDocument();
+  });
+
   it('does not offer registering from a share to staff who may not see contact details', async () => {
     openScreen('/front-office/abha-shares', NO_CONTACT);
     await screen.findByText('0007', {}, SLOW);

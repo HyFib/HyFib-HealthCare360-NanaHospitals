@@ -16,6 +16,7 @@ const ACCOUNT = {
   patientName: 'Gnana Selvi',
   uhid: 'NH26000091',
   depositBalance: 0,
+  version: 1,
 };
 
 const RECEIPT = {
@@ -55,7 +56,7 @@ afterEach(() => {
 });
 
 describe('collecting an IP advance', () => {
-  it('saves when Enter is pressed in the amount box', async () => {
+  it('saves when Enter is pressed in the amount box, with the surgery estimate for the receipt', async () => {
     const server = fakeServer({
       'GET /api/v1/billing/shifts/current': { id: 'shift-1', status: 'Open', counter: 'Reception', totals: [] },
       [`POST /api/v1/billing/ip-accounts/${ACCOUNT.id}/deposits`]: RECEIPT,
@@ -69,12 +70,13 @@ describe('collecting an IP advance', () => {
         </Hc360ThemeProvider>
       </QueryClientProvider>,
     );
+    await user.type(await screen.findByRole('textbox', { name: /^Estimated surgery cost/ }), '400000');
     const amount = await screen.findByRole('textbox', { name: /^Amount/ });
     await user.type(amount, '5000{Enter}');
 
     expect(await screen.findByText('Advance received')).toBeInTheDocument();
     const posted = server.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/deposits'));
     expect(posted).toHaveLength(1);
-    expect(posted[0]?.body).toMatchObject({ payments: [{ mode: 'Cash', amount: 5000 }] });
+    expect(posted[0]?.body).toMatchObject({ payments: [{ mode: 'Cash', amount: 5000 }], surgeryEstimate: 400_000 });
   });
 });

@@ -149,7 +149,7 @@ This part covers what every member of staff meets before and around their daily 
 
 **What you can do.**
 - **My account and security** — opens screen 9.
-- **Lock screen** (**Ctrl+Shift+L**) — locks this computer at once.
+- **Lock screen** (**Ctrl+Shift+L**) — locks this computer at once. HC360 Desktop also locks when Windows is locked or a terminal is switched off, and comes back locked when it is opened again.
 - **Printers on this computer** (HC360 Desktop only; Printers on this terminal at a vCloud or Remote Desktop terminal) → see 09-people-insights-admin.md, Printers.
 - **Facility** — shown only to staff who work at more than one branch. Pick another branch: HC360 first asks about unsaved changes, then opens **Home** for that branch. If the switch fails: "Could not switch facility".
 - **Appearance** — **Same as Windows**, **Light**, **Dark** or **High contrast**.

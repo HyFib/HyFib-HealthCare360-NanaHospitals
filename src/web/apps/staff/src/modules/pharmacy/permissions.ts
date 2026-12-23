@@ -7,12 +7,15 @@ export const PHARMACY_PERMISSIONS = {
   ipIssue: 'pharmacy.ip.issue',
   ipIndent: 'pharmacy.ip.indent',
   ipRefund: 'pharmacy.ip.refund',
+  ipRefundApprove: 'pharmacy.ip.refund.approve',
   registers: 'pharmacy.registers',
   refills: 'pharmacy.refills',
   ndpsCount: 'pharmacy.ndps.count',
   adrReport: 'pharmacy.adr.report',
   adrManage: 'pharmacy.adr.manage',
   camps: 'pharmacy.camps',
+  /** Health details, so held as the chart's vital signs are (doctors and nurses). */
+  campVisitors: 'pharmacy.camps.visitors',
 } as const;
 
 /** "Counter staff" in the module doc: stock look-ups and batch lists at the pharmacy counters. */

@@ -120,9 +120,38 @@ export const Route = createFileRoute('/_app/hr/roster')({
 /** Staff on one page of the board: the server pages them, so a hospital of any size is planned (ROS-08). */
 const PAGE_SIZE = 50;
 
+/**
+ * Which days of the month the board shows. A month of day columns (48 px each after a 216 px staff column, some
+ * 1,700 px) cannot fit: at a 1280 px window the board's box is about 970 px, and the days from the 16th on were out of
+ * view (PC check of 21 Dec 2026, 1280 px window). So the board shows half a month at a time, 1 to 15 or 16 to the end,
+ * which fits beside a narrower staff column; the whole month is still there to choose, and scrolls sideways with the
+ * staff column kept in view. The month is planned and saved as one: unsaved changes stay while the halves are switched.
+ */
+type RosterDays = 'first' | 'second' | 'month';
+
+/** The half of the month that holds today, or the first half of any other month. */
+function defaultRosterDays(month: string, today: string): RosterDays {
+  return today.slice(0, 7) === month.slice(0, 7) && Number(today.slice(8, 10)) > 15 ? 'second' : 'first';
+}
+
+/** The days of the month the board shows for `days`. */
+function rosterDaysShown(dates: readonly string[], days: RosterDays): string[] {
+  if (days === 'month') {
+    return [...dates];
+  }
+  const firstHalf = days === 'first';
+  return dates.filter((date) => (Number(date.slice(8, 10)) <= 15 ? firstHalf : !firstHalf));
+}
+
+/** The staff column's width and each day's narrowest, in pixels: 168 + 16 × 48 = 936, inside the 970 px box at 1280. */
+const STAFF_COLUMN_WIDTH = 168;
+const DAY_COLUMN_WIDTH = 48;
+
 const useStyles = makeStyles({
   wrap: { overflowX: 'auto', maxHeight: 'calc(100vh - 360px)', minHeight: '240px' },
-  table: { borderCollapse: 'separate', borderSpacing: 0, width: '100%', minWidth: '1200px' },
+  // Fixed layout: the staff column keeps its width and the days shown share the rest, each at least DAY_COLUMN_WIDTH
+  // (the table's minimum width, set where it is drawn); below that the board scrolls sideways.
+  table: { borderCollapse: 'separate', borderSpacing: 0, width: '100%', tableLayout: 'fixed' },
   th: {
     position: 'sticky',
     top: 0,
@@ -144,8 +173,8 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground1,
     borderBottom: `1px solid ${tokens.colorNeutralStroke3}`,
     padding: '4px 8px',
-    minWidth: '200px',
-    maxWidth: '240px',
+    // A long name wraps onto a second line rather than being cut to "…" in the narrower staff column.
+    overflowWrap: 'anywhere',
   },
   td: { borderBottom: `1px solid ${tokens.colorNeutralStroke3}`, padding: '2px' },
   cell: {
@@ -200,6 +229,7 @@ const useStyles = makeStyles({
   muted: { color: tokens.colorNeutralForeground3 },
   conflicts: { margin: '4px 0 0', paddingLeft: '18px', maxHeight: '160px', overflowY: 'auto' },
   pager: { display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 0' },
+  days: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', padding: '8px 0' },
 });
 
 function RosterPage() {
@@ -328,6 +358,9 @@ function RosterBoard({
   const monthEnd = addDays(month, daysInMonth(year, monthNumber) - 1);
   const dates = useMemo(() => datesBetween(month, monthEnd), [month, monthEnd]);
   const today = todayIso();
+  const [days, setDays] = useState<RosterDays>(() => defaultRosterDays(month, today));
+  const shownDates = useMemo(() => rosterDaysShown(dates, days), [dates, days]);
+  const lastDay = daysInMonth(year, monthNumber);
   const shifts = useQuery(hrQueries.shifts());
   const board = useQuery(
     hrQueries.rosterBoard(
@@ -601,6 +634,22 @@ function RosterBoard({
       )}
 
       <Section flush>
+        {people.length > 0 && (
+          <div className={styles.days} role="group" aria-label="Days shown">
+            <Caption1>Days shown</Caption1>
+            {(
+              [
+                ['first', '1 to 15'],
+                ['second', `16 to ${lastDay}`],
+                ['month', 'Whole month'],
+              ] as const
+            ).map(([value, label]) => (
+              <ToggleButton key={value} size="small" checked={days === value} onClick={() => setDays(value)}>
+                {label}
+              </ToggleButton>
+            ))}
+          </div>
+        )}
         {people.length === 0 ? (
           <EmptyState
             title="Nobody to roster here"
@@ -610,15 +659,22 @@ function RosterBoard({
           <div className={styles.wrap}>
             <table
               className={styles.table}
+              style={{ minWidth: STAFF_COLUMN_WIDTH + shownDates.length * DAY_COLUMN_WIDTH }}
               {...navigation}
               aria-label={`Duty roster, ${monthLabel(year, monthNumber)}`}
             >
+              <colgroup>
+                <col style={{ width: STAFF_COLUMN_WIDTH }} />
+                {shownDates.map((date) => (
+                  <col key={date} />
+                ))}
+              </colgroup>
               <thead>
                 <tr>
                   <th className={mergeClasses(styles.th, styles.nameCell)} style={{ zIndex: 3, textAlign: 'start' }}>
                     Staff ({board.data?.totalCount ?? people.length})
                   </th>
-                  {dates.map((date) => {
+                  {shownDates.map((date) => {
                     const head = dayHeader(date);
                     return (
                       <th
@@ -642,7 +698,7 @@ function RosterBoard({
                 {people.map((person) => (
                   <tr key={person.id}>
                     <th className={styles.nameCell} scope="row" style={{ textAlign: 'start', fontWeight: 'normal' }}>
-                      <Text weight="semibold" block truncate>
+                      <Text weight="semibold" block>
                         {person.name}
                         {person.isDoctor && (
                           <StethoscopeRegular
@@ -657,7 +713,7 @@ function RosterBoard({
                         {!departmentId && person.departmentName ? ` · ${person.departmentName}` : ''}
                       </Caption1>
                     </th>
-                    {dates.map((date) => {
+                    {shownDates.map((date) => {
                       const key = cellKey(person.id, date);
                       const items = cells[key] ?? [];
                       const changed = changedKeys.has(key);
@@ -713,7 +769,7 @@ function RosterBoard({
                   <th className={styles.nameCell} scope="row" style={{ textAlign: 'start' }}>
                     <Caption1>On duty (this page)</Caption1>
                   </th>
-                  {dates.map((date) => (
+                  {shownDates.map((date) => (
                     <td key={date} className={styles.coverage}>
                       {Object.entries(counts[date] ?? {})
                         .filter(([bucket]) => bucket !== 'off')
@@ -726,7 +782,7 @@ function RosterBoard({
                   <th className={styles.nameCell} scope="row" style={{ textAlign: 'start' }}>
                     <Caption1>Below coverage minimum</Caption1>
                   </th>
-                  {dates.map((date) => {
+                  {shownDates.map((date) => {
                     const short = gapDays[date] ?? [];
                     return (
                       <td key={date} className={styles.coverage}>

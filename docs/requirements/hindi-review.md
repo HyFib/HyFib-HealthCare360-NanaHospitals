@@ -39,6 +39,9 @@ Points we would most like checked:
 * The replies to a save sent twice (rows 156 to 166) use "दर्ज" for *saved* and "अनुरोध" for *request*, as the other
   messages do. Patients see rows 159 to 166 after a weak connection; rows 156 to 158 name the Idempotency-Key and reach
   a patient only if the app itself goes wrong.
+* Food ordered from the QR code at a bed (rows 206 to 218), read by the patient's family on their own phone: "मँगाना"
+  for *to order* food, "ऑर्डर" for *an order*, "रसोई" for the *kitchen*, "कैंटीन के कर्मचारी" for the *canteen staff*
+  and "नर्सिंग स्टेशन" for the *nurses' station*. The item names in `{item}` stay as the canteen typed them.
 
 ## Document labels (bills, prescriptions, reports, discharge summaries)
 
@@ -138,7 +141,6 @@ Points we would most like checked:
 | 92 | `doc.bill.mode.insurance` | Insurance settlement | बीमा निपटान | |
 | 93 | `doc.bill.mode.wallet` | Wallet | वॉलेट | |
 | 94 | `doc.bill.mode.advance` | Advance adjusted | अग्रिम राशि से समायोजित | |
-| 95 | `doc.bill.sign_patient` | Patient / attendant | रोगी / परिचारक | |
 | 96 | `doc.bill.sign_authorised` | Authorised signatory | अधिकृत हस्ताक्षरकर्ता | |
 | 97 | `doc.clinical.facility_registration` | Reg. {number} | पंजीकरण {number} | |
 | 98 | `doc.clinical.doctor_registration` | Reg. No. {number} | पंजीकरण सं. {number} | |
@@ -459,6 +461,19 @@ Points we would most like checked:
 | 203 | `message.feature.ai_assistant_off_title` | The AI assistant is turned off | AI सहायक बंद है | |
 | 204 | `message.feature.remote_monitoring_off_title` | Remote monitoring is turned off | रिमोट मॉनिटरिंग की सुविधा बंद है | |
 | 205 | `message.feature.fhir_api_off_title` | The FHIR API is turned off | FHIR API बंद है | |
+| 206 | `message.roomorder.no_patient` | Food can't be ordered from this bed now: nobody is admitted in it. Please ask at the nurses' station. | इस बिस्तर से अभी खाना नहीं मँगाया जा सकता: इस पर कोई रोगी भर्ती नहीं है। कृपया नर्सिंग स्टेशन पर पूछें। | |
+| 207 | `message.roomorder.patient_diet` | Food can't be ordered for the patient right now. Please ask the nurse. You can still order for yourself. | अभी रोगी के लिए खाना नहीं मँगाया जा सकता। कृपया नर्स से पूछें। अपने लिए आप अब भी खाना मँगा सकते हैं। | |
+| 208 | `message.roomorder.item_gone` | One of the items you chose is no longer on the menu. Please refresh the menu and order again. | आपकी चुनी हुई एक चीज़ अब मेन्यू में नहीं है। कृपया मेन्यू दोबारा खोलें और फिर से ऑर्डर करें। | |
+| 209 | `message.roomorder.item_unavailable` | {item} is no longer on the menu. Please refresh the menu and order again. | {item} अब मेन्यू में नहीं है। कृपया मेन्यू दोबारा खोलें और फिर से ऑर्डर करें। | |
+| 210 | `message.roomorder.sold_out` | {item} has run out. Please choose something else. | {item} खत्म हो गया है। कृपया कुछ और चुनें। | |
+| 211 | `message.roomorder.few_left` | Only {count} {item} left. Please order fewer. | {item}: केवल {count} बचे हैं। कृपया कम मँगाएँ। | |
+| 212 | `message.roomorder.too_many_open` | This bed already has {count} orders on the way. Please wait for one to arrive before ordering more. | इस बिस्तर के {count} ऑर्डर पहले से आ रहे हैं। और मँगाने से पहले कृपया उनमें से एक के पहुँचने तक रुकें। | |
+| 213 | `message.roomorder.daily_limit` | This order would take today's room orders past ₹{amount}, the most the hospital allows in a day. Please ask at the nurses' station, or order at the canteen counter. | इस ऑर्डर से आज के कमरे के ऑर्डर ₹{amount} से ज़्यादा हो जाएँगे, जो अस्पताल एक दिन में ज़्यादा से ज़्यादा मँगाने देता है। कृपया नर्सिंग स्टेशन पर पूछें, या कैंटीन के काउंटर पर ऑर्डर करें। | |
+| 214 | `message.roomorder.taken_on` | The kitchen has already taken this order on, so it can't be cancelled here. Please tell the canteen staff. | रसोई ने यह ऑर्डर पहले ही ले लिया है, इसलिए इसे यहाँ से रद्द नहीं किया जा सकता। कृपया कैंटीन के कर्मचारियों को बताएँ। | |
+| 215 | `message.roomorder.add_item` | Add at least one item. | कम से कम एक चीज़ चुनें। | |
+| 216 | `message.roomorder.max_lines` | An order can have at most {count} items. | एक ऑर्डर में ज़्यादा से ज़्यादा {count} चीज़ें हो सकती हैं। | |
+| 217 | `message.roomorder.each_once` | Each item once, with how many you want. | हर चीज़ एक ही बार चुनें, और बताएँ कि कितनी चाहिए। | |
+| 218 | `message.roomorder.quantity` | Order 1 to {count} of each item. | हर चीज़ 1 से {count} तक मँगाएँ। | |
 
 ## Portal text for confirming records on a number
 
@@ -611,3 +626,53 @@ hospital).
 | 14 | `doc.receipt.payment_id` | Payment ID {id} | भुगतान आईडी {id} | |
 | 15 | `doc.receipt.reversed` | {amount} of this payment was not received and was reversed. | इस भुगतान में से {amount} प्राप्त नहीं हुए, इसलिए उन्हें वापस लिया गया। | |
 | 16 | `doc.receipt.computer_generated` | This is a computer-generated receipt. | यह कंप्यूटर द्वारा बनाई गई रसीद है। | |
+
+## The stay, the pay mode and the signature lines on the bill
+
+An IP bill now prints the stay's details, and the final bill an account of the whole stay with its advances and balance;
+an OP bill prints *Full paid* or *Hold* in place of the payer. Please check especially "भर्ती" for the *stay*, "अंतरिम बिल" for an *interim bill* and the word for *Hold*, a bill with money still to be paid.
+
+| # | Key | English | Hindi | OK? |
+|---|---|---|---|---|
+| 1 | `doc.bill.pay_mode` | Pay mode | भुगतान का तरीका | |
+| 2 | `doc.bill.pay_mode.full_paid` | Full paid | पूरा भुगतान | |
+| 3 | `doc.bill.pay_mode.hold` | Hold | होल्ड (भुगतान बाकी) | |
+| 4 | `doc.bill.mobile` | Mobile | मोबाइल | |
+| 5 | `doc.bill.opd_number` | OPD no. | ओपीडी सं. | |
+| 6 | `doc.bill.ipd_number` | IPD no. | आईपीडी सं. | |
+| 7 | `doc.bill.doctor` | Doctor | डॉक्टर | |
+| 8 | `doc.bill.department` | Department | विभाग | |
+| 9 | `doc.bill.procedure` | Procedure done | की गई प्रक्रिया | |
+| 10 | `doc.bill.discharge_advised` | Discharge advised | डिस्चार्ज की सलाह | |
+| 11 | `doc.bill.bed_moved` | {bed} (earlier: {earlier}) | {bed} (पहले: {earlier}) | |
+| 12 | `doc.bill.net_amount_this_bill` | Net amount (this bill) | शुद्ध राशि (यह बिल) | |
+| 13 | `doc.bill.stay.title` | Stay summary: the whole stay | भर्ती का सारांश: पूरी अवधि | |
+| 14 | `doc.bill.stay.bill` | Bill | बिल | |
+| 15 | `doc.bill.stay.services` | Services | सेवाएँ | |
+| 16 | `doc.bill.stay.this_bill` | this bill | यह बिल | |
+| 17 | `doc.bill.stay.interim_bill` | interim bill | अंतरिम बिल | |
+| 18 | `doc.bill.stay.charges` | Overall hospital charges for the stay | पूरी भर्ती के कुल अस्पताल शुल्क | |
+| 19 | `doc.bill.stay.advances` | Advances received | प्राप्त अग्रिम राशि | |
+| 20 | `doc.bill.stay.less_payer` | Less: payable by {payer} | घटाएँ: {payer} द्वारा देय | |
+| 21 | `doc.bill.stay.debit_notes` | Add: debit notes | जोड़ें: डेबिट नोट | |
+| 22 | `doc.bill.stay.less_advances` | Less: advances received | घटाएँ: प्राप्त अग्रिम राशि | |
+| 23 | `doc.bill.stay.advance_refunded` | Add: advance refunded | जोड़ें: वापस की गई अग्रिम राशि | |
+| 24 | `doc.bill.stay.less_payments` | Less: other payments | घटाएँ: अन्य भुगतान | |
+| 25 | `doc.bill.stay.balance` | Balance to pay for the stay | पूरी भर्ती की देय शेष राशि | |
+| 26 | `doc.bill.stay.balance_words` | Balance to pay for the stay: {words} | पूरी भर्ती की देय शेष राशि (शब्दों में): {words} | |
+| 27 | `doc.bill.sign_billed_by` | Billed by | बिल बनाने वाले | |
+| 28 | `doc.bill.sign_checked_by` | Checked by | जाँचकर्ता | |
+| 29 | `doc.bill.sign_cashier` | Cashier | कैशियर | |
+| 30 | `doc.bill.reception_copy` | Reception copy | रिसेप्शन की प्रति | |
+| 31 | `doc.bill.balance_due_words` | Balance due: {words} | बकाया राशि (शब्दों में): {words} | |
+| 32 | `doc.bill.paid_by_patient_words` | Paid by patient: {words} | रोगी द्वारा भुगतान किया गया (शब्दों में): {words} | |
+| 33 | `doc.bill.stay.pharmacy` | Pharmacy | फार्मेसी | |
+| 34 | `doc.bill.stay.ward_medicines` | Medicines issued to the ward (in the charges above) | वार्ड को दी गई दवाएँ (ऊपर के शुल्क में शामिल) | |
+| 35 | `doc.bill.stay.counter_bill` | Pharmacy counter credit bill {number} | फार्मेसी काउंटर का उधार बिल {number} | |
+| 36 | `doc.bill.stay.counter_note` | The counter credit bills are the pharmacy's own invoices and show what is still due on them. | काउंटर के उधार बिल फार्मेसी के अपने बिल हैं; यहाँ उनकी बकाया राशि दिखाई गई है। | |
+| 37 | `doc.bill.stay.add_pharmacy` | Add: pharmacy counter credit bills | जोड़ें: फार्मेसी काउंटर के उधार बिल | |
+| 38 | `doc.bill.stay.total` | Overall total for the stay | पूरी भर्ती की कुल राशि | |
+| 39 | `doc.bill.stay.net_refund` | Net refund for the stay, both counters together | पूरी भर्ती की शुद्ध वापसी राशि, दोनों काउंटर मिलाकर | |
+| 40 | `doc.bill.stay.pay_at_billing` | Pay at the billing counter | बिलिंग काउंटर पर भुगतान करें | |
+| 41 | `doc.bill.stay.refund_at_billing` | Refund at the billing counter | बिलिंग काउंटर से वापसी राशि | |
+| 42 | `doc.bill.stay.pay_at_pharmacy` | Pay at the pharmacy counter | फार्मेसी काउंटर पर भुगतान करें | |

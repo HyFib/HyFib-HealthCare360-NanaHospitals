@@ -449,11 +449,7 @@ internal sealed class RecoveryKeyStore(DataDirectories directories, IDataProtect
     private static void Write(string path, IDataProtector wrapper, byte[] content)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-
-        // A name of this writer's own: another server sharing the folder may write the same file.
-        var temp = KeyFiles.TempPath(path);
-        File.WriteAllBytes(temp, wrapper.Protect(content));
-        File.Move(temp, path, overwrite: true);
+        KeyFiles.Replace(path, wrapper.Protect(content));
     }
 
     /// <summary>The key waiting to be typed back; null when none is, or when its file cannot be opened (it is made again).</summary>

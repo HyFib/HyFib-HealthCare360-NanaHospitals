@@ -862,6 +862,12 @@ public sealed class InpatientPharmacyService(
             return access.Error!;
         }
 
+        // Asked before anything is counted, and again under the stay's lock before anything moves.
+        if (await ReturnRefusalAsync(issue, locked: false, ct) is { } left)
+        {
+            return left;
+        }
+
         var services = await ServiceItemsAsync(ct);
         if (services.IsFailure)
         {
@@ -882,6 +888,11 @@ public sealed class InpatientPharmacyService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await ReturnRefusalAsync(issue, locked: true, ct) is { } gone)
+        {
+            return gone;
+        }
+
         var made = await MakeWardReturnAsync(issue, plan.Value, reason, services.Value, null, ct);
         if (made.IsFailure)
         {
@@ -900,7 +911,8 @@ public sealed class InpatientPharmacyService(
 
     /// <summary>
     /// Makes a ward return a second pharmacist approved, in the approval's transaction (the approval saves): only over the
-    /// issue as it was asked for, and only if it would still be credited and written off exactly as approved.
+    /// issue as it was asked for, only if it would still be credited and written off exactly as approved, and never once the
+    /// patient has left, also when they died, left against advice or absconded while it waited.
     /// </summary>
     internal async Task<Result<string>> WardReturnApprovedAsync(ApprovalRequest approval, CancellationToken ct)
     {
@@ -916,6 +928,11 @@ public sealed class InpatientPharmacyService(
         if (access.IsFailure)
         {
             return access.Error!;
+        }
+
+        if (await ReturnRefusalAsync(issue, locked: true, ct) is { } gone)
+        {
+            return gone;
         }
 
         if (issue.Version != approval.SubjectVersion)
@@ -1137,6 +1154,21 @@ public sealed class InpatientPharmacyService(
 
         var stay = await admissions.FindAsync(admissionId, ct);
         return InpatientStays.Refusal(stay, patientId, facilityId) is { } refusal ? refusal : stay!;
+    }
+
+    /// <summary>
+    /// Why the ward can return nothing of <paramref name="issue"/>: the patient has left. The hospital takes no returns after
+    /// the discharge (Nana Hospitals, 22 Dec 2026), and a planned discharge waits for the returns under way
+    /// (<see cref="MedicineReturnDischargeHolds"/>). Asked when the return is asked for, and again when it is approved.
+    /// </summary>
+    private async Task<Error?> ReturnRefusalAsync(IpIssue issue, bool locked, CancellationToken ct)
+    {
+        if (locked)
+        {
+            await EncounterLocks.LockAsync(db, [issue.AdmissionId], ct);
+        }
+
+        return InpatientStays.ReturnRefusal(await admissions.FindAsync(issue.AdmissionId, ct));
     }
 
     private static Error IssueChanged(IpIssue issue) => Error.Rule("approval.stale",

@@ -4,6 +4,7 @@ import {
   Field,
   Input,
   makeStyles,
+  mergeClasses,
   MessageBar,
   MessageBarBody,
   MessageBarTitle,
@@ -45,15 +46,21 @@ const useStyles = makeStyles({
     gridTemplateColumns: 'minmax(0, 1fr) 360px',
     gap: '16px',
     alignItems: 'start',
-    '@media (max-width: 1180px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+    // Beside the 360 px panel, the order lines had under 600 px at a 1280 px window and some 680 at 1366, where seven
+    // inputs a line cannot fit: three of them were out of view (PC check of 21 Dec 2026). Below 1640 px the totals and
+    // the save buttons are under the lines instead, as they already were below 1180, and the lines have the page's
+    // width (about 970 px at 1280).
+    '@media (max-width: 1639px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
   main: { display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 },
   aside: { display: 'flex', flexDirection: 'column', gap: '16px', position: 'sticky', top: '16px' },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' },
   muted: { color: tokens.colorNeutralForeground3 },
   problem: { color: tokens.colorPaletteRedForeground1 },
-  num: { width: '96px' },
+  num: { width: '72px' },
   money: { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' },
+  // A line's problem is a sentence: it wraps in the amount's column rather than running past it.
+  wrapped: { whiteSpace: 'normal' },
 });
 
 interface PickedVendor {
@@ -348,10 +355,12 @@ export function OrderForm({
               />
             }
             columns={[
+              // Only the item shares what is left: a line table's columns without a width share it equally, so the
+              // amount kept the item's 200 px as well. The quantities are as wide as their inputs.
               {
                 key: 'item',
                 header: 'Item',
-                minWidth: 200,
+                minWidth: 160,
                 render: (p) => (
                   <span>
                     <Text weight="semibold">{p.line.itemName}</Text>
@@ -364,7 +373,7 @@ export function OrderForm({
               {
                 key: 'qty',
                 header: 'Qty',
-                width: 100,
+                width: 80,
                 render: (p) => (
                   <Input
                     className={styles.num}
@@ -379,7 +388,7 @@ export function OrderForm({
               {
                 key: 'free',
                 header: 'Free',
-                width: 100,
+                width: 80,
                 priority: 'low',
                 render: (p) => (
                   <Input
@@ -395,10 +404,10 @@ export function OrderForm({
               {
                 key: 'rate',
                 header: 'Rate',
-                width: 120,
+                width: 110,
                 render: (p) => (
                   <Input
-                    style={{ width: 110 }}
+                    style={{ width: 100 }}
                     type="number"
                     min={0}
                     step="0.01"
@@ -412,11 +421,11 @@ export function OrderForm({
               {
                 key: 'disc',
                 header: 'Disc. %',
-                width: 90,
+                width: 80,
                 priority: 'low',
                 render: (p) => (
                   <Input
-                    style={{ width: 80 }}
+                    className={styles.num}
                     type="number"
                     min={0}
                     max={100}
@@ -454,16 +463,19 @@ export function OrderForm({
                 key: 'amount',
                 header: 'Amount',
                 align: 'end',
-                minWidth: 120,
+                width: 130,
                 render: (p) => (
                   <span className={styles.money}>
                     <Text weight="semibold">{formatInr(p.priced.net)}</Text>
                     <Caption1 block className={styles.muted}>
-                      {formatInr(p.priced.tax.taxable)} +{' '}
+                      {formatInr(p.priced.tax.taxable)}
+                    </Caption1>
+                    <Caption1 block className={styles.muted}>
+                      +{' '}
                       {split.interState ? `IGST ${formatInr(p.priced.tax.igst)}` : `GST ${formatInr(p.priced.tax.gst)}`}
                     </Caption1>
                     {p.problems.length > 0 && (p.line.quantity !== '' || p.line.rate !== '') && (
-                      <Caption1 block className={styles.problem}>
+                      <Caption1 block className={mergeClasses(styles.problem, styles.wrapped)}>
                         {p.problems[0]}
                       </Caption1>
                     )}

@@ -1,3 +1,4 @@
+import type { IpAdvanceList, IpAdvanceMessageList } from '@/modules/billing/advancesApi';
 import type {
   BillDetail,
   DiscountApprovalDto,
@@ -71,7 +72,56 @@ const BILL: BillDetail = {
   version: 4,
 };
 
-// ------------------------------------------------------------------ receipts
+// ------------------------------------------------------------------ receipts and IP advances
+
+const ADVANCES: IpAdvanceList = {
+  items: [
+    {
+      id: id('02'),
+      receiptNumber: 'NHOR260001350',
+      receivedAt: minutesAgo(30),
+      receivedByName: STAFF_USER.displayName,
+      counter: 'IP counter',
+      patientId: SUNIL.patientId,
+      uhid: SUNIL.uhid,
+      patientName: SUNIL.patientName,
+      age: '54 y',
+      gender: 'Male',
+      ipAccountId: RECORD_ID,
+      admissionNumber: 'NHIP260000045',
+      doctor: 'Dr. Meera Iyer',
+      ward: 'General ward (male)',
+      modes: 'Cash + Card',
+      amount: 20_000,
+      reversedAmount: 0,
+      message: 'Waiting',
+    },
+  ],
+  page: 1,
+  pageSize: 25,
+  totalCount: 1,
+  totalAmount: 20_000,
+  totalReversed: 0,
+};
+
+const ADVANCE_MESSAGES: IpAdvanceMessageList = {
+  items: [
+    {
+      advance: ADVANCES.items[0]!,
+      phone: '+91******3210',
+      takenByMe: false,
+      heldReason: null,
+      decidedAt: null,
+      decidedByName: null,
+    },
+  ],
+  page: 1,
+  pageSize: 50,
+  totalCount: 1,
+  inUse: true,
+  everyMinutes: 60,
+  intervalVersion: null,
+};
 
 const receipt = (
   overrides: Partial<ReceiptListItem> & Pick<ReceiptListItem, 'id' | 'receiptNumber' | 'amount'>,
@@ -327,6 +377,7 @@ const ACCOUNTS: IpAccountListItem[] = [
     estimatedAmount: 45_000,
     depositBalance: 20_000,
     hasPackage: false,
+    version: 1,
   },
   {
     id: id('52'),
@@ -343,6 +394,7 @@ const ACCOUNTS: IpAccountListItem[] = [
     estimatedAmount: 120_000,
     depositBalance: 10_000,
     hasPackage: true,
+    version: 1,
   },
 ];
 
@@ -406,6 +458,7 @@ const RUNNING_BILL: RunningBill = {
       billId: null,
       practitionerName: null,
       isReturn: false,
+      head: 'Rooms',
     },
     {
       chargeId: id('72'),
@@ -420,6 +473,7 @@ const RUNNING_BILL: RunningBill = {
       billId: null,
       practitionerName: 'Dr. Meera Iyer',
       isReturn: false,
+      head: 'Laboratory',
     },
   ],
   grossTotal: 13_450,
@@ -1096,6 +1150,8 @@ const tallyDay = (request: FakeRequest): TallyDayVouchers | TallyDayCheck | unde
 export const ANSWERS: FakeAnswers = {
   [`GET /api/v1/billing/bills/${RECORD_ID}`]: BILL,
   'GET /api/v1/billing/receipts': paged(RECEIPTS),
+  'GET /api/v1/billing/ip-advances': ADVANCES,
+  'GET /api/v1/billing/ip-advances/messages': ADVANCE_MESSAGES,
   [`GET /api/v1/billing/receipts/${id('01')}`]: RECEIPT,
   // In the status asked for (the billing home page lists those awaiting approval and those to pay separately).
   'GET /api/v1/billing/refunds': (request: FakeRequest) => {

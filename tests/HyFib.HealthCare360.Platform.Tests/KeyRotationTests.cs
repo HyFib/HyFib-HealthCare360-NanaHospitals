@@ -114,6 +114,56 @@ public sealed class KeyRotationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_rotation_waits_for_whoever_has_the_current_key_file_open()
+    {
+        var machine = Machine("m");
+        var protector = new FieldProtector(machine, _protection);
+        protector.Rotate();
+
+        // A virus scan or a backup reading the file at that moment: Windows refuses to replace it until it is closed.
+        var open = File.Open(CurrentFile(machine), FileMode.Open, FileAccess.Read, FileShare.Read);
+        var closing = Task.Run(async () =>
+        {
+            await Task.Delay(300);
+            await open.DisposeAsync();
+        }, TestContext.Current.CancellationToken);
+        var id = protector.Rotate();
+        await closing;
+
+        protector.CurrentKeyId.ShouldBe(id);
+        new FieldProtector(machine, _protection).CurrentKeyId.ShouldBe(id);
+        LeftOvers(machine).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_rotation_whose_file_stays_open_fails_and_leaves_the_key_in_use_as_it_was()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses to replace a file that is open.");
+        var machine = Machine("m");
+        var protector = new FieldProtector(machine, _protection);
+        var current = protector.Rotate();
+
+        using (File.Open(CurrentFile(machine), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Should.Throw<UnauthorizedAccessException>(() => protector.Rotate());
+            protector.CurrentKeyId.ShouldBe(current);
+        }
+
+        // Also after a restart, and what was encrypted in between is readable; the next rotation works.
+        var value = protector.Protect("12-3456-7890-1234");
+        var restarted = new FieldProtector(machine, _protection);
+        restarted.CurrentKeyId.ShouldBe(current);
+        restarted.Unprotect(value).ShouldBe("12-3456-7890-1234");
+        LeftOvers(machine).ShouldBeEmpty();
+        restarted.Rotate().ShouldNotBe(current);
+        restarted.Unprotect(value).ShouldBe("12-3456-7890-1234");
+    }
+
+    private static string CurrentFile(DataDirectories machine) => Path.Combine(FieldKeyRing.DirectoryIn(machine), FieldKeyRing.CurrentFileName);
+
+    private static string[] LeftOvers(DataDirectories machine) => Directory.GetFiles(FieldKeyRing.DirectoryIn(machine), "*.tmp");
+
+    [Fact]
     public void Data_encrypted_with_a_key_the_server_does_not_have_is_refused_with_its_id()
     {
         var other = new FieldProtector(Machine("other"), _protection);

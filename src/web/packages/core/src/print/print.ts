@@ -1,4 +1,4 @@
-import { bridge, type PageSize, type PrintHtmlRequest, type PrintOutcome } from '../bridge/bridge';
+import { bridge, BridgeError, type PageSize, type PrintHtmlRequest, type PrintOutcome } from '../bridge/bridge';
 import { escapeHtml } from './escape';
 import {
   closingNoteHtml,
@@ -133,6 +133,31 @@ export async function desktopTarget(options: PrintOptions): Promise<PrintOptions
   }
   const printer = printerFor(setup, roleForPageSize(options.pageSize));
   return printer ? { ...options, printerName: printer.printer, silent: true } : { ...options, silent: false };
+}
+
+/**
+ * Where to print a document that is not made yet, asked before it is: in HC360 Desktop the printer this computer uses for
+ * the kind of page, or what the person chooses in the print dialog; null when they close the dialog. The server registers
+ * a bill as printed when it makes the page, so a print cancelled here never reaches the register. A browser, and an HC360
+ * Desktop too old to ask first, get the options back and ask once the document is there, as `printHtml` does.
+ */
+export async function choosePrinter(options: PrintOptions = {}): Promise<PrintOptions | null> {
+  if (!bridge.isDesktop) {
+    return options;
+  }
+  const target = await desktopTarget(options);
+  if (target.silent && target.printerName) {
+    return target;
+  }
+  try {
+    const chosen = await bridge.choosePrinter({ printerName: options.printerName, copies: options.copies });
+    return chosen && { ...options, ...chosen, silent: true };
+  } catch (error) {
+    if (error instanceof BridgeError && error.code === 'method_not_found') {
+      return options;
+    }
+    throw error;
+  }
 }
 
 /** The margin of A4 and A5 pages, to which pre-printed stationery adds its blank space. */

@@ -8,7 +8,7 @@ import { DecisionButtons } from '@/modules/hr/ApprovalActions';
 import { hrApi, hrKeys, hrQueries, type MyProfileDto } from '@/modules/hr/api';
 import { formatDays } from '@/modules/hr/attendance';
 import { regularisationKindLabel, type ApprovalStatus } from '@/modules/hr/labels';
-import { leavePeriodText } from '@/modules/hr/leave';
+import { dateTimeCellText, leavePeriodCellText } from '@/modules/hr/leave';
 import { SelfServicePage } from '@/modules/hr/SelfServicePage';
 import { formatTimeOfDay } from '@/modules/hr/shared/dates';
 import { Stack, Toolbar } from '@/modules/hr/shared/layout';
@@ -93,11 +93,30 @@ function Team({ profile }: { profile: MyProfileDto }) {
                 </span>
               ),
             },
-            { key: 'type', header: 'Leave', width: 70, render: (r) => r.leaveTypeCode },
-            { key: 'period', header: 'Dates', render: (r) => leavePeriodText(r) },
-            { key: 'days', header: 'Days', width: 70, align: 'end', render: (r) => formatDays(r.days) },
+            // At a 1280 px window the pinned Status and Approve / Reject covered "Applied" by 5 px (PC check of 21 Dec
+            // 2026, 1280 px window): the number of days now sits under the leave type, a column of its own less.
+            {
+              key: 'type',
+              header: 'Leave',
+              width: 70,
+              render: (r) => (
+                <span>
+                  {r.leaveTypeCode}
+                  <Caption1 block>
+                    {formatDays(r.days)} {r.days <= 1 ? 'day' : 'days'}
+                  </Caption1>
+                </span>
+              ),
+            },
+            { key: 'period', header: 'Dates', wrap: true, render: (r) => leavePeriodCellText(r) },
             { key: 'reason', header: 'Reason', priority: 'low', render: (r) => r.reason },
-            { key: 'applied', header: 'Applied', priority: 'low', render: (r) => formatDateTime(r.appliedAt) },
+            {
+              key: 'applied',
+              header: 'Applied',
+              priority: 'low',
+              wrap: true,
+              render: (r) => dateTimeCellText(formatDateTime(r.appliedAt)),
+            },
             { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
           ]}
           rowActions={(r) =>

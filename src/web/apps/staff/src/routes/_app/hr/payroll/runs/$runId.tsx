@@ -578,19 +578,22 @@ function Payslips({ run }: { run: PayrollRunDto }) {
             key: 'errors',
             header: '',
             width: 190,
+            // A badge never wraps, and "Held: ₹1,250.00 below minimum wage" widened this column to some 300 px, past the
+            // table's edge at a 1280 px window (PC check of 21 Dec 2026, 1280 px window). The badge says "Held" and why
+            // sits under it, in text that wraps.
+            wrap: true,
             render: (p) => (
               <>
                 {p.hasErrors && <StatusBadge status="Failed" label="Has errors" />}
                 {p.minimumWageHeld && (
-                  <StatusBadge
-                    status="Blocked"
-                    label={
-                      p.minimumWageUnchecked
-                        ? 'Held: no minimum wage to compare'
-                        : `Held: ${formatInr(p.minimumWageShortfall)} below minimum wage`
-                    }
-                    tone="warning"
-                  />
+                  <span style={{ display: 'block' }}>
+                    <StatusBadge status="Blocked" label="Held" tone="warning" />
+                    <Caption1 block>
+                      {p.minimumWageUnchecked
+                        ? 'No minimum wage to compare'
+                        : `${formatInr(p.minimumWageShortfall)} below minimum wage`}
+                    </Caption1>
+                  </span>
                 )}
               </>
             ),

@@ -109,7 +109,7 @@ public sealed class BillDocumentTests
         html.ShouldContain("<tr><td>Less: covered by package</td><td class=\"num\">-₹1,000.00</td></tr>");
         html.ShouldContain("<tr class=\"strong\"><td>Payable by patient</td><td class=\"num\">₹20,500.00</td></tr>");
         html.ShouldContain("<tr class=\"strong\"><td>Balance due</td><td class=\"num\">₹500.00</td></tr>");
-        html.ShouldContain("Payable by patient: Rupees Twenty Thousand Five Hundred Only");
+        html.ShouldContain("Balance due: Rupees Five Hundred Only");
         html.ShouldContain("<div>Payer: Star Health</div>");
         html.ShouldContain("<div>Co-pay: 10%</div>");
         html.ShouldContain("<div>Package: Cataract surgery (one eye)</div>");
@@ -140,7 +140,9 @@ public sealed class BillDocumentTests
         html.ShouldContain("<div>Bill no.: <b>NHOB260000001</b></div>");
         html.ShouldContain("<div>Date: <b>25 Sep 2026, 12:05 pm</b></div>");
         html.ShouldContain("<div>Patient: <b>Ravi Kumar</b></div>");
-        html.ShouldContain("<div>Payer: Self pay</div>");
+        html.ShouldContain("<div>Pay mode: <b>Full paid</b></div>");
+        html.ShouldNotContain("Payer:");
+        html.ShouldNotContain("Status:");
         html.ShouldContain("<div>Tariff: General</div>");
         html.ShouldNotContain("Package:");
 
@@ -306,8 +308,8 @@ public sealed class BillDocumentTests
         html.ShouldContain("<h3>GST सारांश</h3>");
         html.ShouldContain("<h3>प्राप्त भुगतान</h3>");
         html.ShouldContain("<div>भुगतानकर्ता: स्वयं भुगतान</div>");
-        html.ShouldContain("रोगी द्वारा देय (शब्दों में): Rupees");
-        html.ShouldContain("<div>रोगी / परिचारक</div><div>अधिकृत हस्ताक्षरकर्ता</div>");
+        html.ShouldContain("रोगी द्वारा भुगतान किया गया (शब्दों में): Rupees");
+        html.ShouldContain("<div>जाँचकर्ता</div>");
         html.ShouldContain("यह कंप्यूटर द्वारा बनाया गया कर बीजक (Tax invoice) · आईपी अंतिम बिल है। Subject to Pune jurisdiction.");
         html.ShouldContain("GSTIN 27AAACN1234F1Z5");
         html.ShouldContain("@font-face { font-family: \"HC360 Devanagari\"");
@@ -506,10 +508,10 @@ public sealed class BillDocumentTests
         var bill = Taxed() with { Notes = "Collect the reports on Monday", Package = null };
         var full = Render(bill);
         full.ShouldContain("<h3>Payments received</h3>", Case.Sensitive);
-        full.ShouldContain("Payable by patient: Rupees", Case.Sensitive);
+        full.ShouldContain("Paid by patient: Rupees", Case.Sensitive);
         full.ShouldContain("<div>Tariff: General</div>", Case.Sensitive);
         full.ShouldContain("Collect the reports on Monday", Case.Sensitive);
-        full.ShouldContain("<div class=\"sign\">", Case.Sensitive);
+        full.ShouldContain("<div class=\"sign one\">", Case.Sensitive);
 
         // Every section hidden, the statutory ones too: a template saved through the API cannot hide those, and the bill
         // prints them whatever a template says.
@@ -524,16 +526,378 @@ public sealed class BillDocumentTests
         var html = BillDocument.Build(bill, letterhead).ToHtml();
 
         html.ShouldNotContain("<h3>Payments received</h3>", Case.Sensitive);
-        html.ShouldNotContain("Payable by patient: Rupees", Case.Sensitive);
+        html.ShouldNotContain("class=\"words\"", Case.Sensitive);
         html.ShouldNotContain("<div>Tariff: General</div>", Case.Sensitive);
         html.ShouldNotContain("Collect the reports on Monday", Case.Sensitive);
-        html.ShouldNotContain("<div class=\"sign\">", Case.Sensitive);
+        html.ShouldNotContain("<div class=\"sign", Case.Sensitive);
         html.ShouldContain("GSTIN 27AAACN1234F1Z5 · PAN AAACN1234F", Case.Sensitive);
         html.ShouldContain("<div>Place of supply: Tamil Nadu (33)</div>", Case.Sensitive);
         html.ShouldContain("<th>SAC</th>", Case.Sensitive);
         html.ShouldContain("<h3>GST summary</h3>", Case.Sensitive);
         html.ShouldContain("This is a computer-generated tax invoice.", Case.Sensitive);
     }
+
+    [Fact]
+    public void A_self_paying_patients_op_bill_is_full_paid_or_on_hold()
+    {
+        BillDocument.PayMode(Bill()).ShouldBe("Full paid");
+        BillDocument.PayMode(Bill() with { Receipts = [], PaidAmount = 0m, PatientAmount = 0m }).ShouldBe("Full paid", "nothing is left to pay");
+
+        // Any amount still due holds it, and the bill keeps saying what was paid and what is due.
+        var part = Bill() with { Status = BillStatus.PartiallyPaid, PaidAmount = 200m, DueAmount = 300m };
+        BillDocument.PayMode(part).ShouldBe("Hold");
+        BillDocument.PayMode(Bill() with { Status = BillStatus.Finalized, Receipts = [], PaidAmount = 0m, DueAmount = 500m }).ShouldBe("Hold");
+        var html = Render(part);
+        html.ShouldContain("<div>Pay mode: <b>Hold</b></div>");
+        html.ShouldContain("<tr><td>Paid</td><td class=\"num\">₹200.00</td></tr>");
+        html.ShouldContain("<td>Balance due</td><td class=\"num\">₹300.00</td>");
+
+        // Another payer's share depends on who it is, so that bill names it; so do a stay's bill, an estimate and a bill that no longer stands.
+        BillDocument.PayMode(Bill() with { PayerType = PayerType.Insurance, PayerId = Guid.NewGuid(), PayerName = "Star Health" }).ShouldBeNull();
+        BillDocument.PayMode(Bill() with { PayerType = PayerType.Staff }).ShouldBeNull();
+        BillDocument.PayMode(Bill() with { Type = BillType.InPatient }).ShouldBeNull();
+        BillDocument.PayMode(Bill() with { Status = BillStatus.Draft }).ShouldBeNull();
+        BillDocument.PayMode(Bill() with { Status = BillStatus.Cancelled }).ShouldBeNull();
+        BillDocument.PayMode(Bill() with { Status = BillStatus.Refunded }).ShouldBeNull();
+        var insured = Render(Bill() with { PayerType = PayerType.Insurance, PayerName = "Star Health" });
+        insured.ShouldContain("<div>Status: Paid</div><div>Payer: Star Health</div>");
+        insured.ShouldNotContain("Pay mode");
+    }
+
+    [Fact]
+    public void The_amount_in_words_says_what_the_totals_end_on()
+    {
+        var held = Bill() with { Status = BillStatus.PartiallyPaid, NetAmount = 800m, PatientAmount = 800m, PaidAmount = 500m, DueAmount = 300m };
+        var html = Render(held);
+        html.ShouldContain("<div class=\"words\">Balance due: Rupees Three Hundred Only</div>");
+        html.ShouldNotContain("Rupees Eight Hundred Only");
+        BillDocument.InWords(held, false, DocumentText.Hindi).ShouldBe("बकाया राशि (शब्दों में): Rupees Three Hundred Only");
+        BillDocument.InWords(held, false, DocumentText.For("ta")).ShouldBe("செலுத்த வேண்டிய மீதித் தொகை (எழுத்தில்): Rupees Three Hundred Only");
+
+        BillDocument.InWords(Bill(), false).ShouldBe("Paid by patient: Rupees Five Hundred Only");
+        BillDocument.InWords(Bill() with { Status = BillStatus.Finalized, PaidAmount = 0m, DueAmount = 500m }, false).ShouldBe("Payable by patient: Rupees Five Hundred Only");
+        BillDocument.InWords(Bill() with { Status = BillStatus.Finalized, PaidAmount = 0m, CreditAmount = 100m, DueAmount = 400m }, false)
+            .ShouldBe("Balance due: Rupees Four Hundred Only", "a credit note leaves less to pay");
+
+        // The stay's own balance follows a final bill's words, and an estimate or a cancelled bill has no balance.
+        BillDocument.InWords(held, hasStayAccount: true).ShouldBe("Payable by patient: Rupees Eight Hundred Only");
+        BillDocument.InWords(held with { Status = BillStatus.Cancelled }, false).ShouldBe("Payable by patient: Rupees Eight Hundred Only");
+    }
+
+    [Fact]
+    public void The_discount_column_prints_only_when_a_line_has_a_discount()
+    {
+        const string discount = "<th class=\"num\">Discount</th>";
+        const string net = "<th class=\"num\">Net</th>";
+
+        var plain = Render(Bill());
+        plain.ShouldNotContain(discount);
+        plain.ShouldNotContain(net, Case.Sensitive, "with no discount, package or GST the net is the amount");
+        Cells(plain).ShouldBe(6);
+
+        foreach (var line in new[] { Line() with { TariffDiscountAmount = 50m }, Line() with { LineDiscountAmount = 50m }, Line() with { BillDiscountShare = 50m } })
+        {
+            var html = Render(Bill() with { Lines = [Line(), line with { NetAmount = 450m }] });
+            html.ShouldContain(discount);
+            html.ShouldContain(net);
+            html.ShouldContain("<td class=\"num\">₹50.00</td>");
+            Cells(html).ShouldBe(8);
+        }
+
+        Render(Taxed()).ShouldNotContain(discount);
+        Render(Taxed()).ShouldContain(net);
+
+        // Free of cost by law: the line's amount and its net differ, so both print.
+        Render(Bill() with { Lines = [Line() with { NetAmount = 0m }] }).ShouldContain(net);
+
+        static int Cells(string html)
+        {
+            var body = html[(html.IndexOf("<tbody>", StringComparison.Ordinal) + 7)..];
+            return body[..body.IndexOf("</tr>", StringComparison.Ordinal)].Split("<td").Length - 1;
+        }
+    }
+
+    [Fact]
+    public void An_op_bill_names_the_visit_its_doctor_and_the_patients_age()
+    {
+        var html = Render(Bill(), new BillParticulars { Age = "34Y 2M", Gender = Gender.Female, OpNumber = "NHV260000903", Doctor = "Dr. Asha Rao", BilledBy = "Kavitha R" });
+
+        html.ShouldContain("<div>Age / sex: 34Y 2M / F</div>");
+        html.ShouldContain("<div>OPD no.: NHV260000903</div>");
+        html.ShouldContain("<div>Doctor: Dr. Asha Rao</div>");
+        html.ShouldContain("<div>Authorised signatory</div>");
+        html.ShouldNotContain("Patient / attendant");
+        html.ShouldNotContain("Kavitha R");
+        html.ShouldNotContain("Stay summary");
+        Render(Bill()).ShouldNotContain("Age / sex");
+    }
+
+    [Fact]
+    public void A_stays_bill_prints_the_stay_and_who_billed_it()
+    {
+        var html = Render(Final(), Stay());
+
+        html.ShouldContain("<div>Age / sex: 58Y / M</div>");
+        html.ShouldContain("<div>Mobile: 90000 12345</div>");
+        html.ShouldNotContain("OPD no.", customMessage: "a stay's bill goes by the UHID and the IPD number");
+        html.ShouldContain("<div>IPD no.: NHIP26000052</div>");
+        html.ShouldContain("<div>Admitted: 20 Sep 2026, 12:00 pm</div>");
+        html.ShouldContain("<div>Discharge advised: 25 Sep 2026, 11:00 am</div>");
+        html.ShouldNotContain("<div>Discharged:");
+        html.ShouldContain(Html.Encode("Bed: General ward · GW-14 (earlier: ICU · ICU-2)"));
+        html.ShouldContain("<div>Doctor: Dr. R. Arun</div>");
+        html.ShouldContain("<div>Department: General Medicine</div>");
+        html.ShouldContain("<div>Procedure done: Open heart surgery</div>");
+        Render(Final(), Stay() with { Stay = Stay().Stay! with { Procedures = [] } }).ShouldNotContain("Procedure done");
+        html.ShouldContain("<div>Payer: Self pay</div>", Case.Sensitive, "a stay's bill keeps its payer");
+        html.ShouldContain("<div>Billed by<div class=\"who\">Kavitha R</div></div>");
+        html.ShouldContain("<div>Checked by</div>");
+        html.ShouldContain("<div>Cashier</div>");
+        html.ShouldNotContain("Authorised signatory");
+
+        var left = Stay() with { Stay = Stay().Stay! with { DischargedAt = Created.AddHours(2) } };
+        Render(Final(), left).ShouldContain("<div>Discharged: 25 Sep 2026, 2:00 pm</div>");
+        Render(Final(), left).ShouldNotContain("Discharge advised");
+
+        var admitted = Stay() with { Stay = Stay().Stay! with { DischargeAdvisedAt = null } };
+        Render(Final(), admitted).ShouldContain("<div>Discharged: not yet discharged</div>");
+        Render(Final() with { IsFinalBill = false }, admitted with { Account = null }).ShouldNotContain("Discharged:");
+    }
+
+    [Fact]
+    public void The_final_bill_accounts_for_the_whole_stay()
+    {
+        var bill = Final();
+        var html = Render(bill, Stay(bill));
+
+        html.ShouldContain("<h3>Stay summary: the whole stay</h3>");
+        html.ShouldContain("<tr><td>NHIB26000038 (interim bill)</td><td>23 Sep 2026</td><td>20 Sep 2026 – 22 Sep 2026</td><td class=\"num\">₹14,350.00</td></tr>");
+        html.ShouldContain("<tr><td>NHIB26000045 (this bill)</td><td>25 Sep 2026</td><td>23 Sep 2026 – 25 Sep 2026</td><td class=\"num\">₹12,775.00</td></tr>");
+        html.ShouldContain("<td colspan=\"3\">Overall hospital charges for the stay</td><td class=\"num\">₹27,125.00</td>");
+        html.ShouldContain("<h3>Advances received</h3>");
+        html.ShouldContain("<tr><td>NHRC260000101</td><td>20 Sep 2026, 12:25 pm</td><td>Cash</td><td class=\"num\">₹10,000.00</td></tr>");
+        html.ShouldContain("<tr class=\"strong\"><td>Balance to pay for the stay</td><td class=\"num\">₹7,125.00</td></tr>");
+        html.ShouldContain("Balance to pay for the stay: Rupees Seven Thousand One Hundred Twenty Five Only");
+
+        // The bill's own amount stays, and only one balance prints.
+        html.ShouldContain("<tr class=\"strong\"><td>Net amount (this bill)</td><td class=\"num\">₹12,775.00</td></tr>");
+        html.ShouldNotContain("<td>Balance due</td>");
+        Render(bill with { IsFinalBill = false }, Stay() with { Account = null }).ShouldContain("<td>Balance due</td>");
+    }
+
+    [Fact]
+    public void A_stays_balance_is_what_its_bills_owe_less_the_advance_still_held()
+    {
+        var bill = Final();
+        var account = Stay(bill).Account!;
+
+        // Nothing is adjusted yet: the bills owe ₹27,125 and ₹20,000 is held.
+        BillDocument.StayTotals(bill, account).Select(r => (r.Label, r.Amount, r.Strong)).ShouldBe(
+        [
+            ("Overall hospital charges for the stay", 27125m, false),
+            ("Less: advances received", -20000m, false),
+            ("Balance to pay for the stay", 7125m, true),
+        ]);
+
+        // ₹14,000 of the advance is adjusted against the interim bill and ₹350 paid on it in cash; ₹500 of the rest is refunded.
+        var paid = account with
+        {
+            Bills = [account.Bills[0] with { Paid = 14350m }, account.Bills[1] with { Payer = 5000m, Patient = 7775m, Debits = 100m, Credits = 300m }],
+            AdvanceAdjusted = 14000m,
+            AdvanceRefunded = 500m,
+        };
+        var due = paid.Bills.Sum(b => b.Patient + b.Debits - b.Credits - b.Paid + b.Refunded);
+        paid.Balance.ShouldBe(due - (paid.AdvanceReceived - paid.AdvanceAdjusted - paid.AdvanceRefunded));
+        var totals = BillDocument.StayTotals(bill with { PayerName = "Star Health" }, paid);
+        totals.Select(r => (r.Label, r.Amount)).ShouldBe(
+        [
+            ("Overall hospital charges for the stay", 27125m),
+            ("Less: payable by Star Health", -5000m),
+            ("Add: debit notes", 100m),
+            ("Credit notes / write-off", -300m),
+            ("Less: advances received", -20000m),
+            ("Add: advance refunded", 500m),
+            ("Less: other payments", -350m),
+            ("Balance to pay for the stay", 2075m),
+        ]);
+        totals.SkipLast(1).Sum(r => r.Amount).ShouldBe(totals[^1].Amount, "the rows add up to the balance");
+
+        // More was taken than the stay came to: the hospital owes the patient.
+        BillDocument.StayTotals(bill, account with { AdvanceReceived = 30000m })[^1].ShouldBe(new BillTotalRow("Refundable to patient", 2875m, Strong: true));
+        Render(bill, Stay(bill) with { Account = account with { AdvanceReceived = 30000m } }).ShouldNotContain("Balance to pay for the stay");
+    }
+
+    [Fact]
+    public void A_final_bill_shows_the_pharmacys_two_kinds_apart_and_adds_what_its_counter_is_owed()
+    {
+        var bill = Final();
+        var stay = Stay(bill);
+        Render(bill, stay).ShouldNotContain("<h3>Pharmacy</h3>");
+
+        var account = stay.Account! with
+        {
+            WardMedicines = 2140m,
+            PharmacyBills = [new CounterCreditBill("NHPH260000077", Created.AddDays(-1), 300m, 60m, 240m), new CounterCreditBill("NHPH260000081", Created, 400m, 0m, 400m)],
+        };
+        var html = Render(bill, stay with { Account = account });
+        html.ShouldContain("<h3>Pharmacy</h3>");
+        html.ShouldContain("<tr><td>Medicines issued to the ward (in the charges above)</td><td></td><td class=\"num\">₹2,140.00</td></tr>");
+        html.ShouldContain("<tr><td>Pharmacy counter credit bill NHPH260000077</td><td>24 Sep 2026</td><td class=\"num\">₹240.00</td></tr>");
+        html.ShouldContain("Balance to pay for the stay: Rupees Seven Thousand Seven Hundred Sixty Five Only");
+
+        // The ward's medicines are in the hospital's charges already; only the counter's dues are added.
+        BillDocument.StayTotals(bill, account).Select(r => (r.Label, r.Amount)).ShouldBe(
+        [
+            ("Overall hospital charges for the stay", 27125m),
+            ("Add: pharmacy counter credit bills", 640m),
+            ("Overall total for the stay", 27765m),
+            ("Less: advances received", -20000m),
+            ("Balance to pay for the stay", 7765m),
+            ("Pay at the billing counter", 7125m),
+            ("Pay at the pharmacy counter", 640m),
+        ]);
+        account.Balance.ShouldBe(7125m, "what the hospital's own bills are owed does not change");
+
+        // The counter's own copy says it too.
+        var kept = Strip(bill, stay with { Account = account });
+        kept.ShouldContain("Pay at the billing counter: <b>₹7,125.00</b>");
+        kept.ShouldContain("Pay at the pharmacy counter: <b>₹640.00</b>");
+
+        // With nothing owed at the pharmacy there is one counter, and one balance.
+        Render(bill, stay).ShouldNotContain("counter</td>");
+    }
+
+    /// <summary>
+    /// The advance pays the hospital's bills only and the rest of it is refunded, so it never pays the pharmacy's. Charges of
+    /// ₹27,125 and ₹640 due at the pharmacy, with an advance below, at and above the charges.
+    /// </summary>
+    [Theory]
+    [InlineData(20000, "Balance to pay for the stay", 7765, "Pay at the billing counter", 7125, true)]
+    [InlineData(27125, "Balance to pay for the stay", 640, "Pay at the billing counter", 0, true)]
+    [InlineData(27325, "Balance to pay for the stay", 440, "Refund at the billing counter", 200, false)]
+    [InlineData(27765, "Balance to pay for the stay", 0, "Refund at the billing counter", 640, false)]
+    [InlineData(30000, "Net refund for the stay, both counters together", 2235, "Refund at the billing counter", 2875, false)]
+    public void What_is_paid_at_each_counter_comes_to_the_balance(
+        int advance, string balanceLabel, int balance, string billingLabel, int billing, bool inWords)
+    {
+        var bill = Final();
+        var stay = Stay(bill);
+        var account = stay.Account! with
+        {
+            AdvanceReceived = advance,
+            PharmacyBills = [new CounterCreditBill("NHPH260000077", Created.AddDays(-1), 300m, 60m, 240m), new CounterCreditBill("NHPH260000081", Created, 400m, 0m, 400m)],
+        };
+
+        var rows = BillDocument.StayTotals(bill, account);
+        rows.TakeLast(3).Select(r => (r.Label, r.Amount)).ShouldBe([(balanceLabel, balance), (billingLabel, billing), ("Pay at the pharmacy counter", 640m)]);
+
+        decimal Signed(BillTotalRow row) => row.Label.Contains("efund", StringComparison.Ordinal) ? -row.Amount : row.Amount;
+        (Signed(rows[^2]) + Signed(rows[^1])).ShouldBe(Signed(rows[^3]), "the two counters come to the balance");
+
+        // The words name one amount to pay, so they print only when nothing is handed back.
+        Render(bill, stay with { Account = account }).Contains("Balance to pay for the stay: Rupees", StringComparison.Ordinal).ShouldBe(inWords);
+    }
+
+    [Fact]
+    public void The_counters_bill_ends_with_the_reception_copy_which_nobody_signs()
+    {
+        Render(Final(), Stay()).ShouldNotContain(ReceptionStrip, Case.Sensitive, "only the counter keeps one");
+
+        var stay = Strip(Final(), Stay());
+        foreach (var text in new[] { "Reception copy", "NHIB26000045", "25 Sep 2026", "Kavitha R", "Ravi Kumar", "NH26000123", "IPD no.", "NHIP26000052", "₹27,125.00", "₹7,125.00" })
+        {
+            stay.ShouldContain(text);
+        }
+
+        stay.ShouldNotContain("attendant");
+        stay.ShouldNotContain("signatory");
+
+        var held = Strip(Bill() with { Status = BillStatus.PartiallyPaid, PaidAmount = 200m, DueAmount = 300m }, new BillParticulars { OpNumber = "NHV260000903" });
+        foreach (var text in new[] { "OPD no.", "NHV260000903", "Hold", "₹500.00", "₹200.00", "₹300.00" })
+        {
+            held.ShouldContain(text);
+        }
+
+        // An estimate and a bill that no longer stands have nothing for the counter to keep.
+        foreach (var status in new[] { BillStatus.Draft, BillStatus.Cancelled })
+        {
+            BillDocument.Build(Bill() with { Status = status }, Letterhead, atTheCounter: true).ToHtml().ShouldNotContain(ReceptionStrip);
+        }
+    }
+
+    [Fact]
+    public void The_stays_text_is_encoded()
+    {
+        var bill = Final();
+        var stay = Stay(bill);
+        var html = BillDocument.Build(bill, Letterhead, atTheCounter: true, particulars: stay with
+        {
+            Age = Hostile,
+            Mobile = Hostile,
+            OpNumber = Hostile,
+            Doctor = Hostile,
+            BilledBy = Hostile,
+            Stay = stay.Stay! with { AdmissionNumber = Hostile, Department = Hostile, Beds = [Hostile], Procedures = [Hostile] },
+            Account = stay.Account! with { Bills = [stay.Account.Bills[0] with { Number = Hostile }], Advances = [stay.Account.Advances[0] with { ReceiptNumber = Hostile, Modes = Hostile }] },
+        }).ToHtml();
+
+        html.ShouldNotContain("<script>");
+        html.Split("</style>").Length.ShouldBe(2);
+    }
+
+    private const string ReceptionStrip = "<div class=\"reception keep\">";
+
+    // What the counter keeps of the bill it prints.
+    private static string Strip(BillDetail bill, BillParticulars particulars)
+    {
+        var parts = BillDocument.Build(bill, Letterhead, particulars: particulars, atTheCounter: true).ToHtml().Split(ReceptionStrip);
+        parts.Length.ShouldBe(2, "one strip, on the bill's own page");
+        return parts[1];
+    }
+
+    private static string Render(BillDetail bill, BillParticulars particulars) => BillDocument.Build(bill, Letterhead, particulars: particulars).ToHtml();
+
+    // The final bill of a stay billed in parts, unpaid as yet.
+    private static BillDetail Final()
+    {
+        var line = Line() with { UnitPrice = 12775m, GrossAmount = 12775m, TaxableAmount = 12775m, NetAmount = 12775m };
+        return Bill() with
+        {
+            BillNumber = "NHIB26000045",
+            Type = BillType.InPatient,
+            IsFinalBill = true,
+            Status = BillStatus.Finalized,
+            Lines = [line],
+            GrossAmount = 12775m,
+            TaxableAmount = 12775m,
+            NetAmount = 12775m,
+            PatientAmount = 12775m,
+            PaidAmount = 0m,
+            DueAmount = 12775m,
+            Receipts = [],
+        };
+    }
+
+    private static BillParticulars Stay(BillDetail? bill = null) => new()
+    {
+        Age = "58Y",
+        Gender = Gender.Male,
+        Mobile = "90000 12345",
+        OpNumber = "NHV260000871",
+        Doctor = "Dr. R. Arun",
+        BilledBy = "Kavitha R",
+        Stay = new BillStay("NHIP26000052", Created.AddDays(-5), Created.AddHours(-1), null, "General Medicine", ["ICU · ICU-2", "General ward · GW-14"], ["Open heart surgery"]),
+        Account = new StayAccount(
+            [
+                new StayBill(Guid.NewGuid(), "NHIB26000038", Created.AddDays(-2), false, new(2026, 9, 20), new(2026, 9, 22), 14350m, 0m, 14350m, 0m, 0m, 0m, 0m),
+                new StayBill(bill?.Id ?? Guid.NewGuid(), "NHIB26000045", Created, true, new(2026, 9, 23), new(2026, 9, 25), 12775m, 0m, 12775m, 0m, 0m, 0m, 0m),
+            ],
+            [
+                new StayAdvance("NHRC260000101", Created.AddDays(-5).AddMinutes(25), "Cash", 10000m),
+                new StayAdvance("NHRC260000118", Created.AddDays(-2), "Upi", 10000m),
+            ],
+            20000m, 0m, 0m),
+    };
 
     private static EInvoiceStamp Stamp() =>
         new(new string('b', 64), "112610087654321", Created.AddMinutes(10), "eyJ.e30.c2ln", "data:image/svg+xml;base64,PHN2Zy8+");

@@ -59,6 +59,9 @@ const useStyles = makeStyles({
     alignItems: 'start',
   },
   rows: { display: 'grid', gridTemplateColumns: 'minmax(120px, auto) 1fr', gap: '6px 16px' },
+  // Across the whole grid: its table of past alerts needs more than one card's 310 to 446 px (PC check of 21 Dec 2026,
+  // 1280 px window).
+  wide: { gridColumn: '1 / -1' },
   label: { color: tokens.colorNeutralForeground3 },
   bad: { color: tokens.colorPaletteRedForeground1, fontWeight: tokens.fontWeightSemibold },
   warn: { color: tokens.colorPaletteMarigoldForeground1, fontWeight: tokens.fontWeightSemibold },
@@ -254,7 +257,7 @@ function SystemHealthPage() {
             <Row label="Oldest">{h.outbox.oldestPendingAt ? formatRelative(h.outbox.oldestPendingAt) : 'None'}</Row>
           </div>
         </Section>
-        <Section title="Critical alerts">
+        <Section title="Critical alerts" className={styles.wide}>
           <AlertIncidents />
         </Section>
         <Section title="Alert drills">

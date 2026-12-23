@@ -86,6 +86,12 @@ const manifest: ModuleManifest = {
       keywords: ['camp', 'free medicine', 'free of cost', 'outreach', 'health camp', 'eye camp', 'free issue'],
     },
     {
+      label: 'Camp visitors',
+      to: '/pharmacy/camp-visitors',
+      permission: P.campVisitors,
+      keywords: ['camp', 'people seen', 'camp patients', 'vitals', 'village camp', 'health camp', 'screening'],
+    },
+    {
       label: 'Refill requests',
       to: '/pharmacy/refills',
       permission: P.refills,

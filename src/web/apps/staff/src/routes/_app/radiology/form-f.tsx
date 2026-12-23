@@ -11,7 +11,7 @@ import {
 } from '@fluentui/react-components';
 import { ArrowDownloadRegular } from '@fluentui/react-icons';
 import { formatDate, todayIso } from '@hc360/core';
-import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, useNotify } from '@hc360/ui';
+import { ConfirmDialog, DataTable, FilterBar, Page, PageHeader, Section, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -136,11 +136,14 @@ function FormFRegisterPage() {
             {
               key: 'woman',
               header: 'Woman',
+              // The name and details are read whole, and the UHID is never cut.
+              wrap: true,
               render: (r) => (
                 <span>
                   <Text weight="semibold">{r.patientName}</Text>
                   <Caption1 block>
-                    {r.uhid} · {r.ageYears} years · {r.livingSons} son(s), {r.livingDaughters} daughter(s)
+                    <WholeText>{r.uhid}</WholeText> · {r.ageYears} years · {r.livingSons} son(s), {r.livingDaughters}{' '}
+                    daughter(s)
                   </Caption1>
                 </span>
               ),
@@ -163,12 +166,22 @@ function FormFRegisterPage() {
               priority: 'low',
               render: (r) => r.indications.map((i) => formFIndicationLabel[i]).join('; '),
             },
-            { key: 'result', header: 'Result', render: (r) => r.result ?? '' },
+            // Whether an MTP is indicated sits under the result: in a column of its own the table was 91 px too wide at a
+            // 1280 px window, and the doctor half out of view (PC check of 21 Dec 2026, 1280 px window).
             {
-              key: 'mtp',
-              header: 'MTP indicated',
-              priority: 'low',
-              render: (r) => (r.status === 'Completed' ? (r.mtpIndicated ? 'Yes' : 'No') : ''),
+              key: 'result',
+              header: 'Result',
+              wrap: true,
+              render: (r) => (
+                <span>
+                  {r.result ?? ''}
+                  {r.status === 'Completed' && (
+                    <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                      {`MTP indicated: ${r.mtpIndicated ? 'Yes' : 'No'}`}
+                    </Caption1>
+                  )}
+                </span>
+              ),
             },
             { key: 'doctor', header: 'Doctor', priority: 'low', render: (r) => r.doctorName ?? '' },
           ]}

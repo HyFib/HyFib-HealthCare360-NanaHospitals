@@ -36,6 +36,12 @@ public static class SupportServicesPermissions
     public const string CanteenReports = "canteen.reports.read";
     public const string CanteenCredit = "canteen.credit.manage";
 
+    /// <summary>Make, print, renew and retire the food-ordering QR codes at the beds (CAN-05).</summary>
+    public const string CanteenRoomQr = "canteen.roomqr.manage";
+
+    /// <summary>Take the food ordered from the rooms to the beds; delivering it charges the patient's stay (CAN-05).</summary>
+    public const string CanteenRoomOrders = "canteen.roomorders.manage";
+
     /// <summary>Weigh and bar-code bags of bio-medical waste where it is generated.</summary>
     public const string WasteRecord = "bmw.record";
 
@@ -102,6 +108,9 @@ public static class SupportServicesPermissions
         new(CanteenReports, "Canteen", "View canteen sales reports", [SystemRoles.CanteenManager, SystemRoles.HospitalAdmin, SystemRoles.Accountant]),
         new(CanteenCredit, "Canteen", "Staff credit balances, statements, payroll export and settlement",
             [SystemRoles.CanteenManager, SystemRoles.HrManager, SystemRoles.HospitalAdmin]),
+        new(CanteenRoomQr, "Canteen", "Make, print, renew and retire the food-ordering QR codes at the beds", [SystemRoles.HospitalAdmin]),
+        new(CanteenRoomOrders, "Canteen", "Take food ordered from the rooms to the beds; delivering it charges the patient's stay",
+            [SystemRoles.CanteenManager, SystemRoles.HospitalAdmin]),
 
         new(WasteRecord, "Bio-medical waste", "Weigh and bar-code bags of bio-medical waste where it is generated",
             [SystemRoles.Nurse, SystemRoles.LabTechnician, SystemRoles.CssdTechnician, SystemRoles.OtCoordinator, SystemRoles.QualityManager, SystemRoles.HospitalAdmin]),
@@ -154,6 +163,8 @@ public sealed class SupportServicesModule : IModule
         services.AddScoped<MealPlanService>();
         services.AddScoped<IServiceChargeSource, DietServiceCharges>();
         services.AddScoped<CanteenService>();
+        services.AddScoped<RoomOrderService>();
+        services.AddScoped<RoomQrService>();
         services.AddScoped<IApprovalAction, CanteenCancelApproval>();
         services.AddScoped<StaffCreditService>();
         services.AddScoped<WasteService>();
@@ -181,6 +192,9 @@ public sealed class SupportServicesModule : IModule
         MealPlanEndpoints.Map(endpoints);
         CanteenEndpoints.Map(endpoints);
         StaffCreditEndpoints.Map(endpoints);
+        RoomQrEndpoints.Map(endpoints);
+        RoomOrderEndpoints.Map(endpoints);
+        PublicRoomOrderEndpoints.Map(endpoints);
         WasteEndpoints.Map(endpoints);
         MortuaryEndpoints.Map(endpoints);
         AmbulanceEndpoints.Map(endpoints);

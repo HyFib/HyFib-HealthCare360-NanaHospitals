@@ -1,4 +1,4 @@
-import { Button, Field, Input } from '@fluentui/react-components';
+import { Button, Caption1, Field, Input, tokens } from '@fluentui/react-components';
 import { PrintRegular } from '@fluentui/react-icons';
 import { formatDateTime, todayIso } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section, StatusBadge, WholeText } from '@hc360/ui';
@@ -69,14 +69,29 @@ function MlcRegisterPage() {
           size="small"
           emptyTitle="No medico-legal cases in these days"
           columns={[
-            { key: 'number', header: 'MLC no.', width: 120, render: (r) => r.number },
-            { key: 'identified', header: 'Identified', width: 150, render: (r) => formatDateTime(r.identifiedAt) },
+            // Nine columns needed some 1,460 px, and at a 1280 px window the print button covered "Police informed",
+            // with the report and the doctor out of view past it (PC check of round 5, 20 Dec 2026). Each fact now sits
+            // under the column it belongs with, as on Births and Deaths: the time identified under the MLC number, the
+            // police's answer under the station, the report under the doctor.
+            {
+              key: 'number',
+              header: 'MLC no.',
+              width: 130,
+              render: (r) => (
+                <span>
+                  <WholeText>{r.number}</WholeText>
+                  <Caption1 block style={{ color: tokens.colorNeutralForeground3 }}>
+                    {formatDateTime(r.identifiedAt)}
+                  </Caption1>
+                </span>
+              ),
+            },
             // The patient takes what the others leave; each of the others has a width of its own, so that none of them
             // is shared down to nothing when the register is narrower than its columns (they overlapped at 1024 px).
             {
               key: 'patient',
               header: 'Patient',
-              minWidth: 180,
+              minWidth: 140,
               wrap: true,
               render: (r) => (
                 <span>
@@ -89,44 +104,61 @@ function MlcRegisterPage() {
               header: 'Alleged cause',
               // Read whole (PC re-check, 19 Dec 2026).
               wrap: true,
-              width: 150,
+              width: 130,
               render: (r) =>
                 r.isPocso
                   ? `${CAUSE_LABELS[r.cause]} · a child (POCSO)${r.pocsoSafeguardsMissing ? ' · examined without the s.27 safeguards' : ''}`
                   : CAUSE_LABELS[r.cause],
             },
-            { key: 'station', header: 'Police station', width: 140, render: (r) => r.policeStation },
             {
-              key: 'intimated',
+              key: 'police',
               header: 'Police informed',
-              width: 190,
-              render: (r) =>
-                r.intimatedAt ? (
-                  `${formatDateTime(r.intimatedAt)} · ${r.receivedBy ?? ''}`
-                ) : (
-                  <StatusBadge
-                    status="Pending"
-                    tone={r.intimationOverdue ? 'danger' : 'warning'}
-                    label={r.intimationOverdue ? 'Overdue' : 'Not yet'}
-                  />
-                ),
+              wrap: true,
+              width: 160,
+              render: (r) => (
+                <span>
+                  {r.policeStation}
+                  <Caption1 block>
+                    {r.intimatedAt ? (
+                      `${formatDateTime(r.intimatedAt)}${r.receivedBy ? ` · ${r.receivedBy}` : ''}`
+                    ) : (
+                      <StatusBadge
+                        status="Pending"
+                        tone={r.intimationOverdue ? 'danger' : 'warning'}
+                        label={r.intimationOverdue ? 'Overdue' : 'Not yet'}
+                      />
+                    )}
+                  </Caption1>
+                </span>
+              ),
             },
             {
               key: 'report',
-              header: 'Examination report',
-              width: 190,
-              render: (r) =>
-                r.reportForwardedAt ? (
-                  `Sent ${formatDateTime(r.reportForwardedAt)}`
-                ) : r.reportDueAt ? (
-                  <StatusBadge
-                    status="Pending"
-                    tone={r.reportOverdue ? 'danger' : 'warning'}
-                    label={r.reportOverdue ? 'Overdue' : `Due ${formatDateTime(r.reportDueAt)}`}
-                  />
-                ) : null,
+              header: 'Doctor, report',
+              wrap: true,
+              width: 160,
+              render: (r) => (
+                <span>
+                  {r.doctorName}
+                  {r.reportForwardedAt ? (
+                    <Caption1 block>Report sent {formatDateTime(r.reportForwardedAt)}</Caption1>
+                  ) : (
+                    r.reportDueAt && (
+                      // The time is beside the badge, not in it: a badge does not wrap, and "Due" with its time took
+                      // 190 px.
+                      <Caption1 block>
+                        <StatusBadge
+                          status="Pending"
+                          tone={r.reportOverdue ? 'danger' : 'warning'}
+                          label={r.reportOverdue ? 'Overdue' : 'Due'}
+                        />{' '}
+                        {formatDateTime(r.reportDueAt)}
+                      </Caption1>
+                    )
+                  )}
+                </span>
+              ),
             },
-            { key: 'doctor', header: 'Doctor', width: 140, render: (r) => r.doctorName },
             {
               key: 'print',
               // Kept in view beside Status: it was past the table's edge at 1366 and 1280 (19 Dec 2026).

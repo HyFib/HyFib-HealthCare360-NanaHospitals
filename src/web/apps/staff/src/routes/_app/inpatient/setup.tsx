@@ -101,6 +101,9 @@ function WardSetupPage() {
             onRowClick={select}
             size="small"
             columns={[
+              // In its side panel at a 1280 px window the Status column and edit button covered the tariff (PC check of
+              // 21 Dec 2026, 1280 px window): the tariff now sits in the line under the ward's name, and "Selected" on a
+              // line of its own, so that the badge does not make the column as wide as that whole line.
               {
                 key: 'name',
                 header: 'Ward',
@@ -108,24 +111,20 @@ function WardSetupPage() {
                   <span>
                     <Text weight={w.id === selected?.id ? 'bold' : 'semibold'}>{w.name}</Text>{' '}
                     <Caption1>
-                      {w.code} · {WARD_TYPE_LABEL[w.type] ?? w.type}
+                      {w.code} · {WARD_TYPE_LABEL[w.type] ?? w.type} ·{' '}
+                      {w.bedServiceCode ? `Tariff ${w.bedServiceCode}` : 'No tariff'}
                     </Caption1>
                     {w.id === selected?.id && (
-                      <Badge size="small" appearance="tint" color="brand" style={{ marginLeft: 6 }}>
-                        Selected
-                      </Badge>
+                      <span style={{ display: 'block', marginTop: 2 }}>
+                        <Badge size="small" appearance="tint" color="brand">
+                          Selected
+                        </Badge>
+                      </span>
                     )}
                   </span>
                 ),
               },
-              { key: 'beds', header: 'Beds', width: 90, render: (w) => `${w.occupiedBeds}/${w.totalBeds}` },
-              {
-                key: 'tariff',
-                header: 'Tariff',
-                width: 100,
-                priority: 'low',
-                render: (w) => w.bedServiceCode ?? <Caption1>None</Caption1>,
-              },
+              { key: 'beds', header: 'Beds', width: 60, render: (w) => `${w.occupiedBeds}/${w.totalBeds}` },
               {
                 key: 'status',
                 header: 'Status',
@@ -251,17 +250,19 @@ function WardSetupPage() {
                 onRowClick={(b) => setEditing({ kind: 'bed', bed: b })}
                 size="small"
                 columns={[
+                  // A few pixels too wide for its card at a 1280 px window (PC check of 21 Dec 2026, 1280 px window): the bed
+                  // and room columns are as narrow as their labels, and the equipment takes the rest.
                   {
                     key: 'label',
                     header: 'Bed',
-                    width: 110,
+                    width: 90,
                     render: (b) => (
                       <Text weight="semibold" font="monospace">
                         {b.label}
                       </Text>
                     ),
                   },
-                  { key: 'room', header: 'Room', width: 90, render: (b) => b.roomNumber ?? '—' },
+                  { key: 'room', header: 'Room', width: 70, render: (b) => b.roomNumber ?? '—' },
                   {
                     key: 'status',
                     header: 'Status',

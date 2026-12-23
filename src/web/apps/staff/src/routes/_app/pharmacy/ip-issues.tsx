@@ -198,6 +198,7 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
   const letterhead = useLetterhead();
   const canReturn = usePermission(P.ipIssue);
   const canRefund = usePermission(P.ipRefund);
+  const canApproveRefund = usePermission(P.ipRefundApprove);
   const issue = useQuery(pharmacyQueries.ipIssue(issueId));
   const [returning, setReturning] = useState(false);
   const [refunding, setRefunding] = useState<WardReturnDto | null>(null);
@@ -228,9 +229,14 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
         {i && (
           <div className={styles.stack}>
             <WaitingForApproval
-              pending={i.pending}
+              pending={i.pending?.filter((p) => p.kind !== 'pharmacy.ip_return_refund')}
               decidedBy="another pharmacist"
-              canDecide={refundWaits ? canReturn || canRefund : canReturn}
+              canDecide={canReturn}
+            />
+            <WaitingForApproval
+              pending={i.pending?.filter((p) => p.kind === 'pharmacy.ip_return_refund')}
+              decidedBy="the hospital administrator"
+              canDecide={canApproveRefund}
             />
             <DetailGrid>
               <Detail label="Patient">
@@ -303,7 +309,9 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
                               size="small"
                               icon={<MoneyRegular />}
                               disabled={refundWaits}
-                              title={refundWaits ? 'A cash refund is waiting for another pharmacist.' : undefined}
+                              title={
+                                refundWaits ? 'A cash refund is waiting for the hospital administrator.' : undefined
+                              }
                               onClick={() => setRefunding(r)}
                             >
                               Refund in cash
@@ -358,8 +366,9 @@ function IssueDrawer({ issueId, onClose }: { issueId: string; onClose: () => voi
 }
 
 /**
- * Asks for a cash refund of a ward return's paid credit at the IP pharmacy counter. Another pharmacist approves it in
- * Approvals; the approval pays it from the pharmacy till against a bill of the returns, and the receipt prints from here.
+ * Asks for a cash refund of a ward return's paid credit at the IP pharmacy counter. The hospital
+ * administrator approves it in Approvals; the approval pays it from the pharmacy till against a bill of the returns, and the
+ * receipt, with the hospital's copy, prints from here.
  */
 function RefundDialog({ issue, ret, onClose }: { issue: IpIssueDetail; ret: WardReturnDto; onClose: () => void }) {
   const notify = useNotify();
@@ -372,7 +381,7 @@ function RefundDialog({ issue, ret, onClose }: { issue: IpIssueDetail; ret: Ward
     onSuccess: () => {
       notify.success(
         'Asked for approval',
-        `Another pharmacist must approve the cash refund of ${formatInr(amount)}. Hand over the cash only once it is approved, with the receipt.`,
+        `The hospital administrator must approve the cash refund of ${formatInr(amount)}. Hand over the cash only once it is approved, with the receipt.`,
       );
       void queryClient.invalidateQueries({ queryKey: pharmacyKeys.ward });
       void queryClient.invalidateQueries({ queryKey: approvalKeys.all });
@@ -389,7 +398,7 @@ function RefundDialog({ issue, ret, onClose }: { issue: IpIssueDetail; ret: Ward
           <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <Caption1>
               Ward return {ret.number}: the patient paid for this medicine and it came back unused. {formatInr(amount)}{' '}
-              is handed back in cash from the pharmacy till once another pharmacist approves it.
+              is handed back in cash from the pharmacy till once the hospital administrator approves it.
             </Caption1>
             <Field label="Reason" required>
               <Input
@@ -553,7 +562,7 @@ function WardReturnDialog({ issue, onClose }: { issue: IpIssueDetail; onClose: (
                 value={reason}
                 maxLength={300}
                 onChange={(_, d) => setReason(d.value)}
-                placeholder="e.g. Patient discharged, medicine stopped"
+                placeholder="e.g. Going home, medicine stopped"
               />
             </Field>
             {chosen.length > 0 && (

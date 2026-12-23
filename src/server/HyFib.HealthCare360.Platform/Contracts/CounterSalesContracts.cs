@@ -171,3 +171,24 @@ public interface ICounterSalesSource
     /// <summary>The counter's card and UPI payments, and card and UPI refunds, taken at or after <paramref name="from"/> and before <paramref name="to"/>.</summary>
     Task<IReadOnlyList<CounterCardPayment>> GetCardPaymentsAsync(Guid facilityId, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken);
 }
+
+/// <summary>A counter's invoice with a balance still on the patient's account: what was billed, paid since, and is due.</summary>
+public sealed record CounterCreditBill(string InvoiceNumber, DateTimeOffset SoldAt, decimal Net, decimal Paid, decimal Due);
+
+/// <summary>
+/// Implemented by the Pharmacy module: the credit bills of its counter a patient still owes, which the bills of a stay show
+/// beside the medicines issued to the ward (Nana Hospitals, 22 Dec 2026). They stay the pharmacy's own invoices, collected
+/// against them; Billing never bills them again.
+/// </summary>
+public interface ICounterCreditSource
+{
+    /// <summary>The patient's counter bills sold from <paramref name="from"/> to <paramref name="to"/> (or now) with a balance due, oldest first.</summary>
+    Task<IReadOnlyList<CounterCreditBill>> OwedAsync(Guid patientId, DateTimeOffset from, DateTimeOffset? to, CancellationToken cancellationToken);
+}
+
+/// <summary>Fallback used until the Pharmacy module registers its source: no counter gives credit.</summary>
+internal sealed class NullCounterCreditSource : ICounterCreditSource
+{
+    public Task<IReadOnlyList<CounterCreditBill>> OwedAsync(Guid patientId, DateTimeOffset from, DateTimeOffset? to, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<CounterCreditBill>>([]);
+}
