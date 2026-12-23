@@ -2278,6 +2278,9 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     - parse5 at 8.1.1 under cdxgen 12.9.3, outside its major version too: GHSA-wp8c-jm64-5g84 (22 December 2026) is in
       7.0.0 to 8.1.0 and has no 7.x fix, and cheerio, which cdxgen reads HTML with, asks for 7.3. cdxgen reads no HTML
       for a pnpm lockfile, and CI's SBOM job checks each file it makes;
+    - domutils at 4.1.2 under cdxgen 12.9.3, outside its major version too: GHSA-42h4-gpjh-8xhf (seen 23 December 2026)
+      is in 4.0.2 and earlier and has no 3.x fix, and cheerio asks for 3.x. As with parse5, cdxgen reads no HTML for a
+      pnpm lockfile, and CI's SBOM job checks each file it makes;
     - ws at 8.23.0 under wrangler 4.171.0 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x). miniflare pinned 8.21.0, but the
       one wrangler 4.171.0 brings, 5.20261201.0-beta, asks for 8.23.1 itself, so this hold is no longer needed: it keeps
       ws one patch behind what miniflare asks for.
