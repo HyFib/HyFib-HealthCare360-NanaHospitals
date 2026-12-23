@@ -353,7 +353,7 @@ public sealed record WardReturnPlan(IReadOnlyList<WardReturnPlanLine> Lines)
 /// indents, issues and charges goes on that stay. So the stay must be the patient's own, in the facility the pharmacy
 /// serves, and still going on: an admission of another patient or another facility is refused as a wrong
 /// <c>admissionId</c>, and a stay that ended or was cancelled takes nothing more. Asked before anything is stored or
-/// charged; returns from the ward follow the issue they reverse. The visit an indent or a direct issue names is the stay's own
+/// charged; returns from the ward follow the issue they reverse, until the patient has left (<see cref="ReturnRefusal"/>). The visit an indent or a direct issue names is the stay's own
 /// visit (<see cref="VisitFor"/>): another patient's visit id does not end up on this patient's charges.
 /// </summary>
 public static class InpatientStays
@@ -374,6 +374,12 @@ public static class InpatientStays
     /// </summary>
     public static Guid? ChargedVisit(StaySummary stay, Guid? carried) =>
         VisitFor(stay, carried) is { IsSuccess: true } kept ? kept.Value : stay.VisitId;
+
+    /// <summary>Why the ward returns nothing more on <paramref name="stay"/>: the patient was discharged. Null while the stay goes on.</summary>
+    public static Error? ReturnRefusal(StaySummary? stay) =>
+        stay?.Status == StayStatus.Discharged
+            ? Error.Rule("pharmacy.return_after_discharge", $"The patient was discharged from admission {stay.AdmissionNumber}. No medicine is taken back after the discharge.")
+            : null;
 
     /// <summary>Why <paramref name="stay"/> (null when no admission has its id) takes no indent or issue for the patient here; null when it does.</summary>
     public static Error? Refusal(StaySummary? stay, Guid patientId, Guid facilityId)

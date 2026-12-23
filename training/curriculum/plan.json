@@ -33,6 +33,10 @@
       "add": ["/purchase/payments"]
     },
     {
+      "id": "w2-billing-advances-and-refunds",
+      "add": ["/billing/advances"]
+    },
+    {
       "id": "w6-canteen-manager",
       "add": ["/canteen/room-orders"]
     },

@@ -133,12 +133,20 @@ public interface IStayDetailsSource
     /// the patient leaves) and otherwise to now.
     /// </summary>
     Task<StayDetails?> FindAsync(Guid admissionId, DateTimeOffset? countTo, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The ward each of these patients is in, or was in last, by admission. A stay with no bed yet is left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, string>> WardsAsync(IReadOnlyCollection<Guid> admissionIds, CancellationToken cancellationToken);
 }
 
 /// <summary>Fallback used until the Inpatient module registers its source: no stay is known.</summary>
 internal sealed class NullStayDetailsSource : IStayDetailsSource
 {
     public Task<StayDetails?> FindAsync(Guid admissionId, DateTimeOffset? countTo, CancellationToken cancellationToken) => Task.FromResult<StayDetails?>(null);
+
+    public Task<IReadOnlyDictionary<Guid, string>> WardsAsync(IReadOnlyCollection<Guid> admissionIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
 }
 
 /// <summary>An implant put in during an operation, with what a recall and an insurer trace it by.</summary>

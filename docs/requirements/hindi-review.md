@@ -141,7 +141,6 @@ Points we would most like checked:
 | 92 | `doc.bill.mode.insurance` | Insurance settlement | बीमा निपटान | |
 | 93 | `doc.bill.mode.wallet` | Wallet | वॉलेट | |
 | 94 | `doc.bill.mode.advance` | Advance adjusted | अग्रिम राशि से समायोजित | |
-| 95 | `doc.bill.sign_patient` | Patient / attendant | रोगी / परिचारक | |
 | 96 | `doc.bill.sign_authorised` | Authorised signatory | अधिकृत हस्ताक्षरकर्ता | |
 | 97 | `doc.clinical.facility_registration` | Reg. {number} | पंजीकरण {number} | |
 | 98 | `doc.clinical.doctor_registration` | Reg. No. {number} | पंजीकरण सं. {number} | |
@@ -627,3 +626,53 @@ hospital).
 | 14 | `doc.receipt.payment_id` | Payment ID {id} | भुगतान आईडी {id} | |
 | 15 | `doc.receipt.reversed` | {amount} of this payment was not received and was reversed. | इस भुगतान में से {amount} प्राप्त नहीं हुए, इसलिए उन्हें वापस लिया गया। | |
 | 16 | `doc.receipt.computer_generated` | This is a computer-generated receipt. | यह कंप्यूटर द्वारा बनाई गई रसीद है। | |
+
+## The stay, the pay mode and the signature lines on the bill
+
+An IP bill now prints the stay's details, and the final bill an account of the whole stay with its advances and balance;
+an OP bill prints *Full paid* or *Hold* in place of the payer. Please check especially "भर्ती" for the *stay*, "अंतरिम बिल" for an *interim bill* and the word for *Hold*, a bill with money still to be paid.
+
+| # | Key | English | Hindi | OK? |
+|---|---|---|---|---|
+| 1 | `doc.bill.pay_mode` | Pay mode | भुगतान का तरीका | |
+| 2 | `doc.bill.pay_mode.full_paid` | Full paid | पूरा भुगतान | |
+| 3 | `doc.bill.pay_mode.hold` | Hold | होल्ड (भुगतान बाकी) | |
+| 4 | `doc.bill.mobile` | Mobile | मोबाइल | |
+| 5 | `doc.bill.opd_number` | OPD no. | ओपीडी सं. | |
+| 6 | `doc.bill.ipd_number` | IPD no. | आईपीडी सं. | |
+| 7 | `doc.bill.doctor` | Doctor | डॉक्टर | |
+| 8 | `doc.bill.department` | Department | विभाग | |
+| 9 | `doc.bill.procedure` | Procedure done | की गई प्रक्रिया | |
+| 10 | `doc.bill.discharge_advised` | Discharge advised | डिस्चार्ज की सलाह | |
+| 11 | `doc.bill.bed_moved` | {bed} (earlier: {earlier}) | {bed} (पहले: {earlier}) | |
+| 12 | `doc.bill.net_amount_this_bill` | Net amount (this bill) | शुद्ध राशि (यह बिल) | |
+| 13 | `doc.bill.stay.title` | Stay summary: the whole stay | भर्ती का सारांश: पूरी अवधि | |
+| 14 | `doc.bill.stay.bill` | Bill | बिल | |
+| 15 | `doc.bill.stay.services` | Services | सेवाएँ | |
+| 16 | `doc.bill.stay.this_bill` | this bill | यह बिल | |
+| 17 | `doc.bill.stay.interim_bill` | interim bill | अंतरिम बिल | |
+| 18 | `doc.bill.stay.charges` | Overall hospital charges for the stay | पूरी भर्ती के कुल अस्पताल शुल्क | |
+| 19 | `doc.bill.stay.advances` | Advances received | प्राप्त अग्रिम राशि | |
+| 20 | `doc.bill.stay.less_payer` | Less: payable by {payer} | घटाएँ: {payer} द्वारा देय | |
+| 21 | `doc.bill.stay.debit_notes` | Add: debit notes | जोड़ें: डेबिट नोट | |
+| 22 | `doc.bill.stay.less_advances` | Less: advances received | घटाएँ: प्राप्त अग्रिम राशि | |
+| 23 | `doc.bill.stay.advance_refunded` | Add: advance refunded | जोड़ें: वापस की गई अग्रिम राशि | |
+| 24 | `doc.bill.stay.less_payments` | Less: other payments | घटाएँ: अन्य भुगतान | |
+| 25 | `doc.bill.stay.balance` | Balance to pay for the stay | पूरी भर्ती की देय शेष राशि | |
+| 26 | `doc.bill.stay.balance_words` | Balance to pay for the stay: {words} | पूरी भर्ती की देय शेष राशि (शब्दों में): {words} | |
+| 27 | `doc.bill.sign_billed_by` | Billed by | बिल बनाने वाले | |
+| 28 | `doc.bill.sign_checked_by` | Checked by | जाँचकर्ता | |
+| 29 | `doc.bill.sign_cashier` | Cashier | कैशियर | |
+| 30 | `doc.bill.reception_copy` | Reception copy | रिसेप्शन की प्रति | |
+| 31 | `doc.bill.balance_due_words` | Balance due: {words} | बकाया राशि (शब्दों में): {words} | |
+| 32 | `doc.bill.paid_by_patient_words` | Paid by patient: {words} | रोगी द्वारा भुगतान किया गया (शब्दों में): {words} | |
+| 33 | `doc.bill.stay.pharmacy` | Pharmacy | फार्मेसी | |
+| 34 | `doc.bill.stay.ward_medicines` | Medicines issued to the ward (in the charges above) | वार्ड को दी गई दवाएँ (ऊपर के शुल्क में शामिल) | |
+| 35 | `doc.bill.stay.counter_bill` | Pharmacy counter credit bill {number} | फार्मेसी काउंटर का उधार बिल {number} | |
+| 36 | `doc.bill.stay.counter_note` | The counter credit bills are the pharmacy's own invoices and show what is still due on them. | काउंटर के उधार बिल फार्मेसी के अपने बिल हैं; यहाँ उनकी बकाया राशि दिखाई गई है। | |
+| 37 | `doc.bill.stay.add_pharmacy` | Add: pharmacy counter credit bills | जोड़ें: फार्मेसी काउंटर के उधार बिल | |
+| 38 | `doc.bill.stay.total` | Overall total for the stay | पूरी भर्ती की कुल राशि | |
+| 39 | `doc.bill.stay.net_refund` | Net refund for the stay, both counters together | पूरी भर्ती की शुद्ध वापसी राशि, दोनों काउंटर मिलाकर | |
+| 40 | `doc.bill.stay.pay_at_billing` | Pay at the billing counter | बिलिंग काउंटर पर भुगतान करें | |
+| 41 | `doc.bill.stay.refund_at_billing` | Refund at the billing counter | बिलिंग काउंटर से वापसी राशि | |
+| 42 | `doc.bill.stay.pay_at_pharmacy` | Pay at the pharmacy counter | फार्मेसी काउंटर पर भुगतान करें | |

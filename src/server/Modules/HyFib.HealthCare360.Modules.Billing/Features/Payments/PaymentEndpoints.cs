@@ -409,7 +409,28 @@ internal static class PaymentEndpoints
             r.Payments.Select(p => new ReceiptPaymentDto(
                 p.Mode, p.Amount, p.Reference, p.CardLast4, p.CardNetwork, p.ChequeNumber, p.ChequeBank, p.ChequeDate, p.Id, reversed.GetValueOrDefault(p.Id))).ToList(),
             reversals.Select(x => new ReceiptReversalDto(x.Id, x.Number, x.Amount, x.Reason, x.Note, x.RequestedByName, x.ApprovedByName, x.ReversedAt, x.CausedById)).ToList(),
-            reversals.Sum(x => x.Amount));
+            reversals.Sum(x => x.Amount),
+            r.IpAccountId is { } accountId
+                ? await db.Set<IpAccount>().Where(a => a.Id == accountId).Select(a => a.AdmissionNumber).FirstOrDefaultAsync(ct)
+                : null,
+            r.SurgeryEstimate,
+            await AdvancesPaidAsync(db, r, ct));
+    }
+
+    /// <summary>
+    /// What the family had paid in advances for the stay when <paramref name="r"/> was taken, this one included and money
+    /// reversed by then left out: a reprint says what the receipt said. None for any other receipt.
+    /// </summary>
+    private static async Task<decimal?> AdvancesPaidAsync(HospitalDbContext db, Receipt r, CancellationToken ct)
+    {
+        if (r.Purpose != ReceiptPurpose.Deposit || r.IpAccountId is not { } accountId)
+        {
+            return null;
+        }
+
+        var advances = db.Set<Receipt>().Where(x => x.IpAccountId == accountId && x.Purpose == ReceiptPurpose.Deposit && x.ReceivedAt <= r.ReceivedAt);
+        return await advances.SumAsync(x => x.Amount, ct)
+               - await db.Set<ReceiptReversal>().Where(x => x.ReversedAt <= r.ReceivedAt && advances.Any(a => a.Id == x.ReceiptId)).SumAsync(x => x.Amount, ct);
     }
 
     private static RefundDto ToDto(Refund r, PatientSummary? patient, RefundReversalDto? notPaidOut) => new(

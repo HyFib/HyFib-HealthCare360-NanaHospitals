@@ -59,6 +59,13 @@ describe('cash refund of paid IP medicine returned from the ward', () => {
     expect(html).not.toContain('Pantoprazole 40');
     expect(html).toContain('Asha &lt;Rao&gt;');
     expect(html).toContain('Received by (patient / attendant)');
+
+    // One paper for both: the patient's receipt, then the hospital's copy, which the patient signs.
+    const [patients, hospitals] = html.split('HOSPITAL COPY') as [string, string];
+    expect(patients).not.toContain('Received by (patient / attendant)');
+    for (const kept of ['NHRF260000042', 'NHIP260000310', 'WR-0007', 'NH0001234', '84.00']) {
+      expect(hospitals).toContain(kept);
+    }
   });
 
   it('shows the discount the sale had when less cash goes back than the medicine is priced at', () => {
