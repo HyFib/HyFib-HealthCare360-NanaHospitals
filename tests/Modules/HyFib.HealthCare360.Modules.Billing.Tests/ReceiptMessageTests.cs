@@ -11,9 +11,9 @@ public sealed class ReceiptMessageTests
 {
     [Fact]
     public void A_payment_that_leaves_something_due_sends_its_receipt_by_sms_and_on_whatsapp() =>
-        ReceiptService.ReceiptChannels(billOnWhatsApp: false).ShouldBe([NotificationChannel.Sms, NotificationChannel.WhatsApp]);
+        ReceiptService.ReceiptChannels(onWhatsAppOtherwise: false).ShouldBe([NotificationChannel.Sms, NotificationChannel.WhatsApp]);
 
     [Fact]
     public void A_payment_whose_bill_goes_on_whatsapp_sends_its_receipt_by_sms_alone() =>
-        ReceiptService.ReceiptChannels(billOnWhatsApp: true).ShouldBe([NotificationChannel.Sms]);
+        ReceiptService.ReceiptChannels(onWhatsAppOtherwise: true).ShouldBe([NotificationChannel.Sms]);
 }

@@ -78,7 +78,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **What it shows.**
 - Tiles: **OP prescriptions waiting**, **IP prescriptions** (to issue to the wards), **Partly dispensed**, **Ward indents**, **Refill requests**, **Average wait** (prescription arrival to dispensing, today), **Sales today** (invoices and refunds), **Expiring in 90 days** (value at MRP and batch count).
 - **Takings today by payment mode** (a bar chart, refunds not included).
-- **Expiring soonest**: medicine, batch, expiry, quantity, value at MRP and store for stock expiring within 90 days.
+- **Expiring soonest**: medicine with its batch under it, expiry, quantity, value at MRP and store for stock expiring within 90 days.
 
 **What you can do.** Click a tile to open its queue (dispensing queue, IP prescriptions, ward indents, refund requests, invoices). **Counter sale** and **Dispensing queue** buttons at the top. When the user works in more than one pharmacy, a **Pharmacy** picker narrows the figures (default: all pharmacies).
 
@@ -136,7 +136,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Purpose.** The statutory registers (Drugs and Cosmetics Rules, NDPS), kept automatically from every receipt, sale, issue, return, transfer and adjustment. Read-only.
 
-**What it shows.** Two tabs. **Controlled drugs (H1, X, NDPS)**: date and time, drug (schedule, batch, expiry), movement, in, out, running balance, patient (with UHID; hover shows the address), prescriber and registration number, document and prescription number, remarks and who recorded it. **Schedule H supplies**: date, document and source, patient, prescriber, prescription, drug, batch, quantity. Filters: **From**/**To** (defaults to the current month), **Pharmacy**, and on the controlled tab **Schedule** (H1 or X) and **Drug**.
+**What it shows.** Two tabs. **Controlled drugs (H1, X, NDPS)**: date and time (with the movement and who recorded it under it), drug (schedule, batch, expiry), in, out, running balance, patient (with UHID; hover shows the address), prescriber and registration number, document with prescription number and remarks. **Schedule H supplies**: date, document and source, patient, prescriber with prescription number, drug with batch, quantity. Filters: **From**/**To** (defaults to the current month), **Pharmacy**, and on the controlled tab **Schedule** (H1 or X) and **Drug**.
 
 **What you can do.** **Download CSV** for inspections (opens in Excel). A confirmation warns that the file contains patient names, UHIDs and addresses and that the download is recorded in the audit log with your name.
 
@@ -205,11 +205,27 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 - **New camp** — name, camp day, place, organiser or sponsor, doctor in charge, the pharmacy store the medicines come from, people seen (can wait until it is closed), notes.
 - **Issue medicines** — add medicines and quantities; the batch expiring first goes first, and nothing is billed. Schedule H1, X and narcotic medicines are not issued to camps. When the store has less than asked, the rest goes and the screen says what was short.
 - **Take back unused** — what came home unused goes back into the batch it left, with a reason. A damaged pack is taken back and then written off with a stock adjustment.
-- **Close camp** — with the number of people seen; what is still out counts as given, and nothing more is issued or taken back.
-- **Cancel camp** — for a camp that did not take place, once everything issued to it has been taken back.
+- **Camp visitors** — for doctors and nurses: opens the people recorded at the camp (below). Others see only how many.
+- **Close camp** — with the number of people seen, never fewer than those recorded by name; left empty, it is their number. What is still out counts as given, and nothing more is issued or taken back.
+- **Cancel camp** — for a camp that did not take place, once everything issued to it has been taken back and nobody is recorded at it.
 - **Camp medicines report** and **Camp summary report** — open the reports for the camp's day, with export and print.
 
 **Rules and checks.** No invoice, sale or charge is made, and nothing goes to the GST returns or Tally. The reports show the GST paid on what was given (for the accountant). The stock ledger shows each issue and return under the camp issue's number.
+
+### 9a. Camp visitors
+**Where:** Pharmacy & stores › Pharmacy › Camp visitors · **Route:** `/pharmacy/camp-visitors` · **Used by:** Doctor, Nurse (`pharmacy.camps.visitors`)
+
+**Purpose.** Keep everyone seen at a medical camp: name, age, phone number and vital signs.
+
+**What it shows.** The camp (the latest open one is chosen; pick another from the list), how many are recorded and how many have no vital signs yet; the form for the next person; and the people recorded, latest first, with out-of-range values marked as on the chart.
+
+**What you can do.**
+- **Save and next person** — or press Enter. Name, age and phone number are needed; tick **No phone** for a person who has none. Enter whichever vital signs were taken; the rest can be added later. The form empties for the next person.
+- **Edit** — click a person to correct their details or add vital signs, also after the camp is closed.
+- **Entered in error** — takes a person entered twice or by mistake off the camp, with a reason.
+- **Without vital signs** — shows who is still to be measured.
+
+**Rules and checks.** The same name and phone number twice at a camp is asked about first; a family can share a number. A value that calls for a doctor at once is shown in red as the person is saved. A camp visitor is not a registered patient and has no UHID. Every look at the list is recorded. Nobody is added once the camp is closed, so enter paper lists first.
 
 ---
 
@@ -229,7 +245,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Purpose.** Stock position per store: on hand, reserved, usable, expired and value; open an item for its batches.
 
-**What it shows.** For the chosen store: code, item (with a **Reorder** flag), **On hand**, **Reserved**, **Usable**, **Blocked**, **On order**, **Expired**, **Nearest expiry**, **Reorder at**, **Value at cost**. Filters: search (name, code or barcode), **Type**, **Only items to reorder**. Opening an item shows a batch panel: batch, expiry, on hand, reserved, free, supplier, MRP, cost, GST, status (**Usable**, **Expired**, **Reserved**, **Finished**, or the hold reason), and "Set aside for documents".
+**What it shows.** For the chosen store: item (with a **Reorder** flag, and its code and type under it), **On hand**, **Reserved**, **Usable**, **Blocked**, **On order**, **Expired**, **Nearest expiry**, **Reorder at**, **Value at cost**. Filters: search (name, code or barcode), **Type**, **Only items to reorder**. Opening an item shows a batch panel: batch, expiry, on hand, reserved, free, supplier, MRP, cost, GST, status (**Usable**, **Expired**, **Reserved**, **Finished**, or the hold reason), and "Set aside for documents".
 
 **What you can do.**
 - **Stock ledger** — jump to the item's stock card.
@@ -380,7 +396,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **What it shows.** Order number, vendor, deliver-to store, ordered, expected, items, value, status (**Draft**, **Awaiting approval**, **Approved**, **Sent to vendor**, **Partly received**, **Closed**, **Cancelled**). Filters: number, status, dates. The detail shows vendor, dates, credit terms, items with GST split, amount and received/pending quantity, and the **Order value** totals.
 
 **What you can do.**
-- **New purchase order** (also from an approved requisition) — vendor, store, expected delivery, credit days, items with quantity, free quantity, rate, discount and GST rate, remarks; **Save draft** (Ctrl+S) or **Save and send for approval**. A draft returned for correction shows the reviewer's note.
+- **New purchase order** (also from an approved requisition) — vendor, store, expected delivery, credit days, items with quantity, free quantity, rate, discount and GST rate, remarks; **Save draft** (Ctrl+S) or **Save and send for approval**. The order value and the save buttons sit beside the items on a wide screen, and under them in a window narrower than 1640 px, so that the item lines fit at 1280 and 1366. A draft returned for correction shows the reviewer's note.
 - **Approve** or **Return for correction** (with a note), **Send to vendor** ("Mark as sent and print"), **Print**, **Receive goods** (opens the receipt screen against this order), **Short-close** (vendor will not supply the balance), **Cancel order**.
 
 **Rules and checks.** Whoever created, changed or submitted the order cannot approve it ("another purchase approver must approve it"). Another purchase approver finds it under Purchase orders, status **Awaiting approval**, or from **Orders to approve** on the Purchase overview; orders are not listed in Approvals, which only says how many wait. An expired vendor drug licence warns on the form and blocks receipt of medicines. Orders with receipts cannot be cancelled; short-close them.
@@ -390,7 +406,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Purpose.** Each receipt records a vendor invoice; posting adds the batches to stock.
 
-**What it shows.** GRN number, received date, vendor, vendor invoice, store, value, status (**Draft**, **Posted**, **Cancelled**). Filters: GRN or invoice number, status, received from/to. The detail shows items with expiry, quantity (and free), rate, GST, amount and what goes into stock (unit cost).
+**What it shows.** GRN number, received date, vendor, vendor invoice, store, value, status (**Draft**, **Posted**, **Cancelled**). Filters: GRN or invoice number, status, received from/to. The detail shows items with their batch, expiry and MRP under them, quantity (and free), rate, GST rate with its CGST and SGST (or IGST) under it, amount and what goes into stock (unit cost).
 
 **What you can do.**
 - **Receive goods** — vendor (or choose **Against a purchase order**, which fills in pending items), receiving store, invoice number and date, received on, **Invoice total (as printed)** for comparison. For each item: batch number, manufacturing and expiry dates, quantity and free quantity, rate, MRP, discount, GST rate. **Send for approval** or **Save as draft**; the invoice value and the difference from the printed total are shown.
@@ -514,7 +530,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 
 **Purpose.** The collection report of a day: totals by payment mode and by cashier, bills, discounts and cancellations.
 
-**What it shows.** Warnings for shifts closed short and shifts still open (figures can still change). Tiles: **Net collection**, net with the day's reversals, **IP advances collected**, **Bills finalised**, **Discounts given**, **Bills cancelled**. Tables **By payment mode**, **Reversed today**, **By cashier** (collected, refunded, expected cash, declared, short/excess, shift status). Filters: **Date**, **Counter** (empty for all).
+**What it shows.** Warnings for shifts closed short and shifts still open (figures can still change). Tiles: **Net collection**, net with the day's reversals, **IP advances collected**, **Bills finalised**, **Discounts given**, **Bills cancelled**. Tables **By payment mode**, **Reversed today**, **By cashier** (collected, with any refunds under it, expected cash, declared, short/excess, shift status). Filters: **Date**, **Counter** (empty for all).
 
 **What you can do.** Print the report on the hospital letterhead.
 

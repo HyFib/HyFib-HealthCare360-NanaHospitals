@@ -340,6 +340,12 @@ public static class SettingGuard
             "How much a member of staff may owe the canteen before paying; 0 removes the limit.",
             3000m, v => v <= 0m ? SettingLimit.NoLimit : v, v => v == SettingLimit.NoLimit ? "no limit" : "₹" + Money.FormatInr(v)),
 
+        // RoomOrderRules.DailyLimitSetting and DefaultDailyLimit (the SupportServices module): 0 or less, no limit. Food
+        // ordered from a bed's QR code is charged to the stay, so a higher limit lets more go onto a patient's bill unasked.
+        ["supportservices.roomOrders.dailyLimit"] = new SettingLimit("Room food orders per stay in a day",
+            "How much the food ordered from a bed's QR code may come to in a day, charged to the patient's stay; 0 removes the limit.",
+            2000m, v => v <= 0m ? SettingLimit.NoLimit : v, v => v == SettingLimit.NoLimit ? "no limit" : "₹" + Money.FormatInr(v)),
+
         // SterilizationService.BiIntervalSetting (the SupportServices module): kept to 1 to 7 days, 1 if not set. Longer, loads
         // without a BI of their own go out on an older BI test of their sterilizer.
         ["cssd.biIntervalDays"] = new SettingLimit("Days a sterilizer's BI test covers",

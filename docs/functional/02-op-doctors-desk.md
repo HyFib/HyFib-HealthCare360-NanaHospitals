@@ -87,7 +87,7 @@ The visit is complete when all its out-patient steps are done (→ see 01-op-fro
 - Caption: "In service first, then called, then waiting by priority."
 - Columns:
   - **Token**;
-  - **Patient** — name, age and sex, UHID; badges **Allergy**, **Alert** (a critical alert), **Restricted**, **Confidential**, the priority (Emergency in red, Priority in amber) and **Follow-up**;
+  - **Patient** — name, age and sex, UHID; on a line under them, badges **Allergy**, **Alert** (a critical alert), **Restricted**, **Confidential**, the priority (Emergency in red, Priority in amber) and **Follow-up**;
   - **Reason**;
   - **Waiting** — minutes, in red from 45 minutes; the time the token was issued once it has been called;
   - **Status** — **Note open** or **Note signed** once a note exists, otherwise the token status (Waiting, Called, In service, Completed, Skipped, No show, Cancelled).
@@ -471,7 +471,7 @@ The editor appears for doctors (`clinical.prescriptions.write`) and opens the do
 
 #### List: Prescriptions
 Shown in the consultation (its signed and cancelled prescriptions; empty "Signed prescriptions of this encounter appear here.") and on the chart's Prescriptions tab (all, drafts included; empty "Prescriptions written in encounters appear here.").
-- Columns: Prescription, Date, Status, Medicines, Doctor, Setting (OP or IP); 20 per page. A row opens the prescription (→ 4. Prescription).
+- Columns: Prescription, date (the number, with the date and OP or IP under it), Status, Medicines, Doctor; 20 per page. A row opens the prescription (→ 4. Prescription).
 - Row menu:
   - **Open**;
   - **Print (A5)** and **Download PDF** (signed);
@@ -702,7 +702,7 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 #### The bill
 - **Bill *number*** (or **Draft bill**) with its status: **Draft**, **Unpaid**, **Partly paid**, **Paid**, **Cancelled**, **Cancelled, refunded**; **All visits and bills** goes back to the list.
 - Banners: **Discount of ₹… is waiting for approval** (**Check now**); **Free treatment by law**; **Entered after its month's GSTR-1 was filed**; returns waiting to be credited (**Credit the returns**); **Cancelled**; **Waiting for approval**.
-- Services table: code, category, doctor, date, SAC code and implant details; badges **Return** and **Patient pays**; **Qty**, **Rate**, **Amount**, **Package covers**, **Discount**, **GST** (rate and amount, or **Exempt**), **Net**; a bin on each line of a draft.
+- Services table: code, category, doctor, date, SAC code and implant details; badges **Return** and **Patient pays**; **Amount** with "*qty* × *rate*" under it; **Discount**; **Net** with what the package covers ("Package ₹…") and the GST ("GST *rate* · ₹…", or "GST exempt") under it; a bin on each line of a draft.
 - Totals:
   - the big figure **Amount payable** (**Payable by patient** on a draft), with **Balance due**, **Fully paid**, **Refundable to patient**, **To refund** or **Free of cost by law**;
   - "*insurer* pays ₹… · co-pay …%" for an insured patient;
@@ -850,12 +850,11 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 
 #### Section: Medicines
 - Columns:
-  - **Prescribed** — the medicine, generic name, strength and form, directions; **Controlled**, schedule and cold-chain badges; "Giving *product* (substitution)" or "(same generic)";
-  - **Left to give** — "of *prescribed*"; "*n* in stock" or **Out of stock**;
-  - **Give now** — filled in with the most that can be given (the smaller of what is left and the stock that lasts the course); 0 shows **Skipped**;
+  - **Prescribed** — the medicine, generic name, strength and form, directions; **Controlled**, schedule and cold-chain badges; "Giving *product* (substitution)" or "(same generic)"; under them "*n* left to give" ("of *prescribed*" once some was given) and "*n* in stock" or **Out of stock**;
+  - **Give now** — filled in with the most that can be given (the smaller of what is left and the stock that lasts the course); 0 shows **Skipped**; under it the amount (out-patient, after discount) or charge (in-patient, at MRP);
   - **Batch** — chips with batch, expiry and quantity (MRP and supplier on hover); **FEFO** (**Earliest expiry first**, suggested) or **Picked** (**Or take one batch (the pack in hand)**); unusable batches are greyed (on hold, expired, no free stock, or expiring before the course ends);
-  - **Amount** (out-patient, after discount) or **Charge** (in-patient, at MRP);
   - ⇄ **Give a generic equivalent (brand substitution)**.
+- What is left to give sits under the medicine and the amount under the quantity so that the lines fit beside the bill at a 1280 px window (PC check of 21 Dec 2026).
 - Shelf life: for an out-patient the batch must last the whole course, up to 30 days; for an in-patient the days covered, at least to the end of tomorrow and at most 7 days.
 - **Scan to check a medicine**: "*medicine* is on this prescription"; "…is not being given on this prescription"; "batch *n* picked"; "Pick another batch, or put this one aside"; "Nothing in this store has the code …". Barcode tags are printed from the stock screens (→ see 07-pharmacy-stores-and-finance.md).
 - **Dispensing from** — the store, where there are several (remembered on the computer, separately for OP and IP).

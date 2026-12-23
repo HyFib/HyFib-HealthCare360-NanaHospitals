@@ -29,6 +29,7 @@ import {
   useCloseRequests,
   useUnsavedChanges,
   useValuesChanged,
+  WholeText,
 } from '@hc360/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -134,24 +135,42 @@ export function AffectedPeople({
         onRetry={() => void affected.refetch()}
         getRowId={(p) => p.patientId}
         size="small"
+        // Six columns needed some 770 px in a box of about 616 px at a 1280 px window: the remove button covered the
+        // e-mail with the notice out of view (PC check of 21 Dec 2026, 1280 px window). The UHID now sits under the name,
+        // marked whole so that it is never cut, and whether there is an e-mail under the mobile.
         columns={[
-          { key: 'uhid', header: 'UHID', width: 140, render: (p) => <Text font="monospace">{p.uhid}</Text> },
-          { key: 'name', header: 'Name', render: (p) => p.fullName },
           {
-            key: 'mobile',
-            header: 'Mobile',
-            width: 130,
-            render: (p) => {
-              const tail = phoneTail(p.phone);
-              return tail ? `Ending ${tail}` : <Caption1 className={styles.muted}>None</Caption1>;
-            },
+            key: 'name',
+            header: 'Patient',
+            wrap: true,
+            render: (p) => (
+              <span>
+                <Text>{p.fullName}</Text>
+                <Caption1 block className={styles.muted}>
+                  <WholeText>{p.uhid}</WholeText>
+                </Caption1>
+              </span>
+            ),
           },
           {
-            key: 'email',
-            header: 'E-mail',
-            width: 80,
-            priority: 'low',
-            render: (p) => (p.hasEmail ? 'Yes' : 'No'),
+            key: 'contact',
+            header: 'Contact',
+            wrap: true,
+            render: (p) => {
+              const tail = phoneTail(p.phone);
+              return (
+                <span>
+                  {tail ? (
+                    <Text>{`Mobile ending ${tail}`}</Text>
+                  ) : (
+                    <Caption1 className={styles.muted}>No mobile</Caption1>
+                  )}
+                  <Caption1 block className={styles.muted}>
+                    {p.hasEmail ? 'E-mail on record' : 'No e-mail'}
+                  </Caption1>
+                </span>
+              );
+            },
           },
           {
             key: 'notice',

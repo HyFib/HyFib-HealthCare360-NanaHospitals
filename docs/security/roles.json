@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 305,
-    "guardedEndpoints": 1895,
+    "permissions": 310,
+    "guardedEndpoints": 1920,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1895,
+      "endpoints": 1920,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -62,6 +62,7 @@
         "assets.read",
         "beds.housekeeping",
         "beds.manage",
+        "billing.advances.send",
         "billing.bills.cancel",
         "billing.bills.finalize",
         "billing.charges.manage",
@@ -88,6 +89,8 @@
         "canteen.credit.manage",
         "canteen.menu.manage",
         "canteen.reports.read",
+        "canteen.roomorders.manage",
+        "canteen.roomqr.manage",
         "canteen.sales.cancel",
         "clinical.drug_safety.approve",
         "clinical.er.board",
@@ -202,6 +205,7 @@
         "pharmacy.ip.indent",
         "pharmacy.ip.issue",
         "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "pharmacy.queue.read",
         "pharmacy.refills",
         "pharmacy.registers",
@@ -253,7 +257,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1382,
+      "endpoints": 1400,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -331,6 +335,7 @@
         "patients.sensitive.mental_health",
         "patients.sensitive.sexual_violence",
         "pharmacy.adr.report",
+        "pharmacy.camps.visitors",
         "physio.read",
         "physio.referrals.manage",
         "quality.hai.devices",
@@ -353,7 +358,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 551,
+      "endpoints": 558,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -429,6 +434,7 @@
         "patients.sensitive.mental_health",
         "patients.sensitive.sexual_violence",
         "pharmacy.adr.report",
+        "pharmacy.camps.visitors",
         "pharmacy.ip.indent",
         "pharmacy.ndps.count",
         "physio.read",
@@ -450,7 +456,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 585,
+      "endpoints": 592,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -504,7 +510,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 353,
+      "endpoints": 355,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -542,7 +548,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 257,
+      "endpoints": 260,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -573,7 +579,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 203,
+      "endpoints": 206,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -604,7 +610,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 229,
+      "endpoints": 232,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1064,6 +1070,7 @@
         "canteen.credit.manage",
         "canteen.menu.manage",
         "canteen.reports.read",
+        "canteen.roomorders.manage",
         "canteen.sales.cancel",
         "canteen.sales.create",
         "dietary.meals.manage",
@@ -1078,7 +1085,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 113,
+      "endpoints": 119,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -1247,6 +1254,7 @@
         "ambulance.waivers.approve",
         "analytics.finance.read",
         "analytics.mis.read",
+        "billing.advances.send",
         "billing.bills.cancel",
         "billing.charges.read",
         "billing.discounts.approve",
@@ -1277,7 +1285,7 @@
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 276,
+      "endpoints": 282,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1688,6 +1696,17 @@
       "endpoints": 15
     },
     {
+      "name": "billing.advances.send",
+      "area": "Billing",
+      "description": "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back",
+      "defaultRoles": [
+        "Accountant",
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 4
+    },
+    {
       "name": "billing.bills.cancel",
       "area": "Billing",
       "description": "Approve and perform the cancellation of finalized bills",
@@ -1733,7 +1752,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 38
+      "endpoints": 40
     },
     {
       "name": "billing.deposits",
@@ -1745,7 +1764,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 7
+      "endpoints": 10
     },
     {
       "name": "billing.discounts.approve",
@@ -1803,7 +1822,7 @@
         "InsuranceDesk"
       ],
       "administrative": false,
-      "endpoints": 46
+      "endpoints": 47
     },
     {
       "name": "billing.op.create",
@@ -1829,7 +1848,7 @@
         "HospitalAdmin"
       ],
       "administrative": false,
-      "endpoints": 25
+      "endpoints": 27
     },
     {
       "name": "billing.refunds.approve",
@@ -2081,6 +2100,27 @@
       ],
       "administrative": false,
       "endpoints": 3
+    },
+    {
+      "name": "canteen.roomorders.manage",
+      "area": "Canteen",
+      "description": "Take food ordered from the rooms to the beds; delivering it charges the patient's stay",
+      "defaultRoles": [
+        "CanteenManager",
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 6
+    },
+    {
+      "name": "canteen.roomqr.manage",
+      "area": "Canteen",
+      "description": "Make, print, renew and retire the food-ordering QR codes at the beds",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 5
     },
     {
       "name": "canteen.sales.cancel",
@@ -4146,6 +4186,17 @@
       "endpoints": 8
     },
     {
+      "name": "pharmacy.camps.visitors",
+      "area": "Pharmacy",
+      "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs",
+      "defaultRoles": [
+        "Doctor",
+        "Nurse"
+      ],
+      "administrative": false,
+      "endpoints": 7
+    },
+    {
       "name": "pharmacy.dispense",
       "area": "Pharmacy",
       "description": "Dispense prescriptions (FEFO batches, substitution, counselling)",
@@ -4192,13 +4243,23 @@
     {
       "name": "pharmacy.ip.refund",
       "area": "Pharmacy",
-      "description": "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward, and approve and pay another pharmacist's request",
+      "description": "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward",
       "defaultRoles": [
         "HospitalAdmin",
         "Pharmacist"
       ],
       "administrative": false,
       "endpoints": 1
+    },
+    {
+      "name": "pharmacy.ip.refund.approve",
+      "area": "Pharmacy",
+      "description": "Approve a cash refund at the IP pharmacy counter that a pharmacist asked for",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 0
     },
     {
       "name": "pharmacy.ndps.count",
@@ -5476,7 +5537,7 @@
     {
       "kind": "pharmacy.ip_return_refund",
       "title": "Cash refund of returned IP medicine",
-      "approvePermission": "pharmacy.ip.refund"
+      "approvePermission": "pharmacy.ip.refund.approve"
     },
     {
       "kind": "pharmacy.sale_cancel",

@@ -33,6 +33,7 @@ import {
   DismissRegular,
   DocumentTableRegular,
   EditRegular,
+  PeopleRegular,
   SendRegular,
 } from '@fluentui/react-icons';
 import { formatDateOnly, formatDateTime, formatInr, isApiError, todayIso, useSearchText } from '@hc360/core';
@@ -230,6 +231,7 @@ function CampsPage() {
 function CampDrawer({ campId, onClose }: { campId: string; onClose: () => void }) {
   const styles = useStyles();
   const canRun = usePermission(P.camps);
+  const canSeeVisitors = usePermission(P.campVisitors);
   const navigate = useNavigate();
   const camp = useQuery(campQueries.detail(campId));
   const [dialog, setDialog] = useState<'edit' | 'issue' | 'close' | 'cancel' | null>(null);
@@ -257,7 +259,10 @@ function CampDrawer({ campId, onClose }: { campId: string; onClose: () => void }
               <Detail label="Organiser">{c.organiser ?? '—'}</Detail>
               <Detail label="Doctor">{c.doctorName ?? '—'}</Detail>
               <Detail label="Medicines from">{c.storeName ?? '—'}</Detail>
-              <Detail label="People seen">{c.peopleSeen ?? '—'}</Detail>
+              <Detail label="People seen">
+                {c.peopleSeen ?? '—'}
+                {c.peopleRecorded > 0 && ` (${c.peopleRecorded} recorded by name)`}
+              </Detail>
               <Detail label="Given at cost">{formatInr(c.costValue)}</Detail>
               <Detail label="At MRP">{formatInr(c.mrpValue)}</Detail>
               <Detail label="GST on cost">{formatInr(c.inputGst)}</Detail>
@@ -269,6 +274,16 @@ function CampDrawer({ campId, onClose }: { campId: string; onClose: () => void }
             {c.cancelReason && <Caption1>Cancelled: {c.cancelReason}</Caption1>}
             {c.notes && <Caption1>{c.notes}</Caption1>}
             <div className={styles.links}>
+              {canSeeVisitors && c.status !== 'Cancelled' && (
+                <Button
+                  appearance="transparent"
+                  size="small"
+                  icon={<PeopleRegular />}
+                  onClick={() => void navigate({ to: '/pharmacy/camp-visitors', search: { camp: c.id } })}
+                >
+                  Camp visitors
+                </Button>
+              )}
               {(['camp-medicines-issued', 'camp-summary'] as const).map((reportId) => (
                 <Button
                   key={reportId}
@@ -435,7 +450,7 @@ function CampFormDialog({
     organiser: camp?.organiser ?? '',
     doctorName: camp?.doctorName ?? '',
     storeId: camp?.storeId ?? '',
-    peopleSeen: camp?.peopleSeen?.toString() ?? '',
+    peopleSeen: camp?.peopleCounted?.toString() ?? '',
     notes: camp?.notes ?? '',
   });
   const set = (patch: Partial<typeof form>) => setForm((prev) => ({ ...prev, ...patch }));
@@ -793,9 +808,13 @@ function TakeBackDialog({
 function CloseDialog({ camp, onClose }: { camp: MedicalCampDetail; onClose: () => void }) {
   const notify = useNotify();
   const saved = useCampSaved();
-  const [people, setPeople] = useState(camp.peopleSeen?.toString() ?? '');
+  const recorded = camp.peopleRecorded;
+  const [people, setPeople] = useState(
+    camp.peopleCounted !== null && camp.peopleCounted >= recorded ? camp.peopleCounted.toString() : '',
+  );
   const count = people.trim() ? parseNumber(people) : null;
-  const valid = count === null || (Number.isInteger(count) && count >= 0);
+  const tooFew = count !== null && count < recorded;
+  const valid = count === null || (Number.isInteger(count) && count >= 0 && !tooFew);
   const submit = useMutation({
     mutationFn: () => campApi.close(camp.id, count, camp.version),
     onSuccess: () => {
@@ -816,7 +835,12 @@ function CloseDialog({ camp, onClose }: { camp: MedicalCampDetail; onClose: () =
               {formatInr(camp.costValue)} at cost, {formatInr(camp.mrpValue)} at MRP), and nothing more is issued or
               taken back.
             </Caption1>
-            <Field label="People seen">
+            <Field
+              label="People seen"
+              hint={recorded > 0 ? `${recorded} recorded by name. Leave empty to use ${recorded}.` : undefined}
+              validationState={tooFew ? 'error' : 'none'}
+              validationMessage={tooFew ? `At least ${recorded}: that many are recorded by name.` : undefined}
+            >
               <Input type="number" min={0} value={people} autoFocus onChange={(_, d) => setPeople(d.value)} />
             </Field>
             <ErrorBar error={submit.error} fallback="The camp was not closed." />
@@ -846,6 +870,7 @@ function CancelDialog({ camp, onClose }: { camp: MedicalCampDetail; onClose: () 
   const saved = useCampSaved();
   const [reason, setReason] = useState('');
   const stillAtCamp = camp.items.some((t) => t.given > 0);
+  const tookPlace = camp.peopleRecorded > 0;
   const submit = useMutation({
     mutationFn: () => campApi.cancel(camp.id, reason.trim(), camp.version),
     onSuccess: () => {
@@ -861,7 +886,13 @@ function CancelDialog({ camp, onClose }: { camp: MedicalCampDetail; onClose: () 
         <DialogBody>
           <DialogTitle>Cancel {camp.name}</DialogTitle>
           <DialogContent style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {stillAtCamp ? (
+            {tookPlace ? (
+              <MessageBar intent="warning">
+                <MessageBarBody>
+                  People are recorded at this camp, so it took place. Close it instead of cancelling it.
+                </MessageBarBody>
+              </MessageBar>
+            ) : stillAtCamp ? (
               <MessageBar intent="warning">
                 <MessageBarBody>
                   Medicines are still issued to this camp. Take them back first; a camp that took place is closed, not
@@ -881,7 +912,7 @@ function CancelDialog({ camp, onClose }: { camp: MedicalCampDetail; onClose: () 
             </Button>
             <Button
               appearance="primary"
-              disabled={stillAtCamp || reason.trim().length < 3 || submit.isPending}
+              disabled={tookPlace || stillAtCamp || reason.trim().length < 3 || submit.isPending}
               icon={submit.isPending ? <Spinner size="tiny" aria-hidden /> : undefined}
               onClick={() => submit.mutate()}
             >

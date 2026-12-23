@@ -1,3 +1,5 @@
+using System.Drawing.Printing;
+using System.Text.Json;
 using HyFib.HealthCare360.Tests;
 using System.IO;
 using HyFib.HealthCare360.Desktop.Bridge;
@@ -213,4 +215,28 @@ public sealed class PrintPageTests
     [InlineData(null, "ZDesigner GK420t", false)]
     public void Prints_silently_only_to_a_named_printer(bool? silent, string? printer, bool expected) =>
         PrintService.PrintsSilently(new PrintHtmlRequest("<p>x</p>", printer, silent, 1, "Label50x25", false)).ShouldBe(expected);
+
+    [Fact]
+    public void What_was_chosen_in_the_dialog_comes_back_with_the_document_and_prints_as_chosen()
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var chosen = new PrintChoices("EPSON L3250", 2, Duplex.Vertical, Color: false, Collate: true);
+
+        // The page hands back what it was given, beside its own document.
+        var answer = JsonSerializer.SerializeToNode(ChosenPrinter.From(chosen), web)!.AsObject();
+        answer["html"] = "<p>bill</p>";
+        answer["silent"] = true;
+        var request = answer.Deserialize<PrintHtmlRequest>(web)!;
+
+        PrintService.PrintsSilently(request).ShouldBeTrue();
+        request.NamedChoices().ShouldBe(chosen);
+        ChosenPrinter.From(null).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_job_that_carries_no_choices_or_unknown_ones_prints_with_the_printers_defaults()
+    {
+        new PrintHtmlRequest("<p>x</p>", "EPSON L3250", true, null, "A4", false).NamedChoices().ShouldBe(new PrintChoices("EPSON L3250", 1));
+        new PrintHtmlRequest("<p>x</p>", "EPSON L3250", true, 99, "A4", false, (Duplex)42).NamedChoices().ShouldBe(new PrintChoices("EPSON L3250", 20));
+    }
 }

@@ -24,10 +24,16 @@ public static class PharmacyPermissions
     public const string IpIssue = "pharmacy.ip.issue";
 
     /// <summary>
-    /// Ask for, and approve another pharmacist's request for, a cash refund at the IP pharmacy counter of medicine returned
-    /// from the ward that the patient was billed for and paid.
+    /// Ask for a cash refund at the IP pharmacy counter of medicine returned from the ward that the patient was billed for
+    /// and paid.
     /// </summary>
     public const string IpReturnRefund = "pharmacy.ip.refund";
+
+    /// <summary>
+    /// Approve a cash refund at the IP pharmacy counter that a pharmacist asked for. The hospital wants only its
+    /// administrator to (Nana Hospitals, 22 Dec 2026).
+    /// </summary>
+    public const string IpReturnRefundApprove = "pharmacy.ip.refund.approve";
 
     /// <summary>Nurses raise ward indents for their admitted patients.</summary>
     public const string IpIndent = "pharmacy.ip.indent";
@@ -57,6 +63,12 @@ public static class PharmacyPermissions
     /// <summary>Record medical camps and issue medicines to them free of cost, take back what comes home unused, and close them.</summary>
     public const string Camps = "pharmacy.camps";
 
+    /// <summary>
+    /// Record the people seen at a medical camp and read them back: name, age, phone number and vital signs. Health details,
+    /// so held as the vital signs of the chart are (doctors and nurses), and not by whoever runs the camp's medicines.
+    /// </summary>
+    public const string CampVisitors = "pharmacy.camps.visitors";
+
     /// <summary>Anyone working a pharmacy counter (stock pickers, queue, batch lists).</summary>
     internal static readonly string[] CounterStaff = [QueueRead, Dispense, Sales, IpIssue];
 
@@ -69,7 +81,8 @@ public static class PharmacyPermissions
         new(Sales, "Pharmacy", "Counter sales, GST invoices and collection of dues", Pharmacy),
         new(Returns, "Pharmacy", "Sales returns and same-day invoice cancellation (a cancellation, and a return paying money out or writing stock off, waits for someone who approves refunds)", Pharmacy),
         new(IpIssue, "Pharmacy", "Issue medicines to admitted patients, accept ward returns, and approve another pharmacist's ward return not restocked", Pharmacy),
-        new(IpReturnRefund, "Pharmacy", "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward, and approve and pay another pharmacist's request", Pharmacy),
+        new(IpReturnRefund, "Pharmacy", "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward", Pharmacy),
+        new(IpReturnRefundApprove, "Pharmacy", "Approve a cash refund at the IP pharmacy counter that a pharmacist asked for", [SystemRoles.HospitalAdmin]),
         new(IpIndent, "Pharmacy", "Raise ward indents for admitted patients", [.. Pharmacy, SystemRoles.Nurse]),
         new(Registers, "Pharmacy", "View and export the Schedule H/H1/X and narcotic registers", Pharmacy),
         new(Refills, "Pharmacy", "Authorise, approve and reject prescription refills", Pharmacy),
@@ -79,6 +92,8 @@ public static class PharmacyPermissions
         new(AdrManage, "Pharmacy", "Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre",
             [SystemRoles.Pharmacist, SystemRoles.QualityManager, SystemRoles.HospitalAdmin]),
         new(Camps, "Pharmacy", "Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused", Pharmacy),
+        new(CampVisitors, "Pharmacy", "Record the people seen at medical camps, and see them: name, age, phone number and vital signs",
+            [SystemRoles.Doctor, SystemRoles.Nurse]),
         new(GstConfigure, "Pharmacy", "Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from", [SystemRoles.HospitalAdmin]),
     ];
 }
@@ -106,6 +121,7 @@ public sealed class PharmacyModule : IModule
         services.AddScoped<SaleAdjustmentService>();
         services.AddScoped<InpatientPharmacyService>();
         services.AddScoped<IpReturnRefundService>();
+        services.AddScoped<IDischargeHoldSource, MedicineReturnDischargeHolds>();
         services.TryAddScoped<IAntimicrobialStewardship, NoAntimicrobialStewardship>();
         services.AddScoped<ControlledDrugRegisterService>();
         services.AddScoped<RefillService>();
@@ -113,6 +129,7 @@ public sealed class PharmacyModule : IModule
         services.AddScoped<AdrService>();
         services.AddScoped<AdrAccess>();
         services.AddScoped<MedicalCampService>();
+        services.AddScoped<CampVisitorService>();
         services.AddScoped<PharmacyRealtime>();
 
         // The pharmacy counter's day for Billing's Tally day book, summed and invoice by invoice (Billing reads them without
@@ -125,6 +142,7 @@ public sealed class PharmacyModule : IModule
 
         // The cash the counter takes, for the cash limit (s.269ST) that Billing's counters keep too.
         services.AddScoped<ICashReceiptSource, PharmacyCashReceipts>();
+        services.Replace(ServiceDescriptor.Scoped<ICounterCreditSource, CounterCreditSource>());
         services.AddHostedService<RefillReminderJob>();
     }
 
@@ -141,5 +159,6 @@ public sealed class PharmacyModule : IModule
         DashboardEndpoints.Map(endpoints);
         GstRegistrationEndpoints.Map(endpoints);
         CampEndpoints.Map(endpoints);
+        CampVisitorEndpoints.Map(endpoints);
     }
 }

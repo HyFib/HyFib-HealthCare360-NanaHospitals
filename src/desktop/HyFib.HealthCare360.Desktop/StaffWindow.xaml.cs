@@ -19,7 +19,6 @@ public partial class StaffWindow : Window
     private readonly MainWindow _main;
     private readonly CoreWebView2Environment _environment;
     private readonly Uri _target;
-    private BridgeHost? _bridge;
 
     internal StaffWindow(MainWindow main, CoreWebView2Environment environment, Uri target)
     {
@@ -31,6 +30,8 @@ public partial class StaffWindow : Window
         Loaded += async (_, _) => await InitializeAsync();
     }
 
+    internal BridgeHost? Bridge { get; private set; }
+
     private async Task InitializeAsync()
     {
         await Web.EnsureCoreWebView2Async(_environment);
@@ -39,8 +40,8 @@ public partial class StaffWindow : Window
         core.DocumentTitleChanged += (_, _) =>
             Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "HealthCare360" : core.DocumentTitle;
         core.ProcessFailed += OnProcessFailed;
-        _bridge = _main.CreateBridge(core, new WindowInteropHelper(this).Handle);
-        _bridge.Attach();
+        Bridge = _main.CreateBridge(core, new WindowInteropHelper(this).Handle);
+        Bridge.Attach();
         core.Navigate(_target.AbsoluteUri);
     }
 
@@ -57,7 +58,7 @@ public partial class StaffWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        _bridge?.Detach();
+        Bridge?.Detach();
         base.OnClosing(e);
     }
 }

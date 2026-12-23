@@ -192,7 +192,21 @@ function CheckupDayPage() {
                 </span>
               ),
             },
-            { key: 'package', header: 'Package', wrap: true, render: (b) => b.packageName },
+            // At a 1280 px window the row buttons covered the booking number (PC check of 21 Dec 2026, 1280 px window):
+            // the booking number now sits under the package, and the time checked in under the stations.
+            {
+              key: 'package',
+              header: 'Package, booking',
+              wrap: true,
+              render: (b) => (
+                <span>
+                  {b.packageName}
+                  <Caption1 block className={styles.muted}>
+                    <WholeText>{b.bookingNumber}</WholeText>
+                  </Caption1>
+                </span>
+              ),
+            },
             {
               key: 'progress',
               header: 'Stations',
@@ -205,6 +219,9 @@ function CheckupDayPage() {
                       {p.done + p.skipped} of {p.total} done
                     </Caption1>
                     <ProgressBar value={p.ratio} aria-label={`${p.done + p.skipped} of ${p.total} stations done`} />
+                    {b.checkedInAt && (
+                      <Caption1 className={styles.muted}>Checked in {formatTime(b.checkedInAt)}</Caption1>
+                    )}
                   </span>
                 );
               },
@@ -221,20 +238,6 @@ function CheckupDayPage() {
                 const stop = nextStop(b.itinerary);
                 return stop ? `${stop.departmentName}: ${stop.description}` : "Doctor's review";
               },
-            },
-            {
-              key: 'in',
-              header: 'Checked in',
-              width: 100,
-              priority: 'low',
-              render: (b) => (b.checkedInAt ? formatTime(b.checkedInAt) : '—'),
-            },
-            {
-              key: 'number',
-              header: 'Booking',
-              width: 140,
-              priority: 'low',
-              render: (b) => <Text font="monospace">{b.bookingNumber}</Text>,
             },
             {
               key: 'status',

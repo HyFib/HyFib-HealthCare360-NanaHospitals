@@ -14,6 +14,7 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// earliest expiry first with the pharmacy's expiry order kept (PH-01), and makes no bill, sale, charge or invoice: the goods
 /// leave at cost. What comes back unused goes into the batch it left (<see cref="PharmacyStockReferences.CampReturn"/>) while the
 /// camp is open. A medicine kept in a statutory register is not issued to a camp (<see cref="CampMedicines.Refusal"/>).
+/// The people seen at a camp are <see cref="CampVisitorService"/>'s.
 /// </summary>
 public sealed class MedicalCampService(
     HospitalDbContext db,
@@ -79,8 +80,12 @@ public sealed class MedicalCampService(
             return Error.NotFound(nameof(MedicalCamp), campId);
         }
 
+        // Under the camp's lock, so nobody is recorded between the count of the people and the close.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await CampVisitorService.LockCampAsync(db, campId, ct);
         db.SetExpectedVersion(camp, request.Version);
-        var closed = camp.Close(request.PeopleSeen, currentUser.UserId, time.GetUtcNow());
+        var recorded = await CampVisitorService.CountAsync(db, campId, ct);
+        var closed = camp.Close(request.PeopleSeen, recorded, currentUser.UserId, time.GetUtcNow());
         if (closed.IsFailure)
         {
             return closed;
@@ -92,9 +97,10 @@ public sealed class MedicalCampService(
         {
             EntityType = nameof(MedicalCamp),
             EntityId = camp.Id.ToString(),
-            Details = new { camp.Number, camp.PeopleSeen, given.Cost, given.Mrp },
+            Details = new { camp.Number, camp.PeopleSeen, recorded, given.Cost, given.Mrp },
         });
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Result.Success();
     }
 
@@ -106,11 +112,13 @@ public sealed class MedicalCampService(
             return Error.NotFound(nameof(MedicalCamp), campId);
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await CampVisitorService.LockCampAsync(db, campId, ct);
         db.SetExpectedVersion(camp, request.Version);
         var outstanding = await db.Set<CampIssueLine>()
             .Where(l => db.Set<CampIssue>().Any(i => i.Id == l.CampIssueId && i.CampId == campId))
             .SumAsync(l => (decimal?)(l.Quantity - l.ReturnedQuantity), ct) ?? 0m;
-        var cancelled = camp.Cancel(request.Reason, outstanding, currentUser.UserId, time.GetUtcNow());
+        var cancelled = camp.Cancel(request.Reason, outstanding, await CampVisitorService.CountAsync(db, campId, ct), currentUser.UserId, time.GetUtcNow());
         if (cancelled.IsFailure)
         {
             return cancelled;
@@ -122,6 +130,7 @@ public sealed class MedicalCampService(
             EntityId = camp.Id.ToString(),
         });
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Result.Success();
     }
 

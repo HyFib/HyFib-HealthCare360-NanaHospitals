@@ -662,7 +662,7 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
   - Type: out-patient, emergency, day care, telehealth, health check-up, in-patient;
   - Status: Open, In progress, Completed, Cancelled.
 - Columns:
-  - Time and Token;
+  - Token, time: the token, with the time of the visit under it;
   - Patient, with an **MLC** badge for medico-legal cases;
   - UHID and Department;
   - Doctor ("Any" when no doctor was chosen);
@@ -752,12 +752,11 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 
 **What it shows.**
 - Columns:
-  - Token: the four digits the patient's app shows;
+  - Token: the four digits the patient's app shows, with the counter under them;
   - Name: with age/sex and partly hidden mobile;
   - ABHA: the address and masked number;
-  - Counter and Shared;
   - Record: for a patient already known, "Matched by ABHA address / ABHA number / mobile";
-  - Status: **Waiting**, **Registered** or **Dismissed**.
+  - Status: **Waiting**, **Registered** or **Dismissed**, with when it was shared under it.
 - With ABDM switched off, the screen only says that the feature is off.
 
 **What you can do.**
@@ -829,11 +828,9 @@ These are covered in → see 09-people-insights-admin.md, Privacy.
 - Filters: Search ("Name, UHID or booking number") and Status.
 - Columns:
   - Patient;
-  - Package;
-  - Stations (a progress bar);
+  - Package, booking: the package, with the booking number under it;
+  - Stations (a progress bar), with the time checked in under it;
   - Next station;
-  - Checked in;
-  - Booking;
   - Status: **Booked**, **Checked in**, **In progress**, **Completed**, **Cancelled** or **Did not come**.
 
 **What you can do.**

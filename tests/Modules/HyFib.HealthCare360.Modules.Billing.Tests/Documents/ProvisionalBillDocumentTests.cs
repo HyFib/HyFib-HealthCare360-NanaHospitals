@@ -112,13 +112,14 @@ public sealed class ProvisionalBillDocumentTests
     }
 
     [Fact]
-    public void The_family_is_shown_its_estimate_and_what_the_deposit_leaves()
+    public void The_family_is_shown_its_estimate_without_the_advance_or_the_balance()
     {
-        Render(Bill()).ShouldContain("<td>Estimated refund of the deposit at discharge</td><td class=\"n\">₹1,650.00</td>");
+        Render(Bill()).ShouldContain("Estimated patient share, before any room-rent deduction");
+        Render(Bill()).ShouldNotContain("deposit");
 
         var short_ = Bill() with { PatientShare = ProvisionalStatement.Share(350m, 18_962m, 10m, 1_000m) };
         Render(short_).ShouldContain("<td>Co-pay (10% of C)</td><td class=\"n\">₹1,896.20</td>");
-        Render(short_).ShouldContain("<td>Estimated balance at discharge</td><td class=\"n\">₹1,246.20</td>");
+        Render(short_).ShouldNotContain("balance at discharge");
     }
 
     [Fact]

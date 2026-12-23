@@ -130,25 +130,25 @@ function HousekeepingPage() {
               priority: 'low',
               render: (t) => HOUSEKEEPING_TRIGGER_LABEL[t.trigger] ?? t.trigger,
             },
-            {
-              key: 'requested',
-              header: 'Requested',
-              width: 110,
-              priority: 'low',
-              render: (t) => formatTime(t.requestedAt),
-            },
+            // At a 1280 px window the row buttons covered the notes (PC check of 21 Dec 2026, 1280 px window): the time
+            // requested now sits under the time waiting.
             {
               key: 'waiting',
               header: 'Waiting',
               width: 130,
               render: (t) => {
                 const minutes = waiting(t);
-                return minutes > TARGET_MINUTES ? (
-                  <Badge appearance="tint" color="danger">
-                    {formatDuration(minutes)} · late
-                  </Badge>
-                ) : (
-                  <Text>{formatDuration(minutes)}</Text>
+                return (
+                  <span>
+                    {minutes > TARGET_MINUTES ? (
+                      <Badge appearance="tint" color="danger">
+                        {formatDuration(minutes)} · late
+                      </Badge>
+                    ) : (
+                      <Text>{formatDuration(minutes)}</Text>
+                    )}
+                    <Caption1 block>Requested {formatTime(t.requestedAt)}</Caption1>
+                  </span>
                 );
               },
             },

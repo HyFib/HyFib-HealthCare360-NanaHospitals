@@ -11,27 +11,30 @@ interface Line {
 
 const cell = (row: Line) => row.name;
 
-/** A purchase order's lines as the order form lays them out: the item and the amount have no width of their own. */
+/**
+ * A purchase order's lines as the order form lays them out: only the item has no width of its own, so it alone takes
+ * what the inputs leave (PC check of 21 Dec 2026, 1280 px window).
+ */
 const ORDER_COLUMNS: LineColumn<Line>[] = [
-  { key: 'item', header: 'Item', minWidth: 200, render: cell },
-  { key: 'qty', header: 'Qty', width: 100, render: cell },
-  { key: 'free', header: 'Free', width: 100, priority: 'low', render: cell },
-  { key: 'rate', header: 'Rate', width: 120, render: cell },
-  { key: 'disc', header: 'Disc. %', width: 90, priority: 'low', render: cell },
+  { key: 'item', header: 'Item', minWidth: 160, render: cell },
+  { key: 'qty', header: 'Qty', width: 80, render: cell },
+  { key: 'free', header: 'Free', width: 80, priority: 'low', render: cell },
+  { key: 'rate', header: 'Rate', width: 110, render: cell },
+  { key: 'disc', header: 'Disc. %', width: 80, priority: 'low', render: cell },
   { key: 'gst', header: 'GST', width: 130, render: cell },
-  { key: 'amount', header: 'Amount', align: 'end', minWidth: 120, render: cell },
+  { key: 'amount', header: 'Amount', align: 'end', width: 130, render: cell },
   { key: 'remove', header: '', width: 44, render: cell },
 ];
 
 describe('the width a line table keeps', () => {
   it("keeps the item's room beside the inputs, with every cell's padding", () => {
-    // The item and the amount share what is left equally, so each keeps the item's 200: 200 + 100 + 100 + 120 + 90 +
-    // 130 + 200 + 44, and 16 px of padding in each of the 8 cells.
-    expect(lineTableMinWidth(ORDER_COLUMNS)).toBe(1112);
+    // 160 + 80 + 80 + 110 + 80 + 130 + 130 + 44, and 16 px of padding in each of the 8 cells: under the 970 px or so
+    // the lines have at a 1280 px window, with the totals under them.
+    expect(lineTableMinWidth(ORDER_COLUMNS)).toBe(942);
   });
 
   it('leaves out the free quantity and the discount on a tablet, where they are hidden', () => {
-    expect(lineTableMinWidth(ORDER_COLUMNS, true)).toBe(1112 - (100 + 16) - (90 + 16));
+    expect(lineTableMinWidth(ORDER_COLUMNS, true)).toBe(942 - (80 + 16) - (80 + 16));
   });
 
   it('gives every flexible column the largest flexible minimum, since they share the room equally', () => {
@@ -59,7 +62,7 @@ describe('LineTable', () => {
     );
 
     const table = screen.getByRole('table', { name: 'Order lines' });
-    expect(table.style.getPropertyValue('--line-table-min')).toBe('1112px');
-    expect(table.style.getPropertyValue('--line-table-min-narrow')).toBe('890px');
+    expect(table.style.getPropertyValue('--line-table-min')).toBe('942px');
+    expect(table.style.getPropertyValue('--line-table-min-narrow')).toBe('750px');
   });
 });
