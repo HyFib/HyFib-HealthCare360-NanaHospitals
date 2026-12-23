@@ -1462,6 +1462,7 @@ and grants nothing.
     number masked, including a number a merge of duplicate records links to the surviving one.
 - Only what is needed is stored:
   - **Aadhaar**: the last 4 digits plus a keyed blind index, used for duplicate detection. The full number is never stored.
+    The people recorded at medical camps are kept the same way, and there both are left out of the audit trail.
     Checking a patient's identity with their Aadhaar fingerprint (INT-BIO) keeps the outcome, the last 4 digits and
     UIDAI's references, never the number or the fingerprint: a certified reader encrypts each capture for UIDAI before
     it leaves the device, HC360 Desktop and the server pass it on without logging it, and the request is signed with

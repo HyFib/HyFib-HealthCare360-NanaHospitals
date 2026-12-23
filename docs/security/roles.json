@@ -3,7 +3,7 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 311,
+    "permissions": 312,
     "guardedEndpoints": 1922,
     "approvalKinds": 96
   },
@@ -85,6 +85,8 @@
         "bloodbank.read",
         "bmw.manage",
         "bmw.record",
+        "camps.records.enter",
+        "camps.records.manage",
         "canteen.cancellations.approve",
         "canteen.credit.manage",
         "canteen.menu.manage",
@@ -257,7 +259,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1400,
+      "endpoints": 1407,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -272,6 +274,7 @@
         "bloodbank.read",
         "bloodbank.requests.create",
         "bloodbank.transfuse",
+        "camps.records.enter",
         "cardiology.studies.read",
         "clinical.alerts.manage",
         "clinical.allergies.manage",
@@ -335,7 +338,6 @@
         "patients.sensitive.mental_health",
         "patients.sensitive.sexual_violence",
         "pharmacy.adr.report",
-        "pharmacy.camps.visitors",
         "physio.read",
         "physio.referrals.manage",
         "quality.hai.devices",
@@ -358,7 +360,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 558,
+      "endpoints": 555,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -376,6 +378,7 @@
         "bloodbank.requests.create",
         "bloodbank.transfuse",
         "bmw.record",
+        "camps.records.enter",
         "cardiology.studies.read",
         "clinical.alerts.manage",
         "clinical.allergies.manage",
@@ -434,7 +437,6 @@
         "patients.sensitive.mental_health",
         "patients.sensitive.sexual_violence",
         "pharmacy.adr.report",
-        "pharmacy.camps.visitors",
         "pharmacy.ip.indent",
         "pharmacy.ndps.count",
         "physio.read",
@@ -456,7 +458,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 592,
+      "endpoints": 589,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -2058,6 +2060,28 @@
         "Nurse",
         "OtCoordinator",
         "QualityManager"
+      ],
+      "administrative": false,
+      "endpoints": 6
+    },
+    {
+      "name": "camps.records.enter",
+      "area": "Camp records",
+      "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved",
+      "defaultRoles": [
+        "Doctor",
+        "HospitalAdmin",
+        "Nurse"
+      ],
+      "administrative": false,
+      "endpoints": 4
+    },
+    {
+      "name": "camps.records.manage",
+      "area": "Camp records",
+      "description": "See, search and correct the people recorded at medical camps, with their phone numbers and vital signs",
+      "defaultRoles": [
+        "HospitalAdmin"
       ],
       "administrative": false,
       "endpoints": 6
@@ -4192,17 +4216,6 @@
       ],
       "administrative": false,
       "endpoints": 8
-    },
-    {
-      "name": "pharmacy.camps.visitors",
-      "area": "Pharmacy",
-      "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs",
-      "defaultRoles": [
-        "Doctor",
-        "Nurse"
-      ],
-      "administrative": false,
-      "endpoints": 7
     },
     {
       "name": "pharmacy.dispense",

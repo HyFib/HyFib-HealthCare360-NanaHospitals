@@ -66,14 +66,14 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-311 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+312 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
 | `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1922 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 224 | 1400 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 558 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 89 | 592 | If the user sets it up | Yes |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 226 | 1407 | Required (role) | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 555 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 45 | 355 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 29 | 260 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 22 | 206 | If the user sets it up | Yes |
@@ -110,7 +110,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (224 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (226 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -125,6 +125,7 @@ Each permission is listed with its name, by the area that declares it.
 | Blood Bank | Blood bank medical officer: approve a transfusion reaction's severity or imputability lowered (which can take it out of haemovigilance reporting) (`bloodbank.reactions.approve`); View blood stock, blood requests and transfusion records (`bloodbank.read`) |
 | CRM | Approve a bulk campaign someone else asked to schedule (never one's own) (`crm.campaigns.approve`); Draft SMS/WhatsApp campaigns, preview consented audiences and view delivery (`crm.campaigns.manage`); Ask to schedule campaigns, hold and cancel their sending (`crm.campaigns.send`); Follow-up call worklist: create, assign, record calls and send reminders (`crm.followups.manage`); Capture and work leads; convert them into patients and appointments (`crm.leads.manage`); Patient 360° view: visits, spend, feedback, complaints and communication consent (`crm.patient360.read`); Referring doctors and referral analytics (`crm.referrals.manage`) |
 | CSSD | Maintain instrument sets and count sheets (`cssd.masters.manage`); Receive soiled trays, run wash cycles and sterilizer loads, and issue sterile packs (`cssd.process`); View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`); Release loads and record biological indicator results (triggers recalls) (`cssd.release`); Request sterile sets for a department and record packs used on patients (`cssd.requests`) |
+| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`); See, search and correct the people recorded at medical camps, with their phone numbers and vital signs (`camps.records.manage`) |
 | Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`); Maintain the canteen menu, prices and stock (`canteen.menu.manage`); View canteen sales reports (`canteen.reports.read`); Take food ordered from the rooms to the beds; delivering it charges the patient's stay (`canteen.roomorders.manage`); Make, print, renew and retire the food-ordering QR codes at the beds (`canteen.roomqr.manage`); Ask for today's canteen bills to be cancelled (`canteen.sales.cancel`) |
 | Dialysis | Add and edit dialysis machines and stations (`dialysis.machines.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`) |
 | Dietary | Maintain the diet master (`dietary.masters.manage`); Generate meal plans, view kitchen production lists and record meal deliveries (`dietary.meals.manage`); View diet orders and ward meal plans (`dietary.orders.read`) |
@@ -174,6 +175,7 @@ Each permission is listed with its name, by the area that declares it.
 | AI assistant | Use voice or typed commands (open patients, appointments, follow-ups, notes) (`ai.assistant.use`); Dictate clinical notes and get AI-structured SOAP drafts for review (`ai.dictation.use`) |
 | Antimicrobial Stewardship | The antimicrobial stewardship queue and report (`clinical.ams.read`) |
 | Blood Bank | Report transfusion reactions (`bloodbank.reactions.report`); View blood stock, blood requests and transfusion records (`bloodbank.read`); Request blood for a patient (`bloodbank.requests.create`); Check a unit of blood at the bedside, start and end its transfusion, and witness another's check (`bloodbank.transfuse`) |
+| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Cardiology | View cardiology studies and released reports (`cardiology.studies.read`) |
 | Diagnostics | Receive critical lab value and critical finding alerts (`diagnostics.critical.alerts`) |
 | Dialysis | Approve a dialysis patient taken off a positive infection status (HBV, HCV, HIV) another asked for, on the lab result (`dialysis.infection_status.approve`); Enrol dialysis patients and edit their dialysis profile (`dialysis.patients.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`); Schedule and record dialysis sessions, dialyzers and machine disinfection (`dialysis.sessions.manage`) |
@@ -194,7 +196,7 @@ Each permission is listed with its name, by the area that declares it.
 | Nursing | Nursing notes, handovers, intake/output, risk assessments and consultant visits (`nursing.chart`); Medication chart and medication administration record (MAR) (`nursing.mar`); Order, renew and end a patient's restraint (a doctor's order, for at most four hours at a time) (`nursing.restraint.order`) |
 | Operation Theatre | Write the anaesthesia record (`ot.anaesthesia.record`); Book, schedule, postpone and cancel surgeries (`ot.bookings.manage`); Record the pre-operative and WHO surgical safety checklists (`ot.checklists.record`); Record implants and consumables used in surgery (billed to the patient) (`ot.materials.record`); View theatres, the OT calendar and surgery records (`ot.read`); Start and complete surgery, write operation notes and post-op orders (`ot.surgery.perform`) |
 | Patients | Emergency access to restricted records (audited) (`patients.break_glass`); Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Open the clinical record of patients in the HIV category (`patients.sensitive.hiv`); Put a patient's record in a sensitive category (HIV, mental health, MTP, sexual violence) or take it out (`patients.sensitive.manage`); Open the clinical record of patients in the mental health category (`patients.sensitive.mental_health`); Open the clinical record of patients in the sexual-violence category (`patients.sensitive.sexual_violence`) |
-| Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Record the people seen at medical camps, and see them: name, age, phone number and vital signs (`pharmacy.camps.visitors`) |
+| Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`) |
 | Physiotherapy | View physiotherapy referrals, plans and sessions (`physio.read`); Refer patients to physiotherapy and cancel referrals (`physio.referrals.manage`) |
 | Quality | Record central lines, urinary catheters and ventilation put in and taken out (device days for infection surveillance) (`quality.hai.devices`); Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Radiology | View radiology images from PACS, in HC360 and in the PACS viewer (`radiology.images.view`); View imaging studies and released radiology reports (`radiology.studies.read`) |
@@ -219,6 +221,7 @@ Each permission is listed with its name, by the area that declares it.
 | Bio-medical waste | Weigh and bar-code bags of bio-medical waste where it is generated (`bmw.record`) |
 | Blood Bank | Report transfusion reactions (`bloodbank.reactions.report`); View blood stock, blood requests and transfusion records (`bloodbank.read`); Request blood for a patient (`bloodbank.requests.create`); Check a unit of blood at the bedside, start and end its transfusion, and witness another's check (`bloodbank.transfuse`) |
 | CSSD | View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`); Request sterile sets for a department and record packs used on patients (`cssd.requests`) |
+| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Cardiology | View cardiology studies and released reports (`cardiology.studies.read`) |
 | Diagnostics | Receive critical lab value and critical finding alerts (`diagnostics.critical.alerts`) |
 | Dialysis | Enrol dialysis patients and edit their dialysis profile (`dialysis.patients.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`); Schedule and record dialysis sessions, dialyzers and machine disinfection (`dialysis.sessions.manage`) |
@@ -241,7 +244,7 @@ Each permission is listed with its name, by the area that declares it.
 | Nursing | Nursing notes, handovers, intake/output, risk assessments and consultant visits (`nursing.chart`); Medication chart and medication administration record (MAR) (`nursing.mar`) |
 | Operation Theatre | Record the pre-operative and WHO surgical safety checklists (`ot.checklists.record`); Record implants and consumables used in surgery (billed to the patient) (`ot.materials.record`); View theatres, the OT calendar and surgery records (`ot.read`) |
 | Patients | Emergency access to restricted records (audited) (`patients.break_glass`); Capture and revoke patient consents (`patients.consents`); See patients' phone numbers, email and address in full (others see them masked); needed to edit a patient (`patients.contact.read`); Attach and view patient documents (`patients.documents`); Search and view patient demographics (`patients.read`); Register patients and edit demographics (`patients.register`); Open the clinical record of patients in the HIV category (`patients.sensitive.hiv`); Open the clinical record of patients in the mental health category (`patients.sensitive.mental_health`); Open the clinical record of patients in the sexual-violence category (`patients.sensitive.sexual_violence`) |
-| Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Record the people seen at medical camps, and see them: name, age, phone number and vital signs (`pharmacy.camps.visitors`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Count the narcotic drugs at a change of shift, and witness another's count (`pharmacy.ndps.count`) |
+| Pharmacy | Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Count the narcotic drugs at a change of shift, and witness another's count (`pharmacy.ndps.count`) |
 | Physiotherapy | View physiotherapy referrals, plans and sessions (`physio.read`) |
 | Quality | Record central lines, urinary catheters and ventilation put in and taken out (device days for infection surveillance) (`quality.hai.devices`); Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Radiology | View imaging studies and released radiology reports (`radiology.studies.read`) |

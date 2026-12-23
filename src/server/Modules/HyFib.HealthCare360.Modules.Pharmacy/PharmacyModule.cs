@@ -64,10 +64,13 @@ public static class PharmacyPermissions
     public const string Camps = "pharmacy.camps";
 
     /// <summary>
-    /// Record the people seen at a medical camp and read them back: name, age, phone number and vital signs. Health details,
-    /// so held as the vital signs of the chart are (doctors and nurses), and not by whoever runs the camp's medicines.
+    /// Record the people seen at a medical camp: name, age, phone numbers and vital signs. It opens nobody's record: whoever
+    /// enters people at the camp sees only how many there are.
     /// </summary>
-    public const string CampVisitors = "pharmacy.camps.visitors";
+    public const string CampRecordsEnter = "camps.records.enter";
+
+    /// <summary>See the people recorded at every camp, search them and correct them. The administration alone, by default.</summary>
+    public const string CampRecordsManage = "camps.records.manage";
 
     /// <summary>Anyone working a pharmacy counter (stock pickers, queue, batch lists).</summary>
     internal static readonly string[] CounterStaff = [QueueRead, Dispense, Sales, IpIssue];
@@ -92,8 +95,9 @@ public static class PharmacyPermissions
         new(AdrManage, "Pharmacy", "Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre",
             [SystemRoles.Pharmacist, SystemRoles.QualityManager, SystemRoles.HospitalAdmin]),
         new(Camps, "Pharmacy", "Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused", Pharmacy),
-        new(CampVisitors, "Pharmacy", "Record the people seen at medical camps, and see them: name, age, phone number and vital signs",
-            [SystemRoles.Doctor, SystemRoles.Nurse]),
+        new(CampRecordsEnter, "Camp records", "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved",
+            [SystemRoles.Doctor, SystemRoles.Nurse, SystemRoles.HospitalAdmin]),
+        new(CampRecordsManage, "Camp records", "See, search and correct the people recorded at medical camps, with their phone numbers and vital signs", [SystemRoles.HospitalAdmin]),
         new(GstConfigure, "Pharmacy", "Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from", [SystemRoles.HospitalAdmin]),
     ];
 }
@@ -159,6 +163,6 @@ public sealed class PharmacyModule : IModule
         DashboardEndpoints.Map(endpoints);
         GstRegistrationEndpoints.Map(endpoints);
         CampEndpoints.Map(endpoints);
-        CampVisitorEndpoints.Map(endpoints);
+        CampRecordEndpoints.Map(endpoints);
     }
 }

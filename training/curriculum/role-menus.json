@@ -5037,6 +5037,14 @@
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
+     "name": "camps.records.manage",
+     "description": "See, search and correct the people recorded at medical camps, with their phone numbers and vital signs"
+    },
+    {
      "name": "canteen.cancellations.approve",
      "description": "Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back)"
     },
@@ -7868,6 +7876,10 @@
      "description": "Check a unit of blood at the bedside, start and end its transfusion, and witness another's check"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "cardiology.studies.read",
      "description": "View cardiology studies and released reports"
     },
@@ -8118,10 +8130,6 @@
     {
      "name": "pharmacy.adr.report",
      "description": "Report suspected adverse drug reactions (PvPI)"
-    },
-    {
-     "name": "pharmacy.camps.visitors",
-     "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs"
     },
     {
      "name": "physio.read",
@@ -9043,6 +9051,10 @@
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "cardiology.studies.read",
      "description": "View cardiology studies and released reports"
     },
@@ -9273,10 +9285,6 @@
     {
      "name": "pharmacy.adr.report",
      "description": "Report suspected adverse drug reactions (PvPI)"
-    },
-    {
-     "name": "pharmacy.camps.visitors",
-     "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs"
     },
     {
      "name": "pharmacy.ip.indent",

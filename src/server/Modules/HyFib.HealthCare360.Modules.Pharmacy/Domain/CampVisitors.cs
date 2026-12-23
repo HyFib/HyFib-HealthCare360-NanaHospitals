@@ -8,6 +8,7 @@ public sealed record CampVisitorDetails(
     int AgeYears,
     int? AgeMonths,
     string? Phone,
+    string? AlternatePhone,
     decimal? Temperature,
     TemperatureUnit TemperatureUnit,
     int? Pulse,
@@ -21,10 +22,11 @@ public sealed record CampVisitorDetails(
     GlucoseTiming GlucoseTiming);
 
 /// <summary>
-/// A person seen at a <see cref="MedicalCamp"/>: name, age, phone number and vital signs, as the hospital keeps them for every
-/// camp. A light record of its own, not a registered patient: a camp sees many people quickly, few of whom come to the
-/// hospital, so it takes no UHID and is in no chart, bill or patient list (a blood donor is kept apart the same way). The
-/// name, age and phone number are kept as registration keeps them, so one who does come is registered from them.
+/// A person seen at a <see cref="MedicalCamp"/>: name, age, phone numbers and vital signs, as the hospital keeps them for every
+/// camp, with the last four digits of the Aadhaar number of whoever chooses to give it. A light record of its own, not a
+/// registered patient: a camp sees many people quickly, few of whom come to the hospital, so it takes no UHID and is in no
+/// chart, bill or patient list (a blood donor is kept apart the same way). The name, age and phone number are kept as
+/// registration keeps them, so one who does come is registered from them.
 /// The vital signs are the chart's (<see cref="VitalSigns"/>): the same units, limits and ranges. Rows are never deleted; one
 /// written by mistake is marked entered in error and no longer counted.
 /// </summary>
@@ -48,6 +50,23 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
 
     /// <summary>E.164; null for a person who has no phone.</summary>
     public string? Phone { get; private set; }
+
+    /// <summary>Another number the person can be reached or found by (E.164), such as a relative's.</summary>
+    public string? AlternatePhone { get; private set; }
+
+    /// <summary>
+    /// The last four digits of the Aadhaar number, all that is shown or kept of it, as for a registered patient. Null for the
+    /// many who do not give one: nobody is turned away for it.
+    /// </summary>
+    [SensitiveData]
+    public string? AadhaarLast4 { get; private set; }
+
+    /// <summary>
+    /// Blind index of the Aadhaar number, to find the person by it. On the original key for good (FixedBlindIndex), as the
+    /// number itself is not kept; left out of the audit trail.
+    /// </summary>
+    [SensitiveData]
+    public string? AadhaarIndex { get; private set; }
 
     /// <summary>Temperature as entered, in <see cref="TemperatureUnit"/>.</summary>
     public decimal? Temperature { get; private set; }
@@ -107,6 +126,12 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
         return Result.Success();
     }
 
+    /// <summary>Links the Aadhaar number the person gave, as its last four digits and blind index; null for both takes it off.</summary>
+    public void LinkAadhaar(string? last4, string? index) => (AadhaarLast4, AadhaarIndex) = (last4, index);
+
+    /// <summary>The day the record is kept until, a period of <paramref name="years"/> from the camp's day.</summary>
+    public static DateOnly KeepUntil(DateOnly campDate, int years) => campDate.AddYears(years);
+
     /// <summary>Takes the person off the camp's count, keeping the row and the reason. Not once the camp is closed: its count is final.</summary>
     public Result MarkEnteredInError(MedicalCamp camp, string reason)
     {
@@ -142,6 +167,7 @@ public sealed class CampVisitor : AuditableEntity, IFacilityScoped
         AgeYears = d.AgeYears;
         AgeMonths = d.AgeMonths;
         Phone = d.Phone;
+        AlternatePhone = d.AlternatePhone;
         Temperature = d.Temperature;
         TemperatureUnit = d.TemperatureUnit;
         Pulse = d.Pulse;
