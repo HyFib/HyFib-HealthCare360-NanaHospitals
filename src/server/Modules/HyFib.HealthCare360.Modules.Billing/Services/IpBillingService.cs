@@ -278,6 +278,8 @@ public sealed class IpBillingService(
         var cancelAbove = await charges.CancelApprovalAboveAsync(account.FacilityId, ct);
         var cancelsAsked = await charges.CancellationsAskedAsync(all.Where(c => c.Status == ChargeStatus.Unbilled).Select(c => c.Id).ToList(), ct);
 
+        var heads = BillHeads.Assign([.. all.Select(c => new ClaimLine(c.ServiceCode, c.Category, c.Room, c.ServiceDate))]);
+
         return new RunningBill(
             account.Id,
             account.AdmissionNumber,
@@ -288,11 +290,11 @@ public sealed class IpBillingService(
             all.GroupBy(c => BillingTime.LocalDate(c.ServiceDate)).OrderBy(g => g.Key)
                 .Select(g => new RunningBillDay(g.Key, g.Count(), g.Sum(c => c.NetAmount)))
                 .ToList(),
-            all.Select(c => new RunningBillLine(
+            all.Select((c, i) => new RunningBillLine(
                 c.Id, c.ServiceDate, c.ServiceCode, c.Description, c.Category, c.Quantity, c.UnitPrice, c.NetAmount, c.Status, c.BillId,
                 c.PractitionerId is { } pid ? doctors.GetValueOrDefault(pid) : null, c.IsCredit, c.Device,
                 ChargeService.CancelNeedsApproval(c, cancelAbove), cancelsAsked.TryGetValue(c.Id, out var asked) ? asked : null,
-                BillHeads.For(c.ServiceCode, c.Category, c.Room))).ToList(),
+                heads[i])).ToList(),
             GrossTotal: all.Sum(c => c.GrossAmount),
             DiscountTotal: all.Sum(c => c.DiscountAmount),
             TaxTotal: all.Sum(c => c.TaxAmount),

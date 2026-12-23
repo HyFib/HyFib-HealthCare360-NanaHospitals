@@ -24,6 +24,7 @@ import type {
   ServiceCategory,
   ShiftStatus,
 } from './labels';
+import type { BillHead } from './ipApi';
 import type { PaymentLineInput } from './paymentRules';
 
 /*
@@ -87,6 +88,8 @@ export interface BillLineDto {
   isReturn: boolean;
   /** An implant's or another device's bill details (NPPA); null for a service. */
   device?: DeviceDetails | null;
+  /** The head a bill of a stay lists the service under; none on an OP bill. */
+  head?: BillHead | null;
 }
 
 /**

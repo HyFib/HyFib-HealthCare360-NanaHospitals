@@ -1024,6 +1024,14 @@ language*).
   discount (the column prints only when a line has one) and, on a tax invoice, taxable value, GST rate, CGST and SGST
   (or IGST, with the place of supply, on a bill finalized as a supply to another state before every bill was placed in
   the hospital's state).
+* A bill of a **stay** lists its services in the provisional bill's format, which the hospital asked to keep for both
+  (Nana Hospitals, 23 Dec 2026): under the heads **General**, **Lab**, **Pharmacy**, **Rooms** and **X-ray and scan**, each
+  with its total, then the **Abstract** with every head's amount, which add up to the gross amount. A service given on
+  several days at one rate is one row with its days; another doctor, SAC code or GST rate, a return and a device keep a
+  row of their own. General holds intensive care with its nursing, theatre, doctor visits, diet and whatever no other head
+  takes; Rooms the other beds and their nursing; X-ray and scan also ECG, echo and the other heart tests; Pharmacy what was
+  issued to the ward (`Domain/BillHeads.cs`; each line's `head` in `BillLineDto`, null on an OP bill). The 80 mm bill of a
+  stay has the same heads and totals.
 * Totals from the gross amount to the net amount, the payer's and the patient's share, credit notes, paid, refunded,
   and the balance due or the refund due; the amount in words (Indian system, "Rupees … Only")
   says what those totals end on: **Balance due** once part of the bill is paid, **Paid by patient** when nothing is due,

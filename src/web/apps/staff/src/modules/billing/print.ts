@@ -14,7 +14,7 @@ import {
 } from '@hc360/core';
 import { gstStateName } from '../inventory/gst';
 import type { IpAdvanceList } from './advancesApi';
-import type { BillDetail, DayEndReport, ReceiptDto, ReceiptPaymentDto, RefundDto } from './api';
+import type { BillDetail, BillLineDto, DayEndReport, ReceiptDto, ReceiptPaymentDto, RefundDto } from './api';
 import { deviceDetailsText } from './device';
 import { missingIrnNotice, type EInvoiceStamp, type MissingIrn } from './einvoiceApi';
 import type { BillHead, IpAccountDetail, RunningBill, RunningBillLine } from './ipApi';
@@ -30,6 +30,17 @@ import { amountInWords, formatPercent, fromPaise, toPaise } from './money';
  */
 
 export type PrintFormat = 'A4' | 'Receipt80';
+
+/** The heads of a stay's bills and of the provisional bill, in the hospital's order and words (the server's A4 bill has the same). */
+const BILL_HEADS: [BillHead, string][] = [
+  ['General', 'General'],
+  ['Laboratory', 'Lab'],
+  ['Pharmacy', 'Pharmacy'],
+  ['Rooms', 'Rooms'],
+  ['Imaging', 'X-ray and scan'],
+];
+
+const sumInr = (amounts: number[]): number => fromPaise(amounts.reduce((sum, amount) => sum + toPaise(amount), 0n));
 
 const e = escapeHtml;
 const money = (value: number | null | undefined) => e(formatInr(value));
@@ -94,6 +105,8 @@ const RECEIPT80_STYLES = `${RECEPTION_STYLES}
   .small { font-size: 9.5px; }
   .meta td, .items td, .sum td { padding: 1px 0; }
   .items .desc { font-weight: 600; }
+  .items .head { font-weight: 800; text-transform: uppercase; border-bottom: 1px dashed #333; padding-top: 4px; }
+  .items .head-total td { font-weight: 700; }
   .num { text-align: right; white-space: nowrap; }
   .sum .strong td { font-weight: 800; font-size: 13px; border-top: 1px dashed #333; }
   .rule { border-top: 1px dashed #333; margin: 4px 0; }
@@ -253,13 +266,24 @@ export function buildCounterBillHtml(bill: BillDetail, letterhead: Letterhead): 
   if (payMode) {
     who.push(['Pay mode', payMode]);
   }
-  const items = bill.lines
-    .map(
-      (line) => `<tr><td colspan="2" class="desc">${e(line.description)}${line.isReturn ? ' (return)' : ''}</td></tr>
+  const itemRows = (lines: BillLineDto[]) =>
+    lines
+      .map(
+        (line) => `<tr><td colspan="2" class="desc">${e(line.description)}${line.isReturn ? ' (return)' : ''}</td></tr>
         ${line.device ? `<tr><td colspan="2" class="small">${e(deviceDetailsText(line.device))}</td></tr>` : ''}
         <tr><td class="small">${e(line.quantity)} × ${money(line.unitPrice)}${line.taxRate > 0 ? ` · GST ${e(formatPercent(line.taxRate))}` : ''}${line.sacCode ? ` · SAC ${e(line.sacCode)}` : ''}</td><td class="num">${money(line.netAmount)}</td></tr>`,
-    )
-    .join('');
+      )
+      .join('');
+  // A bill of a stay lists its services under the provisional bill's heads, each with its total.
+  const items = bill.lines.every((line) => line.head)
+    ? BILL_HEADS.map(([head, label]) => {
+        const lines = bill.lines.filter((line) => line.head === head);
+        const total = head === 'Pharmacy' ? 'Issued to the ward' : `${label} total`;
+        return lines.length
+          ? `<tr><td colspan="2" class="head">${e(label)}</td></tr>${itemRows(lines)}<tr class="head-total"><td>${e(total)}</td><td class="num">${money(sumInr(lines.map((l) => l.netAmount)))}</td></tr>`
+          : '';
+      }).join('')
+    : itemRows(bill.lines);
   const sums = totalsRows(bill)
     .map(
       ([label, value, strong]) =>
@@ -581,17 +605,6 @@ export function buildRefundVoucherHtml(refund: RefundDto, letterhead: Letterhead
   });
 }
 
-/** The heads of the provisional bill, in the hospital's order and words. */
-const BILL_HEADS: [BillHead, string][] = [
-  ['General', 'General'],
-  ['Laboratory', 'Lab'],
-  ['Pharmacy', 'Pharmacy'],
-  ['Rooms', 'Rooms'],
-  ['Imaging', 'X-ray and scan'],
-];
-
-const sumInr = (amounts: number[]): number => fromPaise(amounts.reduce((sum, amount) => sum + toPaise(amount), 0n));
-
 /** The lines of a head, each service at one rate on one row with the days it was given: a week's nursing is one row, not seven. */
 function headRows(lines: RunningBillLine[]): string {
   const rows = new Map<string, RunningBillLine[]>();
@@ -627,30 +640,33 @@ export function buildProvisionalBillHtml(
     const lines = bill.lines.filter((l) => l.head === head);
     return { head, label, lines, total: sumInr(lines.map((l) => l.netAmount)) };
   });
-  const lineHead =
-    '<tr><th>Date</th><th>Service</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr>';
   const totalRow = (label: string, amount: number) =>
     `<tr class="head-total"><td colspan="4">${e(label)}</td><td class="num">${money(amount)}</td></tr>`;
+  // One table, so that the amounts of every head stand in one column.
   const sections = heads
     .map(({ head, label, lines, total }) => {
       if (lines.length === 0 && (head !== 'Pharmacy' || credits.length === 0)) {
         return '';
       }
       const services = lines.length
-        ? `<table class="lines">${lineHead}${headRows(lines)}${totalRow(head === 'Pharmacy' ? 'Issued to the ward' : `${label} total`, total)}</table>`
+        ? `${headRows(lines)}${totalRow(head === 'Pharmacy' ? 'Issued to the ward' : `${label} total`, total)}`
         : '';
       const counter =
         head === 'Pharmacy' && credits.length
-          ? `<table class="lines"><tr><th>Date</th><th>Pharmacy counter credit bill</th><th class="num">Bill</th><th class="num">Paid</th><th class="num">Due</th></tr>${credits
+          ? `<tr class="sub"><td>Date</td><td>Pharmacy counter credit bill</td><td class="num">Bill</td><td class="num">Paid</td><td class="num">Due</td></tr>${credits
               .map(
                 (c) =>
                   `<tr><td>${e(formatDate(c.soldAt))}</td><td>${e(c.invoiceNumber)}</td><td class="num">${money(c.net)}</td><td class="num">${money(c.paid)}</td><td class="num">${money(c.due)}</td></tr>`,
               )
-              .join('')}${totalRow('Counter credit bills due', creditsDue)}</table>`
+              .join('')}${totalRow('Counter credit bills due', creditsDue)}`
           : '';
-      return `<h3>${e(label)}</h3>${services}${counter}`;
+      return `<tr class="head"><td colspan="5">${e(label)}</td></tr>${services}${counter}`;
     })
     .join('');
+  const services = `<table class="lines">
+      <thead><tr><th>Date</th><th>Service</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+      <tbody>${sections}</tbody>
+    </table>`;
   const abstract = heads
     .map(({ head, label, total }) =>
       head === 'Pharmacy'
@@ -672,7 +688,7 @@ export function buildProvisionalBillHtml(
       <div>Admitted: ${e(formatDateTime(account.admittedAt))}</div>
       ${account.attendingPractitionerName ? `<div>Doctor: ${e(account.attendingPractitionerName)}</div>` : ''}
     </div>
-    ${sections}
+    ${services}
     <div class="abstract">
       <h3>Abstract</h3>
       <table class="totals">
@@ -687,7 +703,9 @@ export function buildProvisionalBillHtml(
     title: `Provisional bill ${bill.admissionNumber}`,
     pageSize: 'A4',
     styles: `${A4_STYLES}
-  .head-total td { font-weight: 700; }
+  table.lines tr.head td { font-weight: 700; font-size: 12px; border-bottom: 1px solid #555; padding-top: 9px; break-after: avoid; }
+  table.lines tr.sub td { font-weight: 700; background: #f2f2f2; }
+  table.lines tr.head-total td { font-weight: 700; break-before: avoid; }
   .abstract { break-inside: avoid; }`,
     template: templateFor(letterhead, 'bill'),
   });

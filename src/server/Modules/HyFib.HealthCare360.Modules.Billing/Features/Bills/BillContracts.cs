@@ -25,6 +25,7 @@ public sealed record BillListItem(
     DateTimeOffset CreatedAt,
     DateTimeOffset? FinalizedAt);
 
+/// <param name="Head">The head a bill of a stay lists the service under; null on an OP bill, which has no heads.</param>
 public sealed record BillLineDto(
     Guid Id,
     Guid ChargeId,
@@ -53,7 +54,8 @@ public sealed record BillLineDto(
     Guid? DepartmentId,
     DateTimeOffset ServiceDate,
     bool IsReturn,
-    DeviceDetails? Device = null);
+    DeviceDetails? Device = null,
+    BillHead? Head = null);
 
 /// <param name="ReversedAmount">What reversals took back as money not received.</param>
 public sealed record ReceiptSummary(Guid Id, string ReceiptNumber, ReceiptPurpose Purpose, decimal Amount, string Modes, DateTimeOffset ReceivedAt, decimal ReversedAmount = 0m);

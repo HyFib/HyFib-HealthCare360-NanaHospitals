@@ -149,11 +149,11 @@ export interface RunningBillLine {
   cancelNeedsApproval?: boolean;
   /** When its cancellation was asked for, while that waits for approval. */
   cancellationAskedAt?: string | null;
-  /** The head of the family's provisional bill it goes under. */
+  /** The head it is listed under on the stay's bills and on the family's provisional bill. */
   head: BillHead;
 }
 
-/** The heads of the family's provisional bill: intensive care, theatre, doctor visits and diet are all general. */
+/** The heads of a stay's bills and of the family's provisional bill: intensive care, theatre, doctor visits and diet are all general. */
 export type BillHead = 'General' | 'Laboratory' | 'Pharmacy' | 'Rooms' | 'Imaging';
 
 /** A credit bill of the pharmacy's counter with a balance still due: the pharmacy's own invoice, never billed again here. */

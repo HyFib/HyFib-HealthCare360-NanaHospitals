@@ -106,6 +106,10 @@ internal static class BillQueries
         var lines = bill.Lines.OrderBy(l => l.SortOrder)
             .Select(l => LineDto(l, l.PractitionerId is { } pid ? practitioners.GetValueOrDefault(pid) : null))
             .ToList();
+        if (bill.Type == BillType.InPatient)
+        {
+            lines = await UnderHeadsAsync(db, lines, ct);
+        }
 
         var einvoice = await einvoices.PrintAsync(BillEInvoiceSource.Key, bill.Id, ct);
         return new BillDetail(
@@ -155,6 +159,18 @@ internal static class BillQueries
             .Select(l => new CreditNoteLineDto(l.BillLineId, l.Description, l.SacCode, l.GstRate, l.Amount, l.TaxableAmount, l.CgstAmount, l.SgstAmount, l.IgstAmount))
             .ToList(),
         irn is null ? null : EInvoiceService.Stamp(irn));
+
+    /// <summary>The lines of a stay's bill, each with the head it is listed under (<see cref="BillHeads"/>).</summary>
+    private static async Task<List<BillLineDto>> UnderHeadsAsync(HospitalDbContext db, List<BillLineDto> lines, CancellationToken ct)
+    {
+        // Whether billing charged a bed as a critical-care room is on its charge.
+        var chargeIds = lines.Select(l => l.ChargeId).ToList();
+        var rooms = await db.Set<Charge>().AsNoTracking().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .Where(c => chargeIds.Contains(c.Id) && c.Room != null)
+            .ToDictionaryAsync(c => c.Id, c => c.Room, ct);
+        var heads = BillHeads.Assign([.. lines.Select(l => new ClaimLine(l.ServiceCode, l.Category, rooms.GetValueOrDefault(l.ChargeId), l.ServiceDate))]);
+        return [.. lines.Select((line, i) => line with { Head = heads[i] })];
+    }
 
     /// <summary>A bill's line as the screens and every print of it see it, its doctor named.</summary>
     internal static BillLineDto LineDto(BillLine l, string? practitionerName) => new(
