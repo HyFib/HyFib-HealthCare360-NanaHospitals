@@ -255,7 +255,8 @@ describe('the camp visitors screen', SCREEN_TESTS, () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Camp' }), CAMPS_FOR_VISITORS[1]!.id);
     await user.click(await screen.findByRole('button', { name: 'Stay' }, SLOW));
 
-    expect(screen.getByRole('textbox', { name: /^Name/ })).toHaveValue('Karuppasamy');
+    // The page is hidden from screen readers until the question has closed.
+    expect(await screen.findByRole('textbox', { name: /^Name/ }, SLOW)).toHaveValue('Karuppasamy');
     expect(screen.getByRole('combobox', { name: 'Camp' })).toHaveValue(RECORD_ID);
   });
 
