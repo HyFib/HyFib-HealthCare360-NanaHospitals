@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
+using HyFib.HealthCare360.Modules.Billing.Features.Charges;
 using HyFib.HealthCare360.Modules.Billing.Features.Inpatient;
 using HyFib.HealthCare360.Modules.Billing.Features.Payments;
 using HyFib.HealthCare360.Modules.Billing.Features.Shifts;
@@ -227,17 +228,42 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
         (await HoldsAsync(stay.AdmissionId)).ShouldBeEmpty();
 
         // The patient has gone home: neither a sealed nor an opened strip comes back.
-        await using (var scope = server.Services.CreateAsyncScope())
-        {
-            (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Admission>().IgnoreQueryFilters()
-                .Where(a => a.Id == stay.AdmissionId).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AdmissionStatus.Discharged), Ct)).ShouldBe(1);
-        }
-
+        await LeftAsync(stay.AdmissionId, AdmissionStatus.Discharged);
         foreach (var sealedStrip in new[] { true, false })
         {
             (await RefusalAsync(pharmacist, $"{stay.Path}/returns", new WardReturnRequest([new WardReturnLineInput(stay.LineId, 1m, sealedStrip)], "Brought back from home")))
                 .ShouldBe((HttpStatusCode.UnprocessableEntity, "pharmacy.return_after_discharge"));
         }
+    }
+
+    /// <summary>
+    /// A patient who died, left against advice or absconded is not held for a return waiting for approval. Approved after they
+    /// left, it is refused as one asked for then would be: the request fails, and the issue, its stock and the account stay as
+    /// they were.
+    /// </summary>
+    [Theory]
+    [InlineData(AdmissionStatus.Expired)]
+    [InlineData(AdmissionStatus.Lama)]
+    [InlineData(AdmissionStatus.Absconded)]
+    public async Task A_return_asked_for_before_the_patient_left_suddenly_is_refused_when_it_is_approved_after(AdmissionStatus left)
+    {
+        var pharmacist = await server.SignInAsync(Users.Pharmacist);
+        var second = await server.SignInAsync(Users.SecondPharmacist);
+        var billing = await server.SignInAsync(Users.Billing);
+        var stay = await IssuedAsync(5m);
+        var opened = await pharmacist.PostAsync<ApprovalRequestDto>($"{stay.Path}/returns",
+            new WardReturnRequest([new WardReturnLineInput(stay.LineId, 1m, false)], "Strip opened on the ward"));
+        var charges = $"/api/v1/billing/charges?visitId={stay.VisitId}";
+        var before = (await billing.GetAsync<PagedResult<ChargeDto>>(charges)).Items.Select(c => (c.Id, c.NetAmount)).ToList();
+        await LeftAsync(stay.AdmissionId, left);
+
+        (await RefusalAsync(second, $"{Approvals}/{opened.Id}/approve", new ApproveRequest(null, opened.Version)))
+            .ShouldBe((HttpStatusCode.UnprocessableEntity, "pharmacy.return_after_discharge"));
+
+        (await pharmacist.GetAsync<ApprovalRequestDto>($"{Approvals}/{opened.Id}")).Status.ShouldBe(ApprovalStatus.Failed);
+        var issue = await pharmacist.GetAsync<IpIssueDetail>(stay.Path);
+        (issue.Lines.Single().ReturnedQuantity, issue.Returns.Count, issue.Pending?.Count ?? 0).ShouldBe((0m, 0, 0));
+        (await billing.GetAsync<PagedResult<ChargeDto>>(charges)).Items.Select(c => (c.Id, c.NetAmount)).ShouldBe(before, ignoreOrder: true);
     }
 
     [Fact]
@@ -282,6 +308,14 @@ public sealed class IpReturnCashRefundTests(HospitalServer server)
 
         (await RefusalAsync(billing, $"/api/v1/billing/ip-accounts/{stay.AccountId}/final-bill", null))
             .ShouldBe((HttpStatusCode.UnprocessableEntity, "billing.ip_account_closed"));
+    }
+
+    /// <summary>The stay ended as <paramref name="status"/>: the discharge itself is other tests' (<see cref="AbscondedDischargeTests"/> and the like).</summary>
+    private async Task LeftAsync(Guid admissionId, AdmissionStatus status)
+    {
+        await using var scope = server.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<HospitalDbContext>().Set<Admission>().IgnoreQueryFilters()
+            .Where(a => a.Id == admissionId).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, status), Ct)).ShouldBe(1);
     }
 
     private sealed record Stay(Guid PatientId, Guid AdmissionId, Guid VisitId, Guid AccountId, Guid StoreId, Guid ItemId, string Path, Guid LineId);

@@ -7,7 +7,7 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// The pharmacy's word on a discharge (<see cref="IDischargeHoldSource"/>): nothing is returned after the patient has left,
 /// so the patient leaves once the stay's returns and refunds are complete (Nana Hospitals, 22 Dec 2026). A return from the
 /// ward waiting for approval, and a paid return whose cash is not handed back yet, hold a planned discharge. A death, or a
-/// patient who left against advice or absconded, is not held.
+/// patient who left against advice or absconded, is not held; a return still waiting then is refused when it is approved.
 /// </summary>
 internal sealed class MedicineReturnDischargeHolds(HospitalDbContext db, IpReturnRefundService refunds, TimeProvider time) : IDischargeHoldSource
 {

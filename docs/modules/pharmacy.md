@@ -376,7 +376,9 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
   discharge waits for the stay's returns (`MedicineReturnDischargeHolds`): 422 `discharge.medicine_return_open` while a
   ward return waits for approval, and `discharge.medicine_refund_open` while a paid return (`Refundable`) is not handed
   back or billed yet. Neither can be overridden, and neither holds a death or a patient who left against advice or
-  absconded: what was asked for before they left can still be approved.
+  absconded. A ward return still waiting when they left is refused when it is approved
+  (`pharmacy.return_after_discharge`): the request ends as failed, and nothing is credited, written off or entered in the
+  register.
 
 ### In-patient pharmacy — `/ward-indents`, `/ip-issues` (PH-03)
 | Method | Path | Permission | Request → response |
