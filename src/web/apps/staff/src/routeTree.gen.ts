@@ -65,6 +65,8 @@ import { Route as AppCanteenIndexRouteImport } from './routes/_app/canteen/index
 import { Route as AppCanteenCreditRouteImport } from './routes/_app/canteen/credit'
 import { Route as AppCanteenMenuRouteImport } from './routes/_app/canteen/menu'
 import { Route as AppCanteenReportRouteImport } from './routes/_app/canteen/report'
+import { Route as AppCanteenRoomOrdersRouteImport } from './routes/_app/canteen/room-orders'
+import { Route as AppCanteenRoomQrRouteImport } from './routes/_app/canteen/room-qr'
 import { Route as AppCanteenSalesRouteImport } from './routes/_app/canteen/sales'
 import { Route as AppCardiologyIndexRouteImport } from './routes/_app/cardiology/index'
 import { Route as AppCardiologyReportingRouteImport } from './routes/_app/cardiology/reporting'
@@ -657,6 +659,16 @@ const AppCanteenMenuRoute = AppCanteenMenuRouteImport.update({
 const AppCanteenReportRoute = AppCanteenReportRouteImport.update({
   id: '/canteen/report',
   path: '/canteen/report',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCanteenRoomOrdersRoute = AppCanteenRoomOrdersRouteImport.update({
+  id: '/canteen/room-orders',
+  path: '/canteen/room-orders',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCanteenRoomQrRoute = AppCanteenRoomQrRouteImport.update({
+  id: '/canteen/room-qr',
+  path: '/canteen/room-qr',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCanteenSalesRoute = AppCanteenSalesRouteImport.update({
@@ -2324,6 +2336,8 @@ export interface FileRoutesByFullPath {
   '/canteen/credit': typeof AppCanteenCreditRoute
   '/canteen/menu': typeof AppCanteenMenuRoute
   '/canteen/report': typeof AppCanteenReportRoute
+  '/canteen/room-orders': typeof AppCanteenRoomOrdersRoute
+  '/canteen/room-qr': typeof AppCanteenRoomQrRoute
   '/canteen/sales': typeof AppCanteenSalesRoute
   '/cardiology/reporting': typeof AppCardiologyReportingRoute
   '/crm/follow-ups': typeof AppCrmFollowUpsRoute
@@ -2690,6 +2704,8 @@ export interface FileRoutesByTo {
   '/canteen/credit': typeof AppCanteenCreditRoute
   '/canteen/menu': typeof AppCanteenMenuRoute
   '/canteen/report': typeof AppCanteenReportRoute
+  '/canteen/room-orders': typeof AppCanteenRoomOrdersRoute
+  '/canteen/room-qr': typeof AppCanteenRoomQrRoute
   '/canteen/sales': typeof AppCanteenSalesRoute
   '/cardiology/reporting': typeof AppCardiologyReportingRoute
   '/crm/follow-ups': typeof AppCrmFollowUpsRoute
@@ -3058,6 +3074,8 @@ export interface FileRoutesById {
   '/_app/canteen/credit': typeof AppCanteenCreditRoute
   '/_app/canteen/menu': typeof AppCanteenMenuRoute
   '/_app/canteen/report': typeof AppCanteenReportRoute
+  '/_app/canteen/room-orders': typeof AppCanteenRoomOrdersRoute
+  '/_app/canteen/room-qr': typeof AppCanteenRoomQrRoute
   '/_app/canteen/sales': typeof AppCanteenSalesRoute
   '/_app/cardiology/reporting': typeof AppCardiologyReportingRoute
   '/_app/crm/follow-ups': typeof AppCrmFollowUpsRoute
@@ -3426,6 +3444,8 @@ export interface FileRouteTypes {
     | '/canteen/credit'
     | '/canteen/menu'
     | '/canteen/report'
+    | '/canteen/room-orders'
+    | '/canteen/room-qr'
     | '/canteen/sales'
     | '/cardiology/reporting'
     | '/crm/follow-ups'
@@ -3792,6 +3812,8 @@ export interface FileRouteTypes {
     | '/canteen/credit'
     | '/canteen/menu'
     | '/canteen/report'
+    | '/canteen/room-orders'
+    | '/canteen/room-qr'
     | '/canteen/sales'
     | '/cardiology/reporting'
     | '/crm/follow-ups'
@@ -4159,6 +4181,8 @@ export interface FileRouteTypes {
     | '/_app/canteen/credit'
     | '/_app/canteen/menu'
     | '/_app/canteen/report'
+    | '/_app/canteen/room-orders'
+    | '/_app/canteen/room-qr'
     | '/_app/canteen/sales'
     | '/_app/cardiology/reporting'
     | '/_app/crm/follow-ups'
@@ -4877,6 +4901,20 @@ declare module '@tanstack/react-router' {
       path: '/canteen/report'
       fullPath: '/canteen/report'
       preLoaderRoute: typeof AppCanteenReportRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/canteen/room-orders': {
+      id: '/_app/canteen/room-orders'
+      path: '/canteen/room-orders'
+      fullPath: '/canteen/room-orders'
+      preLoaderRoute: typeof AppCanteenRoomOrdersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/canteen/room-qr': {
+      id: '/_app/canteen/room-qr'
+      path: '/canteen/room-qr'
+      fullPath: '/canteen/room-qr'
+      preLoaderRoute: typeof AppCanteenRoomQrRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/canteen/sales': {
@@ -7090,6 +7128,8 @@ interface AppRouteChildren {
   AppCanteenCreditRoute: typeof AppCanteenCreditRoute
   AppCanteenMenuRoute: typeof AppCanteenMenuRoute
   AppCanteenReportRoute: typeof AppCanteenReportRoute
+  AppCanteenRoomOrdersRoute: typeof AppCanteenRoomOrdersRoute
+  AppCanteenRoomQrRoute: typeof AppCanteenRoomQrRoute
   AppCanteenSalesRoute: typeof AppCanteenSalesRoute
   AppCardiologyReportingRoute: typeof AppCardiologyReportingRoute
   AppCrmFollowUpsRoute: typeof AppCrmFollowUpsRoute
@@ -7455,6 +7495,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppCanteenCreditRoute: AppCanteenCreditRoute,
   AppCanteenMenuRoute: AppCanteenMenuRoute,
   AppCanteenReportRoute: AppCanteenReportRoute,
+  AppCanteenRoomOrdersRoute: AppCanteenRoomOrdersRoute,
+  AppCanteenRoomQrRoute: AppCanteenRoomQrRoute,
   AppCanteenSalesRoute: AppCanteenSalesRoute,
   AppCardiologyReportingRoute: AppCardiologyReportingRoute,
   AppCrmFollowUpsRoute: AppCrmFollowUpsRoute,

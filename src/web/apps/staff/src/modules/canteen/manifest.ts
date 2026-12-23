@@ -28,6 +28,18 @@ const manifest: ModuleManifest = {
       keywords: ['prices', 'GST', 'stock', 'availability'],
     },
     {
+      label: 'Room orders',
+      to: '/canteen/room-orders',
+      permission: 'canteen.roomorders.manage',
+      keywords: ['bed orders', 'QR orders', 'ward food', 'patient food', 'deliver to room', 'in-patient bill'],
+    },
+    {
+      label: 'Room QR codes',
+      to: '/canteen/room-qr',
+      permission: 'canteen.roomqr.manage',
+      keywords: ['food ordering QR', 'bed QR', 'room QR', 'print QR cards', 'QR code'],
+    },
+    {
       label: 'Day report',
       to: '/canteen/report',
       permission: 'canteen.reports.read',

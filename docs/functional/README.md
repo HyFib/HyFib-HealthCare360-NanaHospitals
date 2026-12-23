@@ -47,9 +47,9 @@ Conventions:
 | [05 Emergency and specialty care](05-emergency-and-specialty-care.md) | ER board and MLC register, blood bank, dialysis, physiotherapy, termination of pregnancy (MTP), medical records | 38 |
 | [06 Diagnostics](06-diagnostics.md) | Laboratory, radiology, cardiology | 25 |
 | [07 Pharmacy, stores and finance](07-pharmacy-stores-and-finance.md) | Pharmacy counter and registers, inventory, purchase, billing, GST and Tally, insurance, doctor fees | 54 |
-| [08 Support and quality](08-support-and-quality.md) | Ambulance, bio-medical waste, canteen, housekeeping, linen, mortuary, equipment, CRM, feedback, quality and safety, remote monitoring, the patient portal | 55 |
+| [08 Support and quality](08-support-and-quality.md) | Ambulance, bio-medical waste, canteen (with food ordered from the beds), housekeeping, linen, mortuary, equipment, CRM, feedback, quality and safety, remote monitoring, the patient portal | 58 |
 | [09 People, insights and administration](09-people-insights-admin.md) | HR and payroll, analytics, approvals, administration, hospital setup, privacy, printers | 73 |
-| [10 Menu map](10-menu-map.md) | All 259 menu links: route, the roles that see each one, and what each role sees | — |
+| [10 Menu map](10-menu-map.md) | All 261 menu links: route, the roles that see each one, and what each role sees | — |
 
 Parts 00 to 06 describe each screen in detail, with its fields, limits and messages. Parts 07 to 09 are shorter: each screen's purpose, its main actions and its key rules.
 
@@ -72,7 +72,7 @@ Five common paths through the hospital, step by step, with the screen used at ea
 | Dispense the medicines and bill them on the pharmacy's invoice. | Pharmacist | [Dispensing queue](02-op-doctors-desk.md#10-dispensing-queue), [Dispense a prescription](02-op-doctors-desk.md#11-dispense-a-prescription) |
 | Collect samples and run the tests; scan and report any imaging. | Lab, radiology | Journey 5 below |
 | Read and acknowledge the results. | Doctor | [My worklist](02-op-doctors-desk.md#1-my-worklist) (**Results to review**) |
-| Remind the patient before the follow-up date. | CRM executive | [Follow-up calls](08-support-and-quality.md#18-follow-up-calls) |
+| Remind the patient before the follow-up date. | CRM executive | [Follow-up calls](08-support-and-quality.md#20-follow-up-calls) |
 
 As shipped, a visit is complete only when all six of its out-patient steps are done: check-in, vital signs, consultation, pharmacy, the consultation bill and the pharmacy bill. A video consultation follows the same path on the doctor's side, through [Video consultations](02-op-doctors-desk.md#12-video-consultations) and the [call screen](02-op-doctors-desk.md#13-video-consultation-call-screen).
 

@@ -317,6 +317,7 @@ needs nothing of its own for any of this: every row of `platform.number_series` 
 | Blood bank | Blood donor | `blood-donor` | `{FAC}DN{SEQ:6}` | never | shared | 20 |
 | Blood bank | Blood request | `blood-request` | `{FAC}BR{YY}{SEQ:6}` | every year | per facility | 24 |
 | Canteen | Canteen bill (GST) | `canteen-bill` | `{FAC}CN{YY}{SEQ:6}` | every year | per facility | 24 |
+| Canteen | Room food order (charged to the stay; the IP bill is the GST document) | `canteen-room-order` | `{FAC}RO{YY}{SEQ:6}` | every year | per facility | 24 |
 | Cardiology | Cardiology accession number (locked) | `cardiology.accession` | `{FAC}CD{YY}{SEQ:7}` | every year | per facility | 24 |
 | Clinical | Clinical order | `clinical-order` | `{FAC}OR{YY}{SEQ:7}` | every year | per facility | 24 |
 | Clinical | Prescription | `prescription` | `{FAC}RX{YY}{SEQ:7}` | every year | per facility | 24 |

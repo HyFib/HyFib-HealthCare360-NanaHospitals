@@ -3,8 +3,8 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 308,
-    "guardedEndpoints": 1909,
+    "permissions": 310,
+    "guardedEndpoints": 1920,
     "approvalKinds": 96
   },
   "security": {
@@ -24,7 +24,7 @@
       "defaultPermissions": [
         "*"
       ],
-      "endpoints": 1909,
+      "endpoints": 1920,
       "mfa": "required-by-role",
       "canBeTurnedOff": false
     },
@@ -89,6 +89,8 @@
         "canteen.credit.manage",
         "canteen.menu.manage",
         "canteen.reports.read",
+        "canteen.roomorders.manage",
+        "canteen.roomqr.manage",
         "canteen.sales.cancel",
         "clinical.drug_safety.approve",
         "clinical.er.board",
@@ -255,7 +257,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1389,
+      "endpoints": 1400,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1068,6 +1070,7 @@
         "canteen.credit.manage",
         "canteen.menu.manage",
         "canteen.reports.read",
+        "canteen.roomorders.manage",
         "canteen.sales.cancel",
         "canteen.sales.create",
         "dietary.meals.manage",
@@ -1082,7 +1085,7 @@
         "tasks.read",
         "tasks.work"
       ],
-      "endpoints": 113,
+      "endpoints": 119,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -2097,6 +2100,27 @@
       ],
       "administrative": false,
       "endpoints": 3
+    },
+    {
+      "name": "canteen.roomorders.manage",
+      "area": "Canteen",
+      "description": "Take food ordered from the rooms to the beds; delivering it charges the patient's stay",
+      "defaultRoles": [
+        "CanteenManager",
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 6
+    },
+    {
+      "name": "canteen.roomqr.manage",
+      "area": "Canteen",
+      "description": "Make, print, renew and retire the food-ordering QR codes at the beds",
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 5
     },
     {
       "name": "canteen.sales.cancel",

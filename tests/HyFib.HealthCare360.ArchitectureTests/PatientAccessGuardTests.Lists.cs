@@ -6,6 +6,9 @@ public sealed partial class PatientAccessGuardTests
         "Resolves a report's id to its study's id and the report's status (ReportStudyLookup), for a link to the report: nothing of "
         + "the patient or of the report. The study then opens with the check.";
 
+    private const string RoomOrderStep =
+        "Moves on an order placed from a bed's QR code and answers with it, naming a restricted patient by initials to a user who may not open the record (RoomOrderService.ToDtosAsync, HiddenNamesAsync). The canteen manager, who may not open a restricted record, takes the food to the bed it was ordered from, from the orders board, which shows the patient by initials with the bed and the diet.";
+
     private const string Undecided =
         " Serving a restricted patient here may be by design: whether it should check is left to the hospital (SECURITY.md, restricted records).";
 
@@ -114,6 +117,15 @@ public sealed partial class PatientAccessGuardTests
         // Canteen
         ["POST /api/v1/canteen/sales"] =
             "Rings up a canteen bill (CanteenService.CreateSaleAsync). A patient it names is only checked to exist and kept as an id. The bill carries the name the counter typed (CustomerName), never the registration's.",
+        // Food ordered from a bed's QR code (CAN-05): the order came from the patient's own bed, and the canteen takes it there.
+        ["POST /api/v1/canteen/room-orders/{id:guid}/accept"] =
+            RoomOrderStep + " Taking the order on (RoomOrderService.AcceptAsync)." + Undecided,
+        ["POST /api/v1/canteen/room-orders/{id:guid}/cancel"] =
+            RoomOrderStep + " Cancelling it, or recording it not accepted at the bed, at no charge (RoomOrderService.CancelAsync)." + Undecided,
+        ["POST /api/v1/canteen/room-orders/{id:guid}/deliver"] =
+            RoomOrderStep + " Handing it over, which charges the stay through billing (RoomOrderService.DeliverAsync)." + Undecided,
+        ["POST /api/v1/canteen/room-orders/{id:guid}/dispatch"] =
+            RoomOrderStep + " Sending it to the bed (RoomOrderService.DispatchAsync)." + Undecided,
         ["GET /api/v1/canteen/sales/{id:guid}"] =
             "Shows a canteen bill (CanteenEndpoints.GetSale): its items, totals, payment and the name the counter typed (CanteenSaleDto). The patient id it may carry is neither followed nor shown.",
         ["POST /api/v1/canteen/sales/{id:guid}/cancel"] =

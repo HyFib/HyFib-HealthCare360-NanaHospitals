@@ -66,12 +66,12 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-308 permissions are declared. 1909 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+310 permissions are declared. 1920 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
-| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1909 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 222 | 1389 | Required (role) | Yes |
+| `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1920 | Required (role) | No, always in use |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 224 | 1400 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 558 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 89 | 592 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 45 | 355 | If the user sets it up | Yes |
@@ -93,7 +93,7 @@ all-access); the table shows the defaults.
 | `Physiotherapist` | Physiotherapy assessment and sessions | 15 | 118 | If the user sets it up | Yes |
 | `BloodBankOfficer` | Blood donors, inventory and issue | 20 | 141 | If the user sets it up | Yes |
 | `Dietitian` | Diet orders and meal planning | 18 | 140 | If the user sets it up | Yes |
-| `CanteenManager` | Canteen menu and sales | 17 | 113 | If the user sets it up | Yes |
+| `CanteenManager` | Canteen menu and sales | 18 | 119 | If the user sets it up | Yes |
 | `CssdTechnician` | Sterilisation cycles and instrument sets | 16 | 123 | If the user sets it up | Yes |
 | `BiomedicalEngineer` | Assets, maintenance and calibration | 12 | 120 | If the user sets it up | Yes |
 | `HrManager` | Employees, attendance, leave and payroll | 19 | 228 | Required (role) | Yes |
@@ -110,7 +110,7 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (222 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (224 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -125,7 +125,7 @@ Each permission is listed with its name, by the area that declares it.
 | Blood Bank | Blood bank medical officer: approve a transfusion reaction's severity or imputability lowered (which can take it out of haemovigilance reporting) (`bloodbank.reactions.approve`); View blood stock, blood requests and transfusion records (`bloodbank.read`) |
 | CRM | Approve a bulk campaign someone else asked to schedule (never one's own) (`crm.campaigns.approve`); Draft SMS/WhatsApp campaigns, preview consented audiences and view delivery (`crm.campaigns.manage`); Ask to schedule campaigns, hold and cancel their sending (`crm.campaigns.send`); Follow-up call worklist: create, assign, record calls and send reminders (`crm.followups.manage`); Capture and work leads; convert them into patients and appointments (`crm.leads.manage`); Patient 360° view: visits, spend, feedback, complaints and communication consent (`crm.patient360.read`); Referring doctors and referral analytics (`crm.referrals.manage`) |
 | CSSD | Maintain instrument sets and count sheets (`cssd.masters.manage`); Receive soiled trays, run wash cycles and sterilizer loads, and issue sterile packs (`cssd.process`); View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`); Release loads and record biological indicator results (triggers recalls) (`cssd.release`); Request sterile sets for a department and record packs used on patients (`cssd.requests`) |
-| Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`); Maintain the canteen menu, prices and stock (`canteen.menu.manage`); View canteen sales reports (`canteen.reports.read`); Ask for today's canteen bills to be cancelled (`canteen.sales.cancel`) |
+| Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`); Maintain the canteen menu, prices and stock (`canteen.menu.manage`); View canteen sales reports (`canteen.reports.read`); Take food ordered from the rooms to the beds; delivering it charges the patient's stay (`canteen.roomorders.manage`); Make, print, renew and retire the food-ordering QR codes at the beds (`canteen.roomqr.manage`); Ask for today's canteen bills to be cancelled (`canteen.sales.cancel`) |
 | Dialysis | Add and edit dialysis machines and stations (`dialysis.machines.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`) |
 | Dietary | Maintain the diet master (`dietary.masters.manage`); Generate meal plans, view kitchen production lists and record meal deliveries (`dietary.meals.manage`); View diet orders and ward meal plans (`dietary.orders.read`) |
 | Doctor fees | View accruals and statements; prepare, approve and pay doctor payouts (`doctorfees.payouts.manage`); Maintain doctor revenue-sharing rules (`doctorfees.rules.manage`) |
@@ -631,11 +631,11 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>CanteenManager</strong>: Canteen menu and sales (17 permissions)</summary>
+<summary><strong>CanteenManager</strong>: Canteen menu and sales (18 permissions)</summary>
 
 | Area | May |
 |---|---|
-| Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`); Maintain the canteen menu, prices and stock (`canteen.menu.manage`); View canteen sales reports (`canteen.reports.read`); Ask for today's canteen bills to be cancelled (`canteen.sales.cancel`); Bill canteen sales (POS) and take staff credit repayments (`canteen.sales.create`) |
+| Canteen | Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back) (`canteen.cancellations.approve`); Staff credit balances, statements, payroll export and settlement (`canteen.credit.manage`); Maintain the canteen menu, prices and stock (`canteen.menu.manage`); View canteen sales reports (`canteen.reports.read`); Take food ordered from the rooms to the beds; delivering it charges the patient's stay (`canteen.roomorders.manage`); Ask for today's canteen bills to be cancelled (`canteen.sales.cancel`); Bill canteen sales (POS) and take staff credit repayments (`canteen.sales.create`) |
 | Dietary | Generate meal plans, view kitchen production lists and record meal deliveries (`dietary.meals.manage`); View diet orders and ward meal plans (`dietary.orders.read`) |
 | Documents | Download stored documents (`files.read`); Upload documents (`files.write`) |
 | HR | Employee self-service: own profile, attendance, leave and payslips (`hr.self`) |
