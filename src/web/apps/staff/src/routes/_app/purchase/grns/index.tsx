@@ -1,5 +1,5 @@
 import { Button, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
-import { BoxArrowLeftRegular } from '@fluentui/react-icons';
+import { BoxArrowLeftRegular, DocumentArrowRightRegular } from '@fluentui/react-icons';
 import { formatDateOnly, formatInr, todayIso, useSearchText } from '@hc360/core';
 import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -75,13 +75,18 @@ function GrnsPage() {
         subtitle="Each receipt records a vendor invoice. Posting adds the batches to stock."
         actions={
           canReceive && (
-            <Button
-              appearance="primary"
-              icon={<BoxArrowLeftRegular />}
-              onClick={() => void navigate({ to: '/purchase/grns/new' })}
-            >
-              Receive goods
-            </Button>
+            <>
+              <Button icon={<DocumentArrowRightRegular />} onClick={() => void navigate({ to: '/purchase/orders' })}>
+                Convert a purchase order
+              </Button>
+              <Button
+                appearance="primary"
+                icon={<BoxArrowLeftRegular />}
+                onClick={() => void navigate({ to: '/purchase/grns/new' })}
+              >
+                Receive goods
+              </Button>
+            </>
           )
         }
       />

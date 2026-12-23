@@ -49,7 +49,7 @@ Conventions:
 | [07 Pharmacy, stores and finance](07-pharmacy-stores-and-finance.md) | Pharmacy counter and registers, inventory, purchase, billing, GST and Tally, insurance, doctor fees | 54 |
 | [08 Support and quality](08-support-and-quality.md) | Ambulance, bio-medical waste, canteen (with food ordered from the beds), housekeeping, linen, mortuary, equipment, CRM, feedback, quality and safety, remote monitoring, the patient portal | 58 |
 | [09 People, insights and administration](09-people-insights-admin.md) | HR and payroll, analytics, approvals, administration, hospital setup, privacy, printers | 73 |
-| [10 Menu map](10-menu-map.md) | All 261 menu links: route, the roles that see each one, and what each role sees | — |
+| [10 Menu map](10-menu-map.md) | All 262 menu links: route, the roles that see each one, and what each role sees | — |
 
 Parts 00 to 06 describe each screen in detail, with its fields, limits and messages. Parts 07 to 09 are shorter: each screen's purpose, its main actions and its key rules.
 

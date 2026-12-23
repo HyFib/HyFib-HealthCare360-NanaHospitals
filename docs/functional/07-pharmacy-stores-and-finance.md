@@ -402,9 +402,11 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **Rules and checks.** Whoever created, changed or submitted the order cannot approve it ("another purchase approver must approve it"). Another purchase approver finds it under Purchase orders, status **Awaiting approval**, or from **Orders to approve** on the Purchase overview; orders are not listed in Approvals, which only says how many wait. An expired vendor drug licence warns on the form and blocks receipt of medicines. Orders with receipts cannot be cancelled; short-close them.
 
 ### 24. Goods receipts
-**Where:** Pharmacy & stores › Purchase › Goods receipts · **Route:** `/purchase/grns` (new `/purchase/grns/new`, detail `/purchase/grns/$grnId`) · **Used by:** Store keeper enters (`purchase.grn.receive`), and the Pharmacist for the pharmacy (`purchase.entry`); Purchase officer checks and posts (`purchase.grn.approve`)
+**Where:** Pharmacy & stores › Purchase › Goods receipts, and Pharmacy & stores › Pharmacy › Purchase entry for the pharmacist · **Route:** `/purchase/grns` (new `/purchase/grns/new`, detail `/purchase/grns/$grnId`) · **Used by:** Store keeper enters (`purchase.grn.receive`), and the Pharmacist for the pharmacy (`purchase.entry`); Purchase officer checks and posts (`purchase.grn.approve`)
 
 **Purpose.** Each receipt records a vendor invoice; posting adds the batches to stock.
+
+**Purchase entry in the Pharmacy menu.** The link, and the pharmacist's **Convert a purchase order**, need `purchase.entry`, which only the Pharmacist role has. For one administrator to share the work, create a role with that permission alone under **Administration › Roles and permissions** and give it to that person: giving it to the Hospital admin role would show the link to every administrator.
 
 **What it shows.** GRN number, received date, vendor, vendor invoice, store, value, status (**Draft**, **Posted**, **Cancelled**). Filters: GRN or invoice number, status, received from/to. The detail shows items with their batch, expiry and MRP under them, quantity (and free), rate, GST rate with its CGST and SGST (or IGST) under it, amount and what goes into stock (unit cost).
 

@@ -41,6 +41,7 @@
       "mrd.deaths.certify",
       "mrd.deaths.confirm",
       "purchase.grn.receive",
+      "purchase.entry",
       "purchase.grn.approve",
       "masters.prices.approve",
       "admin.grants.approve",
@@ -973,6 +974,13 @@
      ]
     },
     {
+     "label": "Purchase entry",
+     "to": "/purchase/grns",
+     "permission": [
+      "purchase.entry"
+     ]
+    },
+    {
      "label": "Drug registers",
      "to": "/pharmacy/registers",
      "permission": [
@@ -1435,7 +1443,8 @@
       "inventory.transfers",
       "inventory.counts",
       "purchase.manage",
-      "purchase.grn.receive"
+      "purchase.grn.receive",
+      "purchase.entry"
      ]
     },
     {
@@ -1449,7 +1458,8 @@
       "inventory.transfers",
       "inventory.counts",
       "purchase.manage",
-      "purchase.grn.receive"
+      "purchase.grn.receive",
+      "purchase.entry"
      ]
     },
     {
@@ -1464,6 +1474,7 @@
       "inventory.counts",
       "purchase.manage",
       "purchase.grn.receive",
+      "purchase.entry",
       "inventory.adjustments.approve"
      ]
     }
@@ -2457,6 +2468,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -3389,6 +3401,13 @@
        ]
       },
       {
+       "label": "Purchase entry",
+       "to": "/purchase/grns",
+       "permission": [
+        "purchase.entry"
+       ]
+      },
+      {
        "label": "Drug registers",
        "to": "/pharmacy/registers",
        "permission": [
@@ -3851,7 +3870,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -3865,7 +3885,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -3880,6 +3901,7 @@
         "inventory.counts",
         "purchase.manage",
         "purchase.grn.receive",
+        "purchase.entry",
         "inventory.adjustments.approve"
        ]
       }
@@ -5759,6 +5781,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -6989,7 +7012,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -7003,7 +7027,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -7018,6 +7043,7 @@
         "inventory.counts",
         "purchase.manage",
         "purchase.grn.receive",
+        "purchase.entry",
         "inventory.adjustments.approve"
        ]
       }
@@ -8239,6 +8265,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -9390,6 +9417,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -10014,7 +10042,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -10028,7 +10057,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -10043,6 +10073,7 @@
         "inventory.counts",
         "purchase.manage",
         "purchase.grn.receive",
+        "purchase.entry",
         "inventory.adjustments.approve"
        ]
       }
@@ -10637,6 +10668,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -11383,6 +11415,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -11954,6 +11987,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -12445,6 +12479,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -12977,6 +13012,10 @@
      "description": "Counter sales, GST invoices and collection of dues"
     },
     {
+     "name": "purchase.entry",
+     "description": "Make purchase entries from the Pharmacy menu: convert a purchase order or enter a supplier's bill"
+    },
+    {
      "name": "quality.incidents.report",
      "description": "Report incidents and near misses (optionally anonymously); work on own corrective actions"
     },
@@ -13028,6 +13067,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -13304,6 +13344,13 @@
        ]
       },
       {
+       "label": "Purchase entry",
+       "to": "/purchase/grns",
+       "permission": [
+        "purchase.entry"
+       ]
+      },
+      {
        "label": "Drug registers",
        "to": "/pharmacy/registers",
        "permission": [
@@ -13460,7 +13507,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -13474,7 +13522,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -13489,6 +13538,7 @@
         "inventory.counts",
         "purchase.manage",
         "purchase.grn.receive",
+        "purchase.entry",
         "inventory.adjustments.approve"
        ]
       }
@@ -13980,6 +14030,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -15301,6 +15352,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -15481,7 +15533,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -15495,7 +15548,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -15510,6 +15564,7 @@
         "inventory.counts",
         "purchase.manage",
         "purchase.grn.receive",
+        "purchase.entry",
         "inventory.adjustments.approve"
        ]
       }
@@ -15778,6 +15833,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -15958,7 +16014,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -15972,7 +16029,8 @@
         "inventory.transfers",
         "inventory.counts",
         "purchase.manage",
-        "purchase.grn.receive"
+        "purchase.grn.receive",
+        "purchase.entry"
        ]
       },
       {
@@ -15987,6 +16045,7 @@
         "inventory.counts",
         "purchase.manage",
         "purchase.grn.receive",
+        "purchase.entry",
         "inventory.adjustments.approve"
        ]
       }
@@ -16340,6 +16399,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -16915,6 +16975,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -18271,6 +18332,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -19034,6 +19096,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -19418,6 +19481,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -19941,6 +20005,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",
@@ -20623,6 +20688,7 @@
         "mrd.deaths.certify",
         "mrd.deaths.confirm",
         "purchase.grn.receive",
+        "purchase.entry",
         "purchase.grn.approve",
         "masters.prices.approve",
         "admin.grants.approve",

@@ -1,11 +1,11 @@
 # Menu map — every screen in the menu and who sees it
 
-Generated from `training/curriculum/role-menus.json`, which is built from the modules' menu manifests and the role catalogue (`docs/security/roles.json`). It lists all 261 menu links in 44 modules, in menu order, with the roles that see each link by default.
+Generated from `training/curriculum/role-menus.json`, which is built from the modules' menu manifests and the role catalogue (`docs/security/roles.json`). It lists all 262 menu links in 44 modules, in menu order, with the roles that see each link by default.
 
 How the menu decides what a user sees:
 
 - A link appears only if the user holds its permission; otherwise it is **hidden, not greyed out**. A module with no visible links disappears from the menu.
-- **Super admin** sees every link. **Hospital admin** sees 225 of the 261; both are left out of the role column below to keep it readable.
+- **Super admin** sees every link. **Hospital admin** sees 225 of the 262; both are left out of the role column below to keep it readable.
 - Roles are defaults. An administrator can grant extra permissions to a user or change a role under **Administration › Roles and permissions**, so a user may see more or less than shown here.
 - Two links also depend on a feature switch under **Hospital setup › Features**: **ABHA scan and share** (ABDM health records — off until the hospital turns it on) and **Video consultations** (on by default; its home-screen shortcut and tile follow the same switch).
 - Screens without a menu link (a record's own page, such as an admission or a surgery) open from their list screen; they are covered in the part shown in the **Guide** column.
@@ -210,6 +210,7 @@ How the menu decides what a user sees:
 | Invoices and returns | `/pharmacy/sales` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Ward indents | `/pharmacy/ward-indents` | Nurse, Pharmacist | [03](03-inpatient.md) |
 | IP issues and returns | `/pharmacy/ip-issues` | Nurse, Pharmacist | [03](03-inpatient.md) |
+| Purchase entry | `/purchase/grns` | Pharmacist · an administrator only when given `purchase.entry` | [07](07-pharmacy-stores-and-finance.md) |
 | Drug registers | `/pharmacy/registers` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Recall trace | `/pharmacy/recall-trace` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Adverse drug reactions | `/pharmacy/adr` | Doctor, Nurse, Pharmacist, Quality manager | [07](07-pharmacy-stores-and-finance.md) |
@@ -529,7 +530,7 @@ The menu modules each default role opens, with the number of links it sees in ea
 | Billing | OP/IP billing and charge management | Tasks (1), Patients (3), Front office (4), In-patients (4), Billing (16), Insurance (4), Dietary (3), Quality and safety (3), Human resources (3), Approvals (1) |
 | Cashier | Payments, receipts and day-end closing | Tasks (1), Patients (2), Front office (3), In-patients (4), Billing (14), Insurance (2), Quality and safety (3), Human resources (3), Approvals (1) |
 | Insurance desk | Insurance verification, pre-authorisation and claims | Tasks (1), Patients (2), Front office (4), In-patients (4), Billing (11), Insurance (6), Quality and safety (3), Human resources (3), Approvals (1) |
-| Pharmacist | OP/IP pharmacy dispensing and pharmacy stock | Tasks (1), Patients (1), Front office (3), Doctor's desk (1), Antimicrobial stewardship (1), In-patients (4), Pharmacy (12), Stores and inventory (12), Billing (1), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
+| Pharmacist | OP/IP pharmacy dispensing and pharmacy stock | Tasks (1), Patients (1), Front office (3), Doctor's desk (1), Antimicrobial stewardship (1), In-patients (4), Pharmacy (13), Stores and inventory (12), Billing (1), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1) |
 | Lab technician | Sample collection, processing and result entry | Tasks (1), Patients (1), Front office (3), Laboratory (12), Bio-medical waste (1), Quality and safety (3), Human resources (3) |
 | Pathologist | Laboratory result verification and sign-off | Tasks (1), Patients (1), Front office (3), Antimicrobial stewardship (1), Laboratory (12), Quality and safety (3), Human resources (3), Approvals (1) |
 | Radiographer | Imaging acquisition and modality worklist | Tasks (1), Patients (1), Front office (3), Laboratory (1), Radiology (2), Quality and safety (3), Human resources (3) |

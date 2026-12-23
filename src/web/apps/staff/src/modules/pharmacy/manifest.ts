@@ -1,5 +1,11 @@
-import { CartRegular, ClipboardTaskListLtrRegular, PillRegular } from '@fluentui/react-icons';
+import {
+  CartRegular,
+  ClipboardTaskListLtrRegular,
+  DocumentArrowRightRegular,
+  PillRegular,
+} from '@fluentui/react-icons';
 import type { ModuleManifest } from '@/lib/modules';
+import { SUPPLY_PERMISSIONS } from '@/modules/inventory/permissions';
 import { COUNTER_STAFF, IP_READERS, PHARMACY_PERMISSIONS as P, QUEUE_READERS, SALE_READERS } from './permissions';
 import { PharmacyQueueWidget } from './widgets';
 
@@ -45,6 +51,13 @@ const manifest: ModuleManifest = {
       to: '/pharmacy/ip-issues',
       permission: IP_READERS,
       keywords: ['in-patient', 'ward return', 'ip account'],
+    },
+    {
+      // The pharmacist, and the one administrator the hospital gives the permission to; the store has it under Purchase.
+      label: 'Purchase entry',
+      to: '/purchase/grns',
+      permission: SUPPLY_PERMISSIONS.purchaseEntry,
+      keywords: ['supplier bill', 'purchase bill', 'grn', 'goods receipt', 'convert', 'po', 'purchase order'],
     },
     {
       label: 'Drug registers',
@@ -119,6 +132,14 @@ const manifest: ModuleManifest = {
       permission: P.ipIndent,
       icon: ClipboardTaskListLtrRegular,
       description: 'Ask the IP pharmacy for medicines',
+    },
+    {
+      label: 'Convert a purchase order',
+      to: '/purchase/orders',
+      permission: SUPPLY_PERMISSIONS.purchaseEntry,
+      icon: DocumentArrowRightRegular,
+      description: "Pick an order and enter the supplier's bill against it",
+      keywords: ['purchase entry', 'convert', 'po'],
     },
   ],
   widgets: [{ id: 'pharmacy-queue', permission: COUNTER_STAFF, span: 2, order: 40, component: PharmacyQueueWidget }],
