@@ -784,6 +784,7 @@ while SMS/WhatsApp consent is active.
 | Series key | Format |
 |---|---|
 | `pharmacy.invoice` | `{FAC}PH{YY}{SEQ:6}` (OP dispensing and counter sales, and the downtime pharmacy sale numbers reserved ahead in blocks; a GST series, at most 16 characters) |
+| `pharmacy.tax_invoice` | `{FAC}PT{YY}{SEQ:6}` (from the day the pharmacy sells under its own GSTIN, in place of `pharmacy.invoice` and `pharmacy.ip_issue`: OP dispensing, counter sales, downtime pharmacy sale numbers and issues to wards, in one series; a GST series, at most 16 characters) |
 | `pharmacy.return` | `{FAC}SR{YY}{SEQ:6}` (a credit note; a GST series, at most 16 characters) |
 | `pharmacy.ward_indent` · `pharmacy.ip_issue` · `pharmacy.ward_return` | `{FAC}WI{YY}{SEQ:6}` · `{FAC}IPI{YY}{SEQ:6}` · `{FAC}WR{YY}{SEQ:6}` |
 | `pharmacy.refill` | `{FAC}RF{YY}{SEQ:6}` |
@@ -809,8 +810,12 @@ From that date (the hospital's calendar day of the document):
 * OP dispensing and counter sales are stamped with the pharmacy's GSTIN and names (`sales.seller_gstin`), print its
   name and GSTIN at the head, and go in its own GSTR-1 and GSTR-3B (`?registration=Pharmacy` on the billing GST
   returns). Purchases received into a pharmacy store count as the pharmacy's purchases.
-* An issue to a ward (`ip_issues.seller_gstin`) is the pharmacy's tax invoice, numbered by the issue, its GST carved out
+* An issue to a ward (`ip_issues.seller_gstin`) is the pharmacy's tax invoice, its GST carved out
   of the MRP; a ward return is its credit note (value only once the s.34 time limit has passed).
+* Its invoices, at the counter and to the wards, take a new series of their own, `pharmacy.tax_invoice`, which starts at 1
+  (GSTR-1 table 13: "Pharmacy tax invoices"). Its credit notes stay in `pharmacy.return` and `pharmacy.ward_return`. A block
+  of downtime sale numbers issued earlier still carries the old series: return it and issue a new one on the first day. A
+  paper sale entered under one of its numbers is accepted, and listed apart in table 13.
 * The IP bill still collects the medicines. Its lines carry `supplier_gstin`: the hospital charges no GST of its own on
   them, leaves them out of its GST returns, and in Tally credits them to `Pharmacy Account` (owed to the pharmacy, the
   package-covered part debited to `Medicines Used in Packages`) instead of income.

@@ -113,7 +113,7 @@ Issuing (`patients.downtime_numbers_issued`), voiding (`patients.downtime_number
 
 The pharmacy has no screen to write a sale on while HC360 is down, so the counter keeps a **block of pharmacy sale
 numbers** (kind `PharmacySale`, reserved from the pharmacy invoice series, `pharmacy.invoice`, the same series as an
-invoice made on the screen) and writes each sale in its paper sale book under the next number, with the date and time.
+invoice made on the screen; `pharmacy.tax_invoice` once the pharmacy sells under its own GSTIN) and writes each sale in its paper sale book under the next number, with the date and time.
 It is a GST series: a number is the sale's invoice number for good, and the ones voided unused count as cancelled in
 GSTR-1 table 13 like the bill numbers.
 

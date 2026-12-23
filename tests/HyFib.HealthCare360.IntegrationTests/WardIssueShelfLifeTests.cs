@@ -206,7 +206,7 @@ public sealed class WardIssueShelfLifeTests(HospitalServer server)
 
     private static string Day(DateOnly date) => HyFib.HealthCare360.Platform.Documents.DocumentFormat.Date(date);
 
-    private async Task<AdmissionCreated> AdmitAsync(ApiClient frontOffice, ApiClient doctor, Guid patientId)
+    internal async Task<AdmissionCreated> AdmitAsync(ApiClient frontOffice, ApiClient doctor, Guid patientId)
     {
         var consultantId = (await doctor.GetAsync<JsonElement>("/api/v1/auth/me")).GetProperty("practitionerId").GetGuid();
         var bed = await TestBeds.AddAsync(server, "SPW");

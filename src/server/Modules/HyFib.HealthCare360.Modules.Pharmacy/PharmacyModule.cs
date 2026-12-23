@@ -118,6 +118,7 @@ public sealed class PharmacyModule : IModule
         // Pharmacy sales written on paper during a downtime take their numbers from the invoice series, reserved ahead in
         // blocks (the Patients module issues, prints and checks them like the visit, bill and receipt numbers).
         services.AddSingleton(new DowntimeNumberSeries(DowntimeNumberKind.PharmacySale, PharmacyNumberSeries.Invoice, BackEntryRecord.PharmacySale, "pharmacy sale"));
+        services.AddScoped<IDowntimeSeriesChoice, PharmacyDowntimeSeries>();
         services.AddScoped<SaleAdjustmentService>();
         services.AddScoped<InpatientPharmacyService>();
         services.AddScoped<IpReturnRefundService>();

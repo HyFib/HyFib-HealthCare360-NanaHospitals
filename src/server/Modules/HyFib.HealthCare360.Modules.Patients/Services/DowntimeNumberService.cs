@@ -15,6 +15,7 @@ public sealed class DowntimeNumberService(
     HospitalDbContext db,
     INumberSeries numbers,
     IEnumerable<DowntimeNumberSeries> series,
+    IEnumerable<IDowntimeSeriesChoice> choices,
     BackEntryService backEntry,
     ICurrentUser currentUser,
     IAuditLogger audit,
@@ -82,13 +83,16 @@ public sealed class DowntimeNumberService(
         }
 
         var source = SeriesOf(request.Kind);
-        var scope = source.Series.PerFacility ? facilityId : (Guid?)null;
+        var from = choices.FirstOrDefault(c => c.Kind == request.Kind) is { } choice
+            ? await choice.SeriesAsync(facilityId, DateOnly.FromDateTime(NumberFormat.ToHospitalTime(time.GetUtcNow()).DateTime), ct)
+            : source.Series;
+        var scope = from.PerFacility ? facilityId : (Guid?)null;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var reserved = await numbers.ReserveAsync(source.Series, facilityId, request.Count, ct);
+        var reserved = await numbers.ReserveAsync(from, facilityId, request.Count, ct);
 
         // The period the reservation counted in, read in the same transaction (the row is locked by the reservation).
         var counted = await db.Set<NumberSeries>().AsNoTracking()
-            .Where(s => s.Key == source.Series.Key && s.FacilityId == scope)
+            .Where(s => s.Key == from.Key && s.FacilityId == scope)
             .Select(s => new { s.ResetPolicy, s.CurrentPeriod })
             .FirstAsync(ct);
         var block = new DowntimeNumberBlock

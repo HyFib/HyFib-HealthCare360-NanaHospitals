@@ -57,7 +57,7 @@ public sealed class NumberSeriesDeclarationTests
     public void Every_gst_invoice_and_note_series_is_marked()
     {
         Catalog.All.Where(s => s.GstDocument).Select(s => s.Key).Order(StringComparer.Ordinal).ShouldBe(
-            ["billing.bill.ip", "billing.bill.op", "billing.creditnote", "billing.debitnote", "canteen-bill", "pharmacy.invoice", "pharmacy.return"]);
+            ["billing.bill.ip", "billing.bill.op", "billing.creditnote", "billing.debitnote", "canteen-bill", "pharmacy.invoice", "pharmacy.return", "pharmacy.tax_invoice"]);
     }
 
     [Fact]

@@ -742,7 +742,7 @@ public sealed class DispensingService(
     }
 
     /// <summary>
-    /// The invoice's number: the next in the series, or, for a sale written on paper during a downtime, the downtime number
+    /// The invoice's number: the next in the series (the pharmacy's own once it sells under its own GSTIN), or, for a sale written on paper during a downtime, the downtime number
     /// on the paper (claimed from its block, which checks it is issued for pharmacy sales to this facility, unused, and that
     /// the time on the paper is not before the block, in the series' period, in order, within the back-entry window and not
     /// in the future), with the sale dated at the time on the paper and marked as entered from paper.
@@ -751,8 +751,8 @@ public sealed class DispensingService(
     {
         if (paper is null)
         {
-            sale.InvoiceNumber = await numbers.NextAsync(PharmacyNumberSeries.Invoice, sale.FacilityId, ct);
-            await IssueUnderAsync(sale, ct);
+            var seller = await IssueUnderAsync(sale, ct);
+            sale.InvoiceNumber = await numbers.NextAsync(PharmacyNumberSeries.InvoiceOf(seller), sale.FacilityId, ct);
             return Result.Success();
         }
 
@@ -772,8 +772,12 @@ public sealed class DispensingService(
     /// The GSTIN the invoice is issued under, by the day it is dated (for a paper sale, the day on the paper): the
     /// pharmacy's own once its registration applies, else the hospital's, as before.
     /// </summary>
-    private async Task IssueUnderAsync(PharmacySale sale, CancellationToken ct) =>
-        sale.IssueUnder(await PharmacyGstRegistrations.SellerOnAsync(settings, sale.FacilityId, HospitalClock.ToLocalDate(sale.SoldAt), ct));
+    private async Task<PharmacySeller?> IssueUnderAsync(PharmacySale sale, CancellationToken ct)
+    {
+        var seller = await PharmacyGstRegistrations.SellerOnAsync(settings, sale.FacilityId, HospitalClock.ToLocalDate(sale.SoldAt), ct);
+        sale.IssueUnder(seller);
+        return seller;
+    }
 
     /// <summary>Closes the open queue entry the paper sale names as its prescription (same patient, when the sale has one), if there is one.</summary>
     private async Task<PharmacyQueueEntry?> CloseOnPaperAsync(PharmacySale sale, Guid? patientId, DateTimeOffset now, CancellationToken ct)

@@ -523,10 +523,14 @@ public sealed class InpatientPharmacyService(
         }
 
         var now = time.GetUtcNow();
+
+        // From the day the pharmacy sells under its own GSTIN, the issue is its tax invoice to the patient, which the IP bill
+        // collects for it, numbered with its other tax invoices; before then it is part of the hospital's care, as it always was.
+        var seller = await PharmacyGstRegistrations.SellerOnAsync(settings, store.Value.FacilityId, HospitalClock.ToLocalDate(now), ct);
         var issue = new IpIssue
         {
             FacilityId = store.Value.FacilityId,
-            Number = await numbers.NextAsync(PharmacyNumberSeries.WardIssue, store.Value.FacilityId, ct),
+            Number = await numbers.NextAsync(PharmacyNumberSeries.WardIssueOf(seller), store.Value.FacilityId, ct),
             StoreId = store.Value.Id,
             PatientId = patientId,
             AdmissionId = admissionId,
@@ -602,10 +606,7 @@ public sealed class InpatientPharmacyService(
         }
 
         issue.TotalAmount = issue.Lines.Sum(l => l.Amount);
-
-        // From the day the pharmacy sells under its own GSTIN, the issue is its tax invoice to the patient, which the IP bill
-        // collects for it; before then it is part of the hospital's care, as it always was.
-        issue.IssueUnder(await PharmacyGstRegistrations.SellerOnAsync(settings, issue.FacilityId, HospitalClock.ToLocalDate(now), ct));
+        issue.IssueUnder(seller);
         issue.MarkIssued();
         db.Add(issue);
         if (issue.Lines.Where(l => l.ShortExpiryReason is not null).ToList() is { Count: > 0 } shortDated)
