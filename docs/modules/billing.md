@@ -1675,7 +1675,9 @@ itself is not built into the JSON. These are old bills: new cancellations of a b
   finalized bill — billing then cancels the bill or issues a credit note.
 
 Source keys in use: `inpatient.bed` / `inpatient.nursing` (`{admissionId}:{yyyy-MM-dd}`), `inpatient.visit`
-(consultant-visit id), `supportservices.diet` (`{dietOrderId}:{yyyy-MM-dd}`), `pharmacy.ip` (issue line id),
+(consultant-visit id), `supportservices.diet` (`{dietOrderId}:{yyyy-MM-dd}`), `supportservices.roomorder`
+(`{orderId}:{lineId}`: a line of food ordered from a bed's QR code, posted when it is handed over at the bed),
+`pharmacy.ip` (issue line id),
 `pharmacy.ip.return` (return line id), `diagnostics.*`, SpecialtyCare sources, and Billing's own: `billing.consultation`
 (visit id), `billing.registration` (patient id), `billing.order` (clinical order item id), `billing.package`,
 `billing.manual`, `billing.adhoc`.

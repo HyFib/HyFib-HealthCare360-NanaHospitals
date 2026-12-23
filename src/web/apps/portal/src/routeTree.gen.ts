@@ -19,6 +19,7 @@ import { Route as OpenPrivacyRouteImport } from './routes/_open/privacy'
 import { Route as OpenRatesRouteImport } from './routes/_open/rates'
 import { Route as FeedbackTokenRouteImport } from './routes/feedback/$token'
 import { Route as LinkTokenRouteImport } from './routes/link/$token'
+import { Route as RoomOrderTokenRouteImport } from './routes/room-order/$token'
 import { Route as TelehealthSessionIdRouteImport } from './routes/telehealth/$sessionId'
 import { Route as UnsubscribeTokenRouteImport } from './routes/unsubscribe/$token'
 import { Route as AuthAppointmentsIndexRouteImport } from './routes/_auth/appointments/index'
@@ -99,6 +100,11 @@ const FeedbackTokenRoute = FeedbackTokenRouteImport.update({
 const LinkTokenRoute = LinkTokenRouteImport.update({
   id: '/link/$token',
   path: '/link/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RoomOrderTokenRoute = RoomOrderTokenRouteImport.update({
+  id: '/room-order/$token',
+  path: '/room-order/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TelehealthSessionIdRoute = TelehealthSessionIdRouteImport.update({
@@ -283,6 +289,7 @@ export interface FileRoutesByFullPath {
   '/rates': typeof OpenRatesRoute
   '/feedback/$token': typeof FeedbackTokenRoute
   '/link/$token': typeof LinkTokenRoute
+  '/room-order/$token': typeof RoomOrderTokenRoute
   '/telehealth/$sessionId': typeof TelehealthSessionIdRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/appointments/$appointmentId': typeof AuthAppointmentsAppointmentIdRoute
@@ -326,6 +333,7 @@ export interface FileRoutesByTo {
   '/rates': typeof OpenRatesRoute
   '/feedback/$token': typeof FeedbackTokenRoute
   '/link/$token': typeof LinkTokenRoute
+  '/room-order/$token': typeof RoomOrderTokenRoute
   '/telehealth/$sessionId': typeof TelehealthSessionIdRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/appointments/$appointmentId': typeof AuthAppointmentsAppointmentIdRoute
@@ -372,6 +380,7 @@ export interface FileRoutesById {
   '/_open/rates': typeof OpenRatesRoute
   '/feedback/$token': typeof FeedbackTokenRoute
   '/link/$token': typeof LinkTokenRoute
+  '/room-order/$token': typeof RoomOrderTokenRoute
   '/telehealth/$sessionId': typeof TelehealthSessionIdRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/_auth/appointments/$appointmentId': typeof AuthAppointmentsAppointmentIdRoute
@@ -417,6 +426,7 @@ export interface FileRouteTypes {
     | '/rates'
     | '/feedback/$token'
     | '/link/$token'
+    | '/room-order/$token'
     | '/telehealth/$sessionId'
     | '/unsubscribe/$token'
     | '/appointments/$appointmentId'
@@ -460,6 +470,7 @@ export interface FileRouteTypes {
     | '/rates'
     | '/feedback/$token'
     | '/link/$token'
+    | '/room-order/$token'
     | '/telehealth/$sessionId'
     | '/unsubscribe/$token'
     | '/appointments/$appointmentId'
@@ -505,6 +516,7 @@ export interface FileRouteTypes {
     | '/_open/rates'
     | '/feedback/$token'
     | '/link/$token'
+    | '/room-order/$token'
     | '/telehealth/$sessionId'
     | '/unsubscribe/$token'
     | '/_auth/appointments/$appointmentId'
@@ -547,6 +559,7 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   FeedbackTokenRoute: typeof FeedbackTokenRoute
   LinkTokenRoute: typeof LinkTokenRoute
+  RoomOrderTokenRoute: typeof RoomOrderTokenRoute
   TelehealthSessionIdRoute: typeof TelehealthSessionIdRoute
   UnsubscribeTokenRoute: typeof UnsubscribeTokenRoute
   FeedbackFormTokenRoute: typeof FeedbackFormTokenRoute
@@ -622,6 +635,13 @@ declare module '@tanstack/react-router' {
       path: '/link/$token'
       fullPath: '/link/$token'
       preLoaderRoute: typeof LinkTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/room-order/$token': {
+      id: '/room-order/$token'
+      path: '/room-order/$token'
+      fullPath: '/room-order/$token'
+      preLoaderRoute: typeof RoomOrderTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/telehealth/$sessionId': {
@@ -949,6 +969,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   FeedbackTokenRoute: FeedbackTokenRoute,
   LinkTokenRoute: LinkTokenRoute,
+  RoomOrderTokenRoute: RoomOrderTokenRoute,
   TelehealthSessionIdRoute: TelehealthSessionIdRoute,
   UnsubscribeTokenRoute: UnsubscribeTokenRoute,
   FeedbackFormTokenRoute: FeedbackFormTokenRoute,

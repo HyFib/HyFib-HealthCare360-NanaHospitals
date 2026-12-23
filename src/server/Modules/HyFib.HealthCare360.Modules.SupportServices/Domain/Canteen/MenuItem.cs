@@ -45,6 +45,12 @@ public sealed class MenuItem : AuditableEntity, IFacilityScoped
     public int DisplayOrder { get; set; }
     public string? Description { get; set; }
 
+    /// <summary>
+    /// Whether the menu from a room's QR code offers it (CAN-05), while it is available. Off for what the canteen does not
+    /// take to the wards (a counter-only item, one that does not travel well).
+    /// </summary>
+    public bool OfferedToRooms { get; set; } = true;
+
     /// <summary>HSN and SAC codes are written with 4, 6 or 8 digits on invoices and in the GSTR-1 HSN summary.</summary>
     public static bool IsValidHsnSac(string? code) => code is { Length: 4 or 6 or 8 } && code.All(char.IsAsciiDigit);
 

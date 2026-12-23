@@ -3,14 +3,18 @@ import { api } from '@/lib/api';
 import { solve } from './solver';
 
 /**
- * The anti-automation check on the portal's sign-in and feedback (SRS SEC-06, SECURITY.md "Anti-automation"). The
- * server hands out a signed challenge (`POST /api/v1/public/challenge`); the browser solves it in a worker and sends the
- * answer in `X-HC360-Proof` with the request. There is no puzzle to read or tap, so it works the same with a screen
- * reader; the page says "Checking your browser…" only when it takes longer than {@link SLOW_AFTER_MS}.
+ * The anti-automation check on the portal's sign-in, feedback and food ordered from a bed (SRS SEC-06, SECURITY.md
+ * "Anti-automation"). The server hands out a signed challenge (`POST /api/v1/public/challenge`); the browser solves it
+ * in a worker and sends the answer in `X-HC360-Proof` with the request. There is no puzzle to read or tap, so it works
+ * the same with a screen reader; the page says "Checking your browser…" only when it takes longer than
+ * {@link SLOW_AFTER_MS}.
  */
 
-/** The kinds of request the server issues challenges for; each challenge is good for its own kind only. */
-export type ProofAction = 'otp' | 'feedback';
+/**
+ * The kinds of request the server issues challenges for (`AntiAutomationActions`); each challenge is good for its own
+ * kind only. "roomorder" is food ordered with a bed's QR card (CAN-05).
+ */
+export type ProofAction = 'otp' | 'feedback' | 'roomorder';
 
 export const PROOF_HEADER = 'X-HC360-Proof';
 
