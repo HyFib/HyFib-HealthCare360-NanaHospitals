@@ -598,6 +598,10 @@ export function RemoveDeviceDialog({ device, onClose }: { device: DeviceEpisode;
 const rate = (value: number | null) =>
   value === null ? '—' : value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
+/** What each rate in HaiRatesTable is per, said above the table, since its headings name the rates only. */
+export const HAI_RATES_NOTE =
+  'CLABSI, CAUTI and VAP per 1,000 central-line, urinary-catheter and ventilator days, SSI per 100 operations; in brackets, the infections and the days or operations. Device use: line, catheter and ventilator days per patient day.';
+
 /** The last 12 months: device days, confirmed infections and rates per 1,000 device days (SSI per 100 operations). */
 export function HaiRatesTable() {
   const rates = useQuery(haiQueries.rates());
@@ -609,35 +613,38 @@ export function HaiRatesTable() {
       error={rates.error}
       onRetry={() => void rates.refetch()}
       getRowId={(r) => r.month}
+      // A heading is never cut, and with what each rate is per in them the headings alone took some 1,100 px: at a 1280
+      // px window "To review" was out of view (PC check of 21 Dec 2026, 1280 px window). The headings name the rate, and
+      // what each is per is said above the table (HAI_RATES_NOTE).
       columns={[
         { key: 'month', header: 'Month', render: (r) => <Text weight="semibold">{r.label}</Text> },
         {
           key: 'clabsi',
-          header: 'CLABSI / 1,000 line days',
+          header: 'CLABSI',
           align: 'end',
           render: (r) => `${rate(r.clabsiRate)} (${r.clabsi} / ${r.centralLineDays})`,
         },
         {
           key: 'cauti',
-          header: 'CAUTI / 1,000 catheter days',
+          header: 'CAUTI',
           align: 'end',
           render: (r) => `${rate(r.cautiRate)} (${r.cauti} / ${r.urinaryCatheterDays})`,
         },
         {
           key: 'vap',
-          header: 'VAP / 1,000 ventilator days',
+          header: 'VAP',
           align: 'end',
           render: (r) => `${rate(r.vapRate)} (${r.vap} / ${r.ventilatorDays})`,
         },
         {
           key: 'ssi',
-          header: 'SSI per 100 operations',
+          header: 'SSI',
           align: 'end',
           render: (r) => `${rate(r.ssiRate)} (${r.ssi} / ${r.operations})`,
         },
         {
           key: 'dur',
-          header: 'Device use (line, catheter, ventilator)',
+          header: 'Device use',
           priority: 'low',
           render: (r) =>
             `${rate(r.centralLineUtilisation)} · ${rate(r.urinaryCatheterUtilisation)} · ${rate(r.ventilatorUtilisation)}`,

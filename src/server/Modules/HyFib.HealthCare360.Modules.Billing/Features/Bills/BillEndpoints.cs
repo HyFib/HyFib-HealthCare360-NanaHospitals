@@ -179,15 +179,15 @@ internal static class BillEndpoints
     /// </summary>
     private static async Task<IResult> Document(
         Guid id, [AsParameters] DocumentChoice choice, HospitalDbContext db, DocumentAssets assets, DocumentPrinter printer, PatientAccessGuard guard,
-        IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
+        IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, BillParticularsSource particulars, CancellationToken ct)
     {
         var (detail, problem) = await OpenAsync(id, number => $"Printed bill {number}", db, guard, audit, time, einvoices, ct);
-        return problem ?? (await BillDocument.PrintAsync(detail!, choice, printer, db, assets, ct)).ToHttpResult(document => TypedResults.Ok(document.ToDto()));
+        return problem ?? (await BillDocument.PrintAsync(detail!, choice, printer, db, assets, particulars, ct)).ToHttpResult(document => TypedResults.Ok(document.ToDto()));
     }
 
     private static async Task<IResult> Pdf(
         Guid id, [AsParameters] DocumentChoice choice, HospitalDbContext db, DocumentAssets assets, DocumentPrinter printer, IPdfRenderer renderer,
-        PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, CancellationToken ct)
+        PatientAccessGuard guard, IAuditLogger audit, TimeProvider time, IEInvoiceRegister einvoices, BillParticularsSource particulars, CancellationToken ct)
     {
         var (detail, problem) = await OpenAsync(id, number => $"Downloaded bill {number} as a PDF", db, guard, audit, time, einvoices, ct);
         if (problem is not null)
@@ -195,7 +195,7 @@ internal static class BillEndpoints
             return problem;
         }
 
-        var printed = await BillDocument.PrintAsync(detail!, choice, printer, db, assets, ct);
+        var printed = await BillDocument.PrintAsync(detail!, choice, printer, db, assets, particulars, ct);
         return printed.IsFailure ? printed.Error!.ToProblem() : await printed.Value.ToPdfAsync(renderer, ct);
     }
 

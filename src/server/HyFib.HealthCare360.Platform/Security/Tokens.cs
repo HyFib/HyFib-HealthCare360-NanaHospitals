@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using HyFib.HealthCare360.Platform.Hosting;
@@ -144,11 +145,11 @@ public sealed class SigningKeyStore
 
             // The current key is kept as the previous one before the new one takes its place.
             var currentFile = File.ReadAllBytes(_path);
-            WriteReplacing(_previousPath, currentFile);
-            WriteReplacing(_retiredPath, System.Text.Encoding.UTF8.GetBytes(now.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+            KeyFiles.Replace(_previousPath, currentFile);
+            KeyFiles.Replace(_retiredPath, System.Text.Encoding.UTF8.GetBytes(now.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
 
             var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            WriteReplacing(_path, _protector.Protect(ecdsa.ExportPkcs8PrivateKey()));
+            KeyFiles.Replace(_path, _protector.Protect(ecdsa.ExportPkcs8PrivateKey()));
 
             // The files as this node just wrote them: rotations take the cluster's key lock (KeyRotationService), so no other
             // node writes them meanwhile.
@@ -232,19 +233,17 @@ public sealed class SigningKeyStore
     private static ECDsaSecurityKey ToSecurityKey(ECDsa ecdsa) =>
         new(ecdsa) { KeyId = Base64UrlEncoder.Encode(SHA256.HashData(ecdsa.ExportSubjectPublicKeyInfo()))[..16] };
 
-    private static void WriteReplacing(string path, byte[] content)
-    {
-        var temp = KeyFiles.TempPath(path);
-        File.WriteAllBytes(temp, content);
-        File.Move(temp, path, overwrite: true);
-    }
-
     private sealed record SigningKeys(ECDsaSecurityKey Key, ECDsaSecurityKey? Previous, DateTimeOffset? RetiredAt, (DateTime Key, DateTime Retired) Stamp);
 }
 
 /// <summary>Writing key files that several nodes may write at the same moment, in the folder they share (SCAL-01).</summary>
 internal static class KeyFiles
 {
+    /// <summary>How long <see cref="Replace"/> keeps trying while something else has the file open.</summary>
+    public static readonly TimeSpan ReplaceTimeout = TimeSpan.FromSeconds(3);
+
+    private static readonly TimeSpan ReplaceRetryDelay = TimeSpan.FromMilliseconds(25);
+
     /// <summary>A temporary name of the writer's own beside <paramref name="path"/>, which no other node writes to.</summary>
     public static string TempPath(string path) => $"{path}.{Guid.NewGuid():N}.tmp";
 
@@ -266,6 +265,39 @@ internal static class KeyFiles
         {
             File.Delete(temp);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Writes a key file in one step, over the one there: it holds the old content or the whole new content. Windows
+    /// refuses to replace a file that anything has open, even for a moment and even only to look up when it was written
+    /// (the background mover, another node, a virus scan), so a refusal is tried again for <see cref="ReplaceTimeout"/>. If
+    /// it is still refused, the file is as it was and this throws.
+    /// </summary>
+    public static void Replace(string path, byte[] content)
+    {
+        var temp = TempPath(path);
+        try
+        {
+            File.WriteAllBytes(temp, content);
+            var started = Stopwatch.GetTimestamp();
+            while (true)
+            {
+                try
+                {
+                    File.Move(temp, path, overwrite: true);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && Stopwatch.GetElapsedTime(started) < ReplaceTimeout)
+                {
+                    Thread.Sleep(ReplaceRetryDelay);
+                }
+            }
+        }
+        catch
+        {
+            File.Delete(temp);
+            throw;
         }
     }
 }

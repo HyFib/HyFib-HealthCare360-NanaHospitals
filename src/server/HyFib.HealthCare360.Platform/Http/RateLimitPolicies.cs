@@ -59,6 +59,7 @@ public static class RateLimitPolicies
     {
         services.TryAddSingleton<ClientAddresses>();
         services.TryAddSingleton<SharedRateLimitState>();
+        services.TryAddSingleton<SignInAttempts>();
         services.AddScoped<IHealthWarningSource, SharedRateLimitWarnings>();
         services.AddRateLimiter(limiter =>
         {
@@ -68,10 +69,10 @@ public static class RateLimitPolicies
         services.AddOptions<RateLimiterOptions>().Configure<IOptions<PlatformOptions>, IServiceProvider>((limiter, platform, provider) =>
         {
             var limits = platform.Value.RateLimits;
-            foreach (var address in new[] { ClusterRateLimits.SignIn, ClusterRateLimits.OneTimeCode })
+            foreach (var address in ClusterRateLimits.All)
             {
                 var limit = address.Of(limits);
-                limiter.AddPolicy(address.Policy, http => RateLimitPartition.GetFixedWindowLimiter(ClientKey(http), _ => FixedWindow(limit)));
+                limiter.AddPolicy(address.Policy, http => RateLimitPartition.GetFixedWindowLimiter(address.Subject(http), _ => FixedWindow(limit)));
             }
 
             var shared = SharedRateLimits.From(provider);

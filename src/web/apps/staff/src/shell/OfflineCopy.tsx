@@ -34,7 +34,7 @@ import {
   type OfflineWorklist,
 } from '@/lib/offline/offlineCopy';
 import { DowntimePackView, PackTable } from '@/modules/downtime/DowntimePackView';
-import { idleLockMinutes } from './lockSync';
+import { idleLockMinutes, useWhenLeft } from './lockSync';
 
 /** A pack older than this is called out: a drug stopped or started since is not in its medicine lists. */
 const PACK_STALE_MS = 60 * 60 * 1000;
@@ -205,8 +205,8 @@ export function OfflineCopyBanner({ now = Date.now }: { now?: () => number }) {
 /**
  * The offline copy opened on the locked screen, once the PIN or password was checked on this computer because the server
  * could not be asked. Read only, as the banner's: nothing on it writes, and the session stays locked behind it, its
- * screens hidden. It closes when its user closes it, and on the idle lock's own timer (`ui.idleLockMinutes`), as the
- * screen would lock; the PIN is then asked again.
+ * screens hidden. It closes when its user closes it, when they leave the Windows session, and on the idle lock's own
+ * timer (`ui.idleLockMinutes`), as the screen would lock; the PIN is then asked again.
  */
 export function LockedOfflineCopy({
   userId,
@@ -224,6 +224,7 @@ export function LockedOfflineCopy({
   const settings = useQueryClient().getQueryData<Record<string, unknown>>(PUBLIC_SETTINGS_KEY);
   const lockMinutes = idleLockMinutes(settings?.['ui.idleLockMinutes']);
   useIdle(lockMinutes * 60_000, onClose, lockMinutes > 0);
+  useWhenLeft(onClose);
 
   return (
     <section className={styles.reader} aria-labelledby="locked-offline-copy">

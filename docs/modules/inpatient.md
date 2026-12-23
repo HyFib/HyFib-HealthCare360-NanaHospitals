@@ -202,7 +202,9 @@ discharge (Normal or Referred, `DischargeRules.IsPlanned`): a death, LAMA, DAMA 
 rules and is not held by it. **A planned discharge waits for the signed discharge summary** (Clinical's
 `DischargeSummaryDischargeHold`, NABH COP/MOM): 422 `discharge.summary_unsigned` while the stay's summary is unwritten or
 a draft; signed or amended, the stay closes. On by default; `clinical.discharge.signedSummaryRequired` set to false for
-the hospital or a facility turns it off, which a second administrator approves (SettingGuard). **A planned discharge also
+the hospital or a facility turns it off, which a second administrator approves (SettingGuard). **It waits for the stay's
+medicine returns and their cash refunds** too (the pharmacy's `MedicineReturnDischargeHolds`: 422
+`discharge.medicine_return_open`, `discharge.medicine_refund_open`), as nothing is returned after it (docs/modules/pharmacy.md). **A planned discharge also
 waits on two clinical holds** (`DischargeHold.Overridable`, `PlannedDischargeOnly`): an early-warning escalation of the
 stay that nobody has answered (`EarlyWarningDischargeHolds`, this module: 422 `discharge.early_warning_open`, naming each
 open escalation, its summary, level and when it was raised; the hold is on the escalation, whatever score raised it),

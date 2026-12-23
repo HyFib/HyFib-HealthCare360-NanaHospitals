@@ -45,6 +45,12 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
     /// <summary>Cost estimate given to the patient/insurer at admission.</summary>
     public decimal EstimatedAmount { get; set; }
 
+    /// <summary>
+    /// The approximate cost of the surgery the family was told, printed on the stay's advance receipts with what they have
+    /// paid so far (Nana Hospitals, 22 Dec 2026). None when no surgery was estimated.
+    /// </summary>
+    public decimal? SurgeryEstimate { get; private set; }
+
     public decimal DepositReceived { get; set; }
     public decimal DepositAdjusted { get; set; }
     public decimal DepositRefunded { get; set; }
@@ -65,6 +71,9 @@ public sealed class IpAccount : AuditableEntity, IFacilityScoped
     public string? Notes { get; set; }
 
     public decimal DepositBalance => DepositReceived - DepositAdjusted - DepositRefunded;
+
+    /// <summary>Sets the surgery estimate; none or zero removes it.</summary>
+    public void EstimateSurgery(decimal? amount) => SurgeryEstimate = amount > 0 ? Money.Round(amount.Value) : null;
 
     public bool IsActive => Status is IpAccountStatus.Open or IpAccountStatus.DischargeInitiated;
 

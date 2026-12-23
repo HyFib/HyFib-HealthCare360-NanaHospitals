@@ -376,7 +376,8 @@ limit of zero or a window of zero. Change one and restart the `HC360Server` serv
 
 | Setting | Default | Counts |
 |---|---|---|
-| `SignIn:PermitLimit`, `SignIn:Window` | 10 in `00:01:00` | Signing in, second factors, one-time codes, token refreshes, unlocking (PIN or passkey), setting a PIN, adding a passkey, setting up or turning off two-step sign-in, a password given again: per address, for the hospital when there are several servers. Every signed-in staff app and patient-portal page refreshes its sign-in a minute before its access token ends (`Security:AccessTokenMinutes`, at most 15), and pages signed in together, as at a change of shift, refresh together. Everyone who reaches the server from one public address shares the limit with those refreshes: the hospital's computers behind its NAT, and patients on a mobile network's carrier-grade NAT or behind an office proxy. Raise it for such networks |
+| `SignIn:PermitLimit`, `SignIn:Window` | 10 in `00:01:00` | Failed staff sign-ins, second factors and witness passwords: per address. One that succeeds is not counted, so the staff at every terminal of a shared computer, who have its address, can sign in together at a change of shift. Portal codes given: per address, right or wrong. Unlocking (PIN or passkey), setting a PIN, adding a passkey, setting up or turning off two-step sign-in, a password given again: per signed-in user. With several servers every sign-in counts, for the hospital, so raise it there when many staff share one address (a shared computer, a NAT router) |
+| `Refresh:PermitLimit`, `Refresh:Window` | 120 in `00:01:00` | Token refreshes: per address, for the hospital when there are several servers. Every signed-in staff app and patient-portal page refreshes its sign-in a minute before its access token ends (`Security:AccessTokenMinutes`, at most 15), and pages signed in together refresh together. Raise it when more than about 100 people reach the server from one public address: the hospital's computers behind its NAT, or patients on a mobile network's carrier-grade NAT |
 | `OneTimeCode:PermitLimit`, `OneTimeCode:Window` | 5 in `00:15:00` | Asking for a portal sign-in code: per address, as above |
 | `Public:PermitLimit`, `Public:Window` | 60 in `00:01:00` | Links, QR codes, workstation enrolment: per address |
 | `Partner:PermitLimit`, `Partner:Window` | 1200 in `00:01:00` | Partners' calls: SMS and WhatsApp delivery receipts, the payment gateway, the ABDM gateway and records pushed to it; per address, and not counted against `PerUser` |
@@ -386,8 +387,7 @@ limit of zero or a window of zero. Change one and restart the `HC360Server` serv
 | `Ai:PermitLimit`, `Ai:Window`, `Ai:SegmentsPerWindow` | 20 in `00:01:00`, 4 | The AI assistant, dictation and note structuring: per user |
 | `RadiologyImages:PermitLimit`, `RadiologyImages:QueueLimit` | 6 at once, 32 waiting | PACS thumbnails and images: per user |
 
-Raise the sign-in limit when many workstations reach the server through one address (a NAT router), the partner limit
-when a campaign sends more than 1,200 messages a minute through one provider, and the per-user limits for a load test. Lowering them below the defaults is rarely needed: the per-account lockout and the portal's proof
+Raise the partner limit when a campaign sends more than 1,200 messages a minute through one provider, and the per-user limits for a load test. Lowering them below the defaults is rarely needed: the per-account lockout and the portal's proof
 of work already stop guessing.
 
 ### The server never runs as Development
@@ -699,7 +699,7 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    `lab.requirePaymentBeforeCollection` or `billing.shift.required`; switching on `ui.biometricUnlock`, `ai.enabled`,
    `ai.processingAgreement` or `ai.cloudWithoutPatient`;
    raising `billing.discount.defaultMaxPercent`, `pharmacy.discount.max_percent`, `billing.chargeCancel.approvalAbove`,
-   `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supplychain.grn.rate_tolerance_percent`, `supportservices.canteen.staffCreditLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
+   `billing.claimWriteOff.approvalAbove`, `billing.shift.shortageTolerance`, `supplychain.grn.rate_tolerance_percent`, `supportservices.canteen.staffCreditLimit`, `supportservices.roomOrders.dailyLimit`, `security.maxSessionsPerUser`, `ui.idleLockMinutes`,
    `inpatient.marGraceMinutes`, `inpatient.verbalOrderCountersignHours`, `rpm.alertEscalationMinutes`, `cssd.biIntervalDays`, `cssd.biMaxIncubationHours`
    or `lab.deltaCheckPercent` (0, for no limit or no check, counts as the highest), or
    lowering `lab.deltaCheckWindowDays`, `cssd.requalificationPasses` or `quality.capa.effectiveness_min_delay_days`; clearing any of these, so the default decides; and any change at all to
@@ -974,6 +974,23 @@ Citrix or MultiPoint server), install HC360 Desktop on that computer (the host),
 Horizon, in the virtual desktops or their image. HC360 Desktop keeps its settings for each Windows account, so each
 account that uses it there enrols on its first start, as on a workstation, and is a device of its own in
 Administration › Devices. The printers are kept for each terminal (section 6, *Terminals*).
+
+At such a computer, each member of staff signs in to HC360 with their own user name and password, in any role, at any
+terminal, and all of them can work at once. Give each person (or at least each terminal) a Windows account of its own:
+
+- HC360 opens at every terminal even where one Windows account is signed in at several: each open HC360 then has a
+  browser profile of its own (`WebView2`, `WebView2-2`… in the account's HC360Desktop folder), and none shares a sign-in
+  with another. Drafts kept on the computer are in the profile they were typed in, so the person may not find them at
+  another terminal.
+- HC360 asks who is there whenever the person may have changed: it comes back with its lock screen when HC360 Desktop is
+  opened again, and locks when Windows is locked or the terminal is switched off or disconnected. The person unlocks
+  with their PIN or password; anyone else presses "Not …? Sign out" and signs in as themselves. (Kiosks and TV boards,
+  which nobody unlocks, are left as they are.) Keep the idle lock on (`ui.idleLockMinutes`): it covers the person who
+  walks away, and with 0 HC360 comes back open.
+- Administration needs an enrolled computer: only administrators' Windows accounts need enrolling. Everyone else can
+  skip the enrolment at the first start, unless IT listed their role in `Security:EnrolledDeviceRequiredRoles` (none by
+  default).
+
 On an all-in-one machine (server and Desktop on one computer), setup also lists "This computer" when the server
 listens on port 7360 there, because the network search does not always find the computer it runs on.
 

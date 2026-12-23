@@ -167,6 +167,11 @@ export function MenuItemDrawer({ item, onClose }: { item: MenuItemDto | null; on
               name="trackStock"
               label="Track stock (packaged items such as water and biscuits)"
             />
+            <SwitchField
+              control={form.control}
+              name="offeredToRooms"
+              label="Can be ordered from the rooms (the QR codes at the beds)"
+            />
             <TextAreaField control={form.control} name="description" label="Description" rows={2} maxLength={300} />
             {serverError && (
               <MessageBar intent="error">

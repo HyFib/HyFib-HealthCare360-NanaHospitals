@@ -185,7 +185,10 @@ do, and how to report a problem. Requirement IDs refer to `docs/requirements/SRS
     refresh. The refresh itself does not count, since the app refreshes every few minutes in the background. A video
     consultation in progress counts as use on the portal.
   - **Idle lock:** staff screens lock after 10 minutes unused (the `ui.idleLockMinutes` setting; 0 turns it off), and
-    staff unlock with a PIN or their password. The server keeps the lock: until the session is unlocked, its requests
+    staff unlock with a PIN or their password. HC360 Desktop also comes back locked each time it is opened, and locks
+    when Windows is locked or the terminal's session is disconnected, so where staff share a Windows account the next
+    person never finds a colleague's session open (kiosks excepted; with the idle lock off it opens unlocked). The
+    server keeps the lock: until the session is unlocked, its requests
     are refused (423) and live updates stop, so hiding the lock screen opens nothing. The server also locks a session
     the app did not lock, at the next refresh that reports 10 minutes unused. Five wrong PINs or passwords end the
     session. A PIN is 4 to 6 digits, not all the same or in sequence, and setting one needs the password; an
@@ -303,8 +306,12 @@ What they all share:
   stored as they are: feedback form tokens, and report and prescription verification codes.
 - An unknown account, device or code gets the same answer as a wrong one.
 - Each secret allows a set number of tries, and tries sent at once are judged one at a time, so the limit holds
-  however they arrive. Requests are limited per address as well: 10 a minute for sign-in, codes, PINs and password
-  prompts, 5 portal code requests in 15 minutes, 60 a minute for patient links, and an allowance per device for devices.
+  however they arrive. Requests are limited as well: 10 failed staff sign-ins and 10 portal codes a minute per address,
+  10 PINs and password prompts a minute per signed-in user, 5 portal code requests in 15 minutes and 60 patient links a
+  minute per address, and an allowance per device for devices.
+  Only failed sign-ins count, so that the staff at the terminals of one computer, who share its address, can sign in
+  together. No more are judged at once than could all fail within the limit, and the others wait, so an address gets no
+  more guesses than when every sign-in counted; with several servers every one still does.
   An IPv6 address from outside the hospital counts by its /64 (Rate limits, below).
 - Every pathway but the analyser and modality connections is HTTPS only.
 
@@ -331,7 +338,7 @@ What they all share:
 | **SMS delivery receipts** | MSG91 and generic gateways: a shared token in the address (`?token=`), and the gateway's addresses if an allow-list is set. Twilio: its `X-Twilio-Signature` (HMAC-SHA1, Twilio's scheme) | As strong as the token; refusals are logged |
 | **WhatsApp callbacks** (Meta) | An `X-Hub-Signature-256` (HMAC-SHA256 of the body with the app secret); the verify token for Meta's subscription check | Too large to guess; refusals are logged |
 | **FHIR API** | SMART on FHIR (App Launch 2.0, Backend Services): an opaque access token of 256 random bits, 15 minutes, stored only as its SHA-256, from `POST /oauth2/token`. Apps: authorization code with PKCE (S256 only), the code single use for ten minutes, issued after a staff member who holds `fhir.read` authorizes the app in the staff app; a code presented twice revokes the token it bought. Backend services: client credentials with a JWT client assertion signed by a public key registered for the client (RS384, ES384, RS256, ES256; RSA 2048+ or EC P-256/P-384; at most 5 minutes; `aud` the token endpoint; each `jti` accepted once). Clients are registered by one administrator (`fhir.clients.manage`) and issued nothing until a second approves (`interop.smart_client`); suspension revokes every token at once. Tokens read only the FHIR API, as the account they were issued for, so its permissions, its facility and each patient's consent still apply, and their scopes narrow it further. Partners not yet moved keep a staff sign-in whose roles hold `fhir.read`; a client registered to replace an account's password sign-in makes the FHIR API refuse that account's sessions (`smart-required`) | Assertions: signature, one use; codes: PKCE verifier, one use; refusals audited (`smart.token_refused`) |
-| **Patient links** | Feedback forms: a 128-bit token on the hospital's QR poster, which any patient may answer. Feedback invitations: 128 bits, 14 days, one answer. Unsubscribe links: 128 bits; they only stop campaign messages. Prescription checks: 144 bits; the doctor, facility, date and prescription number, and the doctor's DSC signature (signer, certificate, SHA-256 of the signed bytes, re-checked for each answer, and its .p7s), no patient details. Report checks: 100 bits; the patient's initials and the test names, never results | Too large to guess; 60 a minute per address; sending feedback also takes a proof of work (Anti-automation, below) |
+| **Patient links** | Feedback forms: a 128-bit token on the hospital's QR poster, which any patient may answer. Feedback invitations: 128 bits, 14 days, one answer. Unsubscribe links: 128 bits; they only stop campaign messages. Prescription checks: 144 bits; the doctor, facility, date and prescription number, and the doctor's DSC signature (signer, certificate, SHA-256 of the signed bytes, re-checked for each answer, and its .p7s), no patient details. Report checks: 100 bits; the patient's initials and the test names, never results. Food-ordering cards at the beds (CAN-05): 128 bits, until the bed's card is renewed or retired; the menu with the ward, room and bed, never the patient; what is ordered is charged to the stay of whoever is admitted in the bed, and only once the canteen hands it over there | Too large to guess; 60 a minute per address; sending feedback, and placing a food order from a bed, also take a proof of work (Anti-automation, below); a bed has at most 3 orders open, and a stay's orders from the bed stop at `supportservices.roomOrders.dailyLimit` a day (₹2,000 by default) |
 | **Server command line and database** | A Windows administrator's sign-in on the Server Node: the data folder is readable only by them, the service and SYSTEM. PostgreSQL accepts only the service's Windows account, from that machine, unless it runs elsewhere (Keys and certificates, below) | Windows |
 
 The webhook secrets and tokens are made at each provider and saved in Administration › Integrations. HC360 does not check
@@ -559,6 +566,10 @@ and grants nothing.
       (`POST /api/v1/dietary/orders`, `POST /api/v1/dietary/orders/{id:guid}/review`,
       `POST /api/v1/dietary/orders/{id:guid}/stop`); recording a meal delivered, not taken or returned
       (`POST /api/v1/dietary/meals/{id:guid}/delivery`).
+    - Food ordered from a bed's QR code, worked by the canteen manager from the orders board, which shows initials with the
+      bed and the diet: taking an order on, sending it, handing it over at the bed (which charges the stay) and cancelling
+      it (`POST /api/v1/canteen/room-orders/{id:guid}/accept`, `POST /api/v1/canteen/room-orders/{id:guid}/dispatch`,
+      `POST /api/v1/canteen/room-orders/{id:guid}/deliver`, `POST /api/v1/canteen/room-orders/{id:guid}/cancel`).
     - Medical records, worked by the medical records officer from the patient search and the request list, which show
       initials and leave out the details: asking for, cancelling and returning a patient's paper chart
       (`POST /api/v1/mrd/record-requests`, `POST /api/v1/mrd/record-requests/{id:guid}/cancel`,
@@ -1828,13 +1839,14 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
     audit trail, the logs, address allow-lists and the idempotency of anonymous requests keep the client's full address.
 - **Anti-automation on the portal** (SRS SEC-06, ASVS V2.4.1; V11.1.4 in ASVS 4.0). The portal's anonymous requests
   that a script could abuse ask the browser for a proof of work first: asking for a sign-in code (which also signs a
-  new number up, and sends an SMS), giving the code, and sending feedback from a QR poster, a kiosk or a personal link.
+  new number up, and sends an SMS), giving the code, sending feedback from a QR poster, a kiosk or a personal link, and
+  placing a food order from the QR card at a bed.
   It is self-hosted Hashcash, in the manner of ALTCHA: no third-party CAPTCHA, so hospitals on a LAN keep working and no
   patient's traffic goes to Google or Cloudflare. There is no puzzle to see or solve, so it works with a screen reader.
   - **Challenge.** `POST /api/v1/public/challenge {action, subject?}` returns `1.{action}.{bits}.{expires}.{salt}.{signature}`:
     16 random bytes of salt, an expiry 5 minutes ahead, and an HMAC-SHA256 of the rest under the anti-automation key
     (`keys\anti-automation.key`, Keys and certificates, below). It names the kind of request it is good for (`otp`,
-    `feedback`).
+    `feedback`, `roomorder`).
   - **Work.** The browser finds a decimal nonce for which SHA-256 of `{challenge}{nonce}` starts with `bits` zero bits,
     in a Web Worker with WebCrypto, and sends `{challenge}:{nonce}` in `X-HC360-Proof`. The portal solves one in the
     background when a form appears, so the patient seldom waits; it says "Checking your browser…" only after 1.5
@@ -1849,10 +1861,10 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
     as for the rate limits), or for a mobile number from any address, ask 2 bits
     more (four times the work), up to 18 bits (5 to 13 seconds on a phone). A failure is a refused proof, a rate-limit
     refusal, or a refused request (a wrong or expired code, too many codes, a dead link). A form that fails validation
-    (feedback, or a sign-in code asked for a number that is not a mobile number) is answered before the proof is
-    checked, so it neither spends its proof nor counts. The count for an address or a
-    number lasts until 15 minutes pass without a failure for it (each failure starts the quarter of an hour again), so a
-    quiet quarter of an hour brings it back down and a steady trickle keeps it up. Addresses and numbers are kept only
+    (feedback, a food order, or a sign-in code asked for a number that is not a mobile number) is answered before the
+    proof is checked, so it neither spends its proof nor counts. The count for an address or a number lasts until 15
+    minutes pass without a failure for it (each failure starts the quarter of an hour again), so a quiet quarter of an
+    hour brings it back down and a steady trickle keeps it up. Addresses and numbers are kept only
     as keyed hashes: an HMAC-SHA256 under keys derived from the anti-automation key, since every IPv4 address and every
     one of India's mobile numbers can be hashed in minutes, and a plain hash would give them back. Past 30 failures
     (the most work any setting can ask for), a server counts at most one a minute for an address or number, so a flood
@@ -2259,10 +2271,16 @@ CI runs these checks on every pull request and on main. A pull request cannot me
     `package.json`. Held now:
     - body-parser at 2.4.0 under cdxgen 12.9.3 (GHSA-27r3-jxmh-p828; cdxgen's server mode, which the release does not
       run, is where it is used);
-    - tar at 8.1.2 under cdxgen 12.9.3, the one hold outside its major version: every 7.x has high advisories
+    - tar at 8.1.2 under cdxgen 12.9.3, outside its major version: every 7.x has high advisories
       (GHSA-25mm-r35j-6hgm, and from 3 December 2026 GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and others), fixed
       only in tar 8.0.2, and cdxgen 12.9.3 still pins 7.5.22. cdxgen calls only `x` (extract), which tar 8 keeps, and
       reads the lockfile without installing anything, so it unpacks no tarball; CI's SBOM job checks each file it makes;
+    - parse5 at 8.1.1 under cdxgen 12.9.3, outside its major version too: GHSA-wp8c-jm64-5g84 (22 December 2026) is in
+      7.0.0 to 8.1.0 and has no 7.x fix, and cheerio, which cdxgen reads HTML with, asks for 7.3. cdxgen reads no HTML
+      for a pnpm lockfile, and CI's SBOM job checks each file it makes;
+    - domutils at 4.1.2 under cdxgen 12.9.3, outside its major version too: GHSA-42h4-gpjh-8xhf (seen 23 December 2026)
+      is in 4.0.2 and earlier and has no 3.x fix, and cheerio asks for 3.x. As with parse5, cdxgen reads no HTML for a
+      pnpm lockfile, and CI's SBOM job checks each file it makes;
     - ws at 8.23.0 under wrangler 4.171.0 (GHSA-37g9-w4hg-h9qr, in 8.0.0 to 8.22.x). miniflare pinned 8.21.0, but the
       one wrangler 4.171.0 brings, 5.20261201.0-beta, asks for 8.23.1 itself, so this hold is no longer needed: it keeps
       ws one patch behind what miniflare asks for.

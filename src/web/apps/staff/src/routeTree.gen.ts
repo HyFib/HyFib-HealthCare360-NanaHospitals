@@ -41,6 +41,7 @@ import { Route as AppAssetsMaintenanceRouteImport } from './routes/_app/assets/m
 import { Route as AppAssetsRegisterRouteImport } from './routes/_app/assets/register'
 import { Route as AppAssetsTicketsRouteImport } from './routes/_app/assets/tickets'
 import { Route as AppBillingIndexRouteImport } from './routes/_app/billing/index'
+import { Route as AppBillingAdvancesRouteImport } from './routes/_app/billing/advances'
 import { Route as AppBillingCardSettlementsRouteImport } from './routes/_app/billing/card-settlements'
 import { Route as AppBillingDayEndRouteImport } from './routes/_app/billing/day-end'
 import { Route as AppBillingDepositsRouteImport } from './routes/_app/billing/deposits'
@@ -64,6 +65,8 @@ import { Route as AppCanteenIndexRouteImport } from './routes/_app/canteen/index
 import { Route as AppCanteenCreditRouteImport } from './routes/_app/canteen/credit'
 import { Route as AppCanteenMenuRouteImport } from './routes/_app/canteen/menu'
 import { Route as AppCanteenReportRouteImport } from './routes/_app/canteen/report'
+import { Route as AppCanteenRoomOrdersRouteImport } from './routes/_app/canteen/room-orders'
+import { Route as AppCanteenRoomQrRouteImport } from './routes/_app/canteen/room-qr'
 import { Route as AppCanteenSalesRouteImport } from './routes/_app/canteen/sales'
 import { Route as AppCardiologyIndexRouteImport } from './routes/_app/cardiology/index'
 import { Route as AppCardiologyReportingRouteImport } from './routes/_app/cardiology/reporting'
@@ -167,6 +170,7 @@ import { Route as AppPatientsDowntimeRouteImport } from './routes/_app/patients/
 import { Route as AppPatientsRegisterRouteImport } from './routes/_app/patients/register'
 import { Route as AppPharmacyIndexRouteImport } from './routes/_app/pharmacy/index'
 import { Route as AppPharmacyAdrRouteImport } from './routes/_app/pharmacy/adr'
+import { Route as AppPharmacyCampVisitorsRouteImport } from './routes/_app/pharmacy/camp-visitors'
 import { Route as AppPharmacyCampsRouteImport } from './routes/_app/pharmacy/camps'
 import { Route as AppPharmacyIpIssuesRouteImport } from './routes/_app/pharmacy/ip-issues'
 import { Route as AppPharmacyNdpsRouteImport } from './routes/_app/pharmacy/ndps'
@@ -535,6 +539,11 @@ const AppBillingIndexRoute = AppBillingIndexRouteImport.update({
   path: '/billing/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppBillingAdvancesRoute = AppBillingAdvancesRouteImport.update({
+  id: '/billing/advances',
+  path: '/billing/advances',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppBillingCardSettlementsRoute =
   AppBillingCardSettlementsRouteImport.update({
     id: '/billing/card-settlements',
@@ -650,6 +659,16 @@ const AppCanteenMenuRoute = AppCanteenMenuRouteImport.update({
 const AppCanteenReportRoute = AppCanteenReportRouteImport.update({
   id: '/canteen/report',
   path: '/canteen/report',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCanteenRoomOrdersRoute = AppCanteenRoomOrdersRouteImport.update({
+  id: '/canteen/room-orders',
+  path: '/canteen/room-orders',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCanteenRoomQrRoute = AppCanteenRoomQrRouteImport.update({
+  id: '/canteen/room-qr',
+  path: '/canteen/room-qr',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCanteenSalesRoute = AppCanteenSalesRouteImport.update({
@@ -1169,6 +1188,11 @@ const AppPharmacyIndexRoute = AppPharmacyIndexRouteImport.update({
 const AppPharmacyAdrRoute = AppPharmacyAdrRouteImport.update({
   id: '/pharmacy/adr',
   path: '/pharmacy/adr',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPharmacyCampVisitorsRoute = AppPharmacyCampVisitorsRouteImport.update({
+  id: '/pharmacy/camp-visitors',
+  path: '/pharmacy/camp-visitors',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPharmacyCampsRoute = AppPharmacyCampsRouteImport.update({
@@ -2291,6 +2315,7 @@ export interface FileRoutesByFullPath {
   '/assets/maintenance': typeof AppAssetsMaintenanceRoute
   '/assets/register': typeof AppAssetsRegisterRoute
   '/assets/tickets': typeof AppAssetsTicketsRoute
+  '/billing/advances': typeof AppBillingAdvancesRoute
   '/billing/card-settlements': typeof AppBillingCardSettlementsRoute
   '/billing/day-end': typeof AppBillingDayEndRoute
   '/billing/deposits': typeof AppBillingDepositsRoute
@@ -2311,6 +2336,8 @@ export interface FileRoutesByFullPath {
   '/canteen/credit': typeof AppCanteenCreditRoute
   '/canteen/menu': typeof AppCanteenMenuRoute
   '/canteen/report': typeof AppCanteenReportRoute
+  '/canteen/room-orders': typeof AppCanteenRoomOrdersRoute
+  '/canteen/room-qr': typeof AppCanteenRoomQrRoute
   '/canteen/sales': typeof AppCanteenSalesRoute
   '/cardiology/reporting': typeof AppCardiologyReportingRoute
   '/crm/follow-ups': typeof AppCrmFollowUpsRoute
@@ -2389,6 +2416,7 @@ export interface FileRoutesByFullPath {
   '/patients/downtime': typeof AppPatientsDowntimeRoute
   '/patients/register': typeof AppPatientsRegisterRoute
   '/pharmacy/adr': typeof AppPharmacyAdrRoute
+  '/pharmacy/camp-visitors': typeof AppPharmacyCampVisitorsRoute
   '/pharmacy/camps': typeof AppPharmacyCampsRoute
   '/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
   '/pharmacy/ndps': typeof AppPharmacyNdpsRoute
@@ -2655,6 +2683,7 @@ export interface FileRoutesByTo {
   '/assets/maintenance': typeof AppAssetsMaintenanceRoute
   '/assets/register': typeof AppAssetsRegisterRoute
   '/assets/tickets': typeof AppAssetsTicketsRoute
+  '/billing/advances': typeof AppBillingAdvancesRoute
   '/billing/card-settlements': typeof AppBillingCardSettlementsRoute
   '/billing/day-end': typeof AppBillingDayEndRoute
   '/billing/deposits': typeof AppBillingDepositsRoute
@@ -2675,6 +2704,8 @@ export interface FileRoutesByTo {
   '/canteen/credit': typeof AppCanteenCreditRoute
   '/canteen/menu': typeof AppCanteenMenuRoute
   '/canteen/report': typeof AppCanteenReportRoute
+  '/canteen/room-orders': typeof AppCanteenRoomOrdersRoute
+  '/canteen/room-qr': typeof AppCanteenRoomQrRoute
   '/canteen/sales': typeof AppCanteenSalesRoute
   '/cardiology/reporting': typeof AppCardiologyReportingRoute
   '/crm/follow-ups': typeof AppCrmFollowUpsRoute
@@ -2753,6 +2784,7 @@ export interface FileRoutesByTo {
   '/patients/downtime': typeof AppPatientsDowntimeRoute
   '/patients/register': typeof AppPatientsRegisterRoute
   '/pharmacy/adr': typeof AppPharmacyAdrRoute
+  '/pharmacy/camp-visitors': typeof AppPharmacyCampVisitorsRoute
   '/pharmacy/camps': typeof AppPharmacyCampsRoute
   '/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
   '/pharmacy/ndps': typeof AppPharmacyNdpsRoute
@@ -3021,6 +3053,7 @@ export interface FileRoutesById {
   '/_app/assets/maintenance': typeof AppAssetsMaintenanceRoute
   '/_app/assets/register': typeof AppAssetsRegisterRoute
   '/_app/assets/tickets': typeof AppAssetsTicketsRoute
+  '/_app/billing/advances': typeof AppBillingAdvancesRoute
   '/_app/billing/card-settlements': typeof AppBillingCardSettlementsRoute
   '/_app/billing/day-end': typeof AppBillingDayEndRoute
   '/_app/billing/deposits': typeof AppBillingDepositsRoute
@@ -3041,6 +3074,8 @@ export interface FileRoutesById {
   '/_app/canteen/credit': typeof AppCanteenCreditRoute
   '/_app/canteen/menu': typeof AppCanteenMenuRoute
   '/_app/canteen/report': typeof AppCanteenReportRoute
+  '/_app/canteen/room-orders': typeof AppCanteenRoomOrdersRoute
+  '/_app/canteen/room-qr': typeof AppCanteenRoomQrRoute
   '/_app/canteen/sales': typeof AppCanteenSalesRoute
   '/_app/cardiology/reporting': typeof AppCardiologyReportingRoute
   '/_app/crm/follow-ups': typeof AppCrmFollowUpsRoute
@@ -3119,6 +3154,7 @@ export interface FileRoutesById {
   '/_app/patients/downtime': typeof AppPatientsDowntimeRoute
   '/_app/patients/register': typeof AppPatientsRegisterRoute
   '/_app/pharmacy/adr': typeof AppPharmacyAdrRoute
+  '/_app/pharmacy/camp-visitors': typeof AppPharmacyCampVisitorsRoute
   '/_app/pharmacy/camps': typeof AppPharmacyCampsRoute
   '/_app/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
   '/_app/pharmacy/ndps': typeof AppPharmacyNdpsRoute
@@ -3387,6 +3423,7 @@ export interface FileRouteTypes {
     | '/assets/maintenance'
     | '/assets/register'
     | '/assets/tickets'
+    | '/billing/advances'
     | '/billing/card-settlements'
     | '/billing/day-end'
     | '/billing/deposits'
@@ -3407,6 +3444,8 @@ export interface FileRouteTypes {
     | '/canteen/credit'
     | '/canteen/menu'
     | '/canteen/report'
+    | '/canteen/room-orders'
+    | '/canteen/room-qr'
     | '/canteen/sales'
     | '/cardiology/reporting'
     | '/crm/follow-ups'
@@ -3485,6 +3524,7 @@ export interface FileRouteTypes {
     | '/patients/downtime'
     | '/patients/register'
     | '/pharmacy/adr'
+    | '/pharmacy/camp-visitors'
     | '/pharmacy/camps'
     | '/pharmacy/ip-issues'
     | '/pharmacy/ndps'
@@ -3751,6 +3791,7 @@ export interface FileRouteTypes {
     | '/assets/maintenance'
     | '/assets/register'
     | '/assets/tickets'
+    | '/billing/advances'
     | '/billing/card-settlements'
     | '/billing/day-end'
     | '/billing/deposits'
@@ -3771,6 +3812,8 @@ export interface FileRouteTypes {
     | '/canteen/credit'
     | '/canteen/menu'
     | '/canteen/report'
+    | '/canteen/room-orders'
+    | '/canteen/room-qr'
     | '/canteen/sales'
     | '/cardiology/reporting'
     | '/crm/follow-ups'
@@ -3849,6 +3892,7 @@ export interface FileRouteTypes {
     | '/patients/downtime'
     | '/patients/register'
     | '/pharmacy/adr'
+    | '/pharmacy/camp-visitors'
     | '/pharmacy/camps'
     | '/pharmacy/ip-issues'
     | '/pharmacy/ndps'
@@ -4116,6 +4160,7 @@ export interface FileRouteTypes {
     | '/_app/assets/maintenance'
     | '/_app/assets/register'
     | '/_app/assets/tickets'
+    | '/_app/billing/advances'
     | '/_app/billing/card-settlements'
     | '/_app/billing/day-end'
     | '/_app/billing/deposits'
@@ -4136,6 +4181,8 @@ export interface FileRouteTypes {
     | '/_app/canteen/credit'
     | '/_app/canteen/menu'
     | '/_app/canteen/report'
+    | '/_app/canteen/room-orders'
+    | '/_app/canteen/room-qr'
     | '/_app/canteen/sales'
     | '/_app/cardiology/reporting'
     | '/_app/crm/follow-ups'
@@ -4214,6 +4261,7 @@ export interface FileRouteTypes {
     | '/_app/patients/downtime'
     | '/_app/patients/register'
     | '/_app/pharmacy/adr'
+    | '/_app/pharmacy/camp-visitors'
     | '/_app/pharmacy/camps'
     | '/_app/pharmacy/ip-issues'
     | '/_app/pharmacy/ndps'
@@ -4687,6 +4735,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppBillingIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/billing/advances': {
+      id: '/_app/billing/advances'
+      path: '/billing/advances'
+      fullPath: '/billing/advances'
+      preLoaderRoute: typeof AppBillingAdvancesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/billing/card-settlements': {
       id: '/_app/billing/card-settlements'
       path: '/billing/card-settlements'
@@ -4846,6 +4901,20 @@ declare module '@tanstack/react-router' {
       path: '/canteen/report'
       fullPath: '/canteen/report'
       preLoaderRoute: typeof AppCanteenReportRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/canteen/room-orders': {
+      id: '/_app/canteen/room-orders'
+      path: '/canteen/room-orders'
+      fullPath: '/canteen/room-orders'
+      preLoaderRoute: typeof AppCanteenRoomOrdersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/canteen/room-qr': {
+      id: '/_app/canteen/room-qr'
+      path: '/canteen/room-qr'
+      fullPath: '/canteen/room-qr'
+      preLoaderRoute: typeof AppCanteenRoomQrRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/canteen/sales': {
@@ -5567,6 +5636,13 @@ declare module '@tanstack/react-router' {
       path: '/pharmacy/adr'
       fullPath: '/pharmacy/adr'
       preLoaderRoute: typeof AppPharmacyAdrRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/pharmacy/camp-visitors': {
+      id: '/_app/pharmacy/camp-visitors'
+      path: '/pharmacy/camp-visitors'
+      fullPath: '/pharmacy/camp-visitors'
+      preLoaderRoute: typeof AppPharmacyCampVisitorsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/pharmacy/camps': {
@@ -7031,6 +7107,7 @@ interface AppRouteChildren {
   AppAssetsMaintenanceRoute: typeof AppAssetsMaintenanceRoute
   AppAssetsRegisterRoute: typeof AppAssetsRegisterRoute
   AppAssetsTicketsRoute: typeof AppAssetsTicketsRoute
+  AppBillingAdvancesRoute: typeof AppBillingAdvancesRoute
   AppBillingCardSettlementsRoute: typeof AppBillingCardSettlementsRoute
   AppBillingDayEndRoute: typeof AppBillingDayEndRoute
   AppBillingDepositsRoute: typeof AppBillingDepositsRoute
@@ -7051,6 +7128,8 @@ interface AppRouteChildren {
   AppCanteenCreditRoute: typeof AppCanteenCreditRoute
   AppCanteenMenuRoute: typeof AppCanteenMenuRoute
   AppCanteenReportRoute: typeof AppCanteenReportRoute
+  AppCanteenRoomOrdersRoute: typeof AppCanteenRoomOrdersRoute
+  AppCanteenRoomQrRoute: typeof AppCanteenRoomQrRoute
   AppCanteenSalesRoute: typeof AppCanteenSalesRoute
   AppCardiologyReportingRoute: typeof AppCardiologyReportingRoute
   AppCrmFollowUpsRoute: typeof AppCrmFollowUpsRoute
@@ -7129,6 +7208,7 @@ interface AppRouteChildren {
   AppPatientsDowntimeRoute: typeof AppPatientsDowntimeRoute
   AppPatientsRegisterRoute: typeof AppPatientsRegisterRoute
   AppPharmacyAdrRoute: typeof AppPharmacyAdrRoute
+  AppPharmacyCampVisitorsRoute: typeof AppPharmacyCampVisitorsRoute
   AppPharmacyCampsRoute: typeof AppPharmacyCampsRoute
   AppPharmacyIpIssuesRoute: typeof AppPharmacyIpIssuesRoute
   AppPharmacyNdpsRoute: typeof AppPharmacyNdpsRoute
@@ -7394,6 +7474,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAssetsMaintenanceRoute: AppAssetsMaintenanceRoute,
   AppAssetsRegisterRoute: AppAssetsRegisterRoute,
   AppAssetsTicketsRoute: AppAssetsTicketsRoute,
+  AppBillingAdvancesRoute: AppBillingAdvancesRoute,
   AppBillingCardSettlementsRoute: AppBillingCardSettlementsRoute,
   AppBillingDayEndRoute: AppBillingDayEndRoute,
   AppBillingDepositsRoute: AppBillingDepositsRoute,
@@ -7414,6 +7495,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppCanteenCreditRoute: AppCanteenCreditRoute,
   AppCanteenMenuRoute: AppCanteenMenuRoute,
   AppCanteenReportRoute: AppCanteenReportRoute,
+  AppCanteenRoomOrdersRoute: AppCanteenRoomOrdersRoute,
+  AppCanteenRoomQrRoute: AppCanteenRoomQrRoute,
   AppCanteenSalesRoute: AppCanteenSalesRoute,
   AppCardiologyReportingRoute: AppCardiologyReportingRoute,
   AppCrmFollowUpsRoute: AppCrmFollowUpsRoute,
@@ -7492,6 +7575,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPatientsDowntimeRoute: AppPatientsDowntimeRoute,
   AppPatientsRegisterRoute: AppPatientsRegisterRoute,
   AppPharmacyAdrRoute: AppPharmacyAdrRoute,
+  AppPharmacyCampVisitorsRoute: AppPharmacyCampVisitorsRoute,
   AppPharmacyCampsRoute: AppPharmacyCampsRoute,
   AppPharmacyIpIssuesRoute: AppPharmacyIpIssuesRoute,
   AppPharmacyNdpsRoute: AppPharmacyNdpsRoute,

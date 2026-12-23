@@ -212,7 +212,7 @@ public sealed class OutboxLaneTests(HospitalServer server) : IAsyncLifetime
         [
             "supplychain.cold-chain-alert", "diagnostics.realtime", "diagnostics.staff-alert", "diagnostics.user-alert",
             "pharmacy.queue.changed", "pharmacy.ndps-alert", "clinical.idsp-alert", "clinical.ams-alert", "lab.analyser.order",
-            "billing.einvoice.reminder", "billing.appointment.prepayment", "billing.tally.post", "billing.tally.check",
+            "billing.advance_messages.reminder", "billing.einvoice.reminder", "billing.appointment.prepayment", "billing.tally.post", "billing.tally.check",
             "billing.tally.late-purchase", "billing.tally.late-entry", "supportservices.cssd-alert", "supportservices.alert",
             "scheduling.stranded-notice", "billing.discharge_approval_recheck", "billing.discharge_approval_withdrawn_notice",
             "tasks.changed", "clinical.order.changed", "clinical.order.placed",

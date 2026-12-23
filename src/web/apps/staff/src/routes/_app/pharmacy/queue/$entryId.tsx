@@ -193,7 +193,7 @@ const useStyles = makeStyles({
   drug: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
   muted: { color: tokens.colorNeutralForeground3 },
   problem: { color: tokens.colorPaletteRedForeground1 },
-  qty: { width: '110px' },
+  qty: { width: '72px' },
   amount: { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' },
   controlled: { borderLeft: `4px solid ${tokens.colorPaletteRedBorder2}` },
   footer: { display: 'flex', flexDirection: 'column', gap: '8px' },
@@ -955,60 +955,72 @@ function EntryScreen({
               columns={
                 open
                   ? [
+                      // Beside the bill, the lines have under 600 px at a 1280 px window, and six columns needed some
+                      // 900: the batch, the amount and the substitution button were out of view (PC check of 21 Dec
+                      // 2026). What is left to give is now under the medicine prescribed, and the amount under the
+                      // quantity given now.
                       {
                         key: 'drug',
                         header: 'Prescribed',
-                        minWidth: 220,
-                        render: (row) => <DrugCell plan={row as LinePlan} />,
+                        minWidth: 180,
+                        render: (row) => {
+                          const p = row as LinePlan;
+                          return (
+                            <div className={styles.drug}>
+                              <DrugCell plan={p} />
+                              <Caption1>
+                                <Text size={200} weight="semibold">
+                                  {formatQty(p.line.remainingQuantity)}
+                                </Text>{' '}
+                                left to give
+                                {p.line.dispensedQuantity > 0 ? ` of ${formatQty(p.line.requestedQuantity)}` : ''}
+                              </Caption1>
+                              {p.usable !== null && (
+                                <Caption1 className={p.usable === 0 ? styles.problem : styles.muted}>
+                                  {p.usable > 0 ? `${formatQty(p.usable)} in stock` : 'Out of stock'}
+                                </Caption1>
+                              )}
+                            </div>
+                          );
+                        },
                       },
                       {
-                        key: 'left',
-                        header: 'Left to give',
-                        align: 'end',
-                        width: 100,
+                        key: 'give',
+                        header: (
+                          <span>
+                            Give now
+                            <Caption1 block className={styles.muted}>
+                              {entry.isInpatient ? 'charge' : 'amount'}
+                            </Caption1>
+                          </span>
+                        ),
+                        width: 80,
                         render: (row) => {
                           const p = row as LinePlan;
                           return (
                             <span>
-                              <Text weight="semibold">{formatQty(p.line.remainingQuantity)}</Text>
-                              {p.line.dispensedQuantity > 0 && (
-                                <Caption1 block className={styles.muted}>
-                                  of {formatQty(p.line.requestedQuantity)}
-                                </Caption1>
-                              )}
-                              <Caption1 block className={p.usable === 0 ? styles.problem : styles.muted}>
-                                {p.usable === null
-                                  ? ''
-                                  : p.usable > 0
-                                    ? `${formatQty(p.usable)} in stock`
-                                    : 'Out of stock'}
+                              <Input
+                                className={styles.qty}
+                                type="number"
+                                min={0}
+                                aria-label={`Quantity of ${p.item?.name ?? p.line.drugName} to give now`}
+                                value={p.quantityText}
+                                disabled={!canDispense}
+                                onChange={(_, d) => setChoice(p.line.id, { quantity: d.value })}
+                              />
+                              <Caption1 block className={styles.amount}>
+                                {p.quantity > 0 ? formatInr(p.amount) : '—'}
                               </Caption1>
                             </span>
                           );
                         },
                       },
                       {
-                        key: 'give',
-                        header: 'Give now',
-                        width: 120,
-                        render: (row) => {
-                          const p = row as LinePlan;
-                          return (
-                            <Input
-                              className={styles.qty}
-                              type="number"
-                              min={0}
-                              aria-label={`Quantity of ${p.item?.name ?? p.line.drugName} to give now`}
-                              value={p.quantityText}
-                              disabled={!canDispense}
-                              onChange={(_, d) => setChoice(p.line.id, { quantity: d.value })}
-                            />
-                          );
-                        },
-                      },
-                      {
                         key: 'batch',
                         header: 'Batch',
+                        // As wide as the medicine (a line table's flexible columns share equally), and as a batch's
+                        // number, expiry and quantity on one badge.
+                        minWidth: 180,
                         render: (row) => {
                           const p = row as LinePlan;
                           if (p.quantity <= 0) {
@@ -1025,17 +1037,6 @@ function EntryScreen({
                             />
                           );
                         },
-                      },
-                      {
-                        key: 'amount',
-                        header: entry.isInpatient ? 'Charge' : 'Amount',
-                        align: 'end',
-                        width: 110,
-                        render: (row) => (
-                          <span className={styles.amount}>
-                            {(row as LinePlan).quantity > 0 ? formatInr((row as LinePlan).amount) : '—'}
-                          </span>
-                        ),
                       },
                       {
                         key: 'actions',
@@ -1057,27 +1058,32 @@ function EntryScreen({
                       },
                     ]
                   : [
+                      // Only the medicine shares what is left: the others each kept its 220 px as well (a line table's
+                      // flexible columns share equally), some 940 px in all where the lines have under 600.
                       {
                         key: 'drug',
                         header: 'Medicine',
-                        minWidth: 220,
+                        minWidth: 180,
                         render: (row) => <DrugSummary line={row as QueueLineDto} />,
                       },
                       {
                         key: 'req',
                         header: 'Prescribed',
                         align: 'end',
+                        width: 90,
                         render: (row) => formatQty((row as QueueLineDto).requestedQuantity),
                       },
                       {
                         key: 'given',
                         header: 'Given',
                         align: 'end',
+                        width: 70,
                         render: (row) => formatQty((row as QueueLineDto).dispensedQuantity),
                       },
                       {
                         key: 'status',
                         header: 'Status',
+                        width: 140,
                         render: (row) => (
                           <StatusBadge
                             status={(row as QueueLineDto).status}

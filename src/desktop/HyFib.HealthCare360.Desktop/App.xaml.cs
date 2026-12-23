@@ -13,6 +13,7 @@ namespace HyFib.HealthCare360.Desktop;
 public partial class App : Application
 {
     private SingleInstance? _instance;
+    private BrowserProfile? _profile;
     private MainWindow? _main;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -47,6 +48,9 @@ public partial class App : Application
 
         _instance.ArgumentsReceived += args => Dispatcher.BeginInvoke(() => _main?.Activate(args));
 
+        _profile = BrowserProfile.Take(DesktopSettings.AppDataDirectory);
+        Log.Information("Browser profile {Folder}", Path.GetFileName(_profile.Folder));
+
         var settings = DesktopSettings.Load();
         if (!settings.IsConfigured)
         {
@@ -63,7 +67,7 @@ public partial class App : Application
 
     internal void ShowMainWindow(DesktopSettings settings, string[] args, string? notice = null)
     {
-        _main = new MainWindow(settings, args, notice);
+        _main = new MainWindow(settings, args, _profile!.Folder, notice);
         _main.Closed += (_, _) =>
         {
             if (_main?.RestartRequested != true)
@@ -100,6 +104,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // The profile first: whoever starts HC360 Desktop next in this session finds it free.
+        _profile?.Dispose();
         _instance?.Dispose();
         Log.Information("HC360 Desktop exiting");
         Log.CloseAndFlush();

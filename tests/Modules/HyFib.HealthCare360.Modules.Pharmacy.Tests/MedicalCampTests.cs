@@ -38,7 +38,7 @@ public sealed class MedicalCampTests
     public void A_closed_camp_takes_no_more_issues_and_its_details_stay_as_they_were()
     {
         var camp = Camp();
-        camp.Close(140, Guid.NewGuid(), Now).IsSuccess.ShouldBeTrue();
+        camp.Close(140, 0, Guid.NewGuid(), Now).IsSuccess.ShouldBeTrue();
 
         camp.Status.ShouldBe(MedicalCampStatus.Closed);
         camp.PeopleSeen.ShouldBe(140);
@@ -46,7 +46,7 @@ public sealed class MedicalCampTests
         camp.RecordMovement(Now).Error!.Code.ShouldBe("camp.closed");
         camp.Update("Renamed", camp.CampDate, "Elsewhere", null, null, Store, null, null).Error!.Code.ShouldBe("camp.closed");
         camp.Name.ShouldBe("Free eye camp");
-        camp.Close(150, null, Now).Error!.Code.ShouldBe("camp.closed");
+        camp.Close(150, 0, null, Now).Error!.Code.ShouldBe("camp.closed");
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class MedicalCampTests
         var camp = Camp();
         camp.Update(camp.Name, camp.CampDate, camp.Place, camp.Organiser, "Dr. K. Selvi", Store, 90, null).IsSuccess.ShouldBeTrue();
 
-        camp.Close(null, null, Now).IsSuccess.ShouldBeTrue();
+        camp.Close(null, 0, null, Now).IsSuccess.ShouldBeTrue();
 
         camp.PeopleSeen.ShouldBe(90);
         camp.DoctorName.ShouldBe("Dr. K. Selvi");
@@ -66,10 +66,10 @@ public sealed class MedicalCampTests
     {
         var camp = Camp();
 
-        camp.Cancel("Rain", 10m, null, Now).Error!.Code.ShouldBe("camp.has_issues");
+        camp.Cancel("Rain", 10m, 0, null, Now).Error!.Code.ShouldBe("camp.has_issues");
         camp.Status.ShouldBe(MedicalCampStatus.Open);
 
-        camp.Cancel(" Rain, postponed ", 0m, null, Now).IsSuccess.ShouldBeTrue();
+        camp.Cancel(" Rain, postponed ", 0m, 0, null, Now).IsSuccess.ShouldBeTrue();
         camp.Status.ShouldBe(MedicalCampStatus.Cancelled);
         camp.CancelReason.ShouldBe("Rain, postponed");
     }

@@ -32,7 +32,8 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.sales` | Counter sales, GST invoices, collection of dues | Pharmacist, HospitalAdmin |
 | `pharmacy.returns` | Sales returns and same-day invoice cancellation; a cancellation, and a return paying money out or writing stock off, waits for someone who approves refunds | Pharmacist, HospitalAdmin |
 | `pharmacy.ip.issue` | Issue to admitted patients, ward returns, cancel ward indents; approve another pharmacist's ward return not restocked | Pharmacist, HospitalAdmin |
-| `pharmacy.ip.refund` | Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward, and approve and pay another pharmacist's request | Pharmacist, HospitalAdmin |
+| `pharmacy.ip.refund` | Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward | Pharmacist, HospitalAdmin |
+| `pharmacy.ip.refund.approve` | Approve a cash refund at the IP pharmacy counter that a pharmacist asked for | HospitalAdmin |
 | `billing.refunds.approve` (Billing's) | Approve a pharmacy cancellation, and a return paying money out or writing stock off, someone else asked for, as every other refund | Accountant, HospitalAdmin |
 | `pharmacy.ip.indent` | Raise ward indents for admitted patients | Pharmacist, HospitalAdmin, **Nurse** |
 | `pharmacy.registers` | View/export the controlled-drug and Schedule H registers, and the NDPS accounts | Pharmacist, HospitalAdmin |
@@ -42,6 +43,7 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.refills` | Authorise refills; approve/reject refill requests | Pharmacist, HospitalAdmin |
 | `pharmacy.gst.configure` | Set the pharmacy's own GST registration (`/gst-registration`) | HospitalAdmin |
 | `pharmacy.camps` | Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused (`/camps`) | Pharmacist, HospitalAdmin |
+| `pharmacy.camps.visitors` | Record the people seen at medical camps, and see them: name, age, phone number and vital signs (`/camps/{campId}/visitors`) | Doctor, Nurse |
 
 **Counter staff** below means any of `pharmacy.queue.read`, `pharmacy.dispense`, `pharmacy.sales`, `pharmacy.ip.issue`.
 Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{id}`, `/ip-issues/{id}`) go through
@@ -354,9 +356,10 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
   the stock ledger only.
 * **Cash refund of paid medicine returned from the ward.** When the medicine was billed and the patient paid, the return's
   credit sits on no bill: the patient is owed it in cash. A holder of `pharmacy.ip.refund` asks for it from the return's
-  row (`pharmacy.ip_return_refund`, reason required); another holder approves it, never the one who asked, and must be
-  able to open the patient's record. The approval makes a self-pay bill of the return's credit lines in Billing, finalized
-  with its own number, and a refund on it approved by the asker and paid in cash by the approver at counter `Pharmacy`, so
+  row (`pharmacy.ip_return_refund`, reason required); a holder of `pharmacy.ip.refund.approve` approves it, by default
+  only the hospital administrator (Nana Hospitals, 22 Dec 2026), never the one who asked, and must be able to open the
+  patient's record. The pharmacist then hands over the cash with the receipt. The approval makes a self-pay bill of the return's credit lines in Billing, finalized
+  with its own number, and a refund on it approved by the asker and paid in cash, in the approver's name, at counter `Pharmacy`, so
   it shows in the day-end report by counter and goes to Tally as a cash refund. The cash paid is capped at the cash the
   stay paid in (else 422 `billing.return_refund_cash`, settled at the billing desk). The amount is what the patient paid
   for the returned units, not their price: less their share of the sale line's and the sale bill's discount, rounded to the
@@ -365,8 +368,17 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
   return already; the refund only moves money. Each return says where it stands (`refund.state`): `Refundable`,
   `OffTheBill` (taken off before billing, nothing paid), `ToThePayer` (an insurer or company settled the bill and gets
   the credit), `AtTheBillingDesk` (the stay still owes, or the credit is on a bill), `Refunded` (with the refund and bill
-  numbers, and the 80 mm receipt the pharmacist prints for the patient to sign). A stay closed after its final bill can
-  still take returns: the late credits make a supplementary bill at the billing desk instead.
+  numbers, and the 80 mm receipt the pharmacist prints: the patient's receipt, and below a line to cut along the
+  hospital's copy, which the patient signs). A stay whose account is closed after its final bill can still take returns
+  while the patient is in: the late credits make a supplementary bill at the billing desk instead.
+* **No returns after the discharge** (Nana Hospitals, 22 Dec 2026). Once the patient is discharged, a ward return is refused
+  (422 `pharmacy.return_after_discharge`), asked again under the stay's lock. So that nothing is left open, a planned
+  discharge waits for the stay's returns (`MedicineReturnDischargeHolds`): 422 `discharge.medicine_return_open` while a
+  ward return waits for approval, and `discharge.medicine_refund_open` while a paid return (`Refundable`) is not handed
+  back or billed yet. Neither can be overridden, and neither holds a death or a patient who left against advice or
+  absconded. A ward return still waiting when they left is refused when it is approved
+  (`pharmacy.return_after_discharge`): the request ends as failed, and nothing is credited, written off or entered in the
+  register.
 
 ### In-patient pharmacy — `/ward-indents`, `/ip-issues` (PH-03)
 | Method | Path | Permission | Request → response |
@@ -377,7 +389,7 @@ Money out of the pharmacy, and stock written off, are made only when a second pe
 | GET | `/ip-issues?page&admissionId&patientId` · `/ip-issues/{id}` | same | → paged `IpIssueListItem` · `IpIssueDetail` (lines with charge ids, returns with their `refund` standing, `pending`: a ward return or a cash refund waiting for a second pharmacist) |
 | POST | `/ip-issues` | `pharmacy.ip.issue` | `IpIssueRequest` (storeId, wardIndentId? or queueEntryId?, patientId, admissionId, visitId, lines[itemId, quantity, batchId?, wardIndentLineId?, queueLineId?, substitutionReason, prescriberConsent, formOverrideReason?, laterBatchReason?], confirmControlledDrugs) → 201 `IpIssueCreated` (id, number, totalAmount); 400 on `admissionId` and 422 `admission.closed` / `admission.cancelled` as for an indent, whatever the issue is against (a direct issue's patient and admission, an indent's, a prescription's); an indent's line of a drug its prescription carries is issued for that prescription line (below). A substitute for a prescription line follows the dispensing rules, its dosage form and release included (422 `pharmacy.substitution_form_mismatch`; `pharmacy.form_override` audited at Critical against the issue). A batch named out of expiry order is refused as at the counter (422 `stock.expiry_order`, *Batches in expiry order*). A medicine no doctor ordered that the allergy and interaction check blocks is refused (422 `medication.order_required`, *A medicine no doctor ordered*) |
 | POST | `/ip-issues/{id}/returns` | `pharmacy.ip.issue` | `WardReturnRequest` (lines[ipIssueLineId, quantity, restock], reason; each line once) → 201 `WardReturnCreated` (id, number, creditAmount) when every line is restocked; otherwise 202 `ApprovalRequestDto` (kind `pharmacy.ward_return`) for a second pharmacist |
-| POST | `/ip-issues/{id}/returns/{returnId}/refund` | `pharmacy.ip.refund` | `{ reason }` → 202 `ApprovalRequestDto` (kind `pharmacy.ip_return_refund`) for a second pharmacist; 422 when the return is not `Refundable` (its standing's reason) or a request already waits |
+| POST | `/ip-issues/{id}/returns/{returnId}/refund` | `pharmacy.ip.refund` | `{ reason }` → 202 `ApprovalRequestDto` (kind `pharmacy.ip_return_refund`) for the hospital administrator; 422 when the return is not `Refundable` (its standing's reason) or a request already waits |
 
 **The patient's own stay.** The ward names the patient and the admission an indent or a direct issue is for, and what
 the pharmacy issues is charged to that stay. So the stay must be the patient's own, in the facility the pharmacy serves,
@@ -612,14 +624,14 @@ counter against a named patient and prescriber.
 
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/api/v1/pharmacy/camps?page&search&status&from&to` | `pharmacy.camps` | → paged `MedicalCampListItem` (camp day, name, place, state, people seen, issues, value given at cost and at MRP), newest camp day first; `search` matches the number, the name or the place |
+| GET | `/api/v1/pharmacy/camps?page&search&status&from&to` | `pharmacy.camps` | → paged `MedicalCampListItem` (camp day, name, place, state, people seen, people recorded by name, issues, value given at cost and at MRP), newest camp day first; `search` matches the number, the name or the place |
 | GET | `/api/v1/pharmacy/camps/{id}` | `pharmacy.camps` | → `MedicalCampDetail`: the camp, its totals (at cost, at MRP, GST on cost), each medicine's issued, came back and given, and each issue with its batches |
 | POST | `/api/v1/pharmacy/camps` | `pharmacy.camps` | `SaveMedicalCampRequest` (name, campDate, place, organiser?, doctorName?, storeId: a pharmacy store, peopleSeen?, notes?) → 201 `PharmacyDocumentCreated` |
 | PUT | `/api/v1/pharmacy/camps/{id}` | `pharmacy.camps` | `SaveMedicalCampRequest` with `version` (required) → 204; 422 `camp.closed` once closed or cancelled |
 | POST | `/api/v1/pharmacy/camps/{id}/issues` | `pharmacy.camps` | `CampIssueRequest` (storeId? (the camp's when left out), remarks?, lines: itemId, quantity, batchId?, laterBatchReason?) → 201 `CampIssueCreated` (id, number, costValue, shortfalls: what the store lacked, the rest went); 422 `camp.closed`, `camp.register_item`, `stock.insufficient` (nothing in stock), `stock.expiry_order` |
 | POST | `/api/v1/pharmacy/camps/{id}/issues/{issueId}/returns` | `pharmacy.camps` | `CampReturnRequest` (lines: campIssueLineId, quantity; reason) → 204, into the batches the lines left; 422 `camp_return.exceeds_issued`, `camp.closed` |
-| POST | `/api/v1/pharmacy/camps/{id}/close` | `pharmacy.camps` | `CloseMedicalCampRequest` (peopleSeen?, version) → 204: what is still out counts as given; nothing more is issued or taken back. Audited `pharmacy.camp_closed` |
-| POST | `/api/v1/pharmacy/camps/{id}/cancel` | `pharmacy.camps` | `CancelMedicalCampRequest` (reason, version) → 204, only when nothing is left issued to it (422 `camp.has_issues`: take it back first). Audited `pharmacy.camp_cancelled` |
+| POST | `/api/v1/pharmacy/camps/{id}/close` | `pharmacy.camps` | `CloseMedicalCampRequest` (peopleSeen?, version) → 204: what is still out counts as given; nothing more is issued or taken back, and nobody more is recorded. 400 on `peopleSeen` when it is fewer than the people recorded; left out, it is theirs. Audited `pharmacy.camp_closed` |
+| POST | `/api/v1/pharmacy/camps/{id}/cancel` | `pharmacy.camps` | `CancelMedicalCampRequest` (reason, version) → 204, only when nothing is left issued to it (422 `camp.has_issues`: take it back first) and nobody is recorded at it (422 `camp.has_visitors`: it took place). Audited `pharmacy.camp_cancelled` |
 
 Every issue and return touches the camp (`last_moved_at`), so a close or cancel made at the same moment conflicts (409)
 instead of passing it by. Each issue line keeps the batch's cost (before GST), its MRP and the item's GST rate of the
@@ -634,6 +646,45 @@ until it is made.
 The reports **Camp medicines given free** (`camp-medicines-issued`: per camp, medicine and batch) and **Medical camp
 summary** (`camp-summary`: per camp) are in Analytics (*Pharmacy: stock*), by the camp's day, with the usual export and
 print.
+
+### Camp visitors — `/camps/{campId}/visitors` (the people seen at a camp)
+Everyone seen at a medical camp, with name, age, phone number and vital signs (`CampVisitor`, table
+`pharmacy.camp_visitors`).
+
+* **A light record, not a registered patient.** A camp sees many people quickly and few of them come to the hospital, so a
+  visitor takes no UHID and appears in no patient list, chart, bill or merge (blood donors are kept apart the same way).
+  The name, age and phone number (E.164) are kept as registration keeps them, so one who comes is registered from them. No
+  link to a registration is made yet.
+* **What is asked.** Name, age in years (months too for a child under three) and phone number, or that the person has
+  none. The vital signs are the chart's: temperature (°F or °C), pulse, respiratory rate, blood pressure, SpO₂, height and
+  weight (BMI is worked out) and blood glucose with when it was taken. Their limits are `RecordVitalsRequestValidator`'s,
+  run on the same request, and the flags `VitalSignsAssessor`'s, for the age on the camp's day. Each is optional, so a
+  person can be recorded at the first table and measured at the next; the screen counts who has none yet. Pain score, GCS
+  and the early warning scores belong to a bed or an emergency and are not asked.
+* **Who.** `pharmacy.camps.visitors` (Doctor and Nurse by default, as for recording vital signs). `pharmacy.camps`, which
+  the pharmacist and the hospital administrator hold, shows only how many were recorded; the visitor endpoints show no
+  medicines or costs. An administrator can give either permission to another role.
+* **On record.** Every change is in the data audit, and every read of the list or a person is `pharmacy.camp_visitors.viewed`
+  (PHI access, with the ids shown). The list masks the phone number. Nothing is deleted: one entered by mistake is marked
+  entered in error with a reason, keeps its number and is not counted. There is no automatic clean-up of these records.
+* **People seen.** `peopleSeen` is the count staff wrote, or the people recorded when they are more (`MedicalCamp.CountSeen`),
+  on the camp screen and in the *Medical camp summary*. A camp kept with only a count keeps it. Closing takes no count
+  below the people recorded; a higher one is allowed, for people seen but not recorded.
+* **Several at once.** A new person is numbered under the camp's row lock, which closing and cancelling take too, so two
+  staff never get the same number and nobody is added behind a close.
+
+| Method | Path | Permission | Request → response |
+|---|---|---|---|
+| GET | `/api/v1/pharmacy/camps/for-visitors?page` | `pharmacy.camps.visitors` | → paged `CampForVisitors` (number, name, day, place, doctor, state, people recorded, without vital signs), newest camp day first; cancelled camps left out |
+| GET | `/api/v1/pharmacy/camps/{campId}/for-visitors` | `pharmacy.camps.visitors` | → `CampForVisitors` |
+| GET | `/api/v1/pharmacy/camps/{campId}/visitors?page&search&withoutVitals` | `pharmacy.camps.visitors` | → paged `CampVisitorListItem` with the flags, latest first; `search` matches the name, the whole phone number or the No. |
+| GET | `/api/v1/pharmacy/camps/{campId}/visitors/{id}` | `pharmacy.camps.visitors` | → `CampVisitorDetail`, with the phone number in full |
+| POST | `/api/v1/pharmacy/camps/{campId}/visitors` | `pharmacy.camps.visitors` | `SaveCampVisitorRequest` → 201 `CampVisitorSaved` (id, serialNumber, flags); 409 `camp_visitor.repeated` for the same name and phone number at the camp, until `confirmedNotRepeated`; 422 `camp.closed` |
+| PUT | `/api/v1/pharmacy/camps/{campId}/visitors/{id}` | `pharmacy.camps.visitors` | `SaveCampVisitorRequest` with `version` (required) → `CampVisitorSaved`; allowed after the camp is closed, since it changes no count; 422 `camp_visitor.voided` |
+| POST | `/api/v1/pharmacy/camps/{campId}/visitors/{id}/entered-in-error` | `pharmacy.camps.visitors` | `CampVisitorErrorRequest` (reason, version) → 204; 422 `camp.closed`, `camp_visitor.voided` |
+
+The medicines given at a camp are not tied to a person: the pharmacy issues a kit to the camp and takes back what is
+left, so what each person was given is not known to it.
 
 ### Dashboard
 | Method | Path | Permission | Request → response |
@@ -796,7 +847,7 @@ Documents made before the date keep the hospital's GSTIN.
 `ward_indents`, `ward_indent_lines`, `ip_issues`, `ip_issue_lines`, `ward_returns`, `ward_return_lines`,
 `controlled_drug_register` (unique `ledger_entry_id`), `refill_requests`, `narcotic_counts`, `narcotic_count_lines`,
 `adr_reports` (unique `number`; drugs as jsonb), `medical_camps` (unique `number`), `camp_issues` (unique `number`),
-`camp_issue_lines` (in the audit trail with their issue). Queue entries and sales use `xmin` optimistic concurrency. Foreign keys
+`camp_issue_lines` (in the audit trail with their issue), `camp_visitors` (unique `camp_id` + `serial_number`). Queue entries and sales use `xmin` optimistic concurrency. Foreign keys
 go to the Patients `Patient` table and to the SupplyChain store, item and stock-batch tables.
 
 ## Open items for maintainers

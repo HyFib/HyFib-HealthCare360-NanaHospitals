@@ -235,7 +235,23 @@ function AiUsage() {
         columns={[
           { key: 'when', header: 'When', width: 180, render: (row) => formatDateTime(row.createdAt) },
           { key: 'who', header: 'Person', render: (row) => person(row.userId) },
-          { key: 'purpose', header: 'What for', render: (row) => purposeLabel(row.purpose) },
+          // Whether it was for a patient sits under what it was for: in a column of its own the table was 62 px too wide
+          // at a 1280 px window, and the result half out of view (PC check of 21 Dec 2026, 1280 px window).
+          {
+            key: 'purpose',
+            header: 'What for',
+            wrap: true,
+            render: (row) => (
+              <span>
+                {purposeLabel(row.purpose)}
+                {row.patientId && (
+                  <Caption1 block className={styles.muted}>
+                    For a patient
+                  </Caption1>
+                )}
+              </span>
+            ),
+          },
           {
             key: 'model',
             header: 'Service',
@@ -259,13 +275,6 @@ function AiUsage() {
             align: 'end',
             priority: 'low',
             render: (row) => formatDuration(row.latencyMs),
-          },
-          {
-            key: 'patient',
-            header: 'For a patient',
-            width: 110,
-            priority: 'low',
-            render: (row) => (row.patientId ? 'Yes' : '—'),
           },
           {
             key: 'result',

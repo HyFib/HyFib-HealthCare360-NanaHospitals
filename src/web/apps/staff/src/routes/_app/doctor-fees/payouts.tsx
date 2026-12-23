@@ -91,7 +91,15 @@ function PayoutsPage() {
           getRowId={(p) => p.id}
           onRowClick={(p) => setOpened(p.id)}
           columns={[
-            { key: 'no', header: 'Payout', width: 150, render: (p) => <Text font="monospace">{p.payoutNumber}</Text> },
+            // The payout number and the status are as wide as they need, the number never cut and the badge widening its
+            // column to fit: at 150 and 170 px, "Paid" was under the pinned Status at a 1280 px window (PC check of
+            // 21 Dec 2026).
+            {
+              key: 'no',
+              header: 'Payout',
+              fitContent: true,
+              render: (p) => <Text font="monospace">{p.payoutNumber}</Text>,
+            },
             {
               key: 'doctor',
               header: 'Doctor',
@@ -120,7 +128,7 @@ function PayoutsPage() {
             {
               key: 'status',
               header: 'Status',
-              width: 170,
+              width: 130,
               render: (p) => <StatusBadge status={p.status} label={PAYOUT_STATUS_LABEL[p.status]} />,
             },
           ]}

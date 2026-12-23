@@ -35,6 +35,12 @@ public static class BillingPermissions
     /// </summary>
     public const string EInvoice = "billing.einvoice";
 
+    /// <summary>
+    /// Check the receipts of in-patient advances and send them to patients on WhatsApp, or hold them back. Whoever took an
+    /// advance does not check it.
+    /// </summary>
+    public const string AdvancesSend = "billing.advances.send";
+
     /// <summary>Read the GST returns: GSTR-1 (with the GSTN offline tool's JSON) and GSTR-3B of the facility's GSTIN.</summary>
     public const string GstReturns = "billing.gst.returns";
 
@@ -71,6 +77,7 @@ public static class BillingPermissions
             [SystemRoles.Cashier, SystemRoles.Billing, SystemRoles.HospitalAdmin]),
         new(RefundsApprove, "Billing", "Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included), credit notes, write-offs, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for", Approvers),
         new(Deposits, "Billing", "Collect in-patient advances (deposits)", [SystemRoles.Cashier, SystemRoles.Billing, SystemRoles.HospitalAdmin]),
+        new(AdvancesSend, "Billing", "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back", Approvers),
         new(Shifts, "Billing", "Open and close cashier shifts; day-end collection report",
             [SystemRoles.Cashier, SystemRoles.Billing, SystemRoles.FrontOffice, SystemRoles.Accountant, SystemRoles.HospitalAdmin]),
         new(TariffsManage, "Billing", "Maintain tariff plans, prices and packages", [SystemRoles.Billing, SystemRoles.HospitalAdmin]),

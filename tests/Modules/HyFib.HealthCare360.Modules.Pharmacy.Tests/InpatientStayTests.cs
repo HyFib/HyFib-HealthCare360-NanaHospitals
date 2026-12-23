@@ -64,6 +64,18 @@ public sealed class InpatientStayTests
     }
 
     [Fact]
+    public void The_ward_returns_medicine_until_the_patient_is_discharged()
+    {
+        InpatientStays.ReturnRefusal(Stay(Ravi)).ShouldBeNull();
+        InpatientStays.ReturnRefusal(Stay(Ravi, StayStatus.Cancelled)).ShouldBeNull("medicine issued on an admission made in error still comes back");
+        InpatientStays.ReturnRefusal(null).ShouldBeNull();
+
+        var refusal = InpatientStays.ReturnRefusal(Stay(Ravi, StayStatus.Discharged)).ShouldNotBeNull();
+        refusal.Code.ShouldBe("pharmacy.return_after_discharge");
+        refusal.Message.ShouldContain("NHIP26000042");
+    }
+
+    [Fact]
     public void A_mismatch_is_named_before_the_stays_status()
     {
         // Meena's stay has ended: what is wrong with the request is first that the stay is not Ravi's.

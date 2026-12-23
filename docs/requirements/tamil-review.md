@@ -51,6 +51,10 @@ Points we would most like checked:
 * The replies to a save sent twice (rows 156 to 166) use "சேமிக்கப்பட்டது" for *saved* and "கோரிக்கை" for *request*, as
   the other messages do. Patients see rows 159 to 166 after a weak connection; rows 156 to 158 name the Idempotency-Key
   and reach a patient only if the app itself goes wrong.
+* Food ordered from the QR code at a bed (rows 206 to 218), read by the patient's family on their own phone: "ஆர்டர்"
+  for an *order* (patients say it this way more often than "உணவுக் கோரிக்கை"), "சிற்றுண்டிச்சாலை" for the *canteen*
+  (as in row 192; some may say "கேன்டீன்"), "சமையலறை" for the *kitchen* and "செவிலியர் நிலையம்" for the *nurses'
+  station*. The item names in `{item}` stay as the canteen typed them.
 
 ## Document labels (bills, prescriptions, reports, discharge summaries)
 
@@ -150,7 +154,6 @@ Points we would most like checked:
 | 92 | `doc.bill.mode.insurance` | Insurance settlement | காப்பீட்டுத் தொகை (செட்டில்மென்ட்) | |
 | 93 | `doc.bill.mode.wallet` | Wallet | வாலெட் | |
 | 94 | `doc.bill.mode.advance` | Advance adjusted | முன்பணத்திலிருந்து சரிசெய்யப்பட்டது | |
-| 95 | `doc.bill.sign_patient` | Patient / attendant | நோயாளி / உடனிருப்பவர் | |
 | 96 | `doc.bill.sign_authorised` | Authorised signatory | அங்கீகரிக்கப்பட்ட கையொப்பதாரர் | |
 | 97 | `doc.clinical.facility_registration` | Reg. {number} | பதிவு {number} | |
 | 98 | `doc.clinical.doctor_registration` | Reg. No. {number} | பதிவு எண் {number} | |
@@ -467,6 +470,19 @@ Points we would most like checked:
 | 203 | `message.feature.ai_assistant_off_title` | The AI assistant is turned off | AI உதவியாளர் வசதி நிறுத்தப்பட்டுள்ளது | |
 | 204 | `message.feature.remote_monitoring_off_title` | Remote monitoring is turned off | தொலைநிலைக் கண்காணிப்பு வசதி நிறுத்தப்பட்டுள்ளது | |
 | 205 | `message.feature.fhir_api_off_title` | The FHIR API is turned off | FHIR API வசதி நிறுத்தப்பட்டுள்ளது | |
+| 206 | `message.roomorder.no_patient` | Food can't be ordered from this bed now: nobody is admitted in it. Please ask at the nurses' station. | இந்தப் படுக்கையிலிருந்து இப்போது உணவு ஆர்டர் செய்ய முடியாது: இதில் நோயாளி யாரும் அனுமதிக்கப்படவில்லை. செவிலியர் நிலையத்தில் கேளுங்கள். | |
+| 207 | `message.roomorder.patient_diet` | Food can't be ordered for the patient right now. Please ask the nurse. You can still order for yourself. | இப்போது நோயாளிக்கு உணவு ஆர்டர் செய்ய முடியாது. செவிலியரிடம் கேளுங்கள். உங்களுக்காக நீங்கள் இப்போதும் ஆர்டர் செய்யலாம். | |
+| 208 | `message.roomorder.item_gone` | One of the items you chose is no longer on the menu. Please refresh the menu and order again. | நீங்கள் தேர்ந்தெடுத்த பொருட்களில் ஒன்று இப்போது மெனுவில் இல்லை. மெனுவைப் புதுப்பித்து மீண்டும் ஆர்டர் செய்யுங்கள். | |
+| 209 | `message.roomorder.item_unavailable` | {item} is no longer on the menu. Please refresh the menu and order again. | {item} இப்போது மெனுவில் இல்லை. மெனுவைப் புதுப்பித்து மீண்டும் ஆர்டர் செய்யுங்கள். | |
+| 210 | `message.roomorder.sold_out` | {item} has run out. Please choose something else. | {item} தீர்ந்துவிட்டது. வேறு ஏதாவது தேர்ந்தெடுங்கள். | |
+| 211 | `message.roomorder.few_left` | Only {count} {item} left. Please order fewer. | {item}: {count} மட்டுமே மீதம் உள்ளது. குறைவாக ஆர்டர் செய்யுங்கள். | |
+| 212 | `message.roomorder.too_many_open` | This bed already has {count} orders on the way. Please wait for one to arrive before ordering more. | இந்தப் படுக்கைக்கு ஏற்கெனவே {count} ஆர்டர்கள் வந்துகொண்டிருக்கின்றன. மேலும் ஆர்டர் செய்யும் முன், அவற்றில் ஒன்று வந்து சேரும் வரை காத்திருங்கள். | |
+| 213 | `message.roomorder.daily_limit` | This order would take today's room orders past ₹{amount}, the most the hospital allows in a day. Please ask at the nurses' station, or order at the canteen counter. | இந்த ஆர்டரால் இன்றைய அறை ஆர்டர்கள் ₹{amount} ஐத் தாண்டும்; ஒரு நாளில் மருத்துவமனை அனுமதிக்கும் அதிகபட்சம் இதுவே. செவிலியர் நிலையத்தில் கேளுங்கள், அல்லது சிற்றுண்டிச்சாலைக் கவுண்டரில் ஆர்டர் செய்யுங்கள். | |
+| 214 | `message.roomorder.taken_on` | The kitchen has already taken this order on, so it can't be cancelled here. Please tell the canteen staff. | சமையலறை இந்த ஆர்டரை ஏற்கெனவே எடுத்துக்கொண்டது, எனவே இதை இங்கே ரத்து செய்ய முடியாது. சிற்றுண்டிச்சாலை ஊழியர்களிடம் சொல்லுங்கள். | |
+| 215 | `message.roomorder.add_item` | Add at least one item. | குறைந்தது ஒரு பொருளைத் தேர்ந்தெடுங்கள். | |
+| 216 | `message.roomorder.max_lines` | An order can have at most {count} items. | ஒரு ஆர்டரில் அதிகபட்சம் {count} பொருட்கள் இருக்கலாம். | |
+| 217 | `message.roomorder.each_once` | Each item once, with how many you want. | ஒவ்வொரு பொருளையும் ஒருமுறை மட்டும் தேர்ந்தெடுத்து, எத்தனை வேண்டும் என்று குறிப்பிடுங்கள். | |
+| 218 | `message.roomorder.quantity` | Order 1 to {count} of each item. | ஒவ்வொரு பொருளையும் 1 முதல் {count} வரை ஆர்டர் செய்யுங்கள். | |
 
 ## Portal text for confirming records on a number
 
@@ -619,3 +635,53 @@ hospital).
 | 14 | `doc.receipt.payment_id` | Payment ID {id} | கட்டண அடையாள எண் {id} | |
 | 15 | `doc.receipt.reversed` | {amount} of this payment was not received and was reversed. | இந்தக் கட்டணத்தில் {amount} பெறப்படவில்லை; அது திரும்பப் பெறப்பட்டது. | |
 | 16 | `doc.receipt.computer_generated` | This is a computer-generated receipt. | இது கணினியால் உருவாக்கப்பட்ட ரசீது ஆகும். | |
+
+## The stay, the pay mode and the signature lines on the bill
+
+An IP bill now prints the stay's details, and the final bill an account of the whole stay with its advances and balance;
+an OP bill prints *Full paid* or *Hold* in place of the payer. Please check especially "அனுமதிக் காலம்" for the *stay*, "இடைக்கால பில்" for an *interim bill* and the word for *Hold*, a bill with money still to be paid.
+
+| # | Key | English | Tamil | OK? |
+|---|---|---|---|---|
+| 1 | `doc.bill.pay_mode` | Pay mode | செலுத்திய முறை | |
+| 2 | `doc.bill.pay_mode.full_paid` | Full paid | முழுமையாகச் செலுத்தப்பட்டது | |
+| 3 | `doc.bill.pay_mode.hold` | Hold | நிறுத்திவைப்பு (தொகை நிலுவை) | |
+| 4 | `doc.bill.mobile` | Mobile | மொபைல் | |
+| 5 | `doc.bill.opd_number` | OPD no. | வெளிநோயாளி (OPD) எண் | |
+| 6 | `doc.bill.ipd_number` | IPD no. | உள்நோயாளி (IPD) எண் | |
+| 7 | `doc.bill.doctor` | Doctor | மருத்துவர் | |
+| 8 | `doc.bill.department` | Department | துறை | |
+| 9 | `doc.bill.procedure` | Procedure done | செய்யப்பட்ட சிகிச்சை முறை | |
+| 10 | `doc.bill.discharge_advised` | Discharge advised | டிஸ்சார்ஜ் அறிவுறுத்தப்பட்டது | |
+| 11 | `doc.bill.bed_moved` | {bed} (earlier: {earlier}) | {bed} (முன்பு: {earlier}) | |
+| 12 | `doc.bill.net_amount_this_bill` | Net amount (this bill) | நிகரத் தொகை (இந்த பில்) | |
+| 13 | `doc.bill.stay.title` | Stay summary: the whole stay | அனுமதிக் காலச் சுருக்கம்: முழுக் காலமும் | |
+| 14 | `doc.bill.stay.bill` | Bill | பில் | |
+| 15 | `doc.bill.stay.services` | Services | சேவைகள் | |
+| 16 | `doc.bill.stay.this_bill` | this bill | இந்த பில் | |
+| 17 | `doc.bill.stay.interim_bill` | interim bill | இடைக்கால பில் | |
+| 18 | `doc.bill.stay.charges` | Overall hospital charges for the stay | முழு அனுமதிக் காலத்திற்கான மொத்த மருத்துவமனைக் கட்டணம் | |
+| 19 | `doc.bill.stay.advances` | Advances received | பெறப்பட்ட முன்பணம் | |
+| 20 | `doc.bill.stay.less_payer` | Less: payable by {payer} | கழிவு: {payer} செலுத்த வேண்டியது | |
+| 21 | `doc.bill.stay.debit_notes` | Add: debit notes | கூட்டல்: டெபிட் நோட் | |
+| 22 | `doc.bill.stay.less_advances` | Less: advances received | கழிவு: பெறப்பட்ட முன்பணம் | |
+| 23 | `doc.bill.stay.advance_refunded` | Add: advance refunded | கூட்டல்: திருப்பித் தரப்பட்ட முன்பணம் | |
+| 24 | `doc.bill.stay.less_payments` | Less: other payments | கழிவு: பிற செலுத்தல்கள் | |
+| 25 | `doc.bill.stay.balance` | Balance to pay for the stay | முழு அனுமதிக் காலத்திற்குச் செலுத்த வேண்டிய மீதி | |
+| 26 | `doc.bill.stay.balance_words` | Balance to pay for the stay: {words} | முழு அனுமதிக் காலத்திற்குச் செலுத்த வேண்டிய மீதி (எழுத்தில்): {words} | |
+| 27 | `doc.bill.sign_billed_by` | Billed by | பில் தயாரித்தவர் | |
+| 28 | `doc.bill.sign_checked_by` | Checked by | சரிபார்த்தவர் | |
+| 29 | `doc.bill.sign_cashier` | Cashier | காசாளர் | |
+| 30 | `doc.bill.reception_copy` | Reception copy | வரவேற்பு நகல் | |
+| 31 | `doc.bill.balance_due_words` | Balance due: {words} | செலுத்த வேண்டிய மீதித் தொகை (எழுத்தில்): {words} | |
+| 32 | `doc.bill.paid_by_patient_words` | Paid by patient: {words} | நோயாளி செலுத்தியது (எழுத்தில்): {words} | |
+| 33 | `doc.bill.stay.pharmacy` | Pharmacy | மருந்தகம் | |
+| 34 | `doc.bill.stay.ward_medicines` | Medicines issued to the ward (in the charges above) | வார்டுக்கு வழங்கப்பட்ட மருந்துகள் (மேலே உள்ள கட்டணத்தில் அடங்கும்) | |
+| 35 | `doc.bill.stay.counter_bill` | Pharmacy counter credit bill {number} | மருந்தக கவுண்டர் கடன் பில் {number} | |
+| 36 | `doc.bill.stay.counter_note` | The counter credit bills are the pharmacy's own invoices and show what is still due on them. | கவுண்டர் கடன் பில்கள் மருந்தகத்தின் சொந்த பில்கள்; அவற்றில் செலுத்த வேண்டிய மீதி இங்கே காட்டப்படுகிறது. | |
+| 37 | `doc.bill.stay.add_pharmacy` | Add: pharmacy counter credit bills | கூட்டல்: மருந்தக கவுண்டர் கடன் பில்கள் | |
+| 38 | `doc.bill.stay.total` | Overall total for the stay | முழு அனுமதிக் காலத்திற்கான மொத்தத் தொகை | |
+| 39 | `doc.bill.stay.net_refund` | Net refund for the stay, both counters together | முழு அனுமதிக் காலத்திற்கான நிகரத் திருப்பித் தொகை, இரண்டு கவுண்டர்களும் சேர்த்து | |
+| 40 | `doc.bill.stay.pay_at_billing` | Pay at the billing counter | பில்லிங் கவுண்டரில் செலுத்த வேண்டியது | |
+| 41 | `doc.bill.stay.refund_at_billing` | Refund at the billing counter | பில்லிங் கவுண்டரில் திருப்பித் தரப்படும் தொகை | |
+| 42 | `doc.bill.stay.pay_at_pharmacy` | Pay at the pharmacy counter | மருந்தகக் கவுண்டரில் செலுத்த வேண்டியது | |

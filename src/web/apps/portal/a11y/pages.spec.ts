@@ -8,7 +8,7 @@ import {
 } from '@hc360/ui/testing/browser';
 import { createFakeFetch, problem } from '@hc360/ui/testing/fake-api';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { DOCTOR_ID, PORTAL_ANSWERS, SLOT_DAYS, USER } from '../src/test/fixtures';
+import { BED_CARD, DOCTOR_ID, PORTAL_ANSWERS, ROOM_ORDER, SLOT_DAYS, USER } from '../src/test/fixtures';
 
 // The patient portal's main pages, built and in Chromium, with canned data (SRS UX-10): axe-core with every WCAG 2.2
 // A/AA rule, colour contrast and 24 px targets included, and a walk with Tab that wants focus visible at every stop. On
@@ -31,6 +31,13 @@ interface PortalPage {
 }
 
 const FIRST_SLOT = SLOT_DAYS[0]!.slots[0]!.startsAt;
+
+/** Two plates of idli for the patient, put together from the bed's menu. */
+const orderIdli = async (page: Page) => {
+  await page.getByRole('button', { name: 'Add Idli (2 pcs)' }).click();
+  await page.getByRole('button', { name: 'One more Idli (2 pcs)' }).click();
+  await page.getByRole('radio', { name: 'The patient', exact: true }).check();
+};
 
 const PAGES: PortalPage[] = [
   {
@@ -79,6 +86,24 @@ const PAGES: PortalPage[] = [
     path: '/portal/rates',
     signedIn: false,
     ready: (page) => page.getByText('Complete blood count'),
+  },
+  {
+    name: 'food ordered to the bed with its QR card, not signed in',
+    path: `/portal/room-order/${BED_CARD}`,
+    signedIn: false,
+    ready: (page) => page.getByRole('button', { name: 'Place order' }),
+    act: orderIdli,
+  },
+  {
+    name: 'food ordered to the bed, the order placed',
+    path: `/portal/room-order/${BED_CARD}`,
+    signedIn: false,
+    ready: (page) => page.getByRole('button', { name: 'Place order' }),
+    act: async (page) => {
+      await orderIdli(page);
+      await page.getByRole('button', { name: 'Place order' }).click();
+      await expect(page.getByRole('region', { name: 'Your orders' }).getByText(ROOM_ORDER.orderNumber)).toBeVisible();
+    },
   },
   {
     name: 'bills',

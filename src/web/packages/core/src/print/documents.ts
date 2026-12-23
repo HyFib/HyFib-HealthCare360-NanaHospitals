@@ -1,4 +1,4 @@
-import { printHtml, type PrintOutcome } from './print';
+import { printHtml, type PrintOptions, type PrintOutcome } from './print';
 
 /**
  * A document the server makes from its one template (lab, radiology and cardiology reports, prescriptions, discharge
@@ -15,9 +15,15 @@ export interface PrintableDocumentDto {
   html: string;
 }
 
-/** Prints a document made by the server as it is, on its own paper size and orientation. */
-export function printPrintableDocument(printable: PrintableDocumentDto): Promise<PrintOutcome | undefined> {
-  return printHtml(printable.html, { pageSize: printable.pageSize, landscape: printable.landscape });
+/**
+ * Prints a document made by the server as it is, on its own paper size and orientation, on the printer already chosen
+ * (`choosePrinter`), if any.
+ */
+export function printPrintableDocument(
+  printable: PrintableDocumentDto,
+  chosen: PrintOptions = {},
+): Promise<PrintOutcome | undefined> {
+  return printHtml(printable.html, { ...chosen, pageSize: printable.pageSize, landscape: printable.landscape });
 }
 
 /** Saves a file through the browser's download (works in HC360 Desktop and on tablets). */

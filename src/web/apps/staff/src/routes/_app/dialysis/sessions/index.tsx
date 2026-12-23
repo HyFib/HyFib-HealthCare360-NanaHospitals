@@ -1,6 +1,6 @@
-import { Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
+import { Caption1, Field, Input, SearchBox, Select, Text } from '@fluentui/react-components';
 import { formatDateOnly, formatTime, useSearchText } from '@hc360/core';
-import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
+import { DataTable, FilterBar, Page, PageHeader, Section, WholeText } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { usePermission } from '@/lib/permissions';
@@ -110,10 +110,36 @@ function DialysisSessionsPage() {
           getRowId={(s) => s.id}
           onRowClick={(s) => void navigate({ to: '/dialysis/sessions/$id', params: { id: s.id } })}
           columns={[
-            { key: 'date', header: 'Date', width: 130, render: (s) => formatDateOnly(s.scheduledDate) },
-            { key: 'shift', header: 'Shift', width: 100, render: (s) => shiftLabel[s.shift] },
-            { key: 'patient', header: 'Patient', render: (s) => <Text weight="semibold">{s.patientName}</Text> },
-            { key: 'uhid', header: 'UHID', priority: 'low', render: (s) => <Text font="monospace">{s.uhid}</Text> },
+            // At a 1280 px window the Status column covered the billing (PC check of 21 Dec 2026, 1280 px window): the
+            // shift now sits under the date, and the UHID under the patient.
+            {
+              key: 'date',
+              header: 'Date, shift',
+              width: 110,
+              render: (s) => (
+                <span>
+                  {formatDateOnly(s.scheduledDate)}
+                  <Caption1 block>{shiftLabel[s.shift]}</Caption1>
+                </span>
+              ),
+            },
+            {
+              key: 'patient',
+              header: 'Patient',
+              wrap: true,
+              render: (s) => (
+                <span>
+                  <Text weight="semibold">{s.patientName}</Text>
+                  <Caption1 block>
+                    <WholeText>
+                      <Text font="monospace" size={200}>
+                        {s.uhid}
+                      </Text>
+                    </WholeText>
+                  </Caption1>
+                </span>
+              ),
+            },
             { key: 'machine', header: 'Machine', width: 100, render: (s) => s.machineCode ?? '—' },
             {
               key: 'time',

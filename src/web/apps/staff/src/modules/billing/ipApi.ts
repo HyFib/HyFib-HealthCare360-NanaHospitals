@@ -22,6 +22,9 @@ export interface IpAccountListItem {
   estimatedAmount: number;
   depositBalance: number;
   hasPackage: boolean;
+  /** The surgery's approximate cost, printed on the stay's advance receipts. */
+  surgeryEstimate?: number | null;
+  version: number;
 }
 
 export interface IpAccountDetail {
@@ -47,6 +50,8 @@ export interface IpAccountDetail {
   dischargedAt: string | null;
   status: IpAccountStatus;
   estimatedAmount: number;
+  /** The surgery's approximate cost, printed on the stay's advance receipts. */
+  surgeryEstimate?: number | null;
   depositReceived: number;
   depositAdjusted: number;
   depositRefunded: number;
@@ -144,6 +149,20 @@ export interface RunningBillLine {
   cancelNeedsApproval?: boolean;
   /** When its cancellation was asked for, while that waits for approval. */
   cancellationAskedAt?: string | null;
+  /** The head of the family's provisional bill it goes under. */
+  head: BillHead;
+}
+
+/** The heads of the family's provisional bill: intensive care, theatre, doctor visits and diet are all general. */
+export type BillHead = 'General' | 'Laboratory' | 'Pharmacy' | 'Rooms' | 'Imaging';
+
+/** A credit bill of the pharmacy's counter with a balance still due: the pharmacy's own invoice, never billed again here. */
+export interface CounterCreditBill {
+  invoiceNumber: string;
+  soldAt: string;
+  net: number;
+  paid: number;
+  due: number;
 }
 
 export interface PackageLineStatus {
@@ -201,6 +220,8 @@ export interface RunningBill {
   returnsNet: number;
   /** Why the stay is free of cost by law: the estimate the patient pays is nothing. */
   freeTreatmentReason?: string | null;
+  /** The pharmacy counter's credit bills of the stay still owed: in none of the amounts above, which are the hospital's. */
+  pharmacyCredits?: CounterCreditBill[] | null;
 }
 
 export interface SettlementResult {
@@ -370,6 +391,9 @@ export const ipQueries = {
 };
 
 export const ipApi = {
+  /** The surgery's approximate cost, for the stay's advance receipts; null or 0 removes it. */
+  estimateSurgery: (id: string, amount: number | null, version: number) =>
+    api.put<void>(`/api/v1/billing/ip-accounts/${id}/surgery-estimate`, { amount, version }),
   /** Nothing when saved; the request when a plan other than the payer's waits for a second person. */
   update: (id: string, request: UpdateIpAccountRequest) =>
     api.put<ApprovalRequestDto | undefined>(`/api/v1/billing/ip-accounts/${id}`, request),

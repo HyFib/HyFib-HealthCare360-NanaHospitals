@@ -17,6 +17,7 @@ public sealed class AntiAutomationEndpointTests
     [InlineData("POST", "/api/v1/public/portal-links/{token}/otp", AntiAutomationActions.Otp)]
     [InlineData("POST", "/api/v1/public/feedback/forms/{token}", AntiAutomationActions.Feedback)]
     [InlineData("POST", "/api/v1/public/feedback/invitations/{token}", AntiAutomationActions.Feedback)]
+    [InlineData("POST", "/api/v1/public/room-orders/{token}/orders", AntiAutomationActions.RoomOrder)]
     public void Abusable_anonymous_endpoints_ask_for_a_proof_of_work(string method, string route, string action) =>
         Endpoint(method, route).Metadata.GetMetadata<RequiresProofOfWorkMetadata>().ShouldNotBeNull().Action.ShouldBe(action);
 
@@ -28,6 +29,7 @@ public sealed class AntiAutomationEndpointTests
     [InlineData("POST", "/api/v1/auth/otp/request")]
     [InlineData("POST", "/api/v1/public/feedback/forms/{token}")]
     [InlineData("POST", "/api/v1/public/feedback/invitations/{token}")]
+    [InlineData("POST", "/api/v1/public/room-orders/{token}/orders")]
     public void A_validated_request_is_validated_before_its_proof_is_checked(string method, string route)
     {
         var metadata = Endpoint(method, route).Metadata.ToList();
@@ -43,6 +45,8 @@ public sealed class AntiAutomationEndpointTests
     [InlineData("POST", "/api/v1/public/challenge")]
     [InlineData("POST", "/api/v1/public/unsubscribe/{token}")]
     [InlineData("GET", "/api/v1/public/portal-links/{token}")]
+    [InlineData("GET", "/api/v1/public/room-orders/{token}")]
+    [InlineData("POST", "/api/v1/public/room-orders/{token}/orders/{orderId:guid}/cancel")]
     public void Others_do_not(string method, string route) =>
         Endpoint(method, route).Metadata.GetMetadata<RequiresProofOfWorkMetadata>().ShouldBeNull();
 

@@ -16,7 +16,7 @@ import {
 } from '@fluentui/react-components';
 import { ArrowSyncRegular, CheckmarkCircleRegular, OpenRegular } from '@fluentui/react-icons';
 import { formatDateTime, formatInr } from '@hc360/core';
-import { DataTable, Page, PageHeader, Section, StatusBadge, useNotify } from '@hc360/ui';
+import { DataTable, Page, PageHeader, Section, StatusBadge, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -121,11 +121,14 @@ function SimulatorRecordsPage() {
           error={view.error}
           onRetry={() => void view.refetch()}
           getRowId={(f) => f.code}
+          // Every column had a width, 1,326 px in all, so at a 1280 px window "Made" was half out of view and "Newest" past
+          // the edge (PC check of 21 Dec 2026, 1280 px window). The kind of record now takes what the others leave and
+          // wraps, the dates wrap, and the newest records are listed one under another.
           columns={[
             {
               key: 'what',
               header: 'Records',
-              width: 380,
+              wrap: true,
               render: (f) => (
                 <span>
                   <Text weight="semibold">{f.title}</Text>
@@ -138,7 +141,7 @@ function SimulatorRecordsPage() {
             {
               key: 'severity',
               header: 'Severity',
-              width: 110,
+              width: 90,
               render: (f) => (
                 <StatusBadge
                   status={f.severity}
@@ -146,15 +149,26 @@ function SimulatorRecordsPage() {
                 />
               ),
             },
-            { key: 'found', header: 'Found', width: 140, render: (f) => foundText(f) },
-            { key: 'open', header: 'Still open', width: 140, render: (f) => openText(f) },
-            { key: 'when', header: 'Made', width: 220, priority: 'low', render: (f) => whenText(f) },
+            { key: 'found', header: 'Found', width: 110, render: (f) => foundText(f) },
+            { key: 'open', header: 'Still open', width: 100, render: (f) => openText(f) },
+            { key: 'when', header: 'Made', width: 170, wrap: true, priority: 'low', render: (f) => whenText(f) },
             {
               key: 'examples',
               header: 'Newest',
-              width: 240,
+              width: 130,
               priority: 'low',
-              render: (f) => <Text font="monospace">{f.examples.join(', ') || '—'}</Text>,
+              render: (f) =>
+                f.examples.length > 0 ? (
+                  <span>
+                    {f.examples.map((example) => (
+                      <Text key={example} font="monospace" block>
+                        <WholeText>{example}</WholeText>
+                      </Text>
+                    ))}
+                  </span>
+                ) : (
+                  '—'
+                ),
             },
           ]}
           emptyTitle={data?.latest ? 'Nothing made by a simulator' : 'Not swept yet'}
