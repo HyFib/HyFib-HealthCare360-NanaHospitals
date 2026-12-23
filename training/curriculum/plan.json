@@ -33,12 +33,16 @@
       "add": ["/purchase/payments"]
     },
     {
+      "id": "w6-canteen-manager",
+      "add": ["/canteen/room-orders"]
+    },
+    {
       "id": "w6-hr-manager",
       "add": ["/hr/roster-setup", "/hr/roster-swaps", "/hr/overtime"]
     },
     {
       "id": "w7-hospital-admin",
-      "add": ["/tasks/turnaround"]
+      "add": ["/tasks/turnaround", "/canteen/room-qr"]
     }
   ],
   "waived": []

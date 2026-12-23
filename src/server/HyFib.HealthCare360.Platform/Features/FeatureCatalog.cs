@@ -344,8 +344,8 @@ public static class FeatureCatalog
 
     public static FeatureDefinition Canteen { get; } = Department(
         FeatureKeys.Canteen, FeatureSections.SupportServices, "Canteen",
-        "The canteen's sales, staff credit and day book.",
-        "Nothing is sold at the canteen through HC360. " + RecordsStay,
+        "The canteen's sales, staff credit and day book, and the food ordered from the QR codes at the beds.",
+        "Nothing is sold at the canteen through HC360, and the QR codes at the beds take no orders. " + RecordsStay,
         "The canteen is turned off");
 
     public static FeatureDefinition Linen { get; } = Department(

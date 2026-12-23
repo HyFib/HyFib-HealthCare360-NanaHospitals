@@ -352,7 +352,7 @@ What they all share:
 | **SMS delivery receipts** | MSG91 and generic gateways: a shared token in the address (`?token=`), and the gateway's addresses if an allow-list is set. Twilio: its `X-Twilio-Signature` (HMAC-SHA1, Twilio's scheme) | As strong as the token; refusals are logged |
 | **WhatsApp callbacks** (Meta) | An `X-Hub-Signature-256` (HMAC-SHA256 of the body with the app secret); the verify token for Meta's subscription check | Too large to guess; refusals are logged |
 | **FHIR API** | SMART on FHIR (App Launch 2.0, Backend Services): an opaque access token of 256 random bits, 15 minutes, stored only as its SHA-256, from `POST /oauth2/token`. Apps: authorization code with PKCE (S256 only), the code single use for ten minutes, issued after a staff member who holds `fhir.read` authorizes the app in the staff app; a code presented twice revokes the token it bought. Backend services: client credentials with a JWT client assertion signed by a public key registered for the client (RS384, ES384, RS256, ES256; RSA 2048+ or EC P-256/P-384; at most 5 minutes; `aud` the token endpoint; each `jti` accepted once). Clients are registered by one administrator (`fhir.clients.manage`) and issued nothing until a second approves (`interop.smart_client`); suspension revokes every token at once. Tokens read only the FHIR API, as the account they were issued for, so its permissions, its facility and each patient's consent still apply, and their scopes narrow it further. Partners not yet moved keep a staff sign-in whose roles hold `fhir.read`; a client registered to replace an account's password sign-in makes the FHIR API refuse that account's sessions (`smart-required`) | Assertions: signature, one use; codes: PKCE verifier, one use; refusals audited (`smart.token_refused`) |
-| **Patient links** | Feedback forms: a 128-bit token on the hospital's QR poster, which any patient may answer. Feedback invitations: 128 bits, 14 days, one answer. Unsubscribe links: 128 bits; they only stop campaign messages. Prescription checks: 144 bits; the doctor, facility, date and prescription number, and the doctor's DSC signature (signer, certificate, SHA-256 of the signed bytes, re-checked for each answer, and its .p7s), no patient details. Report checks: 100 bits; the patient's initials and the test names, never results | Too large to guess; 60 a minute per address; sending feedback also takes a proof of work (Anti-automation, below) |
+| **Patient links** | Feedback forms: a 128-bit token on the hospital's QR poster, which any patient may answer. Feedback invitations: 128 bits, 14 days, one answer. Unsubscribe links: 128 bits; they only stop campaign messages. Prescription checks: 144 bits; the doctor, facility, date and prescription number, and the doctor's DSC signature (signer, certificate, SHA-256 of the signed bytes, re-checked for each answer, and its .p7s), no patient details. Report checks: 100 bits; the patient's initials and the test names, never results. Food-ordering cards at the beds (CAN-05): 128 bits, until the bed's card is renewed or retired; the menu with the ward, room and bed, never the patient; what is ordered is charged to the stay of whoever is admitted in the bed, and only once the canteen hands it over there | Too large to guess; 60 a minute per address; sending feedback, and placing a food order from a bed, also take a proof of work (Anti-automation, below); a bed has at most 3 orders open, and a stay's orders from the bed stop at `supportservices.roomOrders.dailyLimit` a day (₹2,000 by default) |
 | **Server command line and database** | A Windows administrator's sign-in on the Server Node: the data folder is readable only by them, the service and SYSTEM. PostgreSQL accepts only the service's Windows account, from that machine, unless it runs elsewhere (Keys and certificates, below) | Windows |
 
 The webhook secrets and tokens are made at each provider and saved in Administration › Integrations. HC360 does not check
@@ -580,6 +580,10 @@ and grants nothing.
       (`POST /api/v1/dietary/orders`, `POST /api/v1/dietary/orders/{id:guid}/review`,
       `POST /api/v1/dietary/orders/{id:guid}/stop`); recording a meal delivered, not taken or returned
       (`POST /api/v1/dietary/meals/{id:guid}/delivery`).
+    - Food ordered from a bed's QR code, worked by the canteen manager from the orders board, which shows initials with the
+      bed and the diet: taking an order on, sending it, handing it over at the bed (which charges the stay) and cancelling
+      it (`POST /api/v1/canteen/room-orders/{id:guid}/accept`, `POST /api/v1/canteen/room-orders/{id:guid}/dispatch`,
+      `POST /api/v1/canteen/room-orders/{id:guid}/deliver`, `POST /api/v1/canteen/room-orders/{id:guid}/cancel`).
     - Medical records, worked by the medical records officer from the patient search and the request list, which show
       initials and leave out the details: asking for, cancelling and returning a patient's paper chart
       (`POST /api/v1/mrd/record-requests`, `POST /api/v1/mrd/record-requests/{id:guid}/cancel`,
@@ -1867,13 +1871,14 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
     audit trail, the logs, address allow-lists and the idempotency of anonymous requests keep the client's full address.
 - **Anti-automation on the portal** (SRS SEC-06, ASVS V2.4.1; V11.1.4 in ASVS 4.0). The portal's anonymous requests
   that a script could abuse ask the browser for a proof of work first: asking for a sign-in code (which also signs a
-  new number up, and sends an SMS), giving the code, and sending feedback from a QR poster, a kiosk or a personal link.
+  new number up, and sends an SMS), giving the code, sending feedback from a QR poster, a kiosk or a personal link, and
+  placing a food order from the QR card at a bed.
   It is self-hosted Hashcash, in the manner of ALTCHA: no third-party CAPTCHA, so hospitals on a LAN keep working and no
   patient's traffic goes to Google or Cloudflare. There is no puzzle to see or solve, so it works with a screen reader.
   - **Challenge.** `POST /api/v1/public/challenge {action, subject?}` returns `1.{action}.{bits}.{expires}.{salt}.{signature}`:
     16 random bytes of salt, an expiry 5 minutes ahead, and an HMAC-SHA256 of the rest under the anti-automation key
     (`keys\anti-automation.key`, Keys and certificates, below). It names the kind of request it is good for (`otp`,
-    `feedback`).
+    `feedback`, `roomorder`).
   - **Work.** The browser finds a decimal nonce for which SHA-256 of `{challenge}{nonce}` starts with `bits` zero bits,
     in a Web Worker with WebCrypto, and sends `{challenge}:{nonce}` in `X-HC360-Proof`. The portal solves one in the
     background when a form appears, so the patient seldom waits; it says "Checking your browser…" only after 1.5
@@ -1888,10 +1893,10 @@ Protection Act 2023 and the DPDP Rules 2025 (in force for hospitals from May 202
     as for the rate limits), or for a mobile number from any address, ask 2 bits
     more (four times the work), up to 18 bits (5 to 13 seconds on a phone). A failure is a refused proof, a rate-limit
     refusal, or a refused request (a wrong or expired code, too many codes, a dead link). A form that fails validation
-    (feedback, or a sign-in code asked for a number that is not a mobile number) is answered before the proof is
-    checked, so it neither spends its proof nor counts. The count for an address or a
-    number lasts until 15 minutes pass without a failure for it (each failure starts the quarter of an hour again), so a
-    quiet quarter of an hour brings it back down and a steady trickle keeps it up. Addresses and numbers are kept only
+    (feedback, a food order, or a sign-in code asked for a number that is not a mobile number) is answered before the
+    proof is checked, so it neither spends its proof nor counts. The count for an address or a number lasts until 15
+    minutes pass without a failure for it (each failure starts the quarter of an hour again), so a quiet quarter of an
+    hour brings it back down and a steady trickle keeps it up. Addresses and numbers are kept only
     as keyed hashes: an HMAC-SHA256 under keys derived from the anti-automation key, since every IPv4 address and every
     one of India's mobile numbers can be hashed in minutes, and a plain hash would give them back. Past 30 failures
     (the most work any setting can ask for), a server counts at most one a minute for an address or number, so a flood

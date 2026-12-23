@@ -382,7 +382,8 @@ public sealed class CanteenService(
 
     /// <summary>
     /// Each stock-tracked item's stock at the end of <paramref name="date"/> (<see cref="CanteenClosingStock"/>), worked back
-    /// from its stock now through the bills, cancellations and stock movements after the day. Today's is the stock now.
+    /// from its stock now through the bills, room orders delivered, cancellations and stock movements after the day. Today's
+    /// is the stock now.
     /// </summary>
     private async Task<Dictionary<Guid, int>> ClosingStockAsync(DateOnly date, IReadOnlyCollection<MenuItem> tracked, CancellationToken ct)
     {
@@ -398,6 +399,14 @@ public sealed class CanteenService(
             .GroupBy(l => l.MenuItemId)
             .Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity) })
             .ToDictionaryAsync(g => g.Key, g => g.Quantity, ct);
+
+        // Food ordered from the rooms (CAN-05) leaves the stock when it is delivered, and is never given back.
+        var delivered = await db.Set<RoomOrder>().AsNoTracking()
+            .Where(o => o.Status == RoomOrderStatus.Delivered && o.DeliveredAt >= dayEnd)
+            .SelectMany(o => o.Lines)
+            .GroupBy(l => l.MenuItemId)
+            .Select(g => new { g.Key, Quantity = g.Sum(l => l.Quantity) })
+            .ToDictionaryAsync(g => g.Key, g => g.Quantity, ct);
         var returned = await db.Set<CanteenSale>().AsNoTracking()
             .Where(s => s.Status == CanteenSaleStatus.Cancelled && s.CancelledAt >= dayEnd)
             .SelectMany(s => s.Lines)
@@ -406,7 +415,8 @@ public sealed class CanteenService(
             .ToDictionaryAsync(g => g.Key, g => g.Quantity, ct);
         return tracked.ToDictionary(
             m => m.Id,
-            m => CanteenClosingStock.AtEndOfDay(m.StockOnHand, sold.GetValueOrDefault(m.Id), returned.GetValueOrDefault(m.Id), moved.GetValueOrDefault(m.Id)));
+            m => CanteenClosingStock.AtEndOfDay(
+                m.StockOnHand, sold.GetValueOrDefault(m.Id) + delivered.GetValueOrDefault(m.Id), returned.GetValueOrDefault(m.Id), moved.GetValueOrDefault(m.Id)));
     }
 
     internal static CanteenSaleDto ToDto(CanteenSale s) => new(
@@ -419,7 +429,7 @@ public sealed class CanteenService(
 
     internal static MenuItemDto ToDto(MenuItem m) => new(
         m.Id, m.Code, m.Name, m.Category, m.Price, m.GstRate, m.HsnSac, m.PriceIncludesGst, m.IsVeg, m.IsAvailable, m.TrackStock, m.StockOnHand,
-        m.DisplayOrder, m.Description, m.Version);
+        m.DisplayOrder, m.Description, m.Version, m.OfferedToRooms);
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
