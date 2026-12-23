@@ -13,5 +13,6 @@
     <ProjectReference Include="..\HyFib.HealthCare360.Modules.Clinical\HyFib.HealthCare360.Modules.Clinical.csproj" />
     <ProjectReference Include="..\HyFib.HealthCare360.Modules.Engagement\HyFib.HealthCare360.Modules.Engagement.csproj" />
     <ProjectReference Include="..\HyFib.HealthCare360.Modules.Billing\HyFib.HealthCare360.Modules.Billing.csproj" />
+    <ProjectReference Include="..\HyFib.HealthCare360.Modules.Pharmacy\HyFib.HealthCare360.Modules.Pharmacy.csproj" />
   </ItemGroup>
 </Project>
