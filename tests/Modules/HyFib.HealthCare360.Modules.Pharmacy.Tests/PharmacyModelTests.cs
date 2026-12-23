@@ -73,14 +73,18 @@ public sealed class PharmacyModelTests
     {
         var permissions = new PharmacyModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(15);
-        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(15);
+        permissions.Count.ShouldBe(16);
+        permissions.Select(p => p.Name).Distinct().Count().ShouldBe(16);
         permissions.Where(p => p.DefaultRoles!.Contains("Nurse")).Select(p => p.Name)
             .ShouldBe([PharmacyPermissions.IpIndent, PharmacyPermissions.NdpsCount, PharmacyPermissions.AdrReport, PharmacyPermissions.CampVisitors]);
-        permissions.Where(p => p.Name is not (PharmacyPermissions.GstConfigure or PharmacyPermissions.CampVisitors)).ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));
+        permissions.Where(p => p.Name is not (PharmacyPermissions.GstConfigure or PharmacyPermissions.CampVisitors or PharmacyPermissions.IpReturnRefundApprove))
+            .ShouldAllBe(p => p.DefaultRoles!.Contains("Pharmacist"));
 
         // The pharmacy's GSTIN is the hospital's tax setup, set by its administration, not at the counter.
         permissions.Single(p => p.Name == PharmacyPermissions.GstConfigure).DefaultRoles.ShouldBe(["HospitalAdmin"]);
+
+        // The cash a pharmacist hands back for returned IP medicine is approved by the administrator alone, never at the counter.
+        permissions.Single(p => p.Name == PharmacyPermissions.IpReturnRefundApprove).DefaultRoles.ShouldBe(["HospitalAdmin"]);
 
         // Who came to a camp, with their vital signs: those who record vital signs on the chart, not the counter or the administration.
         permissions.Single(p => p.Name == PharmacyPermissions.CampVisitors).DefaultRoles.ShouldBe(["Doctor", "Nurse"]);

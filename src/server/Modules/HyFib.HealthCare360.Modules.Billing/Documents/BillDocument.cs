@@ -22,7 +22,8 @@ internal sealed record BillRecipient(string Name, string Gstin, string? Address)
 /// services are exempt), an IP interim or final bill, or the estimate printed from a draft. It shows the hospital's name,
 /// address and tax ids with its logo, the patient and payer, every line with its SAC code, package, discount and GST, the
 /// totals with the payer's and the patient's share, the amount in words, the GST summary, the payments received
-/// (advances adjusted included), the signature lines and the footer notes. The counter prints this document and the
+/// (advances adjusted included), the signature lines and the footer notes. A bill of a stay adds the stay's details, and an
+/// IP final bill the account of the whole stay (<see cref="BillParticulars"/>). The counter prints this document and the
 /// patient downloads it as a PDF, so both copies are the same. Ported from the staff app's A4 bill print; the 80 mm
 /// counter copy stays in the browser. Its labels are in the language it is made in (<see cref="DocumentText"/>, PP-06):
 /// the patient's on the portal and in messages, English at the counter; amounts, codes and dates print as they are.
@@ -55,6 +56,14 @@ internal static class BillDocument
         .tag { display: inline-block; border: 1px solid #555; border-radius: 3px; padding: 0 4px; font-size: 9px; margin-left: 4px; }
         .sign { margin-top: 36px; display: flex; justify-content: space-between; }
         .sign div { border-top: 1px solid #555; padding-top: 2px; min-width: 180px; text-align: center; }
+        .stay-sign { margin-top: 0; padding-top: 38px; gap: 24px; }
+        .stay-sign div { flex: 1; font-weight: 700; }
+        .stay-sign .who { border: 0; padding: 0; font-weight: 400; }
+        .stay-account { margin-top: 10px; }
+        .stay-account tr.all td { font-weight: 700; border-top: 1px solid #555; }
+        .sign.one { justify-content: flex-end; }
+        .reception { border-top: 1px dashed #333; margin-top: 16px; padding-top: 6px; font-size: 10.5px; }
+        .reception .title { font-weight: 700; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 3px; }
         .foot { margin-top: 12px; font-size: 9.5px; color: #555; }
         .stamp { position: fixed; top: 38%; left: 12%; font-size: 64px; color: rgba(200,0,0,.18); transform: rotate(-24deg); font-weight: 800; letter-spacing: 6px; }
         h3 { margin: 10px 0 4px; font-size: 12px; }
@@ -66,10 +75,12 @@ internal static class BillDocument
     /// own type's, else the bills template; issued to its payer when that is registered for GST, else to the patient.
     /// </summary>
     public static async Task<PrintableDocument> BuildAsync(
-        BillDetail bill, HospitalDbContext db, DocumentAssets assets, DocumentText text, CancellationToken cancellationToken)
+        BillDetail bill, HospitalDbContext db, DocumentAssets assets, BillParticularsSource particulars, DocumentText text,
+        CancellationToken cancellationToken, bool atTheCounter = false)
     {
         var letterhead = await assets.LetterheadAsync(bill.FacilityId, DocumentType(bill), cancellationToken);
-        return Build(bill, letterhead, text, await RecipientAsync(db, bill, cancellationToken));
+        return Build(bill, letterhead, text, await RecipientAsync(db, bill, cancellationToken),
+            await particulars.LoadAsync(bill, cancellationToken), atTheCounter);
     }
 
     /// <summary>
@@ -101,9 +112,10 @@ internal static class BillDocument
     /// once issued, and else unmarked.
     /// </summary>
     public static Task<Result<PrintableDocument>> PrintAsync(
-        BillDetail bill, DocumentChoice? choice, DocumentPrinter printer, HospitalDbContext db, DocumentAssets assets, CancellationToken cancellationToken)
+        BillDetail bill, DocumentChoice? choice, DocumentPrinter printer, HospitalDbContext db, DocumentAssets assets, BillParticularsSource particulars,
+        CancellationToken cancellationToken)
     {
-        Task<PrintableDocument> Build(CancellationToken ct) => BuildAsync(bill, db, assets, DocumentText.English, ct);
+        Task<PrintableDocument> Build(CancellationToken ct) => BuildAsync(bill, db, assets, particulars, DocumentText.English, ct, atTheCounter: true);
         if (bill.Status == BillStatus.Draft || bill.BillNumber is not { } number)
         {
             return printer.PrintAsync(DocumentType(bill), bill.FacilityId, choice, Build, cancellationToken);
@@ -119,9 +131,12 @@ internal static class BillDocument
     /// signature lines) do not print; what the law asks of an invoice (the tax ids, the recipient, SAC codes, the GST, a
     /// device's particulars) always does.
     /// </summary>
-    public static PrintableDocument Build(BillDetail bill, DocumentLetterhead letterhead, DocumentText? text = null, BillRecipient? recipient = null)
+    public static PrintableDocument Build(
+        BillDetail bill, DocumentLetterhead letterhead, DocumentText? text = null, BillRecipient? recipient = null, BillParticulars? particulars = null,
+        bool atTheCounter = false)
     {
         text ??= DocumentText.English;
+        particulars ??= new BillParticulars();
         var template = letterhead.Template;
         var title = Title(bill, text, recipient);
         // "This is a computer-generated tax invoice": the title inside the sentence, in lower case in English.
@@ -130,11 +145,12 @@ internal static class BillDocument
         var notes = string.IsNullOrWhiteSpace(bill.Notes) || !template.Shows(PrintTemplateCatalog.SectionNotes)
             ? Html.Empty
             : Html.Of($"<div class=\"foot\">{Html.Lines(bill.Notes)}</div>");
-        var words = template.Shows(PrintTemplateCatalog.SectionAmountInWords)
-            ? Html.Of($"<div class=\"words\">{text.Format("doc.bill.payable_by_patient_words", ("words", AmountInWords.Rupees(bill.PatientAmount)))}</div>")
+        var showsWords = template.Shows(PrintTemplateCatalog.SectionAmountInWords);
+        var words = showsWords
+            ? Html.Of($"<div class=\"words\">{InWords(bill, particulars.Account is not null, text)}</div>")
             : Html.Empty;
         var sign = template.Shows(PrintTemplateCatalog.SectionSignatureLines)
-            ? Html.Of($"<div class=\"sign\"><div>{text["doc.bill.sign_patient"]}</div><div>{text["doc.bill.sign_authorised"]}</div></div>")
+            ? SignatureLines(bill, particulars, text)
             : Html.Empty;
         return new PrintableDocument
         {
@@ -148,22 +164,24 @@ internal static class BillDocument
                 <div class="bill">
                   {Stamp(bill, text)}
                   {Header(letterhead, title, [(text["doc.bill.number"], bill.BillNumber ?? text["doc.bill.draft"]), (text["doc.date"], DocumentFormat.DateTime(bill.FinalizedAt ?? bill.CreatedAt))], text)}
-                  {PatientBox(bill, text, template.Shows(PrintTemplateCatalog.SectionTariff))}
+                  {PatientBox(bill, particulars, text, template.Shows(PrintTemplateCatalog.SectionTariff))}
                   {RecipientBox(bill, recipient, text)}
                   {EInvoiceBox(bill, text)}
                   {Cancellation(bill, text)}
                   {LinesTable(bill, text)}
                   <div class="keep">
-                    {TotalsTable(bill, text)}
+                    {TotalsTable(bill, particulars.Account is not null, text)}
                     {words}
                   </div>
                   {GstTable(bill, text)}
                   {(template.Shows(PrintTemplateCatalog.SectionPayments) ? PaymentsTable(bill, text) : Html.Empty)}
+                  {(particulars.Account is { } account ? StayAccountBlock(bill, account, showsWords, text) : Html.Empty)}
                   {notes}
                   <div class="keep">
                     {sign}
                     <div class="foot">{closing}</div>
                   </div>
+                  {(atTheCounter ? ReceptionCopy(bill, particulars, text) : Html.Empty)}
                 </div>
                 """),
         };
@@ -251,9 +269,10 @@ internal static class BillDocument
 
     /// <summary>
     /// From the gross amount to the net amount, the payer's and the patient's share, credits, and (once finalized) what
-    /// was paid and what is still due or to be refunded.
+    /// was paid and what is still due or to be refunded. A bill that prints its stay's account
+    /// (<paramref name="withStayAccount"/>) leaves what was paid and is due to it, so that one balance prints, not two.
     /// </summary>
-    public static IReadOnlyList<BillTotalRow> Totals(BillDetail bill, DocumentText? text = null)
+    public static IReadOnlyList<BillTotalRow> Totals(BillDetail bill, DocumentText? text = null, bool withStayAccount = false)
     {
         text ??= DocumentText.English;
         var rows = new List<BillTotalRow> { new(text["doc.bill.gross_amount"], bill.GrossAmount) };
@@ -300,7 +319,7 @@ internal static class BillDocument
             rows.Add(new(text["doc.bill.round_off"], bill.RoundOffAmount));
         }
 
-        rows.Add(new(text["doc.bill.net_amount"], bill.NetAmount, Strong: true));
+        rows.Add(new(text[withStayAccount ? "doc.bill.net_amount_this_bill" : "doc.bill.net_amount"], bill.NetAmount, Strong: true));
         if (bill.PayerAmount != 0)
         {
             rows.Add(new(text.Format("doc.bill.payable_by", ("payer", bill.PayerName ?? text["doc.bill.insurer"])), bill.PayerAmount));
@@ -312,7 +331,7 @@ internal static class BillDocument
             rows.Add(new(text["doc.bill.credit_notes"], -bill.CreditAmount));
         }
 
-        if (bill.Status != BillStatus.Draft)
+        if (bill.Status != BillStatus.Draft && !withStayAccount)
         {
             rows.Add(new(text["doc.bill.paid"], bill.PaidAmount));
             if (bill.RefundedAmount != 0)
@@ -388,6 +407,25 @@ internal static class BillDocument
             """);
     }
 
+    /// <summary>
+    /// The amount in words, which says what the totals above it end on: the balance due once a payment or a credit note has
+    /// left part of the bill to pay, what the patient paid when nothing is, and otherwise what the patient is to pay. A final
+    /// bill that prints the account of the stay (<paramref name="hasStayAccount"/>) stops at its net amount, as an estimate
+    /// and a bill that no longer stands do.
+    /// </summary>
+    public static string InWords(BillDetail bill, bool hasStayAccount, DocumentText? text = null)
+    {
+        text ??= DocumentText.English;
+        var (label, amount) = (hasStayAccount || bill.Status is BillStatus.Draft or BillStatus.Cancelled or BillStatus.Refunded, bill.DueAmount) switch
+        {
+            (true, _) => ("doc.bill.payable_by_patient_words", bill.PatientAmount),
+            (_, <= 0m) when bill.PaidAmount > 0 => ("doc.bill.paid_by_patient_words", bill.PaidAmount),
+            (_, var due) when due != bill.PatientAmount => ("doc.bill.balance_due_words", due),
+            _ => ("doc.bill.payable_by_patient_words", bill.PatientAmount),
+        };
+        return text.Format(label, ("words", AmountInWords.Rupees(amount)));
+    }
+
     /// <summary>"Cash + Upi" (a receipt's mode summary) as words: "Cash + UPI".</summary>
     public static string ModesLabel(string? summary, DocumentText? text = null) => string.IsNullOrWhiteSpace(summary)
         ? DocumentFormat.Missing
@@ -421,8 +459,10 @@ internal static class BillDocument
         Watermark(bill, text) is { } stamp ? Html.Of($"<div class=\"stamp\">{stamp}</div>") : Html.Empty;
 
     // The tariff, package and co-pay print unless the template leaves them out.
-    private static Html PatientBox(BillDetail bill, DocumentText text, bool showsTariff)
+    private static Html PatientBox(BillDetail bill, BillParticulars particulars, DocumentText text, bool showsTariff)
     {
+        var ageSex = string.Join(" / ", new[] { particulars.Age, GenderShort(particulars.Gender) }.Where(part => part is not null));
+        var stay = particulars.Stay;
         var tariff = !showsTariff || string.IsNullOrWhiteSpace(bill.TariffPlanName) ? Html.Empty : Html.Of($"<div>{text["doc.bill.tariff"]}: {bill.TariffPlanName}</div>");
         var coPay = showsTariff && bill.CoPayPercent > 0 ? Html.Of($"<div>{text["doc.bill.co_pay"]}: {Percent(bill.CoPayPercent)}</div>") : Html.Empty;
         var package = showsTariff && bill.Package is { } p ? Html.Of($"<div>{text["doc.bill.package"]}: {p.Name}</div>") : Html.Empty;
@@ -430,14 +470,242 @@ internal static class BillDocument
             <div class="box grid">
               <div>{text["doc.patient"]}: <b>{bill.PatientName ?? DocumentFormat.Missing}</b></div>
               <div>UHID: <b>{bill.Uhid ?? DocumentFormat.Missing}</b></div>
-              <div>{text["doc.bill.status"]}: {StatusLabel(bill.Status, text)}</div>
-              <div>{text["doc.bill.payer"]}: {bill.PayerName ?? PayerLabel(bill.PayerType, text)}</div>
+              {Field(text["doc.age_sex"], ageSex)}
+              {Field(text["doc.bill.mobile"], particulars.Mobile)}
+              {Field(text["doc.bill.opd_number"], stay is null ? particulars.OpNumber : null)}
+              {Field(text["doc.bill.ipd_number"], stay?.AdmissionNumber)}
+              {Field(text["doc.discharge.admitted_at"], stay is null ? null : DocumentFormat.DateTime(stay.AdmittedAt))}
+              {DischargeField(bill, stay, text)}
+              {Field(text["doc.discharge.bed"], stay is null ? null : BedText(stay, text))}
+              {Field(text["doc.bill.doctor"], particulars.Doctor)}
+              {Field(text["doc.bill.department"], stay?.Department)}
+              {Field(text["doc.bill.procedure"], stay is null ? null : string.Join(", ", stay.Procedures))}
+              {(PayMode(bill, text) is { } mode
+                  ? Html.Of($"<div>{text["doc.bill.pay_mode"]}: <b>{mode}</b></div>")
+                  : Html.Of($"<div>{text["doc.bill.status"]}: {StatusLabel(bill.Status, text)}</div><div>{text["doc.bill.payer"]}: {bill.PayerName ?? PayerLabel(bill.PayerType, text)}</div>"))}
               {tariff}
               {package}
               {coPay}
             </div>
             """);
     }
+
+    /// <summary>
+    /// Whether a self-paying patient's OP bill is paid: "Full paid", or "Hold" while any of it is due, the hospital's only two
+    /// words for it (Nana Hospitals, 22 Dec 2026). It prints in place of the status and the payer; the amounts paid and due
+    /// are in the totals, and how it was paid in the payments. Null for a bill that prints those instead: one another payer
+    /// shares or covers, a bill of a stay, an estimate, and a bill that no longer stands.
+    /// </summary>
+    public static string? PayMode(BillDetail bill, DocumentText? text = null)
+    {
+        text ??= DocumentText.English;
+        return bill.Type != BillType.OutPatient || bill.Status is BillStatus.Draft or BillStatus.Cancelled or BillStatus.Refunded
+            || bill.PayerType != PayerType.Self || bill.PayerId is not null || bill.PayerName is not null
+                ? null
+                : text[bill.DueAmount > 0 ? "doc.bill.pay_mode.hold" : "doc.bill.pay_mode.full_paid"];
+    }
+
+    private static Html Field(string label, string? value) =>
+        string.IsNullOrWhiteSpace(value) ? Html.Empty : Html.Of($"<div>{label}: {value}</div>");
+
+    // The date the patient left, or, on a bill made before that, when the discharge began: never one for the other.
+    private static Html DischargeField(BillDetail bill, BillStay? stay, DocumentText text) => stay switch
+    {
+        null => Html.Empty,
+        { DischargedAt: { } left } => Field(text["doc.discharge.discharged_at"], DocumentFormat.DateTime(left)),
+        { DischargeAdvisedAt: { } advised } => Field(text["doc.bill.discharge_advised"], DocumentFormat.DateTime(advised)),
+        _ when bill.IsFinalBill => Field(text["doc.discharge.discharged_at"], text["doc.discharge.not_discharged"]),
+        _ => Html.Empty,
+    };
+
+    // The bed the patient was in last, with the beds before it when the patient was moved.
+    private static string? BedText(BillStay stay, DocumentText text) => stay.Beds.Count switch
+    {
+        0 => null,
+        1 => stay.Beds[0],
+        _ => text.Format("doc.bill.bed_moved", ("bed", stay.Beds[^1]), ("earlier", string.Join(", ", stay.Beds.Take(stay.Beds.Count - 1)))),
+    };
+
+    private static string? GenderShort(Gender? gender) => gender switch
+    {
+        Gender.Male => "M",
+        Gender.Female => "F",
+        Gender.Other => "O",
+        _ => null,
+    };
+
+    /// <summary>
+    /// The bill's signature lines. A bill of a stay is signed by who billed it (named: the user who finalized it), who checked
+    /// it and the cashier, who sign without a printed name; any other bill by the authorised signatory. The patient signs neither.
+    /// </summary>
+    private static Html SignatureLines(BillDetail bill, BillParticulars particulars, DocumentText text) => bill.Type == BillType.InPatient
+        ? Html.Of($"""
+            <div class="sign stay-sign">
+              <div>{text["doc.bill.sign_billed_by"]}{(particulars.BilledBy is { } name ? Html.Of($"<div class=\"who\">{name}</div>") : Html.Empty)}</div>
+              <div>{text["doc.bill.sign_checked_by"]}</div>
+              <div>{text["doc.bill.sign_cashier"]}</div>
+            </div>
+            """)
+        : Html.Of($"<div class=\"sign one\"><div>{text["doc.bill.sign_authorised"]}</div></div>");
+
+    /// <summary>
+    /// The reception copy: a strip at the end of the same page, below a line to cut along, that the counter keeps with the
+    /// bill's number, the patient and the amounts. Nobody signs it (Nana Hospitals, 22 Dec 2026). A bill printed at the counter
+    /// has it; a patient's own copy does not, nor does an estimate or a bill that no longer stands.
+    /// </summary>
+    private static Html ReceptionCopy(BillDetail bill, BillParticulars particulars, DocumentText text)
+    {
+        if (bill.Status is BillStatus.Draft or BillStatus.Cancelled or BillStatus.Refunded)
+        {
+            return Html.Empty;
+        }
+
+        // From the net amount on, the stay's totals on its final bill, else the bill's own.
+        IEnumerable<BillTotalRow> amounts = particulars.Account is { } account
+            ? StayTotals(bill, account, text)
+            : Totals(bill, text).SkipWhile(row => row.Label != text["doc.bill.net_amount"]);
+        return Html.Of($"""
+            <div class="reception keep">
+              <div class="title">{text["doc.bill.reception_copy"]}</div>
+              <div class="grid">
+                <div>{text["doc.bill.number"]}: <b>{bill.BillNumber}</b></div>
+                <div>{text["doc.date"]}: {DocumentFormat.DateTime(bill.FinalizedAt ?? bill.CreatedAt)}</div>
+                {Field(text["doc.bill.sign_billed_by"], particulars.BilledBy)}
+                <div>{text["doc.patient"]}: <b>{bill.PatientName ?? DocumentFormat.Missing}</b></div>
+                <div>UHID: <b>{bill.Uhid ?? DocumentFormat.Missing}</b></div>
+                {Field(text["doc.bill.ipd_number"], particulars.Stay?.AdmissionNumber)}
+                {Field(text["doc.bill.opd_number"], particulars.Stay is null ? particulars.OpNumber : null)}
+                {Field(text["doc.bill.pay_mode"], PayMode(bill, text))}
+                {Html.Join(amounts.Select(row => Html.Of($"<div>{row.Label}: {(row.Strong ? Html.Of($"<b>{DocumentFormat.Money(row.Amount)}</b>") : Html.Of($"{DocumentFormat.Money(row.Amount)}"))}</div>")))}
+              </div>
+            </div>
+            """);
+    }
+
+    /// <summary>
+    /// The account of the whole stay, on its final bill: each bill of the stay with the days of its services, what they come
+    /// to together, the advances, and what is left to pay or to refund.
+    /// </summary>
+    private static Html StayAccountBlock(BillDetail bill, StayAccount account, bool showsWords, DocumentText text)
+    {
+        var bills = account.Bills.Select(b => Html.Of($"""
+            <tr><td>{b.Number ?? text["doc.bill.draft"]} ({(b.Id == bill.Id ? text["doc.bill.stay.this_bill"] : b.IsFinal ? text["doc.bill.ip_final_bill"] : text["doc.bill.stay.interim_bill"])})</td><td>{DocumentFormat.Date(b.Date)}</td><td>{Days(b)}</td><td class="num">{DocumentFormat.Money(b.Net)}</td></tr>
+            """));
+        var advances = account.Advances.Count == 0
+            ? Html.Empty
+            : Html.Of($"""
+                <section class="keep">
+                  <h3>{text["doc.bill.stay.advances"]}</h3>
+                  <table class="lines">
+                    <thead><tr><th>{text["doc.bill.receipt"]}</th><th>{text["doc.date"]}</th><th>{text["doc.bill.mode"]}</th><th class="num">{text["doc.bill.amount"]}</th></tr></thead>
+                    <tbody>{account.Advances.Select(a => Html.Of($"<tr><td>{a.ReceiptNumber}</td><td>{DocumentFormat.DateTime(a.ReceivedAt)}</td><td>{ModesLabel(a.Modes, text)}</td><td class=\"num\">{DocumentFormat.Money(a.Amount)}</td></tr>"))}</tbody>
+                  </table>
+                </section>
+                """);
+        // Where one counter refunds and the other is paid, no one amount is what changes hands, so none is put in words.
+        var words = showsWords && account.BalanceWithPharmacy > 0 && !account.RefundBesidePharmacyDue
+            ? Html.Of($"<div class=\"words\">{text.Format("doc.bill.stay.balance_words", ("words", AmountInWords.Rupees(account.BalanceWithPharmacy)))}</div>")
+            : Html.Empty;
+        return Html.Of($"""
+            <div class="stay-account">
+              <section class="keep">
+                <h3>{text["doc.bill.stay.title"]}</h3>
+                <table class="lines">
+                  <thead><tr><th>{text["doc.bill.stay.bill"]}</th><th>{text["doc.date"]}</th><th>{text["doc.bill.stay.services"]}</th><th class="num">{text["doc.bill.amount"]}</th></tr></thead>
+                  <tbody>{bills}<tr class="all"><td colspan="3">{text["doc.bill.stay.charges"]}</td><td class="num">{DocumentFormat.Money(account.Charges)}</td></tr></tbody>
+                </table>
+              </section>
+              {PharmacyBlock(account, text)}
+              {advances}
+              <div class="keep">
+                {Rows(StayTotals(bill, account, text))}
+                {words}
+              </div>
+            </div>
+            """);
+    }
+
+    /// <summary>
+    /// The stay's pharmacy, its two kinds apart: what was issued to the ward, which the hospital's bills charge, and the
+    /// counter's credit bills still owed, which are the pharmacy's own invoices. Nothing when the stay has neither.
+    /// </summary>
+    private static Html PharmacyBlock(StayAccount account, DocumentText text)
+    {
+        if (account.WardMedicines == 0 && account.PharmacyBills.Count == 0)
+        {
+            return Html.Empty;
+        }
+
+        var ward = account.WardMedicines == 0
+            ? Html.Empty
+            : Html.Of($"<tr><td>{text["doc.bill.stay.ward_medicines"]}</td><td></td><td class=\"num\">{DocumentFormat.Money(account.WardMedicines)}</td></tr>");
+        var counter = account.PharmacyBills.Select(b => Html.Of(
+            $"<tr><td>{text.Format("doc.bill.stay.counter_bill", ("number", b.InvoiceNumber))}</td><td>{DocumentFormat.Date(b.SoldAt)}</td><td class=\"num\">{DocumentFormat.Money(b.Due)}</td></tr>"));
+        var note = account.PharmacyBills.Count == 0
+            ? Html.Empty
+            : Html.Of($"<div class=\"muted\">{text["doc.bill.stay.counter_note"]}</div>");
+        return Html.Of($"""
+            <section class="keep">
+              <h3>{text["doc.bill.stay.pharmacy"]}</h3>
+              <table class="lines">
+                <thead><tr><th>{text["doc.bill.stay.services"]}</th><th>{text["doc.date"]}</th><th class="num">{text["doc.bill.amount"]}</th></tr></thead>
+                <tbody>{ward}{counter}</tbody>
+              </table>
+              {note}
+            </section>
+            """);
+    }
+
+    /// <summary>
+    /// From what the hospital charged for the stay to what is left to pay for it, or to refund. With the pharmacy's credit
+    /// bills in it, what to pay or get back at each counter follows; the two always come to that balance.
+    /// </summary>
+    public static IReadOnlyList<BillTotalRow> StayTotals(BillDetail bill, StayAccount account, DocumentText? text = null)
+    {
+        text ??= DocumentText.English;
+        var rows = new List<BillTotalRow> { new(text["doc.bill.stay.charges"], account.Charges) };
+        void Add(string label, decimal amount)
+        {
+            if (amount != 0)
+            {
+                rows.Add(new(label, amount));
+            }
+        }
+
+        if (account.PharmacyDue != 0)
+        {
+            rows.Add(new(text["doc.bill.stay.add_pharmacy"], account.PharmacyDue));
+            rows.Add(new(text["doc.bill.stay.total"], account.Charges + account.PharmacyDue, Strong: true));
+        }
+
+        Add(text.Format("doc.bill.stay.less_payer", ("payer", bill.PayerName ?? text["doc.bill.insurer"])), -account.PayerShare);
+        Add(text["doc.bill.stay.debit_notes"], account.Debits);
+        Add(text["doc.bill.credit_notes"], -account.Credits);
+        Add(text["doc.bill.stay.less_advances"], -account.AdvanceReceived);
+        Add(text["doc.bill.stay.advance_refunded"], account.AdvanceRefunded);
+        Add(text["doc.bill.stay.less_payments"], -account.OtherPayments);
+        if (account.PharmacyDue == 0)
+        {
+            rows.Add(account.Balance < 0
+                ? new(text["doc.bill.refundable"], -account.Balance, Strong: true)
+                : new(text["doc.bill.stay.balance"], account.Balance, Strong: true));
+            return rows;
+        }
+
+        rows.Add(account.BalanceWithPharmacy < 0
+            ? new(text["doc.bill.stay.net_refund"], -account.BalanceWithPharmacy)
+            : new(text["doc.bill.stay.balance"], account.BalanceWithPharmacy, Strong: !account.RefundBesidePharmacyDue));
+        rows.Add(account.Balance < 0
+            ? new(text["doc.bill.stay.refund_at_billing"], -account.Balance, Strong: true)
+            : new(text["doc.bill.stay.pay_at_billing"], account.Balance, Strong: true));
+        rows.Add(new(text["doc.bill.stay.pay_at_pharmacy"], account.PharmacyDue, Strong: true));
+        return rows;
+    }
+
+    // "12 Dec 2026 to 14 Dec 2026", or the one day.
+    private static string Days(StayBill bill) => bill.From == bill.To
+        ? DocumentFormat.Date(bill.From)
+        : $"{DocumentFormat.Date(bill.From)} – {DocumentFormat.Date(bill.To)}";
 
     /// <summary>
     /// Whom the bill is issued to and where it is supplied (CGST rule 46(d), (e), (m), (o); TPL-05): a payer registered for
@@ -482,8 +750,13 @@ internal static class BillDocument
 
     private static Html LinesTable(BillDetail bill, DocumentText text)
     {
-        // The package column only when a package covers something; the GST columns only on a tax invoice.
+        // The package column only when a package covers something, the discount column only when a line has a discount, the net
+        // column only when it can differ from the amount; the GST columns only on a tax invoice.
         var package = bill.Lines.Any(l => l.PackageCoveredAmount != 0);
+        var discount = bill.Lines.Any(l => Discount(l) != 0);
+        var net = package || discount || bill.IsTaxInvoice || bill.Lines.Any(l => l.NetAmount != l.GrossAmount);
+        var discountHead = discount ? Html.Of($"<th class=\"num\">{text["doc.bill.discount"]}</th>") : Html.Empty;
+        var netHead = net ? Html.Of($"<th class=\"num\">{text["doc.bill.net"]}</th>") : Html.Empty;
         var tax = bill.IsTaxInvoice;
         var packageHead = package ? Html.Of($"<th class=\"num\">{text["doc.bill.package"]}</th>") : Html.Empty;
         var igst = IsInterState(bill);
@@ -499,18 +772,20 @@ internal static class BillDocument
               <td class="num">{DocumentFormat.Money(line.UnitPrice)}</td>
               <td class="num">{DocumentFormat.Money(line.GrossAmount)}</td>
               {(package ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(line.PackageCoveredAmount)}</td>") : Html.Empty)}
-              <td class="num">{DocumentFormat.Money(line.TariffDiscountAmount + line.LineDiscountAmount + line.BillDiscountShare)}</td>
+              {(discount ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(Discount(line))}</td>") : Html.Empty)}
               {(tax ? TaxCells(line, text, igst) : Html.Empty)}
-              <td class="num">{DocumentFormat.Money(line.NetAmount)}</td>
+              {(net ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(line.NetAmount)}</td>") : Html.Empty)}
             </tr>
             """));
         return Html.Of($"""
             <table class="lines">
-              <thead><tr><th>#</th><th>{text["doc.bill.service"]}</th><th>SAC</th><th class="num">{text["doc.bill.qty"]}</th><th class="num">{text["doc.bill.rate"]}</th><th class="num">{text["doc.bill.amount"]}</th>{packageHead}<th class="num">{text["doc.bill.discount"]}</th>{taxHead}<th class="num">{text["doc.bill.net"]}</th></tr></thead>
+              <thead><tr><th>#</th><th>{text["doc.bill.service"]}</th><th>SAC</th><th class="num">{text["doc.bill.qty"]}</th><th class="num">{text["doc.bill.rate"]}</th><th class="num">{text["doc.bill.amount"]}</th>{packageHead}{discountHead}{taxHead}{netHead}</tr></thead>
               <tbody>{rows}</tbody>
             </table>
             """);
     }
+
+    private static decimal Discount(BillLineDto line) => line.TariffDiscountAmount + line.LineDiscountAmount + line.BillDiscountShare;
 
     private static Html TaxCells(BillLineDto line, DocumentText text, bool igst) => igst
         ? Html.Of(
@@ -518,9 +793,11 @@ internal static class BillDocument
         : Html.Of(
             $"<td class=\"num\">{DocumentFormat.Money(line.TaxableAmount)}</td><td class=\"num\">{(line.TaxRate > 0 ? Percent(line.TaxRate) : text["doc.bill.exempt"])}</td><td class=\"num\">{DocumentFormat.Money(line.CgstAmount)}</td><td class=\"num\">{DocumentFormat.Money(line.SgstAmount)}</td>");
 
-    private static Html TotalsTable(BillDetail bill, DocumentText text)
+    private static Html TotalsTable(BillDetail bill, bool withStayAccount, DocumentText text) => Rows(Totals(bill, text, withStayAccount));
+
+    private static Html Rows(IReadOnlyList<BillTotalRow> totals)
     {
-        var rows = Totals(bill, text).Select(row => row.Strong
+        var rows = totals.Select(row => row.Strong
             ? Html.Of($"<tr class=\"strong\"><td>{row.Label}</td><td class=\"num\">{DocumentFormat.Money(row.Amount)}</td></tr>")
             : Html.Of($"<tr><td>{row.Label}</td><td class=\"num\">{DocumentFormat.Money(row.Amount)}</td></tr>"));
         return Html.Of($"<table class=\"totals\"><tbody>{rows}</tbody></table>");

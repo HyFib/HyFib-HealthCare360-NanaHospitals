@@ -50,6 +50,8 @@
       "admin.settings.manage",
       "pharmacy.returns",
       "pharmacy.ip.issue",
+      "pharmacy.ip.refund",
+      "pharmacy.ip.refund.approve",
       "clinical.templates.manage",
       "clinical.drug_safety.approve",
       "billing.charges.manage",
@@ -252,6 +254,16 @@
      "to": "/billing/deposits",
      "permission": [
       "billing.deposits"
+     ]
+    },
+    {
+     "label": "IP advance list",
+     "to": "/billing/advances",
+     "permission": [
+      "billing.charges.read",
+      "billing.payments.collect",
+      "billing.deposits",
+      "billing.advances.send"
      ]
     },
     {
@@ -2454,6 +2466,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -2656,6 +2670,16 @@
        "to": "/billing/deposits",
        "permission": [
         "billing.deposits"
+       ]
+      },
+      {
+       "label": "IP advance list",
+       "to": "/billing/advances",
+       "permission": [
+        "billing.charges.read",
+        "billing.payments.collect",
+        "billing.deposits",
+        "billing.advances.send"
        ]
       },
       {
@@ -4921,6 +4945,10 @@
      "description": "Reserve and block beds, send beds for maintenance or cleaning"
     },
     {
+     "name": "billing.advances.send",
+     "description": "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back"
+    },
+    {
      "name": "billing.bills.cancel",
      "description": "Approve and perform the cancellation of finalized bills"
     },
@@ -5465,8 +5493,16 @@
      "description": "Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre"
     },
     {
+     "name": "pharmacy.camps",
+     "description": "Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused"
+    },
+    {
      "name": "pharmacy.dispense",
      "description": "Dispense prescriptions (FEFO batches, substitution, counselling)"
+    },
+    {
+     "name": "pharmacy.gst.configure",
+     "description": "Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from"
     },
     {
      "name": "pharmacy.ip.indent",
@@ -5475,6 +5511,14 @@
     {
      "name": "pharmacy.ip.issue",
      "description": "Issue medicines to admitted patients, accept ward returns, and approve another pharmacist's ward return not restocked"
+    },
+    {
+     "name": "pharmacy.ip.refund",
+     "description": "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward"
+    },
+    {
+     "name": "pharmacy.ip.refund.approve",
+     "description": "Approve a cash refund at the IP pharmacy counter that a pharmacist asked for"
     },
     {
      "name": "pharmacy.queue.read",
@@ -5724,6 +5768,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -5926,6 +5972,16 @@
        "to": "/billing/deposits",
        "permission": [
         "billing.deposits"
+       ]
+      },
+      {
+       "label": "IP advance list",
+       "to": "/billing/advances",
+       "permission": [
+        "billing.charges.read",
+        "billing.payments.collect",
+        "billing.deposits",
+        "billing.advances.send"
        ]
       },
       {
@@ -8064,6 +8120,10 @@
      "description": "Report suspected adverse drug reactions (PvPI)"
     },
     {
+     "name": "pharmacy.camps.visitors",
+     "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs"
+    },
+    {
      "name": "physio.read",
      "description": "View physiotherapy referrals, plans and sessions"
     },
@@ -8188,6 +8248,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -9213,6 +9275,10 @@
      "description": "Report suspected adverse drug reactions (PvPI)"
     },
     {
+     "name": "pharmacy.camps.visitors",
+     "description": "Record the people seen at medical camps, and see them: name, age, phone number and vital signs"
+    },
+    {
      "name": "pharmacy.ip.indent",
      "description": "Raise ward indents for admitted patients"
     },
@@ -9333,6 +9399,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -10578,6 +10646,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -10736,6 +10806,16 @@
        "permission": [
         "billing.charges.read",
         "billing.payments.collect"
+       ]
+      },
+      {
+       "label": "IP advance list",
+       "to": "/billing/advances",
+       "permission": [
+        "billing.charges.read",
+        "billing.payments.collect",
+        "billing.deposits",
+        "billing.advances.send"
        ]
       },
       {
@@ -11312,6 +11392,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -11417,6 +11499,16 @@
        "to": "/billing/deposits",
        "permission": [
         "billing.deposits"
+       ]
+      },
+      {
+       "label": "IP advance list",
+       "to": "/billing/advances",
+       "permission": [
+        "billing.charges.read",
+        "billing.payments.collect",
+        "billing.deposits",
+        "billing.advances.send"
        ]
       },
       {
@@ -11871,6 +11963,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -11976,6 +12070,16 @@
        "to": "/billing/deposits",
        "permission": [
         "billing.deposits"
+       ]
+      },
+      {
+       "label": "IP advance list",
+       "to": "/billing/advances",
+       "permission": [
+        "billing.charges.read",
+        "billing.payments.collect",
+        "billing.deposits",
+        "billing.advances.send"
        ]
       },
       {
@@ -12350,6 +12454,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -12441,6 +12547,16 @@
        "permission": [
         "billing.ip.manage",
         "billing.charges.read"
+       ]
+      },
+      {
+       "label": "IP advance list",
+       "to": "/billing/advances",
+       "permission": [
+        "billing.charges.read",
+        "billing.payments.collect",
+        "billing.deposits",
+        "billing.advances.send"
        ]
       },
       {
@@ -12817,6 +12933,10 @@
      "description": "Report suspected adverse drug reactions (PvPI)"
     },
     {
+     "name": "pharmacy.camps",
+     "description": "Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused"
+    },
+    {
      "name": "pharmacy.dispense",
      "description": "Dispense prescriptions (FEFO batches, substitution, counselling)"
     },
@@ -12827,6 +12947,10 @@
     {
      "name": "pharmacy.ip.issue",
      "description": "Issue medicines to admitted patients, accept ward returns, and approve another pharmacist's ward return not restocked"
+    },
+    {
+     "name": "pharmacy.ip.refund",
+     "description": "Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward"
     },
     {
      "name": "pharmacy.ndps.count",
@@ -12913,6 +13037,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -13863,6 +13989,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -15182,6 +15310,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -15657,6 +15787,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -16217,6 +16349,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -16790,6 +16924,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -18144,6 +18280,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -18905,6 +19043,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -19287,6 +19427,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -19808,6 +19950,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -20328,6 +20472,10 @@
      "description": "View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR"
     },
     {
+     "name": "billing.advances.send",
+     "description": "Check the receipts of in-patient advances someone else took, and send them to patients on WhatsApp or hold them back"
+    },
+    {
      "name": "billing.bills.cancel",
      "description": "Approve and perform the cancellation of finalized bills"
     },
@@ -20484,6 +20632,8 @@
         "admin.settings.manage",
         "pharmacy.returns",
         "pharmacy.ip.issue",
+        "pharmacy.ip.refund",
+        "pharmacy.ip.refund.approve",
         "clinical.templates.manage",
         "clinical.drug_safety.approve",
         "billing.charges.manage",
@@ -20626,6 +20776,16 @@
        "permission": [
         "billing.ip.manage",
         "billing.charges.read"
+       ]
+      },
+      {
+       "label": "IP advance list",
+       "to": "/billing/advances",
+       "permission": [
+        "billing.charges.read",
+        "billing.payments.collect",
+        "billing.deposits",
+        "billing.advances.send"
        ]
       },
       {

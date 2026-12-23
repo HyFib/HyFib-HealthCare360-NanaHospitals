@@ -111,6 +111,7 @@ medical records verified for a stay or visit through `IVerifiedCodingSource`, wh
 | `billing.refunds.request` | Request refunds, credit notes, write-offs, debit notes and the credit of returns on a bill, and ask to reverse money that did not move (a receipt not received, a refund not paid out) | Cashier, Billing, HospitalAdmin |
 | `billing.refunds.approve` | Approve refunds (the pharmacy's invoice cancellations and returns paying money out or writing stock off included, see [pharmacy.md](pharmacy.md)), credit notes, write-offs, debit notes, returns credited on a bill, reversals of money that did not move, and card and UPI settlement reports withdrawn as imported in error, someone else asked for | HospitalAdmin, Accountant |
 | `billing.deposits` | Collect IP advances | Cashier, Billing, HospitalAdmin |
+| `billing.advances.send` | Check the receipts of IP advances someone else took, and send them on WhatsApp or hold them back | HospitalAdmin, Accountant |
 | `billing.shifts` | Cashier shifts, day-end report | Cashier, Billing, FrontOffice, Accountant, HospitalAdmin |
 | `billing.tariffs.manage` | Tariff plans, prices, packages | Billing, HospitalAdmin |
 | `billing.tally.export` | Post and export the Tally day book, mark it imported and reconcile it with Tally | HospitalAdmin, Accountant |
@@ -277,7 +278,14 @@ recorded as access to the record.
 | GET | `/api/v1/billing/receipts/{id}` | same | → `ReceiptDto` (each payment line's `id` and `reversed`; `reversals[]`, `reversedAmount`); restricted-record rule (403 `patient.restricted`), each look recorded as access to the record ("Viewed receipt …") |
 | POST | `/api/v1/billing/receipts/{id}/reversal` | `billing.refunds.request` | `ReverseReceiptRequest(paymentIds[], reason, note)` → 202 `ApprovalRequestDto` (kind `billing.receipt_reversal`; [money that did not move](#money-that-did-not-move)); 422 `billing.reversal_cash`, `billing.reversal_mode`, `billing.reversal_done`, `billing.reversal_payer_settlement`, `billing.reversal_adjustment`, `billing.reversal_exceeds_held`. Restricted-record rule on the receipt's patient; recorded as access when asked ("Asked to reverse receipt …") |
 | POST | `/api/v1/billing/receipts` | `billing.payments.collect` | `CollectPaymentRequest(billId, payments[], notes)` → 201 `ReceiptDto` (`{FAC}RC{YY}{SEQ:7}`; split modes; cash needs an open shift when `billing.shift.required`); 422 `payments.cash_limit` (the cash limit, above). Restricted-record rule on the bill's patient, checked before anything is taken; recorded as access ("Collected a payment") |
-| POST | `/api/v1/billing/ip-accounts/{id}/deposits` | `billing.deposits` | `CollectDepositRequest` → 201 `ReceiptDto`; 422 `payments.cash_limit`. Restricted-record rule on the stay's patient; recorded as access ("Collected an in-patient advance") |
+| POST | `/api/v1/billing/ip-accounts/{id}/deposits` | `billing.deposits` | `CollectDepositRequest` → 201 `ReceiptDto`; 422 `payments.cash_limit`. Restricted-record rule on the stay's patient; recorded as access ("Collected an in-patient advance"). `surgeryEstimate` sets the stay's surgery estimate (0 removes it) |
+| PUT | `/api/v1/billing/ip-accounts/{id}/surgery-estimate` | `billing.deposits` / `billing.ip.manage` | `{ amount, version }`: the surgery's approximate cost, for an advance taken on a terminal or by a link ([Receipts](#ip-advance-receipts)) |
+| GET | `/api/v1/billing/ip-advances?from&to&search` (paged) | `charges.read` / `payments.collect` / `deposits` | → `IpAdvanceList`: the IP advances taken in the period (today when none is given), newest first, by advance number, admission number, or the patient's name, UHID or mobile; each with the patient, age that day, stay, consultant, ward (now, or the last) and `reversedAmount`. `totalAmount` and `totalReversed` are of every advance found, not the page's. A restricted (VIP) patient is named by initials; each list is recorded as PHI access |
+| GET | `/api/v1/billing/ip-advances/export?from&to&search` | same | → `text/csv` `ip-advances-<from>-<to>.csv`, oldest first, ending with the total (`Documents/IpAdvanceFile.cs`); at most one year (422 on `from`). Audited (`ip_advance.exported`) |
+| GET | `/api/v1/billing/ip-advances/messages?status=Waiting\|Held\|Sent` (paged) | `advances.send` | → `IpAdvanceMessageList`: the advance receipts for WhatsApp, the oldest waiting first, each with the advance, the number it goes to (masked) and `takenByMe`; `inUse` and `everyMinutes`. PHI access |
+| POST | `/api/v1/billing/ip-advances/messages/send` | same | `{ receiptIds }` (at most 200) → `{ sent, notSent }`: those that can go are sent, the others stay with the reason ([IP advance receipts on WhatsApp](#ip-advance-receipts-on-whatsapp)) |
+| POST | `/api/v1/billing/ip-advances/messages/{receiptId}/hold` | same | `{ reason }`; it can still be sent afterwards |
+| PUT | `/api/v1/billing/ip-advances/messages/interval` | same | `{ everyMinutes, version }`: 30, 60, 120 or 240; the version is the list's `intervalVersion` |
 | GET | `/api/v1/billing/patients/{patientId}/dues` | `payments.collect` / `charges.read` | → `PatientDues` (open bills, IP deposits + open patient advances, `advances[]`). What a patient owes, and on which bills, is opened as the bills are: restricted-record rule (403 `patient.restricted`, 404 for no such patient), and each look recorded as access to the record ("Viewed the patient's dues") |
 | GET | `/api/v1/billing/patients/{patientId}/advances?openOnly` | `payments.collect` / `charges.read` | → `PatientAdvanceDto[]` (amount, adjusted, refunded, balance, refund pending); restricted-record rule, each look recorded as access ("Viewed the patient's advances") |
 | GET | `/api/v1/billing/refunds?status&patientId&billId` (paged) | `refunds.request` / `refunds.approve` / `charges.read` | → `PagedResult<RefundDto>`; a restricted patient the user may not open is named by initials |
@@ -460,7 +468,7 @@ the status, the page, how many matched and the patients shown).
 |---|---|---|---|
 | GET | `/?status` (paged, `search`) · `/{id}` · `/by-admission/{admissionId}` | readers | → `IpAccountListItem` / `IpAccountDetail`. `IpAccountDetail.pendingPlan` and `pendingPackage` hold the payer and plan, and the package, asked for the stay and waiting for a second person; `dischargeApprovedDues` the dues management's standing approval to discharge with dues was given for |
 | PUT | `/{id}` | `billing.ip.manage` | `UpdateIpAccountRequest` (payer, policy, plan, estimate; unbilled charges re-priced) → 204; another kind of payer, or a plan other than the payer's → 202 `ApprovalRequestDto` (`billing.ip_plan`, [the stay's plan](#the-plan-a-stay-is-billed-on)); 409 `approval.already_requested` while another waits |
-| GET | `/{id}/running-bill` | readers | → `RunningBill` (by category, by day, lines with `isReturn`, `returnsNet`, package vs actuals, insurance estimate, deposit, estimated balance); guarded + audited |
+| GET | `/{id}/running-bill` | readers | → `RunningBill` (by category, by day, lines with their `head` and `isReturn`, `pharmacyCredits`, `returnsNet`, package vs actuals, insurance estimate, deposit, estimated balance); guarded + audited |
 | GET | `/{id}/package-status` | readers | → `PackageStatus` |
 | PUT | `/{id}/package` | `billing.ip.manage` | `AssignPackageRequest(packageId?, version)`: a package chosen → **202** `ApprovalRequestDto` (`billing.ip_package`, [a package waits for a second person](#a-package-waits-for-a-second-person)), and the stay keeps billing each service at its own price until it is approved (`IpAccountDetail.pendingPackage` names it meanwhile). Taken off (`null`) at once → 204. 400 `packageId` for a package for out-patient visits only, or one priced for another tariff plan than the stay's; 409 when the account changed since it was read, or `approval.already_requested` while one waits; 422 `billing.final_bill_finalized` once the final bill is finalized |
 | POST | `/{id}/interim-bills` | `billing.ip.manage` | `CreateInterimBillRequest(upTo?)` → 201 `BillDetail`: the services not billed yet up to the end of `upTo` (today when empty). Self-pay, non-package stays only; 422 `billing.interim_insured`, `billing.interim_package`, `billing.ip_account_inactive`, `billing.nothing_to_bill` ([Interim bills](#interim-bills-ipb-05)) |
@@ -1004,21 +1012,51 @@ language*).
   and the cancellation date and reason.
 * Header: logo, legal name, address, phone and e-mail, GSTIN and PAN, registration number; the title, bill number and
   date on the right.
-* Patient, UHID, status, payer, tariff, package and co-pay; every line with service code, doctor, date, SAC code, quantity, rate,
-  package cover (when a package covers anything), discount and, on a tax invoice, taxable value, GST rate, CGST and SGST
+* Patient, age and sex, UHID, status, payer, tariff, package and co-pay. The UHID is the main number: an OP bill adds the
+  **OPD number** (the visit's), a bill of a stay the **IPD number**. A self-paying patient's **OP** bill prints the
+  **pay mode** in place of the status and the payer, in the hospital's two words: **Full paid**, or **Hold** while any
+  amount is due. The amounts paid and due stay in the totals, and how it was paid in the payments. A bill of a **stay**
+  adds the mobile number, the admission and discharge, the bed (with the earlier ones after a transfer), the consultant,
+  the department and the **procedure done** (the stay's completed operations). The final bill is usually made before the
+  patient leaves: until the discharge is recorded it prints when the discharge was advised, never as the date of
+  discharge (`Documents/BillParticulars.cs`).
+* Every line with service code, doctor, date, SAC code, quantity, rate, package cover (when a package covers anything),
+  discount (the column prints only when a line has one) and, on a tax invoice, taxable value, GST rate, CGST and SGST
   (or IGST, with the place of supply, on a bill finalized as a supply to another state before every bill was placed in
   the hospital's state).
 * Totals from the gross amount to the net amount, the payer's and the patient's share, credit notes, paid, refunded,
-  and the balance due or the refund due; the patient's share in words (Indian system, "Rupees … Only").
+  and the balance due or the refund due; the amount in words (Indian system, "Rupees … Only")
+  says what those totals end on: **Balance due** once part of the bill is paid, **Paid by patient** when nothing is due,
+  **Payable by patient** while nothing is paid. The 80 mm bill prints the same line.
 * On a tax invoice, the GST summary by SAC code and rate. Then the payments received (advances adjusted included), the
-  bill's notes, signature lines for the patient and the authorised signatory, and the facility's letterhead note.
+  bill's notes, the signature lines and the facility's letterhead note. An OP bill is signed by the
+  authorised signatory; a bill of a stay by **Billed by** (the name of whoever finalized it, printed by itself), **Checked
+  by** and **Cashier**.
+* An IP **final** bill ends with the account of the **whole stay**: every interim bill and this one with the overall
+  charges, the advances received, and the overall charges less the payer's share, the advances and other payments, to the
+  one balance to pay or refund. This bill's own totals then stop at its net amount, so two balances never print.
+* The pharmacy is in that account in two parts, as the hospital asked (Nana Hospitals, 22 Dec 2026): the medicines issued
+  to the ward, which are already charges of the bill, and each **counter credit bill** the pharmacy made for the patient
+  during the stay, with its number, date, amount, what was paid on it and what is due. What is due is added to the stay's
+  charges (**Overall total for the stay**) and to the balance. A counter credit bill stays the pharmacy's own invoice: it
+  takes no line or GST on this bill, and it is collected at the pharmacy counter against its own number
+  (`Platform/Contracts/CounterSalesContracts.cs`; `ICounterCreditSource`, which the pharmacy answers).
+* With counter credit bills due, the balance is followed by what to pay at each: **Pay at the billing counter** (what the
+  hospital's own bills are owed after the advances and other payments) and **Pay at the pharmacy counter**. The two always
+  come to the balance. An advance pays the hospital's bills only and what is left of it is refunded when the account is
+  settled, so with more advance than charges the first is **Refund at the billing counter** and the pharmacy's bills are
+  still paid in full; no amount in words prints then, as no one amount changes hands. The reception copy has the same rows.
+* A bill printed at the counter ends with the **Reception copy**, a strip below a line to cut along on the same paper: the
+  bill and its date, who billed it, the patient, the UHID with the OPD or IPD number, and the amounts from the net amount
+  on (on a final bill, the stay's). Nobody signs it. The 80 mm bill ends the same, and so does an advance receipt, which
+  has no bill to carry it. The patient's own PDF has no strip, nor has an estimate or a bill that was cancelled or refunded.
 * A B2B tax invoice of e-invoicing's time carries its IRN, acknowledgement and signed QR code below the patient's box;
   while it has no IRN, a notice in their place says it is not yet a valid tax invoice for the buyer (GST rule 48(5)),
   in the bill's language ([GST e-invoicing](#gst-e-invoicing)). The 80 mm bill says the same.
 * Every page's foot names the patient, UHID and bill number, with "Page X of Y".
 * The **Bills** print template (Hospital setup › Print templates) decides the rest: on pre-printed stationery the
   header keeps only the GSTIN and PAN line with the title, number and date, and the page leaves the blank space set for
-  the stationery; the logo can be left off; a closing note ends the bill. The 80 mm counter bill and the IP running bill
+  the stationery; the logo can be left off; a closing note ends the bill. The 80 mm counter bill and the IP provisional bill
   follow the same template (an 80 mm roll always prints the letterhead); receipts and refund vouchers follow
   **Receipts and refund vouchers**. See `docs/modules/print-templates.md`.
 
@@ -2326,6 +2364,8 @@ the bill's day again, never to delete it.
 * `billing.appointment.prepayment` — see above.
 * `billing.einvoice.generate` — asks the portal for a document's IRN once it is final, retried while the portal does not
   answer or a note's invoice waits for its IRN, not after a refusal; see [Automatic IRNs](#automatic-irns).
+* `billing.advance_messages.reminder` — tells those who check IP advance receipts how many wait, queued by
+  `AdvanceMessageReminderJob`; see [IP advance receipts on WhatsApp](#ip-advance-receipts-on-whatsapp). Local lane.
 * `billing.einvoice.reminder` — the morning reminder of documents waiting too long for an IRN, one per facility and day,
   queued by `EInvoiceReminderJob` from 09:00 where `PlatformOptions.RunsJobs`; see [The morning reminder](#the-morning-reminder).
 * `GatewayReconciliationJob` — re-checks open online payments, prepaid bookings and the orders they had before, follows
@@ -2363,6 +2403,29 @@ the bill's day again, never to delete it.
   gateway; to holders of `billing.einvoice`: a document that did not get its IRN automatically, and the morning
   reminder of documents waiting too long for one.
 * Realtime: `billing.bill.changed`, `billing.pos.changed` (facility group).
+
+### IP advance receipts
+The receipt of an IP advance says what the family has paid in advances for the stay so far (`ReceiptDto.advancesPaid`,
+this one included, money reversed by then left out). Once a surgery is estimated (`IpAccount.SurgeryEstimate`) it adds
+the approximate cost, the balance left of it, and the hospital's note on variable charges: the final amount may increase
+or decrease depending on the patient's medical condition, the surgery's complexity and duration, and additional
+treatment. The hospital wants these on the cash receipt and not on the provisional bill (Nana Hospitals, 22 Dec 2026).
+The receipt keeps the estimate it was printed with (`Receipt.SurgeryEstimate`), so a reprint says the same. The surgery
+estimate is separate from the stay's estimate given at admission (`EstimatedAmount`).
+
+### IP advance receipts on WhatsApp
+Someone checks and approves these receipts every hour before they go on WhatsApp (Nana Hospitals, 22 Dec 2026). The SMS of an
+IP advance goes when the money is taken, as for every receipt. Its WhatsApp message (`bill.receipt`) waits as an
+`AdvanceMessage` (`billing.advance_messages`, one per receipt), however the advance was paid, until a holder of
+`billing.advances.send` approves it or holds it back with a reason. Whoever took the money cannot do either
+(`billing.advance_message_own`); an advance paid online was taken by nobody. A receipt held back can be sent later, and
+one sent is never sent again. An advance with money reversed as not received, or of a patient with no mobile number, is
+not sent. A restricted (VIP) patient's is sent or held only by someone who may open the record. Nothing waits while the
+`bill.receipt` template is not in use on WhatsApp, as it is until Meta approves it.
+
+`AdvanceMessageReminderJob` tells the holders at the facility how many receipts wait: once the oldest has waited
+`billing.advances.whatsapp.everyMinutes` (an hour by default) and as often again while any waits, from 08:00 to 21:00.
+What is taken at night is looked through in the morning. Every approval and every hold is in the audit trail.
 
 ### Bills on WhatsApp (INT-WA)
 `BillSharing` sends the A4 bill on WhatsApp as template `bill.shared`, whose document header carries the PDF made by
@@ -2427,6 +2490,7 @@ Bills, credit notes and debit notes are GST series: their formats are held to 16
 | `billing.shift.shortageTolerance` | `0` | How much (₹) a drawer may be short and still close on the cashier's word; beyond it a supervisor accepts the shortage. Raising it waits for a second administrator |
 | `billing.tally.ledgers` | built-in names | `TallyLedgerMap` JSON (income by department, mode ledgers, payer and doctor ledgers, `pharmacy` and `canteen` ledgers, `salesLedgerPerGstRate`; for the settlement journal `gatewaySettlementBank` "Bank", `gatewayCharges` "Payment Gateway Charges", `gatewayInputGst` "Input GST", and the clearing ledger is `modeLedgers.PaymentGateway`, "Payment Gateway Clearing" by default; for the card and UPI settlement journal `posSettlementBank` "Bank" and `posCharges` "Card & UPI Charges (MDR)", GST on `gatewayInputGst`); set on the Tally screen |
 | `billing.tally.dailyPost.enabled` | `true` | Queue the daily Tally post |
+| `billing.advances.whatsapp.everyMinutes` | `60` | How often those who check the receipts of IP advances are told how many wait: 30, 60, 120 or 240 ([IP advance receipts on WhatsApp](#ip-advance-receipts-on-whatsapp)) |
 | `billing.bills.sendOnWhatsApp` | `true` | Send the bill's PDF on WhatsApp when a payment settles it ([Bills on WhatsApp](#bills-on-whatsapp-int-wa)); the desk can still send it by hand when off |
 | `billing.gateway.reconciliation` | `{ "enabled": true, "settlementDays": 3, "checkoutExpiryHours": 48 }` | Gateway reconciliation: read settlements and list exceptions (`enabled`); an online receipt not settled after `settlementDays` (1–30) is an exception; a portal checkout nobody paid is marked expired after `checkoutExpiryHours` (1–720) |
 | `billing.pos.recheck` | `{ "timeoutMinutes": 15 }` | Terminal sales: a sale still waiting for the customer after `timeoutMinutes` (2–240) is cancelled on the terminal and marked timed out by `PosRecheckJob` |

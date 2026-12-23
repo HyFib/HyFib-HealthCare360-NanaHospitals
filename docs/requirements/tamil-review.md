@@ -154,7 +154,6 @@ Points we would most like checked:
 | 92 | `doc.bill.mode.insurance` | Insurance settlement | காப்பீட்டுத் தொகை (செட்டில்மென்ட்) | |
 | 93 | `doc.bill.mode.wallet` | Wallet | வாலெட் | |
 | 94 | `doc.bill.mode.advance` | Advance adjusted | முன்பணத்திலிருந்து சரிசெய்யப்பட்டது | |
-| 95 | `doc.bill.sign_patient` | Patient / attendant | நோயாளி / உடனிருப்பவர் | |
 | 96 | `doc.bill.sign_authorised` | Authorised signatory | அங்கீகரிக்கப்பட்ட கையொப்பதாரர் | |
 | 97 | `doc.clinical.facility_registration` | Reg. {number} | பதிவு {number} | |
 | 98 | `doc.clinical.doctor_registration` | Reg. No. {number} | பதிவு எண் {number} | |
@@ -636,3 +635,53 @@ hospital).
 | 14 | `doc.receipt.payment_id` | Payment ID {id} | கட்டண அடையாள எண் {id} | |
 | 15 | `doc.receipt.reversed` | {amount} of this payment was not received and was reversed. | இந்தக் கட்டணத்தில் {amount} பெறப்படவில்லை; அது திரும்பப் பெறப்பட்டது. | |
 | 16 | `doc.receipt.computer_generated` | This is a computer-generated receipt. | இது கணினியால் உருவாக்கப்பட்ட ரசீது ஆகும். | |
+
+## The stay, the pay mode and the signature lines on the bill
+
+An IP bill now prints the stay's details, and the final bill an account of the whole stay with its advances and balance;
+an OP bill prints *Full paid* or *Hold* in place of the payer. Please check especially "அனுமதிக் காலம்" for the *stay*, "இடைக்கால பில்" for an *interim bill* and the word for *Hold*, a bill with money still to be paid.
+
+| # | Key | English | Tamil | OK? |
+|---|---|---|---|---|
+| 1 | `doc.bill.pay_mode` | Pay mode | செலுத்திய முறை | |
+| 2 | `doc.bill.pay_mode.full_paid` | Full paid | முழுமையாகச் செலுத்தப்பட்டது | |
+| 3 | `doc.bill.pay_mode.hold` | Hold | நிறுத்திவைப்பு (தொகை நிலுவை) | |
+| 4 | `doc.bill.mobile` | Mobile | மொபைல் | |
+| 5 | `doc.bill.opd_number` | OPD no. | வெளிநோயாளி (OPD) எண் | |
+| 6 | `doc.bill.ipd_number` | IPD no. | உள்நோயாளி (IPD) எண் | |
+| 7 | `doc.bill.doctor` | Doctor | மருத்துவர் | |
+| 8 | `doc.bill.department` | Department | துறை | |
+| 9 | `doc.bill.procedure` | Procedure done | செய்யப்பட்ட சிகிச்சை முறை | |
+| 10 | `doc.bill.discharge_advised` | Discharge advised | டிஸ்சார்ஜ் அறிவுறுத்தப்பட்டது | |
+| 11 | `doc.bill.bed_moved` | {bed} (earlier: {earlier}) | {bed} (முன்பு: {earlier}) | |
+| 12 | `doc.bill.net_amount_this_bill` | Net amount (this bill) | நிகரத் தொகை (இந்த பில்) | |
+| 13 | `doc.bill.stay.title` | Stay summary: the whole stay | அனுமதிக் காலச் சுருக்கம்: முழுக் காலமும் | |
+| 14 | `doc.bill.stay.bill` | Bill | பில் | |
+| 15 | `doc.bill.stay.services` | Services | சேவைகள் | |
+| 16 | `doc.bill.stay.this_bill` | this bill | இந்த பில் | |
+| 17 | `doc.bill.stay.interim_bill` | interim bill | இடைக்கால பில் | |
+| 18 | `doc.bill.stay.charges` | Overall hospital charges for the stay | முழு அனுமதிக் காலத்திற்கான மொத்த மருத்துவமனைக் கட்டணம் | |
+| 19 | `doc.bill.stay.advances` | Advances received | பெறப்பட்ட முன்பணம் | |
+| 20 | `doc.bill.stay.less_payer` | Less: payable by {payer} | கழிவு: {payer} செலுத்த வேண்டியது | |
+| 21 | `doc.bill.stay.debit_notes` | Add: debit notes | கூட்டல்: டெபிட் நோட் | |
+| 22 | `doc.bill.stay.less_advances` | Less: advances received | கழிவு: பெறப்பட்ட முன்பணம் | |
+| 23 | `doc.bill.stay.advance_refunded` | Add: advance refunded | கூட்டல்: திருப்பித் தரப்பட்ட முன்பணம் | |
+| 24 | `doc.bill.stay.less_payments` | Less: other payments | கழிவு: பிற செலுத்தல்கள் | |
+| 25 | `doc.bill.stay.balance` | Balance to pay for the stay | முழு அனுமதிக் காலத்திற்குச் செலுத்த வேண்டிய மீதி | |
+| 26 | `doc.bill.stay.balance_words` | Balance to pay for the stay: {words} | முழு அனுமதிக் காலத்திற்குச் செலுத்த வேண்டிய மீதி (எழுத்தில்): {words} | |
+| 27 | `doc.bill.sign_billed_by` | Billed by | பில் தயாரித்தவர் | |
+| 28 | `doc.bill.sign_checked_by` | Checked by | சரிபார்த்தவர் | |
+| 29 | `doc.bill.sign_cashier` | Cashier | காசாளர் | |
+| 30 | `doc.bill.reception_copy` | Reception copy | வரவேற்பு நகல் | |
+| 31 | `doc.bill.balance_due_words` | Balance due: {words} | செலுத்த வேண்டிய மீதித் தொகை (எழுத்தில்): {words} | |
+| 32 | `doc.bill.paid_by_patient_words` | Paid by patient: {words} | நோயாளி செலுத்தியது (எழுத்தில்): {words} | |
+| 33 | `doc.bill.stay.pharmacy` | Pharmacy | மருந்தகம் | |
+| 34 | `doc.bill.stay.ward_medicines` | Medicines issued to the ward (in the charges above) | வார்டுக்கு வழங்கப்பட்ட மருந்துகள் (மேலே உள்ள கட்டணத்தில் அடங்கும்) | |
+| 35 | `doc.bill.stay.counter_bill` | Pharmacy counter credit bill {number} | மருந்தக கவுண்டர் கடன் பில் {number} | |
+| 36 | `doc.bill.stay.counter_note` | The counter credit bills are the pharmacy's own invoices and show what is still due on them. | கவுண்டர் கடன் பில்கள் மருந்தகத்தின் சொந்த பில்கள்; அவற்றில் செலுத்த வேண்டிய மீதி இங்கே காட்டப்படுகிறது. | |
+| 37 | `doc.bill.stay.add_pharmacy` | Add: pharmacy counter credit bills | கூட்டல்: மருந்தக கவுண்டர் கடன் பில்கள் | |
+| 38 | `doc.bill.stay.total` | Overall total for the stay | முழு அனுமதிக் காலத்திற்கான மொத்தத் தொகை | |
+| 39 | `doc.bill.stay.net_refund` | Net refund for the stay, both counters together | முழு அனுமதிக் காலத்திற்கான நிகரத் திருப்பித் தொகை, இரண்டு கவுண்டர்களும் சேர்த்து | |
+| 40 | `doc.bill.stay.pay_at_billing` | Pay at the billing counter | பில்லிங் கவுண்டரில் செலுத்த வேண்டியது | |
+| 41 | `doc.bill.stay.refund_at_billing` | Refund at the billing counter | பில்லிங் கவுண்டரில் திருப்பித் தரப்படும் தொகை | |
+| 42 | `doc.bill.stay.pay_at_pharmacy` | Pay at the pharmacy counter | மருந்தகக் கவுண்டரில் செலுத்த வேண்டியது | |

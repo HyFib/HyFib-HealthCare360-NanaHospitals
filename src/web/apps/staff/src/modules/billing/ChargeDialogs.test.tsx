@@ -329,6 +329,7 @@ describe('IpRunningBill charges', () => {
       billId: null,
       practitionerName: null,
       isReturn: false,
+      head: 'Laboratory',
       ...patch,
     };
   }

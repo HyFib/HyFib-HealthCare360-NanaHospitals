@@ -12,8 +12,9 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// and paid: say five days of tablets were issued, billed on an interim bill and paid, and the fever settled after two, so
 /// the ward sends three days back. The ward return already restocked the batches (or wrote off what was opened) and entered
 /// any Schedule H1/X or narcotic drug in its register, and credited the IP account; this hands the patient that credit in
-/// cash. One pharmacist asks (<see cref="AskAsync"/>), another who holds <see cref="PharmacyPermissions.IpReturnRefund"/>
-/// approves and pays it from the pharmacy till (<see cref="ApprovedAsync"/>); the framework refuses the one who asked.
+/// cash. A pharmacist asks (<see cref="AskAsync"/>); the hospital's administrator, or whoever else holds
+/// <see cref="PharmacyPermissions.IpReturnRefundApprove"/>, approves it, which records it paid from the pharmacy till
+/// (<see cref="ApprovedAsync"/>), and the pharmacist hands the cash over with the receipt. The framework refuses the one who asked.
 /// Billing decides what is refundable (<see cref="IReturnRefunds"/>): only what was billed and fully paid on a bill no payer
 /// or package shared, and only as far as cash came in for the stay. Medicine not billed yet comes off the bill; what an
 /// insurer paid is credited to it; the rest is the billing desk's.
@@ -27,7 +28,7 @@ public sealed class IpReturnRefundService(
     ICurrentUser currentUser,
     TimeProvider time)
 {
-    /// <summary>A cash refund of a paid ward return: one pharmacist asks, another approves and pays it from the pharmacy till.</summary>
+    /// <summary>A cash refund of a paid ward return: a pharmacist asks, and the administrator's approval pays it from the pharmacy till.</summary>
     public const string Kind = "pharmacy.ip_return_refund";
 
     /// <summary>The counter the refund is paid at, as the day's totals and the refund show it.</summary>
@@ -43,7 +44,7 @@ public sealed class IpReturnRefundService(
         return returns.ToDictionary(r => r.Id, r => Summarize(r, standings));
     }
 
-    /// <summary>The cash refunds of these ward returns waiting for a second pharmacist.</summary>
+    /// <summary>The cash refunds of these ward returns waiting for approval.</summary>
     public async Task<IReadOnlyList<PendingApproval>> PendingAsync(IReadOnlyCollection<Guid> returnIds, CancellationToken ct)
     {
         var waiting = new List<PendingApproval>();
@@ -56,7 +57,7 @@ public sealed class IpReturnRefundService(
     }
 
     /// <summary>
-    /// Asks a second pharmacist to hand back in cash what the patient paid for a ward return. Nothing moves until then; the
+    /// Asks for approval to hand back in cash what the patient paid for a ward return. Nothing moves until then; the
     /// approver sees the medicines, the amount and why.
     /// </summary>
     public async Task<Result<ApprovalRequestDto>> AskAsync(Guid issueId, Guid returnId, string reason, CancellationToken ct)
@@ -97,7 +98,7 @@ public sealed class IpReturnRefundService(
     }
 
     /// <summary>
-    /// Pays the refund a second pharmacist approved, in the approval's transaction (the approval saves): only if the return
+    /// Pays the refund the administrator approved, in the approval's transaction (the approval saves): only if the return
     /// is still refundable for exactly the amount asked.
     /// </summary>
     internal async Task<Result<string>> ApprovedAsync(ApprovalRequest approval, CancellationToken ct)
@@ -186,8 +187,8 @@ public sealed class IpReturnRefundService(
 public sealed record IpReturnRefundPayload(Guid IpIssueId, Guid WardReturnId, IReadOnlyList<string> References, decimal Amount, string Reason);
 
 /// <summary>
-/// A cash refund at the IP pharmacy counter of medicine the patient paid for and the ward sent back: one pharmacist asks,
-/// another approves and pays it from the till (the framework refuses the one who asked).
+/// A cash refund at the IP pharmacy counter of medicine the patient paid for and the ward sent back: a pharmacist asks,
+/// and the administrator's approval pays it from the till (the framework refuses the one who asked).
 /// </summary>
 internal sealed class IpReturnRefundApproval(IpReturnRefundService refunds) : IApprovalAction
 {
@@ -195,7 +196,7 @@ internal sealed class IpReturnRefundApproval(IpReturnRefundService refunds) : IA
 
     public string Title => "Cash refund of returned IP medicine";
 
-    public string ApprovePermission => PharmacyPermissions.IpReturnRefund;
+    public string ApprovePermission => PharmacyPermissions.IpReturnRefundApprove;
 
     public Task<Result<string>> ApplyAsync(ApprovalRequest request, CancellationToken ct) => refunds.ApprovedAsync(request, ct);
 }

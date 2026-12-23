@@ -156,10 +156,12 @@ export const APPROVAL_PERMISSIONS = [
   'admin.settings.manage',
   // A pharmacist asks for a cancellation or a return paying money out (someone who approves refunds decides, above), and
   // withdraws it; a ward return not restocked is asked for by one pharmacist who issues to the wards and approved by another,
-  // and so is a cash refund at the IP pharmacy counter of medicine the patient paid for and the ward sent back.
+  // and a cash refund at the IP pharmacy counter of medicine the patient paid for and the ward sent back is asked for by a
+  // pharmacist and approved by the hospital administrator.
   'pharmacy.returns',
   'pharmacy.ip.issue',
   'pharmacy.ip.refund',
+  'pharmacy.ip.refund.approve',
   // A drug interaction switched off or made less severe, or a maximum dose raised or switched off: whoever keeps the
   // drug-safety tables asks (and may withdraw it), the pharmacy and therapeutics committee approves.
   'clinical.templates.manage',
