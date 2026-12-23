@@ -161,7 +161,7 @@ function openAt(path: string) {
 const sent = (method: string, path: string) => calls.filter((call) => call.method === method && call.path === path);
 
 beforeAll(() => {
-  window.matchMedia ??= ((query: string) => ({
+  window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
     onchange: null,

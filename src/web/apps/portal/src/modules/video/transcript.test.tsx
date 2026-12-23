@@ -104,7 +104,7 @@ const fakeServer = vi.fn(async (input: RequestInfo | URL): Promise<Response> => 
 });
 
 beforeAll(() => {
-  window.matchMedia ??= ((query: string) => ({
+  window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
     onchange: null,

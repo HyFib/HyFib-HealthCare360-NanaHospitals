@@ -19,7 +19,7 @@ vi.mock('@/lib/toast', () => ({ useToast: () => toast }));
 const SLOW = { timeout: 8000 };
 
 beforeAll(() => {
-  window.matchMedia ??= ((query: string) => ({
+  window.matchMedia = ((query: string) => ({
     matches: false,
     media: query,
     onchange: null,
