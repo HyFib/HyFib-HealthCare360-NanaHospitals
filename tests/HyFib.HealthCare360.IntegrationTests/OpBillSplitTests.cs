@@ -8,6 +8,7 @@ using HyFib.HealthCare360.Modules.Billing.Features.Shifts;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Modules.Patients.Features.Visits;
+using HyFib.HealthCare360.Platform.Approvals;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.SharedKernel;
 using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
@@ -140,6 +141,38 @@ public sealed class OpBillSplitTests(HospitalServer server)
         using var refused = await billing.SendRawAsync(HttpMethod.Post, $"{Bills}/{tests.Id}/finalize", new BillVersionRequest(tests.Version));
         refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("billing.package_pending");
+    }
+
+    [Fact]
+    public async Task Without_a_visit_too_a_package_waiting_on_one_draft_holds_up_the_other_and_then_takes_its_services()
+    {
+        var billing = await server.SignInAsync(Users.Billing);
+        var (consultation, _, blood, _) = await ServicesAsync();
+        var package = await PackageAsync("Walk-in check", 600m,
+            new PackageInclusionInput(consultation.Id, null, null, null, null), new PackageInclusionInput(blood.Id, null, null, null, null));
+        var bill = await billing.PostAsync<BillDetail>(Bills, new CreateBillRequest(null, await PatientAsync(), null));
+        bill = await AddAsync(billing, bill, consultation);
+        bill = await AddAsync(billing, bill, blood);
+        var tests = await BillAsync(billing, bill.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem().Id);
+
+        var path = $"{Bills}/{bill.Id}/package";
+        Guid approvalId;
+        using (var asked = await billing.SendRawAsync(HttpMethod.Put, path, new SetBillPackageRequest(package.Id, bill.Version, "Fixed-price package agreed with the patient")))
+        {
+            asked.StatusCode.ShouldBe(HttpStatusCode.Accepted, await asked.Content.ReadAsStringAsync(Ct));
+            approvalId = (await ApiClient.ReadAsync<ApprovalRequestDto>(asked, HttpMethod.Put, path)).Id;
+        }
+
+        using (var refused = await billing.SendRawAsync(HttpMethod.Post, $"{Bills}/{tests.Id}/finalize", new BillVersionRequest(tests.Version)))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, await refused.Content.ReadAsStringAsync(Ct));
+            (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("billing.package_pending");
+        }
+
+        await server.ApproveAsAccountantAsync(approvalId);
+        var priced = await BillAsync(billing, bill.Id);
+        priced.PatientAmount.ShouldBe(600m, "The package covers the consultation and the blood test: neither is charged beside it.");
+        priced.VisitBills.ShouldNotBeNull().ShouldBeEmpty();
     }
 
     private static IEnumerable<Guid> Services(BillDetail bill) => bill.Lines.Select(l => l.ServiceItemId);

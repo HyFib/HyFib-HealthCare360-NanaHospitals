@@ -156,11 +156,11 @@ public sealed class BillService(
     /// drafts that are billed apart.
     /// </summary>
     private Task<List<Bill>> OtherDraftsAsync(Bill bill, CancellationToken ct) =>
-        db.Set<Bill>().Include(b => b.Lines)
-            .Where(b => b.Id != bill.Id && b.FacilityId == bill.FacilityId && b.PatientId == bill.PatientId && b.VisitId == bill.VisitId
-                && b.Type == BillType.OutPatient && b.Status == BillStatus.Draft && (b.VisitId != null || b.OpKind != OpBillKind.Whole))
-            .OrderByDescending(b => b.CreatedAt)
-            .ToListAsync(ct);
+        OtherDrafts(bill).Include(b => b.Lines).OrderByDescending(b => b.CreatedAt).ToListAsync(ct);
+
+    private IQueryable<Bill> OtherDrafts(Bill bill) =>
+        db.Set<Bill>().Where(b => b.Id != bill.Id && b.FacilityId == bill.FacilityId && b.PatientId == bill.PatientId && b.VisitId == bill.VisitId
+            && b.Type == BillType.OutPatient && b.Status == BillStatus.Draft && (b.VisitId != null || b.OpKind != OpBillKind.Whole));
 
     /// <summary>
     /// Moves lines of an OP draft to another draft of the visit, each keeping the staff discount it had; a discount given on
@@ -609,17 +609,16 @@ public sealed class BillService(
             return Error.Rule("billing.package_pending", "A package for this bill is waiting for approval. Wait for its decision, or withdraw it, before finalizing the bill.");
         }
 
-        // One asked for the visit's other draft holds this one up too: once approved, the package takes the services of both.
-        if (bill is { Type: BillType.OutPatient, VisitId: { } visitOfBill })
+        // One asked for the other draft of the visit, or of the patient's services without one, holds this one up too: once
+        // approved, the package takes the services of both (GatherAsync). It never takes a whole bill made without a visit.
+        if (bill.Type == BillType.OutPatient && (bill.VisitId is not null || bill.OpKind != OpBillKind.Whole))
         {
-            var others = await db.Set<Bill>().Where(b => b.VisitId == visitOfBill && b.Id != billId && b.Type == BillType.OutPatient && b.Status == BillStatus.Draft)
-                .Select(b => b.Id).ToListAsync(ct);
-            foreach (var other in others)
+            foreach (var other in await OtherDrafts(bill).Select(b => b.Id).ToListAsync(ct))
             {
                 if (await packageChoices.WaitingAsync(PackageChoiceApprovals.BillKind, nameof(Bill), other, ct))
                 {
                     return Error.Rule("billing.package_pending",
-                        "A package asked for this visit's other draft bill is waiting for approval, and it may cover services on this one. Wait for its decision, or withdraw it, before finalizing the bill.");
+                        "A package asked for this patient's other draft bill is waiting for approval, and it may cover services on this one. Wait for its decision, or withdraw it, before finalizing the bill.");
                 }
             }
         }
