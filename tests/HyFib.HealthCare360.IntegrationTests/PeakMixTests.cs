@@ -226,8 +226,9 @@ public sealed class PeakMixTests(HospitalServer server)
             [new OrderLineRequest(fbsService.Id, Notes: null)], OrderSetId: null, ConfirmDuplicates: false));
         var tube = (await lab.GetAsync<PagedResult<PendingCollectionItem>>($"/api/v1/lab/samples/pending-collection?search={patient.Uhid}")).Items.ShouldHaveSingleItem();
 
-        // An out-patient test is paid before it is drawn.
-        var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(visit.Id, PatientId: null, ChargeIds: null));
+        // An out-patient test is paid before it is drawn, on the visit's investigation bill.
+        var consultationBill = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(visit.Id, PatientId: null, ChargeIds: null));
+        var draft = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{consultationBill.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem().Id}");
         var bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
         using (var current = await billing.SendRawAsync(HttpMethod.Get, "/api/v1/billing/shifts/current"))
         {

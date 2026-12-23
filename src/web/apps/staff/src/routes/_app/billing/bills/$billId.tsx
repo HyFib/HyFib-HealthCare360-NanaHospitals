@@ -9,6 +9,7 @@ import { billingQueries } from '@/modules/billing/api';
 import { BillingPatientBanner } from '@/modules/billing/BillingPatientBanner';
 import { BillWorkspace } from '@/modules/billing/BillWorkspace';
 import { useBillingLive } from '@/modules/billing/hooks';
+import { billHeading } from '@/modules/billing/labels';
 import { billTitle } from '@/modules/billing/print';
 import { ShiftBar } from '@/modules/billing/ShiftControls';
 import { BillStatusBadge, NoAccess } from '@/modules/billing/ui';
@@ -66,7 +67,7 @@ function BillDetailPage() {
   }
 
   const b = bill.data;
-  const title = b.billNumber ? `Bill ${b.billNumber}` : 'Draft bill';
+  const title = billHeading(b);
   return (
     <Page>
       <PageHeader
@@ -84,6 +85,7 @@ function BillDetailPage() {
       <ShiftBar />
       <BillingPatientBanner patientId={b.patientId} />
       <BillWorkspace
+        key={b.id}
         bill={b}
         onDiscarded={() => void navigate({ to: '/billing/op', search: { patientId: b.patientId } })}
         allowServiceEntry={b.type === 'OutPatient'}

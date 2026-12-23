@@ -1,6 +1,7 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
+using HyFib.HealthCare360.Modules.Billing.Services;
 using HyFib.HealthCare360.Platform.Documents;
 
 namespace HyFib.HealthCare360.Modules.Billing.Documents;
@@ -61,6 +62,8 @@ internal static class BillDocument
         .stay-sign .who { border: 0; padding: 0; font-weight: 400; }
         .stay-account { margin-top: 10px; }
         .stay-account tr.all td { font-weight: 700; border-top: 1px solid #555; }
+        .lines tr.head td { font-weight: 700; font-size: 12px; border-bottom: 1px solid #555; padding-top: 9px; break-after: avoid; }
+        .lines tr.head-total td { font-weight: 700; break-before: avoid; }
         .sign.one { justify-content: flex-end; }
         .reception { border-top: 1px dashed #333; margin-top: 16px; padding-top: 6px; font-size: 10.5px; }
         .reception .title { font-weight: 700; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 3px; }
@@ -168,8 +171,9 @@ internal static class BillDocument
                   {RecipientBox(bill, recipient, text)}
                   {EInvoiceBox(bill, text)}
                   {Cancellation(bill, text)}
-                  {LinesTable(bill, text)}
+                  {(HasHeads(bill) ? HeadsTable(bill, text) : LinesTable(bill, text))}
                   <div class="keep">
+                    {(HasHeads(bill) ? Html.Of($"<h3>{text["doc.bill.abstract"]}</h3>") : Html.Empty)}
                     {TotalsTable(bill, particulars.Account is not null, text)}
                     {words}
                   </div>
@@ -219,7 +223,8 @@ internal static class BillDocument
     /// <summary>
     /// The title by the supply (TPL-05): "Tax invoice" when any line carries GST, otherwise "Bill of supply" (CGST rule 49);
     /// "Invoice-cum-bill of supply" when GST is charged on some lines and others are exempt, to a recipient not registered
-    /// for GST (rule 46A). IP bills add "IP bill" or "IP final bill". A draft is an estimate, not a bill.
+    /// for GST (rule 46A). IP bills add "IP bill" or "IP final bill"; the OP bills of a visit billed apart add which one it is.
+    /// A draft is an estimate, not a bill.
     /// </summary>
     public static string Title(BillDetail bill, DocumentText? text = null, BillRecipient? recipient = null)
     {
@@ -232,8 +237,23 @@ internal static class BillDocument
         var kind = !bill.IsTaxInvoice ? text["doc.bill.bill_of_supply"]
             : recipient is null && bill.Lines.Any(l => l.TaxRate == 0) ? text["doc.bill.invoice_cum_bill_of_supply"]
             : text["doc.bill.tax_invoice"];
-        return bill.Type == BillType.InPatient ? $"{kind} · {(bill.IsFinalBill ? text["doc.bill.ip_final_bill"] : text["doc.bill.ip_bill"])}" : kind;
+        return bill.Type == BillType.InPatient ? $"{kind} · {(bill.IsFinalBill ? text["doc.bill.ip_final_bill"] : text["doc.bill.ip_bill"])}"
+            : OpKindName(bill, text) is { } name ? $"{kind} · {name}"
+            : kind;
     }
+
+    /// <summary>
+    /// "Consultation bill" or "Investigation bill"; "OP bill" when it is neither, as for a dressing alone; null for a bill of
+    /// all the visit's services, which needs no name.
+    /// </summary>
+    private static string? OpKindName(BillDetail bill, DocumentText text) => bill.OpKind switch
+    {
+        OpBillKind.Investigation => text["doc.bill.investigation_bill"],
+        OpBillKind.Consultation => bill.Lines.Any(l => l.Category is ServiceCategory.Consultation or ServiceCategory.DoctorVisit)
+            ? text["doc.bill.consultation_bill"]
+            : text["doc.bill.op_bill"],
+        _ => null,
+    };
 
     /// <summary>
     /// "Maharashtra (27)": a GST state by name and code, as an invoice writes the recipient's state and the place of supply.
@@ -268,14 +288,24 @@ internal static class BillDocument
     }
 
     /// <summary>
-    /// From the gross amount to the net amount, the payer's and the patient's share, credits, and (once finalized) what
+    /// On a bill of a stay the abstract first, what its services come to under each head; then, on any bill, from the gross
+    /// amount to the net amount, the payer's and the patient's share, credits, and (once finalized) what
     /// was paid and what is still due or to be refunded. A bill that prints its stay's account
     /// (<paramref name="withStayAccount"/>) leaves what was paid and is due to it, so that one balance prints, not two.
     /// </summary>
     public static IReadOnlyList<BillTotalRow> Totals(BillDetail bill, DocumentText? text = null, bool withStayAccount = false)
     {
         text ??= DocumentText.English;
-        var rows = new List<BillTotalRow> { new(text["doc.bill.gross_amount"], bill.GrossAmount) };
+        var rows = new List<BillTotalRow>();
+        if (HasHeads(bill))
+        {
+            // The abstract: what each head comes to, before the bill's own totals.
+            rows.AddRange(Heads.Select(h => (h.Abstract, Lines: bill.Lines.Where(l => l.Head == h.Head).ToList()))
+                .Where(h => h.Lines.Count > 0)
+                .Select(h => new BillTotalRow(text[h.Abstract], h.Lines.Sum(l => l.GrossAmount))));
+        }
+
+        rows.Add(new(text["doc.bill.gross_amount"], bill.GrossAmount));
         if (bill.PackageCoveredAmount != 0)
         {
             rows.Add(new(text["doc.bill.less_package"], -bill.PackageCoveredAmount));
@@ -566,7 +596,7 @@ internal static class BillDocument
             : Totals(bill, text).SkipWhile(row => row.Label != text["doc.bill.net_amount"]);
         return Html.Of($"""
             <div class="reception keep">
-              <div class="title">{text["doc.bill.reception_copy"]}</div>
+              <div class="title">{text["doc.bill.reception_copy"]}{(OpKindName(bill, text) is { } name ? $" · {name}" : "")}</div>
               <div class="grid">
                 <div>{text["doc.bill.number"]}: <b>{bill.BillNumber}</b></div>
                 <div>{text["doc.date"]}: {DocumentFormat.DateTime(bill.FinalizedAt ?? bill.CreatedAt)}</div>
@@ -589,7 +619,7 @@ internal static class BillDocument
     private static Html StayAccountBlock(BillDetail bill, StayAccount account, bool showsWords, DocumentText text)
     {
         var bills = account.Bills.Select(b => Html.Of($"""
-            <tr><td>{b.Number ?? text["doc.bill.draft"]} ({(b.Id == bill.Id ? text["doc.bill.stay.this_bill"] : b.IsFinal ? text["doc.bill.ip_final_bill"] : text["doc.bill.stay.interim_bill"])})</td><td>{DocumentFormat.Date(b.Date)}</td><td>{Days(b)}</td><td class="num">{DocumentFormat.Money(b.Net)}</td></tr>
+            <tr><td>{b.Number ?? text["doc.bill.draft"]} ({(b.Id == bill.Id ? text["doc.bill.stay.this_bill"] : b.IsFinal ? text["doc.bill.ip_final_bill"] : text["doc.bill.stay.interim_bill"])})</td><td>{DocumentFormat.Date(b.Date)}</td><td>{Days(b.From, b.To)}</td><td class="num">{DocumentFormat.Money(b.Net)}</td></tr>
             """));
         var advances = account.Advances.Count == 0
             ? Html.Empty
@@ -703,9 +733,9 @@ internal static class BillDocument
     }
 
     // "12 Dec 2026 to 14 Dec 2026", or the one day.
-    private static string Days(StayBill bill) => bill.From == bill.To
-        ? DocumentFormat.Date(bill.From)
-        : $"{DocumentFormat.Date(bill.From)} – {DocumentFormat.Date(bill.To)}";
+    private static string Days(DateOnly? from, DateOnly? to) => from == to
+        ? DocumentFormat.Date(from)
+        : $"{DocumentFormat.Date(from)} – {DocumentFormat.Date(to)}";
 
     /// <summary>
     /// Whom the bill is issued to and where it is supplied (CGST rule 46(d), (e), (m), (o); TPL-05): a payer registered for
@@ -748,21 +778,108 @@ internal static class BillDocument
         ? Html.Of($"<div class=\"box\"><b>{text["doc.bill.cancelled"]}</b> {text.Format("doc.bill.cancelled_on", ("at", DocumentFormat.DateTime(bill.CancelledAt)))}{(string.IsNullOrWhiteSpace(bill.CancelReason) ? "" : $": {bill.CancelReason}")}</div>")
         : Html.Empty;
 
+    /// <summary>
+    /// Which amount columns the bill's lines need: the package column only when a package covers something, the discount column
+    /// only when a line has a discount, the net column only when it can differ from the amount; the GST columns only on a tax
+    /// invoice.
+    /// </summary>
+    private readonly record struct LineColumns(bool Package, bool Discount, bool Tax, bool Igst, bool Net)
+    {
+        public static LineColumns Of(BillDetail bill)
+        {
+            var package = bill.Lines.Any(l => l.PackageCoveredAmount != 0);
+            var discount = bill.Lines.Any(l => BillDocument.Discount(l) != 0);
+            return new(package, discount, bill.IsTaxInvoice, IsInterState(bill),
+                package || discount || bill.IsTaxInvoice || bill.Lines.Any(l => l.NetAmount != l.GrossAmount));
+        }
+
+        /// <summary>The headings of the columns after the amount.</summary>
+        public Html Headings(DocumentText text) => Html.Of($"""
+            {(Package ? Html.Of($"<th class=\"num\">{text["doc.bill.package"]}</th>") : Html.Empty)}{(Discount ? Html.Of($"<th class=\"num\">{text["doc.bill.discount"]}</th>") : Html.Empty)}{(!Tax ? Html.Empty
+                : Igst ? Html.Of($"<th class=\"num\">{text["doc.bill.taxable"]}</th><th class=\"num\">GST</th><th class=\"num\">IGST</th>")
+                : Html.Of($"<th class=\"num\">{text["doc.bill.taxable"]}</th><th class=\"num\">GST</th><th class=\"num\">CGST</th><th class=\"num\">SGST</th>"))}{(Net ? Html.Of($"<th class=\"num\">{text["doc.bill.net"]}</th>") : Html.Empty)}
+            """);
+    }
+
+    /// <summary>
+    /// The heads a bill of a stay lists its services under, with their total's label and the one the abstract uses: the
+    /// provisional bill's, in its order and words, so that the family reads both alike (Nana Hospitals, 23 Dec 2026).
+    /// </summary>
+    private static readonly IReadOnlyList<(BillHead Head, string Label, string Total, string Abstract)> Heads =
+    [
+        (BillHead.General, "doc.bill.head.general", "doc.bill.head.total", "doc.bill.head.general"),
+        (BillHead.Laboratory, "doc.bill.head.lab", "doc.bill.head.total", "doc.bill.head.lab"),
+        (BillHead.Pharmacy, "doc.bill.head.pharmacy", "doc.bill.head.ward_total", "doc.bill.head.ward"),
+        (BillHead.Rooms, "doc.bill.head.rooms", "doc.bill.head.total", "doc.bill.head.rooms"),
+        (BillHead.Imaging, "doc.bill.head.imaging", "doc.bill.head.total", "doc.bill.head.imaging"),
+    ];
+
+    private static bool HasHeads(BillDetail bill) => bill.Lines.Count > 0 && bill.Lines.All(l => l.Head is not null);
+
+    /// <summary>
+    /// The services of a bill of a stay in the provisional bill's format: under their heads, each with its total, a service
+    /// given on several days at one rate on one row with its days. A device, and a line of another doctor, GST rate or SAC
+    /// code, keeps a row of its own.
+    /// </summary>
+    private static Html HeadsTable(BillDetail bill, DocumentText text)
+    {
+        var columns = LineColumns.Of(bill);
+        var sections = Heads.Select(head =>
+        {
+            var lines = bill.Lines.Where(l => l.Head == head.Head).ToList();
+            if (lines.Count == 0)
+            {
+                return Html.Empty;
+            }
+
+            var rows = lines
+                .GroupBy(l => (l.ServiceCode, l.Description, l.PractitionerName, l.SacCode, l.UnitPrice, l.TaxRate, l.IsReturn, Device: l.Device is null ? Guid.Empty : l.Id))
+                .Select(g => Html.Of($"""
+                    <tr>
+                      <td>{Days(g.Min(l => BillingTime.LocalDate(l.ServiceDate)), g.Max(l => BillingTime.LocalDate(l.ServiceDate)))}</td>
+                      <td>{g.Key.Description}{(g.Key.IsReturn ? Html.Of($"<span class=\"tag\">{text["doc.bill.return"]}</span>") : Html.Empty)}<div class="muted">{string.Join(" · ", new[] { g.Key.ServiceCode, g.Key.PractitionerName }.Where(part => !string.IsNullOrWhiteSpace(part)))}</div>{DeviceDetail(g.First(), text)}</td>
+                      <td>{g.Key.SacCode ?? DocumentFormat.Missing}</td>
+                      <td class="num">{Quantity(g.Sum(l => l.Quantity))}</td>
+                      <td class="num">{DocumentFormat.Money(g.Key.UnitPrice)}</td>
+                      {AmountCells(columns, [.. g], g.Key.TaxRate > 0 ? Percent(g.Key.TaxRate) : text["doc.bill.exempt"])}
+                    </tr>
+                    """));
+            return Html.Of($"""
+                <tr class="head"><td colspan="{ColumnCount(columns)}">{text[head.Label]}</td></tr>
+                {Html.Join(rows)}
+                <tr class="head-total"><td colspan="5">{text.Format(head.Total, ("head", text[head.Label]))}</td>{AmountCells(columns, lines, "")}</tr>
+                """);
+        });
+        return Html.Of($"""
+            <table class="lines">
+              <thead><tr><th>{text["doc.date"]}</th><th>{text["doc.bill.service"]}</th><th>SAC</th><th class="num">{text["doc.bill.qty"]}</th><th class="num">{text["doc.bill.rate"]}</th><th class="num">{text["doc.bill.amount"]}</th>{columns.Headings(text)}</tr></thead>
+              <tbody>{Html.Join(sections)}</tbody>
+            </table>
+            """);
+    }
+
+    private static int ColumnCount(LineColumns columns) =>
+        6 + (columns.Package ? 1 : 0) + (columns.Discount ? 1 : 0) + (!columns.Tax ? 0 : columns.Igst ? 3 : 4) + (columns.Net ? 1 : 0);
+
+    // The amount columns of some lines together: a service's row, or a head's total.
+    private static Html AmountCells(LineColumns columns, IReadOnlyCollection<BillLineDto> lines, string rate)
+    {
+        Html Cell(Func<BillLineDto, decimal> amount) => Html.Of($"<td class=\"num\">{DocumentFormat.Money(lines.Sum(amount))}</td>");
+        return Html.Join(new[]
+        {
+            Cell(l => l.GrossAmount),
+            columns.Package ? Cell(l => l.PackageCoveredAmount) : Html.Empty,
+            columns.Discount ? Cell(Discount) : Html.Empty,
+            columns.Tax ? Html.Of($"{Cell(l => l.TaxableAmount)}<td class=\"num\">{rate}</td>") : Html.Empty,
+            columns.Tax && columns.Igst ? Cell(l => l.IgstAmount) : Html.Empty,
+            columns.Tax && !columns.Igst ? Html.Of($"{Cell(l => l.CgstAmount)}{Cell(l => l.SgstAmount)}") : Html.Empty,
+            columns.Net ? Cell(l => l.NetAmount) : Html.Empty,
+        });
+    }
+
     private static Html LinesTable(BillDetail bill, DocumentText text)
     {
-        // The package column only when a package covers something, the discount column only when a line has a discount, the net
-        // column only when it can differ from the amount; the GST columns only on a tax invoice.
-        var package = bill.Lines.Any(l => l.PackageCoveredAmount != 0);
-        var discount = bill.Lines.Any(l => Discount(l) != 0);
-        var net = package || discount || bill.IsTaxInvoice || bill.Lines.Any(l => l.NetAmount != l.GrossAmount);
-        var discountHead = discount ? Html.Of($"<th class=\"num\">{text["doc.bill.discount"]}</th>") : Html.Empty;
-        var netHead = net ? Html.Of($"<th class=\"num\">{text["doc.bill.net"]}</th>") : Html.Empty;
-        var tax = bill.IsTaxInvoice;
-        var packageHead = package ? Html.Of($"<th class=\"num\">{text["doc.bill.package"]}</th>") : Html.Empty;
-        var igst = IsInterState(bill);
-        var taxHead = !tax ? Html.Empty
-            : igst ? Html.Of($"<th class=\"num\">{text["doc.bill.taxable"]}</th><th class=\"num\">GST</th><th class=\"num\">IGST</th>")
-            : Html.Of($"<th class=\"num\">{text["doc.bill.taxable"]}</th><th class=\"num\">GST</th><th class=\"num\">CGST</th><th class=\"num\">SGST</th>");
+        var columns = LineColumns.Of(bill);
         var rows = bill.Lines.Select((line, index) => Html.Of($"""
             <tr>
               <td>{index + 1}</td>
@@ -771,15 +888,15 @@ internal static class BillDocument
               <td class="num">{Quantity(line.Quantity)}</td>
               <td class="num">{DocumentFormat.Money(line.UnitPrice)}</td>
               <td class="num">{DocumentFormat.Money(line.GrossAmount)}</td>
-              {(package ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(line.PackageCoveredAmount)}</td>") : Html.Empty)}
-              {(discount ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(Discount(line))}</td>") : Html.Empty)}
-              {(tax ? TaxCells(line, text, igst) : Html.Empty)}
-              {(net ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(line.NetAmount)}</td>") : Html.Empty)}
+              {(columns.Package ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(line.PackageCoveredAmount)}</td>") : Html.Empty)}
+              {(columns.Discount ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(Discount(line))}</td>") : Html.Empty)}
+              {(columns.Tax ? TaxCells(line, text, columns.Igst) : Html.Empty)}
+              {(columns.Net ? Html.Of($"<td class=\"num\">{DocumentFormat.Money(line.NetAmount)}</td>") : Html.Empty)}
             </tr>
             """));
         return Html.Of($"""
             <table class="lines">
-              <thead><tr><th>#</th><th>{text["doc.bill.service"]}</th><th>SAC</th><th class="num">{text["doc.bill.qty"]}</th><th class="num">{text["doc.bill.rate"]}</th><th class="num">{text["doc.bill.amount"]}</th>{packageHead}{discountHead}{taxHead}{netHead}</tr></thead>
+              <thead><tr><th>#</th><th>{text["doc.bill.service"]}</th><th>SAC</th><th class="num">{text["doc.bill.qty"]}</th><th class="num">{text["doc.bill.rate"]}</th><th class="num">{text["doc.bill.amount"]}</th>{columns.Headings(text)}</tr></thead>
               <tbody>{rows}</tbody>
             </table>
             """);

@@ -45,10 +45,11 @@ public sealed class OpBillPackageTests(HospitalServer server)
         }
 
         draft.TariffDiscountAmount.ShouldBe(0m, "The default tariff gives no concession, so the amounts below are the services' prices.");
-        draft.PatientAmount.ShouldBe(6600m);
+        draft.PatientAmount.ShouldBe(5900m);
+        draft.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem("The X-ray waits on the investigations' draft.").PatientAmount.ShouldBe(700m);
         draft.Package.ShouldBeNull();
 
-        // Billed at the package: one line at its price; the procedure and the consumables up to ₹1,800 are absorbed.
+        // Billed at the package, all on one bill: one line at its price; the procedure and the consumables up to ₹1,800 are absorbed.
         var priced = await server.SetBillPackageAsync(billing, draft, package.Id);
         var packageLine = priced.Lines.Where(l => l.Category == ServiceCategory.Package).ShouldHaveSingleItem();
         packageLine.GrossAmount.ShouldBe(5000m);
@@ -77,18 +78,19 @@ public sealed class OpBillPackageTests(HospitalServer server)
         bill.DueAmount.ShouldBe(9800m);
         bill.Package.ShouldNotBeNull().Covered.ShouldBe(5800m);
 
-        // Cancelling the bill cancels its package line; the services wait for the next bill, which has no package.
+        // Cancelling the bill cancels its package line; the services wait for the next bills, which have no package.
         var accounts = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         await accounts.PostAsync<BillDetail>($"{Bills}/{bill.Id}/cancel", new CancelBillRequest("Billed at the wrong package", bill.Version));
         var charges = await ChargesAsync(billing, patientId);
         charges.Where(c => c.SourceModule == "billing.package").ShouldHaveSingleItem().Status.ShouldBe(ChargeStatus.Cancelled);
 
         var next = await billing.PostAsync<BillDetail>(Bills, new CreateBillRequest(null, patientId, null));
-        next.Lines.Count.ShouldBe(5);
+        next.Lines.Count.ShouldBe(4);
         next.Lines.ShouldNotContain(l => l.Category == ServiceCategory.Package);
         next.Package.ShouldBeNull();
         next.PackageCoveredAmount.ShouldBe(0m);
-        next.PatientAmount.ShouldBe(10600m);
+        next.PatientAmount.ShouldBe(9900m);
+        next.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem().PatientAmount.ShouldBe(700m);
     }
 
     [Fact]

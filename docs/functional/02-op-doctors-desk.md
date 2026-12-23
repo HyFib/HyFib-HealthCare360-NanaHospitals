@@ -687,6 +687,7 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
   - the registration fee on a first visit;
   - lab, imaging and cardiology tests and procedures, when the doctor orders them;
   - other departments' charges for the visit.
+- The consultation and the investigations (lab, imaging and cardiology tests) come out as **separate bills**, each with its own number and payment. Registration, procedures and everything else go with the consultation. A visit billed at a package, or under an insurer's pre-authorisation, stays on one bill.
 - Not billed here: OP medicines (the pharmacy's own invoice, → 11. Dispense a prescription) and in-patient services (→ see 03-inpatient.md, In-patient account).
 - Where the out-patient steps are enforced, the visit cannot complete until the consultation bill is paid or waived.
 - **Free treatment by law** (BNSS 2023 s.397: a visit the MLC register marks as a victim of a sexual offence or an acid attack): "Every service on the bill comes to nothing: take no payment and give no discount."
@@ -694,13 +695,14 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 #### Visits and services to bill
 - For an admitted patient, an information bar: in-patient services are "billed from the IP account, not here", with **IP accounts**.
 - **Unpaid bills**, each with **Collect ₹…** — "Collect the balance before or together with today's bill".
-- Visit cards (recent OP visits, **Earlier visit**, and **Services without a visit**): visit number, date and time, type, department, doctor, "free follow-up", status, and **Draft bill open** where there is one.
+- Visit cards (recent OP visits, **Earlier visit**, and **Services without a visit**): visit number, date and time, type, department, doctor, "free follow-up", status, and **Draft bill open** (or **2 draft bills open**) where there is one.
 - The visit's unbilled services: a tick box, description (a **Return** badge for returned items), quantity × rate, category, doctor, date and amount. Footer: "N of M selected · ₹*total*". The ticks lock while a draft bill is open.
-- Buttons: **Start bill** (disabled with nothing ticked), **Continue the draft bill**, **Change payer**, **Add charge** (Billing role), **Start a bill without a visit**.
+- Buttons: **Start bill** (disabled with nothing ticked), **Continue the consultation bill** and **Continue the investigation bill** (**Continue the draft bill** for one started before the two were separate), **Change payer**, **Add charge** (Billing role), **Start a bill without a visit**.
 - Billing staff (`billing.charges.manage`) can cancel an unbilled charge (✕); **Asked for approval** shows while a cancellation waits.
 
 #### The bill
-- **Bill *number*** (or **Draft bill**) with its status: **Draft**, **Unpaid**, **Partly paid**, **Paid**, **Cancelled**, **Cancelled, refunded**; **All visits and bills** goes back to the list.
+- **Bill *number*** (or **Draft consultation bill**, **Draft investigation bill**, **Draft bill**) with its status: **Draft**, **Unpaid**, **Partly paid**, **Paid**, **Cancelled**, **Cancelled, refunded**; **All visits and bills** goes back to the list.
+- **This visit also has an investigation bill** (or **a consultation bill**), with what it comes to or is still due on it, and a button that opens it.
 - Banners: **Discount of ₹… is waiting for approval** (**Check now**); **Free treatment by law**; **Entered after its month's GSTR-1 was filed**; returns waiting to be credited (**Credit the returns**); **Cancelled**; **Waiting for approval**.
 - Services table: code, category, doctor, date, SAC code and implant details; badges **Return** and **Patient pays**; **Amount** with "*qty* × *rate*" under it; **Discount**; **Net** with what the package covers ("Package ₹…") and the GST ("GST *rate* · ₹…", or "GST exempt") under it; a bin on each line of a draft.
 - Totals:
@@ -713,10 +715,11 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 #### Adding services to a draft
 - **Add a service** (F2): search (at least 2 letters); **Qty** (above 0, up to 3 decimals); **Price (₹)** only where the price may be changed; **Doctor** (optional); **Add** or Enter. The price line shows where the price comes from ("Standard price", "Tariff price (*plan*)", "Special price", "Free follow-up"), the GST and amount, and "no discount on this service" where that applies.
 - **Pick up new services** adds services charged since the draft was started: "N new services added" or "No new services".
+- A service of the other kind goes to the visit's other bill, and a message says so: a blood test added on the consultation bill goes to the investigation bill, started if there is none.
 
 #### Package
 - **Bill at a package…**: the active OP packages of the bill's tariff plan or of any plan. Choose one and give a **Reason** (at least 5 characters) → **Ask for approval**. A discount approver decides in the Approvals inbox (→ see 09-people-insights-admin.md, Approvals). Until then the services are charged in full and the bill cannot be finalised.
-- Once approved, a package panel shows **Package price**, **Services at full price**, **Covered by the package** and **Billed beyond the package**. **Change package…** asks for approval again; **Remove package** applies at once ("Every service on the bill is charged in full again.").
+- Once approved, the consultation and the investigations are on one bill, and a package panel shows **Package price**, **Services at full price**, **Covered by the package** and **Billed beyond the package**. **Change package…** asks for approval again; **Remove package** applies at once ("Every service on the bill is charged in full again.").
 
 #### Discount (F4)
 - **Discount on the whole bill** (₹ or %), or **Discount on individual services** (₹ or % on each service marked **Can discount**; MRP items cannot be discounted).
@@ -758,7 +761,7 @@ Shown in the consultation (its signed and cancelled prescriptions; empty "Signed
 
 #### Printing and sending
 - A draft: **Print estimate** (A4, marked DRAFT) and PDF. A final bill: **Print bill (A4)**, 80 mm, and PDF; F9 prints. A template and the number of copies can be chosen.
-- The A4 bill is a **Tax invoice** when any line carries GST, otherwise a **Bill of supply**.
+- The A4 bill is a **Tax invoice** when any line carries GST, otherwise a **Bill of supply**, and says which it is: **Consultation bill** or **Investigation bill**.
 - More (…): **Send payment link**; **Send on WhatsApp** — the PDF to the patient's verified mobile number (refused with no mobile, an unverified one, or after the patient replied STOP; sent by itself once paid where that setting is on).
 
 #### After finalising

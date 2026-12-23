@@ -23,8 +23,16 @@ public sealed record BillListItem(
     decimal PaidAmount,
     decimal DueAmount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? FinalizedAt);
+    DateTimeOffset? FinalizedAt,
+    OpBillKind OpKind = OpBillKind.Whole);
 
+/// <summary>
+/// Another OP bill of the same visit: the investigations' beside the consultation's, say. For services without a visit, the
+/// patient's other open draft.
+/// </summary>
+public sealed record VisitBillDto(Guid Id, string? BillNumber, OpBillKind OpKind, BillStatus Status, int Services, decimal PatientAmount, decimal DueAmount);
+
+/// <param name="Head">The head a bill of a stay lists the service under; null on an OP bill, which has no heads.</param>
 public sealed record BillLineDto(
     Guid Id,
     Guid ChargeId,
@@ -53,7 +61,8 @@ public sealed record BillLineDto(
     Guid? DepartmentId,
     DateTimeOffset ServiceDate,
     bool IsReturn,
-    DeviceDetails? Device = null);
+    DeviceDetails? Device = null,
+    BillHead? Head = null);
 
 /// <param name="ReversedAmount">What reversals took back as money not received.</param>
 public sealed record ReceiptSummary(Guid Id, string ReceiptNumber, ReceiptPurpose Purpose, decimal Amount, string Modes, DateTimeOffset ReceivedAt, decimal ReversedAmount = 0m);
@@ -109,6 +118,8 @@ public sealed record DiscountApprovalDto(
 /// </param>
 /// <param name="VisitNumber">The OPD number the bill prints beside the UHID; null on a bill of a stay.</param>
 /// <param name="AdmissionNumber">The IPD number a bill of a stay prints beside the UHID.</param>
+/// <param name="OpKind">On an OP bill, which of the visit's services it holds.</param>
+/// <param name="VisitBills">The visit's other OP bills that stand, the oldest first; none on a bill of a stay.</param>
 public sealed record BillDetail(
     Guid Id,
     string? BillNumber,
@@ -184,7 +195,9 @@ public sealed record BillDetail(
     MissingIrn? MissingIrn = null,
     IReadOnlyList<ReturnToCreditDto>? ReturnsToCredit = null,
     string? VisitNumber = null,
-    string? AdmissionNumber = null);
+    string? AdmissionNumber = null,
+    OpBillKind OpKind = OpBillKind.Whole,
+    IReadOnlyList<VisitBillDto>? VisitBills = null);
 
 /// <summary>
 /// A return that came back after the bill was finalized and waits to be credited on it (a payer or a package shared the
@@ -221,7 +234,10 @@ public sealed class SetBillPackageRequestValidator : AbstractValidator<SetBillPa
     }
 }
 
-/// <summary>Draft an OP bill from a visit's unbilled charges (or a patient's charges without a visit).</summary>
+/// <summary>
+/// Draft a visit's OP bills from its unbilled charges (or a patient's charges without a visit): one for the consultation and
+/// one for the investigations when there are both (<see cref="OpBillKind"/>).
+/// </summary>
 public sealed record CreateBillRequest(Guid? VisitId, Guid? PatientId, IReadOnlyList<Guid>? ChargeIds);
 
 public sealed record AddBillLineRequest(

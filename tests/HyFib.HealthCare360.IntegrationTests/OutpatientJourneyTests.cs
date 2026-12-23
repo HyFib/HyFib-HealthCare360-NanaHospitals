@@ -454,25 +454,49 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
     }
 
     /// <summary>
-    /// Billing drafts the visit's bill from every charge the modules posted (the consultation at check-in, the test when
-    /// ordered), finalizes it, and takes what is still due at the counter (the consultation was paid online).
+    /// Billing drafts the visit's bills from every charge the modules posted: one for the consultation charged at check-in, one
+    /// for the test the doctor ordered. The test's is finalized first and paid at the counter, and leaves the money paid online
+    /// for the consultation it was paid for. Returns the consultation's bill.
     /// </summary>
     private async Task<BillDetail> BillingSettlesTheVisitAsync(CheckedInPatient patient)
     {
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
-        var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(patient.VisitId, PatientId: null, ChargeIds: null));
-        draft.Lines.ShouldContain(l => l.ServiceCode == CrpCode, "The test the doctor ordered was charged to the visit.");
-        var bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
-        if (bill.DueAmount > 0)
+
+        // The money paid online is receipted as an advance in the background.
+        for (var tries = 0; (await billing.GetAsync<PatientDues>($"/api/v1/billing/patients/{patient.PatientId}/dues")).AdvanceBalance == 0m; tries++)
         {
-            await OpenCounterShiftAsync(billing);
-            await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new BillPaymentRequest(
-                bill.Id, [new PaymentLineInput(BillPaymentMode.Cash, bill.DueAmount, null, null, null, null, null, null)], Notes: null));
+            tries.ShouldBeLessThan(60, "The online prepayment was never receipted.");
+            await Task.Delay(500, TestContext.Current.CancellationToken);
         }
 
-        bill = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{bill.Id}");
-        (bill.Status, bill.DueAmount).ShouldBe((BillStatus.Paid, 0m));
-        return bill;
+        var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(patient.VisitId, PatientId: null, ChargeIds: null));
+        draft.OpKind.ShouldBe(OpBillKind.Consultation);
+        draft.Lines.ShouldNotContain(l => l.ServiceCode == CrpCode, "Investigations are billed apart from the consultation.");
+        var tests = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{draft.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem().Id}");
+        tests.OpKind.ShouldBe(OpBillKind.Investigation);
+        tests.Lines.ShouldHaveSingleItem("The test the doctor ordered was charged to the visit.").ServiceCode.ShouldBe(CrpCode);
+
+        tests = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{tests.Id}/finalize", new BillVersionRequest(tests.Version));
+        tests.PaidAmount.ShouldBe(0m, "The money paid online was for the consultation, which is not billed yet.");
+        await PayAsync(tests);
+
+        var bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
+        bill.PaidAmount.ShouldBeGreaterThan(0m, "The consultation was paid online.");
+        return await PayAsync(bill);
+
+        async Task<BillDetail> PayAsync(BillDetail due)
+        {
+            if (due.DueAmount > 0)
+            {
+                await OpenCounterShiftAsync(billing);
+                await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new BillPaymentRequest(
+                    due.Id, [new PaymentLineInput(BillPaymentMode.Cash, due.DueAmount, null, null, null, null, null, null)], Notes: null));
+            }
+
+            var paid = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{due.Id}");
+            (paid.Status, paid.DueAmount).ShouldBe((BillStatus.Paid, 0m));
+            return paid;
+        }
     }
 
     private static async Task<JourneyDto> OutpatientAsync(ApiClient api, Guid patientId) =>
@@ -692,35 +716,45 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
     {
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
 
-        // The bill is drafted from the visit's charges, as the modules posted them: the registration fee and the
-        // consultation when the patient checked in (Billing), the test when it was ordered (Diagnostics).
+        // The bills are drafted from the visit's charges, as the modules posted them: the registration fee and the
+        // consultation when the patient checked in (Billing), the test when it was ordered (Diagnostics), on a bill of its own.
         var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(patient.VisitId, PatientId: null, ChargeIds: null));
         draft.Status.ShouldBe(BillStatus.Draft);
         draft.Type.ShouldBe(BillType.OutPatient);
-        draft.Lines.Select(l => l.ServiceCode).ShouldBe(new[] { "REG-NEW", "CONS-NEW", CrpCode }, ignoreOrder: true);
+        draft.OpKind.ShouldBe(OpBillKind.Consultation);
+        draft.Lines.Select(l => l.ServiceCode).ShouldBe(new[] { "REG-NEW", "CONS-NEW" }, ignoreOrder: true);
+        var tests = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{draft.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem().Id}");
+        tests.OpKind.ShouldBe(OpBillKind.Investigation);
 
         var registration = draft.Lines.Single(l => l.ServiceCode == "REG-NEW");
         registration.UnitPrice.ShouldBe(await TariffPriceAsync(billing, registration.ServiceItemId, patient.VisitId), "Registration is charged at the tariff.");
         var consultationLine = draft.Lines.Single(l => l.ServiceCode == "CONS-NEW");
         consultationLine.UnitPrice.ShouldBe(patient.ConsultationFee, "The consultation is charged at the doctor's fee quoted at booking.");
         consultationLine.PractitionerId.ShouldBe(patient.Doctor.Id);
-        var labTest = draft.Lines.Single(l => l.ServiceCode == CrpCode);
+        var labTest = tests.Lines.ShouldHaveSingleItem();
+        labTest.ServiceCode.ShouldBe(CrpCode);
         labTest.ChargeId.ShouldBe(labWork.ChargeId, "The test on the bill is the charge Diagnostics posted.");
         labTest.UnitPrice.ShouldBe(await TariffPriceAsync(billing, consultation.LabTest.Id, patient.VisitId), "The test is charged at the tariff.");
 
-        var total = registration.UnitPrice + consultationLine.UnitPrice + labTest.UnitPrice;
-        draft.Lines.ShouldAllBe(l => l.Quantity == 1m && l.NetAmount == l.UnitPrice, "One of each service, with no discount or tax.");
+        var total = registration.UnitPrice + consultationLine.UnitPrice;
+        draft.Lines.Concat(tests.Lines).ShouldAllBe(l => l.Quantity == 1m && l.NetAmount == l.UnitPrice, "One of each service, with no discount or tax.");
         draft.TaxAmount.ShouldBe(0m, "Healthcare services are exempt from GST.");
         draft.NetAmount.ShouldBe(total);
         draft.PatientAmount.ShouldBe(total, "A self-paying patient pays the whole bill.");
+
+        tests.PatientAmount.ShouldBe(labTest.UnitPrice);
 
         var bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
         bill.Status.ShouldBe(BillStatus.Finalized);
         bill.BillNumber.ShouldNotBeNullOrWhiteSpace("Finalizing allocates the bill number.");
         bill.DueAmount.ShouldBe(total);
 
-        // The patient pays in cash at the counter, in the cashier's open shift.
+        // The patient pays both bills in cash at the counter, in the cashier's open shift.
         await OpenCounterShiftAsync(billing);
+        tests = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{tests.Id}/finalize", new BillVersionRequest(tests.Version));
+        tests.BillNumber.ShouldNotBe(bill.BillNumber, "Each bill has its own number.");
+        await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new BillPaymentRequest(
+            tests.Id, [new PaymentLineInput(BillPaymentMode.Cash, tests.DueAmount, null, null, null, null, null, null)], Notes: null));
         var receipt = await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new BillPaymentRequest(
             bill.Id, [new PaymentLineInput(BillPaymentMode.Cash, bill.DueAmount, null, null, null, null, null, null)], Notes: null));
         receipt.Purpose.ShouldBe(ReceiptPurpose.BillPayment);
@@ -922,11 +956,12 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
 
         var charges = await billing.GetAsync<PagedResult<ChargeDto>>($"/api/v1/billing/charges?visitId={patient.VisitId}");
-        charges.Items.Count.ShouldBe(bill.Lines.Count);
-        charges.Items.ShouldAllBe(c => c.Status == ChargeStatus.Billed && c.BillId == bill.Id, "Every service of the visit is on the OP bill.");
+        var tests = bill.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem();
+        charges.Items.Count.ShouldBe(bill.Lines.Count + tests.Services);
+        charges.Items.ShouldAllBe(c => c.Status == ChargeStatus.Billed && (c.BillId == bill.Id || c.BillId == tests.Id), "Every service of the visit is on one of its OP bills.");
 
         var dues = await billing.GetAsync<PatientDues>($"/api/v1/billing/patients/{patient.PatientId}/dues");
-        dues.TotalDue.ShouldBe(0m, "The OP bill is paid.");
+        dues.TotalDue.ShouldBe(0m, "Both OP bills are paid.");
         dues.Bills.ShouldBeEmpty();
         sale.DueAmount.ShouldBe(0m, "The pharmacy invoice is paid.");
     }

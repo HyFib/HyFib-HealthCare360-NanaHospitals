@@ -148,6 +148,21 @@ describe('bill prints', () => {
     expect(billTitle(bill({ status: 'Draft' }))).toBe('Estimate (draft bill)');
   });
 
+  it('says which of the two bills of a visit it is, on the bill and on the reception copy', () => {
+    const line = bill().lines[0]!;
+    const tests = bill({
+      opKind: 'Investigation',
+      lines: [{ ...line, category: 'Laboratory', description: 'Complete blood count' }],
+    });
+    expect(billTitle(bill({ opKind: 'Consultation' }))).toBe('Bill of supply · Consultation bill');
+    expect(billTitle(tests)).toBe('Bill of supply · Investigation bill');
+    // A dressing alone goes on the consultation's bill, but nothing on it is a consultation.
+    expect(billTitle(bill({ opKind: 'Consultation', lines: [{ ...line, category: 'Procedure' }] }))).toBe(
+      'Bill of supply · OP bill',
+    );
+    expect(buildCounterBillHtml(tests, facility)).toContain('Reception copy · Investigation bill');
+  });
+
   it('prints the hospital GSTIN, SAC codes, payments and the amount in words on the 80 mm bill', () => {
     const html = buildCounterBillHtml(bill(), facility);
     expect(html).toContain('GSTIN 27AAACN1234F1Z5');
@@ -305,6 +320,39 @@ describe('bill prints', () => {
     );
   });
 
+  it("lists a stay's services under the provisional bill's heads, each with its total, and an OP bill's as they come", () => {
+    const service = (head: BillHead, description: string, amount: number) => ({
+      ...bill({}).lines[0]!,
+      id: description,
+      description,
+      grossAmount: amount,
+      netAmount: amount,
+      head,
+    });
+    const html = buildCounterBillHtml(
+      bill({
+        type: 'InPatient',
+        isFinalBill: true,
+        lines: [
+          service('Rooms', 'General ward bed', 3000),
+          service('Pharmacy', 'Paracetamol 650', 31.5),
+          service('General', 'Consultant visit', 600),
+          service('Rooms', 'Nursing care', 800),
+        ],
+      }),
+      facility,
+    );
+    expect([...html.matchAll(/class="head">([^<]+)</g)].map((m) => m[1])).toEqual(['General', 'Pharmacy', 'Rooms']);
+    for (const [label, amount] of [
+      ['General total', 600],
+      ['Issued to the ward', 31.5],
+      ['Rooms total', 3800],
+    ] as const) {
+      expect(html).toContain(`<tr class="head-total"><td>${label}</td><td class="num">${formatInr(amount)}</td></tr>`);
+    }
+    expect(buildCounterBillHtml(bill({}), facility)).not.toContain('class="head"');
+  });
+
   it('marks returns and cancelled bills', () => {
     const html = buildCounterBillHtml(
       bill({
@@ -405,14 +453,9 @@ describe("the family's provisional bill", () => {
 
   it("totals each of the hospital's heads in the abstract, with the pharmacy's two kinds apart", () => {
     const html = print();
-    expect([...html.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1])).toEqual([
-      'General',
-      'Lab',
-      'Pharmacy',
-      'Rooms',
-      'X-ray and scan',
-      'Abstract',
-    ]);
+    expect(
+      [...html.matchAll(/<tr class="head"><td colspan="5">([^<]+)<|<h3>([^<]+)</g)].map((m) => m[1] ?? m[2]),
+    ).toEqual(['General', 'Lab', 'Pharmacy', 'Rooms', 'X-ray and scan', 'Abstract']);
     const abstract = html.slice(html.indexOf('<h3>Abstract</h3>'));
     for (const [label, amount] of [
       ['General', 6800],
@@ -433,7 +476,7 @@ describe("the family's provisional bill", () => {
 
   it('says nothing of the advance or the balance, nor of a discount there is none of', () => {
     expect(print()).not.toMatch(/advance|balance|discount/i);
-    expect(print({ pharmacyCredits: [] })).not.toContain('<th>Pharmacy counter credit bill</th>');
+    expect(print({ pharmacyCredits: [] })).not.toContain('Pharmacy counter credit bill');
   });
 
   it("shows the payer's share, and what the family is to pay with its counter bills", () => {

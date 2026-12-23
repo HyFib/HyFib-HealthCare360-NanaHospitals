@@ -675,7 +675,7 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 30 | `doc.bill.reception_copy` | Reception copy | வரவேற்பு நகல் | |
 | 31 | `doc.bill.balance_due_words` | Balance due: {words} | செலுத்த வேண்டிய மீதித் தொகை (எழுத்தில்): {words} | |
 | 32 | `doc.bill.paid_by_patient_words` | Paid by patient: {words} | நோயாளி செலுத்தியது (எழுத்தில்): {words} | |
-| 33 | `doc.bill.stay.pharmacy` | Pharmacy | மருந்தகம் | |
+| 33 | `doc.bill.stay.pharmacy` | Pharmacy for the whole stay | முழு அனுமதிக் கால மருந்தகம் | |
 | 34 | `doc.bill.stay.ward_medicines` | Medicines issued to the ward (in the charges above) | வார்டுக்கு வழங்கப்பட்ட மருந்துகள் (மேலே உள்ள கட்டணத்தில் அடங்கும்) | |
 | 35 | `doc.bill.stay.counter_bill` | Pharmacy counter credit bill {number} | மருந்தக கவுண்டர் கடன் பில் {number} | |
 | 36 | `doc.bill.stay.counter_note` | The counter credit bills are the pharmacy's own invoices and show what is still due on them. | கவுண்டர் கடன் பில்கள் மருந்தகத்தின் சொந்த பில்கள்; அவற்றில் செலுத்த வேண்டிய மீதி இங்கே காட்டப்படுகிறது. | |
@@ -685,3 +685,15 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 40 | `doc.bill.stay.pay_at_billing` | Pay at the billing counter | பில்லிங் கவுண்டரில் செலுத்த வேண்டியது | |
 | 41 | `doc.bill.stay.refund_at_billing` | Refund at the billing counter | பில்லிங் கவுண்டரில் திருப்பித் தரப்படும் தொகை | |
 | 42 | `doc.bill.stay.pay_at_pharmacy` | Pay at the pharmacy counter | மருந்தகக் கவுண்டரில் செலுத்த வேண்டியது | |
+| 43 | `doc.bill.abstract` | Abstract | சுருக்கம் | |
+| 44 | `doc.bill.head.general` | General | பொது | |
+| 45 | `doc.bill.head.lab` | Lab | ஆய்வகம் | |
+| 46 | `doc.bill.head.pharmacy` | Pharmacy | மருந்தகம் | |
+| 47 | `doc.bill.head.rooms` | Rooms | அறைகள் | |
+| 48 | `doc.bill.head.imaging` | X-ray and scan | எக்ஸ்-ரே மற்றும் ஸ்கேன் | |
+| 49 | `doc.bill.head.total` | {head} total | {head}: மொத்தம் | |
+| 50 | `doc.bill.head.ward_total` | Issued to the ward | வார்டுக்கு வழங்கப்பட்டவை | |
+| 51 | `doc.bill.head.ward` | Pharmacy: issued to the ward | மருந்தகம்: வார்டுக்கு வழங்கப்பட்டவை | |
+| 52 | `doc.bill.consultation_bill` | Consultation bill | ஆலோசனை பில் | |
+| 53 | `doc.bill.investigation_bill` | Investigation bill | பரிசோதனை பில் | |
+| 54 | `doc.bill.op_bill` | OP bill | வெளிநோயாளி (OP) பில் | |

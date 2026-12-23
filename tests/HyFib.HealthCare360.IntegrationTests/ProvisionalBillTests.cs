@@ -202,5 +202,6 @@ public sealed class ProvisionalBillTests(HospitalServer server)
     }
 
     // A line as both bills read it, but for its id: a preview stages lines of its own.
-    private static List<BillLineDto> Lines(IEnumerable<BillLineDto> lines) => [.. lines.Select(l => l with { Id = Guid.Empty }).OrderBy(l => l.ChargeId)];
+    /// <summary>The lines alike on both papers: the bill's own heads (General, Lab…) are not the cashless form's.</summary>
+    private static List<BillLineDto> Lines(IEnumerable<BillLineDto> lines) => [.. lines.Select(l => l with { Id = Guid.Empty, Head = null }).OrderBy(l => l.ChargeId)];
 }

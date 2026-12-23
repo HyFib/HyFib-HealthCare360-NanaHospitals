@@ -1792,6 +1792,12 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("notes");
 
+                    b.Property<string>("OpKind")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("op_kind");
+
                     b.Property<decimal>("PackageCoveredAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -1972,9 +1978,9 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasDatabaseName("ix_bills_admission_id")
                         .HasFilter("status = 'Draft' AND is_final_bill = true AND is_deleted = false");
 
-                    b.HasIndex(new[] { "VisitId" }, "ix_bills_one_op_draft_per_visit")
+                    b.HasIndex(new[] { "VisitId", "OpKind" }, "ix_bills_one_op_draft_per_visit_and_kind")
                         .IsUnique()
-                        .HasDatabaseName("ix_bills_visit_id")
+                        .HasDatabaseName("ix_bills_visit_id_op_kind")
                         .HasFilter("status = 'Draft' AND type = 'OutPatient' AND visit_id IS NOT NULL AND is_deleted = false");
 
                     b.ToTable("bills", "billing");

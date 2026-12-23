@@ -33,6 +33,10 @@ public sealed class BillService(
     PackageChoiceApprovals packageChoices,
     PatientAccessGuard guard)
 {
+    /// <summary>
+    /// Drafts the visit's OP bills: the consultation's and the investigations', each with its services, or one bill for all of
+    /// them (<see cref="OpBillKind"/>). Returns the consultation's when both were made; the other is among its visit's bills.
+    /// </summary>
     public async Task<Result<Guid>> CreateOpDraftAsync(CreateBillRequest request, CancellationToken ct)
     {
         if (currentUser.FacilityId is not { } facilityId)
@@ -55,7 +59,7 @@ public sealed class BillService(
                 return Error.Rule("billing.use_ip_account", "In-patient services are billed from the IP account.");
             }
 
-            var draft = await db.Set<Bill>().Where(b => b.VisitId == visitId && b.Status == BillStatus.Draft).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(ct);
+            var draft = await db.Set<Bill>().Where(b => b.VisitId == visitId && b.Status == BillStatus.Draft).OrderBy(b => b.CreatedAt).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(ct);
             if (draft is { } existing)
             {
                 return Error.Conflict("billing.draft_exists", "This visit already has a draft bill.", new { billId = existing });
@@ -80,17 +84,158 @@ public sealed class BillService(
         }
 
         var terms = visit is null ? await coverage.SelfPayAsync(facilityId, ct) : await coverage.ForVisitAsync(visit, ct);
-        var bill = Bill.Draft(facilityId, BillType.OutPatient, false, patientId, visit?.Id, null, null, terms);
+        var available = await AvailableOpChargesAsync(patientId, visit?.Id, request.ChargeIds, ct);
+        List<Bill> drafts = [];
+        foreach (var kind in Kinds(available, OpBillKinds.BilledApart(terms, null)))
+        {
+            var bill = await StageOpDraftAsync(facilityId, patientId, visit?.Id, terms, kind, ct);
+            await AttachAsync(bill, available.Where(c => kind == OpBillKind.Whole || OpBillKinds.For(c.Category) == kind).ToList(), ct);
+            drafts.Add(bill);
+        }
+
+        await db.SaveChangesAsync(ct);
+        foreach (var bill in drafts)
+        {
+            await PublishAsync(bill, ct);
+        }
+
+        return drafts[0].Id;
+    }
+
+    /// <summary>The bills these services make, the consultation's first; with none to bill, one draft to add services to.</summary>
+    private static IReadOnlyList<OpBillKind> Kinds(IReadOnlyCollection<Charge> services, bool apart) => !apart
+        ? [OpBillKind.Whole]
+        : services.Count == 0 ? [OpBillKind.Consultation] : [.. services.Select(c => OpBillKinds.For(c.Category)).Distinct().Order()];
+
+    /// <summary>An empty OP draft of a kind on the terms given. Does not save.</summary>
+    private async Task<Bill> StageOpDraftAsync(Guid facilityId, Guid patientId, Guid? visitId, BillPayerTerms terms, OpBillKind kind, CancellationToken ct)
+    {
+        var bill = Bill.Draft(facilityId, BillType.OutPatient, false, patientId, visitId, null, null, terms);
+        bill.HoldOnly(kind);
         await BillPlaceOfSupply.ApplyAsync(db, bill, ct);
         await BillFreeTreatment.ApplyAsync(db, bill, ct);
         db.Add(bill);
-        await AttachAsync(bill, await AvailableOpChargesAsync(patientId, visit?.Id, request.ChargeIds, ct), ct);
-        await db.SaveChangesAsync(ct);
-        await PublishAsync(bill, ct);
-        return bill.Id;
+        return bill;
     }
 
-    /// <summary>Adds a service directly on an OP draft (posted as a <c>billing.adhoc</c> charge, so it is priced and audited like any other).</summary>
+    /// <summary>
+    /// Puts services on an OP draft, those of the other kind on the visit's draft of that kind, made when there is none. A
+    /// draft with nothing on it yet takes the kind of what it is given first. Does not save.
+    /// </summary>
+    private async Task PlaceAsync(Bill bill, IReadOnlyCollection<Charge> services, CancellationToken ct)
+    {
+        if (bill.OpKind == OpBillKind.Whole)
+        {
+            await AttachAsync(bill, services, ct);
+            return;
+        }
+
+        var others = services.Where(c => OpBillKinds.For(c.Category) != bill.OpKind).ToList();
+        if (others.Count == 0)
+        {
+            await AttachAsync(bill, services, ct);
+            return;
+        }
+
+        var kind = OpBillKinds.For(others[0].Category);
+        var other = (await OtherDraftsAsync(bill, ct)).FirstOrDefault(b => b.OpKind == kind);
+        if (other is null && bill.Lines.Count == 0 && others.Count == services.Count)
+        {
+            bill.HoldOnly(kind);
+            await AttachAsync(bill, services, ct);
+            return;
+        }
+
+        other ??= await StageOpDraftAsync(bill.FacilityId, bill.PatientId, bill.VisitId, bill.GetPayerTerms(), kind, ct);
+        await AttachAsync(other, others, ct);
+        await AttachAsync(bill, services.Except(others).ToList(), ct);
+    }
+
+    /// <summary>
+    /// The visit's other open OP drafts, the newest first, with their lines. For services without a visit, the patient's other
+    /// drafts that are billed apart.
+    /// </summary>
+    private Task<List<Bill>> OtherDraftsAsync(Bill bill, CancellationToken ct) =>
+        OtherDrafts(bill).Include(b => b.Lines).OrderByDescending(b => b.CreatedAt).ToListAsync(ct);
+
+    private IQueryable<Bill> OtherDrafts(Bill bill) =>
+        db.Set<Bill>().Where(b => b.Id != bill.Id && b.FacilityId == bill.FacilityId && b.PatientId == bill.PatientId && b.VisitId == bill.VisitId
+            && b.Type == BillType.OutPatient && b.Status == BillStatus.Draft && (b.VisitId != null || b.OpKind != OpBillKind.Whole));
+
+    /// <summary>
+    /// Moves lines of an OP draft to another draft of the visit, each keeping the staff discount it had; a discount given on
+    /// the whole bill stays on the bill it was given on. Does not save.
+    /// </summary>
+    private async Task MoveLinesAsync(Bill from, Bill to, IReadOnlyCollection<BillLine> lines, CancellationToken ct)
+    {
+        var discounts = lines.ToDictionary(l => l.ChargeId, l => l.LineDiscountAmount);
+        var services = await db.Set<Charge>().Where(c => discounts.Keys.Contains(c.Id)).ToListAsync(ct);
+        foreach (var line in lines.ToList())
+        {
+            from.RemoveLine(line.Id);
+        }
+
+        foreach (var service in services)
+        {
+            service.Release();
+        }
+
+        await AttachAsync(to, services, ct);
+        foreach (var line in to.Lines.Where(l => l.Quantity > 0m && discounts.ContainsKey(l.ChargeId)))
+        {
+            line.LineDiscountAmount = discounts[line.ChargeId];
+        }
+
+        from.Recalculate();
+        to.Recalculate();
+    }
+
+    /// <summary>
+    /// Gathers the visit's OP drafts on one, for a package: its price covers services of both kinds, and it absorbs only what
+    /// is on its own bill. Does not save.
+    /// </summary>
+    private async Task GatherAsync(Bill bill, CancellationToken ct)
+    {
+        foreach (var other in bill.OpKind == OpBillKind.Whole ? [] : await OtherDraftsAsync(bill, ct))
+        {
+            await MoveLinesAsync(other, bill, other.Lines, ct);
+            await StageDiscardAsync(other, "Billed with the package on the visit's other draft", ct);
+        }
+
+        bill.HoldOnly(OpBillKind.Whole);
+    }
+
+    /// <summary>
+    /// Bills an OP draft apart again once no package holds it together: its investigations go to the visit's investigation
+    /// draft. Does not save.
+    /// </summary>
+    private async Task PartAsync(Bill bill, CancellationToken ct)
+    {
+        if (bill.OpKind != OpBillKind.Whole || !OpBillKinds.BilledApart(bill.GetPayerTerms(), bill.PackageId))
+        {
+            return;
+        }
+
+        var investigations = bill.Lines.Where(l => OpBillKinds.For(l.Category) == OpBillKind.Investigation).ToList();
+        if (investigations.Count > 0 && investigations.Count == bill.Lines.Count)
+        {
+            bill.HoldOnly(OpBillKind.Investigation);
+            return;
+        }
+
+        bill.HoldOnly(OpBillKind.Consultation);
+        if (investigations.Count > 0)
+        {
+            var other = (await OtherDraftsAsync(bill, ct)).FirstOrDefault(b => b.OpKind == OpBillKind.Investigation)
+                ?? await StageOpDraftAsync(bill.FacilityId, bill.PatientId, bill.VisitId, bill.GetPayerTerms(), OpBillKind.Investigation, ct);
+            await MoveLinesAsync(bill, other, investigations, ct);
+        }
+    }
+
+    /// <summary>
+    /// Adds a service directly on an OP draft (posted as a <c>billing.adhoc</c> charge, so it is priced and audited like any
+    /// other), or on the visit's draft of the service's own kind (<see cref="OpBillKind"/>).
+    /// </summary>
     public async Task<Result> AddServiceAsync(Guid billId, AddBillLineRequest request, CancellationToken ct)
     {
         var bill = await BillQueries.LoadAsync(db, billId, ct);
@@ -145,7 +290,7 @@ public sealed class BillService(
             return staged.Error!;
         }
 
-        await AttachAsync(bill, [staged.Value], ct);
+        await PlaceAsync(bill, [staged.Value], ct);
         await OpPackageCover.ApplyAsync(db, bill, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -345,7 +490,12 @@ public sealed class BillService(
                 return staged.Error!;
             }
 
+            await GatherAsync(bill, ct);
             await AttachAsync(bill, [staged.Value], ct);
+        }
+        else
+        {
+            await PartAsync(bill, ct);
         }
 
         await OpPackageCover.ApplyAsync(db, bill, ct);
@@ -378,6 +528,7 @@ public sealed class BillService(
             // The OP package's own line: without it the bill is no longer billed at the package.
             charge.Cancel("Package removed from the draft bill", time.GetUtcNow());
             bill.UsePackage(null);
+            await PartAsync(bill, ct);
         }
 
         await OpPackageCover.ApplyAsync(db, bill, ct);
@@ -385,7 +536,10 @@ public sealed class BillService(
         return Result.Success();
     }
 
-    /// <summary>Pulls services posted since the OP draft was created (for example a lab test ordered meanwhile).</summary>
+    /// <summary>
+    /// Pulls services posted since the OP draft was created: a procedure onto the consultation's draft, a lab test ordered
+    /// meanwhile onto the investigations', drafted when there is none.
+    /// </summary>
     public async Task<Result<int>> RefreshAsync(Guid billId, uint version, CancellationToken ct)
     {
         var bill = await BillQueries.LoadAsync(db, billId, ct);
@@ -409,7 +563,7 @@ public sealed class BillService(
         // The visit may have been marked free by law (BNSS 2023, s.397) since the draft was made.
         await BillFreeTreatment.ApplyAsync(db, bill, ct);
         var available = await AvailableOpChargesAsync(bill.PatientId, bill.VisitId, null, ct);
-        await AttachAsync(bill, available, ct);
+        await PlaceAsync(bill, available, ct);
         await OpPackageCover.ApplyAsync(db, bill, ct);
         await db.SaveChangesAsync(ct);
         return available.Count;
@@ -453,6 +607,20 @@ public sealed class BillService(
         if (bill.Type == BillType.OutPatient && await packageChoices.WaitingAsync(PackageChoiceApprovals.BillKind, nameof(Bill), bill.Id, ct))
         {
             return Error.Rule("billing.package_pending", "A package for this bill is waiting for approval. Wait for its decision, or withdraw it, before finalizing the bill.");
+        }
+
+        // One asked for the other draft of the visit, or of the patient's services without one, holds this one up too: once
+        // approved, the package takes the services of both (GatherAsync). It never takes a whole bill made without a visit.
+        if (bill.Type == BillType.OutPatient && (bill.VisitId is not null || bill.OpKind != OpBillKind.Whole))
+        {
+            foreach (var other in await OtherDrafts(bill).Select(b => b.Id).ToListAsync(ct))
+            {
+                if (await packageChoices.WaitingAsync(PackageChoiceApprovals.BillKind, nameof(Bill), other, ct))
+                {
+                    return Error.Rule("billing.package_pending",
+                        "A package asked for this patient's other draft bill is waiting for approval, and it may cover services on this one. Wait for its decision, or withdraw it, before finalizing the bill.");
+                }
+            }
         }
 
         // An interim bill too: the package, once approved, bills on the final bill the services it covers, those this interim
@@ -758,6 +926,8 @@ public sealed class BillService(
     {
         var now = time.GetUtcNow();
         var reserved = await db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).Where(c => c.BillId == bill.Id).ToListAsync(ct);
+        // A service moved to another draft in this same change (GatherAsync) is still this bill's in the database only.
+        reserved.RemoveAll(c => c.BillId != bill.Id);
         reserved.AddRange(db.Set<Charge>().Local.Where(c => c.BillId == bill.Id && !reserved.Contains(c)));
         foreach (var charge in reserved)
         {
@@ -820,22 +990,29 @@ public sealed class BillService(
         }
 
         // A return of what a finalized bill of the visit charged, when a payer or a package shared it, is credited on that
-        // bill (ReturnCredits): on a new bill the patient would be refunded what the payer or the package paid.
-        var available = await query.OrderBy(c => c.ServiceDate).ToListAsync(ct);
-        return visitId is { } visit && available.Any(c => c.IsCredit) && await SharedBillOfVisitAsync(visit, ct) is { } shared
-            ? [.. ReturnCredits.ForNewBill(
-                shared, available, await ReturnCreditService.ChargedElsewhereAsync(db, shared, ct), await ReturnCreditService.BillsOfReturnedAsync(db, available, ct))]
-            : available;
+        // bill (ReturnCredits): on a new bill the patient would be refunded what the payer or the package paid. The visit's
+        // consultation and investigations may each be on a bill of their own.
+        IReadOnlyList<Charge> available = await query.OrderBy(c => c.ServiceDate).ToListAsync(ct);
+        if (visitId is { } visit && available.Any(c => c.IsCredit))
+        {
+            foreach (var shared in await SharedBillsOfVisitAsync(visit, ct))
+            {
+                available = ReturnCredits.ForNewBill(
+                    shared, available, await ReturnCreditService.ChargedElsewhereAsync(db, shared, ct), await ReturnCreditService.BillsOfReturnedAsync(db, available, ct));
+            }
+        }
+
+        return [.. available];
     }
 
-    /// <summary>A finalized OP bill of the visit (not cancelled) that a payer or a package shared, if there is one.</summary>
-    private async Task<Bill?> SharedBillOfVisitAsync(Guid visitId, CancellationToken ct)
+    /// <summary>The finalized OP bills of the visit (not cancelled) that a payer or a package shared.</summary>
+    private async Task<IReadOnlyList<Bill>> SharedBillsOfVisitAsync(Guid visitId, CancellationToken ct)
     {
         var finalized = await db.Set<Bill>().AsNoTracking().Include(b => b.Lines)
             .Where(b => b.VisitId == visitId && b.Type == BillType.OutPatient && b.Status != BillStatus.Draft && b.Status != BillStatus.Cancelled
                         && b.Status != BillStatus.Refunded)
             .ToListAsync(ct);
-        return finalized.FirstOrDefault(ReturnCredits.CreditedOnTheBill);
+        return [.. finalized.Where(ReturnCredits.CreditedOnTheBill)];
     }
 
     /// <summary>Advance (deposit) adjusted on this bill and not yet restored.</summary>

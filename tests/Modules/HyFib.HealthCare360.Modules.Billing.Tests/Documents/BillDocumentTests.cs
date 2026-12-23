@@ -46,6 +46,22 @@ public sealed class BillDocumentTests
     }
 
     [Fact]
+    public void The_two_bills_of_a_visit_say_which_one_they_are_on_the_page_and_on_the_reception_copy()
+    {
+        var consultation = Bill() with { OpKind = OpBillKind.Consultation };
+        var tests = Bill() with { OpKind = OpBillKind.Investigation, Lines = [Line() with { Category = ServiceCategory.Laboratory, Description = "Complete blood count" }] };
+        var dressing = consultation with { Lines = [Line() with { Category = ServiceCategory.Procedure, Description = "Dressing" }] };
+
+        BillDocument.Title(consultation).ShouldBe("Bill of supply · Consultation bill");
+        BillDocument.Title(tests).ShouldBe("Bill of supply · Investigation bill");
+        BillDocument.Title(dressing).ShouldBe("Bill of supply · OP bill", "nothing on it is a consultation");
+        BillDocument.Title(tests with { Status = BillStatus.Draft }).ShouldBe("Estimate (draft bill)");
+        BillDocument.Title(tests, DocumentText.Tamil).ShouldContain("பரிசோதனை பில்");
+
+        BillDocument.Build(tests, Letterhead, atTheCounter: true).ToHtml().ShouldContain("Reception copy · Investigation bill");
+    }
+
+    [Fact]
     public void A_draft_says_draft_and_a_cancelled_bill_says_cancelled_across_the_page()
     {
         var draft = Render(Bill() with { Status = BillStatus.Draft, BillNumber = null, FinalizedAt = null, PaidAmount = 0m, DueAmount = 500m, Receipts = [] });
@@ -665,6 +681,99 @@ public sealed class BillDocumentTests
     }
 
     [Fact]
+    public void A_stays_bill_lists_its_services_under_the_provisional_bills_heads_with_an_abstract()
+    {
+        BillLineDto Service(BillHead head, string code, string description, decimal quantity, decimal price, int day, string? doctor = null) => Line() with
+        {
+            Id = Guid.NewGuid(),
+            Head = head,
+            ServiceCode = code,
+            Description = description,
+            Quantity = quantity,
+            UnitPrice = price,
+            GrossAmount = quantity * price,
+            TaxableAmount = quantity * price,
+            NetAmount = quantity * price,
+            PractitionerName = doctor,
+            ServiceDate = Created.AddDays(day),
+        };
+        var bill = Final() with
+        {
+            Lines =
+            [
+                Service(BillHead.Rooms, "BED-GEN", "General ward bed", 1m, 1500m, -2),
+                Service(BillHead.General, "VISIT-DR", "Consultant visit", 1m, 600m, -2, "Dr. R. Arun"),
+                Service(BillHead.Rooms, "BED-GEN", "General ward bed", 1m, 1500m, -1),
+                Service(BillHead.Pharmacy, "PHARM-MED", "Paracetamol 650 mg", 10m, 2.10m, -1),
+                Service(BillHead.General, "VISIT-DR", "Consultant visit", 1m, 600m, -1, "Dr. S. Meena"),
+            ],
+            GrossAmount = 4221m,
+        };
+
+        var html = Render(bill);
+
+        // The heads in the hospital's order, each with its total; a head with nothing under it does not print.
+        html.IndexOf(">General</td>", StringComparison.Ordinal).ShouldBeLessThan(html.IndexOf(">Pharmacy</td>", StringComparison.Ordinal));
+        html.IndexOf(">Pharmacy</td>", StringComparison.Ordinal).ShouldBeLessThan(html.IndexOf(">Rooms</td>", StringComparison.Ordinal));
+        html.ShouldNotContain("X-ray and scan");
+        html.ShouldContain("<tr class=\"head\"><td colspan=\"6\">General</td></tr>");
+        html.ShouldContain("<tr class=\"head-total\"><td colspan=\"5\">General total</td><td class=\"num\">₹1,200.00</td></tr>");
+        html.ShouldContain("<tr class=\"head-total\"><td colspan=\"5\">Issued to the ward</td><td class=\"num\">₹21.00</td></tr>");
+
+        // The bed's two days are one row; each doctor's visit keeps its own.
+        html.Split("General ward bed").Length.ShouldBe(2);
+        html.ShouldContain("<td>23 Sep 2026 – 24 Sep 2026</td>");
+        html.ShouldContain("<td class=\"num\">2</td>");
+        html.Split("Consultant visit").Length.ShouldBe(3);
+
+        // The abstract adds up to the bill's gross amount.
+        var totals = BillDocument.Totals(bill);
+        totals.TakeWhile(r => r.Label != "Gross amount").Select(r => (r.Label, r.Amount)).ShouldBe(
+            [("General", 1200m), ("Pharmacy: issued to the ward", 21m), ("Rooms", 3000m)]);
+        totals.TakeWhile(r => r.Label != "Gross amount").Sum(r => r.Amount).ShouldBe(4221m);
+        html.ShouldContain("<h3>Abstract</h3>");
+
+        // An OP bill has no heads.
+        Render(Bill()).ShouldNotContain("Abstract");
+    }
+
+    [Fact]
+    public void A_stays_bill_with_gst_and_a_discount_totals_every_amount_of_a_head()
+    {
+        var room = Line() with
+        {
+            Head = BillHead.Rooms,
+            ServiceCode = "BED-DLX",
+            Description = "Deluxe room",
+            Quantity = 1m,
+            UnitPrice = 6000m,
+            GrossAmount = 6000m,
+            LineDiscountAmount = 1000m,
+            TaxRate = 5m,
+            TaxableAmount = 5000m,
+            CgstAmount = 125m,
+            SgstAmount = 125m,
+            NetAmount = 5250m,
+        };
+        var html = Render(Final() with
+        {
+            IsTaxInvoice = true,
+            Lines = [room, room with { Id = Guid.NewGuid(), ServiceDate = Created.AddDays(1) }],
+            GrossAmount = 12000m,
+            LineDiscountAmount = 2000m,
+            TaxableAmount = 10000m,
+            CgstAmount = 250m,
+            SgstAmount = 250m,
+            NetAmount = 10500m,
+        });
+
+        html.ShouldContain("<tr class=\"head\"><td colspan=\"12\">Rooms</td></tr>");
+        html.ShouldContain("<td colspan=\"5\">Rooms total</td><td class=\"num\">₹12,000.00</td><td class=\"num\">₹2,000.00</td><td class=\"num\">₹10,000.00</td>"
+            + "<td class=\"num\"></td><td class=\"num\">₹250.00</td><td class=\"num\">₹250.00</td><td class=\"num\">₹10,500.00</td>");
+        html.ShouldContain("<td class=\"num\">5%</td>");
+    }
+
+    [Fact]
     public void The_final_bill_accounts_for_the_whole_stay()
     {
         var bill = Final();
@@ -732,7 +841,7 @@ public sealed class BillDocumentTests
     {
         var bill = Final();
         var stay = Stay(bill);
-        Render(bill, stay).ShouldNotContain("<h3>Pharmacy</h3>");
+        Render(bill, stay).ShouldNotContain("<h3>Pharmacy for the whole stay</h3>");
 
         var account = stay.Account! with
         {
@@ -740,7 +849,7 @@ public sealed class BillDocumentTests
             PharmacyBills = [new CounterCreditBill("NHPH260000077", Created.AddDays(-1), 300m, 60m, 240m), new CounterCreditBill("NHPH260000081", Created, 400m, 0m, 400m)],
         };
         var html = Render(bill, stay with { Account = account });
-        html.ShouldContain("<h3>Pharmacy</h3>");
+        html.ShouldContain("<h3>Pharmacy for the whole stay</h3>");
         html.ShouldContain("<tr><td>Medicines issued to the ward (in the charges above)</td><td></td><td class=\"num\">₹2,140.00</td></tr>");
         html.ShouldContain("<tr><td>Pharmacy counter credit bill NHPH260000077</td><td>24 Sep 2026</td><td class=\"num\">₹240.00</td></tr>");
         html.ShouldContain("Balance to pay for the stay: Rupees Seven Thousand Seven Hundred Sixty Five Only");

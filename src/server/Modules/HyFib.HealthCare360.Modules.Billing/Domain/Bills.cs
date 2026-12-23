@@ -46,6 +46,9 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
 
     public BillType Type { get; set; }
 
+    /// <summary>OP bills: which of the visit's services it holds, the consultation's, the investigations or all of them.</summary>
+    public OpBillKind OpKind { get; private set; }
+
     /// <summary>IP discharge bill; other IP bills are interim bills.</summary>
     public bool IsFinalBill { get; set; }
 
@@ -187,6 +190,25 @@ public sealed class Bill : AuditableEntity, IFacilityScoped
         };
         bill.ApplyPayerTerms(terms);
         return bill;
+    }
+
+    /// <summary>
+    /// Says which of its visit's services an OP draft holds. The caller moves the services that no longer belong on it.
+    /// </summary>
+    public Result HoldOnly(OpBillKind kind)
+    {
+        if (Status != BillStatus.Draft)
+        {
+            return NotDraft();
+        }
+
+        if (Type != BillType.OutPatient)
+        {
+            return Error.Rule("billing.use_ip_account", "In-patient services are billed from the IP account.");
+        }
+
+        OpKind = kind;
+        return Result.Success();
     }
 
     public Result ApplyPayerTerms(BillPayerTerms terms)

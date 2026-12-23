@@ -12,6 +12,7 @@ import type {
   DiscountApprovalStatus,
   GatewayOrderKind,
   GatewayOrderStatus,
+  OpBillKind,
   PaymentChannel,
   PaymentMode,
   PosTransactionStatus,
@@ -24,6 +25,7 @@ import type {
   ServiceCategory,
   ShiftStatus,
 } from './labels';
+import type { BillHead } from './ipApi';
 import type { PaymentLineInput } from './paymentRules';
 
 /*
@@ -54,6 +56,18 @@ export interface BillListItem {
   dueAmount: number;
   createdAt: string;
   finalizedAt: string | null;
+  opKind?: OpBillKind;
+}
+
+/** Another OP bill of the same visit; without a visit, the patient's other open draft. */
+export interface VisitBillDto {
+  id: string;
+  billNumber: string | null;
+  opKind: OpBillKind;
+  status: BillStatus;
+  services: number;
+  patientAmount: number;
+  dueAmount: number;
 }
 
 export interface BillLineDto {
@@ -87,6 +101,8 @@ export interface BillLineDto {
   isReturn: boolean;
   /** An implant's or another device's bill details (NPPA); null for a service. */
   device?: DeviceDetails | null;
+  /** The head a bill of a stay lists the service under; none on an OP bill. */
+  head?: BillHead | null;
 }
 
 /**
@@ -316,6 +332,10 @@ export interface BillDetail {
   visitNumber?: string | null;
   /** The IPD number a bill of a stay prints beside the UHID. */
   admissionNumber?: string | null;
+  /** On an OP bill, which of the visit's services it holds. */
+  opKind?: OpBillKind;
+  /** The visit's other OP bills that stand, the oldest first. */
+  visitBills?: VisitBillDto[] | null;
   /**
    * Returns that came back after the bill was finalized and wait to be credited on it: a payer or a package shared the
    * bill, so they go on no other bill, where the patient would be refunded what the payer or the package paid.

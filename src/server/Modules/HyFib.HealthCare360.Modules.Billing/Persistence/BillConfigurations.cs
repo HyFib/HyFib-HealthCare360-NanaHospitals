@@ -66,8 +66,8 @@ internal sealed class BillConfiguration : IEntityTypeConfiguration<Bill>
         b.HasIndex(x => new { x.FacilityId, x.CancelledAt });
         b.HasIndex(x => new { x.PayerId, x.Status });
 
-        // At most one open draft per OP visit and one draft final bill per admission (two desks cannot race).
-        b.HasIndex(x => x.VisitId, "ix_bills_one_op_draft_per_visit")
+        // At most one open draft of a kind per OP visit and one draft final bill per admission (two desks cannot race).
+        b.HasIndex(x => new { x.VisitId, x.OpKind }, "ix_bills_one_op_draft_per_visit_and_kind")
             .IsUnique()
             .HasFilter("status = 'Draft' AND type = 'OutPatient' AND visit_id IS NOT NULL AND is_deleted = false");
         b.HasIndex(x => x.AdmissionId, "ix_bills_one_draft_final_per_admission")

@@ -74,7 +74,8 @@ pre-downtime pack.
    - a visit through *Check in* with `paper {number, at}` (no queue token: the patient has been seen);
    - a bill through *Finalize* with `paper {number, at}`: it keeps the number and is dated at the time on the paper; if
      that month's GSTR-1 is already recorded as filed, the bill warns that it is to be amended in the next return
-     (docs/modules/billing.md);
+     (docs/modules/billing.md). Write a visit's consultation and its investigations on two paper bills, each with its own
+     number, as HC360 bills them apart;
    - a receipt through *Collect payment* with `paper {number, at}`: it keeps the number and the time; the money is
      counted into the cashier's shift open at entry;
    - a pharmacy sale through the pharmacy's *Counter sale* or *Dispense* screen with `paper {number, at}` (see
