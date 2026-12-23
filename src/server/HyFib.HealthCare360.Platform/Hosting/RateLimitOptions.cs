@@ -9,8 +9,19 @@ public sealed class RateLimitOptions
 {
     public const string SectionName = PlatformOptions.SectionName + ":RateLimits";
 
-    /// <summary>Signing in, a second factor, a one-time code, a token refresh, unlocking, a password given again: per address.</summary>
+    /// <summary>
+    /// Failed staff sign-ins (a wrong password, second factor or witness's password) and portal codes given: per address.
+    /// Those that succeed are not counted, so any number of staff may sign in at the start of a shift at terminals one
+    /// computer serves (vCloudPoint, Remote Desktop), which share its address. Unlocking and a password given again: as
+    /// many, per signed-in user.
+    /// </summary>
     public FixedWindowLimit SignIn { get; set; } = new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) };
+
+    /// <summary>
+    /// Token refreshes: per address. Each signed-in app renews its session a minute before its access token ends, and those
+    /// signed in together renew together, at every terminal of a shared computer.
+    /// </summary>
+    public FixedWindowLimit Refresh { get; set; } = new() { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) };
 
     /// <summary>Asking for a one-time code: per address.</summary>
     public FixedWindowLimit OneTimeCode { get; set; } = new() { PermitLimit = 5, Window = TimeSpan.FromMinutes(15) };
@@ -38,6 +49,7 @@ public sealed class RateLimitOptions
     {
         var problems = new List<string>();
         Check(SignIn, nameof(SignIn), problems);
+        Check(Refresh, nameof(Refresh), problems);
         Check(OneTimeCode, nameof(OneTimeCode), problems);
         Check(Public, nameof(Public), problems);
         Check(Partner, nameof(Partner), problems);

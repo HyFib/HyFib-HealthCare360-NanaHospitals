@@ -318,9 +318,9 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
   - Admitted from / to.
   - **Include discharged**. It is disabled once a status is chosen.
 - **Columns:**
-  - IP number.
+  - IP number, admitted: the IP number, with the time admitted under it.
   - Patient: age/sex, UHID, and an MLC badge.
-  - Ward · bed, Consultant, Admitted.
+  - Ward · bed, Consultant.
   - Day: amber after day 10.
   - Payment, Status.
 - 25 rows per page.
@@ -544,8 +544,7 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 - **Columns:**
   - Bed and ward;
   - Reason: After discharge, After transfer, Cancelled admission, After maintenance, or Requested;
-  - Requested;
-  - Waiting, with a red "late" badge;
+  - Waiting, with a red "late" badge, and the time requested under it;
   - Status: Waiting, or Cleaning since;
   - Notes.
 - **When empty:** "Beds appear here automatically after a discharge, transfer or repair."
@@ -564,9 +563,8 @@ This part follows an in-patient stay from the admission desk to the cleaned, emp
 
 **What it shows.**
 - **Wards table** (with a **Show closed** switch):
-  - Ward, code and type;
+  - Ward, with its code, type and tariff (or "No tariff") under the name, and a **Selected** badge;
   - Beds: occupied / total;
-  - Tariff;
   - Active or Closed;
   - Edit.
 - **The selected ward:**
@@ -1052,7 +1050,10 @@ The sections appear in this order:
   - **Admission cancelled**: "No new advance or package can be added…". Any advance held is refunded through the refund flow.
 
 **What you can do.**
-- **Print running bill** prints it on A4.
+- **Print provisional bill** prints the stay's charges so far on A4, for the family: "Provisional, for services up to the time above: not a final bill or a tax invoice."
+  - Every charge is listed under its head: **General**, **Lab**, **Pharmacy**, **Rooms** and **X-ray and scan**. Charges of the theatre, the ICU, the doctors, nursing and diet are under General.
+  - The pharmacy's part shows the medicines issued to the ward and the patient's credit bills at the pharmacy counter separately.
+  - It ends with an abstract: the total of each head, and the overall total. It shows no advance and no balance; those are on the advance receipt.
 - **Advance by link** (`billing.payments.collect` or `billing.deposits`) sends the family a payment link (→ see 07-pharmacy-stores-and-finance.md, Payment links).
 - **Collect advance** (`billing.deposits`) opens the advance dialog (see screen 14).
 
@@ -1165,16 +1166,39 @@ The sections appear in this order:
 - **Collect** opens the "Collect IP advance" dialog:
   - It shows the patient, UHID, admission, advance held and estimate, and the **Advance amount**.
   - Split the amount across cash, card, UPI or cheque. Or use **Card / UPI terminal** or **Send payment link**.
+  - **Estimated surgery cost (approx.)** (optional): what the family was told the surgery may cost. It stays on the admission for the next advance; clear it to take it off.
   - **Note on the receipt** (optional).
   - Then **Collect ₹x** (Ctrl+Enter).
 - When the advance is received:
   - The dialog shows the amount, the receipt number and any change to give back.
-  - Print it on the **Receipt printer** or as an **A4 receipt**.
+  - Print it on the **Receipt printer** or as an **A4 receipt**. The receipt shows the advance paid so far. With a surgery estimate it also shows the approximate cost, the balance, and a note that the final amount may increase or decrease.
 
 **Rules and checks.**
 - **No open shift:** you see "No open shift — Open your cash counter shift so this advance is counted in your drawer." with **Open shift**, for users with `billing.shifts`.
 - **Terminal without a receipt:** "Paid on the terminal, but no receipt yet … do not take the money again."
 - **Users who cannot list admissions** see "Your role cannot list admissions. Collect the advance from the patient's IP account screen."
+
+#### IP advance list
+**Where:** Billing & finance › Billing › IP advance list, or **IP advance list** on Collect IP advance · **Route:** `/billing/advances` · **Used by:** the front office, billing, cashiers, the insurance desk and accountants (`billing.charges.read`, `billing.payments.collect` or `billing.deposits`)
+
+**Purpose.** Every advance taken for in-patients in a period, laid out as the hospital's earlier system had it.
+
+**What it shows.**
+- **Search:** "Advance no., IP no., UHID, mobile or name".
+- **Period:** Today (the default), Yesterday, This week (from Monday), This month, or Choose dates. **Rows a page:** 25, 50 or 100.
+- **Total** of every advance found, not only the page's, with what of it was not received.
+- **Columns:** Advance no.; Date, with who took it and at which counter; Patient, with age and sex; UHID and IP no.; Doctor and ward (the ward the patient is in, or was in last); Mode; Amount.
+
+**What you can do.**
+- **Print list** prints every advance of the period on A4, numbered, with the total.
+- **Download for Excel** saves the same list as a CSV file, at most one year at a time. The download is recorded in the audit log.
+- The print button on a row reprints that advance's receipt. Click a row to open the IP account.
+- **Receipts for WhatsApp** (`billing.advances.send`; the hospital administrator and accountants) lists the advance receipts waiting to go on WhatsApp. Choose the receipts you have checked, or **Choose all**, then **Approve and send**. **Hold** keeps one back, with a reason; it can be sent later from **Held back**. **Remind to check every** sets how often you are told that receipts wait: 30 minutes, 1 hour (the default), 2 hours or 4 hours.
+
+**Rules and checks.**
+- **WhatsApp:** the SMS of an advance goes when the money is taken; its WhatsApp receipt goes only after someone who did not take the money approves it. Under the advance number the list says whether it waits, was sent or is held back. Nothing waits while the "Payment receipt" message for WhatsApp is switched off in Notification templates.
+- An advance cannot be edited or cancelled here. Money that did not arrive is reversed on **Receipts**, with a second person's approval, and stays on the list with "not received" under the amount.
+- A restricted (VIP) patient is named by initials to anyone who may not open the record.
 
 ### 15. Ward indents
 **Where:** Pharmacy & stores › Pharmacy › Ward indents · **Route:** `/pharmacy/ward-indents` · **Used by:**
@@ -1267,7 +1291,8 @@ The sections appear in this order:
   - **Restock**. An expired batch shows "Expired: not restocked".
   - the Credit.
 
-  **Reason** is required (for example "Patient discharged, medicine stopped"). Then confirm.
+  **Reason** is required (for example "Going home, medicine stopped"). Then confirm.
+- **Refund in cash** (`pharmacy.ip.refund`), on a return of medicine the patient has paid for. Give the reason and ask for approval. The hospital administrator approves it in Approvals (`pharmacy.ip.refund.approve`). Then hand over the cash and **Print receipt**: the patient's receipt, and below a line to cut along the hospital's copy, which the patient or attendant signs.
 
 **Rules and checks.**
 - **Everything restocked:** the return is recorded at once, and the credit goes to the IP account.
@@ -1276,6 +1301,7 @@ The sections appear in this order:
   - Nothing is credited or written off until a second pharmacist approves.
   - A controlled drug is entered in the register (→ see 07-pharmacy-stores-and-finance.md, Drug registers).
   - While a return waits, **Take back from the ward** is disabled.
+- **No returns after the discharge:** "The patient was discharged from admission …. No medicine is taken back after the discharge." So a planned discharge waits until every return is decided and every refund of paid medicine is handed over or billed.
 
 ### 18. Diet orders
 **Where:** Support services › Dietary › Diet orders · **Route:** `/dietary` · **Used by:**

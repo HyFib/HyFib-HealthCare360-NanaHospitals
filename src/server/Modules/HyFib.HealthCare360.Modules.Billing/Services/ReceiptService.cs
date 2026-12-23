@@ -39,6 +39,7 @@ public sealed class ReceiptService(
     ShiftService shifts,
     INotificationService notifications,
     BillSharing bills,
+    AdvanceMessageService advanceMessages,
     IRealtimePublisher realtime,
     CashLimit cashLimit,
     ICurrentUser currentUser,
@@ -176,6 +177,12 @@ public sealed class ReceiptService(
         receipt.AdmissionId = account.AdmissionId;
         receipt.VisitId = account.VisitId;
         receipt.Notes = Clean(request.Notes);
+        if (request.SurgeryEstimate is { } estimate)
+        {
+            account.EstimateSurgery(estimate);
+        }
+
+        receipt.SurgeryEstimate = account.SurgeryEstimate;
         foreach (var line in lines.Value)
         {
             receipt.AddPayment(line);
@@ -261,6 +268,7 @@ public sealed class ReceiptService(
         receipt.VisitId = bill?.VisitId ?? account?.VisitId;
         receipt.AdmissionId = bill?.AdmissionId ?? account?.AdmissionId;
         receipt.IpAccountId = bill?.IpAccountId ?? account?.Id;
+        receipt.SurgeryEstimate = account?.SurgeryEstimate;
         receipt.AddPayment(line);
         var recorded = receipt.Record(receivedAt);
         if (recorded.IsFailure)
@@ -464,26 +472,35 @@ public sealed class ReceiptService(
         }
 
         // A payment that settles the bill sends the bill itself on WhatsApp (BillSharing): the receipt then goes by SMS
-        // alone, so the patient does not get two WhatsApp messages for one payment.
-        var billOnWhatsApp = bill is not null && await bills.QueueOnPaymentAsync(bill, ct);
+        // alone, so the patient does not get two WhatsApp messages for one payment. An in-patient advance's WhatsApp
+        // receipt waits until someone has checked the advance (AdvanceMessageService).
+        var onWhatsAppOtherwise = bill is not null ? await bills.QueueOnPaymentAsync(bill, ct) : await WaitsForCheckAsync(receipt, patient.PreferredLanguage, ct);
         notifications.Queue(
-            "bill.receipt",
+            AdvanceMessageService.Template,
             NotificationRecipient.Patient(patient.Phone, patient.Email, receipt.PatientId, patient.FullName, patient.PreferredLanguage),
-            new Dictionary<string, string>
-            {
-                ["amount"] = Money.FormatInr(receipt.Amount),
-                ["billNumber"] = documentNumber ?? receipt.ReceiptNumber,
-                ["receiptNumber"] = receipt.ReceiptNumber,
-            },
-            ReceiptChannels(billOnWhatsApp),
+            AdvanceMessageService.ReceiptValues(receipt.Amount, documentNumber ?? receipt.ReceiptNumber, receipt.ReceiptNumber),
+            ReceiptChannels(onWhatsAppOtherwise),
             TimeSpan.FromDays(1));
     }
 
+    private async Task<bool> WaitsForCheckAsync(Receipt receipt, string? preferredLanguage, CancellationToken ct)
+    {
+        if (receipt.Purpose != ReceiptPurpose.Deposit || receipt.IpAccountId is null
+            || !await advanceMessages.InUseAsync(receipt.FacilityId, preferredLanguage, ct))
+        {
+            return false;
+        }
+
+        db.Add(AdvanceMessage.For(receipt));
+        return true;
+    }
+
     /// <summary>
-    /// The receipt's message: by SMS, and on WhatsApp (once its template is switched on) unless the paid bill goes there.
+    /// The receipt's message: by SMS, and on WhatsApp (once its template is switched on) unless the paid bill goes there or
+    /// the receipt is of an in-patient advance, which is checked first.
     /// </summary>
-    internal static IReadOnlyList<NotificationChannel> ReceiptChannels(bool billOnWhatsApp) =>
-        billOnWhatsApp ? [NotificationChannel.Sms] : [NotificationChannel.Sms, NotificationChannel.WhatsApp];
+    internal static IReadOnlyList<NotificationChannel> ReceiptChannels(bool onWhatsAppOtherwise) =>
+        onWhatsAppOtherwise ? [NotificationChannel.Sms] : [NotificationChannel.Sms, NotificationChannel.WhatsApp];
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

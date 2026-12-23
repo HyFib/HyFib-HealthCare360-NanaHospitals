@@ -51,9 +51,14 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _retry = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly CancellationTokenSource _lifetime = new();
     private readonly List<StaffWindow> _windows = [];
+    private readonly string _profile;
     private readonly string? _notice;
     private CoreWebView2Environment? _environment;
     private TrayNotifier? _tray;
+    private BridgeHost? _bridge;
+
+    // Runs before the first page of the staff app, until that page is up (SharedScreen.ForgetLastUse).
+    private string? _forgetLastUse;
     private bool _pageLoaded;
 
     // The version of HC360 Desktop staged and offered with "Restart to update" (SRS DED-18).
@@ -70,12 +75,14 @@ public partial class MainWindow : Window
     // not loaded.
     private RejectedCertificate? _rejected;
 
+    /// <param name="profile">The browser profile's folder, which this HC360 Desktop holds (<see cref="BrowserProfile"/>).</param>
     /// <param name="notice">Shown from the tray once the window is up, such as that the server moved to another address.</param>
-    internal MainWindow(DesktopSettings settings, string[] args, string? notice = null)
+    internal MainWindow(DesktopSettings settings, string[] args, string profile, string? notice = null)
     {
         InitializeComponent();
         _settings = settings;
         _args = args;
+        _profile = profile;
         _notice = notice;
         _server = settings.ServerUri ?? throw new InvalidOperationException("No server configured.");
         _trust = new ServerTrust(settings.CaCertificatePem!, settings.PreviousCaCertificatePem, settings.NextCaCertificatePem);
@@ -109,7 +116,7 @@ public partial class MainWindow : Window
         {
             _environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
-                userDataFolder: Path.Combine(DesktopSettings.AppDataDirectory, "WebView2"),
+                userDataFolder: _profile,
                 options: new CoreWebView2EnvironmentOptions { Language = "en-IN" });
             await Web.EnsureCoreWebView2Async(_environment);
         }
@@ -133,7 +140,8 @@ public partial class MainWindow : Window
             _tray.Show("HC360 Desktop", _notice);
         }
 
-        CreateBridge(core, new WindowInteropHelper(this).Handle).Attach();
+        _bridge = CreateBridge(core, new WindowInteropHelper(this).Handle);
+        _bridge.Attach();
         _network.Start();
         UseScanner();
         SystemEvents.SessionSwitch += OnSessionSwitch;
@@ -145,6 +153,11 @@ public partial class MainWindow : Window
         if (await _client.PingAsync(_lifetime.Token) is not null)
         {
             RememberServer();
+        }
+
+        if (!_settings.Kiosk)
+        {
+            _forgetLastUse = await core.AddScriptToExecuteOnDocumentCreatedAsync(SharedScreen.ForgetLastUse);
         }
 
         Navigate(DeepLinks.Resolve(_args) ?? _settings.StartPath);
@@ -188,6 +201,20 @@ public partial class MainWindow : Window
         if (e.Reason is SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
         {
             Dispatcher.InvokeAsync(UseScanner);
+        }
+        else if (SharedScreen.IsLeft(e.Reason) && !_settings.Kiosk)
+        {
+            Dispatcher.InvokeAsync(LockStaffApp);
+        }
+    }
+
+    /// <summary>Has the staff app lock its screen, in this window and the second ones (<see cref="SharedScreen"/>).</summary>
+    private void LockStaffApp()
+    {
+        _bridge?.PostEvent(SharedScreen.LeftEvent, null);
+        foreach (var window in _windows)
+        {
+            window.Bridge?.PostEvent(SharedScreen.LeftEvent, null);
         }
     }
 
@@ -446,6 +473,12 @@ public partial class MainWindow : Window
         if (e.IsSuccess)
         {
             _pageLoaded = true;
+            if (_forgetLastUse is { } script && Web.CoreWebView2 is { } core && IsServerOrigin(new Uri(core.Source)))
+            {
+                core.RemoveScriptToExecuteOnDocumentCreated(script);
+                _forgetLastUse = null;
+            }
+
             HideOffline();
             return;
         }

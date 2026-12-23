@@ -1,7 +1,7 @@
 import { useSession } from '@hc360/core';
 import { Hc360ThemeProvider } from '@hc360/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
@@ -153,6 +153,28 @@ describe('the alerts on System health', () => {
         `${ALERTS}/0194f2a0-0000-7000-8000-00000000e101/acknowledge`,
       ]),
     );
+  });
+
+  // In a card of 310 to 446 px on System health, four columns with widths needed 1,084 px (PC check of 21 Dec 2026, 1280
+  // px window): the alert and its outcome now wrap, with when it cleared under when it was raised.
+  it('lists the past alerts in three columns, with when each cleared under when it was raised', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Hc360ThemeProvider>
+          <AlertIncidents />
+        </Hc360ThemeProvider>
+      </QueryClientProvider>,
+    );
+
+    const table = await screen.findByRole('table', { name: 'Alerts of the last 30 days' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Alert', 'Raised', 'Outcome']);
+    const row = within(table).getByText('The server clock is 75 s off.').closest('tr')!;
+    expect(within(row).getByText('clock.offset')).toBeInTheDocument();
+    expect(within(row).getByText(/^Cleared 30 Oct 2026/)).toBeInTheDocument();
   });
 
   it('says when the list holds only the latest of the alerts that cleared, and offers no second acknowledgement', async () => {

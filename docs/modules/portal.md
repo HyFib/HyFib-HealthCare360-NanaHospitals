@@ -5,7 +5,8 @@ own: port 7361 (`HealthCare360:PortalHttpsPort`), where the staff app's is 7360.
 API only, and the staff app's address sends `/portal/...` there (SECURITY.md, "Separate addresses"). The build goes to
 `src/server/HyFib.HealthCare360.Server/wwwroot/portal`, and the server's fallback `/portal/{**path}` returns its
 `index.html`. It covers the SRS Patient Portal requirements **PP-01..06**, patient-side telehealth (**TEL-01..05**)
-and the public checks of printed documents (**ERX-04**, **LIS-07**).
+the public checks of printed documents (**ERX-04**, **LIS-07**), and food ordered to the bed from the QR card at the bed
+(**CAN-05**).
 
 It is mobile-first, in English, Hindi and Tamil (switchable at any time) and built to WCAG 2.2 AA: 44 px or larger
 tap targets, visible focus, headings that take focus after navigation, status never shown by colour alone, and
@@ -19,7 +20,7 @@ i18n is a small typed dictionary.
 
 | Folder | Contents |
 |---|---|
-| `src/routes` | File routes. `_auth` holds the signed-in pages. `_open` holds pages anyone can open, which show the signed-in frame when a patient is signed in. `feedback`, `unsubscribe` and `telehealth` are standalone link pages |
+| `src/routes` | File routes. `_auth` holds the signed-in pages. `_open` holds pages anyone can open, which show the signed-in frame when a patient is signed in. `feedback`, `unsubscribe`, `telehealth` and `room-order` are standalone link pages |
 | `src/shell` | Frame (header, bottom or side navigation, footer), family-member switcher, language menu, connection banner |
 | `src/modules/<feature>` | API query options, labels, pure helpers, feature components, print templates |
 | `src/components` | Shared building blocks: links, list rows, notices, sheets, choice cards, document actions |
@@ -32,8 +33,8 @@ and `npx eslint apps/portal`.
 
 ## Sign-in, session and family members
 
-* **Anti-automation (SRS SEC-06).** Asking for a code, giving it, and sending feedback from a poster, kiosk or personal
-  link need a proof of work (`src/lib/proofOfWork`). The page asks `POST /api/v1/public/challenge` for a challenge as
+* **Anti-automation (SRS SEC-06).** Asking for a code, giving it, sending feedback from a poster, kiosk or personal
+  link, and placing a food order from a bed's QR card need a proof of work (`src/lib/proofOfWork`). The page asks `POST /api/v1/public/challenge` for a challenge as
   soon as the form appears, solves it in a Web Worker with WebCrypto (`solver.worker.ts`; SHA-256 with 14 leading zero
   bits by default, well under a second on a mid-range phone), and sends the answer in `X-HC360-Proof` with the request.
   Nothing shows unless it takes longer than 1.5 seconds; then a polite status says "Checking your browser…". When the
@@ -182,6 +183,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | `/feedback/{token}` | no | Personal feedback link (SMS after a visit or stay) |
 | `/feedback/form/{token}` | no | QR poster form. Add `?kiosk=true` on a kiosk tablet, which then resets itself after each response |
 | `/unsubscribe/{token}` | no | Opt-out link in campaign messages. Opening it changes nothing; the patient confirms with one tap |
+| `/room-order/{token}` | no | The food-ordering QR card at a bed (CAN-05): the bed's ward, room and bed and the canteen's menu by section (veg or non-veg, price with "+ 5% GST" where GST is added, sold out); a quantity for each item, who the food is for (the patient, or the attendant staying with them), a note for the kitchen (up to 200 characters) and the total, which says nothing is paid now and what is delivered is added to the patient's hospital bill. Placing it takes a proof of work (`roomorder`). The orders placed from this phone follow below it with their status (sent, being made, on the way, delivered with what was added to the bill, or cancelled and why), refreshed every 30 seconds while open; one the kitchen has not taken on can be cancelled. The phone keeps only the orders' ids, for a day (`hc360:portal:room-orders:{token}` in local storage), and forgets one the server no longer answers for. A bed with nobody in it, a card no longer in use and a canteen turned off each get a plain notice instead of the menu. Leaving with an order put together asks first |
 | `/verify`, `/verify/prescription/{token}`, `/verify/{lab\|radiology\|cardiology}/{code}` | no | Check that a printed prescription or report is genuine. Shows authenticity details only, never results. A prescription signed with the doctor's DSC also shows the signer, whether the certificate chains to the CCA India root (a licensed CA's DSC; "the signature checks out" only then, else a warning not to rely on it as a digital signature), the certificate serial and issuer, the SHA-256 of the signed prescription (as the server re-checked them), that revocation is not checked, and a .p7s download |
 | `/privacy` | no | Privacy notice (DPDP Act 2023) in plain language, with the grievance officer and the reply period from the server |
 | `/rates` | no | The rate list each facility displays at its counter (Clinical Establishments Rules 2012, r.9(i)): what a patient who pays for themselves is charged, with each service's name in the facility's language too (marked with `lang`). Takes `?facilityId=` and `?q=` (a search). Download PDF (the list the counter prints) or print. Linked from sign-in and *Bills*; see billing.md, "On the portal" |
@@ -200,6 +202,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | `{portal.baseUrl}/portal/feedback/form/{token}` | `/feedback/form/{token}` | Stays in the address bar. It names a form, not a person, and kiosks bookmark and reload it |
 | `{portal.baseUrl}/portal/unsubscribe/{token}` | `/unsubscribe/{token}` | Same as the personal feedback link |
 | `{portal.baseUrl}/portal/link/{token}` | `/link/{token}` | Same as the personal feedback link, and forgotten once the patient has signed in |
+| `{portal.baseUrl}/portal/room-order/{token}` | `/room-order/{token}` | Stays in the address bar, as the poster form's: it names a bed, not a person, and the card is scanned again at the bed. What it orders is charged to the stay of whoever is admitted there, and only once the canteen hands it over at the bed |
 | `{portal.baseUrl}/portal/doctors/{practitionerId}` | `/doctors/{practitionerId}` | No token |
 | `{portal.baseUrl}/portal/telehealth/{sessionId}?t={token}` | `/telehealth/{sessionId}` | Moved from `?t=` to this tab's session storage. The address bar keeps the session id only. The re-join credential the hub gives this tab, and the name the guest gave, are kept beside it in session storage, never in the address |
 | `{portal.baseUrl}/portal/verify/prescription/{token}` | `/verify/prescription/{token}` | Stays: a printed QR code is meant to be shared, and the answer holds no personal data |
@@ -210,7 +213,7 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | Area | Endpoints |
 |---|---|
 | System | `GET /api/v1/system/info` (hospital name, and whether the portal and video consultations are switched on), `GET /health/live` (connection check) |
-| Anti-automation | `POST /api/v1/public/challenge {action: otp\|feedback, subject?}` → `{required, challenge, bits, expiresAt, algorithm}`; the proof goes in `X-HC360-Proof: {challenge}:{nonce}` |
+| Anti-automation | `POST /api/v1/public/challenge {action: otp\|feedback\|roomorder, subject?}` → `{required, challenge, bits, expiresAt, algorithm}`; the proof goes in `X-HC360-Proof: {challenge}:{nonce}` |
 | Link to the portal (public) | `GET /api/v1/public/portal-links/{token}` → `{hospital, maskedPhone, expiresAt}`; `POST …/{token}/otp` (proof of work, action `otp`, no subject) → `{challengeId, expiresAt, maskedPhone}` as the sign-in's code request answers (422 `auth.otp_throttled` after three codes to the number in 15 minutes); 404 "This link no longer works." for any token that does not work now. Then `POST /api/v1/auth/otp/verify` |
 | Profiles | `GET /api/v1/portal/profiles` |
 | Records to confirm | `GET /api/v1/portal/records-to-confirm` → `{unconfirmed, attemptsLeft, retryAfterSeconds}`; `POST /api/v1/portal/records-to-confirm {dateOfBirth, uhid}` (one of the two; with both, a record must match both) → `{confirmed, unconfirmed}`; 422 `portal.confirm_no_match` with `data.attemptsLeft`, `portal.confirm_throttled` with `data.retryAfterSeconds`, `portal.confirm_nothing` |
@@ -232,12 +235,15 @@ The paths below are router paths. In the address bar they sit under `/portal`.
 | Privacy | `GET /api/v1/portal/privacy/status?patientId=`, `GET …/summary?patientId=`, `GET …/requests?patientId=`, `GET …/requests/{id}`, `POST …/requests`, `POST …/requests/{id}/withdraw`, `GET`, `PUT` and `DELETE …/nominee`, `GET …/notices?patientId=`, `GET …/notices/{id}`; public `GET /api/v1/public/privacy` (see [privacy.md](privacy.md)) |
 | Public links | `GET` and `POST /api/v1/public/feedback/invitations/{token}`, `GET` and `POST /api/v1/public/feedback/forms/{token}[?kiosk=true]`, `GET` and `POST /api/v1/public/unsubscribe/{token}` |
 | Document checks | `GET /api/v1/public/prescriptions/verify/{token}` (and `…/signature.p7s`), `GET /api/v1/{lab\|radiology\|cardiology}/reports/verify/{code}` |
+| Food ordered to the bed (public) | `GET /api/v1/public/room-orders/{token}` (the menu, `closed: "noPatient"` for a bed with nobody in it), `POST …/{token}/orders` (proof of work, action `roomorder`), `GET …/{token}/orders/{orderId}`, `POST …/{token}/orders/{orderId}/cancel`; 404 for a card not in use, 503 `feature.disabled` with `data.feature: "canteen"` while the canteen is off (see [supportservices.md](supportservices.md), *Food ordered from the beds*) |
 
 ## When the hospital turns the portal or video off
 
 The hospital can turn the patient portal or video consultations off ([features.md](features.md)). The portal reads
 `features` from `GET /api/v1/system/info` (asked again every five minutes) and records any answer refused with
 `feature.disabled` (`onFeatureDisabled` of the API client), so a switch turned while a page is open is noticed too.
+Only the portal's and video's own switches count: a refusal that names another feature (the canteen, behind a bed's food
+ordering card) is explained by the page that asked, and leaves the portal on.
 
 * **Portal off.** Sign-in, every signed-in page and the doctor directory show "The patient portal is not available
   right now. Please contact the hospital.", say that QR checks and SMS links still work, and offer "Try again", which
@@ -495,6 +501,15 @@ the record's preferred language, else English.
   masked number and asks for nothing more on opening, the token leaves the address bar, "Send code" sends a proof with
   the request, the code step signs the patient in and the token is forgotten, Hindi, and a link that no longer works
   (unknown, malformed, or stopped after the page opened) offers the normal sign-in.
+* **Food ordered to the bed end to end in jsdom** (`modules/roomOrder/roomOrder.test.tsx`): a line's amount and the
+  total as the canteen bill works them out (GST added to the paisa, half a paisa up), sold-out items left out, quantities
+  kept between none and 20, the menu's sections in the order of the day, and the orders a phone remembers (a day, ten at
+  most, ids only); the page shows the bed and its menu with the code kept in the address, asks for items and for whom
+  the food is, keeps focus on the item's button, sends the order with a `roomorder` proof and follows it below; an order
+  cancelled before the kitchen took it on, a delivered one with what it added to the bill, one the server no longer
+  answers for forgotten; a bed with nobody in it (no proof asked for, "Try again" once someone is admitted), a card no
+  longer in use, an address that is not a card (the server not asked), a canteen turned off (the portal left on), and a
+  refusal in Hindi with the menu asked for again.
 * **Public pages end to end in jsdom** (router, layouts and queries against a fake server). Feedback and unsubscribe
   links open without sign-in and their tokens leave the address bar. The prescription and report checks, the privacy
   notice, and the redirect of signed-out visitors to sign-in are covered too.

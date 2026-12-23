@@ -22,7 +22,10 @@ export interface MedicalCampListItem {
   organiser: string | null;
   doctorName: string | null;
   status: MedicalCampStatus;
+  /** The count staff wrote, or the people recorded by name when those are more. */
   peopleSeen: number | null;
+  /** How many people are recorded by name (camp visitors, a permission of its own). */
+  peopleRecorded: number;
   issues: number;
   costValue: number;
   mrpValue: number;
@@ -80,7 +83,11 @@ export interface MedicalCampDetail {
   doctorName: string | null;
   storeId: string;
   storeName: string | null;
+  /** The count staff wrote, or the people recorded by name when those are more. */
   peopleSeen: number | null;
+  /** The count staff wrote, as it is edited. */
+  peopleCounted: number | null;
+  peopleRecorded: number;
   notes: string | null;
   status: MedicalCampStatus;
   closedAt: string | null;

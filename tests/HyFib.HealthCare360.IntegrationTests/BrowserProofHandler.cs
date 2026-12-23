@@ -22,11 +22,12 @@ public sealed class BrowserProofHandler(HttpMessageHandler inner) : DelegatingHa
         ("/api/v1/public/portal-links/", AntiAutomationActions.Otp),
     ];
 
+    /// <summary>Placing an order from a bed's QR code (<c>/api/v1/public/room-orders/{token}/orders</c>); reading or cancelling one asks for none.</summary>
+    private const string RoomOrders = "/api/v1/public/room-orders/";
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var action = request.Method == HttpMethod.Post && request.RequestUri is { } uri
-            ? Protected.FirstOrDefault(p => uri.AbsolutePath.StartsWith(p.Path, StringComparison.Ordinal)).Action
-            : null;
+        var action = request.Method == HttpMethod.Post && request.RequestUri is { } uri ? ActionFor(uri.AbsolutePath) : null;
         if (action is null || request.Headers.Contains(AntiAutomation.ProofHeader))
         {
             return await base.SendAsync(request, cancellationToken);
@@ -73,6 +74,11 @@ public sealed class BrowserProofHandler(HttpMessageHandler inner) : DelegatingHa
             response.Dispose();
         }
     }
+
+    private static string? ActionFor(string path) =>
+        path.StartsWith(RoomOrders, StringComparison.Ordinal) && path.EndsWith("/orders", StringComparison.Ordinal)
+            ? AntiAutomationActions.RoomOrder
+            : Protected.FirstOrDefault(p => path.StartsWith(p.Path, StringComparison.Ordinal)).Action;
 
     private static string? PhoneOf(string? body)
     {

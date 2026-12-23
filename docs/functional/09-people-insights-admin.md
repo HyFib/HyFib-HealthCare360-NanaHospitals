@@ -166,7 +166,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** People › Human resources › Duty roster · **Route:** `/hr/roster` · **Used by:** HR manager (`hr.roster.manage`, or `hr.attendance.manage` to view)
 
 **Purpose.** Plan a month of duties for every department, staff and doctors alike.
-**What it shows.** A month board (staff by day) filtered by **Department**, **Staff category** and name; shift chips; days **Below coverage minimum**; locked days shaded; doctors marked because a published roster decides their OPD slots. A **Roster periods** panel lists the periods of the month.
+**What it shows.** A month board (staff by day) filtered by **Department**, **Staff category** and name, showing **Days shown** **1 to 15** or **16** to the month's end (the half with today first), or the **Whole month**, which scrolls sideways; changes not yet saved stay while you switch; shift chips; days **Below coverage minimum**; locked days shaded; doctors marked because a published roster decides their OPD slots. A **Roster periods** panel lists the periods of the month.
 **What you can do.**
 - Choose a shift (or **Week off**) and click days to assign it; Shift+click adds a second duty on one day.
 - **Check conflicts**, **Undo changes**, **Copy a week** (from one week into another), **Save roster**.
@@ -217,7 +217,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** Attendance › Month summary tab · **Route:** `/hr/attendance/summary` · **Used by:** HR manager (`hr.attendance.manage`)
 
 **Purpose.** Check the month before payroll.
-**What it shows.** Per employee: days, **Present**, **Paid leave**, **Unpaid leave**, **Absent**, **Off**, **Late**, **Overtime**, **OT-In to OT-Out**, **Short hours**, **Night duties**, **Shifts worked**, **Missed punches**; filter by month, year, department and **Only people who need attention**.
+**What it shows.** Per employee: **Present** (with the days recorded under it), **Leave** (paid, with unpaid under it), **Absent** (with days off under it), **Late**, **Overtime** (with the **OT-In to OT-Out** time under it), **Short hours**, **Shifts worked** (with the **Night duties** under it), **Missed punches**; filter by month, year, department and **Only people who need attention**.
 **What you can do.** Recompute the month; **Download CSV**.
 **Rules and checks.** Absences and missed punches become loss of pay unless corrected.
 
@@ -225,7 +225,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** Attendance › Corrections tab · **Route:** `/hr/attendance/regularisations` · **Used by:** HR manager (`hr.attendance.manage`)
 
 **Purpose.** Decide missed-punch and official-duty corrections.
-**What it shows.** Employee, day, correction kind, times asked for, reason, asked on, status (**Waiting for approval**, **Approved**, **Rejected**, **Withdrawn**).
+**What it shows.** Employee, day, correction kind (with the times asked for under it), reason, asked on, status (**Waiting for approval**, **Approved**, **Rejected**, **Withdrawn**).
 **What you can do.** **Approve** or reject; **Correct for an employee** (raise one on their behalf).
 **Rules and checks.** Approving recomputes the day immediately. Nobody decides a correction of their own attendance.
 
@@ -465,7 +465,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** Administration › Administration › System health · **Route:** `/admin/system` · **Used by:** Hospital admin (`admin.system.read`); removing a server needs Super admin (`admin.system.manage`); also a home widget
 
 **Purpose.** The state of the server, database, storage and links.
-**What it shows.** Database, storage, **Backups** (last success and failure), **Messages waiting to send**, **Critical alerts** and **Alert drills**, **Security certificates** (hospital CA and server certificate expiry), **Encryption keys**, **Power** (UPS), server details, network and WiFi signal over time (last 6 hours, 24 hours, 7 days), the integrations summary, and each server when there are several.
+**What it shows.** Database, storage, **Backups** (last success and failure), **Messages waiting to send**, **Critical alerts** (across the page: open alerts, then the last 30 days' alerts with when each was raised and cleared, and its outcome) and **Alert drills**, **Security certificates** (hospital CA and server certificate expiry), **Encryption keys**, **Power** (UPS), server details, network and WiFi signal over time (last 6 hours, 24 hours, 7 days), the integrations summary, and each server when there are several.
 **What you can do.** Refresh; download the **Hospital CA certificate**; acknowledge alerts; start and acknowledge an alert drill; rotate the data encryption key and sign-in token key, retire old data keys (needs your password); remove a server; **Open integrations**.
 **Rules and checks.** Certificates go amber and then red as expiry nears. The server should stay above 60% signal. The original data key is always kept, because searching by Aadhaar depends on it.
 
@@ -473,7 +473,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** Administration › Administration › Simulator records · **Route:** `/admin/simulator-records` · **Used by:** Hospital admin to view (`admin.system.read`); Super admin to sweep and sign off (`admin.system.manage`)
 
 **Purpose.** Before go-live, find the records the integration simulators made while the database was used for training, so they are corrected.
-**What it shows.** Kinds of record found, severity, found, still open, when made, newest references; **To correct** lists with links.
+**What it shows.** Kinds of record found, severity, found, still open, when made, newest references (one under another); **To correct** lists with links.
 **What you can do.** **Sweep now**; correct each listed record; **Sign off this sweep** with a description of what was done (10 to 1000 characters).
 **Rules and checks.** The records look real. Sign-off is kept in the audit trail and covers the records of that sweep.
 
@@ -553,7 +553,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** Administration › Administration › AI assistant · **Route:** `/admin/ai` · **Used by:** Hospital admin (`ai.settings.manage`); the usage list also needs `admin.users.read`
 
 **Purpose.** Control voice and typed commands, dictation and see AI use.
-**What it shows.** Tabs **Usage** and **Settings**. Status shows whether AI is on, provider, model and why it is off, and voice in browsers (speech server). Usage lists each AI call: when, person, what for, service, tokens in/out, time taken, whether for a patient, result.
+**What it shows.** Tabs **Usage** and **Settings**. Status shows whether AI is on, provider, model and why it is off, and voice in browsers (speech server). Usage lists each AI call: when, person, what for (marked "For a patient" when it was), service, tokens in/out, time taken, result.
 **What you can do.** Filter usage by what for, person and date; change AI **Settings** (the form on the Settings tab). A home quick action **AI usage** leads here.
 **Rules and checks.** AI is off until you turn it on. What was said or written is never stored: only who, when, what for, tokens and time. Everyday commands answered by built-in rules are not AI calls. HC360 Desktop always dictates with offline Windows speech.
 
@@ -595,7 +595,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 **Where:** Hospital setup › Doctors and clinical staff · **Route:** `/setup/practitioners` · **Used by:** Hospital admin (`masters.manage`)
 
 **Purpose.** Who can be booked and chosen for visits, their fees, registration and signature.
-**What it shows.** Name, code, role, department, fee (new / follow-up), booking (online or video), status; filters for search, role, department, speciality, not in use.
+**What it shows.** Name (with the code and qualification under it), role, department, fee (new / follow-up), booking (online or video), status; filters for search, role, department, speciality, not in use.
 **What you can do.** **Add doctor or clinician** or edit: name and role, qualifications, medical council, registration number and HPR ID (checked with the registry), department, speciality, fee for a new visit and follow-up, follow-up window in days, **Patients can book online**, **Offers video consultations**, contact, languages, about, photo, signature, **In use**, and which facilities they consult at.
 **Rules and checks.** A changed fee, and a registration or signature change for a linked doctor, wait for a second approver; the fee in force is charged meanwhile. Taking a doctor out of use shows the work still ahead (bookings to move or cancel). The signature prints on prescriptions, reports and discharge summaries.
 
@@ -664,7 +664,7 @@ With each switch: what the feature does, what stops **When it is off**, which sw
 **Where:** Administration › Privacy › Privacy requests (and Log a privacy request) · **Route:** `/privacy/requests`, `/privacy/requests/new`, `/privacy/requests/$requestId` · **Used by:** MRD officer, Quality manager (`privacy.requests.read`, `privacy.requests.manage`); Front office can log only (`privacy.requests.log`); also a home quick action and widget
 
 **Purpose.** Handle patients' requests about their personal data under the DPDP Act: **Access**, **Correction**, **Erasure** and **Grievance**.
-**What it shows.** A queue with number, type, patient, received, reply-by, identity check, owner and status, filterable by type, status, request number, and **Showing requests** (all or mine). A request page shows the request, the requester and how it arrived, identity check, owner and status, and panels for the **Data summary**, **Changes asked for** (corrections), **Erasure**, the timeline and the nominee on record.
+**What it shows.** A queue with number, type, patient, reply-by (with the date received), identity check, owner and status, filterable by type, status, request number, and **Showing requests** (all or mine). A request page shows the request, the requester and how it arrived, identity check, owner and status, and panels for the **Data summary**, **Changes asked for** (corrections), **Erasure**, the timeline and the nominee on record.
 **What you can do.** **Log a request** (type, channel — front desk, e-mail, letter, phone — who is asking and their relation, details; the requester gets the number by SMS or e-mail); **Start**; **Confirm identity** (how checked, no ID numbers); **Assign** / **Reassign** an owner; **Add note** (never shown to the patient); accept or **Decline** each change asked for (reason shown to the patient); **Print summary**; **Erase selected** (what can go now) and see what must be kept; **Answer the request** with an outcome (Completed, Partly completed, Declined) and a reply.
 **Rules and checks.** The reply-by date comes from Privacy settings. Nothing can be erased until identity and authority to act are checked. Medical records and bills are kept as the law requires. Accepting a correction records the decision; the record is edited in the patient's registration details. A request about a restricted (VIP) record opens only for staff allowed to open those records. The grievance officer is alerted when a request is logged.
 
@@ -673,14 +673,14 @@ With each switch: what the feature does, what stops **When it is off**, which sw
 
 **Purpose.** The register of personal data breaches, with the Board and notice deadlines.
 **What it shows.** Number, title, became aware, report to the Board (72-hour clock), CERT-In (6 hours, **Overdue** flag), status, people affected. A breach page shows what happened, impact and response, the notice to people, and the Board's dates and reference, with **Still to fill in** prompts.
-**What you can do.** **Record a breach**; **Edit**; **Board told**; **Extension granted**; **Report sent to the Board**; **CERT-In told**; add the people affected; **Send notices** (SMS with a link to the full notice in the patient portal, e-mail where there is an address); **Print report for the Board**; **Close**.
+**What you can do.** **Record a breach**; **Edit**; **Board told**; **Extension granted**; **Report sent to the Board**; **CERT-In told**; add the people affected; **Send notices** (SMS with a link to the full notice in the patient portal, e-mail where there is an address); **Print report for the Board**; **Close**. The people affected are listed with patient (UHID under the name), contact (mobile ending, and whether there is an e-mail) and notice.
 **Rules and checks.** Record what is known now and add later. Each step is blocked until its earlier step or required facts are recorded (the button explains). Closing needs the detailed report recorded with the Board's reference and then **waits for the Data Protection Officer**, not you. Notices cannot be recalled once sent. A closed breach cannot be changed.
 
 ### 69. Retention
 **Where:** Administration › Privacy › Retention · **Route:** `/privacy/retention` · **Used by:** Hospital admin (`privacy.retention.manage`); the audit-trail section needs `admin.system.manage`
 
 **Purpose.** How long each kind of data is kept and what happens after.
-**What it shows.** **How long data is kept** (what, kept for, after that, why, last clean-up), **Recent clean-ups**, the **Audit trail** period, and **Waiting for review** (out-patient and in-patient charts past retention, and erasure requests with records kept by law).
+**What it shows.** **How long data is kept** (what; kept for, with what happens after it; why; last clean-up), **Recent clean-ups**, the **Audit trail** period, and **Waiting for review** (out-patient and in-patient charts past retention, and erasure requests with records kept by law: request with how long its records are kept, patient with UHID, review).
 **What you can do.** Change a period; **Preview clean-up** (what would be removed); **Run clean-up now**; **Ask to change** the audit-trail period (permanently, or 8 years at least) or **Ask to purge** old audit months.
 **Rules and checks.** Periods can be made longer, never shorter than law or policy allows. The clean-up runs every night after 2 am and cannot be undone. Medical records are never deleted automatically: the medical records team reviews them under Medical records. Audit period changes and purges wait for another super administrator, and months are exported first.
 

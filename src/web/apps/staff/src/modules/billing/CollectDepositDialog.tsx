@@ -8,6 +8,7 @@ import {
   DialogSurface,
   DialogTitle,
   Field,
+  Input,
   makeStyles,
   MessageBar,
   MessageBarActions,
@@ -33,6 +34,8 @@ import { usePermission } from '@/lib/permissions';
 import { billingApi, billingQueries, type ReceiptDto } from './api';
 import { isEnterToSubmit } from './enterSubmits';
 import { useAttemptKey, useBillingPrint, useRefreshBilling } from './hooks';
+import { ipApi } from './ipApi';
+import { amountInputText, parseRupees } from './money';
 import { PaymentLinkDialog } from './PaymentLinkDialog';
 import { PaymentPanel } from './PaymentPanel';
 import {
@@ -81,6 +84,10 @@ export interface DepositAccount {
   uhid: string | null;
   depositBalance: number;
   estimatedAmount?: number;
+  /** The surgery's approximate cost already on the stay. */
+  surgeryEstimate?: number | null;
+  /** The account as it was read, for a change of its surgery estimate. */
+  version: number;
 }
 
 /**
@@ -107,6 +114,9 @@ export function CollectDepositDialog({
   const [lines, setLines] = useState<PaymentLineDraft[]>(() => [newPaymentLine('Cash', null)]);
   const [cashTendered, setCashTendered] = useState('');
   const [notes, setNotes] = useState('');
+  const [estimate, setEstimate] = useState(amountInputText(account.surgeryEstimate));
+  // What the stay's estimate is now: as it was read, then as this dialog saved it for the terminal or the link.
+  const [savedEstimate, setSavedEstimate] = useState(account.surgeryEstimate ?? 0);
   const [showErrors, setShowErrors] = useState(false);
   const [done, setDone] = useState<{ receipt: ReceiptDto; change: number | null } | null>(null);
   const [side, setSide] = useState<'pos' | 'link' | 'shift' | null>(null);
@@ -118,6 +128,8 @@ export function CollectDepositDialog({
       setLines([newPaymentLine('Cash', null)]);
       setCashTendered('');
       setNotes('');
+      setEstimate(amountInputText(account.surgeryEstimate));
+      setSavedEstimate(account.surgeryEstimate ?? 0);
       setShowErrors(false);
       setDone(null);
     }
@@ -125,6 +137,12 @@ export function CollectDepositDialog({
 
   const shift = useQuery({ ...billingQueries.currentShift(), enabled: open && canShift });
   const summary = summariseSplit(lines, null, cashTendered);
+
+  // Left empty, no surgery is estimated; as it was, nothing is sent.
+  const parsedEstimate =
+    estimate.trim() === '' ? { ok: true as const, rupees: 0 } : parseRupees(estimate, { allowZero: true });
+  const estimateChanged = parsedEstimate.ok && parsedEstimate.rupees !== savedEstimate;
+  const newEstimate = estimateChanged ? parsedEstimate.rupees : null;
 
   const editLines = (next: PaymentLineDraft[]) => {
     setLines(next);
@@ -136,7 +154,7 @@ export function CollectDepositDialog({
       const payments = lines.map((line) => checkPaymentLine(line, today)).flatMap((c) => (c.ok ? [c.input] : []));
       return billingApi.collectDeposit(
         account.id,
-        { payments, notes: notes.trim() || null },
+        { payments, notes: notes.trim() || null, surgeryEstimate: newEstimate },
         { idempotencyKey: attemptKey },
       );
     },
@@ -151,16 +169,36 @@ export function CollectDepositDialog({
     },
   });
 
+  // The terminal and the payment link print the stay's estimate, so a new one is saved before either opens.
+  const payElsewhere = useMutation({
+    mutationFn: async (next: 'pos' | 'link') => {
+      if (newEstimate !== null) {
+        await ipApi.estimateSurgery(account.id, newEstimate, account.version);
+        setSavedEstimate(newEstimate);
+        void refresh();
+      }
+      return next;
+    },
+    onSuccess: setSide,
+    onError: (error) => notify.error(error, 'Could not save the surgery estimate'),
+  });
+
   // What the cashier typed is not thrown away without asking (SRS UX-08); once collected there is nothing to lose.
   const guard = useUnsavedChanges({
-    dirty: !done && (cashTendered !== '' || notes.trim() !== '' || paymentLinesChanged(lines, 'Cash', null)),
+    dirty:
+      !done &&
+      (cashTendered !== '' ||
+        notes.trim() !== '' ||
+        estimateChanged ||
+        !parsedEstimate.ok ||
+        paymentLinesChanged(lines, 'Cash', null)),
     busy: collect.isPending,
     open,
     onClose,
   });
 
   const problems = lines.map((line) => checkPaymentLine(line, today)).filter((c) => !c.ok);
-  const canCollect = !collect.isPending && summary.total > 0 && !summary.shortTendered;
+  const canCollect = !collect.isPending && summary.total > 0 && !summary.shortTendered && parsedEstimate.ok;
   const submit = () => {
     if (problems.length > 0) {
       setShowErrors(true);
@@ -248,13 +286,34 @@ export function CollectDepositDialog({
                     disabled={collect.isPending}
                   />
                   <div className={styles.row}>
-                    <Button icon={<PaymentRegular />} onClick={() => setSide('pos')} disabled={collect.isPending}>
+                    <Button
+                      icon={<PaymentRegular />}
+                      onClick={() => payElsewhere.mutate('pos')}
+                      disabled={collect.isPending || payElsewhere.isPending || !parsedEstimate.ok}
+                    >
                       Card / UPI terminal
                     </Button>
-                    <Button icon={<LinkRegular />} onClick={() => setSide('link')} disabled={collect.isPending}>
+                    <Button
+                      icon={<LinkRegular />}
+                      onClick={() => payElsewhere.mutate('link')}
+                      disabled={collect.isPending || payElsewhere.isPending || !parsedEstimate.ok}
+                    >
                       Send payment link
                     </Button>
                   </div>
+                  <Field
+                    label="Estimated surgery cost (approx.)"
+                    hint="Optional. Prints on the receipt with the advance paid so far and the balance."
+                    validationMessage={parsedEstimate.ok ? undefined : 'Type an amount in rupees'}
+                  >
+                    <Input
+                      value={estimate}
+                      onChange={(_, data) => setEstimate(data.value)}
+                      inputMode="decimal"
+                      contentBefore="₹"
+                      disabled={collect.isPending}
+                    />
+                  </Field>
                   <Field label="Note on the receipt" hint="Optional">
                     <Textarea
                       value={notes}

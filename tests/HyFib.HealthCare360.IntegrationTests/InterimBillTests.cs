@@ -18,10 +18,16 @@ using HyFib.HealthCare360.Modules.Inpatient.Services;
 using HyFib.HealthCare360.Modules.Patients.Features.Patients;
 using HyFib.HealthCare360.Platform.Auditing;
 using HyFib.HealthCare360.Platform.Contracts;
+using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Notifications;
 using HyFib.HealthCare360.Platform.Organization;
 using HyFib.HealthCare360.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
+using CounterSaleLine = HyFib.HealthCare360.Modules.Pharmacy.Features.Sales.CounterSaleLine;
+using CounterSaleRequest = HyFib.HealthCare360.Modules.Pharmacy.Features.Sales.CounterSaleRequest;
+using PharmacyPaymentMode = HyFib.HealthCare360.Modules.Pharmacy.Domain.PaymentMode;
+using PharmacySaleCreated = HyFib.HealthCare360.Modules.Pharmacy.Features.Sales.PharmacySaleCreated;
+using SalePayment = HyFib.HealthCare360.Modules.Pharmacy.Domain.SalePayment;
 
 namespace HyFib.HealthCare360.IntegrationTests;
 
@@ -61,8 +67,16 @@ public sealed class InterimBillTests(HospitalServer server)
         // Billing counter: takes an advance at admission.
         var shift = await OpenShiftAsync(billing);
         var deposit = await billing.PostAsync<ReceiptDto>($"/api/v1/billing/ip-accounts/{account.Id}/deposits",
-            new CollectDepositRequest([Cash(Advance)], "Advance at admission"));
+            new CollectDepositRequest([Cash(Advance)], "Advance at admission", SurgeryEstimate: 400_000m));
         deposit.Purpose.ShouldBe(ReceiptPurpose.Deposit);
+        (deposit.SurgeryEstimate, deposit.AdvancesPaid).ShouldBe((400_000m, Advance));
+
+        // Raised for an advance by payment link, the estimate is the stay's from then on; the receipt keeps what it said.
+        await billing.PutAsync($"/api/v1/billing/ip-accounts/{account.Id}/surgery-estimate", new SurgeryEstimateRequest(450_000m, (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}")).Version));
+        (await billing.GetAsync<IpAccountDetail>($"/api/v1/billing/ip-accounts/{account.Id}")).SurgeryEstimate.ShouldBe(450_000m);
+        (await billing.GetAsync<ReceiptDto>($"/api/v1/billing/receipts/{deposit.Id}")).SurgeryEstimate.ShouldBe(400_000m);
+        deposit.AdmissionNumber.ShouldBe(admission.AdmissionNumber, "the receipt prints the IPD number beside the UHID");
+        await AdvanceIsListedAsync(billing, account, deposit);
 
         // The stay: every midnight spent in the bed is charged a bed day and a nursing day, and the consultant's visits
         // yesterday and today are charged. (A visit must be entered within 48 hours of it, and the evening of the day of
@@ -104,7 +118,19 @@ public sealed class InterimBillTests(HospitalServer server)
         interim.Status.ShouldBe(BillStatus.Finalized);
         interim.BillNumber.ShouldNotBeNull().ShouldMatch(@"IB\d{8}$", "in-patient bills are numbered {FAC}IB{YY}{SEQ:6}, within the 16 characters of GST rule 46");
         interim.DueAmount.ShouldBe(interim.PatientAmount);
+        // Pharmacy counter: the family buys medicine on credit during the stay, part paid. The bills of the stay show it.
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var medicine = await OwnMedicine.OnTheShelfAsync(server, pharmacist, tablets: 10m, mrp: 32m);
+        var counterBill = await pharmacist.PostAsync<PharmacySaleCreated>("/api/v1/pharmacy/sales/counter", new CounterSaleRequest(
+            medicine.StoreId, patientId, null, null, null, [new CounterSaleLine(medicine.ItemId, 3m, medicine.Batch.BatchId)], 0m,
+            [new SalePayment(PharmacyPaymentMode.Cash, 40m, null), new SalePayment(PharmacyPaymentMode.Credit, 56m, null)], false));
+
         var running = await billing.GetAsync<RunningBill>(Path(account, "running-bill"));
+        var owed = running.PharmacyCredits.ShouldNotBeNull().ShouldHaveSingleItem();
+        (owed.InvoiceNumber, owed.Net, owed.Paid, owed.Due).ShouldBe((counterBill.InvoiceNumber, 96m, 40m, 56m));
+        running.NetTotal.ShouldBe(charges.Sum(c => c.NetAmount), "the counter's bill is the pharmacy's own, in none of the hospital's amounts");
+        running.Lines.ToDictionary(l => l.ServiceCode + l.ChargeId, l => l.Head).Where(l => l.Value == BillHead.Rooms).ShouldAllBe(l => l.Key.StartsWith("BED-GEN"));
+        running.Lines.Count(l => l.Head == BillHead.Rooms).ShouldBe(charges.Count(c => c.ServiceCode == "BED-GEN"));
         running.Lines.Where(l => l.BillId == interim.Id).Select(l => (l.ChargeId, l.Status)).Order().ToArray()
             .ShouldBe(upToYesterday.Select(c => (c.Id, ChargeStatus.Billed)).Order().ToArray());
         running.UnbilledNet.ShouldBe(todaysVisit.NetAmount);
@@ -133,12 +159,38 @@ public sealed class InterimBillTests(HospitalServer server)
         final.Lines.ShouldHaveSingleItem().ChargeId.ShouldBe(dressing.Id, "no service is billed twice");
         final = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{final.Id}/finalize", new BillVersionRequest(final.Version));
         final.DueAmount.ShouldBe(dressing.NetAmount);
+        (final.AdmissionNumber, final.VisitNumber).ShouldBe((admission.AdmissionNumber, null));
 
         // The advance pays finalized bills only: settled now, it would leave today's visit unpaid and refund the rest. The
         // account is settled once the draft interim bill is finalized.
         await RefusedAsync(billing, Path(account, "settle"), "billing.interim_bill_draft");
         second = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{second.Id}/finalize", new BillVersionRequest(second.Version));
         second.DueAmount.ShouldBe(todaysVisit.NetAmount);
+
+        // The final bill holds the dressing alone, but its print is the account of the whole stay: the three bills, what they
+        // come to, and the family's money (the paid interim bill and the advance) taken off it once.
+        var overall = interim.NetAmount + second.NetAmount + final.NetAmount;
+        var printed = (await billing.GetAsync<PrintableDocumentDto>($"/api/v1/billing/bills/{final.Id}/document")).Html;
+        printed.ShouldContain(admission.AdmissionNumber);
+        printed.ShouldContain("Stay summary: the whole stay");
+        foreach (var number in new[] { interim.BillNumber, second.BillNumber, final.BillNumber, deposit.ReceiptNumber })
+        {
+            printed.ShouldContain(number.ShouldNotBeNull());
+        }
+
+        printed.ShouldContain($"₹{Money.FormatInr(overall)}");
+        printed.ShouldContain($"Pharmacy counter credit bill {counterBill.InvoiceNumber}");
+        printed.ShouldContain($"₹{Money.FormatInr(overall + 56m)}", customMessage: "the stay's total adds what the pharmacy counter is owed");
+        // The advance is more than the hospital's bills: billing gives the rest of it back, and the pharmacy is still paid.
+        var unusedAdvance = Advance - second.DueAmount - final.DueAmount;
+        printed.ShouldContain($"<td>Net refund for the stay, both counters together</td><td class=\"num\">₹{Money.FormatInr(unusedAdvance - 56m)}</td>");
+        printed.ShouldContain($"<td>Refund at the billing counter</td><td class=\"num\">₹{Money.FormatInr(unusedAdvance)}</td>");
+        printed.ShouldContain("<td>Pay at the pharmacy counter</td><td class=\"num\">₹56.00</td>");
+        printed.ShouldContain("Discharge advised");
+        printed.ShouldNotContain("Discharged:", customMessage: "he has not left yet");
+        printed.ShouldContain("<div class=\"title\">Reception copy</div>", customMessage: "the counter's print ends with the copy it keeps");
+        (await billing.GetAsync<PrintableDocumentDto>($"/api/v1/billing/bills/{interim.Id}/document")).Html
+            .ShouldNotContain("Stay summary", customMessage: "an interim bill is of its own days");
 
         // Swelling on the evening round keeps him: the discharge is revoked. The final bill is finalized already, yet the
         // account is not settled (nor the advance refunded) while he is in a bed. When the swelling settles, his
@@ -160,6 +212,8 @@ public sealed class InterimBillTests(HospitalServer server)
         settled.RemainingDue.ShouldBe(0m);
         settled.RefundId.ShouldNotBeNull();
         settled.RefundRequested.ShouldBe(Advance - settled.AdvanceAdjusted);
+        settled.RefundRequested.ShouldBe(unusedAdvance, "the refund asked for is the one the final bill printed; the pharmacy's bill takes none of it");
+        (await billing.GetAsync<RunningBill>(Path(account, "running-bill"))).PharmacyCredits.ShouldNotBeNull().ShouldHaveSingleItem().Due.ShouldBe(56m);
         foreach (var bill in new[] { second, final })
         {
             var paid = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{bill.Id}");
@@ -326,6 +380,36 @@ public sealed class InterimBillTests(HospitalServer server)
     }
 
     // ---------------------------------------------------------------------- steps
+
+    /// <summary>
+    /// Billing desk: finds the advance just taken on the list of advances, by the admission number, with the patient, the
+    /// consultant and the ward, and downloads the same list. The laboratory may read neither.
+    /// </summary>
+    private async Task AdvanceIsListedAsync(ApiClient billing, IpAccountDetail account, ReceiptDto deposit)
+    {
+        var path = $"/api/v1/billing/ip-advances?from={server.Today:yyyy-MM-dd}&to={server.Today:yyyy-MM-dd}&search={account.AdmissionNumber}";
+        var list = await billing.GetAsync<IpAdvanceList>(path);
+        (list.TotalCount, list.TotalAmount, list.TotalReversed).ShouldBe((1, Advance, 0m));
+        var listed = list.Items.ShouldHaveSingleItem();
+        (listed.ReceiptNumber, listed.AdmissionNumber, listed.PatientId, listed.IpAccountId).ShouldBe(
+            (deposit.ReceiptNumber, account.AdmissionNumber, account.PatientId, account.Id));
+        listed.Ward.ShouldNotBeNullOrEmpty();
+        listed.Doctor.ShouldNotBeNullOrEmpty();
+        listed.Age.ShouldNotBeNullOrEmpty();
+        (await billing.GetAsync<IpAdvanceList>($"{path}&page=2")).TotalAmount.ShouldBe(Advance, "the total is of every advance found, whatever the page");
+        (await billing.GetAsync<IpAdvanceList>("/api/v1/billing/ip-advances?from=2020-01-01&to=2020-01-31")).Items.ShouldBeEmpty();
+
+        var export = path.Replace("ip-advances", "ip-advances/export", StringComparison.Ordinal);
+        using (var file = await billing.SendRawAsync(HttpMethod.Get, export))
+        {
+            file.EnsureSuccessStatusCode();
+            (await file.Content.ReadAsStringAsync(Ct)).ShouldContain(deposit.ReceiptNumber);
+        }
+
+        var lab = await server.SignInAsync(HospitalServer.Users.Lab);
+        using var refused = await lab.SendRawAsync(HttpMethod.Get, path);
+        refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
 
     /// <summary>
     /// Front office: registers a new patient. The random surname, date of birth and mobile number keep the duplicate check

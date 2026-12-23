@@ -432,16 +432,20 @@ function CountSheet({ count }: { count: CountDetail }) {
           rows={visible}
           getRowId={(p) => p.line.id}
           isFlagged={(p) => p.counted !== null && p.counted < 0}
+          // Only the item shares what is left. A line table's columns without a width share it equally, each keeping
+          // the item's 200 px, so the sheet needed some 1,440 px and the difference and remarks were out of view at a
+          // 1280 px window (PC check of 21 Dec 2026). The others are now as wide as their values or inputs need.
           columns={[
             {
               key: 'item',
               header: 'Item',
-              minWidth: 200,
+              minWidth: 160,
               render: (p) => <Text weight="semibold">{p.line.itemName}</Text>,
             },
             {
               key: 'batch',
               header: 'Batch',
+              width: 120,
               // The same lot from two suppliers is two lines, told apart by the supplier.
               render: (p) => (
                 <span>
@@ -450,15 +454,22 @@ function CountSheet({ count }: { count: CountDetail }) {
                 </span>
               ),
             },
-            { key: 'exp', header: 'Expiry', render: (p) => <ExpiryText date={p.line.expiryDate} /> },
-            { key: 'book', header: 'Book qty', align: 'end', render: (p) => formatQty(p.line.systemQuantity) },
+            { key: 'exp', header: 'Expiry', width: 90, render: (p) => <ExpiryText date={p.line.expiryDate} /> },
+            {
+              key: 'book',
+              header: 'Book qty',
+              align: 'end',
+              width: 90,
+              render: (p) => formatQty(p.line.systemQuantity),
+            },
             {
               key: 'counted',
               header: 'Counted',
-              width: 130,
+              width: 110,
               render: (p) =>
                 editable ? (
                   <Input
+                    style={{ width: '100%' }}
                     type="number"
                     min={0}
                     aria-label={`Counted quantity of ${p.line.itemName} batch ${p.line.batchNumber}${p.line.supplier ? ` from ${p.line.supplier}` : ''}`}
@@ -475,6 +486,7 @@ function CountSheet({ count }: { count: CountDetail }) {
               key: 'diff',
               header: 'Difference',
               align: 'end',
+              width: 100,
               render: (p) => {
                 if (p.counted === null) {
                   return <Caption1 className={styles.muted}>—</Caption1>;
@@ -493,9 +505,11 @@ function CountSheet({ count }: { count: CountDetail }) {
               key: 'remarks',
               header: 'Remarks',
               priority: 'low',
+              width: 150,
               render: (p) =>
                 editable ? (
                   <Input
+                    style={{ width: '100%' }}
                     value={entryOf(p.line).remarks}
                     maxLength={300}
                     aria-label={`Remarks for ${p.line.itemName}`}

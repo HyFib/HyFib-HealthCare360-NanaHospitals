@@ -21,6 +21,16 @@ describe('printPrintableDocument', () => {
       pageSize: 'A5',
       landscape: false,
     });
+
+    // On the printer already chosen, still on the document's own paper.
+    await printPrintableDocument(printable, { printerName: 'EPSON L3250', copies: 2, silent: true, pageSize: 'A4' });
+    expect(printHtml).toHaveBeenLastCalledWith(printable.html, {
+      printerName: 'EPSON L3250',
+      copies: 2,
+      silent: true,
+      pageSize: 'A5',
+      landscape: false,
+    });
   });
 });
 

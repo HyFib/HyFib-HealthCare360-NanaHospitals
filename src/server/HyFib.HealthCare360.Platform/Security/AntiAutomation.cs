@@ -31,7 +31,10 @@ public static class AntiAutomationActions
     /// <summary>Feedback sent from a QR poster, a kiosk or a personal link.</summary>
     public const string Feedback = "feedback";
 
-    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Otp, Feedback };
+    /// <summary>Food ordered from the QR code at a bed, charged to the patient's stay when it is delivered.</summary>
+    public const string RoomOrder = "roomorder";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Otp, Feedback, RoomOrder };
 }
 
 /// <summary>

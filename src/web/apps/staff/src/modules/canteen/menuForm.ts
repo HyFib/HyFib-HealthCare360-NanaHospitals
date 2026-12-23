@@ -26,6 +26,7 @@ export const menuItemSchema = z.object({
   isVeg: z.boolean(),
   isAvailable: z.boolean(),
   trackStock: z.boolean(),
+  offeredToRooms: z.boolean(),
   displayOrder: z.number({ message: 'Enter a number.' }).int().min(0).max(10_000),
   description: z.string().trim().max(300),
 });
@@ -46,6 +47,7 @@ export function menuFormValues(item: MenuItemDto | null): MenuValues {
     isVeg: item?.isVeg ?? true,
     isAvailable: item?.isAvailable ?? true,
     trackStock: item?.trackStock ?? false,
+    offeredToRooms: item?.offeredToRooms ?? true,
     displayOrder: item?.displayOrder ?? 0,
     description: item?.description ?? '',
   };

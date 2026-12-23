@@ -1,6 +1,7 @@
 using System.Globalization;
 using HyFib.HealthCare360.Modules.Billing.Domain;
 using HyFib.HealthCare360.Modules.Billing.Features.Bills;
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
 
 namespace HyFib.HealthCare360.Modules.Billing.Services;
@@ -137,7 +138,13 @@ internal static class BillQueries
             await LateForFiledReturnAsync(db, bill, ct),
             einvoice.Missing,
             (await ReturnCreditService.PendingAsync(db, bill, ct))
-                .Select(c => new ReturnToCreditDto(c.Id, c.Description, -c.Quantity, -c.NetAmount, c.ServiceDate)).ToList());
+                .Select(c => new ReturnToCreditDto(c.Id, c.Description, -c.Quantity, -c.NetAmount, c.ServiceDate)).ToList(),
+            VisitNumber: bill.Type == BillType.OutPatient && bill.VisitId is { } visitId
+                ? await db.Set<Visit>().Where(v => v.Id == visitId).Select(v => v.VisitNumber).FirstOrDefaultAsync(ct)
+                : null,
+            AdmissionNumber: bill.IpAccountId is { } accountId
+                ? await db.Set<IpAccount>().Where(a => a.Id == accountId).Select(a => a.AdmissionNumber).FirstOrDefaultAsync(ct)
+                : null);
     }
 
     /// <summary>A credit note with the lines it corrects, their GST, and its IRN when it is a registered e-invoice.</summary>

@@ -22,6 +22,30 @@ internal sealed class MedicalCampConfiguration : IEntityTypeConfiguration<Medica
     }
 }
 
+internal sealed class CampVisitorConfiguration : IEntityTypeConfiguration<CampVisitor>
+{
+    public void Configure(EntityTypeBuilder<CampVisitor> b)
+    {
+        b.ToTable("camp_visitors", PharmacySchema.Name);
+        b.Property(x => x.Name).HasMaxLength(CampVisitor.NameLength);
+        b.Property(x => x.Phone).HasMaxLength(20);
+
+        // As the chart's vital signs are kept (clinical.vital_signs).
+        b.Property(x => x.Temperature).HasPrecision(5, 1);
+        b.Property(x => x.HeightCm).HasPrecision(5, 1);
+        b.Property(x => x.WeightKg).HasPrecision(6, 2);
+        b.Property(x => x.Bmi).HasPrecision(5, 1);
+        b.Property(x => x.BloodGlucose).HasPrecision(6, 1);
+        b.Property(x => x.EnteredInErrorReason).HasMaxLength(300);
+        b.Ignore(x => x.TemperatureCelsius);
+        b.Ignore(x => x.HasVitals);
+        b.HasOne<MedicalCamp>().WithMany().HasForeignKey(x => x.CampId).OnDelete(DeleteBehavior.Restrict);
+
+        // Each person's number at the camp, never given twice (one entered in error keeps its own).
+        b.HasIndex(x => new { x.CampId, x.SerialNumber }).IsUnique();
+    }
+}
+
 internal sealed class CampIssueConfiguration : IEntityTypeConfiguration<CampIssue>
 {
     public void Configure(EntityTypeBuilder<CampIssue> b)

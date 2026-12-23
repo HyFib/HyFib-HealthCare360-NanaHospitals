@@ -69,6 +69,15 @@ public sealed class EndpointAuthorizationTests
         "GET /api/v1/public/unsubscribe/{token}",
         "POST /api/v1/public/unsubscribe/{token}",
 
+        // The food-ordering QR code at a bed (CAN-05): an unguessable token naming the bed, never a person. The menu and the
+        // orders say nothing of the patient; an order is only read or cancelled through its own bed's code while the stay
+        // it was placed for is the bed's, and placing one asks for a proof of work. Food is charged only when the canteen
+        // hands it over at the bed, within a day's limit per stay.
+        "GET /api/v1/public/room-orders/{token}",
+        "POST /api/v1/public/room-orders/{token}/orders",
+        "GET /api/v1/public/room-orders/{token}/orders/{orderId:guid}",
+        "POST /api/v1/public/room-orders/{token}/orders/{orderId:guid}/cancel",
+
         // A link to the portal sent to the patient's registered number: shows the hospital and the number masked, and asks
         // for a sign-in code to that number only (with a proof of work and the sign-in's limit per address). It signs no one in.
         "GET /api/v1/public/portal-links/{token}",

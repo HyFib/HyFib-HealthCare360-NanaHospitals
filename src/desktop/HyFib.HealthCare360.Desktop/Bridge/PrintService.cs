@@ -12,7 +12,39 @@ internal sealed record PrinterInfo(string Name, bool IsDefault);
 /// </summary>
 internal sealed record PrintChoices(string Printer, int Copies, Duplex Duplex = Duplex.Default, bool? Color = null, bool? Collate = null);
 
-internal sealed record PrintHtmlRequest(string Html, string? PrinterName, bool? Silent, int? Copies, string? PageSize, bool? Landscape);
+/// <summary>What the print dialog is to open with: the printer and copies to offer.</summary>
+internal sealed record ChoosePrinterRequest(string? PrinterName = null, int? Copies = null);
+
+/// <summary>
+/// The person's answer to the print dialog, for the page to send back in the <see cref="PrintHtmlRequest"/> of the document
+/// it then prints.
+/// </summary>
+internal sealed record ChosenPrinter(string PrinterName, int Copies, Duplex Duplex, bool? Color, bool? Collate)
+{
+    public static ChosenPrinter? From(PrintChoices? choices) =>
+        choices is null ? null : new(choices.Printer, choices.Copies, choices.Duplex, choices.Color, choices.Collate);
+}
+
+/// <param name="Duplex">With <paramref name="Color"/> and <paramref name="Collate"/>, as the person chose (<see cref="ChosenPrinter"/>).</param>
+internal sealed record PrintHtmlRequest(
+    string Html,
+    string? PrinterName,
+    bool? Silent,
+    int? Copies,
+    string? PageSize,
+    bool? Landscape,
+    Duplex? Duplex = null,
+    bool? Color = null,
+    bool? Collate = null)
+{
+    /// <summary>How a silent job prints: to the printer it names, with the choices it carries.</summary>
+    public PrintChoices NamedChoices() => new(
+        PrinterName!,
+        Math.Clamp(Copies ?? 1, 1, 20),
+        Duplex is { } duplex && Enum.IsDefined(duplex) ? duplex : System.Drawing.Printing.Duplex.Default,
+        Color,
+        Collate);
+}
 
 /// <summary>
 /// Prints HTML documents (bills, token slips, wristbands, reports) through an invisible WebView2 with scripts
@@ -90,6 +122,33 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
     }
 
     /// <summary>
+    /// Asks the person which printer, in the Windows print dialog, before there is a document to print: the staff app then
+    /// fetches the document (which enters a bill in the server's issued-document register) only once somebody chose to
+    /// print it. <c>null</c> when they closed the dialog.
+    /// </summary>
+    public async Task<ChosenPrinter?> ChooseAsync(ChoosePrinterRequest request)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            // The name is only what the dialog opens on, so one that is not installed is left out, not refused.
+            var offered = PrinterSettings.InstalledPrinters.Cast<string>()
+                .FirstOrDefault(p => string.Equals(p, request.PrinterName, StringComparison.OrdinalIgnoreCase));
+            var chosen = ChoosePrinter(offered, request.Copies);
+            if (chosen is null)
+            {
+                Log.Information("The print dialog was closed without printing");
+            }
+
+            return ChosenPrinter.From(chosen);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
     /// Prints a document and says whether it reached a printer that can print it. A job with no printer named (or not
     /// silent) first asks the person which printer, in the Windows print dialog; closing that dialog prints nothing and
     /// returns <c>null</c>.
@@ -130,8 +189,8 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
             // returns before anything is printed, so the document could be closed while the person was still choosing or
             // while the job spooled, and nothing reached paper.
             var chosen = PrintsSilently(request)
-                ? new PrintChoices(request.PrinterName!, Math.Clamp(request.Copies ?? 1, 1, 20))
-                : ChoosePrinter(request);
+                ? request.NamedChoices()
+                : ChoosePrinter(request.PrinterName, request.Copies);
             if (chosen is not null)
             {
                 await PrintToAsync(view, request, chosen);
@@ -164,22 +223,24 @@ internal sealed class PrintService(CoreWebView2Environment environment, IntPtr o
     /// The Windows print dialog, owned by the app's window: the printer, copies and preferences chosen (single- or
     /// double-sided, colour, collation), or <c>null</c> if closed.
     /// </summary>
-    private PrintChoices? ChoosePrinter(PrintHtmlRequest request)
+    private PrintChoices? ChoosePrinter(string? printerName, int? copies)
     {
+        // The classic dialog, not the extended one: Windows 11 replaces the extended one with its own, whose preview pane says
+        // "This app doesn't support print preview" for a desktop app, which reads as a fault to the person printing.
         using var dialog = new System.Windows.Forms.PrintDialog
         {
-            UseEXDialog = true,
+            UseEXDialog = false,
             AllowSomePages = false,
             AllowSelection = false,
             AllowCurrentPage = false,
             AllowPrintToFile = false,
         };
-        if (request.PrinterName is { } named)
+        if (printerName is { } named)
         {
             dialog.PrinterSettings.PrinterName = named;
         }
 
-        dialog.PrinterSettings.Copies = (short)Math.Clamp(request.Copies ?? 1, 1, 20);
+        dialog.PrinterSettings.Copies = (short)Math.Clamp(copies ?? 1, 1, 20);
         if (dialog.ShowDialog(new OwnerWindow(ownerWindow)) != System.Windows.Forms.DialogResult.OK)
         {
             return null;

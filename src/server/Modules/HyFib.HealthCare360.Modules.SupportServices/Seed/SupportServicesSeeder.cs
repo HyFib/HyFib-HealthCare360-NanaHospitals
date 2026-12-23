@@ -19,6 +19,7 @@ internal sealed class SupportServicesSeeder : ISeeder
         await SeedDietServicesAsync(db, cancellationToken);
         await SeedDietTypesAsync(db, cancellationToken);
         await SeedAmbulanceServicesAsync(db, cancellationToken);
+        await SeedRoomOrderServicesAsync(db, cancellationToken);
 
         var facility = await db.Set<Facility>().OrderBy(f => f.CreatedAt).FirstOrDefaultAsync(cancellationToken);
         if (facility is null)
@@ -60,6 +61,33 @@ internal sealed class SupportServicesSeeder : ISeeder
         {
             // SAC 999315: ambulance services, exempt from GST (Notification 12/2017-CT(R), entry 74).
             db.Add(new ServiceItem { Code = service.Code, Name = service.Name, Category = ServiceCategory.Ambulance, BasePrice = service.Price, SacCode = "999315" });
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// The services food ordered from the beds' QR codes is charged under (CAN-05), one for each GST rate a menu item can
+    /// carry: the canteen's SAC 996333, the rate of the food, no concession (the menu price is the price) and no price of
+    /// their own, since each order names its price. Staff cannot charge them by hand at a price of their choosing.
+    /// </summary>
+    private static async Task SeedRoomOrderServicesAsync(HospitalDbContext db, CancellationToken ct)
+    {
+        var codes = RoomOrderRules.GstRates.Select(RoomOrderRules.ServiceCode).ToList();
+        var existing = await db.Set<ServiceItem>().Where(s => codes.Contains(s.Code)).Select(s => s.Code).ToListAsync(ct);
+        foreach (var rate in RoomOrderRules.GstRates.Where(r => !existing.Contains(RoomOrderRules.ServiceCode(r))))
+        {
+            db.Add(new ServiceItem
+            {
+                Code = RoomOrderRules.ServiceCode(rate),
+                Name = RoomOrderRules.ServiceName(rate),
+                Category = ServiceCategory.Dietary,
+                BasePrice = 0m,
+                TaxRate = rate,
+                SacCode = MenuItem.DefaultSac,
+                IsDiscountAllowed = false,
+                IsPriceEditable = false,
+            });
         }
 
         await db.SaveChangesAsync(ct);

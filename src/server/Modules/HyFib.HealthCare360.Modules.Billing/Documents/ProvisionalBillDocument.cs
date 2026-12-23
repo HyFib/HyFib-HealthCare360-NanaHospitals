@@ -277,7 +277,8 @@ internal static class ProvisionalBillDocument
             """));
     }
 
-    // 9: what the family may pay, if the insurer approves what is presented.
+    // 9: what the family may pay, if the insurer approves what is presented. The advance and the balance are not on it: the
+    // hospital shows those on the receipts (Nana Hospitals, 22 Dec 2026).
     private static Html PatientShare(ProvisionalBillDto bill)
     {
         var share = bill.PatientShare;
@@ -287,8 +288,6 @@ internal static class ProvisionalBillDocument
               <tr><td>Co-pay ({CoPayLabel(share.CoPayPercent)}{(share.CoPayPercent > 0 ? " of C" : "")})</td><td class="n">{DocumentFormat.Money(share.CoPay)}</td></tr>
               <tr><td>Room-rent proportionate deduction: {Gap("not estimated: the policy's room and ICU limits are not recorded", "G3")}</td><td class="n">—</td></tr>
               <tr class="strong"><td>Estimated patient share, before any room-rent deduction</td><td class="n">{DocumentFormat.Money(share.Estimated)}</td></tr>
-              <tr><td>Deposit held</td><td class="n">{DocumentFormat.Money(-share.DepositHeld)}</td></tr>
-              <tr class="strong"><td>{(share.Balance >= 0 ? "Estimated balance at discharge" : "Estimated refund of the deposit at discharge")}</td><td class="n">{DocumentFormat.Money(Math.Abs(share.Balance))}</td></tr>
             </table>
             """));
     }
