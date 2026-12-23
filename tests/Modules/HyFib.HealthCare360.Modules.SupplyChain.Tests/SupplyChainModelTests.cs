@@ -86,7 +86,7 @@ public sealed class SupplyChainModelTests
     {
         var permissions = new SupplyChainModule().Permissions.ToList();
 
-        permissions.Count.ShouldBe(19);
+        permissions.Count.ShouldBe(20);
         permissions.Select(p => p.Name).Distinct().Count().ShouldBe(permissions.Count);
         permissions.ShouldAllBe(p => p.DefaultRoles != null && p.DefaultRoles.Length > 0);
         permissions.Single(p => p.Name == SupplyChainPermissions.StockRead).DefaultRoles!.ShouldContain("Pharmacist");
@@ -106,6 +106,10 @@ public sealed class SupplyChainModelTests
         var grnApprove = permissions.Single(p => p.Name == SupplyChainPermissions.GrnApprove).DefaultRoles!;
         grnApprove.ShouldContain("PurchaseOfficer");
         grnApprove.ShouldNotContain("StoreKeeper");
+
+        // The pharmacist makes purchase entries for the pharmacy, and does not post them. Nobody else has it unless given.
+        permissions.Single(p => p.Name == SupplyChainPermissions.PurchaseEntry).DefaultRoles!.ShouldBe(["Pharmacist"]);
+        grnApprove.ShouldNotContain("Pharmacist");
 
         // A pharmacist decides when a recalled batch may be used again; the store keeper who asks does not.
         var recall = permissions.Single(p => p.Name == SupplyChainPermissions.RecallRelease).DefaultRoles!;
