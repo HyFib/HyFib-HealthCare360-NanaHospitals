@@ -129,8 +129,9 @@ public sealed class InterimBillTests(HospitalServer server)
         var owed = running.PharmacyCredits.ShouldNotBeNull().ShouldHaveSingleItem();
         (owed.InvoiceNumber, owed.Net, owed.Paid, owed.Due).ShouldBe((counterBill.InvoiceNumber, 96m, 40m, 56m));
         running.NetTotal.ShouldBe(charges.Sum(c => c.NetAmount), "the counter's bill is the pharmacy's own, in none of the hospital's amounts");
-        running.Lines.ToDictionary(l => l.ServiceCode + l.ChargeId, l => l.Head).Where(l => l.Value == BillHead.Rooms).ShouldAllBe(l => l.Key.StartsWith("BED-GEN"));
-        running.Lines.Count(l => l.Head == BillHead.Rooms).ShouldBe(charges.Count(c => c.ServiceCode == "BED-GEN"));
+        // The ward's nursing goes with its bed.
+        running.Lines.Where(l => l.Head == BillHead.Rooms).Select(l => l.ChargeId)
+            .ShouldBe(charges.Where(c => c.ServiceCode is "BED-GEN" or "NURS-DAY").Select(c => c.Id), ignoreOrder: true);
         running.Lines.Where(l => l.BillId == interim.Id).Select(l => (l.ChargeId, l.Status)).Order().ToArray()
             .ShouldBe(upToYesterday.Select(c => (c.Id, ChargeStatus.Billed)).Order().ToArray());
         running.UnbilledNet.ShouldBe(todaysVisit.NetAmount);

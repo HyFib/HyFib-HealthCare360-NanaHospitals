@@ -95,7 +95,9 @@ public sealed class LabJourneyTests(HospitalServer server)
             unpaid.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         }
 
-        var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(visit.Id, PatientId: null, ChargeIds: null));
+        // The test is on the visit's investigation bill: paying that one is enough for the lab.
+        var consultationBill = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(visit.Id, PatientId: null, ChargeIds: null));
+        var draft = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{consultationBill.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem().Id}");
         draft.Lines.Single(l => l.ServiceCode == "LAB-FBS").ChargeId.ShouldBe(chargeId);
         var bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
         await OpenCounterShiftAsync(billing);

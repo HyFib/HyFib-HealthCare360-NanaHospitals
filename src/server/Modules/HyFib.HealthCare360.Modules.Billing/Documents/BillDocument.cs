@@ -223,7 +223,8 @@ internal static class BillDocument
     /// <summary>
     /// The title by the supply (TPL-05): "Tax invoice" when any line carries GST, otherwise "Bill of supply" (CGST rule 49);
     /// "Invoice-cum-bill of supply" when GST is charged on some lines and others are exempt, to a recipient not registered
-    /// for GST (rule 46A). IP bills add "IP bill" or "IP final bill". A draft is an estimate, not a bill.
+    /// for GST (rule 46A). IP bills add "IP bill" or "IP final bill"; the OP bills of a visit billed apart add which one it is.
+    /// A draft is an estimate, not a bill.
     /// </summary>
     public static string Title(BillDetail bill, DocumentText? text = null, BillRecipient? recipient = null)
     {
@@ -236,8 +237,23 @@ internal static class BillDocument
         var kind = !bill.IsTaxInvoice ? text["doc.bill.bill_of_supply"]
             : recipient is null && bill.Lines.Any(l => l.TaxRate == 0) ? text["doc.bill.invoice_cum_bill_of_supply"]
             : text["doc.bill.tax_invoice"];
-        return bill.Type == BillType.InPatient ? $"{kind} · {(bill.IsFinalBill ? text["doc.bill.ip_final_bill"] : text["doc.bill.ip_bill"])}" : kind;
+        return bill.Type == BillType.InPatient ? $"{kind} · {(bill.IsFinalBill ? text["doc.bill.ip_final_bill"] : text["doc.bill.ip_bill"])}"
+            : OpKindName(bill, text) is { } name ? $"{kind} · {name}"
+            : kind;
     }
+
+    /// <summary>
+    /// "Consultation bill" or "Investigation bill"; "OP bill" when it is neither, as for a dressing alone; null for a bill of
+    /// all the visit's services, which needs no name.
+    /// </summary>
+    private static string? OpKindName(BillDetail bill, DocumentText text) => bill.OpKind switch
+    {
+        OpBillKind.Investigation => text["doc.bill.investigation_bill"],
+        OpBillKind.Consultation => bill.Lines.Any(l => l.Category is ServiceCategory.Consultation or ServiceCategory.DoctorVisit)
+            ? text["doc.bill.consultation_bill"]
+            : text["doc.bill.op_bill"],
+        _ => null,
+    };
 
     /// <summary>
     /// "Maharashtra (27)": a GST state by name and code, as an invoice writes the recipient's state and the place of supply.
@@ -580,7 +596,7 @@ internal static class BillDocument
             : Totals(bill, text).SkipWhile(row => row.Label != text["doc.bill.net_amount"]);
         return Html.Of($"""
             <div class="reception keep">
-              <div class="title">{text["doc.bill.reception_copy"]}</div>
+              <div class="title">{text["doc.bill.reception_copy"]}{(OpKindName(bill, text) is { } name ? $" · {name}" : "")}</div>
               <div class="grid">
                 <div>{text["doc.bill.number"]}: <b>{bill.BillNumber}</b></div>
                 <div>{text["doc.date"]}: {DocumentFormat.DateTime(bill.FinalizedAt ?? bill.CreatedAt)}</div>

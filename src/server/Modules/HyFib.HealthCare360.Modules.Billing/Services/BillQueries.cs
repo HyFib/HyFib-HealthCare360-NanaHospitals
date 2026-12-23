@@ -15,7 +15,7 @@ internal static class BillQueries
 
     public static IQueryable<BillRow> Rows(IQueryable<Bill> bills) => bills.Select(b => new BillRow(
         b.Id, b.BillNumber, b.Type, b.IsFinalBill, b.Status, b.PatientId, b.VisitId, b.AdmissionId, b.PayerType, b.PayerId,
-        b.NetAmount, b.PatientAmount, b.PayerAmount, b.PaidAmount, b.DueAmount, b.CreatedAt, b.FinalizedAt));
+        b.NetAmount, b.PatientAmount, b.PayerAmount, b.PaidAmount, b.DueAmount, b.CreatedAt, b.FinalizedAt, b.OpKind));
 
     public static async Task<PagedResult<BillListItem>> ToListAsync(HospitalDbContext db, PagedResult<BillRow> page, TimeProvider time, CancellationToken ct)
     {
@@ -34,7 +34,7 @@ internal static class BillQueries
             return new BillListItem(
                 r.Id, r.BillNumber, r.Type, r.IsFinalBill, r.Status, r.PatientId, patient?.Uhid, patient?.FullName, r.VisitId, r.AdmissionId,
                 r.PayerType, r.PayerId, r.PayerId is { } id ? payers.GetValueOrDefault(id) : null, r.NetAmount, r.PatientAmount, r.PayerAmount,
-                r.PaidAmount, r.DueAmount, r.CreatedAt, r.FinalizedAt);
+                r.PaidAmount, r.DueAmount, r.CreatedAt, r.FinalizedAt, r.OpKind);
         }).ToList();
     }
 
@@ -148,7 +148,25 @@ internal static class BillQueries
                 : null,
             AdmissionNumber: bill.IpAccountId is { } accountId
                 ? await db.Set<IpAccount>().Where(a => a.Id == accountId).Select(a => a.AdmissionNumber).FirstOrDefaultAsync(ct)
-                : null);
+                : null,
+            OpKind: bill.OpKind,
+            VisitBills: bill.Type == BillType.OutPatient ? await OtherBillsOfVisitAsync(db, bill, ct) : null);
+    }
+
+    private static async Task<IReadOnlyList<VisitBillDto>> OtherBillsOfVisitAsync(HospitalDbContext db, Bill bill, CancellationToken ct)
+    {
+        var others = db.Set<Bill>().AsNoTracking()
+            .Where(b => b.Id != bill.Id && b.PatientId == bill.PatientId && b.Type == BillType.OutPatient && b.VisitId == bill.VisitId
+                && b.Status != BillStatus.Cancelled && b.Status != BillStatus.Refunded);
+        if (bill.VisitId is null)
+        {
+            // Nothing ties the bills made without a visit together, so only what is still open is offered.
+            others = others.Where(b => b.Status == BillStatus.Draft && b.OpKind != OpBillKind.Whole);
+        }
+
+        return await others.OrderBy(b => b.CreatedAt)
+            .Select(b => new VisitBillDto(b.Id, b.BillNumber, b.OpKind, b.Status, b.Lines.Count, b.PatientAmount, b.DueAmount))
+            .ToListAsync(ct);
     }
 
     /// <summary>A credit note with the lines it corrects, their GST, and its IRN when it is a registered e-invoice.</summary>
@@ -242,4 +260,5 @@ internal sealed record BillRow(
     decimal PaidAmount,
     decimal DueAmount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? FinalizedAt);
+    DateTimeOffset? FinalizedAt,
+    OpBillKind OpKind);

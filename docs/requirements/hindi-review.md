@@ -685,3 +685,6 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 49 | `doc.bill.head.total` | {head} total | {head}: कुल | |
 | 50 | `doc.bill.head.ward_total` | Issued to the ward | वार्ड को दी गई | |
 | 51 | `doc.bill.head.ward` | Pharmacy: issued to the ward | फार्मेसी: वार्ड को दी गई | |
+| 52 | `doc.bill.consultation_bill` | Consultation bill | परामर्श बिल | |
+| 53 | `doc.bill.investigation_bill` | Investigation bill | जाँच बिल | |
+| 54 | `doc.bill.op_bill` | OP bill | ओपी बिल | |

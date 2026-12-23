@@ -12,6 +12,7 @@ import {
   BILL_STATUSES,
   BILL_TYPE_LABEL,
   BILL_TYPES,
+  billTypeLabel,
   type BillStatus,
   type BillType,
 } from '@/modules/billing/labels';
@@ -241,7 +242,7 @@ function BillsPage() {
                 </span>
               ),
             },
-            { key: 'type', header: 'Type', width: 70, priority: 'low', render: (b) => BILL_TYPE_LABEL[b.type] },
+            { key: 'type', header: 'Type', width: 130, priority: 'low', render: (b) => billTypeLabel(b) },
             { key: 'payer', header: 'Payer', priority: 'low', render: (b) => b.payerName ?? 'Self pay' },
             {
               key: 'netAmount',

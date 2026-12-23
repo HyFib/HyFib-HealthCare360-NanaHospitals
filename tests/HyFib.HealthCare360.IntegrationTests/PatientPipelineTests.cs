@@ -105,7 +105,7 @@ public sealed class PatientPipelineTests(HospitalServer server)
         lab.Current.ShouldNotBeNull().Key.ShouldBe("ordered");
         Stage(lab, "payment-cleared").State.ShouldBe(StageState.Pending);
 
-        // Billing: the OP bill of the visit (registration, consultation, the CRP) is finalized and paid in cash.
+        // Billing: the OP bills of the visit (registration and consultation; the CRP) are finalized and paid in cash.
         await BillingCollectsAsync(visit.Id);
 
         journeys = await JourneysAsync(frontOffice, patient.Id);
@@ -390,10 +390,15 @@ public sealed class PatientPipelineTests(HospitalServer server)
     {
         var billing = await server.SignInAsync(HospitalServer.Users.Billing);
         var draft = await billing.PostAsync<BillDetail>("/api/v1/billing/bills", new CreateBillRequest(visitId, PatientId: null, ChargeIds: null));
-        var bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{draft.Id}/finalize", new BillVersionRequest(draft.Version));
         await OpenShiftAsync(billing);
-        await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new CollectPaymentRequest(
-            bill.Id, [new PaymentLineInput(BillPaymentMode.Cash, bill.DueAmount, null, null, null, null, null, null)], Notes: null));
+        // The consultation's bill, then the investigations'.
+        foreach (var id in new[] { draft.Id }.Concat(draft.VisitBills.ShouldNotBeNull().Select(b => b.Id)))
+        {
+            var bill = await billing.GetAsync<BillDetail>($"/api/v1/billing/bills/{id}");
+            bill = await billing.PostAsync<BillDetail>($"/api/v1/billing/bills/{id}/finalize", new BillVersionRequest(bill.Version));
+            await billing.PostAsync<ReceiptDto>("/api/v1/billing/receipts", new CollectPaymentRequest(
+                bill.Id, [new PaymentLineInput(BillPaymentMode.Cash, bill.DueAmount, null, null, null, null, null, null)], Notes: null));
+        }
     }
 
     /// <summary>Billing's counter shift, opened if it is not: money is taken only in an open shift.</summary>

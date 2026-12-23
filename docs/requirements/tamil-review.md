@@ -694,3 +694,6 @@ an OP bill prints *Full paid* or *Hold* in place of the payer. Please check espe
 | 49 | `doc.bill.head.total` | {head} total | {head}: மொத்தம் | |
 | 50 | `doc.bill.head.ward_total` | Issued to the ward | வார்டுக்கு வழங்கப்பட்டவை | |
 | 51 | `doc.bill.head.ward` | Pharmacy: issued to the ward | மருந்தகம்: வார்டுக்கு வழங்கப்பட்டவை | |
+| 52 | `doc.bill.consultation_bill` | Consultation bill | ஆலோசனை பில் | |
+| 53 | `doc.bill.investigation_bill` | Investigation bill | பரிசோதனை பில் | |
+| 54 | `doc.bill.op_bill` | OP bill | வெளிநோயாளி (OP) பில் | |

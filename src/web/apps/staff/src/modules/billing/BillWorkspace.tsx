@@ -57,6 +57,7 @@ import {
 } from './api';
 import { BillLinesTable } from './BillLinesTable';
 import { BillPackagePanel } from './BillPackagePanel';
+import { grownVisitBill, visitBillName } from './billsOfVisit';
 import { BillTotalsCard } from './BillTotalsCard';
 import { creditableAmount, payerCreditableAmount } from './billTotals';
 import { CollectPaymentDialog } from './CollectPaymentDialog';
@@ -65,6 +66,7 @@ import { DebitNoteDialog } from './DebitNoteDialog';
 import { DiscountDialog } from './DiscountDialog';
 import { useBillingPrint, useRefreshBilling } from './hooks';
 import { CREDIT_NOTE_KIND_LABEL, RECEIPT_PURPOSE_LABEL, REFUND_STATUS_LABEL, modeSummaryLabel } from './labels';
+import { VisitBills } from './VisitBills';
 import { fromPaise, maxBig, toPaise } from './money';
 import { PaymentLinkDialog } from './PaymentLinkDialog';
 import { RequestRefundDialog } from './RefundDialogs';
@@ -136,10 +138,13 @@ function cancelDescription(bill: BillDetail): string {
 export function BillWorkspace({
   bill,
   onDiscarded,
+  onOpenBill,
   allowServiceEntry = true,
 }: {
   bill: BillDetail;
   onDiscarded?: () => void;
+  /** Opens another bill of the visit; on the bill's own page when not given. */
+  onOpenBill?: (billId: string) => void;
   allowServiceEntry?: boolean;
 }) {
   const styles = useStyles();
@@ -200,14 +205,30 @@ export function BillWorkspace({
   const refreshServices = useMutation({
     mutationFn: () => billingApi.refresh(bill.id, bill.version),
     onSuccess: (detail) => {
-      const added = detail.lines.length - bill.lines.length;
+      const other = grownVisitBill(bill, detail);
+      const added = detail.lines.length - bill.lines.length + (other?.added ?? 0);
       store(detail);
       notify.info(
         added > 0 ? `${added} new service${added === 1 ? '' : 's'} added` : 'No new services',
-        added > 0 ? 'Charged since the bill was started.' : undefined,
+        other
+          ? `${other.added} of them on the visit's ${visitBillName(other.bill)}.`
+          : added > 0
+            ? 'Charged since the bill was started.'
+            : undefined,
       );
     },
   });
+
+  const serviceAdded = (detail: BillDetail) => {
+    const other = grownVisitBill(bill, detail);
+    store(detail);
+    if (other) {
+      notify.info(
+        `Added to the ${visitBillName(other.bill)}`,
+        'The consultation and the investigations of a visit are billed separately.',
+      );
+    }
+  };
 
   const finalize = useMutation({
     mutationFn: () => billingApi.finalize(bill.id, bill.version),
@@ -319,6 +340,10 @@ export function BillWorkspace({
     <div className={styles.layout}>
       <div className={styles.main}>
         <OutpatientStepStatus visitId={bill.visitId} />
+        <VisitBills
+          bill={bill}
+          onOpen={onOpenBill ?? ((billId) => void navigate({ to: '/billing/bills/$billId', params: { billId } }))}
+        />
         {isFree && (
           <MessageBar intent="info" layout="multiline">
             <MessageBarBody>
@@ -407,7 +432,7 @@ export function BillWorkspace({
         >
           {isOpDraft && canEditOp && allowServiceEntry && (
             <div style={{ padding: '0 16px 12px' }}>
-              <ServicePicker bill={bill} onAdded={store} enabled={noDialog} />
+              <ServicePicker bill={bill} onAdded={serviceAdded} enabled={noDialog} />
             </div>
           )}
           <div style={{ padding: '0 16px' }}>

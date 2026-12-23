@@ -243,13 +243,13 @@ recorded as access to the record.
 | GET | `/{id}` | readers | → `BillDetail` (lines as `BillLineDto` with `isReturn`, receipts, refunds, credit notes, pending discount, the `package` it is priced at; `eInvoice`, its live IRN, or `missingIrn`, `Pending` or `IrnCancelled` for a bill due an IRN without one, as every `BillDetail` answer has); PHI access guarded and audited |
 | GET | `/{id}/document` | readers | → `PrintableDocumentDto` (title, file name, page size `A4`, HTML): the [printed bill](#the-printed-bill) for the staff app to print, drafts included; guarded and audited ("Printed bill …") |
 | GET | `/{id}/pdf` | readers | → `application/pdf` attachment `bill-<number>.pdf` (a draft: `bill-draft-<UHID>-<yyyy-MM-dd>.pdf`), the same document; 503 `pdf.unavailable` when the server cannot make PDFs; guarded and audited ("Downloaded bill … as a PDF") |
-| POST | `/` | `billing.op.create` | `CreateBillRequest(visitId?, patientId?, chargeIds?)` → 201 `BillDetail`: OP draft from the visit's unbilled charges, or a patient-level draft from charges with no visit/admission |
-| POST | `/{id}/lines` | `billing.op.create` | `AddBillLineRequest` → `BillDetail` (ad-hoc service, posted as `billing.adhoc`) |
+| POST | `/` | `billing.op.create` | `CreateBillRequest(visitId?, patientId?, chargeIds?)` → 201 `BillDetail`: the visit's OP drafts from its unbilled charges, or a patient's from charges with no visit/admission: one for the consultation and one for the investigations when there are both ([Consultation and investigation bills](#consultation-and-investigation-bills)). The consultation's comes back; the other is in its `visitBills`. 409 `billing.draft_exists` while the visit has an open draft |
+| POST | `/{id}/lines` | `billing.op.create` | `AddBillLineRequest` → `BillDetail` (ad-hoc service, posted as `billing.adhoc`; one of the other kind goes on the visit's other draft) |
 | DELETE | `/{id}/lines/{lineId}?version` | `op.create` / `ip.manage` | → `BillDetail` (removing an OP bill's package line removes its package) |
 | PUT | `/{id}/package` | `billing.op.create` | `SetBillPackageRequest(packageId?, version)`: a package chosen → **202** `ApprovalRequestDto` (`billing.bill_package`, [a package waits for a second person](#a-package-waits-for-a-second-person)), the draft unchanged until it is approved; taken off (`null`) → `BillDetail` at once ([Packages on OP bills](#packages-on-op-bills)). 400 `packageId` for a package that is inactive, for admissions only, or priced for another tariff plan; 422 `billing.use_ip_package` on an IP bill; 409 `approval.already_requested` while one waits |
-| POST | `/{id}/refresh` | `billing.op.create` | `BillVersionRequest` → `BillDetail` (pulls charges posted since the draft was made) |
+| POST | `/{id}/refresh` | `billing.op.create` | `BillVersionRequest` → `BillDetail` (pulls charges posted since the draft was made, each onto the visit's draft of its kind) |
 | POST | `/{id}/discount` | `op.create` / `ip.manage` | `ApplyDiscountRequest` (bill % or ₹, line ₹, reason) → `DiscountOutcome` (applied, or an approval request above the user's limit) |
-| POST | `/{id}/finalize` | `billing.bills.finalize` | `BillVersionRequest` → `BillDetail`; allocates `{FAC}OB{YY}{SEQ:7}` / `{FAC}IB{YY}{SEQ:7}`; adjusts the visit's online prepayment. 422 `billing.final_bill_stale` or `billing.return_moved` for an in-patient bill holding a return that belongs on another bill ([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)); `billing.final_bill_payer_changed` for a final bill prepared for a payer, policy or pre-authorisation the stay's terms no longer give (prepare it again); `billing.package_pending` while a package asked for the bill, or for the stay of a final bill, waits for approval |
+| POST | `/{id}/finalize` | `billing.bills.finalize` | `BillVersionRequest` → `BillDetail`; allocates `{FAC}OB{YY}{SEQ:7}` / `{FAC}IB{YY}{SEQ:7}`; adjusts the visit's online prepayment. 422 `billing.final_bill_stale` or `billing.return_moved` for an in-patient bill holding a return that belongs on another bill ([Returns of what an interim bill charged](#returns-of-what-an-interim-bill-charged)); `billing.final_bill_payer_changed` for a final bill prepared for a payer, policy or pre-authorisation the stay's terms no longer give (prepare it again); `billing.package_pending` while a package asked for the bill, for the visit's other OP draft, or for the stay of a final bill, waits for approval |
 | POST | `/{id}/cancel` | `billing.bills.cancel` | `CancelBillRequest(reason, version)` → `BillDetail`; charges released, advances restored, cash refunds requested. 422 `billing.bill_adjusted` once anything was recorded against the bill ([Cancelling a bill](#cancelling-a-bill)), `billing.bill_has_claim` while a claim is open, `einvoice.active` while it has a live IRN, `billing.bill_in_filed_return` once the GSTR-1 of the month it was finalized in is recorded as filed by the facility's GSTIN with the bill in it (cancelled, it would drop out of every return: correct it with a credit note, which the next GSTR-1 reports; a paper bill entered after the filing was recorded is not in it, `BillInFiledReturnTests`), `billing.bill_return_credited_elsewhere` for an in-patient bill a return of whose services another bill credited |
 | DELETE | `/{id}?version` | `op.create` / `ip.manage` | → 204 (discard a draft) |
 | POST | `/{id}/send-whatsapp` | `op.create` / `ip.manage` / `payments.collect` | → 204: queues the bill's PDF to the patient's mobile number on WhatsApp ([Bills on WhatsApp](#bills-on-whatsapp-int-wa)); 422 `billing.bill_not_shareable` (draft or cancelled), `billing.no_mobile`, `billing.whatsapp_opted_out` (the number replied STOP), `billing.bill_number_unverified` (the number is not verified on the patient's record); guarded and audited ("Sent a bill to the patient on WhatsApp"). The staff app's bill page offers it as "Send on WhatsApp" in the More menu |
@@ -973,6 +973,28 @@ scheme reserves the procedure for public hospitals.
 * **Claims to the scheme** name the HBP procedure on each line and carry the IG's `AB-PMJAY` programme code
   ([NHCX claim documents](integrations.md#nhcx-claim-documents-not-live)).
 
+## Consultation and investigation bills
+A visit's consultation and its investigations come out as separate OP bills, as the hospital asked (Nana Hospitals, 23 Dec
+2026). `bills.op_kind` says which one a bill is (`Domain/OpBillKinds.cs`), and `BillDetail.visitBills` lists the visit's
+others.
+
+* **Investigation**: laboratory, radiology and cardiology services. **Consultation**: the consultation and everything else
+  (registration, procedures, physiotherapy, consumables, health check-ups), so a visit never has a third bill.
+* Starting a visit's bill drafts one for each kind there is something of. A service added on a draft, or picked up later,
+  goes on the visit's draft of its kind, which is made when there is none; a draft with nothing on it yet takes the kind of
+  what it is given first. A visit has at most one open draft of each kind. Services without a visit are split the same way.
+* Both take their number from the one OP series. Each is an ordinary bill: its own discount and approval, payment and
+  *Hold*, cancellation, refund, credit notes, claim, Tally voucher and doctor fees. The lab draws once the investigation
+  bill is paid, and the visit's consultation step is settled by the consultation bill; the journey shows the visit as
+  billed and paid once both are.
+* **One bill still** (`Whole`) where the services belong together: a bill at a [package](#packages-on-op-bills), and one
+  under a payer's pre-authorisation, which is one approval, one limit and one claim. A package approved on one draft brings
+  the visit's other draft's services onto it; taken off, they are billed apart again, each line keeping its discount.
+* An appointment paid online was paid for the consultation: the investigation bill, finalized first, leaves that money for
+  the consultation bill.
+* A return of what a payer or a package shared is credited on the finalized bill that charged it, whichever of the two.
+* Bills and drafts made before this are `Whole`: they are finalized and printed as they were.
+
 ## Packages on OP bills
 A visit can be billed at a package (MB-02, OPB-01..07), as an admission can: for example a cataract operation done as
 day care, a minor procedure, or dental work done in one sitting. Each package says what it is **used for**: admissions,
@@ -983,7 +1005,8 @@ out-patient visits, or both. Packages made before out-patient bills could use th
   `billing.bill_package`): a package is a concession, so someone else who may approve discounts decides it
   ([a package waits for a second person](#a-package-waits-for-a-second-person)), and the draft is charged in full, and not
   finalized, until then. Approved, the package becomes one line at its price, a `billing.package` charge (reference
-  `{billId}:{unique id}`) with the visit's doctor, and `bills.package_id` records it.
+  `{billId}:{unique id}`) with the visit's doctor, and `bills.package_id` records it. The visit is then billed on that one
+  bill ([Consultation and investigation bills](#consultation-and-investigation-bills)).
 * **Package vs actuals.** The package absorbs the services it includes, up to each inclusion's quantity or amount cap,
   earliest service first, exactly as an admission's package does (`PackageCalculator`). The rest is billed as usual and
   can be discounted. Lines of category Package (the package itself, a health checkup) are never absorbed. The cover is
@@ -1007,7 +1030,9 @@ chosen in the portal for a portal download, the record's preferred language with
 (Bill of supply)"; amounts, codes and the amount in words stay as they are (print-templates.md, *The patient's
 language*).
 
-* Title: "Tax invoice" when any line carries GST, otherwise "Bill of supply"; IP bills add "IP bill" or "IP final bill".
+* Title: "Tax invoice" when any line carries GST, otherwise "Bill of supply"; IP bills add "IP bill" or "IP final bill", and
+  the OP bills of a visit "Consultation bill" or "Investigation bill" ("OP bill" when nothing on it is a consultation, as
+  for a dressing alone), on the reception copy too.
   A draft prints as "Estimate (draft bill)" with DRAFT across every page; cancelled and refunded bills print CANCELLED
   and the cancellation date and reason.
 * Header: logo, legal name, address, phone and e-mail, GSTIN and PAN, registration number; the title, bill number and
@@ -1850,7 +1875,7 @@ Scheduling posts nothing to billing. The outbox handler `billing.appointment.pre
 receipts the verified online payment as a **patient advance** (`ReceiptPurpose.Advance`, mode `PaymentGateway`,
 idempotent on the gateway payment id, receipt number allocated in the dispatcher's transaction), following merges to
 the surviving UHID. The advance follows a rescheduled booking (keyed by the gateway payment). When the visit booked
-from the appointment is billed, finalizing the OP bill adjusts the advance against it (a journal, mode `Advance`,
+from the appointment is billed, finalizing the OP bill (the consultation's, when the investigations are apart) adjusts the advance against it (a journal, mode `Advance`,
 nothing collected twice); staff can also adjust any open advance with `POST /bills/{id}/adjust-advance`. If the
 booking ends up cancelled, a refund request (purpose `Advance`) is raised for approval and, when paid by
 `PaymentGateway`, reversed on the original payment. Cancelling a bill gives its advance back.
@@ -2517,7 +2542,7 @@ fixed ₹250 government-scheme consultation rule for `DR005`).
 
 ## Persistence notes
 Schema `billing`; enums stored as text (no ordering on enum columns in SQL; filtered indexes use the text values).
-Key unique indexes: charge (`source_module`, `source_reference`); bill number (non-null); one OP draft per visit; one
+Key unique indexes: charge (`source_module`, `source_reference`); bill number (non-null); one OP draft per visit and kind; one
 draft final bill per admission; receipt payment (`mode`, `external_id`); gateway order (provider, order id), merchant
 reference, gateway payment id; POS (provider, transaction id); patient advance gateway payment id and receipt;
 one open shift per cashier; one doctor-fee accrual per bill line and occurrence (the next only after the one before

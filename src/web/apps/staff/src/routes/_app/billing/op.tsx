@@ -51,11 +51,12 @@ import {
 import { BillWorkspace } from '@/modules/billing/BillWorkspace';
 import { CounterSettingsDialog } from '@/modules/billing/CounterSettingsDialog';
 import { useBillingLive, useCanManageCharges } from '@/modules/billing/hooks';
-import { SERVICE_CATEGORY_LABEL } from '@/modules/billing/labels';
+import { billHeading, OP_BILL_KIND_LABEL, SERVICE_CATEGORY_LABEL } from '@/modules/billing/labels';
 import { sumRupees } from '@/modules/billing/money';
 import { idParam } from '@/modules/billing/searchParams';
 import { ShiftBar } from '@/modules/billing/ShiftControls';
 import { ActionError, Amount, BillStatusBadge, KeyHint, NoAccess } from '@/modules/billing/ui';
+import { visitBillName } from '@/modules/billing/billsOfVisit';
 import { VisitPayerDialog } from '@/modules/billing/VisitPayerDialog';
 import { patientQueries, type VisitListItem } from '@/modules/patients/api';
 import { PatientPicker, type PickedPatient } from '@/modules/patients/PatientPicker';
@@ -236,6 +237,7 @@ function OpBillingPage() {
               patientId={search.patientId}
               billId={search.billId}
               onBack={() => void navigate({ search: { patientId: search.patientId } })}
+              onOpenBill={(billId) => void navigate({ search: { patientId: search.patientId, billId } })}
             />
           ) : (
             <VisitChooser
@@ -252,7 +254,17 @@ function OpBillingPage() {
   );
 }
 
-function BillView({ patientId, billId, onBack }: { patientId: string; billId: string; onBack: () => void }) {
+function BillView({
+  patientId,
+  billId,
+  onBack,
+  onOpenBill,
+}: {
+  patientId: string;
+  billId: string;
+  onBack: () => void;
+  onOpenBill: (billId: string) => void;
+}) {
   const styles = useStyles();
   const bill = useQuery({
     ...billingQueries.bill(billId),
@@ -281,13 +293,13 @@ function BillView({ patientId, billId, onBack }: { patientId: string; billId: st
           All visits and bills
         </Button>
         <Text size={500} weight="semibold">
-          {b.billNumber ? `Bill ${b.billNumber}` : 'Draft bill'}
+          {billHeading(b)}
         </Text>
         <BillStatusBadge status={b.status} />
         {b.type === 'InPatient' && <Badge appearance="outline">In-patient</Badge>}
         {!b.visitId && b.type === 'OutPatient' && <Badge appearance="outline">Services without a visit</Badge>}
       </div>
-      <BillWorkspace bill={b} onDiscarded={onBack} />
+      <BillWorkspace key={b.id} bill={b} onDiscarded={onBack} onOpenBill={onOpenBill} />
     </>
   );
 }
@@ -297,7 +309,8 @@ interface VisitGroup {
   visitId: string | null;
   visit: VisitListItem | null;
   charges: ChargeDto[];
-  draft: BillListItem | null;
+  /** The visit's open drafts: one, or the consultation's and the investigations'. */
+  drafts: BillListItem[];
 }
 
 /** Visits of the patient with their unbilled services, open drafts and unpaid bills: pick one and start billing. */
@@ -344,24 +357,24 @@ function VisitChooser({
 
   const groups = new Map<string, VisitGroup>();
   for (const visit of recentVisits) {
-    groups.set(visit.id, { key: visit.id, visitId: visit.id, visit, charges: [], draft: null });
+    groups.set(visit.id, { key: visit.id, visitId: visit.id, visit, charges: [], drafts: [] });
   }
   for (const charge of opCharges) {
     const key = charge.visitId ?? 'no-visit';
-    const group = groups.get(key) ?? { key, visitId: charge.visitId, visit: null, charges: [], draft: null };
+    const group = groups.get(key) ?? { key, visitId: charge.visitId, visit: null, charges: [], drafts: [] };
     group.charges.push(charge);
     groups.set(key, group);
   }
   for (const draft of draftBills) {
     const key = draft.visitId ?? 'no-visit';
-    const group = groups.get(key) ?? { key, visitId: draft.visitId, visit: null, charges: [], draft: null };
-    group.draft = draft;
+    const group = groups.get(key) ?? { key, visitId: draft.visitId, visit: null, charges: [], drafts: [] };
+    group.drafts.push(draft);
     groups.set(key, group);
   }
   // Visits with something to bill first (the highlighted one on top), then the rest by date.
   const ordered = [...groups.values()].sort((a, b) => {
     const score = (g: VisitGroup) =>
-      (g.visitId === highlightVisitId ? 3 : 0) + (g.draft ? 2 : 0) + (g.charges.length > 0 ? 1 : 0);
+      (g.visitId === highlightVisitId ? 3 : 0) + (g.drafts.length > 0 ? 2 : 0) + (g.charges.length > 0 ? 1 : 0);
     return score(b) - score(a) || (b.visit?.visitedAt ?? '').localeCompare(a.visit?.visitedAt ?? '');
   });
   const unpaid = dues.data?.bills ?? [];
@@ -394,6 +407,9 @@ function VisitChooser({
                 <span>
                   <Text weight="semibold">{bill.billNumber}</Text> <BillStatusBadge status={bill.status} />
                   <Caption1 block className={styles.muted}>
+                    {bill.type === 'OutPatient' && bill.opKind && bill.opKind !== 'Whole'
+                      ? `${OP_BILL_KIND_LABEL[bill.opKind]} · `
+                      : ''}
                     {formatDateTime(bill.finalizedAt ?? bill.createdAt)} · bill total {formatInr(bill.netAmount)}
                   </Caption1>
                 </span>
@@ -447,12 +463,17 @@ function VisitChooser({
 
 function useStartBill(onOpenBill: (billId: string) => void) {
   const queryClient = useQueryClient();
+  const notify = useNotify();
   return useMutation({
     mutationFn: (request: { visitId: string | null; patientId: string | null; chargeIds: string[] | null }) =>
       billingApi.createBill(request),
     onSuccess: (detail: BillDetail) => {
       queryClient.setQueryData(billingQueries.bill(detail.id).queryKey, detail);
       void queryClient.invalidateQueries({ queryKey: ['billing', 'charges'] });
+      const other = detail.visitBills?.find((b) => b.status === 'Draft');
+      if (detail.visitId && other) {
+        notify.info('Two bills started', `This visit's ${visitBillName(other)} is separate. Open it from this bill.`);
+      }
       onOpenBill(detail.id);
     },
     onError: (error) => {
@@ -509,6 +530,7 @@ function VisitCard({
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(() => new Set());
   const selected = group.charges.filter((c) => !excluded.has(c.id));
   const selectedTotal = sumRupees(selected.map((c) => c.netAmount));
+  const hasDraft = group.drafts.length > 0;
   const visit = group.visit;
   const title = visit ? `Visit ${visit.visitNumber}` : group.visitId ? 'Earlier visit' : 'Services without a visit';
 
@@ -545,9 +567,9 @@ function VisitCard({
         </span>
         <span>
           {visit && <StatusBadge status={visit.status} />}{' '}
-          {group.draft && (
+          {hasDraft && (
             <Badge appearance="tint" color="informative">
-              Draft bill open
+              {group.drafts.length > 1 ? `${group.drafts.length} draft bills open` : 'Draft bill open'}
             </Badge>
           )}
         </span>
@@ -560,7 +582,7 @@ function VisitCard({
               <Checkbox
                 checked={!excluded.has(charge.id)}
                 onChange={(_, data) => toggle(charge.id, Boolean(data.checked))}
-                disabled={Boolean(group.draft)}
+                disabled={hasDraft}
                 label={
                   <span>
                     {charge.description}
@@ -602,7 +624,7 @@ function VisitCard({
           ))}
         </div>
       ) : (
-        !group.draft && (
+        !hasDraft && (
           <Caption1 className={styles.muted}>
             No unbilled services on this visit. You can still start a bill and add services.
           </Caption1>
@@ -611,25 +633,33 @@ function VisitCard({
 
       <div className={styles.foot}>
         <Text>
-          {group.charges.length > 0 && !group.draft && (
+          {group.charges.length > 0 && !hasDraft && (
             <>
               {selected.length} of {group.charges.length} selected · <Amount value={selectedTotal} strong />
             </>
           )}
         </Text>
         <span className={styles.back}>
-          {!group.draft && visit && canChangePayer && visit.status !== 'Cancelled' && (
+          {!hasDraft && visit && canChangePayer && visit.status !== 'Cancelled' && (
             <Button appearance="secondary" onClick={() => setChangingPayer(true)}>
               Change payer
             </Button>
           )}
-          {!group.draft && (
+          {!hasDraft && (
             <AddChargeButton target={{ patientId, visitId: group.visitId, admissionId: null, label: title }} />
           )}
-          {group.draft ? (
-            <Button appearance="primary" onClick={() => onOpenBill(group.draft!.id)} autoFocus={highlighted}>
-              Continue the draft bill
-            </Button>
+          {hasDraft ? (
+            group.drafts.map((draft, index) => (
+              <Button
+                key={draft.id}
+                appearance="primary"
+                onClick={() => onOpenBill(draft.id)}
+                autoFocus={highlighted && index === 0}
+              >
+                Continue the{' '}
+                {draft.opKind && draft.opKind !== 'Whole' ? visitBillName({ opKind: draft.opKind }) : 'draft bill'}
+              </Button>
+            ))
           ) : (
             <Button
               appearance={highlighted || group.charges.length > 0 ? 'primary' : 'secondary'}

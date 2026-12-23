@@ -114,6 +114,12 @@ public sealed class AdvanceService(
             return;
         }
 
+        // The money was paid for the consultation. The investigations' bill, finalized first, leaves it for that bill.
+        if (bill.OpKind == OpBillKind.Investigation && await ConsultationToBillAsync(visitId, ct))
+        {
+            return;
+        }
+
         var appointmentId = await db.Set<Visit>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
             .Where(v => v.Id == visitId)
             .Select(v => v.AppointmentId)
@@ -142,6 +148,12 @@ public sealed class AdvanceService(
             logger.LogWarning("Prepayment {ReceiptNumber} was not adjusted on bill {BillNumber}: {Error}", advance.ReceiptNumber, bill.BillNumber, adjusted.Error!.Message);
         }
     }
+
+    /// <summary>Whether the visit has a consultation with a price that is on no finalized bill yet.</summary>
+    private Task<bool> ConsultationToBillAsync(Guid visitId, CancellationToken ct) =>
+        db.Set<Charge>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter])
+            .AnyAsync(c => c.VisitId == visitId && c.AdmissionId == null && !c.IsDeleted && c.Status == ChargeStatus.Unbilled
+                && c.Category == ServiceCategory.Consultation && c.NetAmount > 0m, ct);
 
     /// <summary>Counter adjustment of a patient advance against a finalized OP bill of the same patient and facility.</summary>
     public async Task<Result<Guid>> AdjustAsync(Guid billId, AdjustAdvanceRequest request, CancellationToken ct)

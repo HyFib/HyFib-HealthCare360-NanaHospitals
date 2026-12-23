@@ -7,6 +7,31 @@ export const BILL_TYPES = ['OutPatient', 'InPatient'] as const;
 export type BillType = (typeof BILL_TYPES)[number];
 export const BILL_TYPE_LABEL: Record<BillType, string> = { OutPatient: 'OP', InPatient: 'IP' };
 
+/** Which of a visit's services an OP bill holds: the consultation's, the investigations' or all of them on one bill. */
+export const OP_BILL_KINDS = ['Whole', 'Consultation', 'Investigation'] as const;
+export type OpBillKind = (typeof OP_BILL_KINDS)[number];
+export const OP_BILL_KIND_LABEL: Record<OpBillKind, string> = {
+  Whole: 'OP bill',
+  Consultation: 'Consultation bill',
+  Investigation: 'Investigation bill',
+};
+
+/** "OP · Investigation", "IP": a bill's type in a list. */
+export function billTypeLabel(bill: { type: BillType; opKind?: OpBillKind }): string {
+  const kind = bill.type === 'OutPatient' && bill.opKind && bill.opKind !== 'Whole' ? ` · ${bill.opKind}` : '';
+  return `${BILL_TYPE_LABEL[bill.type]}${kind}`;
+}
+
+/** "Bill NHOB260000123", "Draft investigation bill": a bill's name at the top of its page. */
+export function billHeading(bill: { billNumber: string | null; type: BillType; opKind?: OpBillKind }): string {
+  if (bill.billNumber) {
+    return `Bill ${bill.billNumber}`;
+  }
+  return bill.type === 'OutPatient' && bill.opKind && bill.opKind !== 'Whole'
+    ? `Draft ${OP_BILL_KIND_LABEL[bill.opKind].toLowerCase()}`
+    : 'Draft bill';
+}
+
 export const BILL_STATUSES = ['Draft', 'Finalized', 'PartiallyPaid', 'Paid', 'Cancelled', 'Refunded'] as const;
 export type BillStatus = (typeof BILL_STATUSES)[number];
 export const BILL_STATUS_LABEL: Record<BillStatus, string> = {

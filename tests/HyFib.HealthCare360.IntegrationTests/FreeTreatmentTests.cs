@@ -215,8 +215,11 @@ public sealed class FreeTreatmentTests(HospitalServer server)
         (await lab.PostAsync<List<SampleLabel>>($"/api/v1/lab/orders/{tube.LabOrderId}/collect", new CollectSamplesRequest(null, null, "Follow-up sample")))
             .ShouldHaveSingleItem().CollectedAt.ShouldNotBeNull();
         var followUpBill = await billing.PostAsync<BillDetail>(Bills, new CreateBillRequest(followUp.Id, null, null));
-        followUpBill.Lines.Select(l => l.ServiceCode).ShouldBe(["CONS-NEW", CrpCode], ignoreOrder: true);
+        followUpBill.Lines.Select(l => l.ServiceCode).ShouldBe(["CONS-NEW"]);
         (followUpBill.NetAmount, followUpBill.FreeTreatmentReason).ShouldBe((0m, reason));
+        var tests = await billing.GetAsync<BillDetail>($"{Bills}/{followUpBill.VisitBills.ShouldNotBeNull().ShouldHaveSingleItem().Id}");
+        tests.Lines.Select(l => l.ServiceCode).ShouldBe([CrpCode]);
+        (tests.NetAmount, tests.FreeTreatmentReason).ShouldBe((0m, reason), "The investigations' bill is free too.");
 
         // Another patient's visit given her MLC number is billed as usual: the entry is hers alone.
         var other = await ErCaseAsync(frontOffice, doctor, MlcCause.Fall, Gender.Female);

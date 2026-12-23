@@ -148,6 +148,21 @@ describe('bill prints', () => {
     expect(billTitle(bill({ status: 'Draft' }))).toBe('Estimate (draft bill)');
   });
 
+  it('says which of the two bills of a visit it is, on the bill and on the reception copy', () => {
+    const line = bill().lines[0]!;
+    const tests = bill({
+      opKind: 'Investigation',
+      lines: [{ ...line, category: 'Laboratory', description: 'Complete blood count' }],
+    });
+    expect(billTitle(bill({ opKind: 'Consultation' }))).toBe('Bill of supply · Consultation bill');
+    expect(billTitle(tests)).toBe('Bill of supply · Investigation bill');
+    // A dressing alone goes on the consultation's bill, but nothing on it is a consultation.
+    expect(billTitle(bill({ opKind: 'Consultation', lines: [{ ...line, category: 'Procedure' }] }))).toBe(
+      'Bill of supply · OP bill',
+    );
+    expect(buildCounterBillHtml(tests, facility)).toContain('Reception copy · Investigation bill');
+  });
+
   it('prints the hospital GSTIN, SAC codes, payments and the amount in words on the 80 mm bill', () => {
     const html = buildCounterBillHtml(bill(), facility);
     expect(html).toContain('GSTIN 27AAACN1234F1Z5');

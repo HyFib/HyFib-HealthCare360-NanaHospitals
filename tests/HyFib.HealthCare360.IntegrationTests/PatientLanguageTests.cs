@@ -111,7 +111,7 @@ public sealed class PatientLanguageTests(HospitalServer server)
         hindi.ShouldContain("<html lang=\"hi\">");
         hindi.ShouldContain("आपूर्ति बिल (Bill of supply)");
         plain.ShouldContain("<html lang=\"en\">");
-        plain.ShouldContain("<div class=\"h-title\">Bill of supply</div>");
+        plain.ShouldContain("<div class=\"h-title\">Bill of supply · OP bill</div>");
     }
 
     [Fact]

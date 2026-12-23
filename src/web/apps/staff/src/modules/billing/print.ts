@@ -18,7 +18,13 @@ import type { BillDetail, BillLineDto, DayEndReport, ReceiptDto, ReceiptPaymentD
 import { deviceDetailsText } from './device';
 import { missingIrnNotice, type EInvoiceStamp, type MissingIrn } from './einvoiceApi';
 import type { BillHead, IpAccountDetail, RunningBill, RunningBillLine } from './ipApi';
-import { PAYMENT_MODE_LABEL, RECEIPT_PURPOSE_LABEL, REFUND_PURPOSE_LABEL, modeSummaryLabel } from './labels';
+import {
+  OP_BILL_KIND_LABEL,
+  PAYMENT_MODE_LABEL,
+  RECEIPT_PURPOSE_LABEL,
+  REFUND_PURPOSE_LABEL,
+  modeSummaryLabel,
+} from './labels';
 import { amountInWords, formatPercent, fromPaise, toPaise } from './money';
 
 /**
@@ -122,7 +128,9 @@ function watermark(bill: Pick<BillDetail, 'status'>): string {
 }
 
 /** Tax invoice when any line carries GST; otherwise a bill of supply (most healthcare services are exempt). */
-export function billTitle(bill: Pick<BillDetail, 'isTaxInvoice' | 'status' | 'type' | 'isFinalBill'>): string {
+export function billTitle(
+  bill: Pick<BillDetail, 'isTaxInvoice' | 'status' | 'type' | 'isFinalBill' | 'opKind' | 'lines'>,
+): string {
   if (bill.status === 'Draft') {
     return 'Estimate (draft bill)';
   }
@@ -130,7 +138,17 @@ export function billTitle(bill: Pick<BillDetail, 'isTaxInvoice' | 'status' | 'ty
   if (bill.type === 'InPatient') {
     return `${kind} · ${bill.isFinalBill ? 'IP final bill' : 'IP bill'}`;
   }
-  return kind;
+  const name = opKindName(bill);
+  return name ? `${kind} · ${name}` : kind;
+}
+
+/** As the server's A4 bill names it: "OP bill" for one without a consultation, nothing for a bill of all the services. */
+function opKindName(bill: Pick<BillDetail, 'opKind' | 'lines'>): string | null {
+  if (!bill.opKind || bill.opKind === 'Whole') {
+    return null;
+  }
+  const consulted = bill.lines.some((line) => line.category === 'Consultation' || line.category === 'DoctorVisit');
+  return OP_BILL_KIND_LABEL[bill.opKind === 'Consultation' && !consulted ? 'Whole' : bill.opKind];
 }
 
 function totalsRows(bill: BillDetail): [string, number, boolean?][] {
@@ -242,8 +260,8 @@ export function billInWords(bill: Pick<BillDetail, 'status' | 'patientAmount' | 
  * The reception copy: a strip at the end of the same paper, below a line to cut along, that the counter keeps. Nobody signs
  * it (Nana Hospitals, 22 Dec 2026; the server's A4 bill ends the same).
  */
-function receptionCopy(rows: [string, string][]): string {
-  return `<div class="reception"><div class="title">Reception copy</div>
+function receptionCopy(rows: [string, string][], name?: string | null): string {
+  return `<div class="reception"><div class="title">Reception copy${name ? ` · ${e(name)}` : ''}</div>
       <table class="meta">${rows.map(([label, value]) => `<tr><td>${e(label)}</td><td class="right">${e(value)}</td></tr>`).join('')}</table></div>`;
 }
 
@@ -305,7 +323,7 @@ export function buildCounterBillHtml(bill: BillDetail, letterhead: Letterhead): 
       ${bill.receipts.length ? `<div class="rule"></div>${bill.receipts.map((r) => `<div class="small">${e(r.receiptNumber)} · ${e(modeSummaryLabel(r.modes))} · ${money(r.amount)}</div>`).join('')}` : ''}
       <div class="rule"></div>
       <div class="center small">Thank you. Get well soon.</div>
-      ${stamp ? '' : receptionCopy([...billMeta(bill), ...who, ...kept])}`;
+      ${stamp ? '' : receptionCopy([...billMeta(bill), ...who, ...kept], opKindName(bill))}`;
   return printDocument(body, {
     title: `${title} ${bill.billNumber ?? ''}`.trim(),
     pageSize: 'Receipt80',

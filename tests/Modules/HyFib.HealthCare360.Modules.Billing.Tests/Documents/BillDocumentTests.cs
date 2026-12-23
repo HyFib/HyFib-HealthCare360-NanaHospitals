@@ -46,6 +46,22 @@ public sealed class BillDocumentTests
     }
 
     [Fact]
+    public void The_two_bills_of_a_visit_say_which_one_they_are_on_the_page_and_on_the_reception_copy()
+    {
+        var consultation = Bill() with { OpKind = OpBillKind.Consultation };
+        var tests = Bill() with { OpKind = OpBillKind.Investigation, Lines = [Line() with { Category = ServiceCategory.Laboratory, Description = "Complete blood count" }] };
+        var dressing = consultation with { Lines = [Line() with { Category = ServiceCategory.Procedure, Description = "Dressing" }] };
+
+        BillDocument.Title(consultation).ShouldBe("Bill of supply · Consultation bill");
+        BillDocument.Title(tests).ShouldBe("Bill of supply · Investigation bill");
+        BillDocument.Title(dressing).ShouldBe("Bill of supply · OP bill", "nothing on it is a consultation");
+        BillDocument.Title(tests with { Status = BillStatus.Draft }).ShouldBe("Estimate (draft bill)");
+        BillDocument.Title(tests, DocumentText.Tamil).ShouldContain("பரிசோதனை பில்");
+
+        BillDocument.Build(tests, Letterhead, atTheCounter: true).ToHtml().ShouldContain("Reception copy · Investigation bill");
+    }
+
+    [Fact]
     public void A_draft_says_draft_and_a_cancelled_bill_says_cancelled_across_the_page()
     {
         var draft = Render(Bill() with { Status = BillStatus.Draft, BillNumber = null, FinalizedAt = null, PaidAmount = 0m, DueAmount = 500m, Receipts = [] });
