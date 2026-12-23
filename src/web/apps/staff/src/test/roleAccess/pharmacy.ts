@@ -13,7 +13,6 @@ import type {
   WardIndentListItem,
 } from '@/modules/pharmacy/api';
 import type { MedicalCampDetail, MedicalCampListItem } from '@/modules/pharmacy/camps';
-import type { CampForVisitors, CampVisitorDetail, CampVisitorListItem } from '@/modules/pharmacy/campVisitors';
 import { BATCHES, ENTRY, IP_PHARMACY, ITEMS, OP_PHARMACY } from '../accessibility/fixtures/pharmacy';
 import { paged, type FakeAnswers, type FakeRequest } from '../fakeApi';
 import { RECORD_ID } from '../roleAccessIds';
@@ -564,122 +563,6 @@ export const CAMP: MedicalCampDetail = {
   version: 7,
 };
 
-// The people seen at the open camp: one well, one whose blood pressure needs the doctor at once, one not yet measured.
-export const CAMPS_FOR_VISITORS: CampForVisitors[] = CAMPS.filter((c) => c.status !== 'Cancelled').map((c) => ({
-  id: c.id,
-  number: c.number,
-  name: c.name,
-  campDate: c.campDate,
-  place: c.place,
-  doctorName: c.doctorName,
-  status: c.status,
-  peopleRecorded: c.peopleRecorded,
-  withoutVitals: c.id === RECORD_ID ? 1 : 0,
-}));
-
-const NO_VITALS = {
-  hasVitals: false,
-  temperatureCelsius: null,
-  pulse: null,
-  respiratoryRate: null,
-  systolicBp: null,
-  diastolicBp: null,
-  spO2: null,
-  heightCm: null,
-  weightKg: null,
-  bmi: null,
-  bloodGlucose: null,
-  glucoseTiming: 'Random',
-  flags: [],
-} as const;
-
-export const CAMP_VISITORS: CampVisitorListItem[] = [
-  {
-    ...NO_VITALS,
-    flags: [],
-    id: id('c33'),
-    serialNumber: 3,
-    name: 'Baby of Meenakshi',
-    ageYears: 0,
-    ageMonths: 7,
-    phone: null,
-    recordedAt: minutesAgo(2),
-    recordedBy: 'Lakshmi Narayanan',
-  },
-  {
-    id: RECORD_ID,
-    serialNumber: 2,
-    name: 'Venkatasubramanian Alagarsamy',
-    ageYears: 64,
-    ageMonths: null,
-    phone: '+91******4417',
-    hasVitals: true,
-    temperatureCelsius: 37,
-    pulse: 104,
-    respiratoryRate: 18,
-    systolicBp: 192,
-    diastolicBp: 124,
-    spO2: 96,
-    heightCm: 168,
-    weightKg: 81.5,
-    bmi: 28.9,
-    bloodGlucose: 286,
-    glucoseTiming: 'Random',
-    flags: [
-      {
-        parameter: 'systolicBp',
-        value: 192,
-        direction: 'High',
-        severity: 'Critical',
-        message: 'Hypertensive crisis range (≥ 180 systolic)',
-      },
-    ],
-    recordedAt: minutesAgo(9),
-    recordedBy: 'Lakshmi Narayanan',
-  },
-  {
-    ...NO_VITALS,
-    flags: [],
-    id: id('c31'),
-    serialNumber: 1,
-    name: 'Selvi M.',
-    ageYears: 38,
-    ageMonths: null,
-    phone: '+91******2290',
-    hasVitals: true,
-    pulse: 76,
-    systolicBp: 118,
-    diastolicBp: 76,
-    recordedAt: minutesAgo(14),
-    recordedBy: 'Lakshmi Narayanan',
-  },
-];
-
-export const CAMP_VISITOR: CampVisitorDetail = {
-  id: RECORD_ID,
-  serialNumber: 2,
-  name: 'Venkatasubramanian Alagarsamy',
-  ageYears: 64,
-  ageMonths: null,
-  phone: '+919800004417',
-  temperature: 98.6,
-  temperatureUnit: 'Fahrenheit',
-  pulse: 104,
-  respiratoryRate: 18,
-  systolicBp: 192,
-  diastolicBp: 124,
-  spO2: 96,
-  heightCm: 168,
-  weightKg: 81.5,
-  bmi: 28.9,
-  bloodGlucose: 286,
-  glucoseTiming: 'Random',
-  flags: CAMP_VISITORS[1]!.flags,
-  isEnteredInError: false,
-  enteredInErrorReason: null,
-  version: 3,
-};
-
 export const ANSWERS: FakeAnswers = {
   // The ward indent issues from the IP pharmacy; the screen tests' answer has batches only in the OP pharmacy.
   'GET /api/v1/pharmacy/stock/batches': (request: FakeRequest) =>
@@ -703,8 +586,4 @@ export const ANSWERS: FakeAnswers = {
   'GET /api/v1/pharmacy/registers/schedule-h': paged(SCHEDULE_H),
   'GET /api/v1/pharmacy/camps': paged(CAMPS),
   [`GET /api/v1/pharmacy/camps/${RECORD_ID}`]: CAMP,
-  'GET /api/v1/pharmacy/camps/for-visitors': paged(CAMPS_FOR_VISITORS),
-  [`GET /api/v1/pharmacy/camps/${RECORD_ID}/for-visitors`]: CAMPS_FOR_VISITORS[0],
-  [`GET /api/v1/pharmacy/camps/${RECORD_ID}/visitors`]: paged(CAMP_VISITORS),
-  [`GET /api/v1/pharmacy/camps/${RECORD_ID}/visitors/${RECORD_ID}`]: CAMP_VISITOR,
 };

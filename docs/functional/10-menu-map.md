@@ -1,11 +1,11 @@
 # Menu map — every screen in the menu and who sees it
 
-Generated from `training/curriculum/role-menus.json`, which is built from the modules' menu manifests and the role catalogue (`docs/security/roles.json`). It lists all 261 menu links in 44 modules, in menu order, with the roles that see each link by default.
+Generated from `training/curriculum/role-menus.json`, which is built from the modules' menu manifests and the role catalogue (`docs/security/roles.json`). It lists all 262 menu links in 45 modules, in menu order, with the roles that see each link by default.
 
 How the menu decides what a user sees:
 
 - A link appears only if the user holds its permission; otherwise it is **hidden, not greyed out**. A module with no visible links disappears from the menu.
-- **Super admin** sees every link. **Hospital admin** sees 225 of the 261; both are left out of the role column below to keep it readable.
+- **Super admin** sees every link. **Hospital admin** sees 227 of the 262; both are left out of the role column below to keep it readable.
 - Roles are defaults. An administrator can grant extra permissions to a user or change a role under **Administration › Roles and permissions**, so a user may see more or less than shown here.
 - Two links also depend on a feature switch under **Hospital setup › Features**: **ABHA scan and share** (ABDM health records — off until the hospital turns it on) and **Video consultations** (on by default; its home-screen shortcut and tile follow the same switch).
 - Screens without a menu link (a record's own page, such as an admission or a surgery) open from their list screen; they are covered in the part shown in the **Guide** column.
@@ -59,6 +59,13 @@ How the menu decides what a user sees:
 | Book check-up | `/health-checkups/book` | Front office | [01](01-op-front-desk.md) |
 | Packages | `/health-checkups/packages` | Front office | [01](01-op-front-desk.md) |
 | Corporate batches | `/health-checkups/corporate` | Front office | [01](01-op-front-desk.md) |
+
+### Camp records
+
+| Menu link | Route | Roles that see it by default | Guide |
+|---|---|---|---|
+| Record camp visitors | `/camp-records/enter` | Doctor, Nurse | [07](07-pharmacy-stores-and-finance.md) |
+| Find camp visitors | `/camp-records` | — (admins only) | [07](07-pharmacy-stores-and-finance.md) |
 
 ## Clinical
 
@@ -215,7 +222,6 @@ How the menu decides what a user sees:
 | Adverse drug reactions | `/pharmacy/adr` | Doctor, Nurse, Pharmacist, Quality manager | [07](07-pharmacy-stores-and-finance.md) |
 | Narcotic accounts (NDPS) | `/pharmacy/ndps` | Nurse, Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 | Medical camps | `/pharmacy/camps` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
-| Camp visitors | `/pharmacy/camp-visitors` | Doctor, Nurse | [07](07-pharmacy-stores-and-finance.md) |
 | Refill requests | `/pharmacy/refills` | Pharmacist | [07](07-pharmacy-stores-and-finance.md) |
 
 ### Stores and inventory
@@ -522,9 +528,9 @@ The menu modules each default role opens, with the number of links it sees in ea
 | Role | Responsibility | Modules in the menu (links) |
 |---|---|---|
 | Super admin | Full access to everything, including security settings | Everything |
-| Hospital admin | Hospital administration, masters, users and reports | Tasks (2), Patients (4), Appointments (5), Front office (8), Health check-ups (4), Emergency (2), Doctor's desk (4), Medical records (8), Operation theatre (4), Dialysis (4), Physiotherapy (2), Laboratory (1), Radiology (2), Blood bank (4), In-patients (8), Pharmacy (12), Stores and inventory (12), Purchase (6), Billing (21), Insurance (6), Doctor fees (5), Virtual care (1), CSSD (10), Dietary (4), Canteen (6), Bio-medical waste (1), Equipment and assets (5), Mortuary (1), Ambulance (1), Housekeeping (1), Linen and laundry (1), Patient relations (6), Patient feedback (4), Quality and safety (11), Human resources (16), Analytics (7), Approvals (1), Hospital setup (8), Privacy (7), Administration (10) |
-| Doctor | Consultants and residents: EMR, orders, e-prescriptions | Tasks (1), Patients (2), Appointments (5), Front office (3), Health check-ups (1), Emergency (2), Doctor's desk (5), Medical records (4), Operation theatre (4), Antimicrobial stewardship (1), Dialysis (4), Physiotherapy (2), Laboratory (6), Radiology (2), Cardiology (1), Blood bank (5), In-patients (7), Pharmacy (2), Virtual care (5), Dietary (3), Housekeeping (1), Quality and safety (4), Human resources (3), Approvals (1) |
-| Nurse | Nursing care, vitals, ward operations | Tasks (1), Patients (3), Appointments (5), Front office (5), Health check-ups (1), Emergency (1), Doctor's desk (1), Medical records (3), Operation theatre (3), Antimicrobial stewardship (1), Dialysis (4), Physiotherapy (2), Laboratory (7), Radiology (2), Cardiology (1), Blood bank (5), In-patients (8), Pharmacy (5), Stores and inventory (5), Virtual care (5), CSSD (9), Dietary (4), Bio-medical waste (1), Equipment and assets (5), Mortuary (1), Ambulance (1), Housekeeping (1), Linen and laundry (1), Quality and safety (4), Human resources (3), Approvals (1) |
+| Hospital admin | Hospital administration, masters, users and reports | Tasks (2), Patients (4), Appointments (5), Front office (8), Health check-ups (4), Camp records (2), Emergency (2), Doctor's desk (4), Medical records (8), Operation theatre (4), Dialysis (4), Physiotherapy (2), Laboratory (1), Radiology (2), Blood bank (4), In-patients (8), Pharmacy (12), Stores and inventory (12), Purchase (6), Billing (21), Insurance (6), Doctor fees (5), Virtual care (1), CSSD (10), Dietary (4), Canteen (6), Bio-medical waste (1), Equipment and assets (5), Mortuary (1), Ambulance (1), Housekeeping (1), Linen and laundry (1), Patient relations (6), Patient feedback (4), Quality and safety (11), Human resources (16), Analytics (7), Approvals (1), Hospital setup (8), Privacy (7), Administration (10) |
+| Doctor | Consultants and residents: EMR, orders, e-prescriptions | Tasks (1), Patients (2), Appointments (5), Front office (3), Health check-ups (1), Camp records (1), Emergency (2), Doctor's desk (5), Medical records (4), Operation theatre (4), Antimicrobial stewardship (1), Dialysis (4), Physiotherapy (2), Laboratory (6), Radiology (2), Cardiology (1), Blood bank (5), In-patients (7), Pharmacy (1), Virtual care (5), Dietary (3), Housekeeping (1), Quality and safety (4), Human resources (3), Approvals (1) |
+| Nurse | Nursing care, vitals, ward operations | Tasks (1), Patients (3), Appointments (5), Front office (5), Health check-ups (1), Camp records (1), Emergency (1), Doctor's desk (1), Medical records (3), Operation theatre (3), Antimicrobial stewardship (1), Dialysis (4), Physiotherapy (2), Laboratory (7), Radiology (2), Cardiology (1), Blood bank (5), In-patients (8), Pharmacy (4), Stores and inventory (5), Virtual care (5), CSSD (9), Dietary (4), Bio-medical waste (1), Equipment and assets (5), Mortuary (1), Ambulance (1), Housekeeping (1), Linen and laundry (1), Quality and safety (4), Human resources (3), Approvals (1) |
 | Front office | Registration, visits, queue and enquiries | Tasks (1), Patients (3), Appointments (5), Front office (8), Health check-ups (4), Emergency (1), In-patients (5), Billing (9), Insurance (2), Virtual care (1), Ambulance (1), Patient relations (2), Quality and safety (3), Human resources (3), Analytics (4), Approvals (1), Privacy (1) |
 | Billing | OP/IP billing and charge management | Tasks (1), Patients (3), Front office (4), In-patients (4), Billing (16), Insurance (4), Dietary (3), Quality and safety (3), Human resources (3), Approvals (1) |
 | Cashier | Payments, receipts and day-end closing | Tasks (1), Patients (2), Front office (3), In-patients (4), Billing (14), Insurance (2), Quality and safety (3), Human resources (3), Approvals (1) |

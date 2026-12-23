@@ -69,7 +69,12 @@ beforeEach(() => {
   server = fakeServer({
     'GET /api/v1/privacy/retention': [AUDIT_RULE],
     'GET /api/v1/privacy/retention/runs': [],
-    'GET /api/v1/privacy/retention/review': { outpatientChartsDue: 0, inpatientChartsDue: 0, erasureHolds: [] },
+    'GET /api/v1/privacy/retention/review': {
+      outpatientChartsDue: 0,
+      inpatientChartsDue: 0,
+      campRecordsDue: 0,
+      erasureHolds: [],
+    },
     'GET /api/v1/admin/audit/retention': STATUS,
     'GET /api/v1/privacy/erasure-ledger': LEDGER,
     'POST /api/v1/admin/audit/retention/change': ASKED,

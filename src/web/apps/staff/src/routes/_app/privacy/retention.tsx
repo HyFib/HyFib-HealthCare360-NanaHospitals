@@ -37,6 +37,7 @@ import { formatDateTime, isApiError } from '@hc360/core';
 import { applyServerErrors, DataTable, ErrorState, Page, PageHeader, Section, useNotify, WholeText } from '@hc360/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
+import { CAMP_RECORDS_PERMISSIONS as CAMP_RECORDS } from '@/modules/camp-records/permissions';
 import { ErasureLedgerSection } from '@/modules/privacy/ErasureLedgerSection';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
@@ -578,6 +579,7 @@ function ReviewSection() {
   const navigate = useNavigate();
   const canReviewCharts = usePermission('mrd.records');
   const canOpenRequests = usePermission(P.requestsRead);
+  const canSeeCampRecords = usePermission(CAMP_RECORDS.manage);
   const review = useQuery(privacyQueries.retentionReview());
   const r = review.data;
 
@@ -598,7 +600,21 @@ function ReviewSection() {
               <span className={styles.factValue}>{r.inpatientChartsDue.toLocaleString('en-IN')}</span>
               <Text>In-patient charts past their retention</Text>
             </div>
+            <div className={styles.fact}>
+              <span className={styles.factValue}>{r.campRecordsDue.toLocaleString('en-IN')}</span>
+              <Text>Camp records past their retention</Text>
+            </div>
           </div>
+          {canSeeCampRecords && r.campRecordsDue > 0 && (
+            <div>
+              <Button
+                icon={<ArchiveRegular />}
+                onClick={() => void navigate({ to: '/camp-records', search: { past: true } })}
+              >
+                See those camp records
+              </Button>
+            </div>
+          )}
           {canReviewCharts ? (
             <div>
               <Button
