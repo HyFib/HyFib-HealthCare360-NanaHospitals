@@ -389,7 +389,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **What you can do.** **New requisition** (store, needed-by date, items in purchase units, remarks); **From the reorder list** (every item at or below its reorder level, after what is already on order, on one requisition for a chosen store). On the detail: **Approve**, **Reject** (with reason the store sees), **Cancel**, **Create purchase order** (when approved), **Open the order**.
 
 ### 23. Purchase orders
-**Where:** Pharmacy & stores › Purchase › Purchase orders · **Route:** `/purchase/orders` (new `/purchase/orders/new`, detail `/purchase/orders/$orderId`) · **Used by:** Store keeper, Purchase officer (`purchase.manage`); approvers (`purchase.approve`); receivers (`purchase.grn.receive`)
+**Where:** Pharmacy & stores › Purchase › Purchase orders · **Route:** `/purchase/orders` (new `/purchase/orders/new`, detail `/purchase/orders/$orderId`) · **Used by:** Store keeper, Purchase officer (`purchase.manage`); approvers (`purchase.approve`); receivers (`purchase.grn.receive`); the pharmacist, who converts an order into a purchase entry (`purchase.entry`)
 
 **Purpose.** Orders to vendors. Rates exclude GST; each order shows CGST + SGST or IGST from the vendor's state.
 
@@ -402,7 +402,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **Rules and checks.** Whoever created, changed or submitted the order cannot approve it ("another purchase approver must approve it"). Another purchase approver finds it under Purchase orders, status **Awaiting approval**, or from **Orders to approve** on the Purchase overview; orders are not listed in Approvals, which only says how many wait. An expired vendor drug licence warns on the form and blocks receipt of medicines. Orders with receipts cannot be cancelled; short-close them.
 
 ### 24. Goods receipts
-**Where:** Pharmacy & stores › Purchase › Goods receipts · **Route:** `/purchase/grns` (new `/purchase/grns/new`, detail `/purchase/grns/$grnId`) · **Used by:** Store keeper enters (`purchase.grn.receive`); Purchase officer checks and posts (`purchase.grn.approve`)
+**Where:** Pharmacy & stores › Purchase › Goods receipts · **Route:** `/purchase/grns` (new `/purchase/grns/new`, detail `/purchase/grns/$grnId`) · **Used by:** Store keeper enters (`purchase.grn.receive`), and the Pharmacist for the pharmacy (`purchase.entry`); Purchase officer checks and posts (`purchase.grn.approve`)
 
 **Purpose.** Each receipt records a vendor invoice; posting adds the batches to stock.
 

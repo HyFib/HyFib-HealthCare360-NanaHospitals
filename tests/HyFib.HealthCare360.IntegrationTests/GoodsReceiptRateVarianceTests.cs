@@ -241,6 +241,36 @@ public sealed class GoodsReceiptRateVarianceTests(HospitalServer server)
     }
 
     [Fact]
+    public async Task The_pharmacist_converts_an_order_into_a_purchase_entry_and_someone_else_posts_it()
+    {
+        var pharmacist = await server.SignInAsync(HospitalServer.Users.Pharmacist);
+        var raiser = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        var approver = await server.SignInAsync(HospitalServer.Users.Admin);
+        var order = await OrderAsync(raiser, approver);
+
+        // What the form reads: the order, the vendors and the stores.
+        (await pharmacist.GetAsync<PurchaseOrderDetail>($"/api/v1/purchase/orders/{order.Id}")).Id.ShouldBe(order.Id);
+        (await pharmacist.GetAsync<PagedResult<VendorListItem>>("/api/v1/purchase/vendors?pageSize=100")).Items.ShouldNotBeEmpty();
+
+        var created = await pharmacist.PostAsync<GoodsReceiptCreated>(GoodsReceipts.Path, order.Receipt($"INV-{Letters(10)}", 50m, 10m) with { SendForApproval = true });
+        created.Status.ShouldBe(GoodsReceiptStatus.Draft);
+        var approval = created.ApprovalId.ShouldNotBeNull();
+        var asked = await pharmacist.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approval}");
+        (await RefusalAsync(pharmacist, $"/api/v1/approvals/{approval}/approve", new ApproveRequest("Mine.", asked.Version))).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await GoodsReceipts.ApproveAsync(approver, approval)).Status.ShouldBe(ApprovalStatus.Approved);
+        (await pharmacist.GetAsync<GoodsReceiptDetail>($"{GoodsReceipts.Path}/{created.Id}")).Status.ShouldBe(GoodsReceiptStatus.Posted);
+
+        // It is the entry alone: not raising or approving orders, requisitions, or returns to suppliers.
+        foreach (var path in new[] { "/api/v1/purchase/requisitions", "/api/v1/purchase/debit-notes" })
+        {
+            using var read = await pharmacist.SendRawAsync(HttpMethod.Get, path);
+            read.StatusCode.ShouldBe(HttpStatusCode.Forbidden, path);
+        }
+
+        (await RefusalAsync(pharmacist, $"/api/v1/purchase/orders/{order.Id}/approve", new { })).Status.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task Nobody_approves_their_own_request_even_with_the_permission_that_approves()
     {
         var raiser = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);

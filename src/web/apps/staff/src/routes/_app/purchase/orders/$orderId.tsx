@@ -25,7 +25,7 @@ import { useState } from 'react';
 import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
 import { formatPercent, formatQty } from '@/modules/inventory/format';
-import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
+import { RECEIPT_MAKERS, SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
 import { ReasonDialog } from '@/modules/inventory/ReasonDialog';
 import { Detail, DetailGrid, DocStatus } from '@/modules/inventory/StockBits';
 import {
@@ -118,7 +118,7 @@ function OrderView({ order: o }: { order: PurchaseOrderDetail }) {
   const facilityGstin = useFacilityGstin();
   const canManage = usePermission(S.purchaseManage);
   const canApprove = usePermission(S.purchaseApprove);
-  const canReceive = usePermission(S.grnReceive);
+  const canReceive = usePermission(RECEIPT_MAKERS);
   const [action, setAction] = useState<Action | null>(null);
   const split = explainGstSplit(o.vendorGstin, facilityGstin ?? null);
   // The saved order decides the split; the explanation names the states when both GSTINs are known.

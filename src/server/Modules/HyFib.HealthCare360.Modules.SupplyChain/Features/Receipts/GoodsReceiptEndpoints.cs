@@ -9,7 +9,7 @@ namespace HyFib.HealthCare360.Modules.SupplyChain.Features.Receipts;
 internal static class GoodsReceiptEndpoints
 {
     private static readonly string[] Readers =
-        [SupplyChainPermissions.GrnReceive, SupplyChainPermissions.GrnApprove, SupplyChainPermissions.PurchaseManage, SupplyChainPermissions.PurchaseApprove];
+        [.. SupplyChainPermissions.ReceiptMakers, SupplyChainPermissions.GrnApprove, SupplyChainPermissions.PurchaseManage, SupplyChainPermissions.PurchaseApprove];
 
     public static void Map(IEndpointRouteBuilder app)
     {
@@ -20,20 +20,20 @@ internal static class GoodsReceiptEndpoints
         // The vendor's receivable orders for items a receipt with no order brings: the form names them.
         group.MapGet("/open-orders", async (Guid vendorId, Guid storeId, [FromQuery] Guid[] itemIds, GoodsReceiptService grns, CancellationToken ct) =>
                 TypedResults.Ok(await grns.OpenOrdersAsync(vendorId, storeId, itemIds.Distinct().ToList(), ct)))
-            .RequirePermission(SupplyChainPermissions.GrnReceive);
+            .RequireAnyPermission(SupplyChainPermissions.ReceiptMakers);
         group.MapPost("/", async (CreateGoodsReceiptRequest r, GoodsReceiptService grns, CancellationToken ct) =>
                 (await grns.CreateAsync(r, ct)).ToCreated(g => $"/api/v1/purchase/grns/{g.Id}"))
-            .RequirePermission(SupplyChainPermissions.GrnReceive).WithValidation<CreateGoodsReceiptRequest>();
+            .RequireAnyPermission(SupplyChainPermissions.ReceiptMakers).WithValidation<CreateGoodsReceiptRequest>();
         // A receipt priced above its purchase order's rates is entered once a second person accepts the rates this asks for.
         group.MapPost("/rate-variance-approval", async (CreateGoodsReceiptRequest r, GoodsReceiptService grns, CancellationToken ct) =>
                 (await grns.AskRateVarianceApprovalAsync(r, ct)).ToOk())
-            .RequirePermission(SupplyChainPermissions.GrnReceive).WithValidation<CreateGoodsReceiptRequest>();
+            .RequireAnyPermission(SupplyChainPermissions.ReceiptMakers).WithValidation<CreateGoodsReceiptRequest>();
         // A receipt goes into stock when a second person approves the request this asks for (/api/v1/approvals).
         group.MapPost("/{id:guid}/approval", async (Guid id, GoodsReceiptService grns, CancellationToken ct) => (await grns.AskApprovalAsync(id, ct)).ToOk())
-            .RequirePermission(SupplyChainPermissions.GrnReceive);
+            .RequireAnyPermission(SupplyChainPermissions.ReceiptMakers);
         group.MapPost("/{id:guid}/cancel", async (Guid id, InventoryReasonRequest r, GoodsReceiptService grns, CancellationToken ct) =>
                 (await grns.CancelAsync(id, r.Reason, ct)).ToNoContent())
-            .RequirePermission(SupplyChainPermissions.GrnReceive).WithValidation<InventoryReasonRequest>();
+            .RequireAnyPermission(SupplyChainPermissions.ReceiptMakers).WithValidation<InventoryReasonRequest>();
     }
 
     private static async Task<IResult> List(

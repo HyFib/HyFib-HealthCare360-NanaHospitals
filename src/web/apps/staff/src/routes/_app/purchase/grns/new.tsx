@@ -48,7 +48,7 @@ import { GST_RATES } from '@/modules/inventory/gst';
 import { ItemPicker } from '@/modules/inventory/ItemPicker';
 import type { ItemType } from '@/modules/inventory/labels';
 import { LineTable } from '@/modules/inventory/LineTable';
-import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
+import { RECEIPT_MAKERS } from '@/modules/inventory/permissions';
 import { StorePicker } from '@/modules/inventory/StorePicker';
 import { useWorkingStore } from '@/modules/inventory/stores';
 import { useItemMaster } from '@/modules/pharmacy/counter';
@@ -116,7 +116,7 @@ const useStyles = makeStyles({
 /** Receive goods: against a purchase order (lines prefilled) or straight from a vendor invoice. */
 function ReceiveGoodsPage() {
   const { orderId } = Route.useSearch();
-  const canReceive = usePermission(S.grnReceive);
+  const canReceive = usePermission(RECEIPT_MAKERS);
   const order = useQuery({ ...purchaseQueries.order(orderId ?? ''), enabled: Boolean(orderId) });
   if (!canReceive) {
     return (

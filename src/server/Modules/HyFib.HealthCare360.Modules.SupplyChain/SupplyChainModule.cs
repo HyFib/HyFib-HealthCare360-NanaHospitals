@@ -39,6 +39,13 @@ public static class SupplyChainPermissions
     public const string PurchaseApprove = "purchase.approve";
     public const string GrnReceive = "purchase.grn.receive";
 
+    /// <summary>
+    /// Make purchase entries for the pharmacy: convert a purchase order, or enter a supplier's bill directly, without the
+    /// rest of <see cref="GrnReceive"/> (returns to suppliers, debit notes) or the Purchase menu. Given to the pharmacist; the
+    /// hospital gives it to the one administrator who shares the work, through a role of its own.
+    /// </summary>
+    public const string PurchaseEntry = "purchase.entry";
+
     /// <summary>Record payments to suppliers against purchase invoices, and what each supplier was owed when the books began (RPT-06).</summary>
     public const string PaymentsManage = "purchase.payments.manage";
 
@@ -54,9 +61,12 @@ public static class SupplyChainPermissions
     public const string AssetsMaintenance = "assets.maintenance";
 
     /// <summary>Everyone who picks items or stores on a screen (indents, POs, GRNs, counts, transfers).</summary>
-    internal static readonly string[] CatalogReaders = [ItemsManage, StockRead, IndentsRaise, IndentsIssue, Transfers, Counts, PurchaseManage, GrnReceive];
+    internal static readonly string[] CatalogReaders = [ItemsManage, StockRead, IndentsRaise, IndentsIssue, Transfers, Counts, PurchaseManage, GrnReceive, PurchaseEntry];
 
-    internal static readonly string[] VendorReaders = [PurchaseManage, PurchaseApprove, GrnReceive, GrnApprove, AssetsManage, AssetsMaintenance, PaymentsManage];
+    internal static readonly string[] VendorReaders = [PurchaseManage, PurchaseApprove, GrnReceive, PurchaseEntry, GrnApprove, AssetsManage, AssetsMaintenance, PaymentsManage];
+
+    /// <summary>Whoever enters a supplier's bill as a goods receipt: the store, and the pharmacist for the pharmacy.</summary>
+    internal static readonly string[] ReceiptMakers = [GrnReceive, PurchaseEntry];
 
     internal static readonly string[] AssetReaders = [AssetsRead, AssetsManage, AssetsMaintenance];
 
@@ -96,6 +106,7 @@ public static class SupplyChainPermissions
         new(PaymentsManage, "Purchase", "Record payments to suppliers against purchase invoices and set suppliers' opening balances",
             [SystemRoles.Accountant, SystemRoles.PurchaseOfficer, SystemRoles.HospitalAdmin]),
         new(GrnReceive, "Purchase", "Receive goods against vendor invoices (GRN)", StoreStaff),
+        new(PurchaseEntry, "Purchase", "Make purchase entries from the Pharmacy menu: convert a purchase order or enter a supplier's bill", [SystemRoles.Pharmacist]),
 
         // Maker-checker: the store keeper receives, someone else checks the receipt against the invoice and posts it.
         new(GrnApprove, "Purchase", "Check goods receipts against the supplier's invoice and post them into stock (not your own)",

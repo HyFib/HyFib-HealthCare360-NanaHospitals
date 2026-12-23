@@ -9,6 +9,9 @@ internal static class PurchaseEndpoints
 {
     private static readonly string[] Readers = [SupplyChainPermissions.PurchaseManage, SupplyChainPermissions.PurchaseApprove, SupplyChainPermissions.GrnReceive];
 
+    /// <summary>The orders alone, not the requisitions, are also read by whoever converts one into a purchase entry.</summary>
+    private static readonly string[] OrderReaders = [.. Readers, SupplyChainPermissions.PurchaseEntry];
+
     public static void Map(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/purchase").WithTags("Purchase");
@@ -31,8 +34,8 @@ internal static class PurchaseEndpoints
                 (await purchase.CancelRequisitionAsync(id, r.Reason, ct)).ToNoContent())
             .RequirePermission(SupplyChainPermissions.PurchaseManage).WithValidation<InventoryReasonRequest>();
 
-        group.MapGet("/orders", ListOrders).RequireAnyPermission(Readers);
-        group.MapGet("/orders/{id:guid}", GetOrder).RequireAnyPermission(Readers);
+        group.MapGet("/orders", ListOrders).RequireAnyPermission(OrderReaders);
+        group.MapGet("/orders/{id:guid}", GetOrder).RequireAnyPermission(OrderReaders);
         group.MapPost("/orders", async (SavePurchaseOrderRequest r, PurchaseService purchase, CancellationToken ct) =>
                 (await purchase.CreateOrderAsync(r, ct)).ToCreated(d => $"/api/v1/purchase/orders/{d.Id}"))
             .RequirePermission(SupplyChainPermissions.PurchaseManage).WithValidation<SavePurchaseOrderRequest>();

@@ -28,7 +28,7 @@ import { useLetterhead } from '@/lib/letterhead';
 import { usePermission } from '@/lib/permissions';
 import { PendingApprovals } from '@/modules/approvals/PendingApprovals';
 import { formatExpiry, formatPercent, formatQty } from '@/modules/inventory/format';
-import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
+import { RECEIPT_MAKERS } from '@/modules/inventory/permissions';
 import { ReasonDialog } from '@/modules/inventory/ReasonDialog';
 import { Detail, DetailGrid, DocStatus } from '@/modules/inventory/StockBits';
 import { PrintTagsDialog } from '@/modules/pharmacy/PrintTagsDialog';
@@ -65,7 +65,7 @@ function GrnPage() {
   const queryClient = useQueryClient();
   const letterhead = useLetterhead();
   const facilityGstin = useFacilityGstin();
-  const canReceive = usePermission(S.grnReceive);
+  const canReceive = usePermission(RECEIPT_MAKERS);
   const grn = useQuery(purchaseQueries.grn(grnId));
   const [dialog, setDialog] = useState<'ask' | 'cancel' | null>(null);
   const [tagging, setTagging] = useState(false);

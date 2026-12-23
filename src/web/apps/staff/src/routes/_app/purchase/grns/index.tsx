@@ -5,7 +5,7 @@ import { DataTable, FilterBar, Page, PageHeader, Section } from '@hc360/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { usePermission } from '@/lib/permissions';
-import { SUPPLY_PERMISSIONS as S } from '@/modules/inventory/permissions';
+import { RECEIPT_MAKERS } from '@/modules/inventory/permissions';
 import { StorePicker } from '@/modules/inventory/StorePicker';
 import { DocStatus } from '@/modules/inventory/StockBits';
 import { useWorkingStore } from '@/modules/inventory/stores';
@@ -49,7 +49,7 @@ const STATUS_LABEL: Record<GoodsReceiptStatus, string> = {
 function GrnsPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const canReceive = usePermission(S.grnReceive);
+  const canReceive = usePermission(RECEIPT_MAKERS);
   const working = useWorkingStore('purchase');
   const [term, setTerm] = useSearchText(search.q, (text) =>
     navigate({ search: (prev) => ({ ...prev, q: text, page: undefined }), replace: true }),

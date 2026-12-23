@@ -3,7 +3,7 @@
   "version": 1,
   "totals": {
     "roles": 32,
-    "permissions": 311,
+    "permissions": 312,
     "guardedEndpoints": 1922,
     "approvalKinds": 96
   },
@@ -653,13 +653,14 @@
         "pharmacy.registers",
         "pharmacy.returns",
         "pharmacy.sales",
+        "purchase.entry",
         "quality.incidents.report",
         "tasks.create",
         "tasks.read",
         "tasks.work",
         "visits.read"
       ],
-      "endpoints": 263,
+      "endpoints": 274,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -4494,6 +4495,16 @@
       "description": "Approve purchase requisitions and purchase orders",
       "defaultRoles": [
         "HospitalAdmin"
+      ],
+      "administrative": false,
+      "endpoints": 19
+    },
+    {
+      "name": "purchase.entry",
+      "area": "Purchase",
+      "description": "Make purchase entries from the Pharmacy menu: convert a purchase order or enter a supplier's bill",
+      "defaultRoles": [
+        "Pharmacist"
       ],
       "administrative": false,
       "endpoints": 19

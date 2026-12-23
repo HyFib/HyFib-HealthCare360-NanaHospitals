@@ -138,6 +138,7 @@ export const APPROVAL_PERMISSIONS = [
   'mrd.deaths.confirm',
   // The store sends a goods receipt for approval (and may withdraw it); someone else checks it and posts it into stock.
   'purchase.grn.receive',
+  'purchase.entry',
   'purchase.grn.approve',
   // Approved only here: prices, tariffs, packages, fee-sharing and payer plans; access given to a user or a role, and a
   // temporary password to hand over, a two-step verification reset, another user's contact details, a practitioner

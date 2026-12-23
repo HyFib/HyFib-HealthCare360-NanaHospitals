@@ -30,6 +30,7 @@ are local (IST) calendar dates through `HospitalClock` / `TimeProvider`.
 | `purchase.manage` | Vendors, requisitions, purchase orders | StoreKeeper, HospitalAdmin, PurchaseOfficer |
 | `purchase.approve` | Approve/reject requisitions and orders; post a supplier payable adjustment someone else raised | HospitalAdmin |
 | `purchase.grn.receive` | Goods receipt against vendor invoices; send a receipt for approval | StoreKeeper, HospitalAdmin |
+| `purchase.entry` | Make purchase entries for the pharmacy: convert a purchase order, or enter a supplier's bill directly, and send it for approval; read the orders, items, stores and vendors that needs. Not returns to suppliers, requisitions or raising orders | Pharmacist |
 | `purchase.payments.manage` | Record and cancel payments to suppliers against purchase invoices; set a supplier's opening balance (RPT-06) | Accountant, PurchaseOfficer, HospitalAdmin |
 | `purchase.grn.approve` | Check a goods receipt against the supplier's invoice and post it into stock (never one's own); post a purchase return (debit note) someone else raised | HospitalAdmin, PurchaseOfficer |
 | `inventory.cold_chain.record` | Record refrigerator and freezer temperatures (the twice-daily register) and the action taken on an excursion | StoreKeeper, HospitalAdmin, Pharmacist, Nurse |
@@ -41,11 +42,12 @@ are local (IST) calendar dates through `HospitalClock` / `TimeProvider`.
 
 Reader sets used below:
 * **Catalog readers**: any of `inventory.items.manage`, `inventory.stock.read`, `inventory.indents.raise`,
-  `inventory.indents.issue`, `inventory.transfers`, `inventory.counts`, `purchase.manage`, `purchase.grn.receive`.
+  `inventory.indents.issue`, `inventory.transfers`, `inventory.counts`, `purchase.manage`, `purchase.grn.receive`, `purchase.entry`.
 * **Batch readers**: any of `inventory.stock.read`, `inventory.indents.issue`, `inventory.transfers`,
   `inventory.counts`, `purchase.grn.receive`, `inventory.adjustments.approve`.
 * **Vendor readers**: any of `purchase.manage`, `purchase.approve`, `purchase.grn.receive`, `purchase.grn.approve`,
-  `assets.manage`, `assets.maintenance`.
+  `assets.manage`, `assets.maintenance`, `purchase.payments.manage`, `purchase.entry`.
+* **Receipt makers**: any of `purchase.grn.receive`, `purchase.entry`.
 * **Asset readers**: any of `assets.read`, `assets.manage`, `assets.maintenance`.
 * **Cold-chain readers**: any of `inventory.cold_chain.record`, `inventory.cold_chain.manage`, `inventory.stock.read`.
 
@@ -142,7 +144,7 @@ before and after.
 | POST | `/requisitions/from-reorder?storeId` | `purchase.manage` | → 201 `DocumentCreated` (from the reorder report: its first 300 items, most critical first, each for the suggested purchase units and at least one) |
 | POST | `/requisitions/{id}/approve` · `/reject` | `purchase.approve` | — · `InventoryReasonRequest` → 204 |
 | POST | `/requisitions/{id}/cancel` | `purchase.manage` | `InventoryReasonRequest` → 204 |
-| GET | `/orders?page&status&vendorId&storeId&from&to&receivable` · `/orders/{id}` | as requisitions | → paged `PurchaseOrderListItem` (`receivable=true`: only orders ready to convert into a purchase entry, approved, sent or partly received) · `PurchaseOrderDetail` (CGST/SGST or IGST per line; `yourPart`: `raised`, `changed` or `submitted` when the reader is one of the order's makers, who may not approve it) |
+| GET | `/orders?page&status&vendorId&storeId&from&to&receivable` · `/orders/{id}` | as requisitions, or `purchase.entry` | → paged `PurchaseOrderListItem` (`receivable=true`: only orders ready to convert into a purchase entry, approved, sent or partly received) · `PurchaseOrderDetail` (CGST/SGST or IGST per line; `yourPart`: `raised`, `changed` or `submitted` when the reader is one of the order's makers, who may not approve it) |
 | POST · PUT | `/orders` · `/orders/{id}` | `purchase.manage` | `SavePurchaseOrderRequest` (vendorId, storeId, requisitionId?, expectedDeliveryDate, paymentTermsDays, remarks, lines[itemId, quantity, freeQuantity, rate, discountPercent, gstRate], version) → 201 `DocumentCreated` · 204; whoever changes a draft is kept as one of its makers (`PurchaseOrder.EditedByUserIds`) |
 | POST | `/orders/{id}/submit` · `/send` · `/close` | `purchase.manage` | → 204 (`close` takes `InventoryReasonRequest`); whoever submits is kept as a maker (`SubmittedByUserIds`), an earlier submitter too when the order was sent back and someone else resubmits it |
 | POST | `/orders/{id}/approve` · `/return` | `purchase.approve` | — · `InventoryReasonRequest` → 204. Maker-checker: never by whoever raised the order, changed its draft or submitted it (422 `po.approve_own`, naming which). The hospital administrator holds both `purchase.manage` and `purchase.approve`, so an order the administrator rewrote or submitted is approved by someone else, though a store keeper raised it |
@@ -151,12 +153,12 @@ before and after.
 ### Goods receipt — `/api/v1/purchase/grns`
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/?page&status&vendorId&storeId&from&to&purchaseOrderId` · `/{id}` | any of `purchase.grn.receive`, `purchase.grn.approve`, `purchase.manage`, `purchase.approve` | → paged `GoodsReceiptListItem` (`purchaseOrderId`: the purchase entries converted from one order) · `GoodsReceiptDetail` (each line with the item's code and base unit, for pharmacy tags; `vendorInvoiceAmount`, the invoice's total as printed; `approvalWaitingSince` while a request to post it waits) |
-| POST | `/` | `purchase.grn.receive` | `CreateGoodsReceiptRequest` (vendorId, storeId, purchaseOrderId?, vendorInvoiceNumber, vendorInvoiceDate, receivedOn, remarks, lines[itemId, purchaseOrderLineId?, batchNumber, manufactureDate, expiryDate, quantity, freeQuantity, rate, mrp, discountPercent, gstRate, acceptShortExpiry], sendForApproval, vendorInvoiceAmount?) → 201 `GoodsReceiptCreated` (id, number, status `Draft`, netAmount, approvalId when sent for approval) |
-| GET | `/open-orders?vendorId&storeId&itemIds` | `purchase.grn.receive` | → `OpenOrderLine[]` (orderId, orderNumber, itemId, itemName, pendingQuantity, netCost): the vendor's receivable orders into the store with lines still pending for any of the items |
-| POST | `/rate-variance-approval` | `purchase.grn.receive` | `CreateGoodsReceiptRequest` (with `rateVarianceReason`, at least 10 characters) → `ApprovalRequestDto` (`purchase.grn_rate_variance`): asks a second person to accept the quantities and rates of a receipt against a purchase order that cost more than the order's (below) |
-| POST | `/{id}/approval` | `purchase.grn.receive` | — → `ApprovalRequestDto`: asks for a second person to post a draft into stock (below) |
-| POST | `/{id}/cancel` | `purchase.grn.receive` | `InventoryReasonRequest` → 204 (a draft only; one sent for approval then posts nothing, `approval.stale`) |
+| GET | `/?page&status&vendorId&storeId&from&to&purchaseOrderId` · `/{id}` | Receipt makers, or any of `purchase.grn.approve`, `purchase.manage`, `purchase.approve` | → paged `GoodsReceiptListItem` (`purchaseOrderId`: the purchase entries converted from one order) · `GoodsReceiptDetail` (each line with the item's code and base unit, for pharmacy tags; `vendorInvoiceAmount`, the invoice's total as printed; `approvalWaitingSince` while a request to post it waits) |
+| POST | `/` | Receipt makers | `CreateGoodsReceiptRequest` (vendorId, storeId, purchaseOrderId?, vendorInvoiceNumber, vendorInvoiceDate, receivedOn, remarks, lines[itemId, purchaseOrderLineId?, batchNumber, manufactureDate, expiryDate, quantity, freeQuantity, rate, mrp, discountPercent, gstRate, acceptShortExpiry], sendForApproval, vendorInvoiceAmount?) → 201 `GoodsReceiptCreated` (id, number, status `Draft`, netAmount, approvalId when sent for approval) |
+| GET | `/open-orders?vendorId&storeId&itemIds` | Receipt makers | → `OpenOrderLine[]` (orderId, orderNumber, itemId, itemName, pendingQuantity, netCost): the vendor's receivable orders into the store with lines still pending for any of the items |
+| POST | `/rate-variance-approval` | Receipt makers | `CreateGoodsReceiptRequest` (with `rateVarianceReason`, at least 10 characters) → `ApprovalRequestDto` (`purchase.grn_rate_variance`): asks a second person to accept the quantities and rates of a receipt against a purchase order that cost more than the order's (below) |
+| POST | `/{id}/approval` | Receipt makers | — → `ApprovalRequestDto`: asks for a second person to post a draft into stock (below) |
+| POST | `/{id}/cancel` | Receipt makers | `InventoryReasonRequest` → 204 (a draft only; one sent for approval then posts nothing, `approval.stale`) |
 
 GRN checks: duplicate vendor invoice (unique vendor + invoice number unless cancelled); the vendor's drug licence
 must be valid on the receipt date for drug items; an expired batch is refused; a batch expiring within 90 days
