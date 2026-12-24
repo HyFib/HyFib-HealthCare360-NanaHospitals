@@ -223,6 +223,12 @@ function New-StartHereText([string] $BundleName, [string] $Version, [string] $Ru
     }
     foreach ($line in @(
             '',
+            'HC360 runs on this computer already? Then this bundle updates it, and steps 1 and 2 are done for you: leave the',
+            "bundle's zip in Downloads, start 'Update HealthCare360' from the Start menu, or, when it is not there yet,",
+            "$SetupFile from Downloads too, and paste the SHA-256 HyFib sent you. HC360 stops for everyone for",
+            'a few minutes. It updates HC360 and HC360 Desktop on this computer, keeps the settings and the data, and puts the',
+            'build before back when the new one does not run.',
+            '',
             '1. Check the bundle before anything else, on the computer it was copied to. In Windows PowerShell as',
             '   Administrator, in the folder with the bundle''s zip:',
             "     Get-FileHash .\$BundleName.zip -Algorithm SHA256",
@@ -249,7 +255,8 @@ function New-StartHereText([string] $BundleName, [string] $Version, [string] $Ru
             '',
             "2. The server. In File Explorer, open the bundle's folder that step 1 showed and double-click",
             "   $SetupFile, and let it make changes to this computer. It checks the server package against",
-            '   SHA256SUMS.txt, extracts it beside itself, and starts the guided installer, which asks before each step:')) { $lines.Add($line) }
+            '   SHA256SUMS.txt, extracts it beside itself, and starts the guided installer, which asks before each step, or,',
+            '   where HC360 runs already, once before it updates it:')) { $lines.Add($line) }
     if ($Signed) {
         foreach ($line in @(
                 '   for the hospital''s live server, with its settings for 40 staff at once and the second copy of the backups',

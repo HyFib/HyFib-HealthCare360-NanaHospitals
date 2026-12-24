@@ -393,6 +393,16 @@ jobs:
             ''
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
 
+      # HC360-Setup.exe by itself: a server that has HC360 already is updated with it and the bundle's zip, both in the
+      # administrator's Downloads, until "Update HealthCare360" is in its Start menu (docs/deployment/DEPLOYMENT.md, section 7).
+      - name: Keep HC360-Setup by itself, for a server's first update
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: HC360-Setup-build${{ env.HC360BuildNumber }}
+          path: artifacts-bundle/*/HC360-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Attach the packages to the GitHub release
     needs: [sign, bundle]

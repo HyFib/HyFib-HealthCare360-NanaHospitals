@@ -67,7 +67,8 @@ run's summary gives the zip's SHA-256 and every file's SHA-256, for HyFib to sen
   the same when it is run by hand). It checks the server zip against
   `SHA256SUMS.txt`, extracts it inside the bundle's folder, or, extracted there before, checks that the copy still holds
   just what the zip does (beside the guided installer's record and workstation kit), and starts the guided installer:
-  for the live server from a signed release, for a test server from an unsigned build. Run from PowerShell as Administrator,
+  for the live server from a signed release, for a test server from an unsigned build, or, where HC360 runs already, to
+  update it (section 7). Run from PowerShell as Administrator,
   it passes its arguments on to the guided installer (`-Plan`, `-ConcurrentUsers 60`). It is not code-signed: when the
   zip was not unblocked, Windows says it protected the PC, and *More info*, *Run anyway* goes on. `START-HERE.txt`
   also has the commands to do the same by hand.
@@ -85,7 +86,8 @@ named `…-unsigned-<commit>`: a pull request's, or one started by hand with *Ru
 trial workstation only. The guided installer refuses to install a live server from it, and HC360 Desktop installed from
 it never updates itself (section 5). The *Install test* workflow installs a bundle on a new Windows machine
 (`tests/deploy/Test-BundleInstall.ps1`): PostgreSQL from the bundle, the guided installer for a test server, HC360
-Desktop, and the test server's removal.
+Desktop, the update to the next build from its zip and the way back from one that does not run, and the test server's
+removal.
 
 **The release signing environment.** Only a tag's push signs HC360 Desktop, in a job of its own (`sign` in
 `.github/workflows/release.yml`) that runs in the `release-signing` environment. The key, `HC360_RELEASE_SIGNING_KEY`,
@@ -1570,6 +1572,41 @@ dashboard, to the e-mail address of whoever looks after the server.
 4. Steps 6 and 7, with the tailnet in Cloudflare's place. `tailscale serve --https=443 off` cuts everyone off.
 
 ## 7. Upgrades
+
+### Updating with one click
+
+On a server of its own, the live one or a test server, `HC360-Setup.exe` does the whole upgrade:
+
+1. Tell users: HC360 is unavailable for a few minutes, usually 5 to 10. Choose a quiet hour: HC360 Desktop on the
+   server's computer closes for whoever has it open there, terminal users included.
+2. Sign in to Windows on the server as its administrator, and save the bundle's zip in *Downloads*. Leave it zipped.
+3. Start *Update HealthCare360* from the Start menu. The first time it is not there yet: save `HC360-Setup.exe` in
+   *Downloads* too (the Release run keeps it by itself, as `HC360-Setup-build<number>`) and double-click it. It is not
+   code-signed, so Windows may say it protected the PC: *More info*, *Run anyway*. Let it make changes.
+4. Paste the SHA-256 HyFib sent another way for that zip, and press Enter. Nothing else is asked.
+
+It copies the zip into a new folder of `C:\HC360-Release`, which only administrators may change, and goes on only when
+that copy has the SHA-256 given. Then the bundle's guided installer (`Invoke-HC360Deployment.ps1 -Mode Update`) reads which build
+runs, checks the release files, keeps the program files that run in `Server.previous` beside the server's, runs the
+installer below as an upgrade, and waits up to 30 minutes until HC360 answers and says it is the new build. It then updates HC360 Desktop
+where that is installed on the server's computer, and puts *Update HealthCare360* in the Start menu. The settings and the
+data stay, and the new version backs the database up before it changes it, as below. The record is in the package's
+`deployment-record\update-state.json`.
+
+*Check:* the sign-in page shows the new build, as `version 1.0.0 (build 84)`. Ask staff to close HC360 and open it again.
+
+It stops with nothing changed for an older build than the one that runs, too little free space, a warm standby
+(section 9) and one server of several (section 10): upgrade those by hand. The live server, one without demonstration data
+in its settings, takes only a signed release.
+
+When the new build does not run, it puts the build before back and starts it, and says so. When that one does not run
+either, because the new build had changed the database, it puts the new one back in and says that **HC360 is not
+running**: use the downtime kit, call HyFib, and go on as "Going back" below says.
+
+Already extracted as START-HERE.txt's step 1 says, a bundle updates the server the same way: double-click `HC360-Setup-<version>-win-x64.exe`
+in it, and answer its one question. `--zip <path>` names a zip that is elsewhere.
+
+### Upgrading by hand
 
 1. Tell users: HC360 is unavailable for a few minutes.
 2. Extract the new server package.

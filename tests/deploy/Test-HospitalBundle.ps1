@@ -260,6 +260,7 @@ try {
     $commands = Get-Commands $text
     Assert ($commands.Count -eq 14) "its commands: check, unblock and extract the zip, HC360-Setup with settings, the server's five by hand, the guided installer's plan and run, and the trial workstation's three (found $($commands.Count))"
     Assert ($text -match 'double-click\s+HC360-Setup-1\.0\.0-win-x64\.exe' -and $text -match 'for a test server, which is all this build installs') 'it has HC360-Setup double-clicked first, for a test server from an unsigned build'
+    Assert ($text -match 'Update HealthCare360' -and $text.IndexOf('HC360 runs on this computer already?') -lt $text.IndexOf('1. Check the bundle')) 'and says first how the bundle updates a server that runs HC360 already'
     $problems = @(Get-CommandProblems $commands)
     Assert ($problems.Count -eq 0) "each parses, and uses only the scripts' own parameters ($($problems -join ' | '))"
     Assert ($text -match [regex]::Escape(".\Install-HC360Desktop.ps1 -ServerUrl")) 'an unsigned build: a trial workstation installed by hand (the test server has no kit step)'
