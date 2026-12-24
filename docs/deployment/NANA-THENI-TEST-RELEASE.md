@@ -140,7 +140,7 @@ and the load test refuses an account in that state (it stops with `restriction: 
 with a temporary password other than T6, sign in to it once in the staff app, and change the password to T6: the load
 test signs in all roles with the one in `HC360_LOADTEST_PASSWORD`. Do it on the day of the runs, since a temporary
 password expires after a few hours. On the test server the administrator is shown each new account's temporary password
-(a test server with demonstration data still shows it), and a grant may wait for a second administrator's approval.
+(a test server with demonstration data still shows it), and its roles are given at once.
 
 **The first peak run is a dress rehearsal.** Make it at 10 users for 2 minutes with every part on. Read *Not run* and
 *Failed requests by status*: a 403 is a permission the role lacks, a 404 or 409 a fixture missing or used up, a 400 a

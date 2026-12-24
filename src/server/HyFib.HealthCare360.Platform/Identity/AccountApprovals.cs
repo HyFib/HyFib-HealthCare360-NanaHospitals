@@ -49,8 +49,10 @@ public sealed record PendingAccountChange(Guid ApprovalId, string Kind, string S
 /// (<see cref="ContactChangeKind"/>, the old ones told once it changes) and an account linked or re-linked to a practitioner
 /// (<see cref="PractitionerLinkKind"/>) wait for a second administrator.</item>
 /// </list>
-/// The checker holds <see cref="PlatformPermissions.GrantsApprove"/>, as for access given (<see cref="GrantApprovals"/>), and
-/// the same rule decides whether a change waits: a hospital setting up, which has never had two people who may approve,
+/// An administrator gives others access alone (<see cref="GrantApprovals.DecideAccessAsync"/>), the practitioner a new account
+/// is made with included, but not these: an account in use is its holder's. The checker holds
+/// <see cref="PlatformPermissions.GrantsApprove"/>, and <see cref="GrantApprovals.DecideAsync"/> decides whether a change
+/// waits: a hospital setting up, which has never had two people who may approve,
 /// makes it at once, audited; once it has had two, a change nobody else may approve is refused, but for a Super
 /// Administrator's break-glass. Nobody approves a change to their own account, and the approver must be allowed to manage
 /// the account. A change is made only over the account as it was asked for (<c>approval.stale</c>): for the fields it is
@@ -84,7 +86,7 @@ internal sealed class AccountApprovals(
 
     /// <summary>
     /// Whether a change to the account <paramref name="userId"/> waits for a second administrator, is made at once, or is
-    /// refused: as for access given, with the account's administrative permissions, which only someone who holds them may
+    /// refused (<see cref="GrantApprovals.DecideAsync"/>), with the account's administrative permissions, which only someone who holds them may
     /// approve. A change to one's own account waits for someone else, and is refused when nobody else may approve it.
     /// </summary>
     public async Task<Result<GrantDecision>> DecideAsync(Guid userId, CancellationToken ct) =>

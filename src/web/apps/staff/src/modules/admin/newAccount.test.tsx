@@ -4,11 +4,21 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FACILITY_ID, fakeServer, openScreen, paged, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
+import {
+  FACILITY_ID,
+  fakeServer,
+  openScreen,
+  paged,
+  SCREEN_TESTS,
+  SLOW,
+  STAFF_USER,
+  stubBrowserApis,
+} from '@/test/appScreen';
 import type { NewAccountResponse, RoleListItem } from './api';
 
 // A new account on the hospital's live server (review of 2 December 2026, ID-2): nobody chooses or is shown its temporary
-// password. The screen asks for none, and says where it goes: at once, or once another administrator approves the roles.
+// password. The screen asks for none, and says where it goes: at once when an administrator who may approve grants adds the
+// user, and once such an administrator approves the roles when someone else does.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -52,8 +62,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const addNurse = async (user: ReturnType<typeof userEvent.setup>) => {
-  openScreen('/admin/users');
+/** Manages users, and may not approve grants. */
+const CLERK = { ...STAFF_USER, roles: ['UserAdmin'], permissions: ['admin.users.read', 'admin.users.manage'] };
+
+const addNurse = async (user: ReturnType<typeof userEvent.setup>, as = STAFF_USER) => {
+  openScreen('/admin/users', as);
   await user.click(await screen.findByRole('button', { name: 'Add user' }, SLOW));
   const drawer = await screen.findByRole('dialog', { name: /Add user/ });
   expect(within(drawer).queryByLabelText(/Temporary password/)).not.toBeInTheDocument();
@@ -68,7 +81,7 @@ describe('a new account on the live server', SCREEN_TESTS, () => {
   it('chooses no password, and says it goes to their own number once another administrator approves', async () => {
     serve({ userId: id('100'), sentTo: ['mobile +91******2345'], sent: false, expiresAt: null, approvalId: id('900') });
     const user = userEvent.setup();
-    await addNurse(user);
+    await addNurse(user, CLERK);
 
     const dialog = await screen.findByRole('dialog', { name: 'Account made for Priya Sharma' }, SLOW);
     expect(within(dialog).getByText(/Once they approve, it is sent to their mobile \+91\*{6}2345/)).toBeInTheDocument();
@@ -89,5 +102,6 @@ describe('a new account on the live server', SCREEN_TESTS, () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Account made for Priya Sharma' }, SLOW);
     expect(within(dialog).getByText(/A temporary password was sent to their mobile \+91\*{6}2345/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/another administrator/)).not.toBeInTheDocument();
   });
 });

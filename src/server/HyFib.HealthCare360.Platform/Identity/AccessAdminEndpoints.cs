@@ -40,7 +40,7 @@ public sealed record UserDetail(
     IReadOnlyList<PendingAccountChange>? PendingChanges = null);
 
 /// <param name="FacilityIds">The facilities the user works in; none gives none. Left empty with <paramref name="AllFacilities"/>.</param>
-/// <param name="Reason">Why the user needs the roles and facilities, for the administrator who approves them.</param>
+/// <param name="Reason">Why the user needs the roles and facilities, for the audit trail and for the administrator who approves them, when they wait for one.</param>
 /// <param name="AllFacilities">Every facility, those added later included: access given, like the roles.</param>
 public sealed record CreateUserRequest(
     string UserName,
@@ -57,8 +57,8 @@ public sealed record CreateUserRequest(
 
 /// <param name="FacilityIds">The facilities the user works in; none gives none. Left empty with <paramref name="AllFacilities"/>.</param>
 /// <param name="AllFacilities">
-/// Every facility, those added later included. Given, it waits for a second administrator, as any widening does; taken
-/// back to <paramref name="FacilityIds"/>, it applies at once.
+/// Every facility, those added later included. Given, it is access given, as any widening is
+/// (<see cref="GrantApprovals.DecideAccessAsync"/>); taken back to <paramref name="FacilityIds"/>, it applies at once.
 /// </param>
 public sealed record UpdateUserRequest(
     string DisplayName,
@@ -124,13 +124,13 @@ public sealed record RoleDetail(
     Guid Id, string Name, string? Description, bool IsSystem, IReadOnlyList<string> Permissions, uint Version, PendingRoleGrant? PendingGrant = null,
     bool IsActive = true, PendingRoleActivation? PendingActivation = null);
 
-/// <param name="Reason">Why the role needs the permissions added, for the administrator who approves them.</param>
+/// <param name="Reason">Why the role needs the permissions added, for the audit trail and for the administrator who approves them, when they wait for one.</param>
 public sealed record SaveRoleRequest(string Name, string? Description, IReadOnlyList<string> Permissions, uint? Version, string? Reason = null);
 
-/// <summary>Turns a role off, at once, or asks for it to be turned back on.</summary>
+/// <summary>Turns a role off, or back on: at once, or once a second administrator approves it (<see cref="GrantApprovals.DecideAccessAsync"/>).</summary>
 /// <param name="Active">True to turn the role on, false to turn it off.</param>
 /// <param name="Version">The version the role was shown at: 409 when someone changed it since (REL-04).</param>
-/// <param name="Reason">Why, for the audit trail and for the administrator who approves turning it back on.</param>
+/// <param name="Reason">Why, for the audit trail and for the administrator who approves turning it back on, when it waits for one.</param>
 public sealed record SetRoleActiveRequest(bool? Active, uint Version, string? Reason = null);
 
 public sealed record PermissionItem(string Name, string Description);
@@ -275,12 +275,16 @@ internal static class AccessAdminEndpoints
     }
 
     /// <summary>
-    /// A new member of staff's account. On a hospital's live server nobody chooses or is shown its temporary password, which
-    /// goes to the account's own mobile number or e-mail address (at least one is needed): when its roles wait for a second
-    /// administrator, only once that administrator, shown the mobile number and e-mail address, approves them, and nobody can
-    /// sign in to the account before (a reset is refused until then, <see cref="GrantApprovals.NewAccountUncheckedAsync"/>);
-    /// otherwise at once. So the administrator who makes an account cannot take it over by giving numbers of their own
-    /// (ID-2). The hospital needs SMS or e-mail set up to send it (<see cref="CredentialNotices.NewAccountUnreachableAsync"/>).
+    /// A new member of staff's account. An administrator who may approve grants gives it its roles, facilities and
+    /// practitioner at once, with nobody else asked (<see cref="GrantApprovals.DecideAccessAsync"/>); made by someone who
+    /// manages users without that permission, it waits for one who has it. On a hospital's live server nobody chooses or is
+    /// shown its temporary password, which goes to the account's own mobile number or e-mail address (at least one is
+    /// needed): at once when its roles are given at once; when they wait, only once the administrator who approves them has
+    /// been shown the mobile number and e-mail address, and nobody can sign in to the account before (a reset is refused
+    /// until then, <see cref="GrantApprovals.NewAccountUncheckedAsync"/>). So nobody without the permission to approve grants
+    /// takes over an account they made by giving numbers of their own (ID-2); an administrator who holds it could, and the
+    /// audit trail names who made the account, who gave it access and where the password went. The hospital needs SMS or
+    /// e-mail set up to send it (<see cref="CredentialNotices.NewAccountUnreachableAsync"/>).
     /// On a training or test server (demonstration data), the administrator is shown the temporary password (the API also
     /// takes one given with the request, as the tests make accounts; the staff app lets HC360 make it), and the account may
     /// have neither (<see cref="TemporaryPasswordResponse"/>).
@@ -339,15 +343,16 @@ internal static class AccessAdminEndpoints
             return Error.Validation("user.weak_password", errors[0], new Dictionary<string, string[]> { ["temporaryPassword"] = errors.ToArray() }).ToProblem();
         }
 
-        // A new user's roles and facilities are access given: they wait for a second person who may approve grants.
+        // A new user's roles and facilities are access given: at once by an administrator who may approve grants, or once one
+        // approves them.
         var administrative = await grants.AdministrativeAsync([.. request.RoleIds.Distinct()], ct);
-        var decision = await grants.DecideAsync(self: false, administrative, ct);
+        var decision = await grants.DecideAccessAsync(self: false, administrative, ct);
         if (decision.IsFailure)
         {
             return decision.Error!.ToProblem();
         }
 
-        // So does the practitioner the account is linked to: it signs notes and prescriptions as that doctor.
+        // The practitioner a new account is linked to goes with them: it signs notes and prescriptions as that doctor.
         var linkNow = false;
         if (request.PractitionerId is { } practitionerId)
         {
@@ -401,7 +406,7 @@ internal static class AccessAdminEndpoints
         if (!ask)
         {
             grants.AuditGivenAlone(decision.Value, nameof(User), user.Id,
-                $"{user.UserName}, created with the roles {string.Join(", ", names.Roles(roleIds).Select(r => r.Name))}{(allFacilities ? " in all facilities" : string.Empty)}");
+                $"{user.UserName}, created with the roles {string.Join(", ", names.Roles(roleIds).Select(r => r.Name))}{(allFacilities ? " in all facilities" : string.Empty)}", request.Reason);
         }
 
         if (linkNow)
@@ -559,8 +564,12 @@ internal static class AccessAdminEndpoints
 
         // What narrows access applies at once: roles and facilities taken away (all facilities taken back to some, or a
         // last facility to none), the account deactivated. What widens it (roles and facilities added, all facilities, the
-        // account reactivated) waits for a second person who may approve grants. What already waits is not asked for again.
+        // account reactivated) an administrator who may approve grants gives at once, unless it is to themselves; otherwise it
+        // waits for one, and what already waits is not asked for again. Such an administrator saving the user also gives what
+        // already waits for them, when the form they save still has it: nobody else need approve it.
         var pending = await grants.PendingForUserAsync(user.Id, ct);
+        var decides = pending is not null && !self && request.IsActive && await grants.MayGiveAloneAsync(ct);
+        var waiting = decides ? null : pending;
         var wasActive = user.IsActive;
         user.IsActive = wasActive && request.IsActive;
         var rolesBefore = user.Roles.Select(r => r.RoleId).ToList();
@@ -569,15 +578,15 @@ internal static class AccessAdminEndpoints
         var allBefore = user.AllFacilities;
         var facilitiesBefore = user.Facilities.Select(f => f.FacilityId).ToList();
         var facilityIds = (request.FacilityIds ?? []).Distinct().ToList();
-        var facilities = FacilityGrant.Split(allBefore, facilitiesBefore, request.AllFacilities, facilityIds, pending);
+        var facilities = FacilityGrant.Split(allBefore, facilitiesBefore, request.AllFacilities, facilityIds, waiting);
         user.AllFacilities = facilities.AllNow;
         user.Facilities.RemoveAll(f => !facilities.Now.Contains(f.FacilityId));
         user.Facilities.AddRange(facilities.Now.Where(f => !facilitiesBefore.Contains(f)).Select(f => new UserFacility { UserId = user.Id, FacilityId = f }));
 
-        var addRoles = roleIds.Where(r => !rolesBefore.Contains(r) && pending?.RoleIds.Contains(r) != true).ToList();
+        var addRoles = roleIds.Where(r => !rolesBefore.Contains(r) && waiting?.RoleIds.Contains(r) != true).ToList();
         var addFacilities = facilities.Add;
         var addAll = facilities.AddAll;
-        var activate = !wasActive && request.IsActive && pending?.Activate != true;
+        var activate = !wasActive && request.IsActive && waiting?.Activate != true;
         var decision = GrantDecision.Ask;
         var widens = addRoles.Count > 0 || addFacilities.Count > 0 || addAll || activate;
         if (widens)
@@ -585,7 +594,7 @@ internal static class AccessAdminEndpoints
             // Reactivating gives back what the account's roles hold.
             var administrative = await grants.AdministrativeAsync(activate ? [.. addRoles, .. user.Roles.Select(r => r.RoleId)] : addRoles, ct);
             // The account it changes never approves it: the grant does not wait for them.
-            var decided = await grants.DecideAsync(self: user.Id == current.UserId, administrative, ct, cannotApprove: [user.Id]);
+            var decided = await grants.DecideAccessAsync(self, administrative, ct, cannotApprove: [user.Id]);
             if (decided.IsFailure)
             {
                 return decided.Error!.ToProblem();
@@ -596,8 +605,8 @@ internal static class AccessAdminEndpoints
 
         var giveNow = widens && decision != GrantDecision.Ask;
 
-        // A new account whose numbers nobody else has checked yet (its first request withdrawn or refused): asked for again,
-        // the approver is shown them and approving sends its password; given at once, the password goes now.
+        // A new account whose password was never sent (its first request withdrawn, refused or still waiting): asked for again,
+        // the approver is shown its numbers and approving sends its password; given at once, the password goes now.
         var uncheckedAccount = widens && await grants.NewAccountUncheckedAsync(user.Id, ct);
         if (uncheckedAccount && giveNow
             && await CredentialNotices.NewAccountUnreachableAsync(settings, user.DefaultFacilityId, user.DisplayName, user.Phone, user.Email, ct) is { } unreachable)
@@ -650,8 +659,11 @@ internal static class AccessAdminEndpoints
         if (giveNow)
         {
             grants.AuditGivenAlone(decision, nameof(User), user.Id,
-                $"{user.UserName}: roles {string.Join(", ", names.Roles(addRoles).Select(r => r.Name))}; {(addAll ? "all facilities" : $"{addFacilities.Count} facilities")}{(activate ? "; reactivated" : string.Empty)}");
+                $"{user.UserName}: roles {string.Join(", ", names.Roles(addRoles).Select(r => r.Name))}; {(addAll ? "all facilities" : $"{addFacilities.Count} facilities")}{(activate ? "; reactivated" : string.Empty)}", request.Reason);
         }
+
+        // What waited for this user and is now theirs needs no approval any more.
+        var overtaken = decides && Holds(user, pending!) ? await grants.OvertakeAsync(GrantApprovals.UserGrantKind, nameof(User), user.Id, ct) : null;
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
@@ -693,8 +705,15 @@ internal static class AccessAdminEndpoints
         await transaction.CommitAsync(ct);
         AccountApprovals.Invalidate(sessions, ended);
         permissions.Invalidate(user.Id);
+        await grants.TellOvertakenAsync(overtaken, ct);
         return asked is null ? TypedResults.NoContent() : TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked);
     }
+
+    /// <summary>Whether the user, as saved now, has everything a request waiting for them asks.</summary>
+    private static bool Holds(User user, PendingUserGrant asked) =>
+        asked.RoleIds.All(r => user.Roles.Any(x => x.RoleId == r))
+        && (user.AllFacilities || (!asked.AllFacilities && asked.FacilityIds.All(f => user.Facilities.Any(x => x.FacilityId == f))))
+        && (user.IsActive || !asked.Activate);
 
     /// <summary>
     /// A temporary password goes to the account's own mobile number and e-mail address, never to an administrator, who is
@@ -731,12 +750,12 @@ internal static class AccessAdminEndpoints
             return mayManage.Error!.ToProblem();
         }
 
-        // A new account's numbers are its creator's word until another administrator, shown them, approves its access: a reset
-        // before would send its password to them, to the creator's own phone if they gave it (ID-2).
+        // A new account's numbers are its creator's word until an administrator who may approve grants gives or approves its
+        // access: a reset before would send its password to them, to the creator's own phone if they gave it (ID-2).
         if (await grants.NewAccountUncheckedAsync(user.Id, ct))
         {
             return Error.Rule("user.new_account_unchecked",
-                $"{user.DisplayName}'s account is new: its temporary password goes to its mobile number and e-mail address once another administrator, shown them, approves its access, and not before. If that request was withdrawn or refused, ask for the access again.").ToProblem();
+                $"{user.DisplayName}'s account is new: its temporary password goes to its mobile number and e-mail address once its roles are given, and not before. An administrator who may approve grants gives them by opening the user and saving, or by approving the request. If that request was withdrawn or refused, add the roles again.").ToProblem();
         }
 
         var sendable = !string.IsNullOrWhiteSpace(user.Phone) || !string.IsNullOrWhiteSpace(user.Email);
@@ -911,9 +930,10 @@ internal static class AccessAdminEndpoints
     }
 
     /// <summary>
-    /// Turns a role off at once, or asks for it to be turned back on (<see cref="Role.IsActive"/>). Off narrows access: its
-    /// holders lose what it gives from their next request. On gives everyone who holds it back what it holds, so it waits for a
-    /// second person who may approve grants, as giving the role to each of them would (<see cref="GrantApprovals"/>). The
+    /// Turns a role off, or back on (<see cref="Role.IsActive"/>). Off narrows access, at once: its holders lose what it
+    /// gives from their next request. On gives everyone who holds it back what it holds: at once by an administrator who may
+    /// approve grants and does not hold the role, and otherwise once one approves it, as giving the role to each of them
+    /// would be (<see cref="GrantApprovals.DecideAccessAsync"/>). The
     /// Super Administrator's role is how the hospital is administered and every portal account holds the Patient role
     /// (which the patient portal's switch turns off), so neither is ever off; and nobody turns off a role they hold, which
     /// would take their own access with nobody to give it back.
@@ -981,8 +1001,8 @@ internal static class AccessAdminEndpoints
         }
 
         // Turning it back on gives its holders what it holds: the administrative permissions among them only someone who
-        // holds them may approve, as only they may give them; and someone who holds the role gives it to themselves.
-        var decision = await grants.DecideAsync(holds, await grants.AdministrativeAsync([role.Id], ct), ct, await grants.HoldersAsync(role.Id, ct));
+        // holds them may give or approve; and someone who holds the role gives it to themselves.
+        var decision = await grants.DecideAccessAsync(holds, await grants.AdministrativeAsync([role.Id], ct), ct, await grants.HoldersAsync(role.Id, ct));
         if (decision.IsFailure)
         {
             return decision.Error!.ToProblem();
@@ -1002,9 +1022,11 @@ internal static class AccessAdminEndpoints
             Details = new { reason },
             Severity = AuditSeverity.Warning,
         });
-        grants.AuditGivenAlone(decision.Value, nameof(Role), role.Id, $"the role {role.Name} turned back on");
+        grants.AuditGivenAlone(decision.Value, nameof(Role), role.Id, $"the role {role.Name} turned back on", reason);
+        var overtaken = await grants.OvertakeAsync(GrantApprovals.RoleActivationKind, nameof(Role), role.Id, ct);
         await db.SaveChangesAsync(ct);
         permissions.InvalidateAll();
+        await grants.TellOvertakenAsync(overtaken, ct);
         return TypedResults.NoContent();
     }
 
@@ -1012,7 +1034,7 @@ internal static class AccessAdminEndpoints
     /// Why the role named <paramref name="roleName"/> may not be turned on (<paramref name="on"/>) or off by someone who
     /// holds it, or not (<paramref name="holds"/>); null when it may. The Super Administrator and Patient roles are never
     /// switched, and nobody turns off a role they hold. Turning a held role on is not refused here: it waits for someone
-    /// else, as access given to oneself does (<see cref="GrantApprovals.DecideAsync"/>).
+    /// else, as access given to oneself does (<see cref="GrantApprovals.DecideAccessAsync"/>).
     /// </summary>
     internal static Error? RoleSwitchRefusal(string roleName, bool on, bool holds) => roleName switch
     {
@@ -1051,12 +1073,13 @@ internal static class AccessAdminEndpoints
             return mayGrant.Error!.ToProblem();
         }
 
-        // A new role's permissions are access given to whoever will hold it: they wait for a second person.
+        // A new role's permissions are access given to whoever will hold it: at once by an administrator who may approve
+        // grants, or once one approves them.
         var wanted = request.Permissions.Distinct(StringComparer.Ordinal).ToList();
         var decision = GrantDecision.Ask;
         if (wanted.Count > 0)
         {
-            var decided = await grants.DecideAsync(self: false, [.. wanted.Where(PlatformPermissions.IsAdministrative)], ct);
+            var decided = await grants.DecideAccessAsync(self: false, [.. wanted.Where(PlatformPermissions.IsAdministrative)], ct);
             if (decided.IsFailure)
             {
                 return decided.Error!.ToProblem();
@@ -1081,7 +1104,7 @@ internal static class AccessAdminEndpoints
         });
         if (!ask && wanted.Count > 0)
         {
-            grants.AuditGivenAlone(decision, nameof(Role), role.Id, $"the role {role.Name}, created with {string.Join(", ", wanted)}");
+            grants.AuditGivenAlone(decision, nameof(Role), role.Id, $"the role {role.Name}, created with {string.Join(", ", wanted)}", request.Reason);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -1167,18 +1190,21 @@ internal static class AccessAdminEndpoints
         role.Description = request.Description?.Trim();
         var wanted = request.Permissions.Distinct().ToHashSet(StringComparer.Ordinal);
 
-        // Permissions taken away apply at once; those added wait for a second person who may approve grants, unless
-        // they already wait. Adding to a role you hold is giving them to yourself.
+        // Permissions taken away apply at once. Those added an administrator who may approve grants gives at once, with those
+        // already waiting that the form still has, unless they hold the role: adding to a role you hold is giving them to
+        // yourself. Otherwise they wait for one, unless they already wait.
         var removed = role.Permissions.Where(p => !wanted.Contains(p.Permission)).Select(p => p.Permission).ToList();
         role.Permissions.RemoveAll(p => !wanted.Contains(p.Permission));
         var pending = await grants.PendingForRoleAsync(role.Id, ct);
-        var adding = wanted.Where(p => role.Permissions.All(x => x.Permission != p) && pending?.Permissions.Contains(p) != true).Order(StringComparer.Ordinal).ToList();
+        var self = current.UserId is { } me && await db.Set<UserRole>().AnyAsync(ur => ur.UserId == me && ur.RoleId == role.Id, ct);
+        var decides = pending is not null && !self && await grants.MayGiveAloneAsync(ct);
+        var waiting = decides ? null : pending;
+        var adding = wanted.Where(p => role.Permissions.All(x => x.Permission != p) && waiting?.Permissions.Contains(p) != true).Order(StringComparer.Ordinal).ToList();
         var decision = GrantDecision.Ask;
         if (adding.Count > 0)
         {
-            var self = current.UserId is { } me && await db.Set<UserRole>().AnyAsync(ur => ur.UserId == me && ur.RoleId == role.Id, ct);
             // Its holders never approve it (it gives them the permissions too): the grant does not wait for them.
-            var decided = await grants.DecideAsync(self, [.. adding.Where(PlatformPermissions.IsAdministrative)], ct, await grants.HoldersAsync(role.Id, ct));
+            var decided = await grants.DecideAccessAsync(self, [.. adding.Where(PlatformPermissions.IsAdministrative)], ct, await grants.HoldersAsync(role.Id, ct));
             if (decided.IsFailure)
             {
                 return decided.Error!.ToProblem();
@@ -1201,8 +1227,13 @@ internal static class AccessAdminEndpoints
         });
         if (giveNow)
         {
-            grants.AuditGivenAlone(decision, nameof(Role), role.Id, $"the role {role.Name}: {string.Join(", ", added)}");
+            grants.AuditGivenAlone(decision, nameof(Role), role.Id, $"the role {role.Name}: {string.Join(", ", added)}", request.Reason);
         }
+
+        // What waited for this role and is now in it needs no approval any more.
+        var overtaken = decides && pending!.Permissions.All(p => role.Permissions.Any(x => x.Permission == p))
+            ? await grants.OvertakeAsync(GrantApprovals.RoleGrantKind, nameof(Role), role.Id, ct)
+            : null;
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
@@ -1220,6 +1251,7 @@ internal static class AccessAdminEndpoints
 
         await transaction.CommitAsync(ct);
         permissions.InvalidateAll();
+        await grants.TellOvertakenAsync(overtaken, ct);
         return asked is null ? TypedResults.NoContent() : TypedResults.Accepted($"/api/v1/approvals/{asked.Id}", asked);
     }
 

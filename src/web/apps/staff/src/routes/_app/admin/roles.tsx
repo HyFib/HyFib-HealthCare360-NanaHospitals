@@ -25,7 +25,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { AddRegular, DeleteRegular, DismissRegular } from '@fluentui/react-icons';
-import { humanize, isApiError } from '@hc360/core';
+import { humanize, isApiError, useSession } from '@hc360/core';
 import {
   CloseRequestScope,
   ConfirmDialog,
@@ -147,15 +147,28 @@ function RolesPage() {
 }
 
 /**
- * Asks before a role is turned off (who loses what, and who is left with nothing) or back on (which another administrator
- * who may approve grants decides), with a reason for the audit trail and the approver. Off applies at once; on waits.
+ * Whether what the signed-in user adds to a role is given as soon as they save it: they may approve grants, and do not
+ * hold the role, which would be giving themselves access. Otherwise it waits for another administrator. The server decides
+ * it again on every save.
+ */
+function useGivesAlone(roleName: string | null): boolean {
+  const mayApprove = usePermission('admin.grants.approve');
+  const holdsIt = useSession((s) => roleName !== null && (s.user?.roles.includes(roleName) ?? false));
+  return mayApprove && !holdsIt;
+}
+
+/**
+ * Asks before a role is turned off (who loses what, and who is left with nothing) or back on, with a reason for the audit
+ * trail. Off applies at once; so does on, by an administrator who may approve grants, and otherwise it waits for one, who
+ * reads the reason.
  */
 function RoleSwitchDialog({ role, on, onClose }: { role: RoleListItem; on: boolean; onClose: () => void }) {
   const styles = useStyles();
   const notify = useNotify();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState('');
-  const question = on ? turnOnRoleQuestion(role) : turnOffRoleQuestion(role);
+  const givesAlone = useGivesAlone(role.name);
+  const question = on ? turnOnRoleQuestion(role, givesAlone) : turnOffRoleQuestion(role, givesAlone);
 
   const change = useMutation({
     mutationFn: () => setRoleActive(role.id, on, role.version, reason.trim() || null),
@@ -200,7 +213,7 @@ function RoleSwitchDialog({ role, on, onClose }: { role: RoleListItem; on: boole
     >
       <div className={styles.dialogBody}>
         <Text block>{question.body}</Text>
-        <Field label={on ? 'Reason, for the approver' : 'Reason'} hint="Kept in the audit trail.">
+        <Field label={on && !givesAlone ? 'Reason, for the approver' : 'Reason'} hint="Kept in the audit trail.">
           <Textarea value={reason} onChange={(_, d) => setReason(d.value)} rows={2} maxLength={500} />
         </Field>
       </div>
@@ -258,7 +271,8 @@ function RoleForm({
   const queryClient = useQueryClient();
   const [name, setName] = useState(role?.name ?? '');
   const [description, setDescription] = useState(role?.description ?? '');
-  // Permissions waiting for approval are shown as given: saving the role again asks for nothing twice.
+  const givesAlone = useGivesAlone(role?.name ?? null) && !readOnly;
+  // Permissions waiting for approval are shown as given: saving the role gives them, or asks for nothing twice.
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set([...(role?.permissions ?? []), ...(role?.pendingGrant?.permissions ?? [])]),
   );
@@ -317,7 +331,7 @@ function RoleForm({
       return role ? api.put(`/api/v1/admin/roles/${role.id}`, body) : api.post('/api/v1/admin/roles', body);
     },
     onSuccess: (result) => {
-      // Permissions added wait for another administrator who may approve grants.
+      // Permissions added by someone who does not give access alone wait for an administrator who may approve grants.
       const asked =
         askedForApproval(result) ??
         (result && typeof result === 'object' && 'pendingGrant' in result && (result as RoleDetail).pendingGrant
@@ -407,6 +421,7 @@ function RoleForm({
               what="Turning the role back on"
               requestedBy={role.pendingActivation.requestedBy}
               requestedAt={role.pendingActivation.requestedAt}
+              decides={givesAlone ? 'Turn it on from the list of roles to give it back now.' : undefined}
             />
           )}
           {pending && (
@@ -415,12 +430,17 @@ function RoleForm({
               what={`Permissions ${pending.permissions.join(', ')}`}
               requestedBy={pending.requestedBy}
               requestedAt={pending.requestedAt}
+              decides={givesAlone ? 'They are ticked below: save the role to give them now.' : undefined}
             />
           )}
           {!readOnly && !isWildcard && (
             <Field
-              label="Reason, for the approver"
-              hint="Why the role needs the permissions you add. Added permissions wait for another administrator who may approve grants."
+              label={givesAlone ? 'Reason' : 'Reason, for the approver'}
+              hint={
+                givesAlone
+                  ? 'Why the role needs the permissions you add. They are given when you save, and the reason is kept in the audit trail.'
+                  : 'Why the role needs the permissions you add. Added permissions wait for another administrator who may approve grants.'
+              }
             >
               <Textarea value={reason} onChange={(_, d) => setReason(d.value)} rows={2} maxLength={500} />
             </Field>

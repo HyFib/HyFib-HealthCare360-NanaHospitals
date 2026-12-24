@@ -56,7 +56,7 @@ Most screens here are shown only to people who hold the matching permission, so 
 3. The administrator sets targets in **KPI targets**; the owner role is told when a figure turns amber or red.
 
 ### Approvals (maker-checker)
-Some changes are too sensitive for one person: a price, a refund, a patient merge, a salary change, giving someone a role. The person who needs the change **asks** for it, with a reason. Until a second person approves, **what is in force stays in force**. The person who asked can never approve it, and for pay and leave changes neither can the employee concerned. The second person opens the request in **Approvals**, reads what changes, and either **Approves** (the change is made then) or **Rejects** with a reason. The person who asked may **Withdraw** it.
+Some changes are too sensitive for one person: a price, a refund, a patient merge, a salary change, a colleague's mobile number. The person who needs the change **asks** for it, with a reason. Until a second person approves, **what is in force stays in force**. The person who asked can never approve it, and for pay and leave changes neither can the employee concerned. The second person opens the request in **Approvals**, reads what changes, and either **Approves** (the change is made then) or **Rejects** with a reason. The person who asked may **Withdraw** it.
 - **Waiting for approval** → **Approved** / **Rejected** / **Withdrawn**.
 - A request not decided in time shows as expired.
 - **Approved, not made**: the approval was given but the change could no longer be made (for example the record changed meanwhile). Nothing was changed, and the screen says why.
@@ -433,7 +433,7 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 - **Pharmacy, stores and purchase:** invoice cancellations and returns, ward returns not restocked, goods receipts into stock or above the purchase order, purchase returns, recalled or cold-chain batches released, transfers received short, supplier payable adjustments.
 - **Not here:** purchase orders and requisitions are approved on the order or the requisition itself (Purchase orders or Requisitions, status **Awaiting approval**). A purchase approver sees at the top of **To decide** how many wait, with buttons that open them.
 - **HR:** salary bank account or payment mode, salary structure, payroll earnings and overrides, imported inputs, deductions taken off, minimum wage, leave credit and encashment, attendance exemption, roster swaps.
-- **Access and administration:** access given to a user, permissions added to a role, a role turned back on, temporary passwords, two-step verification resets, practitioner links, another administration desktop, a setting loosened, audit trail retention and purge.
+- **Access and administration:** access given to a user, permissions added to a role and a role turned back on, when the person giving them may not approve grants or gives them to themselves; temporary passwords for an account with no mobile number or e-mail address, two-step verification resets, practitioner links, another administration desktop, a setting loosened, audit trail retention and purge.
 - **Privacy, quality and others:** a breach closed or patients taken off its notification list, a data protection impact assessment, sentinel events closed, bulk campaigns scheduled, SMART on FHIR clients, analyser devices, canteen, ambulance, blood bank and dialysis items.
 
 ## Administration
@@ -443,16 +443,16 @@ Some changes are too sensitive for one person: a price, a refund, a patient merg
 
 **Purpose.** Staff accounts, their roles and sign-in security.
 **What it shows.** Name, roles, **Two-step**, last sign-in, status (including **Locked** and **Deactivated**); filters for search, role and status.
-**What you can do.** **Add user** (user name, full name, e-mail, mobile, roles, **Works in** facilities or all facilities, **Linked doctor / practitioner**, a reason for the approver, **Account is active**); edit; **Reset password**; **Reset two-step verification**; **Sign out everywhere**; **Sign out everyone** (super administrator, `admin.system.manage`; ends every staff and patient portal session).
-**Rules and checks.** Roles you add, a link to a doctor, a temporary password and a two-step reset wait for another administrator who may approve grants (see Approvals). A temporary password is sent to the user's own mobile and e-mail and shown to nobody; on a training or test server it is shown once. The user must change it at next sign-in.
+**What you can do.** **Add user** (user name, full name, e-mail, mobile, roles, **Works in** facilities or all facilities, **Linked doctor / practitioner**, a reason, **Account is active**); edit; **Reset password**; **Reset two-step verification**; **Sign out everywhere**; **Sign out everyone** (super administrator, `admin.system.manage`; ends every staff and patient portal session).
+**Rules and checks.** A new user, and roles and facilities you add, are given when you save: a hospital admin or super admin needs nobody's approval, and the reason goes to the audit trail. What someone asked for before shows as **Waiting for approval**, already filled in: save to give it. These still wait for another administrator who may approve grants (see Approvals): access you give yourself, another user's e-mail or mobile number, a link to a doctor on an existing account, a two-step reset, and a password reset for an account with no mobile number or e-mail address. A temporary password is sent to the user's own mobile and e-mail and shown to nobody; on a training or test server it is shown once. The user must change it at next sign-in.
 
 ### 44. Roles and permissions
-**Where:** Administration › Administration › Roles and permissions · **Route:** `/admin/roles` · **Used by:** Hospital admin to view (`admin.users.read`); Super admin to change (`admin.roles.manage`)
+**Where:** Administration › Administration › Roles and permissions · **Route:** `/admin/roles` · **Used by:** Hospital admin and super admin (`admin.users.read` to view, `admin.roles.manage` to change)
 
 **Purpose.** Define what each role may do.
 **What it shows.** Role, **Built-in** marker, description, number of permissions, users, **In use** switch. A role's panel lists its permissions in groups with a filter.
-**What you can do.** **New role** (name, description, permissions, reason for the approver); edit permissions; turn a role on or off (**Role turned off** removes what it gives from everyone who holds it); delete a role.
-**Rules and checks.** Give users roles, not individual permissions. Added permissions, and turning a role back on, wait for another administrator who may approve grants; changes apply within two minutes. A role with every permission cannot be edited. Users who have only a deleted role lose access.
+**What you can do.** **New role** (name, description, permissions, reason); edit permissions; turn a role on or off (**Role turned off** removes what it gives from everyone who holds it); delete a role.
+**Rules and checks.** Give users roles, not individual permissions. Added permissions, and turning a role back on, need nobody's approval when a hospital admin or super admin saves them, except on a role you hold yourself, which waits for another administrator. You can give only the administration permissions you hold. Changes apply within two minutes. A role with every permission cannot be edited. Users who have only a deleted role lose access.
 
 ### 45. Devices
 **Where:** Administration › Administration › Devices · **Route:** `/admin/devices` · **Used by:** Hospital admin (`admin.devices.manage`)

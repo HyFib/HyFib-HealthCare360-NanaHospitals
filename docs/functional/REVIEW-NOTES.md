@@ -32,7 +32,7 @@ These came up while reading the code for the [functional guide](README.md), and 
     - `crm.campaigns.approve`;
     - `rpm.alerts.escalation`;
     - `tasks.escalations`.
-13. **`admin.roles.manage`, `admin.system.manage`, `admin.integrations.manage` and `admin.backups.manage`** are held only by Super admin. That is probably intended; it is listed so the choice is explicit.
+13. **`admin.system.manage`, `admin.integrations.manage` and `admin.backups.manage`** are held only by Super admin. That is probably intended; it is listed so the choice is explicit. (`admin.roles.manage` was here too; hospital administrators hold it by default since 24 December 2026.)
 
 ## A screen that names the wrong people
 

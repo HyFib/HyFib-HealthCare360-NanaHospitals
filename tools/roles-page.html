@@ -312,9 +312,9 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
             <table class="switches">
               <thead><tr><th scope="col">Question</th><th scope="col">Where</th><th scope="col">Who may change it</th><th scope="col">Off</th><th scope="col">Back on</th></tr></thead>
               <tbody>
-                <tr><th scope="row">May this person use HC360?</th><td>Administration › Users, <em>Account is active</em></td><td><code>admin.users.manage</code>, and only on an account whose administrative permissions they hold themselves</td><td>At once, and the person's sessions end</td><td>Waits for a second administrator who may approve grants</td></tr>
-                <tr><th scope="row">Does this role give anything?</th><td>Administration › Roles and permissions, <em>In use</em></td><td><code>admin.roles.manage</code> (the Super Administrator by default)</td><td>From each holder's next request. Holders keep the role but get nothing from it: no permission, no work sent to them, no part in approving grants</td><td>Waits for a second administrator who may approve grants and does not hold the role</td></tr>
-                <tr><th scope="row">What may a role do?</th><td>Administration › Roles and permissions, the role's permissions</td><td><code>admin.roles.manage</code></td><td>A permission taken away applies at once</td><td>A permission added waits for a second administrator</td></tr>
+                <tr><th scope="row">May this person use HC360?</th><td>Administration › Users, <em>Account is active</em></td><td><code>admin.users.manage</code>, and only on an account whose administrative permissions they hold themselves</td><td>At once, and the person's sessions end</td><td>At once by an administrator who may approve grants; otherwise it waits for one</td></tr>
+                <tr><th scope="row">Does this role give anything?</th><td>Administration › Roles and permissions, <em>In use</em></td><td><code>admin.roles.manage</code> (hospital administrators; the Super Administrator holds everything)</td><td>From each holder's next request. Holders keep the role but get nothing from it: no permission, no work sent to them, no part in approving grants</td><td>At once by an administrator who may approve grants and does not hold the role; otherwise it waits for one</td></tr>
+                <tr><th scope="row">What may a role do?</th><td>Administration › Roles and permissions, the role's permissions</td><td><code>admin.roles.manage</code></td><td>A permission taken away applies at once</td><td>A permission added applies at once by an administrator who may approve grants and does not hold the role; otherwise it waits for one</td></tr>
                 <tr><th scope="row">Is a part of HC360 in use here?</th><td>Hospital setup › Features</td><td><code>admin.settings.manage</code></td><td>At once: its endpoints refuse requests and both apps hide it</td><td>At once</td></tr>
               </tbody>
             </table>
@@ -323,11 +323,11 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
         <div>
           <h3>Rules every switch follows</h3>
           <ul class="rules">
-            <li>Narrowing access applies at once. Widening it waits for a second person. Nobody approves their own request, or access given to themselves.</li>
+            <li>Narrowing access applies at once. So does widening it, by an administrator who may approve grants and gives it to someone else; otherwise it waits for one. Nobody approves their own request, or access given to themselves.</li>
             <li>The Super Administrator and Patient roles are never turned off. Nobody turns off their own account, or a role they hold.</li>
             <li>A role that is off still binds its holders: the two-step verification, enrolled workstation and idle lock it requires still apply.</li>
             <li>Before a role is turned off, the screen says how many people hold it and for how many it is the only role in use.</li>
-            <li>Every change is in the audit trail, with the approval that gave the access.</li>
+            <li>Every change is in the audit trail, with who gave the access alone, and why, or the approval that gave it.</li>
           </ul>
         </div>
         <div>

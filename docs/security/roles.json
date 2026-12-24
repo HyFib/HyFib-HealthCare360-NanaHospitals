@@ -39,6 +39,7 @@
         "admin.notifications.manage",
         "admin.numbering.manage",
         "admin.print.manage",
+        "admin.roles.manage",
         "admin.settings.manage",
         "admin.system.read",
         "admin.users.manage",
@@ -259,7 +260,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 1407,
+      "endpoints": 1411,
       "mfa": "required-by-role",
       "canBeTurnedOff": true
     },
@@ -1378,7 +1379,7 @@
     {
       "name": "admin.grants.approve",
       "area": "Administration",
-      "description": "Approve roles, facilities and permissions another administrator gives",
+      "description": "Give users and roles access without a second person, and approve what waits for one",
       "defaultRoles": [
         "HospitalAdmin"
       ],
@@ -1428,7 +1429,9 @@
       "name": "admin.roles.manage",
       "area": "Administration",
       "description": "Create roles and assign permissions",
-      "defaultRoles": [],
+      "defaultRoles": [
+        "HospitalAdmin"
+      ],
       "administrative": true,
       "endpoints": 4
     },
