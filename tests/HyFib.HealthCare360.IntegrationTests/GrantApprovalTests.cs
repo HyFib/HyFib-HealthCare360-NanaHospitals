@@ -47,7 +47,7 @@ public sealed class GrantApprovalTests(HospitalServer server)
             var user = await admin.GetAsync<UserDetail>($"{UsersPath}/{created.UserId}");
             (user.RoleIds.Single(), user.FacilityIds.Single(), user.PendingGrant).ShouldBe((frontOffice, facility, null));
             (await AuditCountAsync(GrantApprovals.AloneAction, user.Id, AuditSeverity.Warning)).ShouldBe(1, "not a break-glass");
-            (await AuditDetailsAsync(GrantApprovals.AloneAction, user.Id)).ShouldContain("Joins the hospital.");
+            (await AuditDetailsAsync(GrantApprovals.AloneAction, user.Id)).ShouldNotBeNull().ShouldContain("Joins the hospital.");
 
             // So does a user given another role, and one brought back.
             await SavedAtOnceAsync(admin, $"{UsersPath}/{user.Id}", Update(user, [frontOffice, nurse]));
@@ -431,32 +431,32 @@ public sealed class GrantApprovalTests(HospitalServer server)
         var desk = await server.CreateRoleAsync(admin, new SaveRoleRequest("IT theatre desk " + Suffix(), "Reads masters", [PlatformPermissions.MastersRead], Version: null));
         var userName = "it-grant-live-" + Suffix();
         await server.CreateStaffAccountAsync(userName, desk.Name);
-        var (clerk, _) = await server.SignInNewSessionAsync(userName);
+        var (member, _) = await server.SignInNewSessionAsync(userName);
 
         // A permission added to their role works the moment it is approved, not a few minutes later.
-        await ShowsAsync(clerk, TheatresPath, HttpStatusCode.Forbidden);
+        await ShowsAsync(member, TheatresPath, HttpStatusCode.Forbidden);
         using (var asked = await clerk.SendRawAsync(HttpMethod.Put, $"{RolesPath}/{desk.Id}", new SaveRoleRequest(
                    desk.Name, desk.Description, [PlatformPermissions.MastersRead, "ot.read"], desk.Version)))
         {
             asked.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-            await ShowsAsync(clerk, TheatresPath, HttpStatusCode.Forbidden, "not while it waits");
+            await ShowsAsync(member, TheatresPath, HttpStatusCode.Forbidden, "not while it waits");
             await server.ApproveGrantAsync((await ApiClient.ReadAsync<ApprovalRequestDto>(asked, HttpMethod.Put, $"{RolesPath}/{desk.Id}")).Id);
         }
 
-        await ShowsAsync(clerk, TheatresPath, HttpStatusCode.OK, "the permissions the server held for the role's holders are forgotten once it is given");
+        await ShowsAsync(member, TheatresPath, HttpStatusCode.OK, "the permissions the server held for the role's holders are forgotten once it is given");
 
         // So does a role given to them.
-        await ShowsAsync(clerk, BloodUnitsPath, HttpStatusCode.Forbidden);
+        await ShowsAsync(member, BloodUnitsPath, HttpStatusCode.Forbidden);
         var user = await clerk.GetAsync<UserDetail>($"{UsersPath}/{(await FindUserAsync(clerk, userName)).Id}");
         using (var asked = await clerk.SendRawAsync(HttpMethod.Put, $"{UsersPath}/{user.Id}",
                    Update(user, [.. user.RoleIds, await RoleIdAsync(clerk, SystemRoles.Nurse)])))
         {
             asked.StatusCode.ShouldBe(HttpStatusCode.Accepted);
-            await ShowsAsync(clerk, BloodUnitsPath, HttpStatusCode.Forbidden, "not while it waits");
+            await ShowsAsync(member, BloodUnitsPath, HttpStatusCode.Forbidden, "not while it waits");
             await server.ApproveGrantAsync((await ApiClient.ReadAsync<ApprovalRequestDto>(asked, HttpMethod.Put, $"{UsersPath}/{user.Id}")).Id);
         }
 
-        await ShowsAsync(clerk, BloodUnitsPath, HttpStatusCode.OK, "the permissions the server held for them are forgotten once it is given");
+        await ShowsAsync(member, BloodUnitsPath, HttpStatusCode.OK, "the permissions the server held for them are forgotten once it is given");
     }
 
     [Fact]
