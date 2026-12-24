@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PHARMACY_ANSWERS } from '@/test/accessibility/fixtures/pharmacy';
+import { paged } from '@/test/fakeApi';
 import { fakeServer, json, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
 import {
   ANSWERS as CAMP_RECORDS,
@@ -126,6 +127,22 @@ describe('recording camp visitors', SCREEN_TESTS, () => {
     expect(await screen.findByText(/1 without vital signs/, {}, SLOW)).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(server.requests.some((r) => r.url.pathname.startsWith('/api/v1/camp-records/visitors'))).toBe(false);
+  });
+
+  it('shows whoever only enters people the camp, and not how many came', async () => {
+    stubBrowserApis();
+    const camp = { ...CAMPS_FOR_VISITORS[0]!, doctorName: null, peopleRecorded: null, withoutVitals: null };
+    fakeServer({
+      ...PHARMACY_ANSWERS,
+      ...CAMP_RECORDS,
+      'GET /api/v1/camp-records/camps': paged([camp]),
+      [`GET /api/v1/camp-records/camps/${RECORD_ID}`]: camp,
+    });
+    openScreen('/camp-records/enter');
+
+    expect(await screen.findByRole('textbox', { name: /^Name/ }, SLOW)).toBeInTheDocument();
+    expect(screen.getByText(`${camp.number} · ${camp.place}`)).toBeInTheDocument();
+    expect(screen.queryByText(/recorded|without vital signs/)).not.toBeInTheDocument();
   });
 
   it('lets whoever entered a person correct them, from what they typed', async () => {

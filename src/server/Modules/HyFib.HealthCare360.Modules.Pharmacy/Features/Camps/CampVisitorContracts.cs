@@ -67,8 +67,8 @@ public sealed record CampForVisitors(
     string Place,
     string? DoctorName,
     MedicalCampStatus Status,
-    int PeopleRecorded,
-    int WithoutVitals);
+    int? PeopleRecorded,
+    int? WithoutVitals);
 
 /// <param name="Phone">Masked, like the alternate number; opening the person shows both in full.</param>
 /// <param name="AadhaarLast4">The last four digits, all that is kept of the Aadhaar number.</param>

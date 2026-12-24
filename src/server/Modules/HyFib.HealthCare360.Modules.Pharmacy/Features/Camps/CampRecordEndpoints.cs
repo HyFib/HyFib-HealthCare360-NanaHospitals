@@ -10,9 +10,10 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 
 /// <summary>
 /// /api/v1/camp-records: the people seen at medical camps, with their vital signs, apart from the camps' medicines
-/// (<see cref="CampEndpoints"/>). Health details of people who are not registered patients. Those at the camp record them
-/// (<c>camps.records.enter</c>) and are answered with a number, never with what is on record; only the administration sees,
-/// searches and corrects them (<c>camps.records.manage</c>), and reading them is recorded as PHI access.
+/// (<see cref="CampEndpoints"/>). Health details of people who are not registered patients. Recording them
+/// (<c>camps.records.enter</c>) is answered with a number, never with what is on record; seeing, searching and correcting them
+/// is <c>camps.records.manage</c>, and reading them is recorded as PHI access. By default every staff role records people, and
+/// the administration alone sees them.
 /// </summary>
 internal static class CampRecordEndpoints
 {
@@ -39,19 +40,39 @@ internal static class CampRecordEndpoints
             .RequirePermission(PharmacyPermissions.CampRecordsManage).WithValidation<CampVisitorErrorRequest>();
     }
 
-    /// <summary>The camps to choose from, newest camp day first; a cancelled one saw nobody.</summary>
-    private static async Task<IResult> Camps([AsParameters] PageQuery query, HospitalDbContext db, CancellationToken ct) =>
-        TypedResults.Ok(await ForVisitors(db, db.Set<MedicalCamp>().AsNoTracking().Where(c => c.Status != MedicalCampStatus.Cancelled)
-                .OrderByDescending(c => c.CampDate).ThenByDescending(c => c.Number))
+    /// <summary>
+    /// The camps to choose from, newest camp day first: for the administration every camp but a cancelled one, which saw nobody;
+    /// for whoever only records people, the open ones.
+    /// </summary>
+    private static async Task<IResult> Camps(
+        [AsParameters] PageQuery query, HospitalDbContext db, ICurrentUser currentUser, IPermissionService permissions, CancellationToken ct)
+    {
+        var seesVisitors = await SeesVisitorsAsync(currentUser, permissions, ct);
+        var camps = db.Set<MedicalCamp>().AsNoTracking()
+            .Where(c => seesVisitors ? c.Status != MedicalCampStatus.Cancelled : c.Status == MedicalCampStatus.Open);
+        return TypedResults.Ok(await ForVisitors(db, camps.OrderByDescending(c => c.CampDate).ThenByDescending(c => c.Number), seesVisitors)
             .ToPagedResultAsync(query.ToRequest(), ct));
+    }
 
-    private static async Task<IResult> Camp(Guid campId, HospitalDbContext db, CancellationToken ct) =>
-        await ForVisitors(db, db.Set<MedicalCamp>().AsNoTracking().Where(c => c.Id == campId)).FirstOrDefaultAsync(ct) is { } camp
+    /// <summary>One camp, whatever its state: whoever is recording people when it is closed is told so.</summary>
+    private static async Task<IResult> Camp(
+        Guid campId, HospitalDbContext db, ICurrentUser currentUser, IPermissionService permissions, CancellationToken ct) =>
+        await ForVisitors(db, db.Set<MedicalCamp>().AsNoTracking().Where(c => c.Id == campId), await SeesVisitorsAsync(currentUser, permissions, ct))
+            .FirstOrDefaultAsync(ct) is { } camp
             ? TypedResults.Ok(camp)
             : Error.NotFound(nameof(MedicalCamp), campId).ToProblem();
 
-    private static IQueryable<CampForVisitors> ForVisitors(HospitalDbContext db, IQueryable<MedicalCamp> camps)
+    private static async Task<bool> SeesVisitorsAsync(ICurrentUser currentUser, IPermissionService permissions, CancellationToken ct) =>
+        currentUser.UserId is { } me && await permissions.HasPermissionAsync(me, PharmacyPermissions.CampRecordsManage, ct);
+
+    /// <summary>What tells one camp from another; its doctor and how many came only for those who see the visitors.</summary>
+    private static IQueryable<CampForVisitors> ForVisitors(HospitalDbContext db, IQueryable<MedicalCamp> camps, bool seesVisitors)
     {
+        if (!seesVisitors)
+        {
+            return camps.Select(c => new CampForVisitors(c.Id, c.Number, c.Name, c.CampDate, c.Place, null, c.Status, null, null));
+        }
+
         var visitors = db.Set<CampVisitor>().Where(v => !v.IsEnteredInError);
         return camps.Select(c => new CampForVisitors(
             c.Id, c.Number, c.Name, c.CampDate, c.Place, c.DoctorName, c.Status,

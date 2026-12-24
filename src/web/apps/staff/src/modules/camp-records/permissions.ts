@@ -1,6 +1,6 @@
 /** Permission names the camp records use (server: PharmacyPermissions). */
 export const CAMP_RECORDS_PERMISSIONS = {
-  /** Record the people seen at a camp; it opens nobody already saved. */
+  /** Record the people seen at a camp: every staff role. It opens nobody already saved. */
   enter: 'camps.records.enter',
   /** See, search and correct everyone recorded: the administration, unless the hospital decides otherwise. */
   manage: 'camps.records.manage',

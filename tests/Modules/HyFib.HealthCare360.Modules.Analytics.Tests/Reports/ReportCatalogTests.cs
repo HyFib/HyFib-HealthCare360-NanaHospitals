@@ -1,5 +1,6 @@
 using HyFib.HealthCare360.Modules.Analytics.Domain;
 using HyFib.HealthCare360.Modules.Analytics.Reports;
+using HyFib.HealthCare360.Modules.Pharmacy;
 
 namespace HyFib.HealthCare360.Modules.Analytics.Tests.Reports;
 
@@ -67,7 +68,10 @@ public sealed class ReportCatalogTests
         foreach (var report in Reports)
         {
             report.Permissions.ShouldNotBeEmpty(report.Id);
-            report.Permissions.ShouldAllBe(p => AnalyticsPermissions.AnyRead.Contains(p), report.Id);
+
+            // One of these opens Analytics. The camps' reports open besides for a reader of the pharmacy's reports who runs the camps.
+            string[] known = [.. AnalyticsPermissions.AnyRead, .. report.Id is "camp-medicines-issued" or "camp-summary" ? [PharmacyPermissions.Camps] : Array.Empty<string>()];
+            report.Permissions.ShouldAllBe(p => known.Contains(p), report.Id);
             report.Columns.ShouldNotBeEmpty(report.Id);
             report.Columns.Select(c => c.Key).ShouldBeUnique(report.Id);
             report.Parameters.Select(p => p.Key).ShouldBeUnique(report.Id);
@@ -136,6 +140,15 @@ public sealed class ReportCatalogTests
         var withPatients = catalog.VisibleTo(Actor(AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.PharmacyPatientsRead)).Select(r => r.Descriptor).ToList();
         withPatients.Where(r => r.ContainsPatientIdentifiers).ShouldAllBe(r => r.PatientPermission == AnalyticsPermissions.PharmacyPatientsRead);
         withPatients.ShouldNotContain(r => r.Id == "critical-values", "the pharmacy permission does not open clinical patient lists");
+
+        // The camps are not the front office's, which holds the pharmacy permissions of the pharmacist but not the camps'.
+        string[] camps = ["camp-medicines-issued", "camp-summary"];
+        withPatients.ShouldNotContain(r => camps.Contains(r.Id));
+        foreach (var reader in new[] { PharmacyPermissions.Camps, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead })
+        {
+            catalog.VisibleTo(Actor(reader)).Select(r => r.Descriptor.Id).Where(camps.Contains).ShouldBe(camps, ignoreOrder: true, reader);
+        }
+
         catalog.VisibleTo(Actor("*")).Count().ShouldBe(Reports.Count);
         catalog.VisibleTo(Actor("lab.results.verify")).ShouldBeEmpty();
     }

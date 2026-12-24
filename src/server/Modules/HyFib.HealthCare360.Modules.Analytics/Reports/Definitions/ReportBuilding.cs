@@ -5,6 +5,7 @@ using HyFib.HealthCare360.Modules.Inpatient.Domain;
 using HyFib.HealthCare360.Modules.Patients;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Modules.Pharmacy;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using Theatre = HyFib.HealthCare360.Modules.SpecialtyCare.Domain.OperationTheatre.OperationTheatre;
 
@@ -23,6 +24,12 @@ internal static class Audience
     /// office and the hospital admin (analytics.pharmacy.read), who run the stores.
     /// </summary>
     public static readonly string[] Stock = [AnalyticsPermissions.PharmacyRead, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead];
+
+    /// <summary>
+    /// The medical camps' reports: whoever runs the camps (pharmacy.camps), MIS and accounts. Not analytics.pharmacy.read, which
+    /// the front office holds: the camps' details are not the front office's.
+    /// </summary>
+    public static readonly string[] Camps = [PharmacyPermissions.Camps, AnalyticsPermissions.MisRead, AnalyticsPermissions.FinanceRead];
 
     /// <summary>
     /// The indent reports and the report of who did what to the pharmacy's documents: the pharmacy people and MIS, not accounts

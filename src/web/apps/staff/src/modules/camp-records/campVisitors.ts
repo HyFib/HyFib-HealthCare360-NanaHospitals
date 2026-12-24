@@ -14,8 +14,8 @@ import {
 import { campKeys, campStatusLabel, type MedicalCampStatus } from '@/modules/pharmacy/camps';
 
 // The people seen at a medical camp: name, age, phone numbers and vital signs (docs/modules/pharmacy.md, "Camp records").
-// Health details of people who are not registered patients. Those at the camp enter them and are told only the number each
-// was saved under; the administration finds and corrects them.
+// Health details of people who are not registered patients. Every staff role enters them, and is told only the number each
+// was saved under. The administration finds and corrects them.
 
 export interface CampForVisitors {
   id: string;
@@ -23,10 +23,11 @@ export interface CampForVisitors {
   name: string;
   campDate: string;
   place: string;
+  /** Null, like the counts, for whoever only enters people. */
   doctorName: string | null;
   status: MedicalCampStatus;
-  peopleRecorded: number;
-  withoutVitals: number;
+  peopleRecorded: number | null;
+  withoutVitals: number | null;
 }
 
 interface CampVitals {
@@ -124,7 +125,7 @@ export interface CampVisitorFilters {
 
 const BASE = '/api/v1/camp-records';
 
-/** Every camp to choose from, newest first: those who record visitors have no other screen to find an old one on. */
+/** Every camp to choose from, newest first: the open ones, and for the administration the closed ones too. */
 async function allCamps(signal: AbortSignal): Promise<CampForVisitors[]> {
   const camps: CampForVisitors[] = [];
   for (let page = 1; ; page++) {

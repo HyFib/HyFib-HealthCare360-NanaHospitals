@@ -1,4 +1,5 @@
 using HyFib.HealthCare360.Modules.Analytics.Domain;
+using HyFib.HealthCare360.Modules.Pharmacy.Services;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 
 namespace HyFib.HealthCare360.Modules.Analytics.Reports.Definitions;
@@ -403,7 +404,11 @@ internal sealed class StockTransactionReport : ReportDefinition
     {
         var entries = await ctx.ListAsync(
             StockBooks.LedgerInPeriod(ctx).OrderBy(e => e.OccurredAt).ThenBy(e => e.Id)
-                .Select(e => new Row(e.OccurredAt, e.StoreId, e.ItemId, e.BatchNumber, e.MovementType, e.ReferenceNumber, e.CounterpartStoreId, e.Quantity, e.BalanceAfter, e.UnitCost, e.UserId, e.Remarks)),
+                .Select(e => new Row(e.OccurredAt, e.StoreId, e.ItemId, e.BatchNumber, e.MovementType, e.ReferenceNumber, e.CounterpartStoreId, e.Quantity, e.BalanceAfter, e.UnitCost, e.UserId,
+                    // The ledger's own remark names the camp and its place, which are for the readers of the camps' reports (Audience.Camps).
+                    e.ReferenceModule == PharmacyStockReferences.CampIssue ? "Free of cost to a medical camp"
+                    : e.ReferenceModule == PharmacyStockReferences.CampReturn ? "Back unused from a medical camp"
+                    : e.Remarks)),
             ct);
         var stores = await Names.StoresAsync(ctx, entries.SelectMany(e => new[] { (Guid?)e.StoreId, e.OtherStoreId }), ct);
         var items = await Names.ItemsAsync(ctx, entries.Select(e => (Guid?)e.ItemId), ct);

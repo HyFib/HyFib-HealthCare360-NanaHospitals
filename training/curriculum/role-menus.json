@@ -10470,6 +10470,10 @@
      "description": "Open and close cashier shifts; day-end collection report"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "clinical.er.board",
      "description": "The ER board: patients in the emergency department, most urgent first, with their waits"
     },
@@ -11292,6 +11296,10 @@
      "description": "Maintain tariff plans, prices and packages"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "dietary.orders.read",
      "description": "View diet orders and ward meal plans"
     },
@@ -11875,6 +11883,10 @@
      "description": "Open and close cashier shifts; day-end collection report"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "files.read",
      "description": "Download stored documents"
     },
@@ -12344,6 +12356,10 @@
     {
      "name": "billing.ip.manage",
      "description": "Manage IP accounts: packages, interim and final bills, settlement"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
@@ -12859,6 +12875,10 @@
     {
      "name": "billing.einvoice",
      "description": "Keep the GST e-invoice register: the e-invoice JSON of B2B invoices, their IRNs (asked of the portal or recorded), IRN cancellations and e-way bills"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.ams.read",
@@ -13561,6 +13581,10 @@
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
     },
@@ -13876,6 +13900,10 @@
    "responsibility": "Laboratory result verification and sign-off",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.ams.approve",
      "description": "Approve or reject restricted antibiotics and review antibiotic courses"
@@ -14280,6 +14308,10 @@
    "mfa": "optional",
    "permissions": [
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
     },
@@ -14505,6 +14537,10 @@
    "responsibility": "Imaging reporting and sign-off",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
@@ -14771,6 +14807,10 @@
    "mfa": "optional",
    "permissions": [
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "cardiology.studies.manage",
      "description": "Perform ECG/Echo/TMT/Holter/ABPM studies and upload device output"
     },
@@ -14980,6 +15020,10 @@
    "responsibility": "Cardiology reporting and sign-off (give cardiologists the Doctor role as well)",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "cardiology.reports.verify",
      "description": "Report and sign off cardiology studies"
@@ -15200,6 +15244,10 @@
     {
      "name": "assets.read",
      "description": "View the asset register and report equipment breakdowns"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
@@ -15703,6 +15751,10 @@
      "description": "View the asset register and report equipment breakdowns"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "files.read",
      "description": "Download stored documents"
     },
@@ -16167,6 +16219,10 @@
     {
      "name": "analytics.clinical.read",
      "description": "View clinical quality reports, including reports that list individual patients (audited)"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.emr.read",
@@ -16808,6 +16864,10 @@
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
     },
@@ -17231,6 +17291,10 @@
    "mfa": "optional",
    "permissions": [
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
     },
@@ -17451,6 +17515,10 @@
    "responsibility": "Physiotherapy assessment and sessions",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
@@ -17687,6 +17755,10 @@
      "description": "Issue blood units and accept returns"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
     },
@@ -17912,6 +17984,10 @@
    "responsibility": "Diet orders and meal planning",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "clinical.flags.read",
      "description": "See the patient's allergies and alerts (DNR, isolation, infection control…) on the patient banner"
@@ -18179,6 +18255,10 @@
    "responsibility": "Canteen menu and sales",
    "mfa": "optional",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "canteen.cancellations.approve",
      "description": "Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back)"
@@ -18502,6 +18582,10 @@
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "cssd.masters.manage",
      "description": "Maintain instrument sets and count sheets"
     },
@@ -18752,6 +18836,10 @@
      "description": "View the asset register and report equipment breakdowns"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "files.read",
      "description": "Download stored documents"
     },
@@ -18938,6 +19026,10 @@
    "responsibility": "Employees, attendance, leave and payroll",
    "mfa": "required-by-role",
    "permissions": [
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
     {
      "name": "canteen.credit.manage",
      "description": "Staff credit balances, statements, payroll export and settlement"
@@ -19297,6 +19389,10 @@
     {
      "name": "admin.notifications.manage",
      "description": "Edit SMS/WhatsApp/e-mail templates"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "crm.campaigns.manage",
@@ -19776,6 +19872,10 @@
     {
      "name": "bmw.record",
      "description": "Weigh and bar-code bags of bio-medical waste where it is generated"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "clinical.ams.read",
@@ -20528,6 +20628,10 @@
      "description": "Post and export the Tally day book, mark it imported and reconcile it with Tally"
     },
     {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
+    },
+    {
      "name": "canteen.cancellations.approve",
      "description": "Approve a canteen bill's cancellation another asked for, never one's own sale (the money goes back)"
     },
@@ -21188,6 +21292,10 @@
     {
      "name": "analytics.schedules.manage",
      "description": "Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI"
+    },
+    {
+     "name": "camps.records.enter",
+     "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved"
     },
     {
      "name": "files.read",
