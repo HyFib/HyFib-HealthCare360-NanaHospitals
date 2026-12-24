@@ -22,11 +22,11 @@ import {
   WifiWarningRegular,
 } from '@fluentui/react-icons';
 import { auth, bridge, isApiError, useConnection, useSession, type AuthResult } from '@hc360/core';
-import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { keepOfflineSecret, prepareOfflineSecret } from '@/lib/offline/offlineUnlock';
 import { safeRedirect } from '@/lib/redirect';
+import { useSystemInfo, versionText } from '@/lib/systemInfo';
 import { BrandMark, LogoMark } from '@/shell/BrandMark';
 
 interface LoginSearch {
@@ -43,13 +43,6 @@ interface LoginSearch {
 /** Where a sign-in goes: the screen asked for, unless it was another user's; then home. */
 function signedInDestination(search: LoginSearch, userId: string | undefined): string {
   return search.for && search.for !== userId ? '/' : safeRedirect(search.redirect);
-}
-
-interface SystemInfo {
-  product: string;
-  version: string;
-  serverName: string;
-  facilityName: string | null;
 }
 
 export const Route = createFileRoute('/login')({
@@ -110,6 +103,13 @@ const useStyles = makeStyles({
     boxSizing: 'border-box',
   },
   mobileBrand: { display: 'none', '@media (max-width: 900px)': { display: 'block' } },
+  // The version, where a narrow window hides the panel beside the form that shows it.
+  narrowVersion: {
+    display: 'none',
+    color: tokens.colorNeutralForeground3,
+    textAlign: 'center',
+    '@media (max-width: 900px)': { display: 'block' },
+  },
   heading: { display: 'flex', flexDirection: 'column', gap: '4px' },
   muted: { color: tokens.colorNeutralForeground3 },
   form: { display: 'flex', flexDirection: 'column', gap: '14px' },
@@ -123,18 +123,7 @@ function LoginPage() {
   const search = Route.useSearch();
   const reachable = useConnection((s) => s.serverReachable && s.browserOnline);
 
-  const info = useQuery({
-    queryKey: ['system-info'],
-    queryFn: async () => {
-      const response = await fetch('/api/v1/system/info', { headers: { Accept: 'application/json' } });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      return (await response.json()) as SystemInfo;
-    },
-    staleTime: 5 * 60_000,
-    retry: 1,
-  });
+  const info = useSystemInfo();
 
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
@@ -238,7 +227,7 @@ function LoginPage() {
           </ul>
         </div>
         <span className={styles.footer}>
-          {info.data ? `Server ${info.data.serverName} · version ${info.data.version}` : 'HyFib Technologies'}
+          {info.data ? `Server ${info.data.serverName} · version ${versionText(info.data)}` : 'HyFib Technologies'}
         </span>
       </section>
 
@@ -365,6 +354,9 @@ function LoginPage() {
               </>
             )}
           </div>
+          {info.data && (
+            <Caption1 className={styles.narrowVersion}>{`HC360 version ${versionText(info.data)}`}</Caption1>
+          )}
         </div>
       </main>
     </div>

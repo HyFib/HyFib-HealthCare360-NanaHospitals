@@ -121,6 +121,8 @@ try {
     Assert ((Get-BundleName '1.0.0' 'win-x64' $true '0ddad72e2a81aa99940fa606d09fedcf46aa0093') -eq 'HC360-Hospital-1.0.0-win-x64') 'a signed release: its version only'
     Assert ((Get-BundleName '1.0.0' 'win-x64' $false '0ddad72e2a81aa99940fa606d09fedcf46aa0093') -eq 'HC360-Hospital-1.0.0-win-x64-unsigned-0ddad72e2a') 'any other build: unsigned, and its commit'
     Assert ((Get-BundleName '1.0.0' 'win-x64' $false '') -eq 'HC360-Hospital-1.0.0-win-x64-unsigned-local') 'one without a commit'
+    Assert ((Get-BundleName '1.0.0' 'win-x64' $false '0ddad72e2a81aa99940fa606d09fedcf46aa0093' 83) -eq 'HC360-Hospital-1.0.0-build83-win-x64-unsigned-0ddad72e2a') 'and the build''s number, when it has one'
+    Assert ((Get-BundleName '1.0.0' 'win-x64' $true '0ddad72e2a81aa99940fa606d09fedcf46aa0093' 83) -eq 'HC360-Hospital-1.0.0-build83-win-x64') 'as a signed release''s does'
 
     Write-Host 'EnterpriseDB''s newest PostgreSQL build'
     Assert ((Get-PostgresInstallerUrl '17' 7 1) -eq 'https://get.enterprisedb.com/postgresql/postgresql-17.7-1-windows-x64.exe') 'at EnterpriseDB''s address for each version and build'
@@ -272,6 +274,13 @@ try {
     $problems = @(Get-CommandProblems (Get-Commands $signedText))
     Assert ($problems.Count -eq 0 -and $signedText -match 'workstation-kit') "whose commands parse and use the scripts' own parameters, and the workstations from the kit ($($problems -join ' | '))"
     Assert ((Test-Path -LiteralPath (Join-Path $signedMade.Path 'HC360-Desktop-1.0.0-win-x64.manifest.sig')) -and (Get-Content -LiteralPath (Join-Path $signedMade.Path 'bundle.json') -Raw | ConvertFrom-Json).Signed) 'with HC360 Desktop''s signed manifest, and bundle.json says signed'
+
+    Write-Host 'The build''s number, which HC360 shows staff'
+    $numbered = New-HospitalBundle $artifacts (Join-Path $root 'numbered-bundle') $release $rows $prerequisites $commit '2026-12-24 10:00 UTC' 'x' 83
+    $numberedManifest = Get-Content -LiteralPath (Join-Path $numbered.Path 'bundle.json') -Raw | ConvertFrom-Json
+    Assert ($numbered.Name -eq 'HC360-Hospital-1.0.0-build83-win-x64-unsigned-0ddad72e2a' -and $numberedManifest.Build -eq 83) "is in the bundle's name and bundle.json ($($numbered.Name))"
+    Assert ((Get-Content -LiteralPath (Join-Path $numbered.Path 'START-HERE.txt') -TotalCount 1) -like 'HyFib HealthCare360 1.0.0 (build 83), hospital bundle*') 'and in START-HERE.txt'
+    Assert ($null -eq $manifest.Build) 'and bundle.json gives none for a build made without one'
 
     Write-Host 'It empties no folder that holds anything but earlier bundles'
     $again = New-HospitalBundle $artifacts $output $release $rows $prerequisites 'ffffffffff1234' '2026-11-24 11:00 UTC' 'x'

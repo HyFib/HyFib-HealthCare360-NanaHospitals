@@ -10,6 +10,7 @@
 
       HC360-Hospital-<version>-win-x64\                         a signed release
       HC360-Hospital-<version>-win-x64-unsigned-<commit>\       any other build: a test server, never the live one
+                                                                (both with -build<number> after the version, given -BuildNumber)
         START-HERE.txt   what to check, what to extract where, what to run, and what this bundle may be used for
         HC360-Setup-<version>-win-x64.exe  double-clicked, starts the server's installation: the guided installer
         bundle.json      the version, the commit, signed or not, and each file's SHA-256 and where it came from
@@ -57,6 +58,8 @@ param(
     [string] $WebView2Installer,
     # The commit the packages were built from; by default the workflow's, else the repository's HEAD.
     [string] $Commit = $env:GITHUB_SHA,
+    # The build's number, which the packages were built with (Directory.Build.props, HC360BuildNumber); 0 for none.
+    [ValidateRange(0, [int]::MaxValue)] [int] $BuildNumber = $(if ($env:HC360BuildNumber) { [int] $env:HC360BuildNumber } else { 0 }),
     # Markdown for the job summary, and name=value outputs for the steps after (name, path, signed).
     [string] $SummaryPath = $env:GITHUB_STEP_SUMMARY,
     [string] $OutputPath = $env:GITHUB_OUTPUT
@@ -135,9 +138,11 @@ function Get-ReleaseFacts($Rows) {
     return [pscustomobject]@{ Version = $version; Runtime = $runtime; Signed = $signed; Setup = $setup; Problems = $problems.ToArray() }
 }
 
-# The bundle's name: a signed release's says only its version; any other build says it is unsigned, and its commit.
-function Get-BundleName([string] $Version, [string] $Runtime, [bool] $Signed, [string] $Commit) {
+# The bundle's name: a signed release's says only its version, and its build's number when it has one; any other build
+# says it is unsigned too, and its commit.
+function Get-BundleName([string] $Version, [string] $Runtime, [bool] $Signed, [string] $Commit, [int] $BuildNumber = 0) {
     $name = "HC360-Hospital-$Version-$Runtime"
+    if ($BuildNumber -gt 0) { $name = "HC360-Hospital-$Version-build$BuildNumber-$Runtime" }
     if ($Signed) { return $name }
     $short = 'local'
     if ($Commit) { $short = $Commit.Substring(0, [math]::Min(10, $Commit.Length)) }
@@ -195,10 +200,10 @@ function Format-SumsLines($Files) {
 }
 
 # START-HERE.txt: what to check, what to extract where, and what to run, for a signed release or an unsigned build.
-function New-StartHereText([string] $BundleName, [string] $Version, [string] $Runtime, [bool] $Signed, [string] $Commit, [string] $MadeAt, [string] $MadeBy, [string] $PostgresFile, [string] $SetupFile) {
+function New-StartHereText([string] $BundleName, [string] $Version, [string] $Runtime, [bool] $Signed, [string] $Commit, [string] $MadeAt, [string] $MadeBy, [string] $PostgresFile, [string] $SetupFile, [int] $BuildNumber = 0) {
     $server = "HC360-Server-$Version-$Runtime"
     $lines = New-Object System.Collections.Generic.List[string]
-    $lines.Add("HyFib HealthCare360 $Version, hospital bundle $BundleName")
+    $lines.Add("HyFib HealthCare360 $Version$(if ($BuildNumber -gt 0) { " (build $BuildNumber)" }), hospital bundle $BundleName")
     $lines.Add("Made $MadeAt from commit $Commit, by $MadeBy.")
     $lines.Add('')
     if ($Signed) {
@@ -313,8 +318,8 @@ function Assert-OutputFolder([string] $OutputDir) {
 
 # Makes the bundle's folder in $OutputDir from the release's files and the checked installers ($Prerequisites: File, Path,
 # Source, Signer, Version), and returns its name, folder and files.
-function New-HospitalBundle([string] $ArtifactsDir, [string] $OutputDir, $Release, $Rows, $Prerequisites, [string] $Commit, [string] $MadeAt, [string] $MadeBy) {
-    $name = Get-BundleName $Release.Version $Release.Runtime $Release.Signed $Commit
+function New-HospitalBundle([string] $ArtifactsDir, [string] $OutputDir, $Release, $Rows, $Prerequisites, [string] $Commit, [string] $MadeAt, [string] $MadeBy, [int] $BuildNumber = 0) {
+    $name = Get-BundleName $Release.Version $Release.Runtime $Release.Signed $Commit $BuildNumber
     $bundle = Join-Path $OutputDir $name
     $prerequisiteDir = Join-Path $bundle 'prerequisites'
     Assert-OutputFolder $OutputDir
@@ -341,10 +346,11 @@ function New-HospitalBundle([string] $ArtifactsDir, [string] $OutputDir, $Releas
     $postgres = @($Prerequisites | Where-Object { $_.File -match $PostgresPattern } | ForEach-Object { $_.File })
     $postgresFile = 'postgresql-<version>-windows-x64.exe'
     if ($postgres.Count -gt 0) { $postgresFile = $postgres[0] }
-    [System.IO.File]::WriteAllText((Join-Path $bundle 'START-HERE.txt'), (New-StartHereText $name $Release.Version $Release.Runtime $Release.Signed $Commit $MadeAt $MadeBy $postgresFile $Release.Setup), $Utf8)
+    [System.IO.File]::WriteAllText((Join-Path $bundle 'START-HERE.txt'), (New-StartHereText $name $Release.Version $Release.Runtime $Release.Signed $Commit $MadeAt $MadeBy $postgresFile $Release.Setup $BuildNumber), $Utf8)
 
     $manifest = [ordered]@{
         Product = 'HyFib HealthCare360'; Bundle = $name; Version = $Release.Version; Runtime = $Release.Runtime
+        Build = $(if ($BuildNumber -gt 0) { $BuildNumber } else { $null })
         Signed = $Release.Signed; Commit = $Commit; MadeAt = $MadeAt; MadeBy = $MadeBy; Files = $files.ToArray()
     }
     [System.IO.File]::WriteAllText((Join-Path $bundle 'bundle.json'), ((ConvertTo-Json -InputObject $manifest -Depth 6) + "`n"), $Utf8)
@@ -485,7 +491,7 @@ try {
     $prerequisites.Add((Get-Prerequisite 'WebView2' $WebView2Installer $WebView2Url $WebView2Name $staging $null))
 
     Write-Step "Making the bundle in $OutputDir"
-    $bundle = New-HospitalBundle $ArtifactsDir $OutputDir $release $rows $prerequisites.ToArray() $Commit $madeAt $madeBy
+    $bundle = New-HospitalBundle $ArtifactsDir $OutputDir $release $rows $prerequisites.ToArray() $Commit $madeAt $madeBy $BuildNumber
 }
 finally {
     Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue

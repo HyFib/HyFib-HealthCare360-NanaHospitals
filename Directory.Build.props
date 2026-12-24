@@ -20,6 +20,10 @@
     <Copyright>© 2026 HyFib. All rights reserved.</Copyright>
     <Version>1.0.0</Version>
     <InformationalVersion>1.0.0</InformationalVersion>
+    <!-- A release build carries its number too (HC360BuildNumber: the Release workflow's run number), so that two builds
+         of one version can be told apart: HC360 shows it as "1.0.0 (build 83)". It is build metadata, after a plus, which
+         signing, HC360 Desktop's updates and every comparison of versions leave out. A developer's build has none. -->
+    <InformationalVersion Condition="'$(HC360BuildNumber)' != ''">$(Version)+build.$(HC360BuildNumber)</InformationalVersion>
 
     <!-- CS1591: public XML docs are not mandatory; NU1507: multiple package sources are fine in dev. -->
     <NoWarn>$(NoWarn);CS1591;NU1507</NoWarn>

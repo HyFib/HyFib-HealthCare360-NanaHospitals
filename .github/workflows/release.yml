@@ -20,6 +20,12 @@ on:
 permissions:
   contents: read
 
+# The build's number, which HC360 shows staff beside its version ("1.0.0 (build 83)"), so that two builds of one version
+# can be told apart (Directory.Build.props reads it as a property). This workflow's runs count up, whatever their branch,
+# and a re-run keeps its number: the higher one is the later build.
+env:
+  HC360BuildNumber: ${{ github.run_number }}
+
 # A pull request's build takes over an hour on Windows, and each push to it starts one: a newer push stops the older
 # build, which it supersedes. A tag's build, which publishes, is never stopped.
 concurrency:

@@ -74,7 +74,13 @@ run's summary gives the zip's SHA-256 and every file's SHA-256, for HyFib to sen
 - The guided installer (`deploy\Invoke-HC360Deployment.ps1`) then checks both checksum files, and installs PostgreSQL
   from the bundle.
 
-A tag's bundle, `HC360-Hospital-<version>-win-x64`, is the signed release. Any other run's bundle is an unsigned build,
+Every build has a number, the *Release* workflow's run, which counts up: the higher one is the later build. It tells two
+builds of one version apart, so read it with the version: `1.0.0 (build 83)`. It is in the bundle's name
+(`HC360-Hospital-<version>-build<number>-win-x64`), `bundle.json` and `START-HERE.txt`, and HC360 shows staff which build
+the server runs on the sign-in page and in the account menu, and administrators, with the commit, in Administration ›
+System health.
+
+A tag's bundle, without `unsigned` in its name, is the signed release. Any other run's bundle is an unsigned build,
 named `…-unsigned-<commit>`: a pull request's, or one started by hand with *Run workflow*. It is for a test server and a
 trial workstation only. The guided installer refuses to install a live server from it, and HC360 Desktop installed from
 it never updates itself (section 5). The *Install test* workflow installs a bundle on a new Windows machine
