@@ -523,7 +523,7 @@ Assert ((Get-InstalledServerKind $liveSettings $null) -eq 'Live' -and (Get-Insta
 Write-Host 'An update: what stops it before anything changes'
 $ready = [pscustomobject]@{
     ServiceExists = $true; ServiceStatus = 'Running'; ServiceStartType = 'Automatic'; InstallDir = 'C:\Program Files\HyFib\HealthCare360\Server'
-    Installed = (New-Build "1.0.0+$commitTwo"); Package = (New-Build "1.0.0+build.83.$commitOne"); Direction = 'newer'; Kind = 'TestServer'; Role = 'all'; HttpsPort = 7360
+    Installed = (New-Build "1.0.0+$commitTwo"); Package = (New-Build "1.0.0+build.83.$commitOne"); Direction = 'newer'; Kind = 'TestServer'; Role = 'all'; SharedDirectory = ''; HttpsPort = 7360
     SettingsProblem = $null; FreeBytes = 50GB; NeededBytes = 2GB
 }
 Assert (@(Get-UpdateProblems $ready).Count -eq 0) 'nothing stops a newer build on a server of its own'
@@ -534,6 +534,7 @@ $stops = @(
     @{ Change = { param($f) $f.ServiceStartType = 'Disabled' }; Pattern = 'warm standby'; About = 'a warm standby' },
     @{ Change = { param($f) $f.ServiceStartType = 'Manual' }; Pattern = '-NoStart'; About = 'a server installed with -NoStart' },
     @{ Change = { param($f) $f.Role = 'api' }; Pattern = 'one of several'; About = 'one server of several' },
+    @{ Change = { param($f) $f.SharedDirectory = '\\files\hc360' }; Pattern = 'one of several \(they share'; About = 'one of several that each do everything (role all), by the folder they share' },
     @{ Change = { param($f) $f.Direction = 'older' }; Pattern = 'never goes back'; About = 'an older build' },
     @{ Change = { param($f) $f.SettingsProblem = 'Invalid JSON' }; Pattern = 'settings file cannot be read'; About = 'settings that cannot be read' },
     @{ Change = { param($f) $f.FreeBytes = 1GB }; Pattern = 'not enough room'; About = 'too little free space' })

@@ -657,6 +657,7 @@ function Get-UpdateProblems($Facts) {
     if ("$($Facts.ServiceStartType)" -eq 'Disabled') { $problems.Add('The HC360Server service is disabled, as on a warm standby: upgrade a standby by hand, with Install-HC360Server.ps1 -Standby (DEPLOYMENT.md section 9).') }
     elseif ("$($Facts.ServiceStartType)" -eq 'Manual') { $problems.Add('The HC360Server service is started by hand only, as when it was installed with -NoStart: put its settings in place and run Install-HC360Server.ps1 by hand first.') }
     if ($Facts.Role -and "$($Facts.Role)" -ne 'all') { $problems.Add("This server is one of several (its role is '$($Facts.Role)'): upgrade them by hand, in the order DEPLOYMENT.md section 10 gives.") }
+    elseif ($Facts.SharedDirectory) { $problems.Add("This server is one of several (they share $($Facts.SharedDirectory)): the others must be stopped before one of them changes the database. Upgrade them by hand, in the order DEPLOYMENT.md section 10 gives.") }
     if ($Facts.Direction -eq 'older') { $problems.Add("This server runs $($Facts.Installed.Text), later than the $($Facts.Package.Text) in this bundle. An update never goes back: DEPLOYMENT.md section 7, 'Going back', says how to.") }
     if ($null -ne $Facts.FreeBytes -and $Facts.FreeBytes -lt $Facts.NeededBytes) {
         $problems.Add(("There is not enough room on the disk: {0:N1} GB free, and the update needs {1:N1} GB for the new program files, the ones it keeps and a backup of the database." -f ($Facts.FreeBytes / 1GB), ($Facts.NeededBytes / 1GB)))
@@ -801,6 +802,13 @@ function Get-ProgramBuild([string] $Path) {
     return (ConvertTo-ProductBuild (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion)
 }
 
+# A setting as HC360 reads it: the machine variable first (HC360_HealthCare360__Role), then its settings file.
+function Get-ServerSetting($Settings, [string] $Path) {
+    $value = [Environment]::GetEnvironmentVariable('HC360_' + $Path.Replace(':', '__'), 'Machine')
+    if ($value) { return $value }
+    return (Get-HC360Setting $Settings $Path)
+}
+
 # What an update needs to know of this server and of the package it runs from. It changes nothing.
 function Get-UpdateFacts {
     $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
@@ -825,7 +833,8 @@ function Get-UpdateFacts {
         ServiceStartType = $(if ($service) { "$($service.StartType)" } else { $null })
         InstallDir = $InstallDir; Installed = $installed; Package = $package; Direction = $direction
         Kind = (Get-InstalledServerKind $settings ([Environment]::GetEnvironmentVariable($SeedVariable, 'Machine')))
-        Role = (Get-HC360Setting $settings 'HealthCare360:Role')
+        Role = (Get-ServerSetting $settings 'HealthCare360:Role')
+        SharedDirectory = "$(Get-ServerSetting $settings 'HealthCare360:Cluster:SharedDirectory')".Trim()
         HttpsPort = $(if ($port) { $port } else { 7360 })
         SettingsProblem = $settingsProblem
         FreeBytes = $free; NeededBytes = 2 * $size + 1GB
