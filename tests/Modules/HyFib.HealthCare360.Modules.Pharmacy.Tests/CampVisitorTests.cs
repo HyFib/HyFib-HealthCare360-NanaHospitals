@@ -63,6 +63,45 @@ public sealed class CampVisitorTests
         Validate(Request(years: 0, months: 12)).ShouldHaveValidationErrorFor(x => x.AgeMonths);
     }
 
+    [Fact]
+    public void An_alternate_number_is_optional_and_another_number()
+    {
+        var visitor = Recorded(Camp(), Request() with { AlternatePhone = "+91 98000-06620" });
+        visitor.AlternatePhone.ShouldBe("+919800006620");
+        Recorded(Camp(), Request() with { AlternatePhone = " " }).AlternatePhone.ShouldBeNull();
+
+        Validate(Request() with { AlternatePhone = "98000 06620" }).ShouldNotHaveAnyValidationErrors();
+        Validate(Request() with { AlternatePhone = "+91 9800002290" }).ShouldHaveValidationErrorFor(x => x.AlternatePhone);
+        Validate(Request() with { AlternatePhone = "12" }).ShouldHaveValidationErrorFor(x => x.AlternatePhone);
+
+        // One with no phone of their own can still be found by a relative's.
+        Validate(Request(phone: null, noPhone: true) with { AlternatePhone = "98000 02290" }).ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("2345 6789 0124", true)]
+    [InlineData("2345-6789-0124", true)]
+    [InlineData("2345 6789 0123", false)] // Wrong check digit.
+    [InlineData("2345 6789 01", false)]
+    [InlineData("1234567890123456", false)] // A Virtual ID stands for no number of the person's to be found by.
+    [InlineData("two three four", false)]
+    public void An_Aadhaar_number_is_never_required_and_is_refused_when_mistyped(string? number, bool valid)
+    {
+        var result = Validate(Request() with { AadhaarNumber = number });
+
+        result.IsValid.ShouldBe(valid);
+        if (!valid)
+        {
+            result.ShouldHaveValidationErrorFor(x => x.AadhaarNumber).ShouldAllBe(e => !e.ErrorMessage.Contains(number!, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void A_record_is_kept_until_the_period_after_the_camp_day() =>
+        CampVisitor.KeepUntil(new DateOnly(2028, 2, 29), 5).ShouldBe(new DateOnly(2033, 2, 28));
+
     [Theory]
     [InlineData(19)]
     [InlineData(20)]

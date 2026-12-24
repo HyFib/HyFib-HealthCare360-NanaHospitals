@@ -489,6 +489,8 @@ export interface ErasureHold {
 export interface RetentionReview {
   outpatientChartsDue: number;
   inpatientChartsDue: number;
+  /** People recorded at medical camps held longer ago than camp records are kept. */
+  campRecordsDue: number;
   erasureHolds: ErasureHold[];
 }
 

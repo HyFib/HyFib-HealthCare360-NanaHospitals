@@ -4,6 +4,7 @@ using System.Text.Json;
 using HyFib.HealthCare360.Modules.Clinical.Domain;
 using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Patients.Services;
+using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.Privacy.Domain;
 using HyFib.HealthCare360.Platform.Hosting;
 using HyFib.HealthCare360.Platform.Identity;
@@ -44,8 +45,9 @@ public sealed record RetentionRunDto(
     IReadOnlyList<RetentionRunResult> Results,
     string? Error);
 
-/// <summary>What is past its period and waits for a decision: charts for the medical records team, and erasures on hold.</summary>
-public sealed record RetentionReview(int OutpatientChartsDue, int InpatientChartsDue, IReadOnlyList<ErasureHold> ErasureHolds);
+/// <summary>What is past its period and waits for a decision: charts for the medical records team, camp records, and erasures on hold.</summary>
+/// <param name="CampRecordsDue">People recorded at medical camps held longer ago than the period for camp records.</param>
+public sealed record RetentionReview(int OutpatientChartsDue, int InpatientChartsDue, int CampRecordsDue, IReadOnlyList<ErasureHold> ErasureHolds);
 
 /// <summary>An erasure request whose remaining records the law required to be kept, and until when.</summary>
 public sealed record ErasureHold(
@@ -244,8 +246,8 @@ public sealed class RetentionService(
     }
 
     /// <summary>
-    /// What waits for a decision: archived charts past their retention date (never medico-legal ones), and erasure
-    /// requests whose records had to be kept. The charts themselves are reviewed in Medical Records.
+    /// What waits for a decision: archived charts past their retention date (never medico-legal ones), the people of
+    /// camps held longer ago than camp records are kept, and erasure requests whose records had to be kept. The charts themselves are reviewed in Medical Records.
     /// </summary>
     public async Task<RetentionReview> ReviewAsync(CancellationToken ct)
     {
@@ -255,6 +257,14 @@ public sealed class RetentionService(
             .GroupBy(m => m.AdmissionId != null)
             .Select(g => new { Inpatient = g.Key, Count = g.Count() })
             .ToListAsync(ct);
+
+        var campsBefore = today.AddYears(-await RecordRetention.CampYearsAsync(settings, ct));
+        var campRecords = await (
+                from v in db.Set<CampVisitor>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
+                join c in db.Set<MedicalCamp>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]) on v.CampId equals c.Id
+                where c.CampDate < campsBefore
+                select v.Id)
+            .CountAsync(ct);
 
         var holds = await (
                 from r in db.Set<DataRequest>().IgnoreQueryFilters([HospitalDbContext.FacilityFilter]).AsNoTracking()
@@ -272,6 +282,7 @@ public sealed class RetentionService(
         return new RetentionReview(
             due.Where(d => !d.Inpatient).Sum(d => d.Count),
             due.Where(d => d.Inpatient).Sum(d => d.Count),
+            campRecords,
             [.. holds.Select(h => new ErasureHold(h.Id, h.RequestNumber, h.PatientId, h.Uhid,
                 h.PatientId is { } vipId && hidden.Contains(vipId) ? PatientNames.Restricted(h.PrincipalName) : h.PrincipalName, h.RetainedUntil, h.RetainedPermanently,
                 !h.RetainedPermanently && h.RetainedUntil <= today))]);

@@ -29,6 +29,9 @@ internal sealed class CampVisitorConfiguration : IEntityTypeConfiguration<CampVi
         b.ToTable("camp_visitors", PharmacySchema.Name);
         b.Property(x => x.Name).HasMaxLength(CampVisitor.NameLength);
         b.Property(x => x.Phone).HasMaxLength(20);
+        b.Property(x => x.AlternatePhone).HasMaxLength(20);
+        b.Property(x => x.AadhaarLast4).HasMaxLength(4);
+        b.Property(x => x.AadhaarIndex).HasMaxLength(64);
 
         // As the chart's vital signs are kept (clinical.vital_signs).
         b.Property(x => x.Temperature).HasPrecision(5, 1);
@@ -43,6 +46,10 @@ internal sealed class CampVisitorConfiguration : IEntityTypeConfiguration<CampVi
 
         // Each person's number at the camp, never given twice (one entered in error keeps its own).
         b.HasIndex(x => new { x.CampId, x.SerialNumber }).IsUnique();
+
+        // A person is traced over every camp by a phone number.
+        b.HasIndex(x => x.Phone);
+        b.HasIndex(x => x.AlternatePhone);
     }
 }
 

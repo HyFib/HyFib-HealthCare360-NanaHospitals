@@ -74,6 +74,7 @@ public static class RetentionSchedule
     public const string OutpatientRecords = "records.outpatient";
     public const string InpatientRecords = "records.inpatient";
     public const string MedicoLegalRecords = "records.mlc";
+    public const string CampRecords = "records.camps";
     public const string Finance = "finance";
     public const string Audit = "audit";
     public const string Backups = "backups";
@@ -113,6 +114,11 @@ public static class RetentionSchedule
         new(MedicoLegalRecords, "Medico-legal records",
             "Charts of medico-legal cases.",
             "Kept permanently (SRS PRV-02).", RetentionAction.Keep, RetentionUnit.Years, null, null, RecordRetention.MaximumYears, Editable: false),
+        new(CampRecords, "Camp records",
+            "The people recorded at medical camps, with their phone numbers and vital signs, counted from the camp's day.",
+            "The hospital's own period; at least 3 years, as for out-patient records (SRS PRV-02).",
+            RetentionAction.Review, RetentionUnit.Years, RecordRetention.DefaultCampYears, RecordRetention.MinimumCampYears,
+            RecordRetention.MaximumYears, Editable: true),
         new(Finance, "Bills, payments and insurance claims",
             "Bills, receipts, refunds and insurance claims, counted from the bill date.",
             "Income-tax and GST law require accounts to be kept for several years; 8 years covers both.",

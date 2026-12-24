@@ -33324,6 +33324,16 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AadhaarIndex")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("aadhaar_index");
+
+                    b.Property<string>("AadhaarLast4")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("aadhaar_last4");
+
                     b.Property<int?>("AgeMonths")
                         .HasColumnType("integer")
                         .HasColumnName("age_months");
@@ -33331,6 +33341,11 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.Property<int>("AgeYears")
                         .HasColumnType("integer")
                         .HasColumnName("age_years");
+
+                    b.Property<string>("AlternatePhone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("alternate_phone");
 
                     b.Property<decimal?>("BloodGlucose")
                         .HasPrecision(6, 1)
@@ -33458,11 +33473,17 @@ namespace HyFib.HealthCare360.Server.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_camp_visitors");
 
+                    b.HasIndex("AlternatePhone")
+                        .HasDatabaseName("ix_camp_visitors_alternate_phone");
+
                     b.HasIndex("FacilityId")
                         .HasDatabaseName("ix_camp_visitors_facility_id");
 
                     b.HasIndex("IsDeleted")
                         .HasDatabaseName("ix_camp_visitors_is_deleted");
+
+                    b.HasIndex("Phone")
+                        .HasDatabaseName("ix_camp_visitors_phone");
 
                     b.HasIndex("CampId", "SerialNumber")
                         .IsUnique()
