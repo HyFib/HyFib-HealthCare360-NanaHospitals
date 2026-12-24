@@ -673,7 +673,7 @@ interface TemporaryPassword {
 
 /**
  * A new account on the hospital's live server: nobody is shown its temporary password. It went to the account's own
- * mobile number and e-mail address (`sent`), or goes there once another administrator approves its roles.
+ * mobile number and e-mail address (`sent`), or goes there once an administrator who may approve grants approves its roles.
  */
 interface NewAccount {
   name: string;
@@ -764,6 +764,9 @@ function UserDrawerForm({
   const notify = useNotify();
   const queryClient = useQueryClient();
   const facilityId = useSession((s) => s.user?.facilityId ?? null);
+  // An administrator who may approve grants gives access as soon as they save, except to themselves; anyone else's waits
+  // for one. The server decides it again on every save.
+  const givesAlone = usePermission('admin.grants.approve') && !isSelf;
   const facilities = useQuery(mastersQueries.facilities());
   const form = useForm<UserForm>({
     resolver: zodResolver(userSchema),
@@ -772,7 +775,7 @@ function UserDrawerForm({
       displayName: user?.displayName ?? '',
       email: user?.email ?? '',
       phone: user?.phone ?? '',
-      // Roles and facilities waiting for approval are shown as given: saving the form again asks for nothing twice.
+      // Roles and facilities waiting for approval are shown as given: saving the form gives them, or asks for nothing twice.
       roleIds: [...new Set([...(user?.roleIds ?? []), ...(user?.pendingGrant?.roleIds ?? [])])],
       allFacilities: Boolean(user?.allFacilities || user?.pendingGrant?.allFacilities),
       // A new user starts with the facility this administrator works in.
@@ -873,6 +876,13 @@ function UserDrawerForm({
                   .join('; ')}
                 requestedBy={pending.requestedBy}
                 requestedAt={pending.requestedAt}
+                decides={
+                  !givesAlone
+                    ? undefined
+                    : user?.isActive
+                      ? 'It is filled in below: save to give it now.'
+                      : 'It is filled in below: turn on “Account is active” and save to give it now.'
+                }
               />
             )}
             {changes.map((change) => (
@@ -967,8 +977,9 @@ function UserDrawerForm({
                 )}
               />
               <Caption1 block className={styles.muted}>
-                Facilities given, or all of them, wait for another administrator who may approve grants; those taken
-                away go at once.
+                {givesAlone
+                  ? 'Facilities given, or all of them, and those taken away apply when you save.'
+                  : 'Facilities given, or all of them, wait for another administrator who may approve grants; those taken away go at once.'}
               </Caption1>
             </div>
             {!allFacilities && (
@@ -1007,13 +1018,21 @@ function UserDrawerForm({
               name="practitionerId"
               label="Linked doctor / practitioner"
               load={searchPractitioners}
-              hint="Link doctors so their queue, orders and fees follow their sign-in. The account then signs as that doctor, so a link waits for another administrator who may approve grants."
+              hint={
+                givesAlone && !user
+                  ? 'Link doctors so their queue, orders and fees follow their sign-in. The account then signs as that doctor.'
+                  : 'Link doctors so their queue, orders and fees follow their sign-in. The account then signs as that doctor, so a link waits for another administrator who may approve grants.'
+              }
             />
             <TextField
               control={form.control}
               name="reason"
-              label="Reason, for the approver"
-              hint="Why they need the roles you add. Added roles wait for another administrator who may approve grants."
+              label={givesAlone ? 'Reason' : 'Reason, for the approver'}
+              hint={
+                givesAlone
+                  ? 'Why they need the roles you add. They are given when you save, and the reason is kept in the audit trail.'
+                  : 'Why they need the roles you add. Added roles wait for another administrator who may approve grants.'
+              }
             />
             {user && (
               <Controller
