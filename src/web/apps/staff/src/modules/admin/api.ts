@@ -464,6 +464,10 @@ export interface ServerInfo {
   machineName: string;
   osDescription: string;
   version: string;
+  /** Tells two builds of one version apart; null for a build made without a number. */
+  build?: number | null;
+  /** The commit the build was made from, for support. */
+  commit?: string | null;
   environment: string;
   /**
    * `all` on a single Server Node; with several, `api` for an API node, and `worker` or `all` for one that may run the

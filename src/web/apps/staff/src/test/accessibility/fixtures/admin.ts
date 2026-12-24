@@ -21,6 +21,8 @@ export const SYSTEM_HEALTH: SystemHealthReport = {
     machineName: 'HC360-SRV01',
     osDescription: 'Microsoft Windows 11 Pro 10.0.26100',
     version: '1.0.0',
+    build: 83,
+    commit: '6e621244edf96996ebb6cd76b8b7b55c1e002732',
     environment: 'Production',
     role: 'Primary',
     startedAt: hoursAgo(72),

@@ -12,7 +12,7 @@ internal sealed class BundleFolder : IDisposable
 {
     public const string GuidedInstallerText = "# The guided installer";
 
-    public BundleFolder(bool signed = false, string version = "1.0.0", string runtime = "win-x64")
+    public BundleFolder(bool signed = false, string version = "1.0.0", string runtime = "win-x64", int? build = null)
     {
         Path = Directory.CreateTempSubdirectory("hc360-setup-").FullName;
         Version = version;
@@ -23,6 +23,7 @@ internal sealed class BundleFolder : IDisposable
             Bundle = $"HC360-Hospital-{version}-{runtime}",
             Version = version,
             Runtime = runtime,
+            Build = build,
             Signed = signed,
             Files = new[]
             {

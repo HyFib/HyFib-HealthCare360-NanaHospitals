@@ -17,11 +17,13 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useMemo, useState, type ReactNode } from 'react';
 import { EChart, type ChartOption } from '@/lib/EChart';
 import { usePermission } from '@/lib/permissions';
+import { versionText } from '@/lib/systemInfo';
 import {
   adminQueries,
   formatBytes,
   removeServer,
   type ClockCheck,
+  type ServerInfo,
   type ServerNodeHealth,
   type SystemHealthReport,
   type WifiSample,
@@ -325,7 +327,7 @@ function SystemHealthPage() {
               <div className={styles.rows}>
                 <Row label="Machine">{h.server.machineName}</Row>
                 <Row label="Windows">{h.server.osDescription}</Row>
-                <Row label="HC360 version">{h.server.version}</Row>
+                <Row label="HC360 version">{runningBuild(h.server)}</Row>
                 <Row label="Mode">
                   {humanize(h.server.environment)} · {h.server.role}
                 </Row>
@@ -352,6 +354,11 @@ function SystemHealthPage() {
       </ConfirmDialog>
     </Page>
   );
+}
+
+/** The version and build a server runs, with the start of the commit it was made from, which support looks it up by. */
+function runningBuild(server: ServerInfo): string {
+  return server.commit ? `${versionText(server)}, commit ${server.commit.slice(0, 7)}` : versionText(server);
 }
 
 /** The server clock against the national time servers (CERT-In 2022), once it has been checked. */
@@ -389,7 +396,7 @@ function ServerCard({ node, onRemove }: { node: ServerNodeHealth; onRemove?: () 
         <Row label="Reported" tone={node.reporting ? undefined : 'bad'}>
           {node.reporting ? formatRelative(node.reportedAt) : `Not since ${formatDateTime(node.reportedAt)}`}
         </Row>
-        <Row label="HC360 version">{node.server.version}</Row>
+        <Row label="HC360 version">{runningBuild(node.server)}</Row>
         <Row label="Running for">{runningFor(node.server.uptimeHours)}</Row>
         <ClockRow clock={node.server.clock} />
         <Row label="Memory used">{formatBytes(node.server.workingSetBytes)}</Row>
