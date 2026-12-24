@@ -71,7 +71,7 @@ all-access); the table shows the defaults.
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
 | `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1922 | Required (role) | No, always in use |
-| `HospitalAdmin` | Hospital administration, masters, users and reports | 226 | 1407 | Required (role) | Yes |
+| `HospitalAdmin` | Hospital administration, masters, users and reports | 227 | 1411 | Required (role) | Yes |
 | `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 555 | If the user sets it up | Yes |
 | `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 45 | 355 | If the user sets it up | Yes |
@@ -110,12 +110,12 @@ Each permission is listed with its name, by the area that declares it.
 - **`SuperAdmin`**: every permission (`*`), including those added by future updates.
 
 <details>
-<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (226 permissions)</summary>
+<summary><strong>HospitalAdmin</strong>: Hospital administration, masters, users and reports (227 permissions)</summary>
 
 | Area | May |
 |---|---|
 | AI assistant | Use voice or typed commands (open patients, appointments, follow-ups, notes) (`ai.assistant.use`); Dictate clinical notes and get AI-structured SOAP drafts for review (`ai.dictation.use`); View AI provider status and usage (`ai.settings.manage`) |
-| Administration | View and verify the audit trail (`admin.audit.read`); Enrol and revoke workstations (`admin.devices.manage`); Approve roles, facilities and permissions another administrator gives (`admin.grants.approve`); Edit SMS/WhatsApp/e-mail templates (`admin.notifications.manage`); Configure number series (UHID, bill numbers) (`admin.numbering.manage`); Set up print templates (letterhead, logo, closing notes) (`admin.print.manage`); Change system settings (`admin.settings.manage`); View server health, WiFi link and backups (`admin.system.read`); Create, edit, lock and reset users (`admin.users.manage`); View users and their roles (`admin.users.read`) |
+| Administration | View and verify the audit trail (`admin.audit.read`); Enrol and revoke workstations (`admin.devices.manage`); Give users and roles access without a second person, and approve what waits for one (`admin.grants.approve`); Edit SMS/WhatsApp/e-mail templates (`admin.notifications.manage`); Configure number series (UHID, bill numbers) (`admin.numbering.manage`); Set up print templates (letterhead, logo, closing notes) (`admin.print.manage`); Create roles and assign permissions (`admin.roles.manage`); Change system settings (`admin.settings.manage`); View server health, WiFi link and backups (`admin.system.read`); Create, edit, lock and reset users (`admin.users.manage`); View users and their roles (`admin.users.read`) |
 | Ambulance | Take ambulance calls, send vehicles and record each trip (`ambulance.dispatch`); Keep the ambulance fleet and its certificates (`ambulance.fleet`); Approve the waiver of a completed trip's charge another asked for (`ambulance.waivers.approve`) |
 | Analytics | View clinical quality reports, including reports that list individual patients (audited) (`analytics.clinical.read`); Build, share and edit BI dashboards (`analytics.dashboards.manage`); View revenue, collections, dues, discounts, refunds and doctor-fee reports (`analytics.finance.read`); Set each KPI's target and amber and red thresholds for the facility, and who is told when it is missed (`analytics.kpi_targets.manage`); View MIS reports: census, occupancy, diagnostics, pharmacy stock, quality and HR (`analytics.mis.read`); View and download the pharmacy reports that list individual patients: the patient-wise sales report and the Schedule H register (audited) (`analytics.pharmacy.patients.read`); View and download the pharmacy purchase, sales, margin, tax, MIS, indent and stock reports (`analytics.pharmacy.read`); Schedule reports to be e-mailed as Excel, CSV or PDF files, and BI extracts for tools such as Power BI (`analytics.schedules.manage`) |
 | Assets | Preventive maintenance, breakdown tickets and calibration (`assets.maintenance`); Register assets and contracts; decide condemnation and disposal (`assets.manage`); View the asset register and report equipment breakdowns (`assets.read`) |
@@ -790,7 +790,7 @@ Each permission is listed with its name, by the area that declares it.
 
 </details>
 
-### The 6 permissions no built-in role holds by default
+### The 5 permissions no built-in role holds by default
 
 Only the Super Administrator has them on a new installation, until an administrator who holds them gives them to a role.
 
@@ -798,7 +798,6 @@ Only the Super Administrator has them on a new installation, until an administra
 |---|---|---|---:|
 | `admin.backups.manage` | Administration | Run backups and see which recovery key opens each | 7 |
 | `admin.integrations.manage` | Administration | Configure integrations and credentials | 15 |
-| `admin.roles.manage` | Administration | Create roles and assign permissions | 4 |
 | `admin.system.manage` | Administration | Change the server's database password and keys, make backup recovery keys, sign everybody out, and set how long the audit trail is kept and purge it (with a second person) | 15 |
 | `analytics.executive.remote` | Analytics | Sign in to the executive dashboard from outside the hospital, over the internet (an authenticator code every time; a Super Admin needs this too) | 2 |
 | `mtp.certify` | Termination of pregnancy | Record the woman's consent (Form C), the doctors' opinion (Form I) and the termination (Form III) | 9 |

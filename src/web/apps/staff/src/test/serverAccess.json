@@ -411,6 +411,7 @@
       "admin.notifications.manage",
       "admin.numbering.manage",
       "admin.print.manage",
+      "admin.roles.manage",
       "admin.settings.manage",
       "admin.system.read",
       "admin.users.manage",
