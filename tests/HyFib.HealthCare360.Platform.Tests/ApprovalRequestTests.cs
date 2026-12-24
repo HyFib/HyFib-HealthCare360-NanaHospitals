@@ -103,6 +103,19 @@ public sealed class ApprovalRequestTests
     }
 
     [Fact]
+    public void A_request_whose_change_was_made_while_it_waited_leaves_the_queue_saying_so_and_is_not_an_approval()
+    {
+        // Even by the one who asked: an administrator who gives access alone gives what they had asked for.
+        var request = CreditNote();
+        request.Overtake(Cashier, "Asha (cashier)", "Given while it waited", Asked.AddHours(1)).IsSuccess.ShouldBeTrue();
+
+        (request.Status, request.DecidedBy, request.Outcome).ShouldBe((ApprovalStatus.Withdrawn, (Guid?)Cashier, "Given while it waited"));
+        request.CanBeDecidedBy(Accountant, Asked.AddHours(2)).Error.ShouldNotBeNull().Code.ShouldBe("approval.not_pending");
+        request.Overtake(Accountant, "Ravi (accountant)", "Again", Asked.AddHours(2)).Error.ShouldNotBeNull().Code.ShouldBe("approval.not_pending");
+        request.DecidedBy.ShouldBe(Cashier);
+    }
+
+    [Fact]
     public void An_approval_that_could_not_be_made_keeps_why()
     {
         var request = CreditNote();

@@ -388,6 +388,23 @@ describe('the approvals inbox', SCREEN_TESTS, () => {
     ]);
   });
 
+  it('says who gave the access, and why the request closed, when an administrator gave it while it waited', async () => {
+    const outcome = 'Given by Hospital Admin while it waited, so it needs no approval';
+    const given: ApprovalRequestDto = {
+      ...CREDIT_NOTE,
+      status: 'Withdrawn',
+      canDecide: false,
+      decidedByName: 'Hospital Admin',
+      decidedAt: '2026-12-24T07:00:00Z',
+      outcome,
+    };
+    serve(given, () => given);
+    openScreen(`/approvals/${REQUEST_ID}`, CASHIER);
+
+    expect(await screen.findByText(outcome, {}, SLOW)).toBeInTheDocument();
+    expect(screen.getByText('Closed by')).toBeInTheDocument();
+  });
+
   it('says why an approval was not made, and shows the request as it was left: the bill changed after it was asked for', async () => {
     // The server refuses the approval and keeps the request as failed, with why (ApprovalService.ApproveAsync).
     const failed: ApprovalRequestDto = {

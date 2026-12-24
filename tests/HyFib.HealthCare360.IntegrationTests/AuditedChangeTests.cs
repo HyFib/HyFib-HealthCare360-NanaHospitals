@@ -58,14 +58,15 @@ public sealed class AuditedChangeTests(HospitalServer server)
             Letters(6).ToUpperInvariant(), annexeName, null, new Address { City = "Chennai", PinCode = "600002" },
             null, null, null, null, null, null, null, null, null, null, IsActive: false, null))).Id;
 
-        // A front office clerk moves to the wards, and covers the annexe too. What adds access is asked for, and given when
-        // another administrator approves it; what takes it away is done at once.
-        var account = await admin.PostAsync<TemporaryPasswordResponse>("/api/v1/admin/users", new CreateUserRequest(
+        // A front office clerk moves to the wards, and covers the annexe too. What adds access, given by someone who may not
+        // approve grants, is asked for, and given when an administrator approves it; what takes it away is done at once.
+        var clerk = await server.SignInAsync(HospitalServer.Users.AccessClerk);
+        var account = await clerk.PostAsync<TemporaryPasswordResponse>("/api/v1/admin/users", new CreateUserRequest(
             "it-ward-" + Letters(6), "Saranya", Email: null, Phone: null, [frontOffice.Id], [main], main, PractitionerId: null, TemporaryPassword: null));
-        await server.ApproveGrantAsync(account.ApprovalId.ShouldNotBeNull("a new account's roles wait for approval"));
-        var user = await admin.GetAsync<UserDetail>($"/api/v1/admin/users/{account.UserId}");
+        await server.ApproveGrantAsync(account.ApprovalId.ShouldNotBeNull("their maker may not approve grants"));
+        var user = await clerk.GetAsync<UserDetail>($"/api/v1/admin/users/{account.UserId}");
         user.RoleIds.ShouldBe([frontOffice.Id]);
-        await server.UpdateAndApproveAsync(admin, $"/api/v1/admin/users/{user.Id}", new UpdateUserRequest(
+        await server.UpdateAndApproveAsync(clerk, $"/api/v1/admin/users/{user.Id}", new UpdateUserRequest(
             user.DisplayName, user.Email, user.Phone, [nurse.Id], [main, annexe], main, null, IsActive: true, user.Version));
 
         var trail = await TrailAsync(nameof(User), user.Id);

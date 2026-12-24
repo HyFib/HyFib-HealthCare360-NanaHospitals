@@ -4838,7 +4838,7 @@
     },
     {
      "name": "admin.grants.approve",
-     "description": "Approve roles, facilities and permissions another administrator gives"
+     "description": "Give users and roles access without a second person, and approve what waits for one"
     },
     {
      "name": "admin.notifications.manage",
@@ -4851,6 +4851,10 @@
     {
      "name": "admin.print.manage",
      "description": "Set up print templates (letterhead, logo, closing notes)"
+    },
+    {
+     "name": "admin.roles.manage",
+     "description": "Create roles and assign permissions"
     },
     {
      "name": "admin.settings.manage",

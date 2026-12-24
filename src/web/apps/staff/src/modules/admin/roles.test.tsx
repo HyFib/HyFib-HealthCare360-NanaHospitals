@@ -4,13 +4,14 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeServer, json, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
+import { fakeServer, json, openScreen, SCREEN_TESTS, SLOW, STAFF_USER, stubBrowserApis } from '@/test/appScreen';
 import type { PermissionGroup, RoleDetail, RoleListItem } from './api';
 
-// Editing a role on the roles screen, whole with the shell, against a fake server: permissions added to a role wait
-// for a second administrator. Those waiting show as given, with a notice, so saving again asks for nothing twice; a save
-// that adds one says it was asked for, not that it was saved. A whole role is turned off from the list, after saying who
-// is left with nothing, and turning it back on is asked for; the Super Administrator's role has no switch to use.
+// Editing a role on the roles screen, whole with the shell, against a fake server. An administrator who may approve grants
+// gives a role permissions, and turns one back on, at once; anyone else's wait for one. Those waiting show as given, with
+// a notice, so saving again gives them or asks for nothing twice; a save that waits says it was asked for, not that it was
+// saved. A whole role is turned off from the list, after saying who is left with nothing; the Super Administrator's role
+// has no switch to use.
 
 vi.mock('@hc360/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
@@ -74,6 +75,9 @@ const ROLE: RoleDetail = {
   },
 };
 
+/** Edits roles, and may not approve grants. */
+const ROLE_EDITOR = { ...STAFF_USER, roles: ['RoleEditor'], permissions: ['admin.users.read', 'admin.roles.manage'] };
+
 let server: ReturnType<typeof fakeServer>;
 
 beforeEach(() => {
@@ -111,7 +115,7 @@ describe('editing a role', SCREEN_TESTS, () => {
     });
 
     const user = userEvent.setup();
-    openScreen('/admin/roles');
+    openScreen('/admin/roles', ROLE_EDITOR);
     await user.click(await screen.findByText('Theatre desk', {}, SLOW));
     await screen.findByRole('dialog', { name: 'Role' }, SLOW);
     release();
@@ -140,6 +144,38 @@ describe('editing a role', SCREEN_TESTS, () => {
       version: 7,
       reason: 'Cancels for the surgeons.',
     });
+  });
+
+  it('gives an administrator who may approve grants what waited, and what they add, when they save', async () => {
+    server = fakeServer({
+      'GET /api/v1/admin/roles': LISTED,
+      [`GET /api/v1/admin/roles/${roleId}`]: ROLE,
+      'GET /api/v1/admin/permissions': GROUPS,
+      [`PUT /api/v1/admin/roles/${roleId}`]: null,
+    });
+    const user = userEvent.setup();
+    openScreen('/admin/roles');
+    await user.click(await screen.findByText('Theatre desk', {}, SLOW));
+    const drawer = await screen.findByRole('dialog', { name: /Theatre desk/ }, SLOW);
+
+    expect(await within(drawer).findByText(/save the role to give them now/)).toBeInTheDocument();
+    expect(within(drawer).queryByRole('textbox', { name: /for the approver/ })).not.toBeInTheDocument();
+    await user.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Role saved', {}, SLOW)).toBeInTheDocument();
+    expect(server.requests.find((request) => request.method === 'PUT')?.body).toMatchObject({
+      permissions: ['ot.read', 'ot.book'],
+      version: 7,
+    });
+  });
+
+  it('says that what is added to a role the administrator holds waits for another', async () => {
+    const user = userEvent.setup();
+    openScreen('/admin/roles', { ...STAFF_USER, roles: ['HospitalAdmin', 'Theatre desk'] });
+    await user.click(await screen.findByText('Theatre desk', {}, SLOW));
+    const drawer = await screen.findByRole('dialog', { name: /Theatre desk/ }, SLOW);
+
+    expect(await within(drawer).findByRole('textbox', { name: /Reason, for the approver/ })).toBeInTheDocument();
+    expect(within(drawer).queryByText(/save the role to give them now/)).not.toBeInTheDocument();
   });
 });
 
@@ -176,6 +212,22 @@ describe('turning a whole role off and on', SCREEN_TESTS, () => {
     expect(screen.queryByRole('dialog', { name: /Theatre desk/ })).not.toBeInTheDocument();
   });
 
+  it('turns a role back on at once for an administrator who may approve grants', async () => {
+    server = fakeServer({
+      'GET /api/v1/admin/roles': [{ ...LISTED[0], isActive: false }, LISTED[1]],
+      [`PUT /api/v1/admin/roles/${roleId}/active`]: null,
+    });
+    const user = userEvent.setup();
+    openScreen('/admin/roles');
+
+    await user.click(await screen.findByRole('switch', { name: 'Theatre desk in use' }, SLOW));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Turn the role Theatre desk back on?' });
+    expect(within(dialog).getByText(/will get back what it gives at once\.$/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Another administrator/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on' }));
+    expect(await screen.findByText('Role turned on', {}, SLOW)).toBeInTheDocument();
+  });
+
   it('asks for a role to be turned back on, and says it was asked for rather than done', async () => {
     server = fakeServer({
       'GET /api/v1/admin/roles': [{ ...LISTED[0], isActive: false }, LISTED[1]],
@@ -189,7 +241,7 @@ describe('turning a whole role off and on', SCREEN_TESTS, () => {
       ),
     });
     const user = userEvent.setup();
-    openScreen('/admin/roles');
+    openScreen('/admin/roles', ROLE_EDITOR);
 
     const theatre = await screen.findByRole('switch', { name: 'Theatre desk in use' }, SLOW);
     expect(theatre).not.toBeChecked();

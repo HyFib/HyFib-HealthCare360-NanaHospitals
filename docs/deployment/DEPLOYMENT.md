@@ -656,12 +656,12 @@ On the server open `https://localhost:7360/`. The browser warns once, because th
    password to give out a new one. A reset sends it to the person's own mobile number and e-mail address, and you are
    told only where it went; for an account with neither, the reset waits for another administrator who may approve
    grants, who is shown it once and gives it in person. Another user's mobile number or e-mail address, two-step
-   verification resets and linking an account to a doctor wait for such an administrator too.
-   Access is given by two people: create the hospital administrators first, while the Super Administrator is the only
-   one who may approve grants, so their roles are given at once (and audited so). From then on, the roles and
-   facilities you give, and the permissions you add to a role, wait for another administrator who may approve grants
-   (Approvals, or the link on the user's page); taking access away is immediate. Keep at least two such people
-   active: System health warns when fewer remain.
+   verification resets and linking an existing account to a doctor wait for such an administrator too.
+   The Super Administrator and hospital administrators give access alone: the users they add, the roles and facilities
+   they give and the permissions they add to a role apply when they save, and are audited so (`access.granted_alone`);
+   have someone else read those entries regularly. Access they give themselves, and the account changes above, wait for
+   another administrator who may approve grants (Approvals, or the link on the user's page). Keep at least two such
+   people active: System health warns when fewer remain.
 7. **Administration › Settings**: set the SMS/WhatsApp/payment gateway keys (stored encrypted) and
    `alerts.oncallPhone` (IT's mobile, which gets an SMS for each critical warning in System health and when a server of
    several that stopped reporting reports again, and if the server's network cable is pulled or its switch goes off
@@ -1502,8 +1502,8 @@ name on the certificate.
    outside*, with `analytics.executive.remote`, and with `analytics.mis.read` for the KPIs and `analytics.finance.read`
    for revenue and collections. Someone who has those two already, as a hospital administrator does, needs the first
    alone.
-2. Give it to each person in Administration › Users. As with any access, a second administrator approves it (section 4,
-   step 6).
+2. Give it to each person in Administration › Users. As with any access, a hospital administrator gives it alone
+   (section 4, step 6).
 3. **Each person signs in once more at the hospital**, in the staff app: HC360 asks them to set up an authenticator app
    if they have none, and to replace a temporary password. Neither can be done from outside.
 
@@ -1617,10 +1617,14 @@ The ABDM gateway's callbacks, the records other providers push and consent manag
 address too (section 1, "Network checklist"). A hospital that forwarded the staff app's port (7360) to the internet for
 them registers the portal's public address instead (with NHA as the HIP's callback URL, as `dataPushUrl` in
 `abdm.gateway`, and with each consent manager), then stops forwarding 7360.
-A user with no facility chosen worked in every facility; now every facility is a choice of its own (SECURITY.md, "Access
-is given by two people"), and an empty list is none. The upgrade gives **All facilities** to each user whose list was
+A user with no facility chosen worked in every facility; now every facility is a choice of its own (SECURITY.md, "An
+administrator gives access alone, except to themselves"), and an empty list is none. The upgrade gives **All facilities** to each user whose list was
 empty, so nobody loses access. Afterwards check them in Administration › Users and choose the facilities each works in:
-taking all facilities back to some applies at once, while giving all facilities waits for a second administrator.
+taking all facilities back to some, and giving all facilities, both apply when an administrator saves them.
+Hospital administrators now give users and roles access without a second person, and manage roles: the upgrade gives the
+HospitalAdmin role `admin.roles.manage`, once, so a hospital that takes it back keeps it so. Requests for access that
+waited before the upgrade are not given by themselves: open the user or role and save, which gives what waited and closes
+the request, or approve it, or let it lapse after seven days.
 A cold-chain excursion now holds the store's cold-chain stock until each batch is decided (docs/modules/supplychain.md,
 *Cold chain*). The upgrade holds the stock of every excursion still open on a unit in use as it is installed, as if the
 excursion had just started: each cold-chain batch with stock in the unit's store waits for its decision (usable, with a

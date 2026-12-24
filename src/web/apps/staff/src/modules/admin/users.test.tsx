@@ -4,7 +4,16 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FACILITY_ID, fakeServer, openScreen, paged, SCREEN_TESTS, SLOW, stubBrowserApis } from '@/test/appScreen';
+import {
+  FACILITY_ID,
+  fakeServer,
+  openScreen,
+  paged,
+  SCREEN_TESTS,
+  SLOW,
+  STAFF_USER,
+  stubBrowserApis,
+} from '@/test/appScreen';
 import type { RoleListItem } from './api';
 
 // Adding a user on the users screen, whole with the shell, against a fake server: the roles are a group of checkboxes,
@@ -130,8 +139,10 @@ describe('adding a user', SCREEN_TESTS, () => {
   });
 });
 
-// Access is given by two people: what an edit adds waits for another administrator who may approve grants.
-describe('access that waits for a second administrator', SCREEN_TESTS, () => {
+// What an edit adds is given at once by an administrator who may approve grants, and waits for one when made by anyone else.
+describe('access given, and access that waits for an administrator', SCREEN_TESTS, () => {
+  // Manages users, and may not approve grants.
+  const CLERK = { ...STAFF_USER, roles: ['UserAdmin'], permissions: ['admin.users.read', 'admin.users.manage'] };
   const userId = id('200');
   const waiting = {
     approvalId: id('901'),
@@ -157,7 +168,7 @@ describe('access that waits for a second administrator', SCREEN_TESTS, () => {
       },
     });
     const user = userEvent.setup();
-    openScreen('/admin/users');
+    openScreen('/admin/users', CLERK);
     await user.click(await screen.findByRole('button', { name: 'Add user' }, SLOW));
     const drawer = await screen.findByRole('dialog', { name: /Add user/ });
     await user.type(within(drawer).getByRole('textbox', { name: /User name/ }), 'priya.s');
@@ -218,13 +229,14 @@ describe('access that waits for a second administrator', SCREEN_TESTS, () => {
       },
     });
     const user = userEvent.setup();
-    openScreen('/admin/users');
+    openScreen('/admin/users', CLERK);
     await user.click(await screen.findByText('Priya Sharma', {}, SLOW));
     const drawer = await screen.findByRole('dialog', { name: /Priya Sharma/ }, SLOW);
 
     // The nurse role waits: the notice says so, with the request, and its box stays ticked so nothing is asked twice.
     expect(await within(drawer).findByText('Waiting for approval')).toBeInTheDocument();
     expect(within(drawer).getByText(/Roles Nurse, asked for by Hospital Admin/)).toBeInTheDocument();
+    expect(within(drawer).getByText(/Another administrator who may approve grants decides it/)).toBeInTheDocument();
     expect(within(drawer).getByRole('checkbox', { name: 'Nurse' })).toBeChecked();
     await expectNoAxeViolations();
 
@@ -238,6 +250,116 @@ describe('access that waits for a second administrator', SCREEN_TESTS, () => {
       facilityIds: [FACILITY_ID],
       version: 3,
     });
+  });
+
+  it('gives what waited when an administrator who may approve grants saves the user, and says it was saved', async () => {
+    server = fakeServer({
+      'GET /api/v1/admin/users': paged([
+        {
+          id: userId,
+          userName: 'priya.s',
+          displayName: 'Priya Sharma',
+          email: null,
+          phone: null,
+          isActive: true,
+          isLocked: false,
+          mfaEnabled: false,
+          lastLoginAt: null,
+          roles: [],
+        },
+      ]),
+      [`GET /api/v1/admin/users/${userId}`]: {
+        id: userId,
+        userName: 'priya.s',
+        displayName: 'Priya Sharma',
+        email: null,
+        phone: null,
+        isActive: true,
+        mfaEnabled: false,
+        mustChangePassword: true,
+        lastLoginAt: null,
+        lockoutEndsAt: null,
+        practitionerId: null,
+        defaultFacilityId: null,
+        roleIds: [],
+        allFacilities: false,
+        facilityIds: [FACILITY_ID],
+        version: 3,
+        pendingGrant: waiting,
+      },
+      'GET /api/v1/admin/roles': ROLES,
+      'GET /api/v1/masters/lookups/practitioners': [],
+      'GET /api/v1/masters/facilities': FACILITIES,
+      [`PUT /api/v1/admin/users/${userId}`]: null,
+    });
+    const user = userEvent.setup();
+    openScreen('/admin/users');
+    await user.click(await screen.findByText('Priya Sharma', {}, SLOW));
+    const drawer = await screen.findByRole('dialog', { name: /Priya Sharma/ }, SLOW);
+
+    // The nurse role waits, and is ticked: the notice says that saving gives it, and nothing asks for an approver.
+    expect(await within(drawer).findByText(/Roles Nurse, asked for by Hospital Admin/)).toBeInTheDocument();
+    expect(within(drawer).getByText(/save to give it now/)).toBeInTheDocument();
+    expect(within(drawer).getByRole('checkbox', { name: 'Nurse' })).toBeChecked();
+    expect(within(drawer).queryByRole('textbox', { name: /for the approver/ })).not.toBeInTheDocument();
+
+    await user.type(within(drawer).getByRole('textbox', { name: /Reason/ }), 'Joins ward 3.');
+    await user.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('User saved', {}, SLOW)).toBeInTheDocument();
+    expect(screen.queryByText('Asked for approval')).not.toBeInTheDocument();
+    const put = server.requests.find((request) => request.method === 'PUT');
+    expect(put?.body).toMatchObject({ roleIds: [id('004')], reason: 'Joins ward 3.', version: 3 });
+  });
+
+  it('does not offer an administrator to give themselves what waits for them', async () => {
+    server = fakeServer({
+      'GET /api/v1/admin/users': paged([
+        {
+          id: STAFF_USER.id,
+          userName: STAFF_USER.userName,
+          displayName: 'Meera Iyer',
+          email: null,
+          phone: null,
+          isActive: true,
+          isLocked: false,
+          mfaEnabled: true,
+          lastLoginAt: null,
+          roles: ['HospitalAdmin'],
+        },
+      ]),
+      [`GET /api/v1/admin/users/${STAFF_USER.id}`]: {
+        id: STAFF_USER.id,
+        userName: STAFF_USER.userName,
+        displayName: 'Meera Iyer',
+        email: null,
+        phone: null,
+        isActive: true,
+        mfaEnabled: true,
+        mustChangePassword: false,
+        lastLoginAt: null,
+        lockoutEndsAt: null,
+        practitionerId: null,
+        defaultFacilityId: null,
+        roleIds: [id('001')],
+        allFacilities: false,
+        facilityIds: [FACILITY_ID],
+        version: 5,
+        pendingGrant: waiting,
+      },
+      'GET /api/v1/admin/roles': ROLES,
+      'GET /api/v1/masters/lookups/practitioners': [],
+      'GET /api/v1/masters/facilities': FACILITIES,
+    });
+    const user = userEvent.setup();
+    openScreen('/admin/users');
+    await user.click(await screen.findByText('Meera Iyer', {}, SLOW));
+    const drawer = await screen.findByRole('dialog', { name: /Meera Iyer/ }, SLOW);
+
+    expect(
+      await within(drawer).findByText(/Another administrator who may approve grants decides it/),
+    ).toBeInTheDocument();
+    expect(within(drawer).queryByText(/save to give it now/)).not.toBeInTheDocument();
+    expect(within(drawer).getByRole('textbox', { name: /Reason, for the approver/ })).toBeInTheDocument();
   });
 
   it('shows all facilities explicitly, waiting or given, and an empty list as no facility', async () => {
