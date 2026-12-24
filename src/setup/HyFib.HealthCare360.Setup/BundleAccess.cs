@@ -130,8 +130,33 @@ internal static class BundleAccess
     [SupportedOSPlatform("windows")]
     public static string? WhoElseMayReplace(FileSystemSecurity security) => WhoElse(security, Replaces, null);
 
+    /// <summary>
+    /// Why HC360-Setup.exe must not go on from <paramref name="folder"/> when it runs away from a bundle, or null: Windows
+    /// loads a program's libraries from its own folder first, so nobody but administrators and the account that runs it may
+    /// put a file there. Their own Downloads folder is fine; a folder all staff share is not, nor another account's.
+    /// </summary>
+    public static string? OwnFolderProblem(string folder)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        using var identity = WindowsIdentity.GetCurrent();
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if (full.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return $"This program was started from a shared folder, {full}. Copy it into the Downloads folder of {identity.Name}, on this computer, and start it there.";
+        }
+
+        return WhoElse(new DirectoryInfo(full).GetAccessControl(), Changes, identity.User?.Value, alsoTheirRights: true) is { } who
+            ? $"{who} may put files in {full}, where this program was started, and it runs as Administrator. Copy it into the Downloads folder " +
+              $"of {identity.Name}, the administrator it runs as, and start it there, signed in to Windows as {identity.Name}."
+            : null;
+    }
+
     [SupportedOSPlatform("windows")]
-    private static string? WhoElse(FileSystemSecurity security, int rights, string? runningAs)
+    private static string? WhoElse(FileSystemSecurity security, int rights, string? runningAs, bool alsoTheirRights = false)
     {
         ArgumentNullException.ThrowIfNull(security);
         var owner = security.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
@@ -147,6 +172,7 @@ internal static class BundleAccess
                 && rule.IdentityReference is SecurityIdentifier who
                 && !Trusted.Contains(who.Value)
                 && !Owners.Contains(who.Value)
+                && !(alsoTheirRights && string.Equals(who.Value, runningAs, StringComparison.Ordinal))
                 && ((int)rule.FileSystemRights & rights) != 0)
             {
                 return Name(who);

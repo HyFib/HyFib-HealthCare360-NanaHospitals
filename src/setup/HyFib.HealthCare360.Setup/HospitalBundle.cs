@@ -11,8 +11,14 @@ namespace HyFib.HealthCare360.Setup;
 /// release's SHA256SUMS.txt beside it, and the server package, which it extracts beside itself as START-HERE.txt does.
 /// A problem with the bundle is an <see cref="InvalidOperationException"/> whose message says what to do.
 /// </summary>
-internal sealed partial record HospitalBundle(string Folder, string Name, string Version, string Runtime, bool Signed)
+internal sealed partial record HospitalBundle(string Folder, string Name, string Version, string Runtime, bool Signed, int? Build = null)
 {
+    /// <summary>The version as HC360 shows it: "1.0.0 (build 83)", or "1.0.0" for a build made without a number.</summary>
+    public string VersionText => Build is { } build ? $"{Version} (build {build})" : Version;
+
+    /// <summary>This program, as the bundle has it.</summary>
+    public string SetupExe => Path.Combine(Folder, $"HC360-Setup-{Version}-{Runtime}.exe");
+
     /// <summary>The server package's name, as the release names it.</summary>
     public string ServerPackage => $"HC360-Server-{Version}-{Runtime}";
 
@@ -51,7 +57,8 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
         }
 
         var signed = root.TryGetProperty("Signed", out var value) && value.ValueKind == JsonValueKind.True;
-        return new HospitalBundle(folder, Text(root, "Bundle"), version, runtime, signed);
+        int? build = root.TryGetProperty("Build", out var number) && number.ValueKind == JsonValueKind.Number && number.TryGetInt32(out var parsed) ? parsed : null;
+        return new HospitalBundle(folder, Text(root, "Bundle"), version, runtime, signed, build);
     }
 
     /// <summary>
@@ -273,14 +280,28 @@ internal sealed partial record HospitalBundle(string Folder, string Name, string
 
     /// <summary>
     /// The guided installer's arguments: those HC360-Setup.exe was given, after <c>-Mode TestServer</c> for an unsigned
-    /// build, which the guided installer refuses a live server, unless a -Mode is among them.
+    /// build, which the guided installer refuses a live server, unless a -Mode is among them. Where HC360 is
+    /// <paramref name="installed"/> they are an update's (<c>-Mode Update</c>, for a live server and a test server), unless
+    /// an installation from this bundle has begun: after its restart, say, the next run goes on with it.
     /// </summary>
-    public IReadOnlyList<string> GuidedArguments(IReadOnlyList<string> given)
+    public IReadOnlyList<string> GuidedArguments(IReadOnlyList<string> given, bool installed = false)
     {
-        var hasMode = given.Any(argument => argument.Equals("-Mode", StringComparison.OrdinalIgnoreCase)
-            || argument.StartsWith("-Mode:", StringComparison.OrdinalIgnoreCase));
-        return Signed || hasMode ? [.. given] : ["-Mode", "TestServer", .. given];
+        if (HasMode(given))
+        {
+            return [.. given];
+        }
+
+        return Updates(given, installed) ? ["-Mode", "Update", .. given]
+            : Signed ? [.. given]
+            : ["-Mode", "TestServer", .. given];
     }
+
+    /// <summary>Whether <see cref="GuidedArguments"/> has the guided installer update the HC360 that is installed.</summary>
+    public bool Updates(IReadOnlyList<string> given, bool installed) =>
+        installed && !HasMode(given) && !File.Exists(Path.Combine(ServerFolder, "deployment-record", "deployment-state.json"));
+
+    private static bool HasMode(IReadOnlyList<string> given) => given.Any(argument => argument.Equals("-Mode", StringComparison.OrdinalIgnoreCase)
+        || argument.StartsWith("-Mode:", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// <paramref name="powerShell"/> running the guided installer with <paramref name="arguments"/>, in this window. The
