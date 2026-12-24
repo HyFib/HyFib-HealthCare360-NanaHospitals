@@ -121,6 +121,8 @@ try {
     Assert ((Get-BundleName '1.0.0' 'win-x64' $true '0ddad72e2a81aa99940fa606d09fedcf46aa0093') -eq 'HC360-Hospital-1.0.0-win-x64') 'a signed release: its version only'
     Assert ((Get-BundleName '1.0.0' 'win-x64' $false '0ddad72e2a81aa99940fa606d09fedcf46aa0093') -eq 'HC360-Hospital-1.0.0-win-x64-unsigned-0ddad72e2a') 'any other build: unsigned, and its commit'
     Assert ((Get-BundleName '1.0.0' 'win-x64' $false '') -eq 'HC360-Hospital-1.0.0-win-x64-unsigned-local') 'one without a commit'
+    Assert ((Get-BundleName '1.0.0' 'win-x64' $false '0ddad72e2a81aa99940fa606d09fedcf46aa0093' 83) -eq 'HC360-Hospital-1.0.0-build83-win-x64-unsigned-0ddad72e2a') 'and the build''s number, when it has one'
+    Assert ((Get-BundleName '1.0.0' 'win-x64' $true '0ddad72e2a81aa99940fa606d09fedcf46aa0093' 83) -eq 'HC360-Hospital-1.0.0-build83-win-x64') 'as a signed release''s does'
 
     Write-Host 'EnterpriseDB''s newest PostgreSQL build'
     Assert ((Get-PostgresInstallerUrl '17' 7 1) -eq 'https://get.enterprisedb.com/postgresql/postgresql-17.7-1-windows-x64.exe') 'at EnterpriseDB''s address for each version and build'
@@ -258,6 +260,7 @@ try {
     $commands = Get-Commands $text
     Assert ($commands.Count -eq 14) "its commands: check, unblock and extract the zip, HC360-Setup with settings, the server's five by hand, the guided installer's plan and run, and the trial workstation's three (found $($commands.Count))"
     Assert ($text -match 'double-click\s+HC360-Setup-1\.0\.0-win-x64\.exe' -and $text -match 'for a test server, which is all this build installs') 'it has HC360-Setup double-clicked first, for a test server from an unsigned build'
+    Assert ($text -match 'Update HealthCare360' -and $text.IndexOf('HC360 runs on this computer already?') -lt $text.IndexOf('1. Check the bundle')) 'and says first how the bundle updates a server that runs HC360 already'
     $problems = @(Get-CommandProblems $commands)
     Assert ($problems.Count -eq 0) "each parses, and uses only the scripts' own parameters ($($problems -join ' | '))"
     Assert ($text -match [regex]::Escape(".\Install-HC360Desktop.ps1 -ServerUrl")) 'an unsigned build: a trial workstation installed by hand (the test server has no kit step)'
@@ -272,6 +275,13 @@ try {
     $problems = @(Get-CommandProblems (Get-Commands $signedText))
     Assert ($problems.Count -eq 0 -and $signedText -match 'workstation-kit') "whose commands parse and use the scripts' own parameters, and the workstations from the kit ($($problems -join ' | '))"
     Assert ((Test-Path -LiteralPath (Join-Path $signedMade.Path 'HC360-Desktop-1.0.0-win-x64.manifest.sig')) -and (Get-Content -LiteralPath (Join-Path $signedMade.Path 'bundle.json') -Raw | ConvertFrom-Json).Signed) 'with HC360 Desktop''s signed manifest, and bundle.json says signed'
+
+    Write-Host 'The build''s number, which HC360 shows staff'
+    $numbered = New-HospitalBundle $artifacts (Join-Path $root 'numbered-bundle') $release $rows $prerequisites $commit '2026-12-24 10:00 UTC' 'x' 83
+    $numberedManifest = Get-Content -LiteralPath (Join-Path $numbered.Path 'bundle.json') -Raw | ConvertFrom-Json
+    Assert ($numbered.Name -eq 'HC360-Hospital-1.0.0-build83-win-x64-unsigned-0ddad72e2a' -and $numberedManifest.Build -eq 83) "is in the bundle's name and bundle.json ($($numbered.Name))"
+    Assert ((Get-Content -LiteralPath (Join-Path $numbered.Path 'START-HERE.txt') -TotalCount 1) -like 'HyFib HealthCare360 1.0.0 (build 83), hospital bundle*') 'and in START-HERE.txt'
+    Assert ($null -eq $manifest.Build) 'and bundle.json gives none for a build made without one'
 
     Write-Host 'It empties no folder that holds anything but earlier bundles'
     $again = New-HospitalBundle $artifacts $output $release $rows $prerequisites 'ffffffffff1234' '2026-11-24 11:00 UTC' 'x'

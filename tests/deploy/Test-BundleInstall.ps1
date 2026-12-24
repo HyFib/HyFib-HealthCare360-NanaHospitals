@@ -27,7 +27,11 @@
          server hands out against the fingerprint in the record, the scheduled tasks, the firewall rules, the version,
          and the installers the bundle carries as signed by EnterpriseDB and Microsoft;
       6. installs HC360 Desktop as START-HERE.txt says for a trial workstation, and checks it;
-      7. removes the test server as LOAD-TESTS.md says ("Removing the test server"), and runs the guided installer's
+      7. updates that server, given the next build's bundle (-NextBundleRoot): first from a copy whose settings stop HC360 as
+         it starts, which must end with the build before back and running; then from the zip, as a hospital downloads it,
+         with HC360-Setup beside it: a wrong SHA-256 must change nothing, the right one updates the server and HC360
+         Desktop; then once more from the Start menu's program, which finds nothing to change;
+      8. removes the test server as LOAD-TESTS.md says ("Removing the test server"), and runs the guided installer's
          guard step again: it must find nothing left of it.
     Exit code 1 when a check fails. The records, the preflight reports and, when a step fails, the logs go to
     -EvidenceDir for the workflow to keep. They hold no password.
@@ -36,6 +40,8 @@
 param(
     # The folder New-HC360HospitalBundle.ps1 made the bundle in (its -OutputDir).
     [Parameter(Mandatory)] [string] $BundleRoot,
+    # The folder the next build's bundle was made in, to update the server to. Without it the update is not tested.
+    [string] $NextBundleRoot,
     # Where the records and logs are copied.
     [string] $EvidenceDir = (Join-Path ([System.IO.Path]::GetTempPath()) 'hc360-install-test-evidence')
 )
@@ -58,7 +64,7 @@ function Write-Part([string] $Message) { Write-Host ''; Write-Host "=== $Message
 # record exactly as it does.
 $guidedPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\deploy\windows\Invoke-HC360Deployment.ps1')).Path
 $guidedAst = [System.Management.Automation.Language.Parser]::ParseFile($guidedPath, [ref] $null, [ref] $null)
-foreach ($name in 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Save-DeploymentState', 'Set-StepResult', 'Get-CertificateFingerprint', 'Format-Fingerprint', 'Test-HealthReady') {
+foreach ($name in 'ConvertTo-RecordValue', 'Read-DeploymentState', 'Save-DeploymentState', 'Set-StepResult', 'Get-CertificateFingerprint', 'Format-Fingerprint', 'Test-HealthReady', 'ConvertTo-ProductBuild', 'Get-ProgramBuild', 'Get-RunningBuild') {
     $found = @($guidedAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $false))
     if ($found.Count -ne 1) { throw "Invoke-HC360Deployment.ps1 no longer defines $name." }
     . ([scriptblock]::Create($found[0].Extent.Text))
@@ -390,7 +396,80 @@ try {
     }
     else { Write-Host '  skip  HC360 is not installed' }
 
-    Write-Part '7. The test server removed as LOAD-TESTS.md says, then the guided installer''s guard'
+    Write-Part '7. The next build: one that does not run, then the update from its zip'
+    if (-not $NextBundleRoot) { Write-Host '  skip  no -NextBundleRoot' }
+    elseif (-not $installed) { Write-Host '  skip  HC360 is not installed' }
+    else {
+        $serverExe = Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server\HyFib.HealthCare360.Server.exe'
+        $desktopExe = Join-Path $env:ProgramFiles 'HyFib\HC360 Desktop\HC360Desktop.exe'
+        $settingsFile = Join-Path $env:ProgramData 'HyFib\HealthCare360\config\hc360.settings.json'
+        $nextBundle = @(Get-ChildItem -LiteralPath $NextBundleRoot -Directory -Filter 'HC360-Hospital-*')[0].FullName
+        $next = Get-Content -LiteralPath (Join-Path $nextBundle 'bundle.json') -Raw | ConvertFrom-Json
+        $before = Get-RunningBuild
+        Assert ($null -ne $before -and "$($before.Build)" -eq "$($manifest.Build)" -and $next.Build -gt $manifest.Build) "HC360 says which build it is: $($before.Version) (build $($before.Build)); the next is $($next.Build)"
+
+        # A build that ends as it starts: its own settings file, which the package brings, is no JSON. The guided installer
+        # is run by hand here, on a package extracted beside the bundle's files, as HC360-Setup refuses a changed one.
+        $brokenBundle = Join-Path $release ('broken-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        Copy-Item -LiteralPath $nextBundle -Destination $brokenBundle -Recurse
+        $brokenPackage = Join-Path $brokenBundle $server
+        Expand-Archive -LiteralPath (Join-Path $brokenBundle "$server.zip") -DestinationPath $brokenPackage
+        Set-Content -LiteralPath (Join-Path $brokenPackage 'server\appsettings.json') -Value '{ "HealthCare360": ' -Encoding ASCII
+        $global:LASTEXITCODE = 0
+        Invoke-Guided (Join-Path $brokenPackage 'deploy') @{ Mode = 'Update'; Confirmed = $true }
+        $brokenCode = $LASTEXITCODE
+        $state = Read-DeploymentState (Join-Path $brokenPackage 'deployment-record\update-state.json')
+        Save-Evidence (Join-Path $brokenPackage 'deployment-record') 'update-that-fails-record'
+        Assert ($brokenCode -eq 1 -and (Get-StepStatus $state 'update') -eq 'failed') "a build that does not run fails the update, exit code $($brokenCode): $(Get-StepNote $state 'update')"
+        Assert ((Get-StepNote $state 'update') -match 'is back and runs') 'and says that the one before is back'
+        $after = Get-RunningBuild
+        Assert ((Test-HealthReady) -and $null -ne $after -and "$($after.Build)" -eq "$($manifest.Build)") "which it is: HC360 answers as build $(if ($after) { $after.Build })"
+        Assert ((Get-ProgramBuild $serverExe).Build -eq $manifest.Build) 'with its own program files'
+
+        # The zip in the administrator's Downloads, HC360-Setup beside it, and the SHA-256 typed in.
+        $downloads = Join-Path $env:USERPROFILE 'Downloads'
+        New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+        $nextZip = Join-Path $downloads "$($next.Bundle).zip"
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($nextBundle, $nextZip, [System.IO.Compression.CompressionLevel]::NoCompression, $true)
+        $downloadedSetup = Join-Path $downloads 'HC360-Setup.exe'
+        Copy-Item -LiteralPath (Join-Path $nextBundle "HC360-Setup-$($next.Version)-$($next.Runtime).exe") -Destination $downloadedSetup
+        $settingsBefore = Get-Content -LiteralPath $settingsFile -Raw
+        $foldersBefore = @(Get-ChildItem -LiteralPath $release).Count
+        $ErrorActionPreference = 'Continue'
+        $refused = @(('0' * 64) | & $downloadedSetup --no-pause 2>&1 | ForEach-Object { "$_" })
+        $refusedCode = $LASTEXITCODE
+        $updated = @((Get-FileHash -LiteralPath $nextZip -Algorithm SHA256).Hash | & $downloadedSetup --no-pause 2>&1 | ForEach-Object { "$_" })
+        $updatedCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        Assert ($refusedCode -eq 1 -and @($refused | Where-Object { $_ -match 'is not the file HyFib sent' }).Count -eq 1) "with a wrong SHA-256 it runs nothing (exit code $refusedCode)"
+        $updated | ForEach-Object { Write-Host "    | $_" }
+        Set-Content -LiteralPath (Join-Path $EvidenceDir 'update-from-zip.txt') -Value $updated -Encoding UTF8
+        Assert (@($updated | Where-Object { $_ -match [regex]::Escape("Found $($next.Bundle).zip") }).Count -eq 1) 'it finds the zip by itself'
+        Assert ($updatedCode -eq 0) "with the right one it updates HC360 with no more questions, and ends with exit code 0 (found $updatedCode)"
+        Assert (@(Get-ChildItem -LiteralPath $release).Count -eq $foldersBefore + 1) 'from one new folder in C:\HC360-Release: the refused zip left none'
+        $after = Get-RunningBuild
+        Assert ((Test-HealthReady) -and $null -ne $after -and "$($after.Build)" -eq "$($next.Build)") "HC360 answers as build $(if ($after) { $after.Build })"
+        Assert ((Get-ProgramBuild $desktopExe).Build -eq $next.Build) "and HC360 Desktop on this computer is build $((Get-ProgramBuild $desktopExe).Build)"
+        $settingsAfter = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+        Assert ($settingsAfter.HealthCare360.SeedDemoData -eq $true -and $settingsAfter.HealthCare360.DefaultFacilityCode -eq ($settingsBefore | ConvertFrom-Json).HealthCare360.DefaultFacilityCode) 'its settings are as they were: still a test server'
+        Assert ((Get-ProgramBuild (Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server.previous\HyFib.HealthCare360.Server.exe')).Build -eq $manifest.Build) 'the program files of the build before are kept'
+
+        $updater = Join-Path $env:ProgramFiles 'HyFib\HC360 Update\HC360-Update.exe'
+        $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Update HealthCare360.lnk'
+        Assert ((Test-Path -LiteralPath $updater) -and (Test-Path -LiteralPath $shortcut)) 'the next update is in the Start menu'
+        $process = (Get-CimInstance Win32_Service -Filter "Name='HC360Server'").ProcessId
+        $ErrorActionPreference = 'Continue'
+        $again = @((Get-FileHash -LiteralPath $nextZip -Algorithm SHA256).Hash | & $updater --no-pause 2>&1 | ForEach-Object { "$_" })
+        $againCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        $again | ForEach-Object { Write-Host "    | $_" }
+        Assert ($againCode -eq 0 -and @($again | Where-Object { $_ -match 'already: nothing to change' }).Count -eq 1) "started from there with the same zip, it finds nothing to change (exit code $againCode)"
+        Assert ((Get-CimInstance Win32_Service -Filter "Name='HC360Server'").ProcessId -eq $process) 'and HC360 did not stop for it'
+        Remove-Item -LiteralPath $nextZip, $downloadedSetup -Force
+    }
+
+    Write-Part '8. The test server removed as LOAD-TESTS.md says, then the guided installer''s guard'
     if ($installed) {
         & (Join-Path $deploy 'Uninstall-HC360Server.ps1') -RemoveData -Confirm:$false
         [Environment]::SetEnvironmentVariable('HC360_HealthCare360__SeedDemoData', $null, 'Machine')
@@ -406,6 +485,7 @@ try {
         Assert ($null -eq [Environment]::GetEnvironmentVariable('HC360_HealthCare360__SeedDemoData', 'Machine')) 'the demonstration-data variable is not set'
         Assert ($left -eq '0') "no HC360 database or account is left (found: $left)"
         Assert ($null -eq (Get-Service -Name 'HC360Server' -ErrorAction SilentlyContinue)) 'the HC360 service is gone'
+        Assert (-not (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'HyFib\HC360 Update')) -and -not (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server.previous'))) 'and what the update kept and added'
 
         # A new record, whose first steps are the ones done above, as when the live server is installed on this machine:
         # the guided installer goes on from its guard, which must find nothing; its install step is then declined.

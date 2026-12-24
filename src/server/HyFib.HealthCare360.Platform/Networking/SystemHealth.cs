@@ -32,8 +32,11 @@ namespace HyFib.HealthCare360.Platform.Networking;
 /// With several servers taking turns at the background jobs (<see cref="JobLeadership"/>), whether this one runs them now;
 /// null where its role alone decides.
 /// </param>
+/// <param name="Build">The build's number (<see cref="ProductBuild"/>); null for a build made without one.</param>
+/// <param name="Commit">The commit the build was made from, for support; null when the build does not say.</param>
 public sealed record ServerInfo(string MachineName, string OsDescription, string Version, string Environment, string Role, DateTimeOffset StartedAt,
-    double UptimeHours, int ProcessorCount, long WorkingSetBytes, string Framework, ClockCheck? Clock = null, string? Node = null, JobNodeState? Jobs = null);
+    double UptimeHours, int ProcessorCount, long WorkingSetBytes, string Framework, ClockCheck? Clock = null, string? Node = null, JobNodeState? Jobs = null,
+    int? Build = null, string? Commit = null);
 
 /// <summary>The Server Node's links: its WiFi and, on a cabled LAN, its network cables (DED-06, DED-17).</summary>
 /// <param name="Cables">The network cables up, empty when none is; null when the link monitor has not read them (it is off).</param>
@@ -126,11 +129,12 @@ public sealed record SystemHealthReport(
 /// <summary>
 /// What the server says of itself before anyone signs in. While a next CA is prepared, <see cref="NextCaFingerprint"/> is that
 /// CA (handed out with the current CA's word for it at <c>ca-certificate/next</c>). After a switch,
-/// <see cref="PreviousCaFingerprint"/> is the CA the current one replaced, until it expires.
+/// <see cref="PreviousCaFingerprint"/> is the CA the current one replaced, until it expires. <see cref="Build"/> tells two
+/// builds of one version apart, on the sign-in page and in the account menu; null for a build made without a number.
 /// </summary>
 public sealed record SystemInfoDto(
     string Product, string Version, string ServerName, string? FacilityName, string? FacilityCode, string? CaFingerprint, DateTimeOffset ServerTime, int ApiVersion,
-    SystemFeatures Features, string? PreviousCaFingerprint = null, string? NextCaFingerprint = null);
+    SystemFeatures Features, string? PreviousCaFingerprint = null, string? NextCaFingerprint = null, int? Build = null);
 
 /// <summary>The hospital-wide feature switches (Platform/Features), for the portal and the sign-in page before anyone signs in.</summary>
 public sealed record SystemFeatures(bool PatientPortal, bool Telehealth);
@@ -538,7 +542,9 @@ public sealed class SystemHealthService(
             RuntimeInformation.FrameworkDescription,
             clock.Last,
             directories.IsShared ? servers.Node : null,
-            jobs?.State);
+            jobs?.State,
+            Product.Build,
+            Product.Commit);
 
         var network = new NetworkInfo(
             wifi.Supported, wifi.Current, wifi.ConnectedSince, wifi.LastDisconnectAt, wifi.RecentEvents,
@@ -665,8 +671,11 @@ public sealed class SystemHealthService(
                 $"{string.Join(", ", failing)} {(failing.Count == 1 ? "is" : "are")} failing: the latest call failed. See Administration › Integrations.")];
     }
 
-    public static string ProductVersion =>
-        typeof(SystemHealthService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "1.0.0";
+    /// <summary>The version, build number and commit of the HC360 that runs.</summary>
+    public static ProductBuild Product { get; } =
+        ProductBuild.Parse(typeof(SystemHealthService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
+    public static string ProductVersion => Product.Version;
 
     private async Task<DatabaseInfo> ReadDatabaseAsync(CancellationToken ct)
     {
@@ -921,7 +930,7 @@ internal static class SystemEndpoints
                     await features.IsEnabledAsync(FeatureKeys.Telehealth, null, ct));
                 return TypedResults.Ok(new SystemInfoDto("HyFib HealthCare360", SystemHealthService.ProductVersion, Environment.MachineName,
                     facility?.Name, facility?.Code, certificates.CaFingerprint, time.GetUtcNow(), 1, switches, certificates.PreviousCaFingerprint,
-                    certificates.NextCaFingerprint));
+                    certificates.NextCaFingerprint, SystemHealthService.Product.Build));
             })
             .AllowAnonymous()
             .RequireRateLimiting(RateLimitPolicies.Public);

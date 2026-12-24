@@ -36,6 +36,7 @@ export const SHELL_SCREEN_ANSWERS: FakeAnswers = {
   'GET /api/v1/system/info': {
     product: 'HyFib HealthCare360',
     version: '1.0.0',
+    build: 83,
     serverName: 'HC360-SRV01',
     facilityName: 'Nana Hospitals, Pune',
   },

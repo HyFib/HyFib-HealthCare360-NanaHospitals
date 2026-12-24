@@ -154,6 +154,34 @@ public sealed class HospitalBundleTests
     }
 
     [Fact]
+    public void Where_HC360_is_installed_the_guided_installer_updates_it_unless_an_installation_from_the_bundle_has_begun()
+    {
+        using var folder = new BundleFolder(build: 83);
+        folder.AddServerPackage();
+        var bundle = HospitalBundle.Read(folder.Path);
+
+        bundle.VersionText.ShouldBe("1.0.0 (build 83)");
+        bundle.GuidedArguments([], installed: true).ShouldBe(["-Mode", "Update"]);
+        (bundle with { Signed = true }).GuidedArguments(["-Plan"], installed: true).ShouldBe(["-Mode", "Update", "-Plan"]);
+        bundle.GuidedArguments(["-Mode", "TestServer"], installed: true).ShouldBe(["-Mode", "TestServer"]);
+
+        // After the installation's restart, the next run goes on with it: HC360 is installed by then.
+        var record = Directory.CreateDirectory(Path.Combine(bundle.ServerFolder, "deployment-record"));
+        File.WriteAllText(Path.Combine(record.FullName, "deployment-state.json"), "{}");
+        bundle.GuidedArguments([], installed: true).ShouldBe(["-Mode", "TestServer"]);
+        (bundle with { Signed = true }).GuidedArguments([], installed: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_bundle_made_without_a_build_number_has_none()
+    {
+        using var folder = new BundleFolder();
+        folder.AddServerPackage();
+
+        HospitalBundle.Read(folder.Path).VersionText.ShouldBe("1.0.0");
+    }
+
+    [Fact]
     public void The_guided_installer_runs_in_Windows_PowerShell_with_the_arguments_after_its_path()
     {
         var bundle = new HospitalBundle(Path.Combine("hospital", "bundle"), "HC360-Hospital-1.0.0-win-x64", "1.0.0", "win-x64", Signed: true);
