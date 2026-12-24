@@ -904,14 +904,16 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         var quantity = consultation.Prescription.Items.Single().Quantity;
         line.RequestedQuantity.ShouldBe(quantity);
 
-        // FEFO: the batch that expires first, and still lasts the course, is handed over at its MRP (GST included).
+        // FEFO past the short-dated stock: the batch that expires first after 90 days is handed over at its MRP (GST included).
         var before = await BatchesAsync(pharmacist, store.Id, consultation.Drug.Id);
-        var courseEnds = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(IndiaOffset).DateTime).AddDays(CourseDays);
+        var shortDatedUntil = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(IndiaOffset).DateTime).AddDays(90);
         var fefo = before
-            .Where(b => !b.IsExpired && !b.IsBlocked && b.Available >= quantity && b.ExpiryDate >= courseEnds)
+            .Where(b => !b.IsExpired && !b.IsBlocked && b.Available >= quantity && b.ExpiryDate > shortDatedUntil)
             .OrderBy(b => b.ExpiryDate)
             .First();
-        before.ShouldContain(b => b.ExpiryDate > fefo.ExpiryDate, "The OP pharmacy also holds a later-expiring batch, so FEFO has a choice.");
+        before.ShouldContain(
+            b => !b.IsExpired && !b.IsBlocked && b.Available > 0m && b.ExpiryDate <= shortDatedUntil,
+            "The OP pharmacy also holds a batch that expires within 90 days, which the counter passes over.");
         var price = Math.Round(quantity * fefo.Mrp, MidpointRounding.AwayFromZero);
 
         var created = await pharmacist.PostAsync<PharmacySaleCreated>($"/api/v1/pharmacy/queue/{entry.Id}/dispense", new DispenseRequest(
@@ -931,7 +933,7 @@ public sealed class OutpatientJourneyTests(HospitalServer server)
         sale.CustomerPhone.ShouldBe(Phone.Mask(Phone.Normalize(patient.Phone)), "A pharmacist neither contacts nor bills patients (SRS PRV-03).");
         sale.PrescriptionNumber.ShouldBe(consultation.Prescription.PrescriptionNumber);
         var sold = sale.Items.ShouldHaveSingleItem();
-        sold.BatchNumber.ShouldBe(fefo.BatchNumber, "FEFO hands over the batch that expires first.");
+        sold.BatchNumber.ShouldBe(fefo.BatchNumber, "The counter hands over the batch that expires first after 90 days.");
         sold.ExpiryDate.ShouldBe(fefo.ExpiryDate);
         sold.Quantity.ShouldBe(quantity);
         sold.UnitMrp.ShouldBe(fefo.Mrp);

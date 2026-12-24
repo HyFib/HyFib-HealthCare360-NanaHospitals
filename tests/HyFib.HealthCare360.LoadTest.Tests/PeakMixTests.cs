@@ -456,6 +456,17 @@ public sealed class PeakMixTests
     }
 
     [Fact]
+    public void The_counter_sale_leaves_out_a_medicine_with_a_batch_that_expires_within_90_days()
+    {
+        static string Row(int id, string expiry) =>
+            $$"""{"itemId":"0192a000-0000-7000-8000-00000000000{{id}}","available":5,"mrp":10,"requiresPrescription":false,"nearestExpiry":{{expiry}}}""";
+
+        var items = FixtureDiscovery.SellableItems(Json($"[{Row(1, "\"2026-06-30\"")},{Row(2, "\"2026-07-01\"")},{Row(3, "null")}]"), new DateOnly(2026, 4, 1));
+
+        items.Select(i => i.ItemId.ToString()[^1]).ShouldBe(['2', '3']);
+    }
+
+    [Fact]
     public void Portal_tokens_need_the_portals_own_address()
     {
         var (options, problem) = LoadTestOptions.Parse(

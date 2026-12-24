@@ -669,7 +669,8 @@ internal static class FixtureDiscovery
             if (fixtures.PharmacyStoreId is { } store)
             {
                 fixtures.PharmacyItems = SellableItems(
-                    await ReadAsync(http, pharmacy, $"api/v1/pharmacy/stock?storeId={store}&inStockOnly=true&take=100", log, cancellationToken));
+                    await ReadAsync(http, pharmacy, $"api/v1/pharmacy/stock?storeId={store}&inStockOnly=true&take=100", log, cancellationToken),
+                    DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5)));
             }
         }
 
@@ -689,12 +690,15 @@ internal static class FixtureDiscovery
 
     /// <summary>
     /// The medicines of the pharmacy's stock rows (PharmacyStockRow) that sell over the counter: in stock, with an MRP, and
-    /// said not to need a prescription. A row that does not say so is left out, as one that does.
+    /// said not to need a prescription. A row that does not say so is left out, as one that does. So is a medicine with a
+    /// batch that expires within 90 days, which the counter does not sell as it does the rest (`pharmacy.short_dated`).
     /// </summary>
-    internal static IReadOnlyList<StockItem> SellableItems(JsonElement stock) =>
+    internal static IReadOnlyList<StockItem> SellableItems(JsonElement stock, DateOnly today) =>
     [
         .. Answer.Rows(stock)
             .Where(r => Answer.Prop(r, "requiresPrescription") is { ValueKind: JsonValueKind.False } && Answer.Number(r, "available") > 0 && Answer.Number(r, "mrp") > 0)
+            .Where(r => Answer.Prop(r, "nearestExpiry") is not { ValueKind: JsonValueKind.String } expiry
+                || DateOnly.ParseExact(expiry.GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture) > today.AddDays(90))
             .Select(r => (Id: Answer.Id(r, "itemId"), Mrp: Answer.Number(r, "mrp"), Units: (int)Math.Min(Answer.Number(r, "available"), 100_000)))
             .Where(r => r.Id is not null)
             .Select(r => new StockItem(r.Id!.Value, r.Mrp, r.Units)),

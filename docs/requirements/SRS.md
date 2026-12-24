@@ -4,11 +4,22 @@
 |---|---|
 | Product | HyFib HealthCare360 (HC360) — Hospital Information & Management System |
 | Customer | Nana Hospitals |
-| Document revision | **2.7 — Windows application on a dedicated machine, on the hospital's cabled LAN or its WiFi** |
+| Document revision | **2.8 — no short-dated stock sold at the pharmacy counter** |
 | Status | Baseline for implementation |
 | Owner | HyFib Product Engineering |
 
 ---
+
+## Revision 2.8 (24 December 2026) — short-dated stock at the pharmacy counter
+
+The hospital answered on 23 December 2026 that the pharmacy counter refuses batches that expire within 90 days. HyFib
+decided how on 24 December: what the refusal covers, and the one exception to it. It changes PH-01 and PH-02 and adds no
+requirement of its own.
+
+* **The counter does not sell a batch that expires within 90 days (PH-01, PH-02).** This covers walk-in sales and
+  out-patient prescriptions. The pharmacist may sell one, with a written reason that the server audits, when the store has
+  nothing longer-dated of the medicine and the batch lasts the course. Issues to the wards keep their rule. Until then the
+  counter only marked such a batch, and a prescription asked a batch to last its course up to 30 days.
 
 ## Revision 2.7 (9 December 2026) — extra doses of round orders, orders as directed, and a typed-in dose's day
 
@@ -541,8 +552,8 @@ Priority uses MoSCoW. "Must" items make up the release-1 scope.
 #### 4.3.2 Pharmacy Management (OP & IP)
 | ID | Requirement | Priority |
 |---|---|---|
-| PH-01 | The OP pharmacy queue receives e-prescriptions; the pharmacist dispenses with batch/expiry selection (FEFO, which the server checks for every batch the screen names; a later batch needs the pharmacist's reason, audited), substitution (with doctor consent) and counselling notes. | Must |
-| PH-02 | OP counter sales (with or without prescription as the schedule allows), GST invoice, returns; batches in expiry order as in PH-01. | Must |
+| PH-01 | The OP pharmacy queue receives e-prescriptions; the pharmacist dispenses with batch/expiry selection (FEFO, which the server checks for every batch the screen names; a later batch needs the pharmacist's reason, audited; one expiring within 90 days is refused, but with a reason when nothing longer-dated is in stock and it lasts the course), substitution (with doctor consent) and counselling notes. | Must |
+| PH-02 | OP counter sales (with or without prescription as the schedule allows), GST invoice, returns; batches in expiry order, and none expiring within 90 days, as in PH-01. | Must |
 | PH-03 | IP pharmacy: ward indents, patient-wise issue to the IP account (batches in expiry order as in PH-01; an indent or issue with no prescription checked as in ERX-02), returns from wards, and a medication administration record (MAR) feed (no dose charted before its slot's grace period; a dose with no order checked as in ERX-02, its day's total counting the same medicine given in the 24 hours before; an extra dose kept to its order's interval, or, for an order the round schedules, to its doses a day and the spacing of its round times; an order "as directed" kept to the limits it is written with). | Must |
 | PH-04 | Stock per pharmacy store, reorder levels, near-expiry and expired stock reports, stock transfer. | Must |
 | PH-05 | Prescription refills for chronic patients, with reminders. | Should |

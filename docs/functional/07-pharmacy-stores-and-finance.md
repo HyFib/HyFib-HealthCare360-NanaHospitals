@@ -108,6 +108,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 - Schedule H, H1 and X medicines need a prescriber name. H1, X and NDPS medicines also need the buyer's name (or the patient) and a tick on "I have seen the original prescription and checked the buyer"; they go into the controlled-drug register.
 - An allergy and interaction check runs against a registered patient's allergies and current medicines (or line against line for walk-ins). A blocking finding must be overridden with a written clinical reason; warnings are only shown.
 - If a batch is chosen while an earlier-expiring batch still has stock, the system refuses unless a reason of at least 10 characters is given, or you pick in expiry order.
+- A batch that expires within 90 days is not sold while the store has longer-dated stock of the medicine; the system passes over it, and it is greyed in the batch list. When only short-dated stock is left, it can be sold with **Days *medicine* will be taken**, which the batch must last, and **Reason for selling *medicine* short-dated** (at least 10 characters, recorded). A sale entered from paper needs only the reason. The same holds for out-patient prescriptions (→ see 02-op-doctors-desk.md); issues to the wards keep their own rule.
 - Payments must add up to the bill; credit needs a registered patient; a balance left over is shown before you complete.
 - The sale can be completed only when blockers (shown under the button) are cleared.
 - Leaving the screen with a cart asks first.

@@ -48,6 +48,7 @@ export function BatchPick({
   pickedBatchId,
   onPick,
   minimumShelfLifeDays = 0,
+  shortExpiryText,
   unit,
   disabled,
   showMrp = true,
@@ -57,6 +58,8 @@ export function BatchPick({
   pickedBatchId: string | null;
   onPick: (batchId: string | null) => void;
   minimumShelfLifeDays?: number;
+  /** Says why a batch that expires too soon can't be picked, where that is not the course's end. */
+  shortExpiryText?: (batch: BatchStock) => string;
   unit?: string | null;
   disabled?: boolean;
   showMrp?: boolean;
@@ -127,7 +130,9 @@ export function BatchPick({
                   onClick={() => onPick(b.batchId)}
                   secondaryContent={
                     problem
-                      ? batchProblemText(problem, b, minimumShelfLifeDays)
+                      ? problem === 'short-expiry' && shortExpiryText
+                        ? shortExpiryText(b)
+                        : batchProblemText(problem, b, minimumShelfLifeDays)
                       : `${formatQty(b.available, unit)} free${nearExpiryNote(b) ? ` · ${nearExpiryNote(b)}` : ''}`
                   }
                 >

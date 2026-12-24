@@ -740,7 +740,10 @@ async function release(tubes) {
   }
 }
 
-/** Pharmacy: dispenses the signed prescription from the queue, first-expiry-first-out, paid at the counter. */
+/**
+ * Pharmacy: dispenses the signed prescription from the queue, first-expiry-first-out, paid at the counter. The counter passes
+ * over stock that expires within 90 days while there is longer-dated stock, as the seeded store has.
+ */
 async function dispense(prescription) {
   const pharmacist = await Api.as('pharmacist');
   const store = (await pharmacist.get('/api/v1/inventory/stores?type=Pharmacy')).find((s) => s.code === 'OPPH');
@@ -748,6 +751,7 @@ async function dispense(prescription) {
     `/api/v1/pharmacy/queue?search=${encodeURIComponent(prescription.prescriptionNumber)}`,
   );
   const entry = await pharmacist.get(`/api/v1/pharmacy/queue/${queue.items[0].id}?storeId=${store.id}`);
+  const shortDatedUntil = addDays(istDate(), 90);
   let total = 0;
   const lines = [];
   for (const line of entry.lines) {
@@ -755,7 +759,9 @@ async function dispense(prescription) {
       `/api/v1/pharmacy/stock/batches?storeId=${store.id}&itemId=${line.drugItemId}`,
     );
     const fefo = batches
-      .filter((b) => !b.isExpired && !b.isBlocked && b.available >= line.requestedQuantity)
+      .filter(
+        (b) => !b.isExpired && !b.isBlocked && b.available >= line.requestedQuantity && b.expiryDate > shortDatedUntil,
+      )
       .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate))[0];
     total += line.requestedQuantity * fefo.mrp;
     lines.push({

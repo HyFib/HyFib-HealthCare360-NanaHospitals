@@ -22,17 +22,19 @@ public sealed class PeakMixContractTests
     {
         var tablet = new PharmacyStockRow(Guid.NewGuid(), "PCM500", "Paracetamol 500 mg Tablet", "Paracetamol", "500 mg", DrugSchedule.Otc,
             IsControlled: false, RequiresPrescription: false, IsColdChain: false, BaseUnit: "TAB", Available: 40m, Mrp: 3.2m, NearestExpiry: null);
+        var today = new DateOnly(2026, 4, 1);
         PharmacyStockRow[] rows =
         [
             tablet,
+            tablet with { ItemId = Guid.NewGuid(), NearestExpiry = today.AddDays(90) },
             tablet with { ItemId = Guid.NewGuid(), Schedule = DrugSchedule.H, RequiresPrescription = true },
             tablet with { ItemId = Guid.NewGuid(), Available = 0m },
             tablet with { ItemId = Guid.NewGuid(), Mrp = null },
         ];
 
-        var sellable = FixtureDiscovery.SellableItems(JsonSerializer.SerializeToElement(rows, ApiClient.Json));
+        var sellable = FixtureDiscovery.SellableItems(JsonSerializer.SerializeToElement(rows, ApiClient.Json), today);
 
-        // Only the tablet in stock, sold without a prescription and at an MRP; the counter charges that MRP.
+        // Only the tablet in stock with nothing short-dated, sold without a prescription and at an MRP; the counter charges that MRP.
         var item = sellable.ShouldHaveSingleItem();
         item.ItemId.ShouldBe(tablet.ItemId);
         item.Mrp.ShouldBe(3.2m);
