@@ -2,14 +2,16 @@ name: Install test
 
 # Installs HC360 from the hospital bundle on a new Windows machine, the way the go-live checklist installs the server:
 # PostgreSQL from the bundle's installer, then the guided installer's steps for the test server, then HC360 Desktop as a
-# trial workstation; checks that a live server is refused from an unsigned build, and that the test server's removal
-# leaves nothing behind (tests/deploy/Test-BundleInstall.ps1). The packages are built and bundled as the release builds
+# trial workstation; then updates it to a second build, from its zip as a hospital downloads it, and goes back from one that
+# does not run; checks that a live server is refused from an unsigned build, and that the test server's removal leaves
+# nothing behind (tests/deploy/Test-BundleInstall.ps1). The packages are built and bundled as the release builds
 # them, without its tests, which CI runs. Nothing is signed, published or kept but the run's records.
 on:
   pull_request:
     paths:
       - .github/workflows/install-test.yml
       - deploy/windows/**
+      - src/setup/**
       - tools/release/**
       - tests/deploy/Test-BundleInstall.ps1
   # Actions > Install test > Run workflow, on any branch.
@@ -49,18 +51,33 @@ jobs:
 
       - name: Publish HC360 as the release does, without its tests
         shell: pwsh
+        env:
+          HC360BuildNumber: 1
         run: ./deploy/windows/Publish-HC360.ps1 -Configuration Release -SkipTests
 
       # The same script the release workflow runs: the installers are downloaded and checked as signed by their makers.
       - name: Make the hospital bundle
         shell: pwsh
+        env:
+          HC360BuildNumber: 1
         run: ./tools/release/New-HC360HospitalBundle.ps1 -ArtifactsDir artifacts -OutputDir "$env:RUNNER_TEMP\bundle" -SummaryPath ''
+
+      # The next build of the same version, which the installed server is updated to: only its number differs.
+      - name: Publish the next build, and make its bundle
+        shell: pwsh
+        env:
+          HC360BuildNumber: 2
+        run: |
+          ./deploy/windows/Publish-HC360.ps1 -Configuration Release -SkipTests -OutputDir "$env:RUNNER_TEMP\next-artifacts"
+          $installers = (Get-ChildItem "$env:RUNNER_TEMP\bundle\HC360-Hospital-*\prerequisites" | Select-Object -First 1).DirectoryName
+          ./tools/release/New-HC360HospitalBundle.ps1 -ArtifactsDir "$env:RUNNER_TEMP\next-artifacts" -OutputDir "$env:RUNNER_TEMP\next-bundle" -SummaryPath '' `
+            -PostgresInstaller (Get-ChildItem "$installers\postgresql-*.exe").FullName -WebView2Installer "$installers\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
 
       # In Windows PowerShell 5.1, the PowerShell a hospital server has: the operator's answers are given by the test.
       - name: Install from the bundle as at the hospital
         shell: pwsh
         run: |
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-BundleInstall.ps1 -BundleRoot "$env:RUNNER_TEMP\bundle" -EvidenceDir "$env:RUNNER_TEMP\evidence"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-BundleInstall.ps1 -BundleRoot "$env:RUNNER_TEMP\bundle" -NextBundleRoot "$env:RUNNER_TEMP\next-bundle" -EvidenceDir "$env:RUNNER_TEMP\evidence"
           if ($LASTEXITCODE -ne 0) { throw 'The installation from the bundle did not pass (see above; the records are kept with the run).' }
 
       # The guided installer's records and preflight reports, and the logs when a step failed. No password is in them.
