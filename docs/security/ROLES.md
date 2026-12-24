@@ -26,15 +26,17 @@ changed at the first sign-in. On a development machine only, demonstration accou
 
 | Question | Switch | Who may change it | Turning it off | Turning it back on |
 |---|---|---|---|---|
-| May this person use HC360? | **Administration › Users**, *Account is active* | `admin.users.manage` (hospital administrators; the Super Administrator holds everything), only on an account whose administrative permissions they hold themselves | Applies at once, and the person's sessions end | Waits for a second administrator who may approve grants (`identity.user_grant`) |
-| Does this job function give anything? | **Administration › Roles and permissions**, *In use* | `admin.roles.manage` (the Super Administrator by default) | Applies from each holder's next request. Its holders keep the role but get nothing from it: no permission, no notification or work sent to them, no part in approving grants | Waits for a second administrator who may approve grants and does not hold the role (`identity.role_activation`) |
-| What may a role do? | **Administration › Roles and permissions**, the role's permissions | `admin.roles.manage` | A permission taken away applies at once | A permission added waits for a second administrator (`identity.role_grant`) |
+| May this person use HC360? | **Administration › Users**, *Account is active* | `admin.users.manage` (hospital administrators; the Super Administrator holds everything), only on an account whose administrative permissions they hold themselves | Applies at once, and the person's sessions end | Applies at once by an administrator who may approve grants; otherwise it waits for one (`identity.user_grant`) |
+| Does this job function give anything? | **Administration › Roles and permissions**, *In use* | `admin.roles.manage` (hospital administrators; the Super Administrator holds everything) | Applies from each holder's next request. Its holders keep the role but get nothing from it: no permission, no notification or work sent to them, no part in approving grants | Applies at once by an administrator who may approve grants and does not hold the role; otherwise it waits for one (`identity.role_activation`) |
+| What may a role do? | **Administration › Roles and permissions**, the role's permissions | `admin.roles.manage` | A permission taken away applies at once | A permission added applies at once by an administrator who may approve grants and does not hold the role; otherwise it waits for one (`identity.role_grant`) |
 | Is a part of HC360 in use at this hospital? | **Hospital setup › Features** | `admin.settings.manage` | Applies at once: its endpoints answer 503 and both apps hide it ([features.md](../modules/features.md)) | Applies at once |
 
 Rules every switch follows:
 
-- What narrows access applies at once; what widens it waits for a second person ([SECURITY.md](SECURITY.md), *Access
-  is given by two people*). Nobody approves their own request, nor access given to themselves.
+- What narrows access applies at once. What widens it applies at once too when an administrator who may approve grants
+  (`admin.grants.approve`: hospital administrators, and the Super Administrator) gives it to someone else; given by
+  anyone else, or to themselves, it waits for such an administrator ([SECURITY.md](SECURITY.md), *An administrator gives
+  access alone, except to themselves*). Nobody approves their own request, nor access given to themselves.
 - Never off: the Super Administrator role, which is how the hospital is administered, and the Patient role, which every
   portal account holds (turn the patient portal off under Features instead). Nobody turns off their own account, or a
   role they hold.
@@ -44,7 +46,8 @@ Rules every switch follows:
 - Before a role is turned off, the screen says how many people hold it and for how many it is the only role in use:
   they will be able to do nothing until it is turned back on or they are given another role.
 - Every change is in the audit trail: `user.updated`, `role.deactivated` (with the reason and how many held it),
-  `role.reactivated`, `role.permissions_changed`, `feature.changed`, and the approval that gave the access.
+  `role.reactivated`, `role.permissions_changed`, `feature.changed`, and either `access.granted_alone` (a warning, with
+  the reason given) or the approval that gave the access.
 
 ### Departments have no switch yet
 

@@ -1,7 +1,7 @@
 // Gives each built-in role that the demo morning has no account for an account of its own on the training server,
 // so every role's video is recorded signed in as that role and shows only what that role is given. Run once after
-// src/web/demo/story.mjs, before the snapshot. Access is given by two people, as at the hospital: the system
-// administrator asks, the hospital administrator approves; then each account's first sign-in sets its password.
+// src/web/demo/story.mjs, before the snapshot. The system administrator gives each its role, as at the hospital, and the
+// hospital administrator approves whatever still waits; then each account's first sign-in sets its password.
 //
 //   HC360_DEMO_PASSWORD=… NODE_EXTRA_CA_CERTS=… node training/pipeline/accounts.mjs
 //

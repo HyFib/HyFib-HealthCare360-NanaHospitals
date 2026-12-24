@@ -347,7 +347,7 @@ public static class PlatformServiceCollectionExtensions
         services.AddScoped<AlertIncidents>();
         services.AddScoped<ServerRemoval>();
 
-        // Access is given by two people: the decision, its approval actions, and whether the hospital has had two.
+        // Who gives access, alone or with a second person: the decision, its approval actions, and whether the hospital has had two.
         services.AddSingleton<GrantLatch>();
         services.AddScoped<GrantApprovals>();
         services.AddScoped<IApprovalAction, UserGrantApproval>();

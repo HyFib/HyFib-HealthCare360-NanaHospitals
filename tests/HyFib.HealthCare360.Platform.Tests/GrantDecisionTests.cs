@@ -7,9 +7,10 @@ namespace HyFib.HealthCare360.Platform.Tests;
 /// <summary>
 /// Who gives access, and who approves what waits: the rules, row by row. An administrator who may approve a grant gives it
 /// alone, except to themselves (<see cref="GrantApprovals.DecideAccess"/>). What such an administrator does not give, and a
-/// change to an account (<see cref="GrantApprovals.Decide"/>), waits for anyone else who may approve it; with nobody else, access given to oneself is refused, a hospital that has never had two people who may approve grants (setting up)
-/// gives it at once, and once it has had two only a Super Administrator gives it alone (break-glass). The integration tests
-/// drive the same rule over the API, where the seeded hospital always has two approvers; the rows they cannot reach are here.
+/// change to an account (<see cref="GrantApprovals.Decide"/>), waits for anyone else who may approve it; with nobody else,
+/// access given to oneself is refused, a hospital that has never had two people who may approve grants (setting up) gives
+/// it at once, and once it has had two only a Super Administrator gives it alone (break-glass). The integration tests drive
+/// the same rules over the API, where the seeded hospital always has two approvers; the rows they cannot reach are here.
 /// </summary>
 public sealed class GrantDecisionTests
 {

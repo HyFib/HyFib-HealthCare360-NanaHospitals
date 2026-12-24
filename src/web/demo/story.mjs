@@ -152,7 +152,7 @@ async function createSpecialists() {
       practitionerId: null,
       temporaryPassword: temporary,
     });
-    // Access is given by two people: the hospital administrator approves what the system administrator asked for.
+    // The system administrator gives access alone; the hospital administrator approves whatever still waits.
     await approve(created.approvalId);
     await approve(created.practitionerLinkApprovalId);
     await firstSignIn(userName, temporary);

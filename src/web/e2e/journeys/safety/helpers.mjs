@@ -366,7 +366,7 @@ export async function makeRestricted(frontoffice, patientId, approver) {
     version: p.version,
     changeReason: 'The patient asked for the record to be restricted',
   });
-  // Restricting a record waits for a second person (access is given by two people): the hospital administrator approves.
+  // Restricting a record waits for a second person (MAKER-CHECKER.md): the hospital administrator approves.
   if (saved?.asked?.id) {
     const request = await approver.get(`/api/v1/approvals/${saved.asked.id}`);
     await approver.post(`/api/v1/approvals/${saved.asked.id}/approve`, { note: null, version: request.version });

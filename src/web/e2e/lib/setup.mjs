@@ -11,8 +11,8 @@ export const SPECIALISTS = {
 };
 
 /**
- * Makes the accounts in `userNames` (keys of SPECIALISTS) that do not exist yet: the system administrator asks, the
- * hospital administrator approves (access is given by two people), and the new member of staff signs in with the
+ * Makes the accounts in `userNames` (keys of SPECIALISTS) that do not exist yet: the system administrator gives
+ * their role (the hospital administrator approves whatever still waits), and the new member of staff signs in with the
  * temporary password and sets the instance's password. `api` is the fixture.
  */
 export async function ensureStaff(api, userNames, password) {
