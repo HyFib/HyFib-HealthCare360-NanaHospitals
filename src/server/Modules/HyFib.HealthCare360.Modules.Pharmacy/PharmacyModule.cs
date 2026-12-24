@@ -64,9 +64,8 @@ public static class PharmacyPermissions
     public const string Camps = "pharmacy.camps";
 
     /// <summary>
-    /// Record the people seen at a medical camp: name, age, phone numbers and vital signs. The administration alone, by default.
-    /// A permission of its own, so a hospital can give it to a role that enters people without opening anybody's record: such a
-    /// role sees only how many there are.
+    /// Record the people seen at a medical camp: name, age, phone numbers and vital signs. Every staff role, by default, since
+    /// anyone may help at a camp. It opens nobody's record, and of the camps it shows only which are open, to choose one.
     /// </summary>
     public const string CampRecordsEnter = "camps.records.enter";
 
@@ -97,7 +96,7 @@ public static class PharmacyPermissions
             [SystemRoles.Pharmacist, SystemRoles.QualityManager, SystemRoles.HospitalAdmin]),
         new(Camps, "Pharmacy", "Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused", Pharmacy),
         new(CampRecordsEnter, "Camp records", "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved",
-            [SystemRoles.HospitalAdmin]),
+            PlatformPermissions.AllStaff),
         new(CampRecordsManage, "Camp records", "See, search and correct the people recorded at medical camps, with their phone numbers and vital signs", [SystemRoles.HospitalAdmin]),
         new(GstConfigure, "Pharmacy", "Set the pharmacy's own GSTIN, its legal name and the day the pharmacy bills under it from", [SystemRoles.HospitalAdmin]),
     ];

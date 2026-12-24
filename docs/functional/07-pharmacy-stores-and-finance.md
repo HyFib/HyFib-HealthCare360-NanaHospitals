@@ -213,11 +213,11 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 **Rules and checks.** No invoice, sale or charge is made, and nothing goes to the GST returns or Tally. The reports show the GST paid on what was given (for the accountant). The stock ledger shows each issue and return under the camp issue's number.
 
 ### 9a. Record camp visitors
-**Where:** Patient services › Camp records › Record camp visitors · **Route:** `/camp-records/enter` · **Used by:** Hospital admin (`camps.records.enter`)
+**Where:** Patient services › Camp records › Record camp visitors · **Route:** `/camp-records/enter` · **Used by:** All staff roles (`camps.records.enter`)
 
 **Purpose.** Keep everyone seen at a medical camp: name, age, phone numbers and vital signs.
 
-**What it shows.** The camp (the latest open one is chosen; pick another from the list), how many are recorded and how many have no vital signs, and the form for the next person. It never lists who was recorded.
+**What it shows.** The camp (the latest open one is chosen; pick another from the list) with its day, name and place, and the form for the next person. It never lists who was recorded. Administrators also see how many are recorded, how many have no vital signs, and closed camps.
 
 **What you can do.**
 - **Save and next person** — or press Enter. Name, age and phone number are needed; tick **No phone** for a person who has none. **Alternate number** and **Aadhaar number** are optional. Vital signs taken later are added under **Find camp visitors** (below). The form empties for the next person.

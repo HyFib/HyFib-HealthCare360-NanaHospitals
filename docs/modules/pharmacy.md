@@ -43,7 +43,7 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.refills` | Authorise refills; approve/reject refill requests | Pharmacist, HospitalAdmin |
 | `pharmacy.gst.configure` | Set the pharmacy's own GST registration (`/gst-registration`) | HospitalAdmin |
 | `pharmacy.camps` | Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused (`/camps`) | Pharmacist, HospitalAdmin |
-| `camps.records.enter` | Record the people seen at medical camps, without opening those already saved (`/api/v1/camp-records`) | HospitalAdmin |
+| `camps.records.enter` | Record the people seen at medical camps, without opening those already saved (`/api/v1/camp-records`) | Every staff role |
 | `camps.records.manage` | See, search and correct the people recorded at medical camps | HospitalAdmin |
 
 **Counter staff** below means any of `pharmacy.queue.read`, `pharmacy.dispense`, `pharmacy.sales`, `pharmacy.ip.issue`.
@@ -670,12 +670,13 @@ It follows the pharmacy feature's switch, as the camps do.
   left out of the audit trail, and no error, log line or report repeats the number. A correction that leaves it out keeps
   what is on record; `removeAadhaar` takes it off. HC360 does not record the person's consent to giving it: the hospital
   settles the wording and keeps the record.
-* **Who.** The hospital administrator alone, by default. `camps.records.enter` records people and is answered with a number
-  and the vital-sign flags, never with a saved person. `camps.records.manage` lists, searches, opens and corrects them. They
-  are two permissions so that a hospital can give a role the entering alone, which then opens nobody. With that one, whoever
-  recorded a person can correct that one while the camp is open, from what they typed (`CampVisitorService.CorrectAsync`);
-  anyone else's is refused with 403 `camp_visitor.not_yours`. Vital signs taken after that are added by an administrator. `pharmacy.camps` shows only how many were recorded. An administrator can give
-  any of these to another role.
+* **Who.** Every staff role records people, by default; the hospital administrator alone sees them. `camps.records.enter`
+  is answered with a number and the vital-sign flags, never with a saved person, and shows the open camps with their number,
+  day, name and place, to choose one. `camps.records.manage` lists, searches, opens and corrects the people, and sees every
+  camp with its doctor and how many are recorded. With the entering alone, whoever recorded a person can correct that one
+  while the camp is open, from what they typed (`CampVisitorService.CorrectAsync`); anyone else's is refused with 403
+  `camp_visitor.not_yours`. Vital signs taken after that are added by an administrator. `pharmacy.camps` shows only how many
+  were recorded. A role the hospital made itself is given the entering by an administrator, like any permission.
 * **Tracing a person.** One list over every camp. A search matches either phone number in full, the name, the full Aadhaar
   number, and within one camp the No. The screen keeps what is typed out of the page's address.
 * **How long.** 5 years from the camp's day (`records.camps` in the retention schedule, at least 3; see
@@ -694,7 +695,7 @@ It follows the pharmacy feature's switch, as the camps do.
 
 | Method | Path | Permission | Request → response |
 |---|---|---|---|
-| GET | `/api/v1/camp-records/camps?page` | either | → paged `CampForVisitors` (number, name, day, place, doctor, state, people recorded, without vital signs), newest camp day first; cancelled camps left out |
+| GET | `/api/v1/camp-records/camps?page` | either | → paged `CampForVisitors` (number, name, day, place, doctor, state, people recorded, without vital signs), newest camp day first; cancelled camps left out. With `camps.records.enter` alone: the open camps, with doctor and counts null |
 | GET | `/api/v1/camp-records/camps/{campId}` | either | → `CampForVisitors` |
 | POST | `/api/v1/camp-records/camps/{campId}/visitors` | `camps.records.enter` | `SaveCampVisitorRequest` → 201 `CampVisitorSaved` (id, serialNumber, flags, version); 409 `camp_visitor.repeated` for the same name on one of the same phone numbers, or the same Aadhaar number, at the camp, until `confirmedNotRepeated`; 422 `camp.closed` |
 | GET | `/api/v1/camp-records/visitors?page&search&camp&withoutVitals&pastPeriod` | `camps.records.manage` | → paged `CampVisitorListItem` with the camp, the flags and `keepUntil`, latest camp first |

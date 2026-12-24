@@ -21,10 +21,9 @@ using Users = HyFib.HealthCare360.IntegrationTests.HospitalServer.Users;
 namespace HyFib.HealthCare360.IntegrationTests;
 
 /// <summary>
-/// The people seen at a medical camp: the administration records each with name, age, phone numbers and vital signs, finds them
-/// again at any camp and corrects them, and the camp's count follows. No other role records or sees them, unless the hospital
-/// gives one the entering alone: it puts right what it has just typed, and opens nobody. Whoever runs the camp's medicines sees
-/// how many, not who.
+/// The people seen at a medical camp: any staff member records each with name, age, phone numbers and vital signs, and puts
+/// right what they have just typed, but opens nobody. The administration alone finds them again at any camp and corrects them.
+/// The camp's count follows, and whoever runs the camp's medicines sees how many, not who.
 /// </summary>
 public sealed class CampVisitorTests(HospitalServer server)
 {
@@ -149,14 +148,12 @@ public sealed class CampVisitorTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task A_role_given_the_entering_alone_puts_right_what_it_typed_and_opens_nobody()
+    public async Task Whoever_records_a_person_puts_right_what_they_typed_and_opens_nobody()
     {
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
         var admin = await server.SignInAsync(Users.HospitalAdmin);
-        var role = "IT camp desk " + Guid.NewGuid().ToString("N")[..8];
-        await server.CreateRoleAsync(await server.SignInAsync(Users.Admin), new SaveRoleRequest(role, "Records camp visitors, for the tests", [PharmacyPermissions.CampRecordsEnter], Version: null));
-        var clerk = await server.CreateStaffAccountAsync("it.camp1." + role[^8..], role);
-        var colleague = await server.CreateStaffAccountAsync("it.camp2." + role[^8..], role);
+        var clerk = await server.SignInAsync(Users.FrontOffice);
+        var colleague = await server.SignInAsync(Users.Nurse);
         var camp = await CampAsync(pharmacist);
         var person = await clerk.PostAsync<CampVisitorSaved>(Path(camp), Person("Mani R.", 33, "98000 33001"));
 
@@ -178,32 +175,56 @@ public sealed class CampVisitorTests(HospitalServer server)
         using var takenOff = await clerk.SendRawAsync(HttpMethod.Post, $"{Visitors}/{person.Id}/entered-in-error", new CampVisitorErrorRequest("Twice", saved.Version));
         takenOff.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
 
-        // Once the camp is closed, what was recorded is the administration's alone to put right.
+        // Asked about someone already recorded, they are told the number and what they typed, and nothing on record.
+        await admin.PostAsync<CampVisitorSaved>(Path(camp), Person("Sundari Ammal", 71, "98000 33005", systolic: 167) with { AlternatePhone = "98000 33006" });
+        var repeated = (await RefusedAsync(clerk, Path(camp), Person("SUNDARI AMMAL", 20, "98000 33005"), HttpStatusCode.Conflict))
+            .GetProperty("detail").GetString();
+        repeated.ShouldBe("SUNDARI AMMAL is already recorded at this camp as No. 2, with the same phone number.");
+
+        // Once the camp is closed, what was recorded is the administration's alone to put right, and the camp is no longer a choice.
+        (await ChoicesAsync(clerk)).ShouldContain(c => c.Id == camp);
         var detail = await pharmacist.GetAsync<MedicalCampDetail>($"/api/v1/pharmacy/camps/{camp}");
         await pharmacist.PostAsync($"/api/v1/pharmacy/camps/{camp}/close", new CloseMedicalCampRequest(null, detail.Version));
+        (await ChoicesAsync(clerk)).ShouldNotContain(c => c.Id == camp);
+        (await ChoicesAsync(admin)).ShouldContain(c => c.Id == camp && c.PeopleRecorded == 2);
+        (await clerk.GetAsync<CampForVisitors>($"/api/v1/camp-records/camps/{camp}")).Status.ShouldBe(MedicalCampStatus.Closed);
+        (await RefusedAsync(clerk, Path(camp), Person("Late L.", 50, "98000 09999"))).GetProperty("code").GetString().ShouldBe("camp.closed");
         (await RefusedAsync(clerk, $"{Visitors}/{person.Id}", changed with { Version = saved.Version }, HttpStatusCode.Forbidden, HttpMethod.Put))
             .GetProperty("code").GetString().ShouldBe("camp_visitor.not_yours");
     }
 
-    /// <summary>A hospital set up while doctors and nurses recorded the visitors: the next start takes that back from both.</summary>
+    /// <summary>
+    /// A hospital set up while only doctors, nurses and the administration recorded the visitors: the next start gives it to
+    /// every other staff role, and leaves it off a role an administrator took it from.
+    /// </summary>
     [Fact]
-    public async Task An_upgrade_takes_the_entering_back_from_doctors_and_nurses()
+    public async Task An_upgrade_gives_the_entering_to_every_staff_role_and_no_patient()
     {
-        string[] before = [SystemRoles.Doctor, SystemRoles.Nurse];
+        string[] before = [SystemRoles.Doctor, SystemRoles.Nurse, SystemRoles.HospitalAdmin];
         await using var scope = server.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-        foreach (var role in await db.Set<Role>().Include(r => r.Permissions).Where(r => before.Contains(r.Name)).ToListAsync(Ct))
+        await db.Set<SeededGrant>().Where(g => g.Permission == PharmacyPermissions.CampRecordsEnter && !before.Contains(g.RoleName)).ExecuteDeleteAsync(Ct);
+        await db.Set<RolePermission>()
+            .Where(p => p.Permission == PharmacyPermissions.CampRecordsEnter && db.Set<Role>().Any(r => r.Id == p.RoleId && r.IsSystem && !before.Contains(r.Name)))
+            .ExecuteDeleteAsync(Ct);
+
+        // An administrator had taken it from the doctors.
+        var doctor = await db.Set<Role>().AsNoTracking().SingleAsync(r => r.Name == SystemRoles.Doctor, Ct);
+        await db.Set<RolePermission>().Where(p => p.RoleId == doctor.Id && p.Permission == PharmacyPermissions.CampRecordsEnter).ExecuteDeleteAsync(Ct);
+        (await HoldersAsync()).ShouldBe([SystemRoles.HospitalAdmin, SystemRoles.Nurse], ignoreOrder: true);
+
+        try
         {
-            role.Permissions.Add(new RolePermission { RoleId = role.Id, Permission = PharmacyPermissions.CampRecordsEnter });
-            db.Add(new SeededGrant { RoleName = role.Name, Permission = PharmacyPermissions.CampRecordsEnter, SeededAt = DateTimeOffset.UtcNow });
+            await scope.ServiceProvider.GetServices<ISeeder>().OfType<IdentitySeeder>().Single().SeedAsync(db, Ct);
+
+            (await HoldersAsync()).ShouldBe(PlatformPermissions.AllStaff.Except([SystemRoles.Doctor]), ignoreOrder: true);
         }
-
-        await db.SaveChangesAsync(Ct);
-        (await HoldersAsync()).ShouldBe([SystemRoles.Doctor, SystemRoles.HospitalAdmin, SystemRoles.Nurse], ignoreOrder: true);
-
-        await scope.ServiceProvider.GetServices<ISeeder>().OfType<IdentitySeeder>().Single().SeedAsync(db, Ct);
-
-        (await HoldersAsync()).ShouldBe([SystemRoles.HospitalAdmin]);
+        finally
+        {
+            // Left as it was found, for the other tests.
+            db.Add(new RolePermission { RoleId = doctor.Id, Permission = PharmacyPermissions.CampRecordsEnter });
+            await db.SaveChangesAsync(Ct);
+        }
 
         async Task<List<string>> HoldersAsync() => await db.Set<Role>().AsNoTracking()
             .Where(r => r.IsSystem && r.Permissions.Any(p => p.Permission == PharmacyPermissions.CampRecordsEnter)).Select(r => r.Name).ToListAsync(Ct);
@@ -264,7 +285,7 @@ public sealed class CampVisitorTests(HospitalServer server)
     {
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
         var first = await server.SignInAsync(Users.HospitalAdmin);
-        var second = await server.SignInAsync(Users.SecondHospitalAdmin);
+        var second = await server.SignInAsync(Users.FrontOffice);
         var camp = await CampAsync(pharmacist);
 
         var saved = await Task.WhenAll(Enumerable.Range(0, 12).Select(i =>
@@ -275,41 +296,56 @@ public sealed class CampVisitorTests(HospitalServer server)
     }
 
     [Fact]
-    public async Task Only_the_administration_records_and_sees_who_came()
+    public async Task Every_staff_role_records_people_and_only_the_administration_sees_who_came()
     {
         var pharmacist = await server.SignInAsync(Users.Pharmacist);
         var admin = await server.SignInAsync(Users.HospitalAdmin);
         var camp = await CampAsync(pharmacist);
         var person = await admin.PostAsync<CampVisitorSaved>(Path(camp), Person("Selvi M.", 38, "98000 02290"));
+        string[] staff =
+        [
+            Users.Nurse, Users.Doctor, Users.Pharmacist, Users.FrontOffice, Users.Billing, Users.Cashier, Users.Lab, Users.Radiographer, Users.MrdOfficer,
+            Users.CssdTechnician, Users.CanteenManager, Users.HrManager, Users.Accountant, Users.MisAnalyst,
+        ];
 
-        foreach (var user in new[] { Users.Nurse, Users.Doctor, Users.Pharmacist, Users.FrontOffice, Users.Billing })
+        foreach (var (user, i) in staff.Select((u, i) => (u, i)))
         {
             var other = await server.SignInAsync(user);
-            foreach (var path in new[]
-                     {
-                         Visitors, $"{Visitors}?camp={camp}", $"{Visitors}/{person.Id}", "/api/v1/camp-records/camps", $"/api/v1/camp-records/camps/{camp}",
-                     })
+
+            // Enough to choose the camp, and nothing of its doctor or how many came.
+            (await ChoicesAsync(other)).Single(c => c.Id == camp).ShouldSatisfyAllConditions(
+                c => c.Name.ShouldBe("Free medical camp"), c => c.DoctorName.ShouldBeNull(), c => c.PeopleRecorded.ShouldBeNull(), c => c.WithoutVitals.ShouldBeNull());
+            (await other.GetAsync<CampForVisitors>($"/api/v1/camp-records/camps/{camp}")).PeopleRecorded.ShouldBeNull();
+            var own = await other.PostAsync<CampVisitorSaved>(Path(camp), Person($"Seen {i}", 40, $"98000 4{i:0000}"));
+            own.SerialNumber.ShouldBe(i + 2, user);
+            await other.PutAsync<CampVisitorSaved>($"{Visitors}/{own.Id}", Person($"Seen {i}", 41, $"98000 4{i:0000}") with { Version = own.Version });
+
+            foreach (var path in new[] { Visitors, $"{Visitors}?camp={camp}", $"{Visitors}/{person.Id}", $"{Visitors}/{own.Id}" })
             {
                 using var response = await other.SendRawAsync(HttpMethod.Get, path);
                 response.StatusCode.ShouldBe(HttpStatusCode.Forbidden, $"{user} {path}");
             }
 
-            using var write = await other.SendRawAsync(HttpMethod.Post, Path(camp), Person("Not mine", 40, "98000 08888"));
-            write.StatusCode.ShouldBe(HttpStatusCode.Forbidden, user);
-            using var change = await other.SendRawAsync(HttpMethod.Put, $"{Visitors}/{person.Id}", Person("Not mine", 40, "98000 08888") with { Version = person.Version });
-            change.StatusCode.ShouldBe(HttpStatusCode.Forbidden, user);
+            (await RefusedAsync(other, $"{Visitors}/{person.Id}", Person("Not mine", 40, "98000 08888") with { Version = person.Version }, HttpStatusCode.Forbidden, HttpMethod.Put))
+                .GetProperty("code").GetString().ShouldBe("camp_visitor.not_yours", user);
 
-            // The camp itself, with its place and medicines, is the pharmacist's and the administration's.
+            // The camp's organiser, medicines and costs are the pharmacist's and the administration's.
             using var medicines = await other.SendRawAsync(HttpMethod.Get, $"/api/v1/pharmacy/camps/{camp}");
             medicines.StatusCode.ShouldBe(user == Users.Pharmacist ? HttpStatusCode.OK : HttpStatusCode.Forbidden, user);
         }
 
-        (await admin.GetAsync<PagedResult<CampVisitorListItem>>($"{Visitors}?camp={camp}")).Items.ShouldHaveSingleItem().Name.ShouldBe("Selvi M.");
+        var seen = await admin.GetAsync<PagedResult<CampVisitorListItem>>($"{Visitors}?camp={camp}&pageSize=100");
+        seen.TotalCount.ShouldBe(staff.Length + 1);
+        seen.Items.Single(v => v.Id == person.Id).Name.ShouldBe("Selvi M.");
     }
 
     private const string Visitors = "/api/v1/camp-records/visitors";
 
     private static string Path(Guid camp) => $"/api/v1/camp-records/camps/{camp}/visitors";
+
+    /// <summary>The camps the reader may choose from to record people at.</summary>
+    private static async Task<IReadOnlyList<CampForVisitors>> ChoicesAsync(ApiClient reader) =>
+        (await reader.GetAsync<PagedResult<CampForVisitors>>("/api/v1/camp-records/camps?pageSize=200")).Items;
 
     private static SaveCampVisitorRequest Person(string name, int years, string? phone, int? systolic = null, int? diastolic = null) =>
         new(name, years, null, phone, phone is null, null, TemperatureUnit.Fahrenheit, null, null, systolic, diastolic, null, null, null, null, GlucoseTiming.Random);

@@ -64,8 +64,8 @@ const useStyles = makeStyles({
 });
 
 /**
- * The people seen at a medical camp, one short form each. Whoever enters them is told how many there are and the number each
- * was saved under, and cannot open them again: only the administration can (Camp records).
+ * The people seen at a medical camp, one short form each. Every staff role enters them, is told the number each was saved
+ * under, and cannot open them again: only the administration can (Camp records), and it sees here how many there are.
  */
 function CampVisitorsPage() {
   const styles = useStyles();
@@ -100,8 +100,8 @@ function CampVisitorsPage() {
       {camps.error && <ErrorState error={camps.error} onRetry={() => void camps.refetch()} />}
       {camps.data && choices.length === 0 && !search.camp && (
         <EmptyState
-          title="No camps recorded yet"
-          description="The pharmacy records a camp under Pharmacy, Medical camps. Its visitors are then entered here."
+          title="No camp is open"
+          description="The pharmacy adds a camp under Pharmacy, Medical camps. Its visitors are then entered here."
         />
       )}
       {campId && (
@@ -120,10 +120,10 @@ function CampVisitorsPage() {
                 ))}
               </Select>
             </Field>
-            {camp.data && (
+            {camp.data && camp.data.peopleRecorded !== null && (
               <Text>
                 <Text weight="semibold">{camp.data.peopleRecorded}</Text> recorded
-                {camp.data.withoutVitals > 0 && `, ${camp.data.withoutVitals} without vital signs`}
+                {!!camp.data.withoutVitals && `, ${camp.data.withoutVitals} without vital signs`}
               </Text>
             )}
           </div>

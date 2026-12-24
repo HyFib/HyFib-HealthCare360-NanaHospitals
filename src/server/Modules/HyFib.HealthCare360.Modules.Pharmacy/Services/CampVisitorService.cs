@@ -7,7 +7,7 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// The people seen at a medical camp (<see cref="CampVisitor"/>). Several staff record at once, so each new person is
 /// numbered under the camp's row lock, which closing and cancelling the camp take too: the camp's version does not move, so
 /// nobody recording, or issuing medicines meanwhile, is refused for a change that was not theirs.
-/// Whoever enters people may not open them again, so a correction of theirs is of what they have just typed.
+/// Every staff role enters people but may not open them again, so a correction of theirs is of what they have just typed.
 /// </summary>
 public sealed class CampVisitorService(HospitalDbContext db, IFieldProtector protector, ICurrentUser currentUser, IPermissionService permissions)
 {
