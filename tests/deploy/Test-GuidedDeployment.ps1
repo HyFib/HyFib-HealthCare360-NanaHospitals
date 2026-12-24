@@ -19,6 +19,9 @@
     - the scripts it runs, called with parameters they have;
     - the rollout profile a live server's new database starts with: the first wave's, beside it in the release or in
       the repository, unless one is named; none for the load test's server;
+    - an update (-Mode Update): which of two builds is later, what stops it before it changes anything, how long it waits,
+      and what it does when the new build does not run: the one before back, or, on a database the new one changed, the new
+      one back in, and never a hospital left without HC360 unsaid;
     - that it removes nothing, and records no transcript (the installer's output shows the first administrator password).
     Exit code 1 when a check fails.
 #>
@@ -52,7 +55,9 @@ $functions = @('Get-DeploymentSteps', 'New-StepResult', 'New-DeploymentState', '
     'Read-PreflightReport', 'Get-PreflightVerdict', 'Get-PreflightAttention', 'Test-ComputerNameReady', 'Get-ComputerNameChangeProblem',
     'Get-InstallGuardProblems', 'ConvertTo-RuntimeVersion', 'Get-PostInstallProblems', 'Get-AfterRestartProblems',
     'Get-CertificateFingerprint', 'Format-Fingerprint', 'Set-TestServerSettings', 'New-WorkstationKitText', 'New-KitAcl', 'Get-ReleaseFolderProblem', 'Get-FinalPath', 'Initialize-NativeCalls', 'Get-LongPath', 'Test-UnsplitAdministrator', 'Get-GivenFolderProblem',
-    'Get-SecondCopyParameters', 'Get-SecondCopyProblem', 'Get-RolloutProfileParameters')
+    'Get-SecondCopyParameters', 'Get-SecondCopyProblem', 'Get-RolloutProfileParameters',
+    'ConvertTo-ProductBuild', 'Compare-ProductBuild', 'Get-HC360Setting', 'Get-InstalledServerKind', 'Get-UpdateProblems', 'Wait-UpdatedServer', 'Get-RunningBuildProblem',
+    'Confirm-Operator', 'Get-NotRunningText', 'Restore-PreviousServer', 'Invoke-UpdateStep', 'Invoke-Update')
 foreach ($name in $functions) { . ([scriptblock]::Create((Get-FunctionText 'Invoke-HC360Deployment.ps1' $name))) }
 . ([scriptblock]::Create(((Get-FunctionText 'Install-HC360Server.ps1' 'Get-CertificateFingerprint') -replace '^function Get-CertificateFingerprint', 'function Get-InstallerFingerprint')))
 
@@ -64,7 +69,10 @@ $testIds = @($test | ForEach-Object { $_.Id })
 Assert (($liveIds -join ',') -eq 'release,preflight,postgresql,guard,install,verify,restart,after-restart,kit,handover') "a live server's steps, in order (found: $($liveIds -join ', '))"
 Assert (($testIds -join ',') -eq 'release,preflight,postgresql,guard,install,verify,handover') "the load test's server's steps, in order (found: $($testIds -join ', '))"
 $defined = @((Get-ScriptAst 'Invoke-HC360Deployment.ps1').FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name })
-$missing = @(@($live) + @($test) | Where-Object { $defined -notcontains $_.Action } | ForEach-Object { $_.Action } | Select-Object -Unique)
+$update = @(Get-DeploymentSteps 'Update')
+Assert ((@($update | ForEach-Object { $_.Id }) -join ',') -eq 'server,release,update,verify,desktop,updater,handover') "an update's steps, in order (found: $(@($update | ForEach-Object { $_.Id }) -join ', '))"
+Assert ((@($update | Where-Object { -not $_.Extra } | ForEach-Object { $_.Id }) -join ',') -eq 'server,release,update') 'of which only those up to HC360 itself stop it'
+$missing = @(@($live) + @($test) + @($update) | Where-Object { $defined -notcontains $_.Action } | ForEach-Object { $_.Action } | Select-Object -Unique)
 Assert ($missing.Count -eq 0) "each step's function is defined (missing: $($missing -join ', '))"
 
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ('hc360-guided-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -170,7 +178,7 @@ try {
     Assert ($null -ne $problem -and $problem -match 'not a signed release') 'a package signed with a key the release does not trust is refused'
     Assert ($null -ne (Get-DesktopSignatureProblem $true 1 'The file is in use.')) 'and one that could not be read'
     $releaseStep = (Get-FunctionText 'Invoke-HC360Deployment.ps1' 'Invoke-ReleaseStep')
-    Assert ($releaseStep -match "if \(\`$Mode -eq 'Live'\)" -and $releaseStep -match 'desktop verify --package') 'the release step has the server verify the package for a live server'
+    Assert ($releaseStep -match "\`$live = \`$Mode -eq 'Live' -or \(\`$Mode -eq 'Update' -and \`$script:UpdateFacts\.Kind -eq 'Live'\)" -and $releaseStep -match 'if \(\$live\) \{' -and $releaseStep -match 'desktop verify --package') 'the release step has the server verify the package for a live server, installed or updated'
     Assert ($releaseStep -match 'prerequisites\\SHA256SUMS\.txt' -and $releaseStep -match 'Get-PrerequisiteCheckProblems') 'and checks the bundle''s installers, whose values the operator compares too'
     Write-Host 'The health probes reach the server from Windows PowerShell 5.1'
     # In Windows PowerShell 5.1 a script block given as the certificate check runs on a thread with no PowerShell runspace,
@@ -475,6 +483,159 @@ try {
 finally {
     Remove-Item -LiteralPath $rolloutRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+Write-Host 'An update: which build is later'
+$commitOne = '6e621244edf96996ebb6cd76b8b7b55c1e002732'
+$commitTwo = '86afd99511aa99940fa606d09fedcf46aa009311'
+function New-Build([string] $Text) { return (ConvertTo-ProductBuild $Text) }
+$read = New-Build "1.0.0+build.83.$commitOne"
+Assert ($read.Version -eq '1.0.0' -and $read.Build -eq 83 -and $read.Commit -eq $commitOne -and $read.Text -eq '1.0.0 (build 83)') "a release build's version, number and commit are read apart (found: $($read.Text), $($read.Commit))"
+$read = New-Build "1.0.0-rc.1+$commitOne"
+Assert ($read.Version -eq '1.0.0-rc.1' -and $null -eq $read.Build -and $read.Commit -eq $commitOne -and $read.Text -eq '1.0.0-rc.1') 'and a build''s made without a number'
+Assert ((New-Build '1.0.0+build.83').Build -eq 83 -and $null -eq (New-Build '1.0.0+build.83').Commit -and (New-Build '1.0.0').Version -eq '1.0.0') 'with or without a commit'
+Assert ($null -eq (New-Build '') -and $null -eq (New-Build 'not a version')) 'and none from what is no version'
+$order = @(
+    @("1.0.0+build.83.$commitOne", "1.0.0+build.84.$commitTwo", 'newer', 'a higher number'),
+    @("1.0.0+build.84.$commitOne", "1.0.0+build.83.$commitTwo", 'older', 'a lower one'),
+    @("1.0.0+build.83.$commitOne", "1.0.0+build.83.$commitOne", 'same', 'the same'),
+    @("1.0.0+build.90.$commitOne", "1.0.0-rc.1+build.95.$commitTwo", 'newer', 'a release candidate''s later number, after builds of its release'),
+    @("1.0.0+$commitTwo", "1.0.0+build.83.$commitOne", 'newer', 'a build with a number, over one from before builds had them'),
+    @("1.0.0+build.83.$commitOne", "1.0.0+$commitTwo", 'older', 'one without, over one with'),
+    @("1.0.0+$commitOne", "1.0.0+$commitOne", 'same', 'the same commit without a number'),
+    @("1.0.0+$commitOne", "1.0.0+$commitTwo", 'unknown', 'two commits without numbers'),
+    @("1.0.0+$commitOne", "1.1.0+$commitTwo", 'newer', 'a higher version without numbers'),
+    @("1.1.0+$commitOne", "1.0.0+$commitTwo", 'older', 'a lower version without numbers'))
+foreach ($case in $order) {
+    $found = Compare-ProductBuild (New-Build $case[0]) (New-Build $case[1])
+    Assert ($found -eq $case[2]) "$($case[3]): $($case[2]) (found: $found)"
+}
+
+Write-Host 'An update: the live server or a test server, from its settings'
+$sections = '{ "HealthCare360": { "SeedDemoData": true, "Role": "all", "Backup": { "Directory": "D:\\B" } } }' | ConvertFrom-Json
+$oneKey = '{ "HealthCare360:SeedDemoData": "true", "HealthCare360": { "HttpsPort": 8443 } }' | ConvertFrom-Json
+$liveSettings = '{ "HealthCare360": { "SeedDemoData": false } }' | ConvertFrom-Json
+Assert ((Get-HC360Setting $sections 'HealthCare360:Backup:Directory') -eq 'D:\B' -and (Get-HC360Setting $oneKey 'HealthCare360:HttpsPort') -eq 8443) 'a setting is found by its path'
+Assert ($null -eq (Get-HC360Setting $sections 'HealthCare360:Role:Name') -and $null -eq (Get-HC360Setting $sections 'Other:Role') -and $null -eq (Get-HC360Setting $null 'HealthCare360:Role')) 'and none where there is none'
+Assert ((Get-InstalledServerKind $sections $null) -eq 'TestServer' -and (Get-InstalledServerKind $oneKey $null) -eq 'TestServer') 'demonstration data in the settings file: a test server'
+Assert ((Get-InstalledServerKind $liveSettings 'true') -eq 'TestServer' -and (Get-InstalledServerKind $sections 'false') -eq 'Live') 'the machine variable comes before the file, as HC360 reads them'
+Assert ((Get-InstalledServerKind $liveSettings $null) -eq 'Live' -and (Get-InstalledServerKind $null $null) -eq 'Live') 'and anything else is the live server, which takes only a signed release'
+
+Write-Host 'An update: what stops it before anything changes'
+$ready = [pscustomobject]@{
+    ServiceExists = $true; ServiceStatus = 'Running'; ServiceStartType = 'Automatic'; InstallDir = 'C:\Program Files\HyFib\HealthCare360\Server'
+    Installed = (New-Build "1.0.0+$commitTwo"); Package = (New-Build "1.0.0+build.83.$commitOne"); Direction = 'newer'; Kind = 'TestServer'; Role = 'all'; HttpsPort = 7360
+    SettingsProblem = $null; FreeBytes = 50GB; NeededBytes = 2GB
+}
+Assert (@(Get-UpdateProblems $ready).Count -eq 0) 'nothing stops a newer build on a server of its own'
+$stops = @(
+    @{ Change = { param($f) $f.ServiceExists = $false }; Pattern = 'not installed on this computer'; About = 'no HC360 here' },
+    @{ Change = { param($f) $f.Installed = $null }; Pattern = 'by hand'; About = 'program files that are not where the installer puts them' },
+    @{ Change = { param($f) $f.Package = $null }; Pattern = 'package''s build'; About = 'a package that does not say its build' },
+    @{ Change = { param($f) $f.ServiceStartType = 'Disabled' }; Pattern = 'warm standby'; About = 'a warm standby' },
+    @{ Change = { param($f) $f.ServiceStartType = 'Manual' }; Pattern = '-NoStart'; About = 'a server installed with -NoStart' },
+    @{ Change = { param($f) $f.Role = 'api' }; Pattern = 'one of several'; About = 'one server of several' },
+    @{ Change = { param($f) $f.Direction = 'older' }; Pattern = 'never goes back'; About = 'an older build' },
+    @{ Change = { param($f) $f.SettingsProblem = 'Invalid JSON' }; Pattern = 'settings file cannot be read'; About = 'settings that cannot be read' },
+    @{ Change = { param($f) $f.FreeBytes = 1GB }; Pattern = 'not enough room'; About = 'too little free space' })
+foreach ($case in $stops) {
+    $facts = $ready.PSObject.Copy()
+    & $case.Change $facts
+    $found = @(Get-UpdateProblems $facts)
+    Assert ($found.Count -eq 1 -and $found[0] -match $case.Pattern) "$($case.About) (found: $($found -join ' | '))"
+}
+foreach ($direction in 'same', 'unknown') {
+    $facts = $ready.PSObject.Copy(); $facts.Direction = $direction
+    Assert (@(Get-UpdateProblems $facts).Count -eq 0) "a build that is $direction does not: the update step tells"
+}
+
+Write-Host 'An update: how long it waits for the new build'
+$script:looks = 0
+$waited = Wait-UpdatedServer { $script:looks++; [pscustomobject]@{ Ready = $script:looks -ge 3; Status = 'Running'; ProcessId = 41 } } 1 0
+Assert ($waited.Ready -and $script:looks -eq 3) 'until it answers'
+$script:looks = 0
+$waited = Wait-UpdatedServer { $script:looks++; [pscustomobject]@{ Ready = $false; Status = 'Running'; ProcessId = $script:looks } } 1 0
+Assert (-not $waited.Ready -and $script:looks -eq 5 -and $waited.Reason -match 'each time Windows starts it') 'not on, when it ends each time it starts'
+$waited = Wait-UpdatedServer { [pscustomobject]@{ Ready = $false; Status = 'Running'; ProcessId = 41 } } 0 0
+Assert (-not $waited.Ready -and $waited.Reason -match 'did not answer within 0 minutes') 'and no longer than it is given'
+Assert ($null -eq (Get-RunningBuildProblem ([pscustomobject]@{ Version = '1.0.0'; Build = 83 }) $ready.Package)) 'the build that answers is the package''s'
+Assert ((Get-RunningBuildProblem ([pscustomobject]@{ Version = '1.0.0'; Build = $null }) $ready.Package) -match 'answers as 1\.0\.0, not as 1\.0\.0 \(build 83\)') 'one that says no number, the build before, is not'
+Assert ($null -ne (Get-RunningBuildProblem $null $ready.Package)) 'nor one that says nothing'
+
+Write-Host 'An update: the new build, or the one before back, or said plainly'
+# The server as the update sees it: whose program files are in, whether they run, and what was done to them, in order.
+$PreviousDir = 'previous'; $InstallDir = 'installed'; $PackageServerDir = 'package'; $DataDir = 'data'; $UpdateMinutes = 30
+$script:HttpsPort = 7360
+function Copy-ProgramFiles([string] $From, [string] $To) {
+    $script:done.Add("copy $From")
+    if ($To -ne 'installed') { return }
+    if ($script:copyFails -and $From -eq 'previous') { throw 'A file is in use.' }
+    $script:files = if ($From -eq 'previous') { 'before' } else { 'new' }
+}
+function Test-SameProgramFiles([string] $One, [string] $Other) { return $script:files -eq 'before' }
+function Test-HealthReady([int] $Port) { return $script:runs[$script:files] }
+function Read-ServerNow { throw 'Wait-UpdatedServer is given what it sees here.' }
+function Wait-UpdatedServer([scriptblock] $Read, [int] $Minutes) { return [pscustomobject]@{ Ready = $script:runs[$script:files]; Seconds = 5; Reason = 'it ends each time Windows starts it' } }
+function Get-RunningBuild([int] $Port) { if ($script:files -eq 'new') { return [pscustomobject]@{ Version = '1.0.0'; Build = 83 } } else { return [pscustomobject]@{ Version = '1.0.0'; Build = $null } } }
+function Stop-HC360 { $script:done.Add('stop') }
+function Start-HC360 { $script:done.Add('start'); if ($script:secondStart -and $script:files -eq 'new') { $script:runs['new'] = $true } }
+function Invoke-ServerUpgrade {
+    $script:done.Add('install')
+    if ($script:installerSays) { throw $script:installerSays }
+    $script:files = 'new'
+}
+function Write-Step([string] $Message) { }
+function Invoke-Case([bool] $NewRuns, [bool] $BeforeRunsAfter, [string] $InstallerSays, [bool] $CopyFails, [bool] $SecondStart) {
+    $script:done = New-Object System.Collections.Generic.List[string]
+    $script:files = 'before'
+    $script:runs = @{ before = $BeforeRunsAfter; new = $NewRuns }
+    $script:installerSays = $InstallerSays; $script:copyFails = $CopyFails; $script:secondStart = $SecondStart
+    $script:UpdateFacts = $ready
+    return (Invoke-UpdateStep 3>$null)
+}
+$result = Invoke-Case $true $true '' $false $false
+Assert ($result.Status -eq 'done' -and $script:files -eq 'new' -and ($script:done -join ', ') -eq 'copy installed, install' -and $result.Note -match 'runs 1\.0\.0 \(build 83\)') "the new build runs: the one before is kept first, then the installer runs ($($script:done -join ', '))"
+$result = Invoke-Case $false $true '' $false $false
+Assert ($result.Status -eq 'failed' -and $script:files -eq 'before' -and ($script:done -join ', ') -eq 'copy installed, install, stop, copy previous, start' -and $result.Note -match 'is back and runs') "the new build does not run: the one before is put back and started ($($result.Note))"
+$result = Invoke-Case $false $true 'Give -SecondaryBackupDir a full path.' $false $false
+Assert ($result.Status -eq 'failed' -and $script:files -eq 'before' -and $script:done -notcontains 'stop' -and $result.Note -match 'was not changed') "the installer refuses before it changes anything: HC360 is not stopped ($($result.Note))"
+$result = Invoke-Case $false $false '' $false $false
+Assert ($result.Status -eq 'failed' -and $script:files -eq 'new' -and $result.Note -match '^HC360 IS NOT RUNNING' -and $result.Note -match 'Going back') "neither runs, the database being the new build's: the new one goes back in, and the message opens with it ($($result.Note.Substring(0, 60)))"
+$result = Invoke-Case $false $false '' $false $true
+Assert ($result.Status -eq 'done' -and $script:files -eq 'new' -and $result.Note -match 'at its second start') 'the new build runs at its second start: updated'
+$result = Invoke-Case $false $true '' $true $false
+Assert ($result.Status -eq 'failed' -and $result.Note -match '^HC360 IS NOT RUNNING' -and $result.Note -match 'A file is in use') 'putting the one before back fails: said, with where its files are'
+$same = $ready.PSObject.Copy(); $same.Direction = 'same'
+$script:done = New-Object System.Collections.Generic.List[string]; $script:files = 'new'; $script:runs = @{ before = $true; new = $true }; $script:UpdateFacts = $same
+$result = Invoke-UpdateStep
+Assert ($result.Status -eq 'done' -and $script:done.Count -eq 0 -and $result.Note -match 'already') 'the build that runs already: nothing is touched, and HC360 does not stop'
+
+Write-Host 'An update: one question, then every step'
+$script:Operator = 'HOSPITAL\it'
+$script:DeploymentState = New-DeploymentState 'Update' 'HC360-SRV'
+function Save-DeploymentState($State, [string] $Path) { }
+function Step-Good { $script:ran.Add('good'); return (New-StepResult 'done' 'Good.') }
+function Step-Bad { $script:ran.Add('bad'); return (New-StepResult 'failed' 'Bad.') }
+function Step-Throws { $script:ran.Add('throws'); throw 'It broke.' }
+function New-TestStep([string] $Id, [string] $Action, [bool] $Extra) { return [pscustomobject]@{ Id = $Id; Title = $Id; Checklist = '-'; Action = $Action; Extra = $Extra } }
+$script:ran = New-Object System.Collections.Generic.List[string]
+$Confirmed = $false
+function Read-Host { return 'no' }
+$code = Invoke-Update @((New-TestStep 'a' 'Step-Good' $false)) 'x'
+Assert ($code -eq 1 -and $script:ran.Count -eq 0) 'without a YES nothing runs'
+$Confirmed = $true
+$code = Invoke-Update @((New-TestStep 'a' 'Step-Good' $false), (New-TestStep 'b' 'Step-Throws' $false), (New-TestStep 'c' 'Step-Good' $true)) 'x' 3>$null
+Assert ($code -eq 1 -and ($script:ran -join ',') -eq 'good,throws' -and $script:DeploymentState['Steps']['b']['Note'] -eq 'It broke.') "a step up to HC360 itself that fails stops it, exit code 1 (ran: $($script:ran -join ','))"
+$script:ran.Clear()
+$code = Invoke-Update @((New-TestStep 'a' 'Step-Good' $false), (New-TestStep 'b' 'Step-Bad' $true), (New-TestStep 'c' 'Step-Good' $true)) 'x' 3>$null
+Assert ($code -eq 0 -and ($script:ran -join ',') -eq 'good,bad,good' -and $script:DeploymentState['Steps']['b']['Status'] -eq 'failed') 'one after it does not: HC360 is updated, exit code 0, and what is left is recorded'
+
+Write-Host 'What an update keeps and adds goes with the uninstaller'
+$guidedPaths = (Get-ScriptAst 'Invoke-HC360Deployment.ps1').Extent.Text
+$uninstaller = (Get-ScriptAst 'Uninstall-HC360Server.ps1').Extent.Text
+foreach ($name in 'HyFib\HC360 Update', 'Start Menu\Programs\Update HealthCare360.lnk') {
+    Assert ($guidedPaths.Contains($name) -and $uninstaller.Contains($name)) "$name"
+}
+Assert ($guidedPaths.Contains('HyFib\HealthCare360\Server.previous') -and $uninstaller.Contains('.previous"')) 'and the program files of the build before'
 
 Write-Host 'It removes nothing, and records no transcript'
 $text = $guided.Extent.Text

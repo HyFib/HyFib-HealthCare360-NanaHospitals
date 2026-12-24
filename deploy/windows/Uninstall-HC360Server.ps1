@@ -3,7 +3,7 @@
 <#
 .SYNOPSIS
     Removes the HC360 Server service, its scheduled tasks, its firewall rules (the network lab analysers' rule included)
-    and its program files. Hospital data is KEPT unless -RemoveData is given and confirmed by typing DELETE HOSPITAL DATA.
+    and its program files, with what an update keeps of the build before. Hospital data is KEPT unless -RemoveData is given and confirmed by typing DELETE HOSPITAL DATA.
 
 .EXAMPLE
     .\Uninstall-HC360Server.ps1
@@ -44,6 +44,13 @@ foreach ($group in 'HyFib HealthCare360', 'HyFib HealthCare360 lab analysers') {
 
 if ((Test-Path $InstallDir) -and $PSCmdlet.ShouldProcess($InstallDir, 'Remove program files')) {
     Remove-Item -Path $InstallDir -Recurse -Force
+}
+# What an update keeps and adds (Invoke-HC360Deployment.ps1 -Mode Update): the program files of the build before, beside
+# the server's, and "Update HealthCare360" in the Start menu with the program it starts.
+$updateLeft = @("$($InstallDir.TrimEnd('\')).previous", (Join-Path $env:ProgramFiles 'HyFib\HC360 Update'),
+    (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Update HealthCare360.lnk'))
+foreach ($path in $updateLeft) {
+    if ((Test-Path -LiteralPath $path) -and $PSCmdlet.ShouldProcess($path, 'Remove')) { Remove-Item -LiteralPath $path -Recurse -Force }
 }
 
 if ($RemoveData) {
