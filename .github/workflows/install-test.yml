@@ -69,7 +69,7 @@ jobs:
           HC360BuildNumber: 2
         run: |
           ./deploy/windows/Publish-HC360.ps1 -Configuration Release -SkipTests -OutputDir "$env:RUNNER_TEMP\next-artifacts"
-          $installers = (Get-ChildItem "$env:RUNNER_TEMP\bundle\HC360-Hospital-*\prerequisites" | Select-Object -First 1).DirectoryName
+          $installers = @(Resolve-Path "$env:RUNNER_TEMP\bundle\HC360-Hospital-*\prerequisites")[0].Path
           ./tools/release/New-HC360HospitalBundle.ps1 -ArtifactsDir "$env:RUNNER_TEMP\next-artifacts" -OutputDir "$env:RUNNER_TEMP\next-bundle" -SummaryPath '' `
             -PostgresInstaller (Get-ChildItem "$installers\postgresql-*.exe").FullName -WebView2Installer "$installers\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
 
