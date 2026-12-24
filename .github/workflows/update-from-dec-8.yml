@@ -19,6 +19,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         include:
           - which: old
@@ -46,6 +47,16 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: src/web/pnpm-lock.yaml
+
+      # Its packages have advisories found since (NU1903), which stop a build today: it is rebuilt here as it was, for this
+      # test alone.
+      - name: Rebuild the old build as it was
+        if: matrix.which == 'old'
+        shell: pwsh
+        run: |
+          $props = Get-Content Directory.Build.props -Raw
+          if (-not $props.Contains('<NuGetAudit>true</NuGetAudit>')) { throw 'Directory.Build.props has no NuGetAudit.' }
+          Set-Content Directory.Build.props -Value $props.Replace('<NuGetAudit>true</NuGetAudit>', '<NuGetAudit>false</NuGetAudit>') -NoNewline
 
       - name: Publish HC360 as the release does, without its tests
         shell: pwsh
