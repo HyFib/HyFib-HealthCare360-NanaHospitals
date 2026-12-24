@@ -209,15 +209,10 @@ public sealed class ReleaseZipTests : IDisposable
     }
 
     [Fact]
+    [SupportedOSPlatform("windows")]
     public void The_release_folder_is_made_for_administrators_alone_and_one_others_may_change_is_refused()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows rights.");
-        ReleaseFolderOnWindows();
-    }
-
-    [SupportedOSPlatform("windows")]
-    private void ReleaseFolderOnWindows()
-    {
         ReleaseZip.MakeReleaseFolder(Release);
         BundleAccess.WhoElseMayChange(new DirectoryInfo(Release).GetAccessControl()).ShouldBeNull();
         // Again, on the one it made.
