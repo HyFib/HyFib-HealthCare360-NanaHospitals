@@ -21,7 +21,7 @@ public sealed record PendingPractitionerIdentity(Guid ApprovalId, PractitionerId
 /// A practitioner's registration number, HPR ID and signature image print on the prescriptions, certificates and discharge
 /// summaries an account linked to them signs, and identify them in ABDM records (MAKER-CHECKER.md, slice 4). For a
 /// practitioner someone signs in as, they change only when a second administrator who holds
-/// <see cref="PlatformPermissions.GrantsApprove"/> agrees, decided as access given is (<see cref="GrantApprovals.DecideAsync"/>);
+/// <see cref="PlatformPermissions.GrantsApprove"/> agrees, as <see cref="GrantApprovals.DecideAsync"/> decides;
 /// the rest of the record is saved at once, and the identity stays as it was until then. A practitioner with no account is
 /// edited at once, as before: nothing is signed in their name. The approver reads the before and after in words, and the
 /// change is made only over the identity it replaces (<c>approval.stale</c>).

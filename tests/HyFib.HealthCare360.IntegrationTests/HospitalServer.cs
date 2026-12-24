@@ -97,6 +97,7 @@ public sealed class HospitalServer : IAsyncLifetime
         [Users.InsuranceDesk] = SystemRoles.InsuranceDesk,
         [Users.SecondInsuranceDesk] = SystemRoles.InsuranceDesk,
         [Users.SecondHospitalAdmin] = SystemRoles.HospitalAdmin,
+        [Users.AccessClerk] = AccessClerkRole,
     };
 
     /// <summary>
@@ -119,6 +120,13 @@ public sealed class HospitalServer : IAsyncLifetime
     /// permissions): they open MTP cases, certify them and give the second opinion over 20 weeks.
     /// </summary>
     private const string MtpRole = "IT MTP gynaecologists";
+
+    /// <summary>
+    /// A role of the tests' own that manages users and roles, and reads the audit trail, without the permission to approve
+    /// grants: what it gives waits for an administrator who holds it, where a hospital or Super Administrator's is given at
+    /// once (GrantApprovals.DecideAccessAsync). It approves no grants, so who may approve access is as the seed has it.
+    /// </summary>
+    private const string AccessClerkRole = "IT access clerks";
 
     /// <summary>
     /// The practitioner each account created on first use is linked to: one of the seed's consultants, chosen by code, and each a
@@ -739,15 +747,19 @@ public sealed class HospitalServer : IAsyncLifetime
     private async Task<string> CreateAccountAsync(HttpClient http, string userName, string role, Guid? practitionerId = null)
     {
         // Only someone who holds admin.system.manage gives it: the Super Administrator, for the tests' role that holds it (and
-        // for the MTP role, whose permissions the hospital administrator does not give).
-        var admin = await SignInAsync(role is SystemAdministrationRole or MtpRole ? Users.Admin : Users.HospitalAdmin);
+        // for the tests' other roles, which they make too).
+        var admin = await SignInAsync(role is SystemAdministrationRole or MtpRole or AccessClerkRole ? Users.Admin : Users.HospitalAdmin);
         var roles = await admin.GetAsync<List<RoleListItem>>("/api/v1/admin/roles");
         var roleId = roles.SingleOrDefault(r => r.Name == role)?.Id
-                     ?? (role == MtpRole
-                         ? await CreateRoleAsync(admin, new SaveRoleRequest(role, "Certify terminations of pregnancy (tests)",
-                             ["mtp.read", "mtp.certify", "mtp.register", "patients.sensitive.mtp"], Version: null))
-                         : await CreateRoleAsync(admin, new SaveRoleRequest(role, "Asks for and approves what two super administrators decide (tests)",
-                             [PlatformPermissions.SystemManage], Version: null))).Id;
+                     ?? (await CreateRoleAsync(admin, role switch
+                     {
+                         MtpRole => new SaveRoleRequest(role, "Certify terminations of pregnancy (tests)",
+                             ["mtp.read", "mtp.certify", "mtp.register", "patients.sensitive.mtp"], Version: null),
+                         AccessClerkRole => new SaveRoleRequest(role, "Manage users and roles, and approve no grants (tests)",
+                             [PlatformPermissions.UsersRead, PlatformPermissions.UsersManage, PlatformPermissions.RolesManage, PlatformPermissions.AuditRead], Version: null),
+                         _ => new SaveRoleRequest(role, "Asks for and approves what two super administrators decide (tests)",
+                             [PlatformPermissions.SystemManage], Version: null),
+                     })).Id;
         var facilityId = (await admin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId
                          ?? throw new InvalidOperationException("The hospital administrator has no facility.");
         var temporary = "It-first-" + Guid.NewGuid().ToString("N");
@@ -767,9 +779,9 @@ public sealed class HospitalServer : IAsyncLifetime
     }
 
     /// <summary>
-    /// Access is given by two people: approves the grant <paramref name="approvalId"/> as whichever of the seed's two
-    /// administrators (the Super Administrator and the hospital administrator) did not ask for it, as a second
-    /// administrator approves a new member of staff's roles.
+    /// Approves the grant <paramref name="approvalId"/> as whichever of the seed's two administrators (the Super Administrator
+    /// and the hospital administrator) did not ask for it, as a second administrator approves the roles someone who may not
+    /// approve grants gives (<see cref="Users.AccessClerk"/>), or a change to an account.
     /// </summary>
     public async Task<ApprovalRequestDto> ApproveGrantAsync(Guid approvalId)
     {
@@ -1142,8 +1154,8 @@ public sealed class HospitalServer : IAsyncLifetime
     public Task ApproveSettingAsync(Guid approvalId) => ApproveGrantAsync(approvalId);
 
     /// <summary>
-    /// A member of staff created through the admin API, their roles and facilities, and the practitioner the account is linked
-    /// to, approved by the other administrator.
+    /// A member of staff created through the admin API: their roles and facilities, and the practitioner the account is linked
+    /// to, given at once by an administrator, or approved by one when <paramref name="maker"/> is not.
     /// </summary>
     public async Task<TemporaryPasswordResponse> CreateUserAsync(ApiClient maker, CreateUserRequest request)
     {
@@ -1161,7 +1173,10 @@ public sealed class HospitalServer : IAsyncLifetime
         return created;
     }
 
-    /// <summary>A role created through the admin API, its permissions approved by the other administrator where one may.</summary>
+    /// <summary>
+    /// A role created through the admin API: its permissions given at once by an administrator, or approved by one when
+    /// <paramref name="maker"/> is not.
+    /// </summary>
     public async Task<RoleDetail> CreateRoleAsync(ApiClient maker, SaveRoleRequest request)
     {
         var role = await maker.PostAsync<RoleDetail>("/api/v1/admin/roles", request);
@@ -1814,6 +1829,12 @@ public sealed class HospitalServer : IAsyncLifetime
         /// is refused at once (GrantApprovals.ConflictedApproverCode). Created on first use.
         /// </summary>
         public const string SecondHospitalAdmin = "hospitaladmin2";
+
+        /// <summary>
+        /// Manages users and roles without the permission to approve grants, so the access they give waits for an
+        /// administrator. Created on first use.
+        /// </summary>
+        public const string AccessClerk = "accessclerk";
 
         /// <summary>Performs scans and records the woman's Form F declaration, but does not sign Form F. Created on first use.</summary>
         public const string Radiographer = "radiographer";

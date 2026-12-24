@@ -3,8 +3,9 @@ namespace HyFib.HealthCare360.Platform.Identity;
 /// <summary>
 /// What a save of a user's facilities changes (<see cref="AccessAdminEndpoints"/>). All facilities is a choice of its own
 /// (<see cref="User.AllFacilities"/>) and an empty list is no facility, so taking a user's facilities away can only narrow
-/// what they reach. What narrows applies at once; what widens (a facility added, all facilities) waits for a second person
-/// who may approve grants (<see cref="GrantApprovals"/>), and the user keeps what they have meanwhile.
+/// what they reach. What narrows applies at once; what widens (a facility added, all facilities) is access given
+/// (<see cref="GrantApprovals.DecideAccessAsync"/>): when it waits for a second person, the user keeps what they have
+/// meanwhile.
 /// What narrows applies at once to the sessions open in a facility too (<see cref="KeepsSession"/>): a session is signed
 /// in to one facility, and its tokens carry it, so a facility taken away ends the user's sessions there, and a session in
 /// a facility the user no longer works in, or one taken out of use, is not renewed (<see cref="AuthService.RefreshAsync"/>).
@@ -36,7 +37,7 @@ internal static class FacilityGrant
         sessionFacility is { } facility ? everyFacility || facilities.Contains(facility) : superAdministrator;
 
     /// <summary>
-    /// Splits a save into what applies at once and what is asked for.
+    /// Splits a save into what applies at once and what is access to give, or to ask for.
     /// </summary>
     /// <param name="allBefore">The user has all facilities now.</param>
     /// <param name="before">The facilities the user has now (none with <paramref name="allBefore"/>).</param>

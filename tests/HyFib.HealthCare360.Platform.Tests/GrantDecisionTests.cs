@@ -5,8 +5,9 @@ using HyFib.HealthCare360.SharedKernel;
 namespace HyFib.HealthCare360.Platform.Tests;
 
 /// <summary>
-/// Access is given by two people: the rule, row by row. A grant waits for anyone else who may approve it; with nobody
-/// else, access given to oneself is refused, a hospital that has never had two people who may approve grants (setting up)
+/// Who gives access, and who approves what waits: the rules, row by row. An administrator who may approve a grant gives it
+/// alone, except to themselves (<see cref="GrantApprovals.DecideAccess"/>). What such an administrator does not give, and a
+/// change to an account (<see cref="GrantApprovals.Decide"/>), waits for anyone else who may approve it; with nobody else, access given to oneself is refused, a hospital that has never had two people who may approve grants (setting up)
 /// gives it at once, and once it has had two only a Super Administrator gives it alone (break-glass). The integration tests
 /// drive the same rule over the API, where the seeded hospital always has two approvers; the rows they cannot reach are here.
 /// </summary>
@@ -14,6 +15,38 @@ public sealed class GrantDecisionTests
 {
     private static readonly Guid Maker = Guid.Parse("0f000000-0000-0000-0000-00000000000a");
     private static readonly Guid Other = Guid.Parse("0f000000-0000-0000-0000-00000000000b");
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void An_administrator_who_may_approve_a_grant_gives_it_alone(bool latched, bool makerHoldsAll)
+    {
+        GrantApprovals.DecideAccess([Maker], Maker, self: false, latched, makerHoldsAll).Value.ShouldBe(GrantDecision.GiveByAdministrator);
+        GrantApprovals.DecideAccess([Maker, Other], Maker, self: false, latched, makerHoldsAll).Value
+            .ShouldBe(GrantDecision.GiveByAdministrator, "another who may approve it is not asked");
+        GrantApprovals.DecideAccess([Maker, Other], Maker, self: false, latched, makerHoldsAll, cannotApprove: [Other]).Value
+            .ShouldBe(GrantDecision.GiveByAdministrator, "nor is one whose own access it is");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void An_administrator_does_not_give_themselves_access_alone(bool latched, bool makerHoldsAll)
+    {
+        GrantApprovals.DecideAccess([Maker, Other], Maker, self: true, latched, makerHoldsAll).Value.ShouldBe(GrantDecision.Ask);
+        GrantApprovals.DecideAccess([Maker], Maker, self: true, latched, makerHoldsAll).Error!.Code.ShouldBe(GrantApprovals.SelfGrantCode);
+    }
+
+    [Fact]
+    public void Someone_who_may_not_approve_a_grant_does_not_give_it_alone()
+    {
+        GrantApprovals.DecideAccess([Other], Maker, self: false, latched: true, makerHoldsAll: false).Value.ShouldBe(GrantDecision.Ask);
+        GrantApprovals.DecideAccess([], Maker, self: false, latched: true, makerHoldsAll: false).Error!.Code.ShouldBe(GrantApprovals.NoSecondApproverCode);
+        GrantApprovals.DecideAccess([Other], Maker, self: false, latched: true, makerHoldsAll: false, cannotApprove: [Other]).Error!.Code
+            .ShouldBe(GrantApprovals.ConflictedApproverCode);
+    }
 
     [Theory]
     [InlineData(false, false, false)]

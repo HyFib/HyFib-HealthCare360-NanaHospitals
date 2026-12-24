@@ -19,7 +19,10 @@ public enum ApprovalStatus
     /// <summary>A checker refused it; nothing was changed.</summary>
     Rejected,
 
-    /// <summary>The maker took it back before anyone decided; nothing was changed.</summary>
+    /// <summary>
+    /// It left the queue undecided: the maker took it back and nothing was changed, or the change was made without it by
+    /// someone who may make it alone (<see cref="ApprovalRequest.Overtake"/>; its outcome says so).
+    /// </summary>
     Withdrawn,
 
     /// <summary>
@@ -87,7 +90,10 @@ public sealed class ApprovalRequest : AuditableEntity, IFacilityScoped
     /// <summary>The checker's note on an approval, or the reason for a rejection.</summary>
     public string? DecisionNote { get; private set; }
 
-    /// <summary>What the approval made (for example the credit note's number), or why the change could not be made.</summary>
+    /// <summary>
+    /// What the approval made (for example the credit note's number), why the change could not be made, or who made it
+    /// while the request waited (<see cref="Overtake"/>).
+    /// </summary>
     public string? Outcome { get; private set; }
 
     public bool IsExpired(DateTimeOffset now) => Status == ApprovalStatus.Pending && now >= ExpiresAt;
@@ -151,6 +157,26 @@ public sealed class ApprovalRequest : AuditableEntity, IFacilityScoped
         DecidedBy = userId;
         DecidedByName = RequestedByName;
         DecidedAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Takes the request out of the queue because what it asks was done while it waited, by someone who may do it alone
+    /// (access given by an administrator who may approve grants: <see cref="Identity.GrantApprovals"/>). It is not an
+    /// approval: whoever did it may be the one who asked.
+    /// </summary>
+    public Result Overtake(Guid userId, string userName, string outcome, DateTimeOffset now)
+    {
+        if (Status != ApprovalStatus.Pending)
+        {
+            return Error.Rule("approval.not_pending", "This request has already been decided or withdrawn.");
+        }
+
+        Status = ApprovalStatus.Withdrawn;
+        DecidedBy = userId;
+        DecidedByName = userName;
+        DecidedAt = now;
+        Outcome = outcome;
         return Result.Success();
     }
 

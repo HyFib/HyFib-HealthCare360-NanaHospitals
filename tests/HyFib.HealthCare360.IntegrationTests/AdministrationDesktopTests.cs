@@ -81,14 +81,14 @@ public sealed class AdministrationDesktopTests(HospitalServer server)
     [Fact]
     public async Task Access_given_is_approved_on_an_enrolled_desktop_and_not_in_a_browser_as_giving_it_is()
     {
-        // The hospital administrator gives a new account a role: it waits for a second administrator who may approve grants.
-        var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
-        var nurse = (await hospitalAdmin.GetAsync<List<RoleListItem>>("/api/v1/admin/roles")).Single(r => r.Name == SystemRoles.Nurse).Id;
+        // Someone who may not approve grants gives a new account a role: it waits for an administrator who may.
+        var clerk = await server.SignInAsync(HospitalServer.Users.AccessClerk);
+        var nurse = (await clerk.GetAsync<List<RoleListItem>>("/api/v1/admin/roles")).Single(r => r.Name == SystemRoles.Nurse).Id;
         var name = "it-desk-grant-" + Guid.NewGuid().ToString("N")[..8];
-        var created = await hospitalAdmin.PostAsync<TemporaryPasswordResponse>("/api/v1/admin/users",
+        var created = await clerk.PostAsync<TemporaryPasswordResponse>("/api/v1/admin/users",
             new CreateUserRequest(name, name, Email: null, Phone: null, [nurse], FacilityIds: [], DefaultFacilityId: null, PractitionerId: null, TemporaryPassword: null));
         var approvalId = created.ApprovalId.ShouldNotBeNull();
-        var version = (await hospitalAdmin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}")).Version;
+        var version = (await clerk.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}")).Version;
 
         // The Super Administrator in a browser: it is not among the requests to decide, opening it says where it is decided,
         // and approving or rejecting it is refused alike. Nothing is given.
@@ -97,7 +97,7 @@ public sealed class AdministrationDesktopTests(HospitalServer server)
         await RefusedAsync(browser, HttpMethod.Get, $"/api/v1/approvals/{approvalId}");
         await RefusedAsync(browser, HttpMethod.Post, $"/api/v1/approvals/{approvalId}/approve", new ApproveRequest(null, version));
         await RefusedAsync(browser, HttpMethod.Post, $"/api/v1/approvals/{approvalId}/reject", new RejectApprovalRequest("Decided from a browser.", version));
-        (await hospitalAdmin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}")).Status.ShouldBe(ApprovalStatus.Pending);
+        (await clerk.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}")).Status.ShouldBe(ApprovalStatus.Pending);
 
         // The browser's inbox is told that it waits in HC360 Desktop, so it does not read as empty; nobody else is.
         (await browser.GetAsync<ApprovalsOnDesktop>("/api/v1/approvals/on-desktop")).Waiting.ShouldBeGreaterThanOrEqualTo(1);

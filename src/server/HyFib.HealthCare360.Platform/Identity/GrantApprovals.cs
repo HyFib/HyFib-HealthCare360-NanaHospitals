@@ -47,6 +47,12 @@ public enum GrantDecision
     /// <summary>It waits for another person who may approve grants.</summary>
     Ask,
 
+    /// <summary>
+    /// Given at once by an administrator who may approve grants, a hospital administrator or a Super Administrator: they
+    /// give users and roles access alone (<see cref="GrantApprovals.DecideAccessAsync"/>).
+    /// </summary>
+    GiveByAdministrator,
+
     /// <summary>Given at once: the hospital has never had two people who may approve grants (setting up).</summary>
     GiveBeforeSecondApprover,
 
@@ -61,17 +67,24 @@ internal sealed class GrantLatch
 }
 
 /// <summary>
-/// Access is given by two people. Whatever widens someone's access, roles or facilities added to a user (all facilities
-/// among them), a user reactivated, permissions added to a role, a role turned back on, waits for a second person who
-/// holds <see cref="PlatformPermissions.GrantsApprove"/>. What narrows it (roles, facilities or permissions taken away, a
-/// user deactivated, a role turned off) applies at once. A hospital setting up has
-/// one such person: until it has had two, grants are given at once and audited so. Once it has had two (a one-way latch,
-/// <see cref="LatchAction"/> in the audit trail), a grant nobody else can approve is refused, except to a Super
-/// Administrator, whose grant is given at once as a break-glass and audited as critical. Nobody approves access given to
+/// Who gives access. An administrator who holds <see cref="PlatformPermissions.GrantsApprove"/> (hospital administrators by
+/// default) or all-access (the Super Administrator) gives it alone: roles or facilities added to a user (all facilities
+/// among them), a new user's included, a user reactivated, permissions added to a role, a role turned back on
+/// (<see cref="DecideAccessAsync"/>). It is given at once and audited (<see cref="AloneAction"/>). Two things still wait for
+/// a second person who may approve grants: access such an administrator gives themselves (their own account, or a role they
+/// hold), and access given by someone who manages users or roles without the permission to approve grants. What narrows
+/// access (roles, facilities or permissions taken away, a user deactivated, a role turned off) applies at once.
+/// <para>
+/// What waits, and the changes to accounts, practitioners and administration desktops (<see cref="AccountApprovals"/>,
+/// <see cref="DeviceEnrollmentApprovals"/>), go by <see cref="DecideAsync"/>. A hospital setting up has one person who may
+/// approve: until it has had two, they are made at once and audited so. Once it has had two (a one-way latch,
+/// <see cref="LatchAction"/> in the audit trail), one nobody else can approve is refused, except to a Super
+/// Administrator, for whom it is made at once as a break-glass and audited as critical. Nobody approves access given to
 /// themselves, nor gives it to themselves alone. Someone who may approve grants but not this one (the account it changes,
 /// or someone who holds the role it changes) is not waited for: when only such people are left, the grant is refused at
 /// once, never given alone, rather than left waiting for someone who can never approve it. Each request names who may
 /// approve it and when they last signed in, so the one who asked knows whom to ask.
+/// </para>
 /// </summary>
 internal sealed class GrantApprovals(
     HospitalDbContext db, ICurrentUser current, IPermissionService permissions, PermissionRegistry registry, IAuditLogger audit, IApprovals approvals,
@@ -92,6 +105,9 @@ internal sealed class GrantApprovals(
 
     /// <summary>The audit entry written once, when the hospital first has two people who may approve grants.</summary>
     public const string LatchAction = "access.two_approvers";
+
+    /// <summary>The audit entry of a request closed because what it asks was given while it waited.</summary>
+    public const string OvertakenAction = "approval.overtaken";
 
     /// <summary>The audit entry of access given without a second person.</summary>
     public const string AloneAction = "access.granted_alone";
@@ -139,12 +155,47 @@ internal sealed class GrantApprovals(
     public async Task<Result<GrantDecision>> DecideAsync(
         bool self, IReadOnlyCollection<string> administrative, CancellationToken ct, IReadOnlyCollection<Guid>? cannotApprove = null)
     {
+        var (mayApprove, maker, latched, makerHoldsAll) = await ApproversNowAsync(administrative, ct);
+        return Decide(mayApprove, maker, self, latched, makerHoldsAll, cannotApprove);
+    }
+
+    /// <summary>
+    /// Who may approve a grant that gives <paramref name="administrative"/>, who gives it and whether they hold all-access,
+    /// and whether the hospital has ever had two people who may approve grants (recorded the first time it has).
+    /// </summary>
+    private async Task<(List<Guid> MayApprove, Guid Maker, bool Latched, bool MakerHoldsAll)> ApproversNowAsync(
+        IReadOnlyCollection<string> administrative, CancellationToken ct)
+    {
         var maker = current.UserId ?? Guid.Empty;
         var holdings = await HoldingsAsync(db, ct);
         var latched = await LatchedAsync(Approvers(holdings, []).Count, ct);
         var makerHoldsAll = (await permissions.GetPermissionsAsync(maker, ct)).Contains(PermissionRegistry.Wildcard);
-        return Decide(Approvers(holdings, administrative), maker, self, latched, makerHoldsAll, cannotApprove);
+        return (Approvers(holdings, administrative), maker, latched, makerHoldsAll);
     }
+
+    /// <summary>
+    /// Whether access given to a user or a role is given at once, waits for a second person, or is refused: given at once by
+    /// an administrator who may approve this grant themselves (they hold all-access, or the permission to approve grants and
+    /// every administrative permission it gives), unless it widens their own access; decided as <see cref="DecideAsync"/>
+    /// has it otherwise. The parameters are that method's.
+    /// </summary>
+    public async Task<Result<GrantDecision>> DecideAccessAsync(
+        bool self, IReadOnlyCollection<string> administrative, CancellationToken ct, IReadOnlyCollection<Guid>? cannotApprove = null)
+    {
+        var (mayApprove, maker, latched, makerHoldsAll) = await ApproversNowAsync(administrative, ct);
+        return DecideAccess(mayApprove, maker, self, latched, makerHoldsAll, cannotApprove);
+    }
+
+    /// <summary>The rule <see cref="DecideAccessAsync"/> applies to what it found; the parameters are <see cref="Decide"/>'s.</summary>
+    internal static Result<GrantDecision> DecideAccess(
+        IReadOnlyCollection<Guid> mayApprove, Guid maker, bool self, bool latched, bool makerHoldsAll, IReadOnlyCollection<Guid>? cannotApprove = null) =>
+        !self && mayApprove.Contains(maker)
+            ? GrantDecision.GiveByAdministrator
+            : Decide(mayApprove, maker, self, latched, makerHoldsAll, cannotApprove);
+
+    /// <summary>Whether the signed-in administrator is one of those who may approve grants, and so gives others access alone.</summary>
+    public async Task<bool> MayGiveAloneAsync(CancellationToken ct) =>
+        current.UserId is { } maker && Approvers(await HoldingsAsync(db, ct), []).Contains(maker);
 
     /// <summary>
     /// The rule <see cref="DecideAsync"/> applies to what it found: <paramref name="mayApprove"/>, who may approve this grant
@@ -186,16 +237,22 @@ internal sealed class GrantApprovals(
                 "Nobody else may approve this grant now. Ask the Super Administrator to give it, or to let a second administrator approve grants.");
     }
 
-    /// <summary>Audits access given without a second person, as <paramref name="decision"/> allowed it.</summary>
-    public void AuditGivenAlone(GrantDecision decision, string entityType, Guid entityId, string what) =>
-        audit.Add(new AuditEntry(AuditCategories.Admin, AloneAction, Fit(decision == GrantDecision.GiveBreakGlass
-            ? $"Given by a Super Administrator with nobody else to approve it (break-glass): {what}"
-            : $"Given before the hospital had a second person to approve grants: {what}", 1000))
+    /// <summary>
+    /// Audits access given without a second person, as <paramref name="decision"/> allowed it, with the reason the
+    /// administrator gave, if any.
+    /// </summary>
+    public void AuditGivenAlone(GrantDecision decision, string entityType, Guid entityId, string what, string? reason = null) =>
+        audit.Add(new AuditEntry(AuditCategories.Admin, AloneAction, Fit(decision switch
+        {
+            GrantDecision.GiveBreakGlass => $"Given by a Super Administrator with nobody else to approve it (break-glass): {what}",
+            GrantDecision.GiveByAdministrator => $"Given by {Name()}, without a second person: {what}",
+            _ => $"Given before the hospital had a second person to approve grants: {what}",
+        }, 1000))
         {
             EntityType = entityType,
             EntityId = entityId.ToString(),
             Severity = decision == GrantDecision.GiveBreakGlass ? AuditSeverity.Critical : AuditSeverity.Warning,
-            Details = new { breakGlass = decision == GrantDecision.GiveBreakGlass },
+            Details = new { breakGlass = decision == GrantDecision.GiveBreakGlass, reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim() },
         });
 
     /// <summary>
@@ -204,9 +261,12 @@ internal sealed class GrantApprovals(
     /// given alone, so System health counts a break-glass among them.
     /// </summary>
     public void AuditMadeAlone(GrantDecision decision, string entityType, Guid entityId, string what) =>
-        audit.Add(new AuditEntry(AuditCategories.Admin, AloneAction, Fit(decision == GrantDecision.GiveBreakGlass
-            ? $"Made by a Super Administrator with nobody else to approve it (break-glass): {what}"
-            : $"Made before the hospital had a second person to approve it: {what}", 1000))
+        audit.Add(new AuditEntry(AuditCategories.Admin, AloneAction, Fit(decision switch
+        {
+            GrantDecision.GiveBreakGlass => $"Made by a Super Administrator with nobody else to approve it (break-glass): {what}",
+            GrantDecision.GiveByAdministrator => $"Made by {Name()}, without a second person: {what}",
+            _ => $"Made before the hospital had a second person to approve it: {what}",
+        }, 1000))
         {
             EntityType = entityType,
             EntityId = entityId.ToString(),
@@ -330,6 +390,42 @@ internal sealed class GrantApprovals(
             ct);
     }
 
+    /// <summary>
+    /// Takes the request of this kind waiting on this user or role out of the queue, in the caller's save: what it asks has
+    /// just been given by an administrator who gives access alone, so nobody is left to approve it, and approving it later
+    /// would do nothing. Audited. Null when none waits (one decided meanwhile stands: the save then finds it changed). The
+    /// caller tells the one who asked once it is saved (<see cref="TellOvertakenAsync"/>).
+    /// </summary>
+    public async Task<ApprovalRequest?> OvertakeAsync(string kind, string subjectType, Guid subjectId, CancellationToken ct)
+    {
+        if (current.UserId is not { } giver
+            || await Pending(kind, subjectType, subjectId).OrderByDescending(r => r.RequestedAt).FirstOrDefaultAsync(ct) is not { } request
+            || request.Overtake(giver, Name(), Fit($"Given by {Name()} while it waited, so it needs no approval", 500), time.GetUtcNow()).IsFailure)
+        {
+            return null;
+        }
+
+        audit.Add(new AuditEntry(AuditCategories.Data, OvertakenAction,
+            Fit($"{request.Title}: {request.Summary}, asked for by {request.RequestedByName}, was given by {Name()} while it waited for approval", 1000))
+        {
+            EntityType = nameof(ApprovalRequest),
+            EntityId = request.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+            Details = new { request.Kind, request.SubjectType, request.SubjectId, requestedBy = request.RequestedBy },
+        });
+        return request;
+    }
+
+    /// <summary>Tells the one who asked, unless they gave it themselves, that what they asked for was given.</summary>
+    public async Task TellOvertakenAsync(ApprovalRequest? overtaken, CancellationToken ct)
+    {
+        if (overtaken is not null && overtaken.RequestedBy != current.UserId)
+        {
+            await notifications.NotifyUsersAsync([overtaken.RequestedBy], $"{overtaken.Title}: done", $"{overtaken.Summary}. {overtaken.Outcome}.",
+                $"/approvals/{overtaken.Id}", "approvals", cancellationToken: ct);
+        }
+    }
+
     /// <summary>Turning this role back on, while it waits for approval.</summary>
     public async Task<PendingRoleActivation?> PendingActivationAsync(Guid roleId, CancellationToken ct) =>
         await PendingAsync(RoleActivationKind, nameof(Role), roleId, ct) is { } request
@@ -351,9 +447,9 @@ internal sealed class GrantApprovals(
     /// <summary>
     /// Whether this is a new account made on a hospital's live server whose mobile number and e-mail address nobody else has
     /// checked yet: its access was asked for as a new account's (<see cref="UserGrantPayload.NewAccount"/>), and no temporary
-    /// password has been sent it since (<see cref="NewAccountPasswordAction"/>). Until one is, only a second administrator,
-    /// shown the numbers, has one sent (approving its access, asked for again if a request was withdrawn or refused): a reset
-    /// is refused, or the administrator who made the account, giving numbers of their own, would be sent its password (ID-2).
+    /// password has been sent it since (<see cref="NewAccountPasswordAction"/>). Until one is, only an administrator who may
+    /// approve grants has one sent (approving its access, or giving it): a reset is refused, or someone who makes accounts
+    /// without that permission, giving numbers of their own, would be sent its password (ID-2).
     /// </summary>
     public async Task<bool> NewAccountUncheckedAsync(Guid userId, CancellationToken ct)
     {
@@ -373,7 +469,7 @@ internal sealed class GrantApprovals(
 
     /// <summary>
     /// Makes an unchecked new account's temporary password and sends it to the account's own mobile number and e-mail address
-    /// when its access is given at once, by someone nobody else may check (a hospital setting up with one approver), audited.
+    /// when its access is given at once, by an administrator who gives access alone, audited.
     /// Returns where it went, masked.
     /// </summary>
     internal Task<IReadOnlyList<string>> SendNewAccountPasswordAloneAsync(User user, GrantDecision decision, CancellationToken ct) =>
@@ -473,7 +569,8 @@ internal sealed class GrantApprovals(
         });
         db.AfterCommit(() => permissions.Invalidate(user.Id));
         var facilitiesGiven = allFacilities ? "all facilities" : Count(added.Count, "facility", "facilities");
-        var sent = asked.NewAccount ? await SendNewAccountPasswordAsync(user, request, ct) : null;
+        // Not sent again to an account whose access was given in part, and its password sent, while this waited.
+        var sent = asked.NewAccount && await NewAccountUncheckedAsync(user.Id, ct) ? await SendNewAccountPasswordAsync(user, request, ct) : null;
         return $"{Count(roles.Count, "role")}, {facilitiesGiven}{(reactivated ? ", reactivated" : string.Empty)}{sent}";
     }
 
@@ -649,18 +746,18 @@ internal sealed class GrantApprovals(
         if (breakGlass > 0)
         {
             warnings.Add(new HealthWarning(AloneAction, "critical",
-                $"A Super Administrator gave access with nobody else to approve it {breakGlass} time(s) in the last day (break-glass). Check each in the audit trail ({AloneAction})."));
+                $"A Super Administrator changed an account or gave access with nobody else to approve it {breakGlass} time(s) in the last day (break-glass). Check each in the audit trail ({AloneAction})."));
         }
 
         if (latched && approvers < 2)
         {
             warnings.Add(new HealthWarning(OneApproverCode, "warning",
-                "Only one person may approve the access administrators give, so no grant can wait for a second one: give a second administrator the permission to approve grants (admin.grants.approve)."));
+                "Only one person may approve the changes to accounts that need a second person (contact details, two-step verification, a doctor's link, another administration desktop), so none of them can wait for a second one: give a second administrator the permission to approve grants (admin.grants.approve)."));
         }
         else if (latched && signedInLately is { } lately && lately < 2)
         {
             warnings.Add(new HealthWarning(ApproversAwayCode, "warning",
-                $"{approvers} people may approve the access administrators give, but only {lately} of them signed in during the last {ApproverAwayAfter.TotalDays:0} days, so a grant may wait {ApprovalRequest.Lifetime.TotalDays:0} days for someone who never comes. Each request names who may approve it: ask one of them to sign in on an enrolled HC360 desktop, or turn off the approver accounts nobody uses."));
+                $"{approvers} people may approve the changes to accounts that need a second person, but only {lately} of them signed in during the last {ApproverAwayAfter.TotalDays:0} days, so one may wait {ApprovalRequest.Lifetime.TotalDays:0} days for someone who never comes. Each request names who may approve it: ask one of them to sign in on an enrolled HC360 desktop, or turn off the approver accounts nobody uses."));
         }
 
         return warnings;
@@ -732,7 +829,7 @@ internal sealed class GrantApprovals(
         }
 
         audit.Add(new AuditEntry(AuditCategories.Admin, LatchAction,
-            "Two people may now approve the access administrators give: from now on each grant waits for one of them.")
+            "Two people may now approve grants: from now on a change to an account that needs a second person waits for one of them.")
         {
             Severity = AuditSeverity.Warning,
         });
@@ -797,12 +894,18 @@ internal sealed class GrantApprovals(
 
     private async Task<ApprovalRequest?> PendingAsync(string kind, string subjectType, Guid subjectId, CancellationToken ct)
     {
-        var now = time.GetUtcNow();
-        return await db.Set<ApprovalRequest>().AsNoTracking()
-            .Where(r => r.Kind == kind && r.SubjectType == subjectType && r.SubjectId == subjectId && r.Status == ApprovalStatus.Pending && r.ExpiresAt > now)
-            .OrderByDescending(r => r.RequestedAt)
-            .FirstOrDefaultAsync(ct);
+        return await Pending(kind, subjectType, subjectId).AsNoTracking().OrderByDescending(r => r.RequestedAt).FirstOrDefaultAsync(ct);
     }
+
+    /// <summary>The requests of this kind for this record still waiting for a decision (one at most: the approvals service sees to it).</summary>
+    private IQueryable<ApprovalRequest> Pending(string kind, string subjectType, Guid subjectId)
+    {
+        var now = time.GetUtcNow();
+        return db.Set<ApprovalRequest>()
+            .Where(r => r.Kind == kind && r.SubjectType == subjectType && r.SubjectId == subjectId && r.Status == ApprovalStatus.Pending && r.ExpiresAt > now);
+    }
+
+    private string Name() => current.DisplayName ?? current.UserName ?? "Unknown user";
 
     private string Describe(string permission) =>
         registry.All.FirstOrDefault(d => d.Name == permission) is { } definition ? $"{permission} ({definition.Description})" : permission;

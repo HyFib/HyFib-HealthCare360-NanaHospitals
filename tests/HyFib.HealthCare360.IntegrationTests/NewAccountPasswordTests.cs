@@ -19,8 +19,10 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// 4). The administrator who made an account was shown its temporary password, or chose it, and gave its mobile number and
 /// e-mail address alone, which the administrator approving its roles never saw: giving numbers of their own, they signed in
 /// as the new member of staff once the roles were approved. Now nobody chooses or is shown the password: it goes to the
-/// account's own numbers once the second administrator, shown them in full, approves the account, and nobody can sign in
-/// to it before. (A training or test server, with demonstration data, still shows it: the other tests make accounts so.)
+/// account's own numbers. Made by someone who may not approve grants, it goes once an administrator who may, shown the
+/// numbers in full, approves the account, and nobody can sign in to it before. Made by such an administrator, who gives
+/// access alone, it goes at once; so it does when they save an account that was waiting. (A training or test server, with
+/// demonstration data, still shows it: the other tests make accounts so.)
 /// </summary>
 public sealed class NewAccountPasswordTests(HospitalServer server)
 {
@@ -31,9 +33,9 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
     [Fact]
     public async Task Nobody_is_shown_a_new_accounts_password_which_goes_to_the_numbers_the_approver_saw_once_approved()
     {
-        var hospitalAdmin = await server.SignInAsync(Users.HospitalAdmin);
-        var nurse = (await hospitalAdmin.GetAsync<List<RoleListItem>>("/api/v1/admin/roles")).Single(r => r.Name == "Nurse").Id;
-        var facilityId = (await hospitalAdmin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull();
+        var clerk = await server.SignInAsync(Users.AccessClerk);
+        var nurse = (await clerk.GetAsync<List<RoleListItem>>("/api/v1/admin/roles")).Single(r => r.Name == "Nurse").Id;
+        var facilityId = (await clerk.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull();
         var name = "it-new-nurse-" + Guid.NewGuid().ToString("N")[..8];
         var mobile = "9" + Random.Shared.Next(100_000_000, 999_999_999);
         var phone = Phone.Normalize(mobile).ShouldNotBeNull();
@@ -41,7 +43,7 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
         using (server.AsLiveServer())
         {
             // With neither SMS nor e-mail set up, there is no way to send a new account its password.
-            using (var unsendable = await hospitalAdmin.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile)))
+            using (var unsendable = await clerk.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile)))
             {
                 unsendable.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
                 (await unsendable.Content.ReadAsStringAsync(Ct)).ShouldContain("Set up SMS or e-mail");
@@ -53,24 +55,72 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
                 // messages go by.
                 await SetSmsAsync(new { enabled = true, provider = "msg91" }, facility: null);
                 await SetSmsAsync(new { enabled = false, provider = "msg91" }, facilityId);
-                using (var off = await hospitalAdmin.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile)))
+                using (var off = await clerk.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile)))
                 {
                     off.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
                     (await off.Content.ReadAsStringAsync(Ct)).ShouldContain("Set up SMS or e-mail");
                 }
 
-                // SMS set up for the facility alone is enough. The account is asked for by an administrator whose name has
-                // braces in it, which the audit's summary writes as it is.
+                // SMS set up for the facility alone is enough. The account is asked for by someone whose name has braces in
+                // it, which the audit's summary writes as it is.
                 await SetSmsAsync(null, facility: null);
                 await SetSmsAsync(new { enabled = true, provider = "msg91" }, facilityId);
-                await RenameAsync(Users.HospitalAdmin, "Hospital Admin {IT}");
-                var braced = await server.SignInFromDeviceAsync(Users.HospitalAdmin, server.Desktop.Id, server.Desktop.Secret);
+                await RenameAsync(Users.AccessClerk, "Access Clerk {IT}");
+                var braced = await server.SignInFromDeviceAsync(Users.AccessClerk, server.Desktop.Id, server.Desktop.Secret);
                 await MakeAndApproveAsync(braced, name, nurse, facilityId, mobile, phone);
             }
             finally
             {
-                await RenameAsync(Users.HospitalAdmin, null);
+                await RenameAsync(Users.AccessClerk, null);
                 await SetSmsAsync(null, facility: null);
+                await SetSmsAsync(null, facilityId);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task An_administrator_who_gives_access_alone_sends_a_new_accounts_password_at_once_and_so_does_their_saving_one_that_waited()
+    {
+        var clerk = await server.SignInAsync(Users.AccessClerk);
+        var hospitalAdmin = await server.SignInAsync(Users.HospitalAdmin);
+        var nurse = (await hospitalAdmin.GetAsync<List<RoleListItem>>("/api/v1/admin/roles")).Single(r => r.Name == "Nurse").Id;
+        var facilityId = (await hospitalAdmin.GetAsync<AuthUser>("/api/v1/auth/me")).FacilityId.ShouldNotBeNull();
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        string[] mobiles = ["9" + Random.Shared.Next(100_000_000, 999_999_999), "8" + Random.Shared.Next(100_000_000, 999_999_999)];
+        var (first, second) = (Phone.Normalize(mobiles[0]).ShouldNotBeNull(), Phone.Normalize(mobiles[1]).ShouldNotBeNull());
+
+        using (server.AsLiveServer())
+        {
+            try
+            {
+                await SetSmsAsync(new { enabled = true, provider = "msg91" }, facilityId);
+
+                // Made by the hospital administrator: its roles are given and its password sent, to its own number, at once.
+                var made = await hospitalAdmin.PostAsync<NewAccountResponse>(UsersPath, Request("it-new-alone-" + suffix, nurse, facilityId, mobiles[0]));
+                (made.Sent, made.ApprovalId).ShouldBe((true, (Guid?)null));
+                made.SentTo.ShouldBe([$"mobile {Phone.Mask(first)}"]);
+                (await hospitalAdmin.GetAsync<UserDetail>($"{UsersPath}/{made.UserId}")).RoleIds.ShouldBe([nurse]);
+                (await PasswordsQueuedAsync(first)).ShouldBe(1);
+
+                // One that waited for an administrator: saved by the hospital administrator, it is given its roles, its password
+                // is sent, and the request no longer waits.
+                var waited = await clerk.PostAsync<NewAccountResponse>(UsersPath, Request("it-new-waited-" + suffix, nurse, facilityId, mobiles[1]));
+                waited.Sent.ShouldBeFalse();
+                var approvalId = waited.ApprovalId.ShouldNotBeNull();
+                var path = $"{UsersPath}/{waited.UserId}";
+                var user = await hospitalAdmin.GetAsync<UserDetail>(path);
+                using (var saved = await hospitalAdmin.SendRawAsync(HttpMethod.Put, path, new UpdateUserRequest(
+                           user.DisplayName, user.Email, user.Phone, [nurse], [facilityId], user.DefaultFacilityId, user.PractitionerId, user.IsActive, user.Version)))
+                {
+                    saved.StatusCode.ShouldBe(HttpStatusCode.NoContent, await saved.Content.ReadAsStringAsync(Ct));
+                }
+
+                (await hospitalAdmin.GetAsync<UserDetail>(path)).RoleIds.ShouldBe([nurse]);
+                (await PasswordsQueuedAsync(second)).ShouldBe(1);
+                (await hospitalAdmin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}")).Status.ShouldBe(ApprovalStatus.Withdrawn);
+            }
+            finally
+            {
                 await SetSmsAsync(null, facilityId);
             }
         }
@@ -97,24 +147,24 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
         await db.SaveChangesAsync(CancellationToken.None);
     }
 
-    private async Task MakeAndApproveAsync(ApiClient hospitalAdmin, string name, Guid nurse, Guid facilityId, string mobile, string phone)
+    private async Task MakeAndApproveAsync(ApiClient clerk, string name, Guid nurse, Guid facilityId, string mobile, string phone)
     {
         {
             // A password the administrator chooses is known to them; an account with no number or address has nowhere to send one.
-            using (var chosen = await hospitalAdmin.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile) with { TemporaryPassword = "It-chosen-" + Guid.NewGuid().ToString("N") }))
+            using (var chosen = await clerk.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile) with { TemporaryPassword = "It-chosen-" + Guid.NewGuid().ToString("N") }))
             {
                 chosen.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
                 (await chosen.Content.ReadAsStringAsync(Ct)).ShouldContain("temporaryPassword");
             }
 
-            using (var nowhere = await hospitalAdmin.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, phone: null)))
+            using (var nowhere = await clerk.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, phone: null)))
             {
                 nowhere.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
                 (await nowhere.Content.ReadAsStringAsync(Ct)).ShouldContain("own mobile number or e-mail address");
             }
 
-            // Made: nobody is shown its password, and none is sent while its roles wait for the other administrator.
-            using var made = await hospitalAdmin.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile));
+            // Made: nobody is shown its password, and none is sent while its roles wait for an administrator.
+            using var made = await clerk.SendRawAsync(HttpMethod.Post, UsersPath, Request(name, nurse, facilityId, mobile));
             made.StatusCode.ShouldBe(HttpStatusCode.Created);
             (await made.Content.ReadAsStringAsync(Ct)).ShouldNotContain("temporaryPassword");
             var created = (await made.Content.ReadFromJsonAsync<NewAccountResponse>(ApiClient.Json, Ct)).ShouldNotBeNull();
@@ -124,7 +174,7 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
             (await PasswordsQueuedAsync(phone)).ShouldBe(0, "nobody knows a password of the account before it is approved");
 
             // Its creator cannot have one sent to the numbers they gave by resetting it before the approver has seen them.
-            using (var reset = await hospitalAdmin.SendRawAsync(HttpMethod.Post, $"{UsersPath}/{created.UserId}/reset-password", new PasswordResetRequest(null, null)))
+            using (var reset = await clerk.SendRawAsync(HttpMethod.Post, $"{UsersPath}/{created.UserId}/reset-password", new PasswordResetRequest(null, null)))
             {
                 reset.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
                 (await reset.Content.ReadAsStringAsync(Ct)).ShouldContain("user.new_account_unchecked");
@@ -133,7 +183,7 @@ public sealed class NewAccountPasswordTests(HospitalServer server)
             (await PasswordsQueuedAsync(phone)).ShouldBe(0, "a reset sends nothing while the account's numbers wait for the approver");
 
             // The approver sees, in full, where it goes.
-            var asked = await hospitalAdmin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}");
+            var asked = await clerk.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{approvalId}");
             asked.Details.ShouldContain(new ApprovalDetail("New account's mobile number", phone));
             asked.Details.ShouldContain(new ApprovalDetail("New account's e-mail address", "None"));
 

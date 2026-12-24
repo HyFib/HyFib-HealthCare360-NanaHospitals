@@ -15,8 +15,9 @@ namespace HyFib.HealthCare360.IntegrationTests;
 /// <summary>
 /// A whole role turned off and back on (<see cref="Role.IsActive"/>), over the real API and database. Off takes what the
 /// role gives from its holders at once, a session already signed in included, while the role stays theirs; and a holder of a
-/// role that is off is given no work. On gives it back only when a second administrator who may approve grants agrees, never
-/// the one who asked and never someone who holds the role. The Super Administrator and Patient roles are never off, and only
+/// role that is off is given no work. On gives it back at once by an administrator who may approve grants
+/// (GrantApprovalTests); by someone who may not, only when such an administrator agrees, never the one who asked and never
+/// someone who holds the role. The Super Administrator and Patient roles are never off, and only
 /// a holder of <c>admin.roles.manage</c> switches a role, against the version it was shown at. Each change is in the audit
 /// trail with its reason. The rows of who may switch a role that the seeded hospital cannot reach (a role one holds) are
 /// unit-tested (RoleSwitchRuleTests); what an upgrade does to existing roles is RoleSwitchMigrationTests.
@@ -31,7 +32,7 @@ public sealed class RoleSwitchTests(HospitalServer server)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task A_role_turned_off_stops_its_holders_at_once_and_is_back_only_when_another_administrator_agrees()
+    public async Task A_role_turned_off_stops_its_holders_at_once_and_one_who_may_not_approve_grants_turns_it_back_on_only_when_an_administrator_agrees()
     {
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var role = await server.CreateRoleAsync(admin, new SaveRoleRequest("IT theatre list " + Suffix(), "Reads the theatre list (tests)", ["ot.read"], Version: null));
@@ -54,22 +55,23 @@ public sealed class RoleSwitchTests(HospitalServer server)
         turnedOff.Severity.ShouldBe(AuditSeverity.Warning);
         turnedOff.Details.ShouldNotBeNull().ShouldContain("The theatre list goes back to paper for the audit week.");
 
-        // On: it waits for another administrator who may approve grants; nothing comes back meanwhile, and the one who asked
-        // cannot approve it.
+        // On, by someone who may not approve grants: it waits for an administrator who may; nothing comes back meanwhile, and
+        // the one who asked cannot approve it.
+        var clerk = await server.SignInAsync(HospitalServer.Users.AccessClerk);
         var shown = await admin.GetAsync<RoleDetail>($"{RolesPath}/{role.Id}");
         shown.IsActive.ShouldBeFalse();
-        using var on = await SwitchAsync(admin, role.Id, active: true, shown.Version, "The theatre list is back on HC360.");
+        using var on = await SwitchAsync(clerk, role.Id, active: true, shown.Version, "The theatre list is back on HC360.");
         on.StatusCode.ShouldBe(HttpStatusCode.Accepted);
         var asked = await ApiClient.ReadAsync<ApprovalRequestDto>(on, HttpMethod.Put, $"{RolesPath}/{role.Id}/active");
         (asked.Kind, asked.Reason).ShouldBe((GrantApprovals.RoleActivationKind, "The theatre list is back on HC360."));
         (await admin.GetAsync<RoleDetail>($"{RolesPath}/{role.Id}")).PendingActivation.ShouldNotBeNull().ApprovalId.ShouldBe(asked.Id);
         await ShowsAsync(holder, TheatresPath, HttpStatusCode.Forbidden, "not while it waits");
-        using (var own = await admin.SendRawAsync(HttpMethod.Post, $"/api/v1/approvals/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
+        using (var own = await clerk.SendRawAsync(HttpMethod.Post, $"/api/v1/approvals/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
         {
             own.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         }
 
-        // The hospital administrator approves: what the role gives is back, for the session already signed in too.
+        // An administrator approves: what the role gives is back, for the session already signed in too.
         (await server.ApproveGrantAsync(asked.Id)).Status.ShouldBe(ApprovalStatus.Approved);
         await ShowsAsync(holder, TheatresPath, HttpStatusCode.OK, "the permissions the server held for the role's holders are forgotten once it is on");
         var back = await admin.GetAsync<RoleDetail>($"{RolesPath}/{role.Id}");
@@ -95,11 +97,11 @@ public sealed class RoleSwitchTests(HospitalServer server)
         (await admin.GetAsync<List<RoleListItem>>(RolesPath)).Where(r => r.Name is SystemRoles.SuperAdmin or SystemRoles.Patient)
             .ShouldAllBe(r => r.IsActive);
 
-        // The hospital administrator manages users; roles are the Super Administrator's (admin.roles.manage).
-        var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
+        // The quality manager reads the audit trail; roles are the administrators' (admin.roles.manage).
+        var qualityManager = await server.SignInAsync(HospitalServer.Users.QualityManager);
         var nurse = roles.Single(r => r.Name == SystemRoles.Nurse);
         nurse.CanTurnOff.ShouldBeTrue();
-        using (var notPermitted = await SwitchAsync(hospitalAdmin, nurse.Id, active: false, nurse.Version, reason: null))
+        using (var notPermitted = await SwitchAsync(qualityManager, nurse.Id, active: false, nurse.Version, reason: null))
         {
             notPermitted.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         }
@@ -146,9 +148,9 @@ public sealed class RoleSwitchTests(HospitalServer server)
     [Fact]
     public async Task Turning_a_role_back_on_is_not_approved_by_someone_who_holds_it()
     {
-        // A second hospital administrator, who does not hold the role, is there, so turning it on has someone to wait for:
-        // with nobody but the role's holders to approve it, it is refused at once (GrantDecisionTests).
-        await server.SignInAsync(HospitalServer.Users.SecondHospitalAdmin);
+        // The Super Administrator, who does not hold the role, may approve it, so turning it on has someone to wait for: with
+        // nobody but the role's holders to approve it, it is refused at once (GrantDecisionTests).
+        var clerk = await server.SignInAsync(HospitalServer.Users.AccessClerk);
         var admin = await server.SignInAsync(HospitalServer.Users.Admin);
         var hospitalAdmin = await server.SignInAsync(HospitalServer.Users.HospitalAdmin);
         var role = await server.CreateRoleAsync(admin, new SaveRoleRequest("IT held role " + Suffix(), "Reads masters (tests)", [PlatformPermissions.MastersRead], Version: null));
@@ -162,8 +164,8 @@ public sealed class RoleSwitchTests(HospitalServer server)
                 off.StatusCode.ShouldBe(HttpStatusCode.NoContent);
             }
 
-            // The hospital administrator may approve grants, so turning it on waits for them; but they hold the role.
-            using var on = await SwitchAsync(admin, role.Id, active: true, (await admin.GetAsync<RoleDetail>($"{RolesPath}/{role.Id}")).Version, "Resumed.");
+            // Asked for by someone who may not approve grants. The hospital administrator may, but they hold the role.
+            using var on = await SwitchAsync(clerk, role.Id, active: true, (await admin.GetAsync<RoleDetail>($"{RolesPath}/{role.Id}")).Version, "Resumed.");
             on.StatusCode.ShouldBe(HttpStatusCode.Accepted);
             var asked = await ApiClient.ReadAsync<ApprovalRequestDto>(on, HttpMethod.Put, $"{RolesPath}/{role.Id}/active");
             using (var own = await hospitalAdmin.SendRawAsync(HttpMethod.Post, $"/api/v1/approvals/{asked.Id}/approve", new ApproveRequest(null, asked.Version)))
@@ -175,7 +177,7 @@ public sealed class RoleSwitchTests(HospitalServer server)
             (await admin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}")).Status.ShouldBe(ApprovalStatus.Pending);
             (await admin.GetAsync<RoleDetail>($"{RolesPath}/{role.Id}")).IsActive.ShouldBeFalse();
             var left = await admin.GetAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}");
-            await admin.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}/withdraw", new WithdrawApprovalRequest(left.Version));
+            await clerk.PostAsync<ApprovalRequestDto>($"/api/v1/approvals/{asked.Id}/withdraw", new WithdrawApprovalRequest(left.Version));
         }
         finally
         {
