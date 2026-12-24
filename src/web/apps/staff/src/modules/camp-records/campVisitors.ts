@@ -14,8 +14,8 @@ import {
 import { campKeys, campStatusLabel, type MedicalCampStatus } from '@/modules/pharmacy/camps';
 
 // The people seen at a medical camp: name, age, phone numbers and vital signs (docs/modules/pharmacy.md, "Camp records").
-// Health details of people who are not registered patients. Those at the camp enter them and are told only the number each
-// was saved under; the administration finds and corrects them.
+// Health details of people who are not registered patients. The administration enters, finds and corrects them. A role
+// the hospital gives the entering alone is told only the number each was saved under.
 
 export interface CampForVisitors {
   id: string;

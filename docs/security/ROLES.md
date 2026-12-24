@@ -72,8 +72,8 @@ all-access); the table shows the defaults.
 |---|---|---:|---:|---|---|
 | `SuperAdmin` | Full access to everything, including security settings | all (`*`) | 1922 | Required (role) | No, always in use |
 | `HospitalAdmin` | Hospital administration, masters, users and reports | 226 | 1407 | Required (role) | Yes |
-| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 92 | 555 | If the user sets it up | Yes |
-| `Nurse` | Nursing care, vitals, ward operations | 89 | 589 | If the user sets it up | Yes |
+| `Doctor` | Consultants and residents: EMR, orders, e-prescriptions | 91 | 551 | If the user sets it up | Yes |
+| `Nurse` | Nursing care, vitals, ward operations | 88 | 585 | If the user sets it up | Yes |
 | `FrontOffice` | Registration, visits, queue and enquiries | 45 | 355 | If the user sets it up | Yes |
 | `Billing` | OP/IP billing and charge management | 29 | 260 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 22 | 206 | If the user sets it up | Yes |
@@ -168,14 +168,13 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (92 permissions)</summary>
+<summary><strong>Doctor</strong>: Consultants and residents: EMR, orders, e-prescriptions (91 permissions)</summary>
 
 | Area | May |
 |---|---|
 | AI assistant | Use voice or typed commands (open patients, appointments, follow-ups, notes) (`ai.assistant.use`); Dictate clinical notes and get AI-structured SOAP drafts for review (`ai.dictation.use`) |
 | Antimicrobial Stewardship | The antimicrobial stewardship queue and report (`clinical.ams.read`) |
 | Blood Bank | Report transfusion reactions (`bloodbank.reactions.report`); View blood stock, blood requests and transfusion records (`bloodbank.read`); Request blood for a patient (`bloodbank.requests.create`); Check a unit of blood at the bedside, start and end its transfusion, and witness another's check (`bloodbank.transfuse`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Cardiology | View cardiology studies and released reports (`cardiology.studies.read`) |
 | Diagnostics | Receive critical lab value and critical finding alerts (`diagnostics.critical.alerts`) |
 | Dialysis | Approve a dialysis patient taken off a positive infection status (HBV, HCV, HIV) another asked for, on the lab result (`dialysis.infection_status.approve`); Enrol dialysis patients and edit their dialysis profile (`dialysis.patients.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`); Schedule and record dialysis sessions, dialyzers and machine disinfection (`dialysis.sessions.manage`) |
@@ -209,7 +208,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Nurse</strong>: Nursing care, vitals, ward operations (89 permissions)</summary>
+<summary><strong>Nurse</strong>: Nursing care, vitals, ward operations (88 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -221,7 +220,6 @@ Each permission is listed with its name, by the area that declares it.
 | Bio-medical waste | Weigh and bar-code bags of bio-medical waste where it is generated (`bmw.record`) |
 | Blood Bank | Report transfusion reactions (`bloodbank.reactions.report`); View blood stock, blood requests and transfusion records (`bloodbank.read`); Request blood for a patient (`bloodbank.requests.create`); Check a unit of blood at the bedside, start and end its transfusion, and witness another's check (`bloodbank.transfuse`) |
 | CSSD | View instrument sets, loads, packs, issues and CSSD reports (`cssd.read`); Receive CSSD recall and count-discrepancy alerts and acknowledge recalled packs (`cssd.recalls`); Request sterile sets for a department and record packs used on patients (`cssd.requests`) |
-| Camp records | Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved (`camps.records.enter`) |
 | Cardiology | View cardiology studies and released reports (`cardiology.studies.read`) |
 | Diagnostics | Receive critical lab value and critical finding alerts (`diagnostics.critical.alerts`) |
 | Dialysis | Enrol dialysis patients and edit their dialysis profile (`dialysis.patients.manage`); View the dialysis board, patients, machines and sessions (`dialysis.read`); Schedule and record dialysis sessions, dialyzers and machine disinfection (`dialysis.sessions.manage`) |

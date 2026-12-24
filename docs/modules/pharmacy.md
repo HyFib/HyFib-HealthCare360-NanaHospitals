@@ -43,7 +43,7 @@ proves them on stock received with chosen batches and expiry dates.
 | `pharmacy.refills` | Authorise refills; approve/reject refill requests | Pharmacist, HospitalAdmin |
 | `pharmacy.gst.configure` | Set the pharmacy's own GST registration (`/gst-registration`) | HospitalAdmin |
 | `pharmacy.camps` | Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused (`/camps`) | Pharmacist, HospitalAdmin |
-| `camps.records.enter` | Record the people seen at medical camps, without opening those already saved (`/api/v1/camp-records`) | Doctor, Nurse, HospitalAdmin |
+| `camps.records.enter` | Record the people seen at medical camps, without opening those already saved (`/api/v1/camp-records`) | HospitalAdmin |
 | `camps.records.manage` | See, search and correct the people recorded at medical camps | HospitalAdmin |
 
 **Counter staff** below means any of `pharmacy.queue.read`, `pharmacy.dispense`, `pharmacy.sales`, `pharmacy.ip.issue`.
@@ -646,7 +646,9 @@ until it is made.
 
 The reports **Camp medicines given free** (`camp-medicines-issued`: per camp, medicine and batch) and **Medical camp
 summary** (`camp-summary`: per camp) are in Analytics (*Pharmacy: stock*), by the camp's day, with the usual export and
-print.
+print. They open for whoever runs the camps (`pharmacy.camps`), MIS and accounts, not for the front office, which reads the
+pharmacy's other reports. The *Stock transaction* report, which the front office does read, says only that medicines went to
+a medical camp or came back from one, without the camp's name or place.
 
 ### Camp records — `/api/v1/camp-records` (the people seen at a camp)
 Everyone seen at a medical camp, with name, age, phone numbers and vital signs (`CampVisitor`, table
@@ -668,11 +670,11 @@ It follows the pharmacy feature's switch, as the camps do.
   left out of the audit trail, and no error, log line or report repeats the number. A correction that leaves it out keeps
   what is on record; `removeAadhaar` takes it off. HC360 does not record the person's consent to giving it: the hospital
   settles the wording and keeps the record.
-* **Who.** `camps.records.enter` (Doctor, Nurse and Hospital admin by default) records people and is answered with a number
-  and the vital-sign flags, never with a saved person. `camps.records.manage` (Hospital admin alone by default) lists,
-  searches, opens and corrects them. Whoever recorded a person can correct that one while the camp is open, from what they
-  typed (`CampVisitorService.CorrectAsync`); anyone else's is refused with 403 `camp_visitor.not_yours`. Vital signs taken
-  after that are added by an administrator. `pharmacy.camps` shows only how many were recorded. An administrator can give
+* **Who.** The hospital administrator alone, by default. `camps.records.enter` records people and is answered with a number
+  and the vital-sign flags, never with a saved person. `camps.records.manage` lists, searches, opens and corrects them. They
+  are two permissions so that a hospital can give a role the entering alone, which then opens nobody. With that one, whoever
+  recorded a person can correct that one while the camp is open, from what they typed (`CampVisitorService.CorrectAsync`);
+  anyone else's is refused with 403 `camp_visitor.not_yours`. Vital signs taken after that are added by an administrator. `pharmacy.camps` shows only how many were recorded. An administrator can give
   any of these to another role.
 * **Tracing a person.** One list over every camp. A search matches either phone number in full, the name, the full Aadhaar
   number, and within one camp the No. The screen keeps what is typed out of the page's address.

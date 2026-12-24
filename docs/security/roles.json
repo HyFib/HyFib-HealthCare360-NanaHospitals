@@ -274,7 +274,6 @@
         "bloodbank.read",
         "bloodbank.requests.create",
         "bloodbank.transfuse",
-        "camps.records.enter",
         "cardiology.studies.read",
         "clinical.alerts.manage",
         "clinical.allergies.manage",
@@ -360,7 +359,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 555,
+      "endpoints": 551,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -378,7 +377,6 @@
         "bloodbank.requests.create",
         "bloodbank.transfuse",
         "bmw.record",
-        "camps.records.enter",
         "cardiology.studies.read",
         "clinical.alerts.manage",
         "clinical.allergies.manage",
@@ -458,7 +456,7 @@
         "visits.manage",
         "visits.read"
       ],
-      "endpoints": 589,
+      "endpoints": 585,
       "mfa": "optional",
       "canBeTurnedOff": true
     },
@@ -2069,9 +2067,7 @@
       "area": "Camp records",
       "description": "Record the people seen at medical camps (name, age, phone numbers, vital signs), without opening those already saved",
       "defaultRoles": [
-        "Doctor",
-        "HospitalAdmin",
-        "Nurse"
+        "HospitalAdmin"
       ],
       "administrative": false,
       "endpoints": 4

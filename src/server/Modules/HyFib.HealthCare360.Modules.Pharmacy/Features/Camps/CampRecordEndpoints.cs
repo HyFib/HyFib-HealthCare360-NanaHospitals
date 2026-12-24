@@ -10,9 +10,9 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Features.Camps;
 
 /// <summary>
 /// /api/v1/camp-records: the people seen at medical camps, with their vital signs, apart from the camps' medicines
-/// (<see cref="CampEndpoints"/>). Health details of people who are not registered patients. Those at the camp record them
-/// (<c>camps.records.enter</c>) and are answered with a number, never with what is on record; only the administration sees,
-/// searches and corrects them (<c>camps.records.manage</c>), and reading them is recorded as PHI access.
+/// (<see cref="CampEndpoints"/>). Health details of people who are not registered patients. Recording them
+/// (<c>camps.records.enter</c>) is answered with a number, never with what is on record; seeing, searching and correcting them
+/// is <c>camps.records.manage</c>, and reading them is recorded as PHI access. Both are the administration's by default.
 /// </summary>
 internal static class CampRecordEndpoints
 {
