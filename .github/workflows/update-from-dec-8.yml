@@ -1,0 +1,103 @@
+name: Update from the December 8 build
+
+# Temporary, for one run and never merged: installs the build of commit 86afd995 (December 8) from its own bundle, as the
+# Install test does, then updates it with this commit's bundle. Nothing is signed or published.
+on:
+  push:
+    branches: [test/update-from-dec-8-build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-from-dec-8
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    name: Bundle of the ${{ matrix.which }} build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - which: old
+            ref: 86afd995110bf20f02407efc1266241ddafa9c21
+            number: ''
+          - which: new
+            ref: ''
+            number: '87'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.ref }}
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/web/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: src/web/pnpm-lock.yaml
+
+      - name: Publish HC360 as the release does, without its tests
+        shell: pwsh
+        env:
+          HC360BuildNumber: ${{ matrix.number }}
+        run: ./deploy/windows/Publish-HC360.ps1 -Configuration Release -SkipTests
+
+      - name: Make the hospital bundle
+        shell: pwsh
+        env:
+          HC360BuildNumber: ${{ matrix.number }}
+        run: ./tools/release/New-HC360HospitalBundle.ps1 -ArtifactsDir artifacts -OutputDir "$env:RUNNER_TEMP\bundle" -SummaryPath ''
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-test-${{ matrix.which }}
+          path: ${{ runner.temp }}/bundle
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  update:
+    name: Install the December 8 build, and update it
+    needs: bundle
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-test-old
+          path: ${{ runner.temp }}/bundle
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-test-new
+          path: ${{ runner.temp }}/next-bundle
+
+      - name: Install from the old bundle, then update
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/deploy/Test-BundleInstall.ps1 -BundleRoot "$env:RUNNER_TEMP\bundle" -NextBundleRoot "$env:RUNNER_TEMP\next-bundle" -EvidenceDir "$env:RUNNER_TEMP\evidence"
+          if ($LASTEXITCODE -ne 0) { throw 'The update from the December 8 build did not pass (see above; the records are kept with the run).' }
+
+      - name: Keep the records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-test-records
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 7

@@ -212,11 +212,25 @@ function Write-Diagnostics([string] $Name) {
     Set-Content -LiteralPath (Join-Path $EvidenceDir "$Name.txt") -Value $lines -Encoding UTF8
 }
 
+# Every table of HC360's database with its number of rows, and the database changes it has had.
+function Get-DatabaseFacts {
+    $env:PGPASSWORD = $global:HC360TestPassword
+    try {
+        $rows = @{}
+        $sql = "SELECT table_schema || '.' || table_name || '|' || (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', table_schema, table_name), false, true, '')))[1]::text FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema')"
+        foreach ($line in @(& (Join-Path $postgresBin 'psql.exe') -h localhost -U postgres -d hc360 -Atc $sql)) { $name, $count = "$line" -split '\|'; if ($count) { $rows[$name] = [long] $count } }
+        return $rows
+    }
+    finally { Remove-Item -LiteralPath Env:\PGPASSWORD -ErrorAction SilentlyContinue }
+}
+
 New-Item -ItemType Directory -Force -Path $EvidenceDir | Out-Null
 $bundles = @(Get-ChildItem -LiteralPath $BundleRoot -Directory -Filter 'HC360-Hospital-*')
 if ($bundles.Count -ne 1) { throw "$BundleRoot holds $($bundles.Count) bundles, not one." }
 $bundle = $bundles[0].FullName
 $manifest = Get-Content -LiteralPath (Join-Path $bundle 'bundle.json') -Raw | ConvertFrom-Json
+# A bundle from before builds were numbered.
+if ($manifest.PSObject.Properties.Name -notcontains 'Build') { $manifest | Add-Member -NotePropertyName 'Build' -NotePropertyValue $null }
 $server = "HC360-Server-$($manifest.Version)-$($manifest.Runtime)"
 $desktop = "HC360-Desktop-$($manifest.Version)-$($manifest.Runtime)"
 $serverPackage = Join-Path $bundle $server
@@ -435,6 +449,8 @@ try {
         $downloadedSetup = Join-Path $downloads 'HC360-Setup.exe'
         Copy-Item -LiteralPath (Join-Path $nextBundle "HC360-Setup-$($next.Version)-$($next.Runtime).exe") -Destination $downloadedSetup
         $settingsBefore = Get-Content -LiteralPath $settingsFile -Raw
+        $rowsBefore = Get-DatabaseFacts
+        Write-Host "    The database before: $($rowsBefore.Count) tables, $(($rowsBefore.Values | Measure-Object -Sum).Sum) rows"
         $foldersBefore = @(Get-ChildItem -LiteralPath $release).Count
         $ErrorActionPreference = 'Continue'
         $refused = @(('0' * 64) | & $downloadedSetup --no-pause 2>&1 | ForEach-Object { "$_" })
@@ -455,6 +471,17 @@ try {
         Assert ($settingsAfter.HealthCare360.SeedDemoData -eq $true -and $settingsAfter.HealthCare360.DefaultFacilityCode -eq ($settingsBefore | ConvertFrom-Json).HealthCare360.DefaultFacilityCode) 'its settings are as they were: still a test server'
         Assert ((Get-ProgramBuild (Join-Path $env:ProgramFiles 'HyFib\HealthCare360\Server.previous\HyFib.HealthCare360.Server.exe')).Build -eq $manifest.Build) 'the program files of the build before are kept'
 
+        # What was in the database before is there after: a table with fewer rows, or gone, is listed for a person to judge.
+        $rowsAfter = Get-DatabaseFacts
+        Write-Host "    The database after: $($rowsAfter.Count) tables, $(($rowsAfter.Values | Measure-Object -Sum).Sum) rows"
+        $less = @($rowsBefore.Keys | Sort-Object | Where-Object { -not $rowsAfter.ContainsKey($_) -or $rowsAfter[$_] -lt $rowsBefore[$_] } | ForEach-Object { "$_ $($rowsBefore[$_]) -> $(if ($rowsAfter.ContainsKey($_)) { $rowsAfter[$_] } else { 'gone' })" })
+        foreach ($line in $less) { Write-Host "    fewer rows: $line" -ForegroundColor Yellow }
+        Assert ($rowsBefore.Count -gt 100 -and $less.Count -eq 0) "no table lost a row in the update ($($rowsAfter.Count - $rowsBefore.Count) new tables)"
+        $backups = @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramData 'HyFib\HealthCare360\backups') -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+        foreach ($backup in $backups) { Write-Host "    backup: $($backup.Name), $([math]::Round($backup.Length / 1MB, 1)) MB, $($backup.LastWriteTime)" }
+        Assert ($backups.Count -gt 0) 'HC360 kept a backup from before it changed the database'
+        Write-Diagnostics 'diagnostics-after-update'
+
         $updater = Join-Path $env:ProgramFiles 'HyFib\HC360 Update\HC360-Update.exe'
         $shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Update HealthCare360.lnk'
         Assert ((Test-Path -LiteralPath $updater) -and (Test-Path -LiteralPath $shortcut)) 'the next update is in the Start menu'
@@ -471,7 +498,7 @@ try {
 
     Write-Part '8. The test server removed as LOAD-TESTS.md says, then the guided installer''s guard'
     if ($installed) {
-        & (Join-Path $deploy 'Uninstall-HC360Server.ps1') -RemoveData -Confirm:$false
+        & (Join-Path $PSScriptRoot '..\..\deploy\windows\Uninstall-HC360Server.ps1') -RemoveData -Confirm:$false
         [Environment]::SetEnvironmentVariable('HC360_HealthCare360__SeedDemoData', $null, 'Machine')
         $env:PGPASSWORD = $global:HC360TestPassword
         try {
