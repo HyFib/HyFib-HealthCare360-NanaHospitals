@@ -1011,13 +1011,6 @@
      ]
     },
     {
-     "label": "Medical camps",
-     "to": "/pharmacy/camps",
-     "permission": [
-      "pharmacy.camps"
-     ]
-    },
-    {
      "label": "Refill requests",
      "to": "/pharmacy/refills",
      "permission": [
@@ -2081,27 +2074,6 @@
      "permission": [
       "ambulance.dispatch",
       "ambulance.fleet"
-     ]
-    }
-   ]
-  },
-  {
-   "id": "camp-records",
-   "title": "Camp records",
-   "section": "patients",
-   "links": [
-    {
-     "label": "Record camp visitors",
-     "to": "/camp-records/enter",
-     "permission": [
-      "camps.records.enter"
-     ]
-    },
-    {
-     "label": "Find camp visitors",
-     "to": "/camp-records",
-     "permission": [
-      "camps.records.manage"
      ]
     }
    ]
@@ -3473,13 +3445,6 @@
        ]
       },
       {
-       "label": "Medical camps",
-       "to": "/pharmacy/camps",
-       "permission": [
-        "pharmacy.camps"
-       ]
-      },
-      {
        "label": "Refill requests",
        "to": "/pharmacy/refills",
        "permission": [
@@ -4543,27 +4508,6 @@
        "permission": [
         "ambulance.dispatch",
         "ambulance.fleet"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      },
-      {
-       "label": "Find camp visitors",
-       "to": "/camp-records",
-       "permission": [
-        "camps.records.manage"
        ]
       }
      ]
@@ -6715,13 +6659,6 @@
        ]
       },
       {
-       "label": "Medical camps",
-       "to": "/pharmacy/camps",
-       "permission": [
-        "pharmacy.camps"
-       ]
-      },
-      {
        "label": "Refill requests",
        "to": "/pharmacy/refills",
        "permission": [
@@ -7666,27 +7603,6 @@
        "permission": [
         "ambulance.dispatch",
         "ambulance.fleet"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      },
-      {
-       "label": "Find camp visitors",
-       "to": "/camp-records",
-       "permission": [
-        "camps.records.manage"
        ]
       }
      ]
@@ -9055,20 +8971,6 @@
        "to": "/dialysis/machines",
        "permission": [
         "dialysis.read"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -10486,20 +10388,6 @@
      ]
     },
     {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
-    },
-    {
      "module": "housekeeping",
      "title": "Housekeeping",
      "section": "support",
@@ -11396,20 +11284,6 @@
      ]
     },
     {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
-    },
-    {
      "module": "privacy",
      "title": "Privacy",
      "section": "admin",
@@ -12026,20 +11900,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -12533,20 +12393,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -13063,20 +12909,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -13602,13 +13434,6 @@
        ]
       },
       {
-       "label": "Medical camps",
-       "to": "/pharmacy/camps",
-       "permission": [
-        "pharmacy.camps"
-       ]
-      },
-      {
        "label": "Refill requests",
        "to": "/pharmacy/refills",
        "permission": [
@@ -13811,20 +13636,6 @@
        "permission": [
         "clinical.ams.read",
         "clinical.ams.approve"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -14149,20 +13960,6 @@
        "permission": [
         "bmw.record",
         "bmw.manage"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -14574,20 +14371,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -14815,20 +14598,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -15101,20 +14870,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -15326,20 +15081,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -15561,20 +15302,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -16074,20 +15801,6 @@
      ]
     },
     {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
-    },
-    {
      "module": "linen",
      "title": "Linen and laundry",
      "section": "support",
@@ -16568,20 +16281,6 @@
         "assets.read",
         "assets.manage",
         "assets.maintenance"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -17192,20 +16891,6 @@
      ]
     },
     {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
-    },
-    {
      "module": "mtp",
      "title": "Termination of pregnancy",
      "section": "clinical",
@@ -17679,20 +17364,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -17918,20 +17589,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -18115,20 +17772,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -18356,20 +17999,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -18700,20 +18329,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -19037,20 +18652,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -19297,20 +18898,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -19511,20 +19098,6 @@
         "assets.read",
         "assets.manage",
         "assets.maintenance"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -19886,20 +19459,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -20351,20 +19910,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -21035,20 +20580,6 @@
        "permission": [
         "clinical.ams.read",
         "clinical.ams.approve"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
@@ -21829,20 +21360,6 @@
        ]
       }
      ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
-       ]
-      }
-     ]
     }
    ]
   },
@@ -22040,20 +21557,6 @@
        "to": "/quality/audits",
        "permission": [
         "quality.incidents.report"
-       ]
-      }
-     ]
-    },
-    {
-     "module": "camp-records",
-     "title": "Camp records",
-     "section": "patients",
-     "links": [
-      {
-       "label": "Record camp visitors",
-       "to": "/camp-records/enter",
-       "permission": [
-        "camps.records.enter"
        ]
       }
      ]
