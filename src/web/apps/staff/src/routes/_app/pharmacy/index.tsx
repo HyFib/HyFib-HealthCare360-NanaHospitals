@@ -167,7 +167,7 @@ function PharmacyDashboardPage() {
             </Section>
             <Section
               title="Expiring soonest"
-              description="Pharmacy stock expiring in the next 90 days. Sell these first, or return them to the vendor before they expire."
+              description="Pharmacy stock expiring in the next 90 days. The counter sells these only when nothing longer-dated is left. Send them to a ward that will use them in time, or return them to the vendor."
               flush
             >
               <DataTable
