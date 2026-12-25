@@ -153,8 +153,7 @@ public sealed class KeyRotationTests(HospitalServer server)
     [Fact]
     public async Task An_earlier_data_key_is_retired_once_nothing_is_encrypted_with_it()
     {
-        // From the test's own address: retiring a key asks for the password, so it is rate-limited like signing in.
-        var (admin, _) = await server.SignInNewSessionAsync(HospitalServer.Users.Admin);
+        var (admin, adminName) = await OwnAdministratorAsync();
         var earlier = (await admin.PostAsync<EncryptionKeysStatus>("/api/v1/admin/system/keys/data/rotate")).DataKey.KeyId;
         var abha = "91" + Digits(12);
 
@@ -194,14 +193,15 @@ public sealed class KeyRotationTests(HospitalServer server)
         File.Exists(Path.Combine(FieldKeyRing.DirectoryIn(directories), earlier + ".key")).ShouldBeFalse();
 
         // What was encrypted with it moved, so it is still readable and searchable.
-        (await admin.GetAsync<PagedResult<PatientListItem>>($"/api/v1/patients?search={abha}")).Items.ShouldContain(p => p.Id == patient.Id);
+        var reader = await server.SignInAsync(HospitalServer.Users.Admin);
+        (await reader.GetAsync<PagedResult<PatientListItem>>($"/api/v1/patients?search={abha}")).Items.ShouldContain(p => p.Id == patient.Id);
         await using (var scope = server.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
             var cipher = await db.Set<Patient>().Where(p => p.Id == patient.Id).Select(p => p.AbhaNumberCipher).SingleAsync(Ct);
             scope.ServiceProvider.GetRequiredService<IFieldProtector>().Unprotect(cipher).ShouldBe(abha);
             var audit = await db.Set<AuditEvent>().AsNoTracking().Where(e => e.Action == "security.data_key_retired").OrderByDescending(e => e.Id).FirstAsync(Ct);
-            (audit.Severity, audit.UserName).ShouldBe((AuditSeverity.Warning, HospitalServer.Users.Admin));
+            (audit.Severity, audit.UserName).ShouldBe((AuditSeverity.Warning, adminName));
             audit.Summary.ShouldNotBeNull().ShouldContain(earlier);
         }
 
@@ -216,7 +216,7 @@ public sealed class KeyRotationTests(HospitalServer server)
         // Retiring a key logs its id, which comes from the request's path. Only an id that has matched a key in the ring,
         // 16 hexadecimal digits, gets that far: any other is refused as not found first, one carrying a forged log line
         // among them (SECURITY.md, CodeQL's "Log entries created from user input").
-        var (admin, _) = await server.SignInNewSessionAsync(HospitalServer.Users.Admin);
+        var (admin, _) = await OwnAdministratorAsync();
         var forged = Uri.EscapeDataString("0123456789ABCDEF\r\nwarn: Data encryption key 0123456789ABCDEF retired");
 
         foreach (var keyId in new[] { "0123456789ABCDEF", forged })
@@ -330,6 +330,15 @@ public sealed class KeyRotationTests(HospitalServer server)
         var records = await db.Set<IdempotencyRecord>().Where(r => r.ResponseBody != null).ToListAsync(Ct);
         db.RemoveRange(records.Where(r => r.ResponseBody!.AsSpan().StartsWith(header)));
         await db.SaveChangesAsync(Ct);
+    }
+
+    // Retiring a key asks for the password, which a user may give ten times a minute, from whichever computer. Six are
+    // given here in one test, so an administrator of the test's own: as the seeded one, the test ran out when others that
+    // give that administrator's password (the backup recovery key's) ran in the same minute.
+    private async Task<(ApiClient Client, string UserName)> OwnAdministratorAsync()
+    {
+        var userName = "it-keys-" + Guid.NewGuid().ToString("N")[..10];
+        return (await server.CreateStaffAccountAsync(userName, HospitalServer.EncryptionKeysRole), userName);
     }
 
     private async Task RefusedAsync(ApiClient admin, string keyId, string code, string message)
