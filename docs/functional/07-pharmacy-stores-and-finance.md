@@ -108,6 +108,7 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 - Schedule H, H1 and X medicines need a prescriber name. H1, X and NDPS medicines also need the buyer's name (or the patient) and a tick on "I have seen the original prescription and checked the buyer"; they go into the controlled-drug register.
 - An allergy and interaction check runs against a registered patient's allergies and current medicines (or line against line for walk-ins). A blocking finding must be overridden with a written clinical reason; warnings are only shown.
 - If a batch is chosen while an earlier-expiring batch still has stock, the system refuses unless a reason of at least 10 characters is given, or you pick in expiry order.
+- A batch that expires within 90 days is not sold while the store has longer-dated stock of the medicine; the system passes over it, and it is greyed in the batch list. When only short-dated stock is left, it can be sold with **Days *medicine* will be taken**, which the batch must last, and **Reason for selling *medicine* short-dated** (at least 10 characters, recorded). A sale entered from paper needs only the reason. The same holds for out-patient prescriptions (→ see 02-op-doctors-desk.md); issues to the wards keep their own rule.
 - Payments must add up to the bill; credit needs a registered patient; a balance left over is shown before you complete.
 - The sale can be completed only when blockers (shown under the button) are cleared.
 - Leaving the screen with a cart asks first.
@@ -193,6 +194,19 @@ Payout: **Awaiting approval** → **Approved, to pay** → **Paid**. Accrual: **
 - **Approve** — uses one of the prescription's authorised refills and puts the full prescription in the dispensing queue; the patient gets an SMS/WhatsApp that it is being prepared. The allergy and interaction check runs first; a blocking finding needs a reason (**Approve anyway**). If the prescriber's registration has lapsed a clinical reason is asked.
 - **Reject** — with a reason the patient sees on the portal.
 - **Open refill** — jumps to the queue entry (see 02-op-doctors-desk.md).
+
+### 8a. GST registration
+**Where:** Pharmacy & stores › Pharmacy › GST registration · **Route:** `/pharmacy/gst-registration` · **Used by:** Hospital admin (`pharmacy.gst.configure`)
+
+**Purpose.** The pharmacy's own GSTIN, the names its tax invoices print, and the day it starts selling under them instead of the hospital's GSTIN.
+
+**What it shows.** Whether a registration is set, planned for a later day or in use, and the four fields: **GSTIN**, **Start date**, **Legal name** and **Trade name** (only when it differs from the legal name).
+
+**What you can do.**
+- **Save** — the GSTIN, legal name and start date together. Starting today asks first: it cannot be taken back.
+- **Cancel a planned registration** — before its start date, empty every field and save.
+
+**Rules and checks.** The hospital's own GSTIN must be set first. The pharmacy's must be a valid GSTIN of the same state, and not the hospital's. The start date is today or later. From that day the GSTIN and the date cannot change; the names can. The pharmacy's invoices then take their own number series. Its Tally company is set apart, under **Tally export › Ledgers and voucher types**.
 
 ### 9. Medical camps
 **Where:** Pharmacy & stores › Pharmacy › Medical camps · **Route:** `/pharmacy/camps` · **Used by:** Pharmacist (`pharmacy.camps`)
@@ -404,7 +418,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 **What you can do.** **New requisition** (store, needed-by date, items in purchase units, remarks); **From the reorder list** (every item at or below its reorder level, after what is already on order, on one requisition for a chosen store). On the detail: **Approve**, **Reject** (with reason the store sees), **Cancel**, **Create purchase order** (when approved), **Open the order**.
 
 ### 23. Purchase orders
-**Where:** Pharmacy & stores › Purchase › Purchase orders · **Route:** `/purchase/orders` (new `/purchase/orders/new`, detail `/purchase/orders/$orderId`) · **Used by:** Store keeper, Purchase officer (`purchase.manage`); approvers (`purchase.approve`); receivers (`purchase.grn.receive`)
+**Where:** Pharmacy & stores › Purchase › Purchase orders · **Route:** `/purchase/orders` (new `/purchase/orders/new`, detail `/purchase/orders/$orderId`) · **Used by:** Store keeper, Purchase officer (`purchase.manage`); approvers (`purchase.approve`); receivers (`purchase.grn.receive`); the pharmacist, who converts an order into a purchase entry (`purchase.entry`)
 
 **Purpose.** Orders to vendors. Rates exclude GST; each order shows CGST + SGST or IGST from the vendor's state.
 
@@ -417,18 +431,21 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 **Rules and checks.** Whoever created, changed or submitted the order cannot approve it ("another purchase approver must approve it"). Another purchase approver finds it under Purchase orders, status **Awaiting approval**, or from **Orders to approve** on the Purchase overview; orders are not listed in Approvals, which only says how many wait. An expired vendor drug licence warns on the form and blocks receipt of medicines. Orders with receipts cannot be cancelled; short-close them.
 
 ### 24. Goods receipts
-**Where:** Pharmacy & stores › Purchase › Goods receipts · **Route:** `/purchase/grns` (new `/purchase/grns/new`, detail `/purchase/grns/$grnId`) · **Used by:** Store keeper enters (`purchase.grn.receive`); Purchase officer checks and posts (`purchase.grn.approve`)
+**Where:** Pharmacy & stores › Purchase › Goods receipts, and Pharmacy & stores › Pharmacy › Purchase entry for the pharmacist · **Route:** `/purchase/grns` (new `/purchase/grns/new`, detail `/purchase/grns/$grnId`) · **Used by:** Store keeper enters (`purchase.grn.receive`), and the Pharmacist for the pharmacy (`purchase.entry`); Purchase officer checks and posts (`purchase.grn.approve`)
 
 **Purpose.** Each receipt records a vendor invoice; posting adds the batches to stock.
+
+**Purchase entry in the Pharmacy menu.** The link, and the pharmacist's **Convert a purchase order**, need `purchase.entry`, which only the Pharmacist role has. For one administrator to share the work, create a role with that permission alone under **Administration › Roles and permissions** and give it to that person: giving it to the Hospital admin role would show the link to every administrator.
 
 **What it shows.** GRN number, received date, vendor, vendor invoice, store, value, status (**Draft**, **Posted**, **Cancelled**). Filters: GRN or invoice number, status, received from/to. The detail shows items with their batch, expiry and MRP under them, quantity (and free), rate, GST rate with its CGST and SGST (or IGST) under it, amount and what goes into stock (unit cost).
 
 **What you can do.**
-- **Receive goods** — vendor (or choose **Against a purchase order**, which fills in pending items), receiving store, invoice number and date, received on, **Invoice total (as printed)** for comparison. For each item: batch number, manufacturing and expiry dates, quantity and free quantity, rate, MRP, discount, GST rate. **Send for approval** or **Save as draft**; the invoice value and the difference from the printed total are shown.
+- **Receive goods** — vendor (or choose **Against a purchase order**, which fills in pending items; the bill's other items, not on the order, are added to the same entry and marked **Not on the order**), receiving store, invoice number and date, received on, **Invoice total (as printed)** for comparison. For each item: batch number, manufacturing and expiry dates, quantity and free quantity, rate, MRP, discount, GST rate. **Send for approval** or **Save as draft**; the invoice value and the difference from the printed total are shown.
 - On a draft: **Send for approval**, **Cancel draft**. On a posted receipt: **Print**, **Print tags**, **Purchase order**.
 
 **Rules and checks.**
 - Nothing goes into stock until someone other than the person who entered the receipt checks it against the supplier's invoice and approves it; once sent it cannot be edited (cancel and re-enter).
+- One supplier bill is one entry, with every item on it. Items that are not on the purchase order are listed to whoever approves the receipt; an item that is on it is entered against its order line, up to what is pending.
 - Duplicate vendor invoice numbers are refused. An expired or missing drug licence blocks medicines. The receipt date cannot be in the future.
 - Short-dated receipts need **Accept short expiry**. Rates above the purchase order's net cost are refused unless a reason is given and a second person accepts the variance. Medicines cannot be received above their NPPA ceiling price.
 
@@ -596,7 +613,7 @@ Ask for the Aadhaar number only if the person agrees, and never turn anyone away
 
 **Purpose.** The day book of bills, receipts, refunds, credit notes, doctor fees, pharmacy, canteen and purchases, posted to Tally every night and checked against it.
 
-**What it shows.** Tabs **Posting log**, **Day book preview** and **Ledgers and voucher types**. The log lists each day, status (**Waiting to post**, **Posted to Tally**, **Waiting for file import**, **Failed**, **Imported from file**), vouchers, reconciliation badges (**Records** and **Tally**: not checked, matched, differences, could not check), last attempt and message. The preview shows each voucher's debits and credits. The ledger tab holds the ledger names for income by department, CGST/SGST/IGST, discounts, round-off, the voucher types to create in Tally, and whether patient names appear in narrations (VIP and protected patients are always UHID only).
+**What it shows.** Tabs **Posting log**, **Day book preview** and **Ledgers and voucher types**. The log lists each day, status (**Waiting to post**, **Posted to Tally**, **Waiting for file import**, **Failed**, **Imported from file**), vouchers, reconciliation badges (**Records** and **Tally**: not checked, matched, differences, could not check), last attempt and message. The preview shows each voucher's debits and credits. The ledger tab holds the ledger names for income by department, CGST/SGST/IGST, discounts, round-off, the voucher types to create in Tally, whether patient names appear in narrations (VIP and protected patients are always UHID only), and **Pharmacy's Tally company**: the company the pharmacy's documents go to from the day it sells under its own GST registration (empty: the hospital's company).
 
 **What you can do.** **Post to Tally** for a day or a range; **Post again**; **Open the day**; **Download the import file** (for when Tally is not connected). Ledger names are edited by `billing.tally.configure`.
 

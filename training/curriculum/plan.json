@@ -46,7 +46,7 @@
     },
     {
       "id": "w7-hospital-admin",
-      "add": ["/tasks/turnaround", "/canteen/room-qr"]
+      "add": ["/tasks/turnaround", "/canteen/room-qr", "/pharmacy/gst-registration"]
     }
   ],
   "waived": []

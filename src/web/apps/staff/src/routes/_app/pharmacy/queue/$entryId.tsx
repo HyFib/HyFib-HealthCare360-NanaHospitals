@@ -108,7 +108,6 @@ import {
   controlledItems,
   evaluateSubstitution,
   itemsFromErrorData,
-  planBatchIssue,
   planWardIssue,
   shortDatedText,
   substitutionProblems,
@@ -122,6 +121,19 @@ import {
   type SubstitutionKind,
 } from '@/modules/pharmacy/dispense';
 import { MedicineSearch } from '@/modules/pharmacy/MedicineSearch';
+import {
+  counterExpiryText,
+  counterUsableQuantity,
+  courseDaysOf,
+  daysSincePaper,
+  planCounterIssue,
+  SHORT_DATED,
+  shortDatedProblem,
+  shortDatedRequest,
+  type CounterIssuePlan,
+  type ShortDatedEntry,
+} from '@/modules/pharmacy/shortDated';
+import { ShortDatedReview } from '@/modules/pharmacy/ShortDatedReview';
 import { PaymentPanel } from '@/modules/pharmacy/PaymentPanel';
 import { ScanCheck } from '@/modules/pharmacy/ScanCheck';
 import { scannedBatchProblem } from '@/modules/pharmacy/tags';
@@ -297,6 +309,8 @@ interface LinePlan {
   schedule: DrugSchedule | null;
   isControlled: boolean;
   plan: (BatchIssuePlan & Partial<Pick<WardIssuePlan, 'shortDated'>>) | null;
+  /** The plan of a line dispensed at the OP counter, with the short-dated batches that need a reason; null for the ward. */
+  counter: CounterIssuePlan | null;
   problems: string[];
   priced: SaleLinePrice[];
   amount: number;
@@ -372,6 +386,8 @@ function EntryScreen({
   // Batches the server refused because one of the medicine that expires earlier has stock, and the reasons given for them.
   const [laterBatches, setLaterBatches] = useState<ExpiryOrderRefusals>({});
   const [laterReasons, setLaterReasons] = useState<Record<string, string>>({});
+  // The reason (and the days, where the prescription has none) for a line with only short-dated stock, by line.
+  const [shortEntries, setShortEntries] = useState<Record<string, ShortDatedEntry>>({});
 
   const open = entry.status === 'Pending' || entry.status === 'PartiallyDispensed';
   const openLines = entry.lines.filter((l) => l.status === 'Pending' || l.status === 'PartiallyDispensed');
@@ -393,20 +409,24 @@ function EntryScreen({
   const free = !entry.isInpatient && Boolean(entry.freeTreatmentReason);
   const discountPercent = entry.isInpatient ? 0 : free ? 100 : (parseNumber(discount) ?? 0);
 
+  const paperDaysAgo = daysSincePaper(paperSaleOf(paperSale).paper?.at, todayIso());
   const plans: LinePlan[] = openLines.map((line) => {
     const choice = choices[line.id] ?? {};
     const item = effective(line);
-    // As the server asks: to the ward, the days the quantity issued covers of the course, up to a week; at the OP counter,
-    // the course up to 30 days.
+    // As the server asks: to the ward, the days the quantity issued covers of the course, up to a week; in a sale entered from
+    // paper, the course up to 30 days. A dispensing made now takes stock that is not short-dated (planCounterIssue).
     const daysFor = (issued: number) =>
       entry.isInpatient
         ? wardShelfLifeDays(line.durationDays, line.requestedQuantity, issued)
         : dispensingShelfLifeDays(line.durationDays);
     const batches = item ? stock.batches.get(item.itemId) : undefined;
+    const courseDays = line.durationDays > 0 ? line.durationDays : courseDaysOf(shortEntries[line.id]);
     const usable = batches
       ? entry.isInpatient
         ? wardUsableQuantity(batches, daysFor(line.remainingQuantity), line.remainingQuantity)
-        : usableQuantity(batches, daysFor(line.remainingQuantity))
+        : paperSale.onPaper
+          ? usableQuantity(batches, daysFor(line.remainingQuantity))
+          : counterUsableQuantity(batches, courseDays)
       : null;
     const suggested = usable === null ? line.remainingQuantity : suggestedQuantity(line.remainingQuantity, usable);
     const quantityText = choice.quantity ?? String(suggested);
@@ -423,19 +443,27 @@ function EntryScreen({
     const formProblem = formMismatch ? overrideReasonProblem(choice.formReason ?? '', GIVING_ANOTHER_FORM) : null;
     const detail = item ? master.items.get(item.itemId) : undefined;
     const unit = item ? (detail?.baseUnit ?? item.baseUnit) : null;
-    const plan =
-      item && quantity > 0
-        ? (entry.isInpatient ? planWardIssue : planBatchIssue)(
+    const wanted = { quantity, remaining: line.remainingQuantity, batchId: choice.batchId ?? null };
+    const counter =
+      item && quantity > 0 && !entry.isInpatient
+        ? planCounterIssue(
             {
-              quantity,
-              remaining: line.remainingQuantity,
-              batchId: choice.batchId ?? null,
-              minimumShelfLifeDays: minDays,
+              ...wanted,
+              courseDays,
+              paper: paperSale.onPaper ? { daysAgo: paperDaysAgo, shelfLifeDays: minDays } : null,
             },
             batches,
             unit,
           )
         : null;
+    const ward =
+      item && quantity > 0 && entry.isInpatient
+        ? planWardIssue({ ...wanted, minimumShelfLifeDays: minDays }, batches, unit)
+        : null;
+    // Only the ward's short-dated batches are the plan's: the counter's ask for their reason beside the bill.
+    const plan: LinePlan['plan'] = counter
+      ? { allocation: counter.allocation, problems: counter.problems, pending: counter.pending }
+      : ward;
     const problems =
       quantity > 0
         ? [
@@ -478,6 +506,7 @@ function EntryScreen({
       schedule: detail?.schedule ?? item?.schedule ?? null,
       isControlled: detail?.isControlled ?? item?.isControlled ?? false,
       plan,
+      counter,
       problems,
       priced,
       amount,
@@ -500,6 +529,16 @@ function EntryScreen({
   );
   const shortDated: { itemName: string; batch: ShortDatedBatch }[] = active.flatMap((p) =>
     (p.plan?.shortDated ?? []).map((batch) => ({ itemName: p.item?.name ?? p.line.drugName, batch })),
+  );
+  // At the counter, a line with only short-dated stock goes with the pharmacist's reason, or not at all.
+  const counterShort = active.filter((p) => (p.counter?.shortDated.length ?? 0) > 0);
+  const counterShortWaiting = counterShort.some(
+    (p) =>
+      shortDatedProblem(
+        p.item?.name ?? p.line.drugName,
+        shortEntries[p.line.id],
+        !paperSale.onPaper && !(p.line.durationDays > 0),
+      ) !== null,
   );
   const totals = saleTotals(active.flatMap((p) => p.priced));
   const ipTotal = sumNumbers(active.map((p) => p.amount));
@@ -541,6 +580,7 @@ function EntryScreen({
     !overridesWaiting &&
     problems.length === 0 &&
     laterProblems.length === 0 &&
+    !counterShortWaiting &&
     (controlled.length === 0 || confirmControlled) &&
     !(safetyLines.length > 0 && safetyCheck.isLoading) &&
     safetyProblem === null &&
@@ -668,6 +708,7 @@ function EntryScreen({
           prescriberConsent: p.kind === 'substitution' && Boolean(p.choice.consent),
           ...(p.formMismatch ? { formOverrideReason: reasonToSend(true, p.choice.formReason ?? '') } : {}),
           laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, p.item!.itemId, a.batchId),
+          ...shortDatedRequest(p.counter, shortEntries[p.line.id]),
         })),
       );
       const sale = await pharmacyApi.dispense(entry.id, {
@@ -722,6 +763,7 @@ function EntryScreen({
         isApiError(error) &&
         (error.code?.startsWith('stock.') ||
           error.code === 'ip_issue.short_expiry' ||
+          error.code === SHORT_DATED ||
           error.code === 'payment.mismatch' ||
           error.isConflict)
       ) {
@@ -977,7 +1019,11 @@ function EntryScreen({
                               </Caption1>
                               {p.usable !== null && (
                                 <Caption1 className={p.usable === 0 ? styles.problem : styles.muted}>
-                                  {p.usable > 0 ? `${formatQty(p.usable)} in stock` : 'Out of stock'}
+                                  {p.usable > 0
+                                    ? `${formatQty(p.usable)} in stock`
+                                    : !entry.isInpatient && p.batches && usableQuantity(p.batches) > 0
+                                      ? 'What is in stock expires before the course ends'
+                                      : 'Out of stock'}
                                 </Caption1>
                               )}
                             </div>
@@ -1032,7 +1078,8 @@ function EntryScreen({
                               allocations={p.plan?.allocation.allocations ?? []}
                               pickedBatchId={p.choice.batchId ?? null}
                               onPick={(batchId) => setChoice(p.line.id, { batchId })}
-                              minimumShelfLifeDays={p.minDays}
+                              minimumShelfLifeDays={p.counter?.minimumShelfLifeDays ?? p.minDays}
+                              shortExpiryText={p.counter ? (b) => counterExpiryText(p.counter!, b) : undefined}
                               disabled={!canDispense || !p.item}
                             />
                           );
@@ -1270,6 +1317,18 @@ function EntryScreen({
                   reasons={laterReasons}
                   onReasonChange={(key, reason) => setLaterReasons((known) => ({ ...known, [key]: reason }))}
                   onPickInOrder={pickInExpiryOrder}
+                  disabled={!canDispense || submit.isPending}
+                />
+                <ShortDatedReview
+                  lines={counterShort.map((p) => ({
+                    key: p.line.id,
+                    itemName: p.item?.name ?? p.line.drugName,
+                    batches: p.counter?.shortDated ?? [],
+                    courseDays: p.line.durationDays > 0 ? p.line.durationDays : null,
+                  }))}
+                  entries={shortEntries}
+                  onChange={(key, entered) => setShortEntries((known) => ({ ...known, [key]: entered }))}
+                  fromPaper={paperSale.onPaper}
                   disabled={!canDispense || submit.isPending}
                 />
                 {safetyLines.length > 0 && safetyCheck.isError && (

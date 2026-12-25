@@ -14,6 +14,8 @@ export const PHARMACY_PERMISSIONS = {
   adrReport: 'pharmacy.adr.report',
   adrManage: 'pharmacy.adr.manage',
   camps: 'pharmacy.camps',
+  /** The pharmacy's own GST registration (hospital administrators by default). */
+  gstConfigure: 'pharmacy.gst.configure',
 } as const;
 
 /** "Counter staff" in the module doc: stock look-ups and batch lists at the pharmacy counters. */

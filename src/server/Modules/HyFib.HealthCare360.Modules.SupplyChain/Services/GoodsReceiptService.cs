@@ -126,9 +126,9 @@ public sealed class GoodsReceiptService(
             order = loaded.Value;
         }
 
-        // On a receipt against a purchase order every line names that order's line for the same item, and costs no more
-        // per unit than it (beyond the facility's tolerance) unless a second person has accepted these quantities and rates
-        // for this invoice, and no receipt has used that acceptance yet.
+        // On a receipt against a purchase order a line for an ordered item names that order's line, and costs no more per
+        // unit than it (beyond the facility's tolerance) unless a second person has accepted these quantities and rates for
+        // this invoice, and no receipt has used that acceptance yet. An item the order does not have is entered with it.
         IReadOnlyList<RateVarianceLine> variances = [];
         ApprovalRequest? accepted = null;
         if (order is not null)
@@ -412,7 +412,8 @@ public sealed class GoodsReceiptService(
     }
 
     /// <summary>
-    /// Every line names a line of the order for the same item (refused otherwise); the lines whose net unit cost (rate less
+    /// A line for an item of the order names the order's line for it (refused otherwise); one for an item that is not on the
+    /// order names none, and has nothing to be compared with. The lines whose net unit cost (rate less
     /// discount, over the quantity and free quantity) is above the order line's beyond the facility's tolerance, or that leave
     /// the free goods short of or beyond the order, are returned, with the receipt's lines as entered. The quantities already
     /// received on an order line include the other receipts entered and not yet posted.
@@ -445,12 +446,19 @@ public sealed class GoodsReceiptService(
         var earlier = new Dictionary<Guid, (decimal Quantity, decimal Free)>();
         foreach (var input in lines)
         {
+            // The supplier's invoice is entered once, with every item on it: one the order does not have goes in beside the
+            // order's lines, and whoever posts the receipt is told which they are.
+            if (input.OrderLineId is null && order.Lines.All(l => l.ItemId != input.ItemId))
+            {
+                continue;
+            }
+
             var orderLine = input.OrderLineId is { } orderLineId ? order.Lines.FirstOrDefault(l => l.Id == orderLineId && l.ItemId == input.ItemId) : null;
             if (orderLine is null)
             {
-                return Error.Rule("grn.order_line_mismatch",
-                    $"{input.ItemName} does not name a line of purchase order {order.Number} for this item. An approved order cannot be edited and an invoice is entered once: "
-                    + "the supplier must invoice an item that is not on the order separately, to be received on its own order or as a direct purchase.");
+                return Error.Rule("grn.order_line_mismatch", input.OrderLineId is null
+                    ? $"{input.ItemName} is on purchase order {order.Number}: enter it against the order's line, so its quantity and rate are checked."
+                    : $"{input.ItemName} does not match the line of purchase order {order.Number} it names.");
             }
 
             // Everything received against the line: posted, entered on other drafts, and on earlier lines of this receipt.
@@ -668,14 +676,19 @@ public sealed class GoodsReceiptService(
             details.Add(new("Priced above the purchase order", $"Accepted by {acceptedBy}"));
         }
 
-        if (grn.PurchaseOrderId is null)
+        // What no order's rate was compared with: every line of a direct purchase, and the items the order does not have.
+        var unordered = grn.Lines.Where(l => l.PurchaseOrderLineId is null).ToList();
+        if (order is not null && unordered.Count > 0)
         {
-            var open = await OpenOrdersAsync(grn.VendorId, grn.StoreId, grn.Lines.Select(l => l.ItemId).Distinct().ToList(), ct);
-            if (open.Count > 0)
-            {
-                details.Add(new("Receivable orders of this supplier for the same items (not compared with this receipt)",
-                    Fit(string.Join("; ", open.Select(o => $"{o.OrderNumber}: {o.ItemName} at {Cost(o.NetCost)} a unit")), 900)));
-            }
+            details.Add(new("On the invoice but not on the purchase order (rates not compared)",
+                Fit(string.Join("; ", unordered.Select(l => $"{l.ItemName}: {Quantity(l.Quantity, l.FreeQuantity)} at {DocumentFormat.Money(l.Rate)} less {Percent(l.DiscountPercent)}")), 900)));
+        }
+
+        var open = await OpenOrdersAsync(grn.VendorId, grn.StoreId, unordered.Select(l => l.ItemId).Distinct().ToList(), ct);
+        if (open.Count > 0)
+        {
+            details.Add(new("Receivable orders of this supplier for the same items (not compared with this receipt)",
+                Fit(string.Join("; ", open.Select(o => $"{o.OrderNumber}: {o.ItemName} at {Cost(o.NetCost)} a unit")), 900)));
         }
 
         return await approvals.RequestAsync(

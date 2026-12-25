@@ -175,6 +175,13 @@ export interface DispenseLineRequest {
    * the server refused it (`stock.expiry_order`, modules/pharmacy/expiryOrder.ts). Audited.
    */
   laterBatchReason?: string | null;
+  /**
+   * The reason (at least 10 characters) for selling a batch that expires within 90 days, taken only while the store has
+   * nothing longer-dated and it lasts the course (`pharmacy.short_dated`, modules/pharmacy/shortDated.ts). Audited.
+   */
+  shortExpiryReason?: string;
+  /** With `shortExpiryReason`, the days the medicine will be taken, where the prescription does not say. */
+  courseDays?: number;
 }
 
 export interface DispenseRequest {
@@ -263,8 +270,15 @@ export interface CounterSaleRequest {
   customerName: string | null;
   customerPhone: string | null;
   prescription: ExternalPrescription | null;
-  /** `laterBatchReason`: as on a dispensing line, for a batch sold while one that expires earlier has stock. */
-  lines: { itemId: string; quantity: number; batchId: string | null; laterBatchReason?: string | null }[];
+  /** `laterBatchReason`, `shortExpiryReason` and `courseDays`: as on a dispensing line. */
+  lines: {
+    itemId: string;
+    quantity: number;
+    batchId: string | null;
+    laterBatchReason?: string | null;
+    shortExpiryReason?: string;
+    courseDays?: number;
+  }[];
   discountPercent: number;
   payments: SalePayment[];
   confirmControlledDrugs: boolean;

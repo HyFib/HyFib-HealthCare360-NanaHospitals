@@ -571,6 +571,7 @@ export const ANSWERS: FakeAnswers = {
       : undefined,
   [`GET /api/v1/pharmacy/queue/${RECORD_ID}`]: QUEUE_ENTRY,
   'GET /api/v1/pharmacy/stock': STOCK,
+  'GET /api/v1/pharmacy/gst-registration': { registration: {}, inForce: false },
   'GET /api/v1/pharmacy/sales': paged(SALES),
   [`GET /api/v1/pharmacy/sales/${RECORD_ID}`]: SALE,
   [`GET /api/v1/pharmacy/sales/${RECORD_ID}/returns`]: SALE_RETURNS,

@@ -173,6 +173,7 @@ import { Route as AppPatientsRegisterRouteImport } from './routes/_app/patients/
 import { Route as AppPharmacyIndexRouteImport } from './routes/_app/pharmacy/index'
 import { Route as AppPharmacyAdrRouteImport } from './routes/_app/pharmacy/adr'
 import { Route as AppPharmacyCampsRouteImport } from './routes/_app/pharmacy/camps'
+import { Route as AppPharmacyGstRegistrationRouteImport } from './routes/_app/pharmacy/gst-registration'
 import { Route as AppPharmacyIpIssuesRouteImport } from './routes/_app/pharmacy/ip-issues'
 import { Route as AppPharmacyNdpsRouteImport } from './routes/_app/pharmacy/ndps'
 import { Route as AppPharmacyRecallTraceRouteImport } from './routes/_app/pharmacy/recall-trace'
@@ -1206,6 +1207,12 @@ const AppPharmacyCampsRoute = AppPharmacyCampsRouteImport.update({
   path: '/pharmacy/camps',
   getParentRoute: () => AppRoute,
 } as any)
+const AppPharmacyGstRegistrationRoute =
+  AppPharmacyGstRegistrationRouteImport.update({
+    id: '/pharmacy/gst-registration',
+    path: '/pharmacy/gst-registration',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppPharmacyIpIssuesRoute = AppPharmacyIpIssuesRouteImport.update({
   id: '/pharmacy/ip-issues',
   path: '/pharmacy/ip-issues',
@@ -2424,6 +2431,7 @@ export interface FileRoutesByFullPath {
   '/patients/register': typeof AppPatientsRegisterRoute
   '/pharmacy/adr': typeof AppPharmacyAdrRoute
   '/pharmacy/camps': typeof AppPharmacyCampsRoute
+  '/pharmacy/gst-registration': typeof AppPharmacyGstRegistrationRoute
   '/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
   '/pharmacy/ndps': typeof AppPharmacyNdpsRoute
   '/pharmacy/recall-trace': typeof AppPharmacyRecallTraceRoute
@@ -2793,6 +2801,7 @@ export interface FileRoutesByTo {
   '/patients/register': typeof AppPatientsRegisterRoute
   '/pharmacy/adr': typeof AppPharmacyAdrRoute
   '/pharmacy/camps': typeof AppPharmacyCampsRoute
+  '/pharmacy/gst-registration': typeof AppPharmacyGstRegistrationRoute
   '/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
   '/pharmacy/ndps': typeof AppPharmacyNdpsRoute
   '/pharmacy/recall-trace': typeof AppPharmacyRecallTraceRoute
@@ -3164,6 +3173,7 @@ export interface FileRoutesById {
   '/_app/patients/register': typeof AppPatientsRegisterRoute
   '/_app/pharmacy/adr': typeof AppPharmacyAdrRoute
   '/_app/pharmacy/camps': typeof AppPharmacyCampsRoute
+  '/_app/pharmacy/gst-registration': typeof AppPharmacyGstRegistrationRoute
   '/_app/pharmacy/ip-issues': typeof AppPharmacyIpIssuesRoute
   '/_app/pharmacy/ndps': typeof AppPharmacyNdpsRoute
   '/_app/pharmacy/recall-trace': typeof AppPharmacyRecallTraceRoute
@@ -3535,6 +3545,7 @@ export interface FileRouteTypes {
     | '/patients/register'
     | '/pharmacy/adr'
     | '/pharmacy/camps'
+    | '/pharmacy/gst-registration'
     | '/pharmacy/ip-issues'
     | '/pharmacy/ndps'
     | '/pharmacy/recall-trace'
@@ -3904,6 +3915,7 @@ export interface FileRouteTypes {
     | '/patients/register'
     | '/pharmacy/adr'
     | '/pharmacy/camps'
+    | '/pharmacy/gst-registration'
     | '/pharmacy/ip-issues'
     | '/pharmacy/ndps'
     | '/pharmacy/recall-trace'
@@ -4274,6 +4286,7 @@ export interface FileRouteTypes {
     | '/_app/patients/register'
     | '/_app/pharmacy/adr'
     | '/_app/pharmacy/camps'
+    | '/_app/pharmacy/gst-registration'
     | '/_app/pharmacy/ip-issues'
     | '/_app/pharmacy/ndps'
     | '/_app/pharmacy/recall-trace'
@@ -5669,6 +5682,13 @@ declare module '@tanstack/react-router' {
       path: '/pharmacy/camps'
       fullPath: '/pharmacy/camps'
       preLoaderRoute: typeof AppPharmacyCampsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/pharmacy/gst-registration': {
+      id: '/_app/pharmacy/gst-registration'
+      path: '/pharmacy/gst-registration'
+      fullPath: '/pharmacy/gst-registration'
+      preLoaderRoute: typeof AppPharmacyGstRegistrationRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/pharmacy/ip-issues': {
@@ -7229,6 +7249,7 @@ interface AppRouteChildren {
   AppPatientsRegisterRoute: typeof AppPatientsRegisterRoute
   AppPharmacyAdrRoute: typeof AppPharmacyAdrRoute
   AppPharmacyCampsRoute: typeof AppPharmacyCampsRoute
+  AppPharmacyGstRegistrationRoute: typeof AppPharmacyGstRegistrationRoute
   AppPharmacyIpIssuesRoute: typeof AppPharmacyIpIssuesRoute
   AppPharmacyNdpsRoute: typeof AppPharmacyNdpsRoute
   AppPharmacyRecallTraceRoute: typeof AppPharmacyRecallTraceRoute
@@ -7597,6 +7618,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPatientsRegisterRoute: AppPatientsRegisterRoute,
   AppPharmacyAdrRoute: AppPharmacyAdrRoute,
   AppPharmacyCampsRoute: AppPharmacyCampsRoute,
+  AppPharmacyGstRegistrationRoute: AppPharmacyGstRegistrationRoute,
   AppPharmacyIpIssuesRoute: AppPharmacyIpIssuesRoute,
   AppPharmacyNdpsRoute: AppPharmacyNdpsRoute,
   AppPharmacyRecallTraceRoute: AppPharmacyRecallTraceRoute,

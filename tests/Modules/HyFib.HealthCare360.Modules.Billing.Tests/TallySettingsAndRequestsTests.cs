@@ -23,6 +23,20 @@ public sealed class TallySettingsAndRequestsTests
     }
 
     [Fact]
+    public void The_pharmacys_own_company_and_names_are_checked_too()
+    {
+        TallyLedgerMap With(TallyPharmacyGst pharmacy) => new() { PharmacyGst = pharmacy };
+
+        Ledgers.Validate(With(new TallyPharmacyGst { Company = "Test Pharmacy Books" })).IsValid.ShouldBeTrue();
+        Ledgers.Validate(With(new TallyPharmacyGst { Company = " " })).IsValid.ShouldBeTrue("empty is the hospital's company");
+        Ledgers.Validate(With(new TallyPharmacyGst { Company = "Test\nPharmacy" })).IsValid.ShouldBeFalse();
+        Ledgers.Validate(With(new TallyPharmacyGst { Company = new string('x', 101) })).IsValid.ShouldBeFalse();
+        Ledgers.Validate(With(new TallyPharmacyGst { OutputCgst = "" })).IsValid.ShouldBeFalse();
+        Ledgers.Validate(With(new TallyPharmacyGst { SalesType = new string('x', 33) })).IsValid.ShouldBeFalse();
+        Ledgers.Validate(With(null!)).IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
     public void The_settlement_journal_ledgers_are_checked_too()
     {
         Ledgers.Validate(new TallyLedgerMap { GatewaySettlementBank = " " }).Errors.ShouldHaveSingleItem()

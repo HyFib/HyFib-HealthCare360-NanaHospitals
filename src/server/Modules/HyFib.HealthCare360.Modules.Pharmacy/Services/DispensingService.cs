@@ -6,6 +6,7 @@ using HyFib.HealthCare360.Modules.Pharmacy.Features.Queue;
 using HyFib.HealthCare360.Modules.Pharmacy.Features.Sales;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Services;
+using HyFib.HealthCare360.Platform.Documents;
 using HyFib.HealthCare360.Platform.Numbering;
 using HyFib.HealthCare360.Platform.Settings;
 
@@ -202,7 +203,9 @@ public sealed class DispensingService(
 {
     public const string MaxDiscountSetting = "pharmacy.discount.max_percent";
     public const decimal DefaultMaxDiscountPercent = 10m;
-    private const int MaxShelfLifeDays = 30;
+
+    /// <summary>The most days a batch of a dispensing entered from paper is asked to last: its course, up to a month.</summary>
+    private const int PaperMaxShelfLifeDays = 30;
 
     private sealed record PlannedLine(
         Guid Key, PharmacyQueueLine Line, DispenseLineRequest Request, ItemSummary Item, SubstitutionOutcome Substitution, MedicinePresentation Prescribed,
@@ -369,11 +372,21 @@ public sealed class DispensingService(
             return numbered.Error!;
         }
 
+        // The prescription says how long the medicine is taken; the pharmacist does where it does not.
+        var stockLines = planned.Select(p => (p.Item, Line: new CounterStockLine(
+            p.Key, p.Request.Quantity, p.Request.BatchId, p.Line.DurationDays > 0 ? p.Line.DurationDays : p.Request.CourseDays, p.Request.ShortExpiryReason,
+            Math.Min(p.Line.DurationDays, PaperMaxShelfLifeDays)))).ToList();
+        var shelfLife = await CounterShelfLifeAsync(sale, stockLines, ct);
+        if (shelfLife.IsFailure)
+        {
+            return shelfLife.Error!;
+        }
+
         var reference = new StockReference(PharmacyStockReferences.Dispense, sale.Id, sale.InvoiceNumber, sale.RegisterRemark);
         var issued = await stock.IssueAsync(
             new StockIssueRequest(store.Value.Id, StockMovementType.Dispense, reference,
                 planned.Select(p => new StockDemand(
-                    p.Item.Id, p.Request.Quantity, p.Request.BatchId, p.Key, Math.Min(p.Line.DurationDays, MaxShelfLifeDays), p.Request.LaterBatchReason)).ToList(),
+                    p.Item.Id, p.Request.Quantity, p.Request.BatchId, p.Key, shelfLife.Value[p.Key], p.Request.LaterBatchReason)).ToList(),
                 KeepExpiryOrder: true),
             ct);
         if (issued.IsFailure)
@@ -433,6 +446,7 @@ public sealed class DispensingService(
             audit.Add(checkedAudit);
         }
 
+        AuditShortDated(sale, issued.Value.Movements, stockLines);
         foreach (var p in planned.Where(p => p.Substitution.FormOverrideReason is not null))
         {
             audit.Add(PharmacyLookups.FormOverrideAudit(entry.PatientId, nameof(PharmacySale), sale.Id, sale.InvoiceNumber, p.Line, p.Item, p.Prescribed,
@@ -632,10 +646,20 @@ public sealed class DispensingService(
                 string.IsNullOrWhiteSpace(buyer.Address) ? null : buyer.Address.Trim());
         }
 
+        var demands = request.Lines.Select(l => (Key: Guid.CreateVersion7(), Request: l)).ToList();
+        var stockLines = demands.Select(d => (items[d.Request.ItemId], Line: new CounterStockLine(
+            d.Key, d.Request.Quantity, d.Request.BatchId, d.Request.CourseDays, d.Request.ShortExpiryReason))).ToList();
+        var shelfLife = await CounterShelfLifeAsync(sale, stockLines, ct);
+        if (shelfLife.IsFailure)
+        {
+            return shelfLife.Error!;
+        }
+
         var reference = new StockReference(PharmacyStockReferences.CounterSale, sale.Id, sale.InvoiceNumber, sale.RegisterRemark);
         var issued = await stock.IssueAsync(
             new StockIssueRequest(store.Value.Id, StockMovementType.Sale, reference,
-                request.Lines.Select(l => new StockDemand(l.ItemId, l.Quantity, l.BatchId, LaterBatchReason: l.LaterBatchReason)).ToList(),
+                demands.Select(d => new StockDemand(
+                    d.Request.ItemId, d.Request.Quantity, d.Request.BatchId, d.Key, shelfLife.Value[d.Key], d.Request.LaterBatchReason)).ToList(),
                 KeepExpiryOrder: true),
             ct);
         if (issued.IsFailure)
@@ -672,6 +696,7 @@ public sealed class DispensingService(
             audit.Add(checkedAudit);
         }
 
+        AuditShortDated(sale, issued.Value.Movements, stockLines);
         if (sale.BuyerGstin is not null)
         {
             // A sale to a buyer registered for GST is a B2B invoice: its IRN is asked for once the sale is saved (GST rule 48(4)).
@@ -701,6 +726,76 @@ public sealed class DispensingService(
         }
 
         return Created(sale, clearance.Value);
+    }
+
+    /// <summary>
+    /// The days each line's batches must last (<see cref="ShortDatedSales"/>), by line: a batch expiring within 90 days is not
+    /// sold at the counter, but with a reason when the store has nothing longer-dated and it lasts the course. The refusal
+    /// says every item it holds for. A sale entered from paper is judged on the day written on it.
+    /// </summary>
+    private async Task<Result<IReadOnlyDictionary<Guid, int>>> CounterShelfLifeAsync(
+        PharmacySale sale, IReadOnlyList<(ItemSummary Item, CounterStockLine Line)> lines, CancellationToken ct)
+    {
+        var today = HospitalClock.Today(time);
+        var saleDay = HospitalClock.ToLocalDate(sale.SoldAt);
+        var days = new Dictionary<Guid, int>();
+        var refusals = new List<(string Item, string Message)>();
+        foreach (var group in lines.GroupBy(l => l.Item.Id))
+        {
+            var item = group.First().Item;
+            var wanted = group.Select(l => l.Line).ToList();
+            var batches = (await stock.GetBatchesAsync(sale.StoreId, item.Id, includeEmpty: false, ct))
+                .Where(b => !b.IsExpired && !b.IsBlocked && !b.IsRecalled && b.ColdChainHold is null && b.Available > 0)
+                .Select(b => new SellableBatch(b.BatchId, b.BatchNumber, b.ExpiryDate, b.Available))
+                .ToList();
+            var itemDays = sale.IsBackEntered
+                ? ShortDatedSales.CheckFromPaper(item.Name, wanted, batches, saleDay, today)
+                : ShortDatedSales.Check(item.Name, wanted, batches, today);
+            if (itemDays.IsFailure)
+            {
+                refusals.Add((item.Name, itemDays.Error!.Message));
+                continue;
+            }
+
+            foreach (var (key, count) in itemDays.Value)
+            {
+                days[key] = count;
+            }
+        }
+
+        return refusals.Count == 0
+            ? days
+            : Error.Rule(ShortDatedSales.RefusalCode, string.Join(" ", refusals.Select(r => r.Message))) with { Data = new { items = refusals.Select(r => r.Item) } };
+    }
+
+    /// <summary>Records what a sale handed over short-dated, with the pharmacist's reason; nothing when it handed over none.</summary>
+    private void AuditShortDated(PharmacySale sale, IEnumerable<StockMovement> movements, IReadOnlyList<(ItemSummary Item, CounterStockLine Line)> lines)
+    {
+        var saleDay = HospitalClock.ToLocalDate(sale.SoldAt);
+        var sold = movements.Where(m => ShortDatedSales.IsShortDated(m.ExpiryDate, saleDay))
+            .Select(m => (Moved: m, lines.First(l => l.Line.Key == m.LineId).Line))
+            .ToList();
+        if (sold.Count == 0)
+        {
+            return;
+        }
+
+        var what = string.Join("; ", sold.Select(s =>
+            $"{s.Moved.ItemName} × {StockErrors.Format(s.Moved.Quantity)}, batch {s.Moved.BatchNumber} expiring {DocumentFormat.Date(s.Moved.ExpiryDate)}"
+            + $"{(s.Line.CourseDays is { } course ? $", for {course} day{(course == 1 ? string.Empty : "s")}" : string.Empty)}. Reason: {s.Line.Reason?.Trim()}"));
+        var summary = $"{sale.InvoiceNumber} sold short-dated stock (within {ShortDatedSales.ShortDatedDays} days of expiry): {what}";
+        audit.Add(new AuditEntry(AuditCategories.Data, "pharmacy.short_dated_sold", summary.Length <= 1000 ? summary : summary[..999] + "…")
+        {
+            PatientId = sale.PatientId,
+            EntityType = nameof(PharmacySale),
+            EntityId = sale.Id.ToString(),
+            Severity = AuditSeverity.Warning,
+            Details = new
+            {
+                sale.InvoiceNumber,
+                lines = sold.Select(s => new { s.Moved.ItemName, s.Moved.BatchNumber, s.Moved.ExpiryDate, s.Moved.Quantity, s.Line.CourseDays, reason = s.Line.Reason?.Trim() }),
+            },
+        });
     }
 
     /// <summary>
@@ -742,7 +837,7 @@ public sealed class DispensingService(
     }
 
     /// <summary>
-    /// The invoice's number: the next in the series, or, for a sale written on paper during a downtime, the downtime number
+    /// The invoice's number: the next in the series (the pharmacy's own once it sells under its own GSTIN), or, for a sale written on paper during a downtime, the downtime number
     /// on the paper (claimed from its block, which checks it is issued for pharmacy sales to this facility, unused, and that
     /// the time on the paper is not before the block, in the series' period, in order, within the back-entry window and not
     /// in the future), with the sale dated at the time on the paper and marked as entered from paper.
@@ -751,8 +846,8 @@ public sealed class DispensingService(
     {
         if (paper is null)
         {
-            sale.InvoiceNumber = await numbers.NextAsync(PharmacyNumberSeries.Invoice, sale.FacilityId, ct);
-            await IssueUnderAsync(sale, ct);
+            var seller = await IssueUnderAsync(sale, ct);
+            sale.InvoiceNumber = await numbers.NextAsync(PharmacyNumberSeries.InvoiceOf(seller), sale.FacilityId, ct);
             return Result.Success();
         }
 
@@ -772,8 +867,12 @@ public sealed class DispensingService(
     /// The GSTIN the invoice is issued under, by the day it is dated (for a paper sale, the day on the paper): the
     /// pharmacy's own once its registration applies, else the hospital's, as before.
     /// </summary>
-    private async Task IssueUnderAsync(PharmacySale sale, CancellationToken ct) =>
-        sale.IssueUnder(await PharmacyGstRegistrations.SellerOnAsync(settings, sale.FacilityId, HospitalClock.ToLocalDate(sale.SoldAt), ct));
+    private async Task<PharmacySeller?> IssueUnderAsync(PharmacySale sale, CancellationToken ct)
+    {
+        var seller = await PharmacyGstRegistrations.SellerOnAsync(settings, sale.FacilityId, HospitalClock.ToLocalDate(sale.SoldAt), ct);
+        sale.IssueUnder(seller);
+        return seller;
+    }
 
     /// <summary>Closes the open queue entry the paper sale names as its prescription (same patient, when the sale has one), if there is one.</summary>
     private async Task<PharmacyQueueEntry?> CloseOnPaperAsync(PharmacySale sale, Guid? patientId, DateTimeOffset now, CancellationToken ct)

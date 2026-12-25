@@ -1,5 +1,7 @@
+using HyFib.HealthCare360.Modules.Patients.Domain;
 using HyFib.HealthCare360.Modules.Pharmacy.Domain;
 using HyFib.HealthCare360.Modules.SupplyChain.Domain;
+using HyFib.HealthCare360.Platform.Settings;
 
 namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 
@@ -11,12 +13,15 @@ namespace HyFib.HealthCare360.Modules.Pharmacy.Services;
 /// pharmacy's day book and its e-invoice carve them; a return after the sale's GST could be reduced lowers no GST. A return
 /// that gives nothing back (the last paisa of an invoice rounded down) reduces nothing, and is no credit note.
 /// </summary>
-internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturnSource
+internal sealed class PharmacyGstReturnSource(HospitalDbContext db, ISettingsService settings) : IGstReturnSource
 {
     /// <summary>The source keys of the pharmacy's in-patient invoices and credit notes in the returns.</summary>
     public const string IpIssueKey = "pharmacyipissue";
 
     public const string WardReturnKey = "pharmacywardreturn";
+
+    /// <summary>GSTR-1 table 13's name for the pharmacy's own invoice series, which its counter and its ward issues share.</summary>
+    private const string TaxInvoices = "Pharmacy tax invoices";
 
     public async Task<IReadOnlyList<GstReturnDocument>> OutwardAsync(IReadOnlyCollection<Guid> facilityIds, DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
@@ -28,6 +33,7 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
             .Where(s => facilityIds.Contains(s.FacilityId) && s.SoldAt >= start && s.SoldAt < end)
             .ToListAsync(cancellationToken);
         await AddCodesAsync(codes, sales.SelectMany(s => s.Items.Select(i => i.ItemId)), cancellationToken);
+        var onOldNumbers = await OnOldNumbersAsync(sales, cancellationToken);
         foreach (var sale in sales)
         {
             documents.Add(new GstReturnDocument(
@@ -36,7 +42,7 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
                 sale.Items.OrderBy(i => i.ItemName, StringComparer.Ordinal)
                     .Select(i => Line(i.HsnCode, i.ItemName, Unit(codes, i.ItemId), i.Quantity, i.GstRate, i.TaxableAmount, i.IgstAmount, i.CgstAmount, i.SgstAmount))
                     .ToList(),
-                "Pharmacy invoices")
+                sale.SellerGstin is null || onOldNumbers.Contains(sale.InvoiceNumber) ? "Pharmacy invoices" : TaxInvoices)
             { SellerGstin = sale.SellerGstin });
         }
 
@@ -77,6 +83,36 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
     }
 
     /// <summary>
+    /// The invoice numbers of paper sales dated under the pharmacy's own GSTIN whose block was issued before it applied: they
+    /// are of the series the counter had then, and are counted apart from the pharmacy's own.
+    /// </summary>
+    private async Task<HashSet<string>> OnOldNumbersAsync(List<PharmacySale> sales, CancellationToken cancellationToken)
+    {
+        var paper = sales.Where(s => s.SellerGstin is not null && s.EnteredFromPaperAt is not null).Select(s => s.InvoiceNumber).ToList();
+        var old = new HashSet<string>(StringComparer.Ordinal);
+        if (paper.Count == 0)
+        {
+            return old;
+        }
+
+        var issued = await (
+                from n in db.Set<DowntimeNumber>().AsNoTracking()
+                join b in db.Set<DowntimeNumberBlock>().AsNoTracking() on n.BlockId equals b.Id
+                where b.Kind == DowntimeNumberKind.PharmacySale && paper.Contains(n.Number)
+                select new { n.Number, b.FacilityId, b.CreatedAt })
+            .ToListAsync(cancellationToken);
+        foreach (var number in issued)
+        {
+            if (await PharmacyGstRegistrations.SellerOnAsync(settings, number.FacilityId, HospitalClock.ToLocalDate(number.CreatedAt), cancellationToken) is null)
+            {
+                old.Add(number.Number);
+            }
+        }
+
+        return old;
+    }
+
+    /// <summary>
     /// The IP pharmacy's issues to the wards made under the pharmacy's own GSTIN, and their returns: each issue is its tax
     /// invoice to the patient (B2C, supplied in the hospital's state, where the ward is), numbered by the issue, and each
     /// return its credit note. Issues under the hospital's GSTIN were the hospital's care and are not here.
@@ -98,7 +134,7 @@ internal sealed class PharmacyGstReturnSource(HospitalDbContext db) : IGstReturn
                 issue.Lines.OrderBy(l => l.ItemName, StringComparer.Ordinal)
                     .Select(l => Line(l.HsnCode, l.ItemName, Unit(codes, l.ItemId), l.Quantity, l.GstRate, l.TaxableAmount, 0m, l.CgstAmount, l.SgstAmount))
                     .ToList(),
-                "Pharmacy IP issues")
+                TaxInvoices)
             {
                 SellerGstin = issue.SellerGstin,
             });

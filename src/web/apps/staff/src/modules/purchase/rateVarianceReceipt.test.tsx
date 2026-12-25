@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApprovalRequestDto } from '@/modules/approvals/api';
+import type { ItemLookup } from '@/modules/inventory/api';
 import { fakeServer, json, openScreen, SCREEN_TESTS, SLOW, stubBrowserApis, type FakeRequest } from '@/test/appScreen';
 import { ANSWERS } from '@/test/roleAccess/purchase';
 import { RECORD_ID } from '@/test/roleAccessIds';
@@ -243,6 +244,45 @@ describe('a receipt priced above its purchase order', SCREEN_TESTS, () => {
       version: 1,
     });
     expect(screen.getByRole('button', { name: 'Ask for approval of these rates' })).toBeEnabled();
+  });
+
+  it('takes an item on the bill that is not on the order into the same entry', async () => {
+    stubBrowserApis();
+    const extra = {
+      ...(ANSWERS['GET /api/v1/inventory/items/lookup'] as ItemLookup[] | undefined)?.[0],
+      id: '0192a000-0000-7000-8000-00000000e001',
+      code: 'DOM10',
+      name: 'Domperidone 10 mg tablet',
+      type: 'General',
+      baseUnit: 'TAB',
+      purchaseUnit: 'STRIP',
+      purchaseUnitFactor: 10,
+      gstRate: 5,
+    } as ItemLookup;
+    const server = fakeServer({
+      ...ANSWERS,
+      [`GET /api/v1/purchase/orders/${ORDER.id}`]: ORDER,
+      'GET /api/v1/inventory/items/lookup': [extra],
+      'POST /api/v1/purchase/grns': () =>
+        json({ id: GRN_ID, number: 'GRN2600032', status: 'Draft', netAmount: 900, approvalId: null }, 201),
+    });
+    openScreen(`/purchase/grns/new?orderId=${ORDER.id}`);
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByRole('textbox', { name: /Invoice number/ }, SLOW), 'INV-81');
+    await user.type(screen.getByRole('combobox', { name: /that is not on the order/ }), 'Domp');
+    await user.click(await screen.findByRole('option', { name: /Domperidone 10 mg tablet/ }, SLOW));
+    expect(await screen.findByText('Not on the order')).toBeInTheDocument();
+    await user.type(screen.getByRole('spinbutton', { name: `Quantity of ${extra.name}` }), '7');
+    await user.type(screen.getByRole('spinbutton', { name: `Rate of ${extra.name}` }), '33');
+    await user.click(screen.getByRole('button', { name: 'Save as draft' }));
+
+    await waitFor(() => expect(notify.success).toHaveBeenCalled(), SLOW);
+    const sent = server.requests.find((r) => r.method === 'POST' && r.path === '/api/v1/purchase/grns')!.body as {
+      lines: { itemId: string; purchaseOrderLineId: string | null; quantity: number; rate: number }[];
+    };
+    expect(sent.lines[0]).toMatchObject({ purchaseOrderLineId: FIRST.id });
+    expect(sent.lines.at(-1)).toMatchObject({ itemId: extra.id, purchaseOrderLineId: null, quantity: 7, rate: 33 });
   });
 
   it('offers only the free goods the order still promises on a later receipt of a scheme line', async () => {

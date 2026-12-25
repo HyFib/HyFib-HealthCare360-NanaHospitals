@@ -524,9 +524,10 @@ describe('lab and pharmacy screens', SCREEN_TESTS, () => {
   it('pharmacy dispensing of one prescription', async () => {
     openScreen(`/pharmacy/queue/${ENTRY_ID}`);
     expect(await screen.findByText('Prescription RX2600311', {}, SLOW)).toBeInTheDocument();
-    // FEFO has picked a batch for every line, and the bill knows each medicine's GST.
-    expect(await screen.findByText(/^PCM2411A ·/, {}, SLOW)).toBeInTheDocument();
-    expect(await screen.findByText(/^PTZ2309 ·/, {}, SLOW)).toBeInTheDocument();
+    // A batch is picked for every line, past those that expire within 90 days, and the bill knows each medicine's GST.
+    expect(await screen.findByText(/^PCM2503C ·/, {}, SLOW)).toBeInTheDocument();
+    expect(await screen.findByText(/^PTZ2502 ·/, {}, SLOW)).toBeInTheDocument();
+    expect(screen.queryByText(/^(PCM2411A|PTZ2309) ·/)).not.toBeInTheDocument();
     expect(await screen.findByText(/^TRM2406 ·/, {}, SLOW)).toBeInTheDocument();
     expect(await screen.findByText('CGST (included)', {}, SLOW)).toBeInTheDocument();
     expect(await screen.findByText('Fall risk: Walks with a stick', {}, SLOW)).toBeInTheDocument();

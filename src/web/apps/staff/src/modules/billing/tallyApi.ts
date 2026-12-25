@@ -208,6 +208,29 @@ export interface TallyCounterLedgers {
   modeLedgers: Record<string, string>;
 }
 
+/**
+ * Where the pharmacy's documents go once it sells under its own GSTIN: its own Tally company, GST ledgers and voucher
+ * types, and the accounts between it and the hospital (`TallyPharmacyGst`).
+ */
+export interface TallyPharmacyGst {
+  /** The Tally company the pharmacy keeps its books in; absent: the hospital's company. */
+  company?: string | null;
+  outputCgst: string;
+  outputSgst: string;
+  outputIgst: string;
+  inputCgst: string;
+  inputSgst: string;
+  inputIgst: string;
+  purchaseType: string;
+  debitNoteType: string;
+  dueToPharmacy: string;
+  hospitalAccount: string;
+  packageMedicines: string;
+  creditNoteType: string;
+  receiptType: string;
+  salesType: string;
+}
+
 /** The ledger names the day book posts to (setting `billing.tally.ledgers`, `TallyLedgerMap`). */
 export interface TallyLedgerMap {
   defaultIncome: string;
@@ -251,6 +274,7 @@ export interface TallyLedgerMap {
   purchasesFrom: TallyPurchaseStores;
   pharmacy: TallyCounterLedgers;
   canteen: TallyCounterLedgers;
+  pharmacyGst: TallyPharmacyGst;
   /** Sales of the pharmacy and the canteen, and purchases, go to a ledger per GST rate ("Pharmacy Sales @ 12%"). */
   salesLedgerPerGstRate: boolean;
   /** GST goes to a ledger per tax and rate ("Output CGST @ 6%" for 12%). */

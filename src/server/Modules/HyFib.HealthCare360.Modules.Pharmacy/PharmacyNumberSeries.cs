@@ -8,6 +8,14 @@ public static class PharmacyNumberSeries
     public static NumberSeriesDefinition Invoice { get; } =
         new("pharmacy.invoice", "Pharmacy invoice", "Pharmacy", "{FAC}PH{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24) { GstDocument = true };
 
+    /// <summary>
+    /// The tax invoices the pharmacy issues under its own GSTIN: OP dispensing, counter sales and issues to the wards, one
+    /// series of their own from the day its registration applies (rule 46: consecutive, and unique to the registration), so
+    /// neither the numbers issued under the hospital's GSTIN nor the ward issues' go on in it.
+    /// </summary>
+    public static NumberSeriesDefinition TaxInvoice { get; } =
+        new("pharmacy.tax_invoice", "Pharmacy tax invoice (own GSTIN)", "Pharmacy", "{FAC}PT{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24) { GstDocument = true };
+
     public static NumberSeriesDefinition SaleReturn { get; } =
         new("pharmacy.return", "Sale return", "Pharmacy", "{FAC}SR{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24) { GstDocument = true };
 
@@ -35,5 +43,11 @@ public static class PharmacyNumberSeries
     public static NumberSeriesDefinition CampIssue { get; } =
         new("pharmacy.camp_issue", "Camp issue", "Pharmacy", "{FAC}CI{YY}{SEQ:6}", NumberResetPolicy.Yearly, MaxLength: 24);
 
-    internal static IEnumerable<NumberSeriesDefinition> All { get; } = [Invoice, SaleReturn, RefillRequest, WardIndent, WardIssue, WardReturn, AdrReport, MedicalCamp, CampIssue];
+    internal static IEnumerable<NumberSeriesDefinition> All { get; } = [Invoice, TaxInvoice, SaleReturn, RefillRequest, WardIndent, WardIssue, WardReturn, AdrReport, MedicalCamp, CampIssue];
+
+    /// <summary>The series of an invoice at the counter issued by <paramref name="seller"/>; null is the hospital.</summary>
+    internal static NumberSeriesDefinition InvoiceOf(PharmacySeller? seller) => seller is null ? Invoice : TaxInvoice;
+
+    /// <summary>The series of an issue to a ward: the pharmacy's tax invoice under its own GSTIN, else part of the hospital's care.</summary>
+    internal static NumberSeriesDefinition WardIssueOf(PharmacySeller? seller) => seller is null ? WardIssue : TaxInvoice;
 }

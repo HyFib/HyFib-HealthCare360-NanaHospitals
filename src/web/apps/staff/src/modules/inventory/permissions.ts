@@ -10,6 +10,8 @@ export const SUPPLY_PERMISSIONS = {
   purchaseManage: 'purchase.manage',
   purchaseApprove: 'purchase.approve',
   grnReceive: 'purchase.grn.receive',
+  /** Make purchase entries for the pharmacy: convert a purchase order or enter a supplier's bill (the Pharmacy menu). */
+  purchaseEntry: 'purchase.entry',
   /** Record payments to suppliers against purchase invoices, and set suppliers' opening balances. */
   paymentsManage: 'purchase.payments.manage',
   /** Checks a goods receipt against the supplier's invoice and posts it into stock (never one's own). */
@@ -35,6 +37,7 @@ export const CATALOG_READERS = [
   S.counts,
   S.purchaseManage,
   S.grnReceive,
+  S.purchaseEntry,
 ] as const;
 
 /** Store list (catalog readers plus adjustment approvers). */
@@ -55,6 +58,7 @@ export const TRANSFER_READERS = [S.transfers, S.stockRead] as const;
 export const ADJUSTMENT_READERS = [S.counts, S.adjustmentsApprove, S.stockRead] as const;
 export const REPORT_READERS = [S.stockRead, S.purchaseManage] as const;
 
+/** The Vendors menu link. Whoever holds only `purchaseEntry` picks a vendor on the entry form, and has no vendor list. */
 export const VENDOR_READERS = [
   S.purchaseManage,
   S.purchaseApprove,
@@ -65,6 +69,8 @@ export const VENDOR_READERS = [
   S.paymentsManage,
 ] as const;
 export const PURCHASE_READERS = [S.purchaseManage, S.purchaseApprove, S.grnReceive, S.grnApprove] as const;
+/** Whoever enters a supplier's bill as a goods receipt: the store, and the pharmacist for the pharmacy. */
+export const RECEIPT_MAKERS = [S.grnReceive, S.purchaseEntry] as const;
 /** Payments made to suppliers. */
 export const PAYMENT_READERS = [S.paymentsManage, S.purchaseManage, S.purchaseApprove] as const;
 export const COLD_CHAIN_READERS = [S.coldChainRecord, S.coldChainManage, S.stockRead] as const;

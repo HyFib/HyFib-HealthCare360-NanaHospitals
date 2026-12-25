@@ -59,7 +59,7 @@ Detail views that show a patient (`/queue/{id}`, `/sales/{id}`, `/ward-indents/{
 | GET | `/queue/{id}?storeId` | same | → `QueueEntryDetail` (lines with availability, MRP and nearest expiry in `storeId`; prescriber and registration number; refill status; `safetyOverrideReason`, and on each line its `safetyOverride` and who acknowledged it, when, and their note) |
 | POST | `/queue/{id}/lines/{lineId}/acknowledge-override` | `pharmacy.dispense` | `AcknowledgeOverrideRequest` (note?, up to 500) → 204. 422 `pharmacy.no_override`, `pharmacy.override_acknowledged`, `queue.closed`; 403 `pharmacy.override_own_prescription` for the account that signed the prescription |
 | POST | `/queue/{id}/safety-check` | `pharmacy.dispense` | `DispensingSafetyCheckRequest` (lines[queueLineId, itemId]: the product chosen for each line; paperAt?: the time on the paper when the dispensing is entered from a paper sale, which the 24 hours are measured to, as the dispensing measures them; not in the future) → 200 `DispensingSafetyCheckResponse` (checked: whether the dispensing gets the allergy and interaction check, isBlocked, alerts[key, kind, severity, isBlocking, message, detail, acknowledgedAtSigning]). Nothing is saved: the screen shows what the dispensing will find before it is made, and the dispensing checks again. Through `PatientAccessGuard` |
-| POST | `/queue/{id}/dispense` | `pharmacy.dispense` | `DispenseRequest` (storeId, lines[queueLineId, itemId, quantity, batchId?, substitutionReason, prescriberConsent, formOverrideReason?, laterBatchReason?], counsellingNotes, discountPercent, payments[mode Cash/Card/Upi/Credit, amount, reference, terminalSaleId?], confirmControlledDrugs, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (id, invoiceNumber, netAmount, paidAmount, dueAmount, status, safetyAlerts: what the allergy and interaction check found, warnings and any blocking finding gone ahead over). 422 `pharmacy.substitution_form_mismatch` (data: queueLineId, prescribed, dispensed), `stock.expiry_order` for a batch named out of expiry order (data: each such batch, below), and `pharmacy.safety_block` for a refill or a prescription dispensed late (data: the findings); 400 on a reason under 10 characters |
+| POST | `/queue/{id}/dispense` | `pharmacy.dispense` | `DispenseRequest` (storeId, lines[queueLineId, itemId, quantity, batchId?, substitutionReason, prescriberConsent, formOverrideReason?, laterBatchReason?, shortExpiryReason?, courseDays?], counsellingNotes, discountPercent, payments[mode Cash/Card/Upi/Credit, amount, reference, terminalSaleId?], confirmControlledDrugs, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (id, invoiceNumber, netAmount, paidAmount, dueAmount, status, safetyAlerts: what the allergy and interaction check found, warnings and any blocking finding gone ahead over). 422 `pharmacy.substitution_form_mismatch` (data: queueLineId, prescribed, dispensed), `pharmacy.short_dated` for stock expiring within 90 days (below), `stock.expiry_order` for a batch named out of expiry order (data: each such batch, below), and `pharmacy.safety_block` for a refill or a prescription dispensed late (data: the findings); 400 on a reason under 10 characters |
 | POST | `/queue/{id}/dispensed-on-paper` | `pharmacy.dispense` | `DispensedOnPaperRequest` (at: the time on the paper, not in the future; invoiceNumber? of the paper sale entered from paper, for the same patient; note? where the paper sale is kept; one of the two) → 204. Closes an OP prescription that was handed over on paper during a downtime, as dispensed, so it leaves the queue and cannot be dispensed again (`queue.closed`). 400 on `invoiceNumber` or `at`; 422 `queue.closed`, `pharmacy.inpatient_prescription`, `backentry.late`. Audited (`pharmacy.dispensed_on_paper`, Warning). `QueueEntryDetail` carries `dispensedOnPaperAt` and `paperSaleNumber` |
 | POST | `/queue/{id}/close` | `pharmacy.dispense` or `pharmacy.ip.issue` | `CloseQueueEntryRequest` (reason, up to 300; remainder?: `Declined`, `BoughtOutside` or `NotInStock`, why what was left was not dispensed) → 204. Partly dispensed lines count as dispensed, untouched lines are cancelled. An out-patient prescription of a visit says why (400 on `remainder` without it) where the facility enforces the out-patient steps (*The out-patient journey's pharmacy steps*) |
 | POST | `/queue/{id}/refills` | `pharmacy.refills` | `AuthorizeRefillsRequest` (refills 1–12, validUntil > today, note, overrideReason?) → 204; 422 `refill.prescriber_registration_lapsed` (*Refill rules*) |
@@ -78,7 +78,24 @@ Dispensing rules. OP entries only; IP prescriptions are issued to the ward. The 
   prescription carries no override: the ward's own order did, and the MAR witnesses its doses.
 * **Partial supply**: each line dispenses up to its remaining quantity (`queue.over_dispense`). The entry stays
   *PartiallyDispensed* until every line is done.
-* **FEFO** or a scanned batch, with a minimum shelf life of min(course days, 30), so medicine never expires mid-course.
+* **FEFO** or a scanned batch, from stock that is not short-dated, or lasts the course (next).
+* **Short-dated stock at the counter** (PH-01, PH-02; `ShortDatedSales`). On a dispensing and a counter sale, a batch that
+  expires within 90 days (day 90 included; one without an expiry date never does) is refused: 422 `pharmacy.short_dated`,
+  its words naming each batch, `data.items` the medicines. FEFO passes over it, and a later batch needs no `laterBatchReason`
+  for having passed it over. The pharmacist sells one with `shortExpiryReason` on the line (at least 10 characters) only
+  when both hold:
+  * the store has nothing longer-dated of the medicine that can be sold (blocked, recalled, held and reserved stock does
+    not count). While any is left, the short-dated batch is refused with a reason too, and a sale for more than the
+    longer-dated stock says how much there is;
+  * the batch lasts the course: the prescription line's own days, in full. A counter sale, and a prescription line without
+    days, sends `courseDays` (1 to 365), the days the pharmacist enters.
+
+  What is sold so is audited against the sale (`pharmacy.short_dated_sold`, Warning, with the batches, the days and the
+  reason). A sale **entered from paper** after a downtime has already been handed over, so it is not refused for what the
+  store holds now: the 90 days count from the day on the paper, a short-dated batch needs only the reason, and a
+  dispensing keeps a shelf life of min(course days, 30). An issue to the **ward** and to a **camp** is not held to the 90
+  days: the ward's rule is its own (*short-dated stock*, below). The screens plan the same way (`shortDated.ts`) and ask
+  for the reason and the days beside the bill (`ShortDatedReview`).
 * **Batches in expiry order** (PH-01 to PH-03, SRS revision 2.4). On a dispensing, a counter sale and an issue to the
   ward, a batch the screen names (scanned, picked, or the screen's own first-expiry-first-out plan, which names every
   batch it takes) is refused while another usable batch of the medicine in the store expires earlier and still has stock
@@ -204,7 +221,7 @@ blocked, expired or used up is warned about, not picked. Scanners that type like
 | GET | `/sales?page&from&to&status&type&storeId&withDues` | `pharmacy.sales` or `pharmacy.returns` | → paged `PharmacySaleListItem` |
 | GET | `/sales/{id}` · `/sales/{id}/returns` | same | → `PharmacySaleDetail` (GST invoice: HSN, batch, expiry, CGST/SGST, round-off, payments, each refund with the payment it paid back; `pending`: a cancellation or return waiting for approval; `ownSale`: the reader sold it or took its payment) · `SaleReturnDto[]`. A registered patient's invoice, and its returns, open as the patient's record does (403 `patient.restricted`), each read recorded as access to it |
 | POST | `/sales/safety-check` | `pharmacy.sales` | `CounterSaleSafetyCheckRequest` (patientId?, itemIds) → 200 `DispensingSafetyCheckResponse` (checked, isBlocked, alerts): the allergy and interaction check the sale will get (below), before it is made; nothing is saved. A patient goes through `PatientAccessGuard` |
-| POST | `/sales/counter` | `pharmacy.sales` | `CounterSaleRequest` (storeId, patientId? or customerName/customerPhone, prescription? {prescriberName, prescriberRegistrationNumber, prescriptionDate, reference}, lines[itemId, quantity, batchId?, laterBatchReason?], discountPercent, payments, confirmControlledDrugs, buyer? {gstin, legalName, deliveryState?, address?}, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (with `safetyAlerts`). 422 `pharmacy.safety_block` (data: the findings) when the allergy and interaction check stops it (below), and `stock.expiry_order` for a batch named out of expiry order (*Batches in expiry order*). The outside prescription is kept as presented, its date with it (`PharmacySaleDetail.prescriptionDate`, printed on the invoice beside its reference), so the sale is matched to the paper it was made against; a date after today is refused (400 `prescription.prescriptionDate`). Cash is held to the Income-tax Act's limit with the billing counters' (422 `payments.cash_limit`, see `docs/modules/billing.md`): an invoice is one transaction, and a patient's cash counts with what they paid at billing that day |
+| POST | `/sales/counter` | `pharmacy.sales` | `CounterSaleRequest` (storeId, patientId? or customerName/customerPhone, prescription? {prescriberName, prescriberRegistrationNumber, prescriptionDate, reference}, lines[itemId, quantity, batchId?, laterBatchReason?, shortExpiryReason?, courseDays?], discountPercent, payments, confirmControlledDrugs, buyer? {gstin, legalName, deliveryState?, address?}, paper? {number, at}, safetyOverrideReason?) → 201 `PharmacySaleCreated` (with `safetyAlerts`). 422 `pharmacy.safety_block` (data: the findings) when the allergy and interaction check stops it (below), `pharmacy.short_dated` for stock expiring within 90 days (*Short-dated stock at the counter*), and `stock.expiry_order` for a batch named out of expiry order (*Batches in expiry order*). The outside prescription is kept as presented, its date with it (`PharmacySaleDetail.prescriptionDate`, printed on the invoice beside its reference), so the sale is matched to the paper it was made against; a date after today is refused (400 `prescription.prescriptionDate`). Cash is held to the Income-tax Act's limit with the billing counters' (422 `payments.cash_limit`, see `docs/modules/billing.md`): an invoice is one transaction, and a patient's cash counts with what they paid at billing that day |
 | POST | `/sales/{id}/payments` | `pharmacy.sales` | `CollectPaymentRequest` (mode, amount, reference, terminalSaleId?) → 204 (`payment.exceeds_due`, `payments.cash_limit`) |
 | POST | `/terminal-sales` | `pharmacy.dispense` or `pharmacy.sales` | `{amount, terminalId, mode Card/Upi, patientId?}` → `CounterTerminalSale` (id, counter, provider, terminalId, transactionId, amount, mode, status, approvalCode, cardLast4, rrn, message, usedFor, createdAt, completedAt). Pushes the amount to the terminal |
 | GET | `/terminal-sales/{id}` | same | → `CounterTerminalSale` (polls the terminal; the screen asks every 2 seconds) |
@@ -804,6 +821,7 @@ while SMS/WhatsApp consent is active.
 | Series key | Format |
 |---|---|
 | `pharmacy.invoice` | `{FAC}PH{YY}{SEQ:6}` (OP dispensing and counter sales, and the downtime pharmacy sale numbers reserved ahead in blocks; a GST series, at most 16 characters) |
+| `pharmacy.tax_invoice` | `{FAC}PT{YY}{SEQ:6}` (from the day the pharmacy sells under its own GSTIN, in place of `pharmacy.invoice` and `pharmacy.ip_issue`: OP dispensing, counter sales, downtime pharmacy sale numbers and issues to wards, in one series; a GST series, at most 16 characters) |
 | `pharmacy.return` | `{FAC}SR{YY}{SEQ:6}` (a credit note; a GST series, at most 16 characters) |
 | `pharmacy.ward_indent` · `pharmacy.ip_issue` · `pharmacy.ward_return` | `{FAC}WI{YY}{SEQ:6}` · `{FAC}IPI{YY}{SEQ:6}` · `{FAC}WR{YY}{SEQ:6}` |
 | `pharmacy.refill` | `{FAC}RF{YY}{SEQ:6}` |
@@ -819,7 +837,8 @@ hours (default 72, 1 to 336; lengthening it waits for a second administrator). S
 
 ## The pharmacy's own GSTIN
 
-`pharmacy.gst.registration` (per facility; `GET`/`PUT /api/v1/pharmacy/gst-registration`, saved only there): the GSTIN,
+`pharmacy.gst.registration` (per facility; `GET`/`PUT /api/v1/pharmacy/gst-registration`, saved only there; the staff
+screen is Pharmacy › GST registration, `/pharmacy/gst-registration`): the GSTIN,
 legal name, trade name and the date the pharmacy starts supplying under its own registration. Nothing changes until all
 of it is set. The GSTIN must be valid, in the hospital's state and not the hospital's own; the start date cannot be in
 the past, and once it has come neither it nor the GSTIN can change (the names can).
@@ -829,8 +848,12 @@ From that date (the hospital's calendar day of the document):
 * OP dispensing and counter sales are stamped with the pharmacy's GSTIN and names (`sales.seller_gstin`), print its
   name and GSTIN at the head, and go in its own GSTR-1 and GSTR-3B (`?registration=Pharmacy` on the billing GST
   returns). Purchases received into a pharmacy store count as the pharmacy's purchases.
-* An issue to a ward (`ip_issues.seller_gstin`) is the pharmacy's tax invoice, numbered by the issue, its GST carved out
+* An issue to a ward (`ip_issues.seller_gstin`) is the pharmacy's tax invoice, its GST carved out
   of the MRP; a ward return is its credit note (value only once the s.34 time limit has passed).
+* Its invoices, at the counter and to the wards, take a new series of their own, `pharmacy.tax_invoice`, which starts at 1
+  (GSTR-1 table 13: "Pharmacy tax invoices"). Its credit notes stay in `pharmacy.return` and `pharmacy.ward_return`. A block
+  of downtime sale numbers issued earlier still carries the old series: return it and issue a new one on the first day. A
+  paper sale entered under one of its numbers is accepted, and listed apart in table 13.
 * The IP bill still collects the medicines. Its lines carry `supplier_gstin`: the hospital charges no GST of its own on
   them, leaves them out of its GST returns, and in Tally credits them to `Pharmacy Account` (owed to the pharmacy, the
   package-covered part debited to `Medicines Used in Packages`) instead of income.

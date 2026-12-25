@@ -99,9 +99,10 @@ public sealed class TallyReconciliationTests(HospitalServer server)
         using var refused = await admin.SendRawAsync(HttpMethod.Put, $"{Base}/ledgers", current with { RoundOff = "Round\nOff" });
         refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
-        await admin.PutAsync($"{Base}/ledgers", current with { RoundOff = "Rounding Off" });
+        await admin.PutAsync($"{Base}/ledgers", current with { RoundOff = "Rounding Off", PharmacyGst = current.PharmacyGst with { Company = " Test Pharmacy Books " } });
         var changed = await admin.GetAsync<TallyLedgerMap>($"{Base}/ledgers");
         changed.RoundOff.ShouldBe("Rounding Off");
+        changed.PharmacyGst.ShouldBe(current.PharmacyGst with { Company = "Test Pharmacy Books" });
         await admin.PutAsync($"{Base}/ledgers", current with { Version = changed.Version });
     }
 

@@ -87,6 +87,12 @@ const optionalLedger = z
   .max(MAX_LEDGER, `Use at most ${MAX_LEDGER} characters.`)
   .refine(isOneLine, 'Keep the ledger name on one line.');
 
+const company = z
+  .string()
+  .trim()
+  .max(MAX_LEDGER, `Use at most ${MAX_LEDGER} characters.`)
+  .refine(isOneLine, 'Keep the company name on one line.');
+
 const voucherType = z
   .string()
   .trim()
@@ -153,6 +159,7 @@ export const ledgerFormSchema = z
     gstLedgerPerRate: z.boolean(),
     pharmacy: counter,
     pharmacyPerInvoice: z.boolean(),
+    pharmacyCompany: company,
     canteen: counter,
     purchases: ledger,
     purchasesFrom: z.enum(['Pharmacy', 'All', 'None']),
@@ -289,6 +296,7 @@ export function toLedgerForm(map: TallyLedgerMap): LedgerForm {
     gstLedgerPerRate: map.gstLedgerPerRate,
     pharmacy: counterForm(map.pharmacy, COUNTER_BUILT_IN.pharmacy),
     pharmacyPerInvoice: map.pharmacyPerInvoice,
+    pharmacyCompany: map.pharmacyGst.company ?? '',
     canteen: counterForm(map.canteen, COUNTER_BUILT_IN.canteen),
     purchases: map.purchases,
     purchasesFrom: map.purchasesFrom,
@@ -336,8 +344,11 @@ export function gstLedger(ledger: string, perRate: boolean, taxRate: number): st
   return perRate ? `${ledger} @ ${taxRate}%` : ledger;
 }
 
-/** The map to save: names trimmed, empty modes and counter names left to the built-in names. */
-export function toLedgerMap(form: LedgerForm): TallyLedgerMap {
+/**
+ * The map to save: names trimmed, empty modes and counter names left to the built-in names. The save replaces the whole
+ * map, so the pharmacy's names the form does not show (`pharmacyGst`) go back as they were in `saved`.
+ */
+export function toLedgerMap(form: LedgerForm, saved: Pick<TallyLedgerMap, 'pharmacyGst'>): TallyLedgerMap {
   const modeLedgers: Record<string, string> = {};
   for (const { key } of MODE_FIELDS) {
     const value = form.modes[key].trim();
@@ -375,6 +386,7 @@ export function toLedgerMap(form: LedgerForm): TallyLedgerMap {
     posCharges: form.posCharges.trim(),
     pharmacy: counterMap(form.pharmacy),
     canteen: counterMap(form.canteen),
+    pharmacyGst: { ...saved.pharmacyGst, company: form.pharmacyCompany.trim() || null },
     salesLedgerPerGstRate: form.salesLedgerPerGstRate,
     gstLedgerPerRate: form.gstLedgerPerRate,
     pharmacyPerInvoice: form.pharmacyPerInvoice,

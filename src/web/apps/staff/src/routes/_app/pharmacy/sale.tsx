@@ -65,7 +65,7 @@ import {
   useItemMaster,
   usePharmacyBatches,
 } from '@/modules/pharmacy/counter';
-import { controlledItems, itemsFromErrorData, planBatchIssue } from '@/modules/pharmacy/dispense';
+import { controlledItems, itemsFromErrorData } from '@/modules/pharmacy/dispense';
 import { MedicineSearch } from '@/modules/pharmacy/MedicineSearch';
 import { sameLot, scannedBatchProblem } from '@/modules/pharmacy/tags';
 import { NOT_A_PAPER_SALE, paperSaleOf, paperSaleProblemsOf, type PaperSaleEntry } from '@/modules/pharmacy/paperSale';
@@ -100,6 +100,17 @@ import {
   type ExpiryOrderRefusals,
 } from '@/modules/pharmacy/expiryOrder';
 import { priceSaleLine, saleTotals } from '@/modules/pharmacy/pricing';
+import {
+  counterExpiryText,
+  courseDaysOf,
+  daysSincePaper,
+  planCounterIssue,
+  SHORT_DATED,
+  shortDatedProblem,
+  shortDatedRequest,
+  type ShortDatedEntry,
+} from '@/modules/pharmacy/shortDated';
+import { ShortDatedReview } from '@/modules/pharmacy/ShortDatedReview';
 import { useFacilityGstin } from '@/modules/purchase/hooks';
 import { printReceipt } from '@/modules/pharmacy/print';
 
@@ -197,6 +208,8 @@ function CounterSalePage() {
   // Batches the server refused because one of the medicine that expires earlier has stock, and the reasons given for them.
   const [laterBatches, setLaterBatches] = useState<ExpiryOrderRefusals>({});
   const [laterReasons, setLaterReasons] = useState<Record<string, string>>({});
+  // The reason, and the days it will be taken, for a medicine of which only short-dated stock is left, by item.
+  const [shortEntries, setShortEntries] = useState<Record<string, ShortDatedEntry>>({});
 
   const draft = useDraft<CounterDraft>('pharmacy-counter-sale', { cart }, { enabled: cart.length > 0 });
   const [savedDraft, setSavedDraft] = useState(() => draft.restore());
@@ -207,11 +220,18 @@ function CounterSalePage() {
   const discountPercent = parseNumber(discount) ?? 0;
   const discountInvalid = discountPercent < 0 || discountPercent > 100;
 
+  const paperDaysAgo = daysSincePaper(paperSaleOf(paperSale).paper?.at, todayIso());
   const lines = cart.map((line) => {
     const quantity = parseNumber(line.quantity) ?? 0;
     const batches = stock.batches.get(line.item.itemId);
-    const plan = planBatchIssue(
-      { quantity, remaining: null, batchId: line.batchId, minimumShelfLifeDays: 0 },
+    const plan = planCounterIssue(
+      {
+        quantity,
+        remaining: null,
+        batchId: line.batchId,
+        courseDays: courseDaysOf(shortEntries[line.item.itemId]),
+        paper: paperSale.onPaper ? { daysAgo: paperDaysAgo, shelfLifeDays: 0 } : null,
+      },
       batches,
       line.item.baseUnit,
     );
@@ -266,6 +286,13 @@ function CounterSalePage() {
   for (const l of lines) {
     for (const problem of l.plan.problems) {
       blockers.push(`${l.line.item.name}: ${problem}`);
+    }
+    const shortProblem =
+      l.plan.shortDated.length > 0
+        ? shortDatedProblem(l.line.item.name, shortEntries[l.line.item.itemId], !paperSale.onPaper)
+        : null;
+    if (shortProblem) {
+      blockers.push(shortProblem);
     }
   }
   if (rxShown && !rx.prescriberName.trim()) {
@@ -377,6 +404,7 @@ function CounterSalePage() {
     setSafetyReason('');
     setLaterBatches({});
     setLaterReasons({});
+    setShortEntries({});
     setSessionKey((k) => k + 1);
     setDone(null);
     draft.clear();
@@ -404,6 +432,7 @@ function CounterSalePage() {
             quantity: a.quantity,
             batchId: a.batchId,
             laterBatchReason: laterBatchReasonFor(laterBatches, laterReasons, l.line.item.itemId, a.batchId),
+            ...shortDatedRequest(l.plan, shortEntries[l.line.item.itemId]),
           })),
         ),
         discountPercent,
@@ -446,7 +475,10 @@ function CounterSalePage() {
       }
       if (
         isApiError(error) &&
-        (error.code?.startsWith('stock.') || error.code === 'payment.mismatch' || error.isConflict)
+        (error.code?.startsWith('stock.') ||
+          error.code === SHORT_DATED ||
+          error.code === 'payment.mismatch' ||
+          error.isConflict)
       ) {
         stock.refetch();
       }
@@ -608,6 +640,8 @@ function CounterSalePage() {
                       batches={l.batches}
                       allocations={l.plan.allocation.allocations}
                       pickedBatchId={l.line.batchId}
+                      minimumShelfLifeDays={l.plan.minimumShelfLifeDays}
+                      shortExpiryText={(b) => counterExpiryText(l.plan, b)}
                       onPick={(batchId) => updateLine(l.line.item.itemId, { batchId })}
                       unit={l.line.item.baseUnit}
                     />
@@ -629,7 +663,10 @@ function CounterSalePage() {
                       appearance="subtle"
                       icon={<DeleteRegular />}
                       aria-label={`Remove ${l.line.item.name}`}
-                      onClick={() => setCart(cart.filter((x) => x.item.itemId !== l.line.item.itemId))}
+                      onClick={() => {
+                        setCart(cart.filter((x) => x.item.itemId !== l.line.item.itemId));
+                        setShortEntries(({ [l.line.item.itemId]: _, ...rest }) => rest);
+                      }}
                     />
                   ),
                 },
@@ -858,6 +895,20 @@ function CounterSalePage() {
                     ),
                   )
                 }
+                disabled={!canSell || sell.isPending}
+              />
+              <ShortDatedReview
+                lines={lines
+                  .filter((l) => l.plan.shortDated.length > 0)
+                  .map((l) => ({
+                    key: l.line.item.itemId,
+                    itemName: l.line.item.name,
+                    batches: l.plan.shortDated,
+                    courseDays: null,
+                  }))}
+                entries={shortEntries}
+                onChange={(key, entry) => setShortEntries((known) => ({ ...known, [key]: entry }))}
+                fromPaper={paperSale.onPaper}
                 disabled={!canSell || sell.isPending}
               />
               {checkable && safetyCheck.isError && (

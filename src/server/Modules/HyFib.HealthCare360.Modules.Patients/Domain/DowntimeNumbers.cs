@@ -21,6 +21,18 @@ public enum DowntimeNumberKind
 public sealed record DowntimeNumberSeries(DowntimeNumberKind Kind, NumberSeriesDefinition Series, BackEntryRecord Record, string Name);
 
 /// <summary>
+/// Which series a new block of a kind is reserved from, for a kind whose series changes from a day on (the pharmacy's
+/// invoices, once it sells under its own GSTIN). A kind with none registered always takes its <see cref="DowntimeNumberSeries"/>.
+/// A block issued earlier keeps its numbers: they are on the paper the patient has.
+/// </summary>
+public interface IDowntimeSeriesChoice
+{
+    DowntimeNumberKind Kind { get; }
+
+    Task<NumberSeriesDefinition> SeriesAsync(Guid facilityId, DateOnly date, CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// A block of visit, bill, receipt or pharmacy sale numbers issued ahead of time to one counter of a facility, printed on its downtime
 /// pack. While HC360 is down the counter writes each visit slip, bill or receipt under the next number of the block, in
 /// order; when HC360 is back each is entered under the number on the paper (<see cref="DowntimeNumber"/>). The numbers are

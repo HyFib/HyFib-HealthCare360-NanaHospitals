@@ -69,7 +69,7 @@ all-access); the table shows the defaults.
 
 ### The 32 built-in roles
 
-312 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
+313 permissions are declared. 1922 of the API's endpoints ask for one or more of them; the column *Endpoints* counts those the role's default permissions open.
 
 | Role | Responsibility | Default permissions | Endpoints | Two-step verification | Can be turned off |
 |---|---|---:|---:|---|---|
@@ -81,7 +81,7 @@ all-access); the table shows the defaults.
 | `Billing` | OP/IP billing and charge management | 30 | 264 | If the user sets it up | Yes |
 | `Cashier` | Payments, receipts and day-end closing | 23 | 210 | If the user sets it up | Yes |
 | `InsuranceDesk` | Insurance verification, pre-authorisation and claims | 23 | 236 | If the user sets it up | Yes |
-| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 41 | 267 | If the user sets it up | Yes |
+| `Pharmacist` | OP/IP pharmacy dispensing and pharmacy stock | 42 | 278 | If the user sets it up | Yes |
 | `LabTechnician` | Sample collection, processing and result entry | 21 | 167 | If the user sets it up | Yes |
 | `Pathologist` | Laboratory result verification and sign-off | 22 | 178 | If the user sets it up | Yes |
 | `Radiographer` | Imaging acquisition and modality worklist | 17 | 138 | If the user sets it up | Yes |
@@ -354,7 +354,7 @@ Each permission is listed with its name, by the area that declares it.
 </details>
 
 <details>
-<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (41 permissions)</summary>
+<summary><strong>Pharmacist</strong>: OP/IP pharmacy dispensing and pharmacy stock (42 permissions)</summary>
 
 | Area | May |
 |---|---|
@@ -372,6 +372,7 @@ Each permission is listed with its name, by the area that declares it.
 | Masters | View facilities, departments, doctors and services (`masters.read`) |
 | Patients | Search and view patient demographics (`patients.read`) |
 | Pharmacy | Pharmacovigilance: assess suspected adverse drug reactions and send them to the ADR monitoring centre (`pharmacy.adr.manage`); Report suspected adverse drug reactions (PvPI) (`pharmacy.adr.report`); Record medical camps, issue medicines to them free of cost (no bill) and take back what comes back unused (`pharmacy.camps`); Dispense prescriptions (FEFO batches, substitution, counselling) (`pharmacy.dispense`); Raise ward indents for admitted patients (`pharmacy.ip.indent`); Issue medicines to admitted patients, accept ward returns, and approve another pharmacist's ward return not restocked (`pharmacy.ip.issue`); Ask for a cash refund at the IP pharmacy counter of paid medicine returned from the ward (`pharmacy.ip.refund`); Count the narcotic drugs at a change of shift, and witness another's count (`pharmacy.ndps.count`); View the e-prescription queue and pharmacy stock (`pharmacy.queue.read`); Authorise, approve and reject prescription refills (`pharmacy.refills`); View and export the Schedule H/H1/X and narcotic registers (`pharmacy.registers`); Sales returns and same-day invoice cancellation (a cancellation, and a return paying money out or writing stock off, waits for someone who approves refunds) (`pharmacy.returns`); Counter sales, GST invoices and collection of dues (`pharmacy.sales`) |
+| Purchase | Make purchase entries from the Pharmacy menu: convert a purchase order or enter a supplier's bill (`purchase.entry`) |
 | Quality | Report incidents and near misses (optionally anonymously); work on own corrective actions (`quality.incidents.report`) |
 | Tasks | Create manual tasks for a person, a role queue or a department (`tasks.create`); See own tasks and the queues of one's roles (`tasks.read`); Work own tasks and those waiting in one's roles' queues: take, start, block, complete, cancel, reopen and comment (`tasks.work`) |
 | Visits | View visits and queues (`visits.read`) |

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PurchaseOrderLineDto } from './api';
 import {
+  addedToOrder,
   anotherBatch,
   batchesPerOrderLine,
   enteredPerOrderLine,
@@ -70,5 +71,18 @@ describe('converting a purchase order into a purchase entry', () => {
     const line = (id: string, pendingQuantity: number) => ({ id, pendingQuantity }) as PurchaseOrderLineDto;
     const lines = [line('L1', 10), line('L2', 5), line('L3', 0)];
     expect(orderLinesNotOnEntry(lines, [row('a', 'L1', 10, '6')]).map((l) => l.id)).toEqual(['L2']);
+  });
+
+  it('adds an item the order does not have on its own, and one it has against its order line', () => {
+    const line = (id: string, itemId: string, pendingQuantity: number) =>
+      ({ id, itemId, pendingQuantity }) as PurchaseOrderLineDto;
+    const lines = [line('L1', 'para', 10), line('L2', 'panto', 5), line('L3', 'trama', 0)];
+    const rows = [row('a', 'L1', 10, '6'), row('b', null, null, '3')];
+
+    expect(addedToOrder('domperidone', lines, rows)).toEqual({ kind: 'notOnOrder' });
+    expect(addedToOrder('panto', lines, rows)).toEqual({ kind: 'orderLine', line: lines[1] });
+    expect(addedToOrder('para', lines, rows)).toEqual({ kind: 'anotherBatch', rowKey: 'a' });
+    // Nothing of it is left to come: the server would refuse it against the order, and beside it.
+    expect(addedToOrder('trama', lines, rows)).toEqual({ kind: 'received' });
   });
 });

@@ -137,7 +137,7 @@ export function TallyLedgerForm({ map, canEdit }: { map: TallyLedgerMap; canEdit
 
   const save = useMutation({
     // The form is remounted on every fetch of the names, so `map` is what it was filled from.
-    mutationFn: (values: LedgerForm) => tallyApi.saveLedgers({ ...toLedgerMap(values), version: map.version }),
+    mutationFn: (values: LedgerForm) => tallyApi.saveLedgers({ ...toLedgerMap(values, map), version: map.version }),
     onSuccess: (_, values) => {
       // What the form shows is saved now: leaving does not ask (SRS UX-08).
       form.reset(values);
@@ -522,6 +522,21 @@ export function TallyLedgerForm({ map, canEdit }: { map: TallyLedgerMap; canEdit
           </FormGrid>
         </Section>
       ))}
+
+      <Section
+        title="The pharmacy's own Tally company"
+        description="From the day the pharmacy sells under its own GST registration, its invoices, returns and purchases can go to a Tally company of its own. Documents dated before that day stay in the hospital's company."
+      >
+        <TextField
+          control={control}
+          name="pharmacyCompany"
+          label="Pharmacy's Tally company"
+          hint="Exactly as the company is named in Tally, where it must be open. Leave empty to keep the pharmacy in the hospital's company."
+          placeholder="The hospital's company"
+          maxLength={MAX_LEDGER}
+          disabled={disabled}
+        />
+      </Section>
 
       <Section title="Sales and purchase ledgers by GST rate">
         <SwitchField
